@@ -44,7 +44,7 @@ use sven_tool_api::{
 use sven_tools_fs::OutputBufferStore;
 use sven_vocab::ApprovalMode;
 
-use super::budget::{budget_spent, charge_run_budget};
+use super::budget::{budget_spent, ShareHold};
 use super::handback::{transcript_bytes, Child, Reporting};
 use super::permission_client::AcpTaskClient;
 use super::report::{report, ReportContext, SessionEnd, TurnTokens};
@@ -113,6 +113,8 @@ pub(super) struct SpawnArgs {
     /// Where the parent's executor lets the child's calls be stopped one by
     /// one; `None` when it does not.
     pub(super) calls: Option<Arc<dyn sven_tool_api::nested_calls::NestedCalls>>,
+    /// The child's share of the run budget, settled when the session ends.
+    pub(super) budget: ShareHold,
 }
 
 /// The parent's terms the child's server is started with, beyond the
@@ -131,7 +133,7 @@ pub(super) struct ServeTerms {
     pub(super) evidence_store: Option<PathBuf>,
     /// The state root a confined child gets in place of this process's own.
     pub(super) state_root: Option<PathBuf>,
-    /// What is left of this process's run budget when the child starts: the
+    /// The child's share of this process's run budget ([`ShareHold`]): the
     /// child may spend no more, and what it spends is charged here.
     pub(super) run_budget: RunBudgetLimits,
 }
@@ -515,6 +517,7 @@ pub(super) async fn run_acp_session(args: SpawnArgs, depth: u32) -> ToolOutput {
         cancel_rx,
         reporting,
         calls,
+        mut budget,
     } = args;
 
     // ── Spawn child process ───────────────────────────────────────────────────
@@ -709,7 +712,7 @@ pub(super) async fn run_acp_session(args: SpawnArgs, depth: u32) -> ToolOutput {
     .await;
     // What the child used is charged where the parent's own use is.
     if let SessionEnd::Finished(_, Some(tokens)) = &end {
-        charge_run_budget(tokens);
+        budget.record(tokens);
         let _ = tool_event_tx
             .send(ToolEvent::SubagentEvent {
                 call_id: call_id.clone(),

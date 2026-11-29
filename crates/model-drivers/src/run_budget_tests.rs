@@ -316,3 +316,66 @@ fn a_childs_spending_is_charged_to_the_run() {
     );
     assert_eq!(budget.admit(None).unwrap_err().bound, Bound::Turns);
 }
+
+/// Sub-agents running at once are never together offered more than the run
+/// has left, and what one did not spend comes back when it ends.
+#[test]
+fn concurrent_children_share_what_is_left_and_return_what_they_did_not_spend() {
+    let budget = RunBudget::new(RunBudgetLimits {
+        max_completion_tokens: Some(10_000),
+        max_turns: Some(10),
+    });
+    let first = budget.reserve_child();
+    let second = budget.reserve_child();
+    let third = budget.reserve_child();
+    let offered = |f: fn(&RunBudgetLimits) -> u64| -> u64 {
+        [first, second, third].iter().map(|s| f(&s.limits)).sum()
+    };
+    assert!(offered(|l| l.max_completion_tokens.unwrap()) <= 10_000);
+    assert!(offered(|l| u64::from(l.max_turns.unwrap())) <= 10);
+    assert!(
+        first.limits.max_completion_tokens.unwrap() > 0
+            && third.limits.max_completion_tokens.unwrap() > 0,
+        "every child gets something: {first:?} {third:?}"
+    );
+    // The parent itself is held to what the children left it.
+    let left = budget.remaining();
+    assert_eq!(
+        left.max_completion_tokens.unwrap() + offered(|l| l.max_completion_tokens.unwrap()),
+        10_000
+    );
+
+    budget.settle_child(
+        first,
+        Some(Spent {
+            completion_tokens: 100,
+            turns: 1,
+        }),
+    );
+    budget.settle_child(second, Some(Spent::default()));
+    budget.settle_child(third, Some(Spent::default()));
+    assert_eq!(
+        budget.remaining(),
+        RunBudgetLimits {
+            max_completion_tokens: Some(9_900),
+            max_turns: Some(9),
+        },
+        "only what was spent stays spent"
+    );
+}
+
+/// A child that reports nothing is charged all it was offered: what it
+/// spent is unknown, and the run never counts it as less than it may be.
+#[test]
+fn a_child_that_reports_nothing_is_charged_its_whole_share() {
+    let budget = RunBudget::new(RunBudgetLimits {
+        max_completion_tokens: Some(1_000),
+        max_turns: None,
+    });
+    let share = budget.reserve_child();
+    budget.settle_child(share, None);
+    assert_eq!(
+        budget.remaining().max_completion_tokens,
+        Some(1_000 - share.limits.max_completion_tokens.unwrap())
+    );
+}

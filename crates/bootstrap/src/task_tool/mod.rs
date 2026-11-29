@@ -580,6 +580,9 @@ impl Tool for TaskTool {
         // The CancelGuard fires the sender when `execute` returns or is dropped.
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
         let _cancel_guard = CancelGuard(Some(cancel_tx));
+        // Set aside before the child starts, so children started at once
+        // never together get more than the run has left.
+        let budget = budget::ShareHold::take();
 
         let args = SpawnArgs {
             exe,
@@ -607,9 +610,7 @@ impl Tool for TaskTool {
                 command_patterns: self.command_patterns.clone(),
                 evidence_store: brief.evidence_store,
                 state_root: None,
-                run_budget: sven_model_drivers::run_budget::installed()
-                    .map(|budget| budget.remaining())
-                    .unwrap_or_default(),
+                run_budget: budget.limits(),
             },
             workdir,
             model_override,
@@ -625,6 +626,7 @@ impl Tool for TaskTool {
             },
             // The child's calls are stopped one by one as the parent's are.
             calls: sven_tool_api::nested_calls::current(),
+            budget,
         };
         // Within the person's limit on how many run at once.
         let permit = match self.subagents.permit().await {

@@ -842,13 +842,14 @@ notes and any other request alike. A turn is one completion.
   outcome is `budget_exhausted`, and stderr carries one line such as
   `[sven:error] run budget exhausted: 4096 of 4096 completion tokens, 12 of 40 turns`.
   A run that finishes on its last allowed completion finishes normally.
-- A `task` sub-agent runs in its own process and is started with what is
-  left (`acp serve --max-completion-tokens --max-turns`), so it can never
-  spend more than that. What it reports spending is charged to the parent
-  when its turn ends; a sub-agent whose turn fails reports nothing, and then
-  only its own bound holds. Sub-agents running side by side are each handed
-  the whole remainder, so together they can take the parent past its bound;
-  the parent then stops at its next completion.
+- A `task` sub-agent runs in its own process and is started with a share
+  of what is left (`acp serve --max-completion-tokens --max-turns`): half of
+  what no completion in flight or other running sub-agent holds. The parent
+  keeps the rest for its own turns and for further sub-agents, and
+  sub-agents running side by side are never together handed more than the
+  run has left. When a sub-agent ends, what it reports spending is charged
+  and the rest of its share is released. A sub-agent that reports nothing
+  (its turn failed or was stopped) is charged its whole share.
 - A completion whose server ignores the output limit is charged what it
   reports, past the bound if need be, with a warning in the log.
 

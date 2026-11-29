@@ -141,8 +141,11 @@ fn describe(limits: RunBudgetLimits, spent: Spent) -> String {
 #[derive(Default)]
 struct State {
     spent: Spent,
-    /// Output tokens allowed to completions still streaming.
+    /// Output tokens allowed to completions still streaming and to
+    /// sub-agents still running.
     reserved: u64,
+    /// Turns set aside for sub-agents still running.
+    reserved_turns: u32,
     /// The bound a request was refused at, once one was.
     refused: Option<Bound>,
     /// Completions that reported no usage and were charged all they were
@@ -150,6 +153,14 @@ struct State {
     unmetered: u32,
     /// Completions cut off before their end, charged what they streamed.
     cut_off: u32,
+}
+
+/// What a sub-agent may spend of its parent's run, set aside while it runs
+/// ([`RunBudget::reserve_child`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChildShare {
+    /// The child's own budget: `None` where the run is unbounded.
+    pub limits: RunBudgetLimits,
 }
 
 /// A run's budget and what it has spent. See the module documentation.
@@ -226,11 +237,60 @@ impl RunBudget {
                 max.saturating_sub(state.spent.completion_tokens)
                     .saturating_sub(state.reserved)
             }),
-            max_turns: self
-                .limits
-                .max_turns
-                .map(|max| max.saturating_sub(state.spent.turns)),
+            max_turns: self.limits.max_turns.map(|max| {
+                max.saturating_sub(state.spent.turns)
+                    .saturating_sub(state.reserved_turns)
+            }),
         }
+    }
+
+    /// Sets a share of what is left aside for a sub-agent about to start:
+    /// half of what nothing else holds, so the parent keeps the rest for
+    /// its own turns and for further sub-agents. Sub-agents running at once
+    /// are therefore never together offered more than the run has left.
+    /// Give the share back with [`Self::settle_child`] when the child ends.
+    pub fn reserve_child(&self) -> ChildShare {
+        let mut state = self.state();
+        let half_up = |left: u64| left.div_ceil(2);
+        let tokens = self.limits.max_completion_tokens.map(|max| {
+            half_up(
+                max.saturating_sub(state.spent.completion_tokens)
+                    .saturating_sub(state.reserved),
+            )
+        });
+        let turns = self.limits.max_turns.map(|max| {
+            let left = max
+                .saturating_sub(state.spent.turns)
+                .saturating_sub(state.reserved_turns);
+            u32::try_from(half_up(u64::from(left))).unwrap_or(left)
+        });
+        state.reserved += tokens.unwrap_or(0);
+        state.reserved_turns += turns.unwrap_or(0);
+        ChildShare {
+            limits: RunBudgetLimits {
+                max_completion_tokens: tokens,
+                max_turns: turns,
+            },
+        }
+    }
+
+    /// A sub-agent ended: its share is released and what it spent is
+    /// charged. A child that reported nothing (`None`) is charged its whole
+    /// share, since it may have spent all of it.
+    pub fn settle_child(&self, share: ChildShare, spent: Option<Spent>) {
+        {
+            let mut state = self.state();
+            state.reserved = state
+                .reserved
+                .saturating_sub(share.limits.max_completion_tokens.unwrap_or(0));
+            state.reserved_turns = state
+                .reserved_turns
+                .saturating_sub(share.limits.max_turns.unwrap_or(0));
+        }
+        self.charge(spent.unwrap_or(Spent {
+            completion_tokens: share.limits.max_completion_tokens.unwrap_or(0),
+            turns: share.limits.max_turns.unwrap_or(0),
+        }));
     }
 
     /// The budget in force for the request just admitted, as a recorder
@@ -277,7 +337,7 @@ impl RunBudget {
         if self
             .limits
             .max_turns
-            .is_some_and(|max| state.spent.turns >= max)
+            .is_some_and(|max| state.spent.turns.saturating_add(state.reserved_turns) >= max)
         {
             return refuse(&mut state, Bound::Turns);
         }

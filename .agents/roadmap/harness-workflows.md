@@ -40,9 +40,10 @@ went. This file keeps only what is still open, and what the live runs taught.
      `use:` task: the iterate step keeps up to N children in flight (a set of
      `ChildRun`s instead of one), settles each item from its child's envelope
      in index order, and runs `on_item_failure` checks in the parent as each
-     child fails. What it needs first: a budget split, because a child is
-     capped by what its parent has left and N children would each be offered
-     all of it (reserve a share per child, return the unspent share); a
+     child fails. What it needs first: a split of the harness budget (model
+     turns and tool calls), because a child is capped by what its parent has
+     left and N children would each be offered all of it. The process run
+     budget already splits this way (`RunBudget::reserve_child`); a
      checkpoint that records the children in flight (a resume starts them
      again); and the body's context passed as the child's inputs. A host can
      get the same server utilisation today by running several `sven harness
