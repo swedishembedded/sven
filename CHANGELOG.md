@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **vocab**, **control**, **remote**, **sdk**: a notice can come from another agent session of the same person (`NoticeFrom::Peer`, `origin: "peer"` on `notify`): it is framed as a peer's message that grants nothing, shown as `[sven:peer]` headless, and the host says `peer-notice` among its capabilities. `Turn::Notice` gains `from` (absent on the wire for the system's own).
 - **lineage**: every sven runs under a keeper that ends whatever the run started, however it detached, when the run ends (Linux).
 - **session-model**, **ci**: a conversation file's `## Tool` envelope holds the call's argument text as the model wrote it (`"arguments": "<text>"`, replacing the parsed `"args"` object), so a conversation read back sends each call as it was; the headless runner writes the section from the filed reply.
 - **model**, **turn**, **vocab**, **drivers**: the dynamic system suffix is gone: `TurnRequest::dynamic_suffix`, `CompletionRequest::system_dynamic_suffix`, the `dynamic_suffix` parameter of `stream_turn`, `stream_turn_attributed`, `estimate_request_tokens` and `PromptManifest::describe`, `PromptManifest::dynamic_suffix_sha256`, the `system/dynamic_suffix` context block, the ledger's `dynamic_suffix` section and every driver's merge of it. Nothing set it once instructions became appended notes; the system prompt is now the same for every request of a segment.

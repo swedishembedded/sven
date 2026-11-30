@@ -174,12 +174,16 @@ async fn route(
             session_id,
             event,
             start_turn,
+            origin,
         } => {
             if let Err(e) = event.validate() {
                 tracing::warn!("session {session_id}: a notice was refused: {e}");
                 return;
             }
-            (session_id, SessionCommand::Notice(event, start_turn))
+            (
+                session_id,
+                SessionCommand::Notice(event.sent_by(origin), start_turn),
+            )
         }
         ControlCommand::CancelSession {
             session_id,

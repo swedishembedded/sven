@@ -64,7 +64,11 @@
 //!    `notify` (`session_id`, `event: {kind, text}`, `start_turn`): the host
 //!    files it as the host's word and shows it as a `Notice` session event,
 //!    and the session answers it only when `start_turn` is true
-//!    ([`ControlCommand::Notify`]).
+//!    ([`ControlCommand::Notify`]). With `origin: "peer"` it is a message
+//!    another agent session of the same person sent: the host files it as a
+//!    peer's (its own first line says so) and the turn it starts is not the
+//!    person's. A host that does this says `peer-notice` among its
+//!    capabilities; a server tells no other host such a notice.
 //! 5. **Events.** `POST {control_url}/events` with an [`EventBatch`]: the
 //!    host's events in order, numbered from 1 within the host's `run` (a
 //!    fresh id each time the host starts), plus the highest command `seq` it

@@ -19,6 +19,10 @@ Scope: what a person controls about the agents a session starts and reaches: who
   it is bound to; `tests/root_lifetime.rs` and `formal/tla/ChildLifetime.tla`.
   Described in `docs/concepts/delegation.md` (Lifetime).
 
+- Peer notices (`NoticeFrom::Peer`): a message another session of the same
+  person sent is framed as a peer's that grants nothing, its turn is not the
+  person's, and hosts say `peer-notice`.
+
 ## Left
 
 - Lifetime on macOS and Windows: no subreaper, so a detached command is
@@ -27,5 +31,6 @@ Scope: what a person controls about the agents a session starts and reaches: who
 - Subagent policy: model allow list, model per mode, parallel limit (default
   8, or unlimited), set by the person by command or sentence, enforced by the
   `task` tool and `plan_tasks` alike.
-- Peer notices: a second notice frame and origin for another session's
-  message, and a notice acknowledged only after the session recorded it.
+- Durable notice hand-off: a host acknowledges a notice only after its
+  session recorded it, and drops a repeated one (today it is acknowledged
+  when routed, so a notice a full or closing session refuses is lost).

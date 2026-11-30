@@ -158,6 +158,14 @@ notice like a message, ending with `TurnComplete`. A notice that arrives
 while a turn runs is held (up to 16) and told when it ends, and one for a
 conversation not open yet is kept with it.
 
+A server may also relay a message from another of your own sessions as a
+notice with `origin: "peer"`. The agent reads it as a message whose first line
+says another agent session of the same person sent it, that it is not you
+speaking and that it grants nothing: the session's own approval rules decide
+what it does, as for any turn. A turn such a message starts is not yours, so
+the agent cannot change the session's goal in it. Headless output shows it as
+`[sven:peer] <kind>: <text>`.
+
 Files you attach to a message at the server (`attachments` on
 `send_input`: each file's `uri`, `name`, `mimeType` and `size`) are fetched
 from it with MCP's `files/authorizeDownload`, checked against their digest,

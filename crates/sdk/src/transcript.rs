@@ -59,13 +59,17 @@ pub enum Turn {
         /// The message text.
         text: String,
     },
-    /// Something the system hosting the session told the conversation: not
-    /// the caller speaking.
+    /// Something the system hosting the session told the conversation, or
+    /// relayed from another agent session of the same person: not the caller
+    /// speaking.
     Notice {
         /// The sender's own name for the sort of news (`job.finished`).
         kind: String,
         /// What the agent was told.
         text: String,
+        /// Who sent it: the system (absent) or a peer session.
+        #[serde(default, skip_serializing_if = "is_system")]
+        from: sven_vocab::NoticeFrom,
     },
     /// An assistant turn: text, a tool call, or both.
     Assistant {
@@ -95,6 +99,10 @@ pub enum Turn {
     },
 }
 
+fn is_system(from: &sven_vocab::NoticeFrom) -> bool {
+    *from == sven_vocab::NoticeFrom::System
+}
+
 pub(crate) fn from_history(history: &[Message]) -> Vec<Turn> {
     history.iter().map(turn_of).collect()
 }
@@ -106,6 +114,7 @@ fn turn_of(message: &Message) -> Turn {
             Some(notice) => Turn::Notice {
                 kind: notice.kind,
                 text: notice.text,
+                from: notice.from,
             },
             None => Turn::User { text: text.clone() },
         },
@@ -179,7 +188,8 @@ mod tests {
             from_history(&[Message::user(notice.frame())]),
             vec![Turn::Notice {
                 kind: "job.finished".into(),
-                text: "done".into()
+                text: "done".into(),
+                from: sven_vocab::NoticeFrom::System,
             }]
         );
     }

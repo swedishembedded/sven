@@ -555,7 +555,9 @@ impl Engine {
             match turn {
                 Turn::System { .. } => {}
                 Turn::User { text } => replayed.push(Message::user(text)),
-                Turn::Notice { kind, text } => replayed.push(notice_message(kind, text)),
+                Turn::Notice { kind, text, from } => {
+                    replayed.push(notice_message(kind, text, *from))
+                }
                 Turn::Assistant { text, tool_calls } => {
                     if !text.is_empty() {
                         replayed.push(Message::assistant(text));
@@ -734,7 +736,7 @@ fn split_transcript(transcript: &[Turn]) -> Result<(Option<String>, Vec<Message>
                 })
             }
             Turn::User { text } => history.push(Message::user(text)),
-            Turn::Notice { kind, text } => history.push(notice_message(kind, text)),
+            Turn::Notice { kind, text, from } => history.push(notice_message(kind, text, *from)),
             Turn::Assistant { text, tool_calls } => {
                 if !text.is_empty() {
                     history.push(Message::assistant(text));
@@ -776,11 +778,12 @@ fn tool_call_message(record: &ToolCallRecord) -> Message {
 }
 
 /// The conversation message a [`Turn::Notice`] was read from.
-fn notice_message(kind: &str, text: &str) -> Message {
+fn notice_message(kind: &str, text: &str, from: sven_vocab::NoticeFrom) -> Message {
     Message::user(
         sven_vocab::Notice {
             kind: kind.to_string(),
             text: text.to_string(),
+            from,
         }
         .frame(),
     )

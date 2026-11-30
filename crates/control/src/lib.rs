@@ -118,6 +118,11 @@ pub enum ControlCommand {
         /// The host wants the agent to answer now. Absent: it does not.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         start_turn: bool,
+        /// `peer`: another agent session of the same person sent it, which
+        /// the host files as a peer's message (sent only to a host that says
+        /// `peer-notice`). Absent: the system's own.
+        #[serde(default, skip_serializing_if = "is_system")]
+        origin: sven_vocab::NoticeFrom,
     },
 
     /// Switch the model of an active session.
@@ -460,7 +465,11 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// for a host that says so).
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities this host has, as [`HOST_CAPABILITIES_HEADER`] names them.
-pub const HOST_CAPABILITIES: &str = "ask-every-tool,cancel-tool";
+pub const HOST_CAPABILITIES: &str = "ask-every-tool,cancel-tool,peer-notice";
+
+fn is_system(from: &sven_vocab::NoticeFrom) -> bool {
+    *from == sven_vocab::NoticeFrom::System
+}
 
 /// This is the single source of truth for the steering side of the control
 /// protocol:
@@ -481,9 +490,12 @@ pub fn control_command_to_kernel_event(cmd: &ControlCommand) -> Option<sven_hsm:
     match cmd {
         ControlCommand::SendInput { text, .. } => Some(Event::UserMessage { text: text.clone() }),
         ControlCommand::Notify {
-            event, start_turn, ..
+            event,
+            start_turn,
+            origin,
+            ..
         } => Some(Event::Notice {
-            notice: event.clone(),
+            notice: event.clone().sent_by(*origin),
             start_turn: *start_turn,
         }),
         ControlCommand::CancelSession { .. } => Some(Event::UserCancelled),
@@ -721,7 +733,7 @@ mod tests {
         assert_eq!(asked["answer_id"], "a1");
         assert_eq!(
             HOST_CAPABILITIES.split(',').collect::<Vec<_>>(),
-            ["ask-every-tool", "cancel-tool"]
+            ["ask-every-tool", "cancel-tool", "peer-notice"]
         );
     }
 
@@ -754,6 +766,30 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// Spec: a notice another of the person's sessions sent arrives marked as
+    /// a peer's; one the server says nothing of is the system's, as before.
+    #[test]
+    fn a_peer_notice_reaches_the_kernel_as_a_peers() {
+        let id = Uuid::nil();
+        let wire = format!(
+            r#"{{"type":"notify","session_id":"{id}","origin":"peer","start_turn":true,"event":{{"kind":"peer.message","text":"commit"}}}}"#
+        );
+        let cmd: ControlCommand = serde_json::from_str(&wire).unwrap();
+        match control_command_to_kernel_event(&cmd) {
+            Some(sven_hsm::Event::Notice { notice, .. }) => {
+                assert_eq!(notice.from, sven_vocab::NoticeFrom::Peer)
+            }
+            other => panic!("expected a Notice, got {other:?}"),
+        }
+        let plain: ControlCommand =
+            serde_json::from_str(&wire.replace(r#""origin":"peer","#, "")).unwrap();
+        assert!(matches!(
+            control_command_to_kernel_event(&plain),
+            Some(sven_hsm::Event::Notice { notice, .. }) if notice.from == sven_vocab::NoticeFrom::System
+        ));
+        assert!(HOST_CAPABILITIES.split(',').any(|c| c == "peer-notice"));
     }
 
     #[test]
