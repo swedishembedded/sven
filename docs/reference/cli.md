@@ -43,7 +43,7 @@ both for that step and the steps after it.
 |--------|---------|-------------|
 | `-m, --mode MODE` | `agent.default_mode` (`agent`) | What the agent may do at all: `research` and `plan` never write; `agent` has the read and write tools; `chat` and `sdlc` select those machines. A per-step `mode=` directive in a workflow accepts `research`, `plan` and `agent`. |
 | `-M, --model MODEL` | configuration | Model for this run: `provider/name`, a named `providers:` entry, a catalog model or a bare name. Also read from `SVEN_MODEL`. |
-| `--approval MODE` | `auto` | `auto` runs every call the mode allows, shell and file writes included, without asking. `manual` shows each call that is not read-only and runs it only after you approve; a `task` sub-agent's and an SDLC task's calls come to the same prompt. `manual` needs the interactive TUI: sven refuses to start it with a subcommand, headless, in a pipe or as a team member. |
+| `--approval MODE` | `auto` | `auto` runs every call the mode allows, shell and file writes included, without asking. `manual` shows each call that is not read-only and runs it only after you approve; a `task` sub-agent's and an SDLC task's calls come to the same prompt. `manual` needs the interactive TUI: sven refuses to start it with a subcommand or headless, or in a pipe. |
 | `--tool-disclosure MODE` | `tools.disclosure.mode` | `full` or `deferred`: whether every request carries every tool definition or only the core tools' and those the model loaded. |
 | `--skill-disclosure MODE` | `skills.disclosure` | `full` or `deferred`: how much of each skill the system prompt lists. |
 | `--subagent-disclosure MODE` | `subagents.disclosure` | `full` or `deferred`: how much of each sub-agent the system prompt lists. |
@@ -112,10 +112,6 @@ configuration file; see [Configuration](configuration.md#toolsdisclosure).
 | `--nvim` | off | Use the embedded Neovim chat view in the TUI (default build only; the plain ratatui view is the default). |
 | `-V, --version` | | Print the version. |
 | `-h, --help` | | Print help. |
-
-Hidden options `--team-name`, `--team-role` and `--teammate-name` (alias
-`--agent-name`) are set by `sven team start` when it starts a team member and
-are not for direct use.
 
 ### Headless detection
 
@@ -258,7 +254,7 @@ A run that receives SIGINT or SIGTERM suspends where it rests (exit 3) and, with
 `--checkpoint-out`, leaves a checkpoint that `harness resume` continues.
 Details: [Harnesses](harnesses.md).
 
-### Servers and teams
+### Servers and remote control
 
 These commands are in builds with the `network` feature (the default build).
 
@@ -273,16 +269,6 @@ These commands are in builds with the `network` feature (the default build).
 | `sven rc [--working-dir DIR] [--wide-access] [--login-file PATH] [--hosted --sandbox DIR]` | Run sessions on this machine for the server `sven auth login` signed in to, working in `DIR` (default: the current directory), until Ctrl-C; it takes no input of its own. Tools start in `DIR` and are not held to it (contain the process to confine it); each conversation keeps its temporary files in a scratch directory of its own (`<cache dir>/sven/scratch/<conversation>`, the shell's `TMPDIR`), removed when the conversation is. `web_fetch` reaches only the public internet and gdb runs no host program the model spells out, unless `--wide-access`. `--hosted --sandbox DIR` gives sessions only web search, web fetch and finding skills, and confines the whole process (Linux Landlock) to `DIR`, where it reads its sign-in and keeps everything. `--login-file PATH` (not with `--hosted`) signs in from a YAML file holding `server` and a single-use `start_credential` instead of a saved sign-in, keeping the token in memory only; SIGTERM stops the host like Ctrl-C. See [Remote control](../guides/remote-control.md). |
 | `sven rc show ID [--follow]` | Print the finished messages of conversation `ID`, one that runs on this machine, as the server keeps it; with `--follow`, keep printing what is added from anywhere until Ctrl-C. |
 | `sven rc attach ID [--tui]` | Print conversation `ID`, one that runs on this machine, as it changes, and send each line typed as its next message through the server; Ctrl-C or end of input detaches. `--tui` shows it in the full-screen UI instead. |
-| `sven team list` | List teams. |
-| `sven team status NAME` | Print a team's detailed status. |
-| `sven team create --name N [--goal TEXT] [--max-active N] [--token-budget N]` | Create the persistent team directory under `~/.config/sven/teams/`. Defaults: `--max-active 8`, `--token-budget 0` (unlimited). |
-| `sven team start -f FILE [--sven-bin PATH] [--dry-run]` | Spawn one sven process per member of a team definition YAML. `--dry-run` prints the commands. |
-| `sven team cleanup NAME [--force]` | Remove a team's directory. |
-| `sven team definitions` | List `.sven/teams/*.yaml` in the project. |
-| `sven team init --name N [--goal TEXT]` | Write a starter `.sven/teams/<N>.yaml`. |
-| `sven team watch NAME [--interval SECS] [--timeout SECS]` | Follow a team's status and events. Defaults: refresh every `3` s, run until interrupted (`--timeout 0`). |
-
-See [Teams](../guides/teams.md).
 
 ## Exit codes
 

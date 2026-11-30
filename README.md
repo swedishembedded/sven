@@ -38,8 +38,7 @@ lists them in order.
 
 - [Installation](docs/getting-started/installation.md) and [Quick start](docs/getting-started/quickstart.md)
 - Guides: [interactive use](docs/guides/interactive.md), [headless and CI](docs/guides/headless.md),
-  [workflow files](docs/guides/workflows.md), [teams](docs/guides/teams.md),
-  [GDB debugging](docs/guides/debugging.md), [harnesses](docs/guides/harnesses.md)
+  [workflow files](docs/guides/workflows.md), [GDB debugging](docs/guides/debugging.md), [harnesses](docs/guides/harnesses.md)
 - Concepts: [agents and modes](docs/concepts/agents.md), [state machines](docs/concepts/state-machines.md),
   [memory](docs/concepts/memory.md)
 - Reference: [command line](docs/reference/cli.md), [configuration](docs/reference/configuration.md),
@@ -57,7 +56,7 @@ lists them in order.
   [Agents and modes](docs/concepts/agents.md) for what each may do and how
   approvals apply.
 - **Tools and delegation.** Files, search, shell, web, context, GDB, and sub-agents
-  through the `task` tool; teams of agents with a shared task board.
+  through the `task` tool.
 - **Memory, skills and project knowledge** that persist across sessions.
 - **More than thirty model providers**, MCP client and server, and ACP for editors.
 - **A framework.** `sven-sdk` embeds the kernel in your own application;

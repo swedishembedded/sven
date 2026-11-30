@@ -36,7 +36,6 @@ use run::remote::attached_agent;
 #[cfg(feature = "network")]
 use run::remote::{attach_remote_conversation, run_remote_host, show_remote_conversation};
 #[cfg(feature = "network")]
-use run::team::{run_as_teammate, run_team_command};
 use run::tool::run_tool_command;
 #[cfg(feature = "tui")]
 use run::tui::run_tui;
@@ -360,10 +359,6 @@ async fn run_cli(cli: Cli, hosted: Hosted) -> anyhow::Result<()> {
                 )
                 .await;
             }
-            #[cfg(feature = "network")]
-            Commands::Team { command } => {
-                return run_team_command(command);
-            }
             #[cfg(feature = "document")]
             Commands::Document { command } => {
                 let config = load_settings(&cli)?.runtime;
@@ -440,30 +435,6 @@ async fn run_cli(cli: Cli, hosted: Hosted) -> anyhow::Result<()> {
     }
     if let Some(profile) = cli.profile {
         settings.runtime.agent.profile = profile.into();
-    }
-
-    // ── Teammate mode ─────────────────────────────────────────────────────────
-    // When --team-name is set (injected by spawn_teammate), skip the normal CI
-    // runner and enter the team-member polling loop instead.
-    #[cfg(feature = "network")]
-    if let Some(team_name) = cli.team_name.clone() {
-        let agent_name = cli
-            .teammate_name
-            .clone()
-            .unwrap_or_else(|| "teammate".to_string());
-        let role = cli
-            .team_role
-            .clone()
-            .unwrap_or_else(|| "teammate".to_string());
-        let teammate = run::team::Teammate {
-            name: agent_name,
-            team: team_name,
-            role,
-            model: cli.model.clone(),
-            instructions: cli.append_system_prompt.clone(),
-            initial_task: cli.prompt.clone(),
-        };
-        return run_as_teammate(teammate, Arc::new(settings.runtime)).await;
     }
 
     if cli.is_headless() {

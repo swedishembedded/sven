@@ -99,7 +99,6 @@ tiers unless an edge is listed there.
 | `sven-cost` | The cost of a model request term by term; cache break-even and routing as pure functions |
 | `sven-harness-spec` | The harness workflow language: parsing, validation, lowering and the compiler to a content-hashed plan |
 | `sven-harness-runtime` | The harness machine that runs a compiled plan through the kernel |
-| `sven-team` | Agent team coordination: shared task lists, team config and definitions, `sven team` commands |
 | `sven-mcp-client` | MCP client: external MCP servers as a tool/prompt/resource source |
 | `sven-mcp` | MCP server exposing sven tools |
 | `sven-acp` | ACP (Agent Client Protocol) server |

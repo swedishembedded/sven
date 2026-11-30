@@ -224,6 +224,49 @@ Needs git 2.40 or newer.
 parallel isolated writers, started in dependency order and checked by a
 verification command.
 
+## Recursion and safety
+
+sven enforces hard limits to prevent runaway agent chains. A sub-agent started
+by the `task` tool cannot itself start further sub-agents.
+
+A `task` sub-agent never holds more than the session that started it:
+
+- It runs in an ACP mode whose own policy - what its tools do without asking
+  included - stays within what the parent may do in every state: an `agent`
+  session may start any child, a `research`, `plan` or `chat` session only
+  `research`/`plan` children, and an SDLC session none. If the child will not
+  switch to that mode, it is stopped rather than left in its default mode.
+- A permission request it sends is held to what the parent may do: the
+  request names the capability the sub-agent classed the call under (a
+  request that does not is held to what its tool's name says, but never
+  taken for a read; an unknown tool, such as an MCP one, counts as network
+  access, as it does in the kernel), and a call the parent's mode
+  does not allow - a write under a `research` parent, say - is refused
+  without asking anyone. Within that, the call runs without a prompt, as the
+  parent's own would; under the parent's manual approval (`--approval
+  manual`) every call of the sub-agent that is not read-only - a web fetch or
+  a memory write as much as a shell command - is put to the parent's own
+  approval prompt (tool and command or path), and under an IDE driving the
+  parent over ACP it is put to the IDE. The sub-agent is started with the
+  parent's approval mode and `tools.deny_patterns`/`auto_approve_patterns`.
+- It never runs a tool the parent session has disabled (`tools.disabled`,
+  passed on as `--disable-tool`), takes at most the parent's
+  `agent.max_tool_rounds` tool rounds a turn, and writes at most the parent's
+  configured output cap per response, never more than its own model allows.
+- It is stopped after `agent.child_run_timeout_secs` (default one hour) of
+  wall-clock time, however busy, and after 10 minutes without any output -
+  a pending permission request pauses that count, and the child waits for
+  the answer until its deadline (or, with no deadline, for its 60-second
+  permission timeout), after which the call is denied. Exiting before its turn finished, or at its
+  deadline, is reported as a failure.
+- A request of its still waiting when it stops is taken off the parent's
+  screen.
+- The tokens it used are reported with its turn and charged where the
+  parent's are.
+
+These limits are enforced at the system level, not by the model.  No prompt
+can override them.
+
 ## Cost policy
 
 `delegation.policy` (`off`, `advise`, `enforce`; default `off`) decides whether

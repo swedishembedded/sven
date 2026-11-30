@@ -28,8 +28,7 @@ unchanged.
 - Run multi-step workflow files in CI
 - Debug embedded targets through GDB tools: start a GDB server, connect to a
   device, set breakpoints and inspect memory and variables
-- Split work across several agents: sub-agents inside a session (`task`) and
-  teams of sven processes sharing a task board
+- Split work across sub-agents inside a session (`task`)
 - Serve other tools as an MCP server or an ACP agent for IDEs
 - Be embedded in your own program through the SDK
 
@@ -109,7 +108,7 @@ For the design, see the [HSM architecture](internals/hsm-architecture.md), the
 - **[Installation](getting-started/installation.md)** and **[Quick start](getting-started/quickstart.md)**: get sven running and complete a first session
 - **[Interactive use](guides/interactive.md)**: the terminal interface, sessions and slash commands
 - **[Headless and CI](guides/headless.md)** and **[Workflow files](guides/workflows.md)**: run sven in scripts and pipelines
-- **[Teams](guides/teams.md)** and **[Harnesses](guides/harnesses.md)**: orchestrate several agents, or write an agent as a YAML program
+- **[Harnesses](guides/harnesses.md)**: write an agent as a YAML program with the checks that decide success
 - **[Agents and modes](concepts/agents.md)**: what each mode may do and how approvals apply
 - **[Configuration](reference/configuration.md)**, **[Providers](reference/providers.md)** and **[Tools](reference/tools.md)**: the reference
 - **[SDK](reference/sdk.md)**: embed the agent kernel in your own application

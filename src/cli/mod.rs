@@ -34,7 +34,6 @@ mod orchestration;
 mod profile;
 mod replay;
 mod task;
-mod team;
 mod tool;
 
 pub use assembly::ContextAssemblyArg;
@@ -63,8 +62,6 @@ pub use sven_acp::cli::AcpCommands;
 #[cfg(feature = "network")]
 pub use sven_mcp::cli::McpCommands;
 pub use task::TaskCommands;
-#[cfg(feature = "network")]
-pub use team::TeamCommands;
 pub use tool::ToolCommands;
 
 use clap::{CommandFactory, Parser};
@@ -120,7 +117,7 @@ pub struct Cli {
     /// not read-only, with the tool and its command, path or arguments, and
     /// runs it only once you approve; a `task` sub-agent's and an SDLC task's
     /// calls come to the same prompt. Manual approval needs the interactive
-    /// TUI: sven refuses to start it headless, in a pipe, or as a team member.
+    /// TUI: sven refuses to start it headless, or in a pipe.
     #[arg(long, value_enum, default_value = "auto")]
     pub approval: ApprovalMode,
 
@@ -408,29 +405,6 @@ pub struct Cli {
     /// Increase verbosity (-v = debug, -vv = trace)
     #[arg(long, short = 'v', action = clap::ArgAction::Count)]
     pub verbose: u8,
-
-    // ── Teammate mode (injected by spawn_teammate, not for direct user use) ──
-    /// Join a team as a teammate and execute tasks from the shared task list.
-    ///
-    /// When set, the process enters a polling loop: it claims pending tasks
-    /// assigned to `--agent-name`, executes each as a headless agent run, and
-    /// marks them complete.  The loop exits when the team config marks this
-    /// agent as "closed" (via shutdown_teammate) or when the team directory
-    /// disappears.
-    ///
-    /// This flag is set automatically by `spawn_teammate`; users should not
-    /// invoke it directly.
-    #[arg(long, hide = true)]
-    pub team_name: Option<String>,
-
-    /// Role hint for team membership (teammate, implementer, reviewer, etc.).
-    /// Stored in the team config roster for the lead's reference.
-    #[arg(long, hide = true)]
-    pub team_role: Option<String>,
-
-    /// Name for this agent within the team.  Used for task assignment matching.
-    #[arg(long, hide = true, alias = "agent-name")]
-    pub teammate_name: Option<String>,
 }
 
 impl Cli {
@@ -477,8 +451,6 @@ impl Cli {
         }
         let not_interactive = if self.command.is_some() {
             Some("a subcommand runs no interactive session")
-        } else if self.team_name.is_some() {
-            Some("a team member runs unattended")
         } else if self.is_headless() {
             Some("this run is headless (--headless, a PROMPT, or stdin/stdout not a terminal)")
         } else {
@@ -503,7 +475,7 @@ impl Cli {
         let Some(max_turns) = self.goal_turns else {
             return Ok(None);
         };
-        if self.command.is_some() || self.team_name.is_some() || !self.is_headless() {
+        if self.command.is_some() || !self.is_headless() {
             return Err("--goal-turns sets the goal of a headless run: \
                  give a PROMPT or pipe one in, with --headless"
                 .to_string());
@@ -542,10 +514,7 @@ impl Cli {
         if decoding == sven_frontend::Decoding::default() {
             return Ok(decoding);
         }
-        if self.command.is_some()
-            || self.team_name.is_some()
-            || !(self.is_headless() || self.interactive)
-        {
+        if self.command.is_some() || !(self.is_headless() || self.interactive) {
             return Err(
                 "--temperature, --top-p, --top-k, --seed, --logprobs, --top-logprobs and --sampler-support set how a \
                  headless or --interactive run samples: give a PROMPT or pipe one in"
@@ -706,14 +675,6 @@ mod tests {
         for args in [
             &["--approval", "manual", "--headless", "fix it"][..],
             &["--approval", "manual", "fix it"],
-            &[
-                "--approval",
-                "manual",
-                "--team-name",
-                "t",
-                "--agent-name",
-                "a",
-            ],
             &["--approval", "manual", "chats"],
         ] {
             let err = cli(args).check_approval().expect_err("refused");

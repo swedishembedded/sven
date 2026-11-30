@@ -78,7 +78,6 @@ sven-document      = "services"
 
 # domain
 sven-memory        = "domain"
-sven-team          = "domain"
 sven-turn          = "domain"
 sven-tools-fs      = "domain"
 sven-tools-exec    = "domain"

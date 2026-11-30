@@ -32,7 +32,7 @@ Everything in this repository serves one of those two.
 - Tool packages an agent is given explicitly: files, search, shell, web,
   context, GDB, Android device control.
 - The coding application: TUI, headless CI runner, slash commands, skills,
-  project knowledge, teams.
+  project knowledge.
 - Verification of a task's outcome (verifier effects and executors).
 
 **Out of scope** - lives in the application or service that needs it:

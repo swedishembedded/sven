@@ -23,8 +23,6 @@ navigation:
         description: "Give a session a goal it keeps working toward on its own, decided by a check you trust, until it is met, blocked or out of turns."
       - docs/guides/workflows.md
       - docs/guides/pipe-composition.md
-      - source: docs/guides/teams.md
-        description: "Start a team of sven agents that share a task board, each working in its own git worktree and reporting back."
       - source: docs/guides/debugging.md
         description: "Let sven debug embedded hardware over GDB: start a debug server, set breakpoints and read memory and registers on the target."
       - docs/guides/request-replay.md

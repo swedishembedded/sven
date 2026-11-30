@@ -59,7 +59,6 @@ members = [
     "crates/acp",
     "crates/remote",
     "crates/wasm",
-    "crates/team",
     "crates/memory",
     "crates/executors",
     # Typed questions for a small decision model, the policy over its answers
@@ -195,9 +194,8 @@ sha2             = { workspace = true }
 hex              = { workspace = true }
 # ── Optional surfaces, gated by the `tui`/`network` cargo features below ──────
 sven-tui         = { path = "crates/tui", optional = true, default-features = false }
-# `network` bundles the ACP/MCP servers and the team surface behind one
+# `network` bundles the ACP/MCP servers and remote control behind one
 # feature flag rather than toggling them independently.
-sven-team        = { path = "crates/team", optional = true }
 sven-mcp         = { path = "crates/mcp", optional = true }
 sven-acp         = { path = "crates/acp", optional = true }
 sven-remote      = { path = "crates/remote", optional = true }
@@ -255,16 +253,14 @@ dbus = ["sven-bootstrap/dbus", "sven-sdk/dbus"]
 # Android device control: the `android` tool and the `ui-test` mode
 # (`sven agent-dispatch` with `mode: "ui-test"`).
 android = ["sven-bootstrap/android", "sven-sdk/android"]
-# Networked surfaces: the ACP and MCP servers (`sven acp`, `sven mcp`), the
-# team task surface (`sven team`) and remote control (`sven auth login`,
-# `sven rc`).
+# Networked surfaces: the ACP and MCP servers (`sven acp`, `sven mcp`) and
+# remote control (`sven auth login`, `sven rc`).
 network = [
     "dep:sven-acp",
     "dep:sven-control",
     "dep:sven-remote",
     "dep:sven-tools-exec",
     "dep:sven-mcp",
-    "dep:sven-team",
     "dep:tar",
 ]
 # Portable headless-only build: `sven`/`sven -f workflow.md` (CI mode),

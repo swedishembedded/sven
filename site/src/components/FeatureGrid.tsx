@@ -34,12 +34,6 @@ const FEATURES: Feature[] = [
       'An agent that connects to real hardware. Start debug servers, set breakpoints, inspect memory and registers - all from the same session where you wrote the code.',
   },
   {
-    icon: <NetworkIcon />,
-    title: 'Teams of Agents',
-    description:
-      'Start a team of agents with sven team: work sits on a shared task board and each member claims a task, executes it in its own git worktree, and reports back.',
-  },
-  {
     icon: <WorkflowIcon />,
     title: 'Markdown Workflows',
     description:

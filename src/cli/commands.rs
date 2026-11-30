@@ -16,7 +16,7 @@ use clap_complete::Shell;
 #[cfg(feature = "document")]
 use super::DocumentCommands;
 #[cfg(feature = "network")]
-use super::{AcpCommands, McpCommands, TeamCommands};
+use super::{AcpCommands, McpCommands};
 use super::{
     AgentCommands, AuthCommands, ConfigCommands, DecisionsCommands, DoctorCommands,
     HarnessCommands, IndexCommands, MediaCommands, QuestionsCommands, ReplayArgs, TaskCommands,
@@ -124,21 +124,6 @@ pub enum Commands {
     ///   sven rc --working-dir ~/src/project
     #[cfg(feature = "network")]
     Rc(super::rc::RcArgs),
-
-    /// Manage agent teams.
-    ///
-    ///   sven team list                     - list all teams
-    ///   sven team status <NAME>            - detailed team status
-    ///   sven team create --name <N>        - create a new team
-    ///   sven team start --file team.yaml   - spawn agents from definition
-    ///   sven team cleanup <NAME> --force   - remove team data
-    ///   sven team definitions              - list project team YAML files
-    ///   sven team init --name <N>          - generate a starter definition
-    #[cfg(feature = "network")]
-    Team {
-        #[command(subcommand)]
-        command: TeamCommands,
-    },
 
     /// Generate shell completion script
     Completions {
