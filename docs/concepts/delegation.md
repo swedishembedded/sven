@@ -316,7 +316,8 @@ keeper is a child subreaper, so every process started below it stays in its
 tree however it detaches (`nohup`, `setsid`, a double fork), and it reaps
 them all. When the agent ends, however it ends (killed outright included),
 the keeper ends everything left in its tree and exits as the agent did;
-SIGTERM and SIGHUP sent to it are passed to the agent. A `sven` started by
+SIGTERM, SIGHUP, and an interrupt another process sends it are passed to the
+agent (a terminal's Ctrl-C reaches the agent directly). A `sven` started by
 another one (a `task` sub-agent, or one a command started) is bound to it:
 its keeper ends its whole tree when that session ends. An agent whose keeper
 is killed outright ends its own descendants. So the root of every tree of

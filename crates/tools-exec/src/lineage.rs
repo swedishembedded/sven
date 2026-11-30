@@ -16,7 +16,9 @@
 //!
 //! - the agent ends, however it ends (SIGKILL included): the keeper kills
 //!   everything left in its tree and exits as the agent did;
-//! - SIGTERM or SIGHUP: forwarded to the agent, which ends as it would;
+//! - SIGTERM or SIGHUP, or an interrupt another process sent it alone:
+//!   forwarded to the agent, which ends as it would (a terminal's Ctrl-C
+//!   reaches the agent itself, with the whole group);
 //! - the session above it ends: a sven started by another one (by the `task`
 //!   tool, named in [`PARENT_ENV`], or by one of its commands, found as the
 //!   nearest sven among its ancestors) is bound to it, and the keeper kills
@@ -374,9 +376,17 @@ mod linux {
                 continue;
             }
             let signal = info.ssi_signo as i32;
-            // The terminal tells the whole group (the agent too); a
-            // termination asked of the keeper alone is passed on.
-            if signal == libc::SIGTERM || signal == libc::SIGHUP {
+            // SIGTERM and SIGHUP are passed on. An interrupt or quit the
+            // terminal raised reached the whole group, the agent too, and is
+            // not sent twice; one another process sent to this pid alone
+            // (`kill -INT`) is passed on as well.
+            let from_terminal = info.ssi_code == libc::SI_KERNEL;
+            let pass_on = match signal {
+                libc::SIGTERM | libc::SIGHUP => true,
+                libc::SIGINT | libc::SIGQUIT => !from_terminal,
+                _ => false,
+            };
+            if pass_on {
                 // SAFETY: a signal to the agent this process started.
                 unsafe { libc::kill(agent, signal) };
             }

@@ -245,3 +245,35 @@ fn a_sub_agents_command_ends_when_its_root_is_killed_outright() {
     reap(command);
     assert!(gone, "the sub-agent's command outlived the killed root");
 }
+
+/// The keeper is the process a caller started, so a signal sent to it alone
+/// (`kill -INT <pid>`, not a terminal's Ctrl-C, which the whole group gets)
+/// reaches the agent, which ends as it always did.
+#[test]
+fn an_interrupt_sent_to_the_run_reaches_the_agent() {
+    for signal in [libc::SIGINT, libc::SIGTERM] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = run(dir.path(), "run a slow command", "sleep 60");
+        wait_for_call(&mut child);
+        // SAFETY: a plain signal to the process this test started.
+        unsafe { libc::kill(child.id() as i32, signal) };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break Some(status);
+            }
+            if Instant::now() > deadline {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        if status.is_none() {
+            child.kill().ok();
+            child.wait().ok();
+        }
+        assert!(
+            status.is_some(),
+            "signal {signal} sent to the run did not end it"
+        );
+    }
+}
