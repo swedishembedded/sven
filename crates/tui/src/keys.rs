@@ -149,23 +149,6 @@ pub enum Action {
     /// Copy all chat content to the system clipboard (Y in chat pane).
     CopyAll,
 
-    // Team / multi-agent
-    /// Toggle the team picker overlay (Ctrl+a).
-    OpenTeamPicker,
-    /// Navigate down in the team picker list.
-    TeamPickerNext,
-    /// Navigate up in the team picker list.
-    TeamPickerPrev,
-    /// Confirm selection in the team picker (Enter).
-    TeamPickerSelect,
-    /// Close the team picker without switching (Esc).
-    TeamPickerClose,
-    /// Cycle the active view forward to the next teammate (Shift+Down).
-    CycleTeammateForward,
-    /// Cycle the active view backward to the previous teammate (Shift+Up).
-    CycleTeammateBackward,
-    /// Toggle the task list overlay (Ctrl+t when in team mode).
-    ToggleTaskList,
     /// Expand or collapse the highlighted chat item (Space, a click).
     ToggleChatItem,
     /// Expand the highlighted item; on an expanded run, step into it (l, →).
@@ -372,12 +355,6 @@ pub fn map_key(event: KeyEvent, cx: KeyContext) -> Option<Action> {
         KeyCode::F(1) => Some(Action::Help),
         KeyCode::F(4) => Some(Action::CycleMode),
         KeyCode::Char('t') if ctrl => Some(Action::OpenPager),
-        // Team / multi-agent controls
-        KeyCode::Char('a') if ctrl => Some(Action::OpenTeamPicker),
-        KeyCode::Down if shift => Some(Action::CycleTeammateForward),
-        KeyCode::Up if shift => Some(Action::CycleTeammateBackward),
-        // Alt+t - task list (distinct from Ctrl+t which opens the chat pager).
-        KeyCode::Char('t') if alt => Some(Action::ToggleTaskList),
 
         // ── Input pane ────────────────────────────────────────────────────────
         // ESC in the input pane: cancel ongoing edit, or clear the input box.
@@ -719,39 +696,6 @@ mod tests {
         );
     }
 
-    // ── Team / multi-agent key bindings ───────────────────────────────────────
-
-    #[test]
-    fn ctrl_a_opens_team_picker() {
-        assert_eq!(map_key(ctrl_key('a'), chat()), Some(Action::OpenTeamPicker));
-    }
-
-    #[test]
-    fn ctrl_a_in_input_opens_team_picker() {
-        assert_eq!(
-            map_key(ctrl_key('a'), input()),
-            Some(Action::OpenTeamPicker)
-        );
-    }
-
-    #[test]
-    fn shift_down_cycles_teammate_forward() {
-        let ev = key(KeyCode::Down, KeyModifiers::SHIFT);
-        assert_eq!(map_key(ev, chat()), Some(Action::CycleTeammateForward));
-    }
-
-    #[test]
-    fn shift_up_cycles_teammate_backward() {
-        let ev = key(KeyCode::Up, KeyModifiers::SHIFT);
-        assert_eq!(map_key(ev, chat()), Some(Action::CycleTeammateBackward));
-    }
-
-    #[test]
-    fn alt_t_opens_task_list() {
-        let ev = key(KeyCode::Char('t'), KeyModifiers::ALT);
-        assert_eq!(map_key(ev, chat()), Some(Action::ToggleTaskList));
-    }
-
     #[test]
     fn ctrl_g_toggles_voice_in_the_input_pane_only() {
         let ev = key(KeyCode::Char('g'), KeyModifiers::CONTROL);
@@ -769,12 +713,6 @@ mod tests {
     fn space_in_input_pane_types_char() {
         let ev = key(KeyCode::Char(' '), KeyModifiers::NONE);
         assert_eq!(map_key(ev, input()), Some(Action::InputChar(' ')));
-    }
-
-    #[test]
-    fn shift_down_in_input_pane_is_history_down() {
-        let ev = key(KeyCode::Down, KeyModifiers::SHIFT);
-        assert_eq!(map_key(ev, input()), Some(Action::CycleTeammateForward));
     }
 
     #[test]

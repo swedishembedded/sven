@@ -10,7 +10,7 @@
 //! without pulling in any frontend's plumbing.
 
 use sven_model::{Message, MessageContent, Role};
-use sven_vocab::{CollabEvent, CompactionStrategyUsed, TodoItem};
+use sven_vocab::{CompactionStrategyUsed, TodoItem};
 
 mod history;
 mod projection;
@@ -57,8 +57,6 @@ pub enum ChatSegment {
     /// the todo content from being injected between a `ToolCall` and its
     /// `ToolResult`, which would violate the API's structural invariant.
     TodoUpdate(Vec<TodoItem>),
-    /// A team collaboration lifecycle event (display-only, not sent to LLM).
-    CollabEvent(CollabEvent),
     /// Collapsible summary of work delegated to a teammate.
     DelegateSummary {
         to_name: String,
@@ -73,59 +71,6 @@ pub enum ChatSegment {
         /// The segments inside the delegate subtree (tool call + result).
         inner: Vec<ChatSegment>,
     },
-}
-
-/// Format a [`CollabEvent`] into a single display line, e.g. for a
-/// [`ChatSegment::CollabEvent`] entry or a short preview.
-pub fn format_collab_event(event: &CollabEvent) -> String {
-    match event {
-        CollabEvent::TeammateSpawned { name, role } => {
-            format!("● spawned {name} [{role}]")
-        }
-        CollabEvent::TaskDelegated {
-            task_id,
-            to_name,
-            task_title,
-        } => {
-            format!("→ delegated \"{task_title}\" to {to_name} [{task_id}]")
-        }
-        CollabEvent::WaitingForTeammates { names } => {
-            format!("⏳ waiting for: {}", names.join(", "))
-        }
-        CollabEvent::TeammateFinished {
-            name,
-            task_id,
-            status,
-        } => {
-            let icon = if status == "completed" { "✓" } else { "✗" };
-            format!("{icon} {name} finished task [{task_id}]: {status}")
-        }
-        CollabEvent::TeammateMessage { from, preview } => {
-            format!("💬 {from}: {preview}")
-        }
-        CollabEvent::TeammateIdle { name } => {
-            format!("○ {name} is idle - no more tasks")
-        }
-        CollabEvent::TeamCreated { team_name } => {
-            format!("⬡ team '{team_name}' created")
-        }
-        CollabEvent::TeamCleanedUp { team_name } => {
-            format!("⬡ team '{team_name}' cleaned up")
-        }
-        CollabEvent::PlanSubmitted { name, task_id } => {
-            format!("📋 {name} submitted plan for review [task {task_id}]")
-        }
-        CollabEvent::PlanApproved { name, task_id } => {
-            format!("✓ plan approved for {name} [task {task_id}] - implementing")
-        }
-        CollabEvent::PlanRejected {
-            name,
-            task_id,
-            feedback,
-        } => {
-            format!("✗ plan rejected for {name} [task {task_id}]: {feedback}")
-        }
-    }
 }
 
 /// Return the segment index whose line range contains `line`, or `None` when
@@ -157,7 +102,6 @@ pub fn segment_is_removable(seg: &ChatSegment) -> bool {
         ChatSegment::ContextCompacted { .. }
         | ChatSegment::Error(_)
         | ChatSegment::TodoUpdate(_)
-        | ChatSegment::CollabEvent(_)
         | ChatSegment::DelegateSummary { .. } => false,
     }
 }
@@ -222,7 +166,6 @@ pub fn segment_short_preview(seg: Option<&ChatSegment>) -> String {
         Some(ChatSegment::TodoUpdate(todos)) => {
             return format!("(todo update · {} items)", todos.len())
         }
-        Some(ChatSegment::CollabEvent(ev)) => return format_collab_event(ev),
         Some(ChatSegment::DelegateSummary {
             to_name,
             task_title,
@@ -290,7 +233,7 @@ fn sanitize_tool_groups(messages: Vec<Message>) -> Vec<Message> {
 }
 
 /// Collect the `Message` objects from a segment slice, skipping non-message
-/// entries (ContextCompacted, Error, Thinking, TodoUpdate, CollabEvent,
+/// entries (ContextCompacted, Error, Thinking, TodoUpdate,
 /// DelegateSummary). Used when building the payload for a Resubmit request.
 pub fn messages_for_resubmit(segments: &[ChatSegment]) -> Vec<Message> {
     let raw: Vec<Message> = segments

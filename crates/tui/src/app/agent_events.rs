@@ -459,12 +459,6 @@ impl App {
                 let resolved = self.config.resolve_model(&model_str);
                 self.session.stage_model(resolved);
             }
-            AgentEvent::CollabEvent(ev) => {
-                self.chat.push_segment(ChatSegment::CollabEvent(ev));
-                self.save_history_async();
-                self.rerender_chat().await;
-                self.scroll_to_bottom();
-            }
             AgentEvent::DelegateSummary {
                 to_name,
                 task_title,

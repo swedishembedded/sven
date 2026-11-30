@@ -402,7 +402,6 @@ pub(super) fn handle_event(event: AgentEvent, s: &mut StepState<'_>) {
         }
         AgentEvent::TurnComplete
         | AgentEvent::QuestionAnswer { .. }
-        | AgentEvent::CollabEvent(_)
         | AgentEvent::TitleGenerated(_)
         | AgentEvent::Transition { .. }
         | AgentEvent::EventsDropped { .. }

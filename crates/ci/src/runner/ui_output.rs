@@ -552,8 +552,7 @@ pub(super) fn handle_ui_event(ev: UiEvent, state: &mut CiOutState) -> Option<i32
         // QuestionAnswer never fires in headless mode (nothing here ever
         // posts an answer back through this event); TitleGenerated has no
         // headless stdout/stderr representation.
-        UiEvent::CollabEvent(_)
-        | UiEvent::PeerList(_)
+        UiEvent::PeerList(_)
         | UiEvent::QuestionAnswer { .. }
         | UiEvent::TitleGenerated(_)
         | UiEvent::EventsDropped { .. } => {}

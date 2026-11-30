@@ -297,11 +297,6 @@ impl SessionEntry {
                     });
                 }
             }
-            Ev::CollabEvent(ev) => {
-                if let Some(chat) = &mut self.stored_chat {
-                    chat.push_segment(crate::chat::segment::ChatSegment::CollabEvent(ev.clone()));
-                }
-            }
             Ev::DelegateSummary {
                 to_name,
                 task_title,

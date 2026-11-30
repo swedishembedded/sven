@@ -49,26 +49,6 @@ impl App {
                     return false;
                 }
 
-                // Team picker overlay intercepts keys - all mutations route
-                // through dispatch() so the logic lives in exactly one place.
-                if self.ui.show_team_picker {
-                    use crossterm::event::{KeyCode, KeyModifiers};
-                    let action = match k.code {
-                        KeyCode::Esc | KeyCode::Char('q') => Some(Action::TeamPickerClose),
-                        KeyCode::Down | KeyCode::Char('j') => Some(Action::TeamPickerNext),
-                        KeyCode::Up | KeyCode::Char('k') => Some(Action::TeamPickerPrev),
-                        KeyCode::Enter => Some(Action::TeamPickerSelect),
-                        // Ctrl+a again closes.
-                        KeyCode::Char('a') if k.modifiers.contains(KeyModifiers::CONTROL) => {
-                            Some(Action::TeamPickerClose)
-                        }
-                        _ => None,
-                    };
-                    if let Some(a) = action {
-                        return self.dispatch(a).await;
-                    }
-                    return false;
-                }
                 // Session picker overlay (`/resume`) intercepts keys the same way.
                 if self.ui.show_session_picker {
                     if let Some(a) = crate::keys::map_session_picker_key(k.code) {

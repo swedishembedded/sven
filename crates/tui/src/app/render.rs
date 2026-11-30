@@ -349,18 +349,6 @@ impl App {
             frame.render_widget(HelpOverlay { ascii }, frame.area());
         }
 
-        // ── Team picker overlay ───────────────────────────────────────────────
-        if self.ui.show_team_picker {
-            frame.render_widget(
-                crate::ui::TeamPickerOverlay {
-                    entries: &self.ui.team_picker_entries,
-                    state: &mut self.ui.team_picker_state,
-                    ascii,
-                },
-                frame.area(),
-            );
-        }
-
         // ── Question modal ────────────────────────────────────────────────────
         if let Some(modal) = &self.ui.question_modal {
             let result = QuestionModalView {

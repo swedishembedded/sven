@@ -12,7 +12,7 @@
 //!
 //! [`SessionEvent`] is the unified session-event stream (re-exported as
 //! `sven_machines::AgentEvent` and `sven_hsm::UiEvent`) and its payload types
-//! ([`AgentMode`], [`TodoItem`], [`SubagentUpdate`], [`CollabEvent`],
+//! ([`AgentMode`], [`TodoItem`], [`SubagentUpdate`],
 //! [`PeerInfo`], [`CompactionStrategyUsed`]) live here for the same reason.
 //!
 //! [`provenance`] holds the origin vocabulary a resolving tool attaches to its
@@ -517,59 +517,6 @@ pub enum SubagentUpdate {
     },
 }
 
-/// A collaboration event that can be recorded as a `ChatSegment::CollabEvent`.
-///
-/// These are display-only entries that track the lifecycle of team operations
-/// without adding them to the LLM context.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum CollabEvent {
-    TeammateSpawned {
-        name: String,
-        role: String,
-    },
-    TaskDelegated {
-        task_id: String,
-        to_name: String,
-        task_title: String,
-    },
-    WaitingForTeammates {
-        names: Vec<String>,
-    },
-    TeammateFinished {
-        name: String,
-        task_id: String,
-        /// `"completed"`, `"failed"`, or `"cancelled"`.
-        status: String,
-    },
-    TeammateMessage {
-        from: String,
-        /// First ~60 chars of the message (inline preview).
-        preview: String,
-    },
-    TeammateIdle {
-        name: String,
-    },
-    TeamCreated {
-        team_name: String,
-    },
-    TeamCleanedUp {
-        team_name: String,
-    },
-    PlanSubmitted {
-        name: String,
-        task_id: String,
-    },
-    PlanApproved {
-        name: String,
-        task_id: String,
-    },
-    PlanRejected {
-        name: String,
-        task_id: String,
-        feedback: String,
-    },
-}
-
 /// The single, unified session event stream.
 ///
 /// One enum serves both the kernel's outward observation plane and every
@@ -758,8 +705,6 @@ pub enum SessionEvent {
     QuestionAnswer { id: String, answer: String },
     /// Chat title generated from the first user message (LLM, low max_tokens).
     TitleGenerated(String),
-    /// A team lifecycle event to be shown in the chat as a collapsible segment.
-    CollabEvent(CollabEvent),
     /// A completed delegate subtree - rendered as a collapsible summary segment.
     DelegateSummary {
         to_name: String,

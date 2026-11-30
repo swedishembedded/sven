@@ -7,13 +7,15 @@ Scope: what a person controls about the agents a session starts and reaches: who
 
 ## Done
 
+- `sven team` and the collaboration surface only it fed are deleted: the
+  team crate and its CLI, the hidden team-member flags, the team slash
+  commands, the TUI team picker and the collaboration session event.
 - Turn origin (`crates/machines/src/machines/turn_origin.rs`): a turn a host
   notice started is not the person's; a person-only tool (`set_goal`) it
   proposes is refused before it runs and answered with the reason.
 
 ## Left
 
-- Delete `sven team` and the collaboration surface only it feeds.
 - Root lifetime: every agent process is a root or bound to a live root and
   ends with it (SIGKILL included), with a TLA+ model of the lifetime protocol.
 - Subagent policy: model allow list, model per mode, parallel limit (default

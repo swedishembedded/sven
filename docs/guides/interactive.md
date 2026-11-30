@@ -269,14 +269,6 @@ the buffer content as a message.
 
 ---
 
-### Teams
-
-When a team is active, `Ctrl+A` opens the team picker (also `/agents`),
-`Shift+Down` / `Shift+Up` cycle between teammate views, and `Alt+T` shows the task
-list (also `/tasks`). See [Teams](teams.md).
-
----
-
 ## Modes and approval
 
 The status bar shows the current mode. `F4` cycles
@@ -443,10 +435,6 @@ names and arguments, and `Shift+Tab` cycles backwards.
 | `/tools` | Show all available tools with descriptions and parameter counts. |
 | `/mcp [list\|enable\|disable\|auth] [name]` | Show and manage MCP servers; `auth` starts OAuth sign-in for a server. |
 | `/architect [request]` | Send a message that asks the agent to plan and specify changes and delegate the implementation to an editor agent. |
-| `/approve [task_id]` | Approve a teammate's pending plan (team mode). |
-| `/reject [task_id] [reason]` | Reject a plan with feedback (team mode). |
-| `/agents` | Show the team members overlay (also `Ctrl+A`). |
-| `/tasks` | Show the current team task list (also `Alt+T`). |
 | `/quit` | Exit sven. In the Neovim buffer, use `:q` or `:qa`. |
 
 ### Custom commands

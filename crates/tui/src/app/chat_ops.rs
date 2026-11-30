@@ -128,7 +128,7 @@ impl App {
 
     /// `true` iff the active chat has anything worth persisting (mirrors the
     /// old `records.is_empty()` early-return: display-only segments like
-    /// `TodoUpdate`/`CollabEvent`/`Error` never count).
+    /// `TodoUpdate`/`Error` never count).
     fn active_chat_has_persistable_content(&self) -> bool {
         self.chat.segments().iter().any(|seg| {
             matches!(

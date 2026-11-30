@@ -53,7 +53,6 @@ pub fn reduce_history(ev: &SessionEvent, history: &mut Vec<Message>) {
         | SessionEvent::Question { .. }
         | SessionEvent::QuestionAnswer { .. }
         | SessionEvent::TitleGenerated(_)
-        | SessionEvent::CollabEvent(_)
         | SessionEvent::DelegateSummary { .. }
         | SessionEvent::SubagentStarted { .. }
         | SessionEvent::SubagentEvent { .. }

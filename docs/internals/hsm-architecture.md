@@ -348,7 +348,7 @@ Aborted { partial_text }            // run aborted; carries streamed-but-uncommi
 Error(String)
 TodoUpdate(items) / ModeChanged(mode) / ModelChanged(model)
 Question { id, questions } / QuestionAnswer { id, answer }
-TitleGenerated / CollabEvent / DelegateSummary / PeerList
+TitleGenerated / DelegateSummary / PeerList
 SubagentStarted / SubagentEvent     // `task` sub-agents
 Transition { from, to, event }      // full transition trace, emitted after every dispatch
 Harness { run_id, event }           // harness lifecycle events

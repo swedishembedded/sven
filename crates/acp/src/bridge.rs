@@ -197,7 +197,6 @@ pub fn agent_event_to_session_update(event: &AgentEvent) -> Option<SessionUpdate
         | AgentEvent::ContextCompacted { .. }
         | AgentEvent::Question { .. }
         | AgentEvent::QuestionAnswer { .. }
-        | AgentEvent::CollabEvent(_)
         | AgentEvent::TitleGenerated(_)
         | AgentEvent::DelegateSummary { .. }
         | AgentEvent::SubagentStarted { .. }

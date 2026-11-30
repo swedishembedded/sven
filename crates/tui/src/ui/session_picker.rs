@@ -4,9 +4,8 @@
 //! Full-screen session picker overlay for `/resume` - lists saved
 //! conversations and lets the user reload one via `App::switch_session`.
 //!
-//! Unlike [`super::team_picker::TeamPickerOverlay`] (a small centered popup),
-//! this fills the whole frame with no side borders - consistent with the
-//! rest of the TUI's "no floating controls" design.
+//! It fills the whole frame with no side borders - consistent with the rest
+//! of the TUI's "no floating controls" design.
 
 use ratatui::{
     buffer::Buffer,

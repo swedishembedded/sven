@@ -24,7 +24,6 @@ pub(crate) mod queue_panel;
 pub(crate) mod search_bar;
 pub(crate) mod session_picker;
 pub(crate) mod status_bar;
-pub(crate) mod team_picker;
 pub(crate) mod theme;
 pub(crate) mod toast;
 pub(crate) mod tool_renderer;
@@ -44,7 +43,6 @@ pub(crate) use queue_panel::{QueueItem, QueuePanel};
 pub(crate) use search_bar::SearchBar;
 pub(crate) use session_picker::{SessionPickerOverlay, SessionPickerState};
 pub(crate) use status_bar::StatusBar;
-pub(crate) use team_picker::TeamPickerOverlay;
 pub(crate) use theme::open_pane_block;
 #[allow(unused)]
 pub(crate) use theme::pane_block;

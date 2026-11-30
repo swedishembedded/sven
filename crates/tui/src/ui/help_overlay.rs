@@ -57,10 +57,6 @@ const BINDINGS: &[(&str, &str, bool)] = &[
     ("F1", "Toggle this help", false),
     ("F4", "Cycle agent mode", false),
     ("Esc", "Cancel / close overlay", false),
-    ("── Team (multi-agent) ──", "", true),
-    ("^a", "Open team picker", false),
-    ("Shift+↓/↑", "Cycle teammate views", false),
-    ("Alt+t", "Toggle task list overlay", false),
 ];
 
 pub struct HelpOverlay {

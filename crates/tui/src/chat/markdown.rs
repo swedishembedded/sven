@@ -98,10 +98,6 @@ pub fn segment_to_markdown(seg: &ChatSegment, tool_args_cache: &HashMap<String, 
             )
         }
         ChatSegment::TodoUpdate(todos) => format_todos_markdown(todos),
-        ChatSegment::CollabEvent(ev) => {
-            let line = sven_turn::prompts::format_collab_event(ev);
-            format!("\n*{line}*\n")
-        }
         ChatSegment::DelegateSummary {
             to_name,
             task_title,
@@ -198,7 +194,6 @@ pub fn segment_bar_style(seg: &ChatSegment) -> (Option<Style>, bool) {
         ChatSegment::Error(_) => (Some(Style::default().fg(BAR_ERROR)), false),
         ChatSegment::ContextCompacted { .. } => (Some(Style::default().fg(BAR_COMPACT)), false),
         ChatSegment::TodoUpdate(_) => (Some(Style::default().fg(BAR_COMPACT)), true),
-        ChatSegment::CollabEvent(_) => (Some(Style::default().fg(BAR_COMPACT)), true),
         ChatSegment::DelegateSummary { .. } => (Some(Style::default().fg(BAR_TOOL)), false),
     }
 }

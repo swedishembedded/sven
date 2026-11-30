@@ -46,7 +46,7 @@ pub use fork::{
     apply_summary, estimate_tokens, plan_fork, ForkPlan, COMPACTION_PROMPT, FORK_MARGIN_TOKENS,
 };
 pub use oneshot::complete_text;
-pub use prompts::{system_prompt, CollabEvent};
+pub use prompts::system_prompt;
 pub use runtime_context::AgentRuntimeContext;
 pub use stall::{StallLimits, NOTICE_INTERVAL};
 pub use stream_turn::{

@@ -4,6 +4,7 @@
 //! Built-in slash commands shipped with sven.
 
 pub mod abort;
+pub mod architect;
 pub mod clear;
 pub mod compact;
 pub mod goal;
@@ -16,5 +17,4 @@ pub mod provider;
 pub mod quit;
 pub mod refresh;
 pub mod resume;
-pub mod team;
 pub mod think_limit;

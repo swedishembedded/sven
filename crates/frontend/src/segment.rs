@@ -7,7 +7,7 @@
 //! depending on `sven-frontend`'s tokio-based agent-wiring plumbing.
 
 pub use sven_session_model::{
-    format_collab_event, messages_for_resubmit, segment_at_line, segment_editable_text,
-    segment_is_removable, segment_is_rerunnable, segment_short_preview, segment_tool_call_id,
+    messages_for_resubmit, segment_at_line, segment_editable_text, segment_is_removable,
+    segment_is_rerunnable, segment_short_preview, segment_tool_call_id,
     tool_result_insert_position, tool_runs, ChatSegment, ToolRun,
 };

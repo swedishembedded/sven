@@ -355,19 +355,6 @@ pub fn build_agents_section(agents: &[AgentInfo]) -> String {
     )
 }
 
-/// Format a collab event as a compact, styled line for the chat pane.
-///
-/// Called by the TUI when rendering `ChatSegment::CollabEvent` entries.
-/// Returns a short human-readable summary, e.g.:
-/// `"● spawned security-reviewer [reviewer]"`.
-pub use sven_session_model::format_collab_event;
-
-/// A collaboration event that can be recorded as a `ChatSegment::CollabEvent`.
-///
-/// These are display-only entries that track the lifecycle of team operations
-/// without adding them to the LLM context.
-pub use sven_vocab::CollabEvent;
-
 // ─── Knowledge section ────────────────────────────────────────────────────────
 
 /// Maximum total characters for the `<knowledge_base>` block.
