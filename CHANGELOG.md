@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **control**, **remote**: `notify` may name the answer the server began for the turn it starts (`answer_id`, as on `send_input`); `sven rc` runs that turn as the answer, so its events and tool approval requests carry it and a conversation that approves its owner's tool runs approves them. Absent, as from an older server, the turn names none.
 - **vocab**, **control**, **remote**, **sdk**: a notice can come from another agent session of the same person (`NoticeFrom::Peer`, `origin: "peer"` on `notify`): it is framed as a peer's message that grants nothing, shown as `[sven:peer]` headless, and the host says `peer-notice` among its capabilities. `Turn::Notice` gains `from` (absent on the wire for the system's own).
 - **lineage**: every sven runs under a keeper that ends whatever the run started, however it detached, when the run ends (Linux).
 - **session-model**, **ci**: a conversation file's `## Tool` envelope holds the call's argument text as the model wrote it (`"arguments": "<text>"`, replacing the parsed `"args"` object), so a conversation read back sends each call as it was; the headless runner writes the section from the filed reply.

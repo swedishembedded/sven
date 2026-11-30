@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::answers::Input;
+use super::commands::NoticeTurn;
 use super::upload::Upload;
 use super::{slash, SessionActor, SessionCommand, SessionContext, SESSION_QUEUE};
 
@@ -174,15 +175,21 @@ async fn route(
             session_id,
             event,
             start_turn,
+            answer_id,
             origin,
         } => {
             if let Err(e) = event.validate() {
                 tracing::warn!("session {session_id}: a notice was refused: {e}");
                 return;
             }
+            let turn = if start_turn {
+                NoticeTurn::Now { answer_id }
+            } else {
+                NoticeTurn::Later
+            };
             (
                 session_id,
-                SessionCommand::Notice(event.sent_by(origin), start_turn),
+                SessionCommand::Notice(event.sent_by(origin), turn),
             )
         }
         ControlCommand::CancelSession {

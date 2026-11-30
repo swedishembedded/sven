@@ -38,6 +38,7 @@ use crate::client::RemoteClient;
 use crate::login::RemoteLogin;
 use crate::sessions::{opening, SessionStore, CONTINUE_INTERRUPTED};
 use answers::{sleep_until, Answers};
+use commands::NoticeTurn;
 use upload::{upload_loop, Upload};
 
 mod activity;
@@ -239,7 +240,7 @@ enum SessionCommand {
     Model(String),
     Input(answers::Input),
     /// The server tells the conversation something (`notify`).
-    Notice(sven_vocab::Notice, bool),
+    Notice(sven_vocab::Notice, NoticeTurn),
     /// Let go of the session to free what it holds: its record is saved and
     /// the actor ends; the next command for it starts it again from that
     /// record (`router::release_idle`). Sent only while no turn runs.
@@ -299,7 +300,7 @@ struct SessionActor {
     answers: Answers,
     /// Notices that arrived while a turn ran, told when it ends
     /// (`commands.rs`).
-    held_notices: std::collections::VecDeque<(sven_vocab::Notice, bool)>,
+    held_notices: std::collections::VecDeque<(sven_vocab::Notice, NoticeTurn)>,
     work_log: activity::Activity,
     /// The answer of the input being handled, and whether the session was
     /// asked to end it (else the host ends it itself).
@@ -429,7 +430,7 @@ impl SessionActor {
                     self.take(input).await;
                 }
             }
-            SessionCommand::Notice(notice, start_turn) => self.notice(notice, start_turn).await,
+            SessionCommand::Notice(notice, turn) => self.notice(notice, turn).await,
             SessionCommand::Decide { call_id, answer } => {
                 if !self.approvals.decide(&call_id, answer) {
                     tracing::debug!(
@@ -1214,15 +1215,16 @@ mod tests {
 
     /// Spec: the server's `notify` is told to the conversation as a notice, not
     /// as the person's message. It starts no turn unless asked; one that
-    /// arrives while a turn runs is held until the turn ends; and the kept
-    /// conversation holds it as the host's.
+    /// arrives while a turn runs is held until the turn ends; the turn it
+    /// starts is the answer the server named, which its tool requests carry;
+    /// and the kept conversation holds it as the host's.
     #[tokio::test]
     async fn a_notice_is_told_as_a_notice_and_starts_a_turn_only_when_asked() {
         let dir = tempfile::tempdir().unwrap();
         let mut actor = running_session(dir.path()).await;
         let notice = sven_vocab::Notice::new("job.finished", "The render is ready.").unwrap();
 
-        actor.notice(notice.clone(), false).await;
+        actor.notice(notice.clone(), NoticeTurn::Later).await;
         assert!(!actor.working, "no turn was asked for");
         loop {
             let event = tokio::time::timeout(Duration::from_secs(10), actor.events_rx.recv())
@@ -1249,9 +1251,22 @@ mod tests {
 
         // Asked for a turn, the session answers it, and a notice told while
         // that turn runs waits for the turn's end.
-        actor.notice(notice.clone(), true).await;
+        let answer_id = Some("wake-answer".to_string());
+        actor
+            .notice(
+                notice.clone(),
+                NoticeTurn::Now {
+                    answer_id: answer_id.clone(),
+                },
+            )
+            .await;
         assert!(actor.working);
-        actor.notice(notice.clone(), false).await;
+        assert_eq!(
+            actor.turn.get().answer_id,
+            answer_id,
+            "the turn is the named answer"
+        );
+        actor.notice(notice.clone(), NoticeTurn::Later).await;
         assert_eq!(actor.held_notices.len(), 1);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
         loop {

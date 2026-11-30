@@ -154,7 +154,11 @@ they were. Every client of the conversation gets it as a `notice` session
 event (`{"Notice":{"kind":...,"text":...}}`), not as a message of the
 person, and traces and transcripts keep it apart from what the person said.
 No turn starts unless `start_turn` is true; then the session answers the
-notice like a message, ending with `TurnComplete`. A notice that arrives
+notice like a message, ending with `TurnComplete`. With it the server may name
+the answer it began for that turn (`answer_id`, as on `send_input`): the
+turn's events and tool approval requests carry it, so the server judges them
+as that answer's, and a conversation set to approve its owner's tool runs
+approves them. A notice that arrives
 while a turn runs is held (up to 16) and told when it ends, and one for a
 conversation not open yet is kept with it.
 

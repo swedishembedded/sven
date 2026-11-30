@@ -118,6 +118,13 @@ pub enum ControlCommand {
         /// The host wants the agent to answer now. Absent: it does not.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         start_turn: bool,
+        /// The answer the server began for the turn `start_turn` asks for:
+        /// the host tags the turn's events and tool approvals with it, as
+        /// for a `SendInput`, so the server judges them as that answer's (a
+        /// conversation that approves its owner's tool runs approves them).
+        /// Absent from an older server: the turn names no answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answer_id: Option<String>,
         /// `peer`: another agent session of the same person sent it, which
         /// the host files as a peer's message (sent only to a host that says
         /// `peer-notice`). Absent: the system's own.
@@ -765,6 +772,23 @@ mod tests {
                 start_turn: true,
                 ..
             })
+        ));
+        // The turn's answer, when the server names one, as for an input.
+        let named: ControlCommand = serde_json::from_str(&wire.replace(
+            r#""event""#,
+            r#""start_turn":true,"answer_id":"a7","event""#,
+        ))
+        .unwrap();
+        assert!(matches!(
+            named,
+            ControlCommand::Notify { answer_id: Some(ref a), .. } if a == "a7"
+        ));
+        assert!(matches!(
+            asked,
+            ControlCommand::Notify {
+                answer_id: None,
+                ..
+            }
         ));
     }
 

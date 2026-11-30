@@ -22,6 +22,16 @@ use crate::printable::printable;
 /// The most notices held for a session while its turn runs.
 const MAX_HELD_NOTICES: usize = 16;
 
+/// What a server's `notify` asks of the session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum NoticeTurn {
+    /// Nothing now: the agent reads the notice with its next turn.
+    Later,
+    /// Answer it now, as the answer the server began for it (an older server
+    /// names none).
+    Now { answer_id: Option<String> },
+}
+
 impl SessionActor {
     /// `/compact`: the session summarises its conversation now. The answer
     /// is the kernel's own: `ContextCompacted` with the summary, or a warning
@@ -62,13 +72,13 @@ impl SessionActor {
     /// answers it only when the server asked for a turn. While a turn runs it
     /// is held (a message cannot be slipped between a tool call and its
     /// result) and told when the turn ends.
-    pub(super) async fn notice(&mut self, notice: Notice, start_turn: bool) {
+    pub(super) async fn notice(&mut self, notice: Notice, turn: NoticeTurn) {
         if self.working {
             if self.held_notices.len() >= MAX_HELD_NOTICES {
                 tracing::warn!("session {}: too many notices held; dropped one", self.id);
                 return;
             }
-            self.held_notices.push_back((notice, start_turn));
+            self.held_notices.push_back((notice, turn));
             return;
         }
         println!(
@@ -77,26 +87,29 @@ impl SessionActor {
             printable(&notice.kind),
             printable(notice.text.lines().next().unwrap_or_default())
         );
-        if let Err(e) = self.deliver_notice(notice, start_turn).await {
+        let starts = matches!(turn, NoticeTurn::Now { .. });
+        if let Err(e) = self.deliver_notice(notice, turn).await {
             tracing::warn!("session {}: a notice was not delivered: {e:#}", self.id);
-            if start_turn {
+            if starts {
                 self.fail(&format!("{e:#}")).await;
             }
         }
+        self.asking = None;
     }
 
     /// Tells the notices held during a turn, oldest first, until one starts
     /// a turn of its own.
     pub(super) async fn tell_held_notices(&mut self) {
         while !self.working {
-            let Some((notice, start_turn)) = self.held_notices.pop_front() else {
+            let Some((notice, turn)) = self.held_notices.pop_front() else {
                 return;
             };
-            self.notice(notice, start_turn).await;
+            self.notice(notice, turn).await;
         }
     }
 
-    async fn deliver_notice(&mut self, notice: Notice, start_turn: bool) -> anyhow::Result<()> {
+    async fn deliver_notice(&mut self, notice: Notice, turn: NoticeTurn) -> anyhow::Result<()> {
+        let start_turn = matches!(turn, NoticeTurn::Now { .. });
         // No live session and no turn wanted: the conversation kept gains it,
         // and the session that opens on it next finds it there.
         if self.controller.is_none() && !start_turn {
@@ -105,12 +118,13 @@ impl SessionActor {
             return Ok(());
         }
         self.ensure_controller().await?;
-        if start_turn {
+        if let NoticeTurn::Now { answer_id } = turn {
             self.state(SessionState::Running).await;
-            self.asking = None;
-            // The site's own turn (a wake, a job done): the owner's, naming no
-            // answer of a person's.
-            self.start_turn(None, false);
+            // The site's own turn (a wake, another of the person's sessions):
+            // the owner's, as the answer the site began for it, so its tool
+            // requests are judged as that answer's.
+            self.asking = answer_id;
+            self.start_turn(self.asking.clone(), false);
             self.expect_ending();
         }
         let Some(controller) = &self.controller else {
