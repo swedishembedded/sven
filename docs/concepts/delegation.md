@@ -267,6 +267,47 @@ A `task` sub-agent never holds more than the session that started it:
 These limits are enforced at the system level, not by the model.  No prompt
 can override them.
 
+## Sub-agent policy
+
+The person decides which models the session's sub-agents run on and how many
+run at once; sven enforces it for every `task` call, `plan_tasks` children
+included, whatever the model asks for. Said in a sentence, the agent sets it
+with `set_subagent_policy`, which the kernel runs only in a turn the person
+started: a schedule, a case or another session's message cannot change it.
+
+- **Models.** With an allowed list, a sub-agent the model starts on another
+  model is refused with the allowed ones named; one that would run on a model
+  by default that is not allowed runs on the first allowed instead. A model
+  named without its provider (`sonnet` for `anthropic/sonnet`) is the same.
+- **Model per mode.** A mode or persona can have its own model, which comes
+  after a model the call names and before the persona's own `model:` and the
+  session's.
+- **How many at once.** At most 8 unless the person says otherwise; a call
+  over the limit waits for another sub-agent to finish and says so in its
+  result. `0` starts none; `unlimited` takes no limit, and the agent is still
+  told to start only as many as the work has independent parts.
+- **Asking.** `task {"action": "agents"}` begins with the policy in force.
+
+The policy lives with the session's process; a session that restarts starts
+from the defaults again.
+
+| The person says | What happens |
+|---|---|
+| Consult `<model>` agent on Z | one `task` on that model (refused, with the allowed ones named, when a list excludes it) |
+| Get a second opinion from `<model>` on this diff | a read-only (`research`) `task` on that model |
+| When you start subagents you must only use model X, Y or Z | `models: [X, Y, Z]` |
+| Only use model Z when starting subagents | `models: [Z]` |
+| Allow model W for subagents as well | the list with W added |
+| You should use model X when running research agent | `mode_models: {research: X}` |
+| Use model Y for the code-reviewer subagent | `mode_models: {code-reviewer: Y}` |
+| Use X for research and Y for everything else | `mode_models: {research: X}`, `models: [X, Y]` |
+| Limit number of parallel subagents to maximum 2 | `max_parallel: 2` |
+| Run subagents one at a time | `max_parallel: 1` |
+| You have unlimited subagents | `max_parallel: "unlimited"` |
+| Don't use subagents in this session | `max_parallel: 0` |
+| Go back to the default subagent settings | `reset` |
+| What are the current subagent limits? | `task {"action": "agents"}` |
+
 ## Lifetime
 
 Nothing an agent starts outlives the session that started it. On Linux every

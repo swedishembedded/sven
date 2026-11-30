@@ -94,7 +94,7 @@ pub(super) struct Resolved {
 /// discovered subagent persona.
 ///
 /// A persona match prepends its `content` (system prompt) to `prompt`, carries
-/// its `model` through for [`effective_model`], and maps `readonly` to an ACP
+/// its `model` through for `SessionSubagents::model_for`, and maps `readonly` to an ACP
 /// mode: `true` -> `research` (read-only tool profile), `false` -> `agent`
 /// (full read/write tool profile). Built-in mode names always take priority
 /// over a same-named persona.
@@ -130,15 +130,4 @@ pub(super) fn resolve_mode_and_prompt(
         "unknown mode '{mode}'. Valid options: {}",
         valid.join(", ")
     ))
-}
-
-/// Pick the model a sub-agent runs on, most specific wins: the caller's
-/// explicit `model` argument, then the persona's `model:` front-matter, then
-/// the session's own model.  `None` leaves the child to its own default.
-pub(super) fn effective_model(
-    explicit: Option<String>,
-    persona: Option<String>,
-    session_default: Option<String>,
-) -> Option<String> {
-    explicit.or(persona).or(session_default)
 }

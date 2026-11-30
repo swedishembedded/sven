@@ -35,13 +35,17 @@ use sven_turn::ledger::schema_tokens;
 /// when every tool took the optional intent a call is labelled by
 /// (`sven_vocab::intent`, ~16 a tool), and from 4 705 when the system
 /// prompt's advice about tools moved into the descriptions of the tools it
-/// is about (shell, grep, skill, ask_question; the prompt no longer holds it).
-const CODING_CEILING: u32 = 4_760;
+/// is about (shell, grep, skill, ask_question; the prompt no longer holds it),
+/// and from 4 760 when every session gained the person's sub-agent policy
+/// (`set_subagent_policy`, ~144; deferred where tools are, so a session that
+/// defers pays only its summary).
+const CODING_CEILING: u32 = 4_905;
 /// Estimated tokens of every definition `Toolset::research()` offers. Raised
 /// from 2 390 for the same two goal tools, from 2 680 for the same growth of
-/// `task`, from 2 850 for the same intent, and from 3 070 for the same
-/// advice moved out of the system prompt.
-const RESEARCH_CEILING: u32 = 3_095;
+/// `task`, from 2 850 for the same intent, from 3 070 for the same
+/// advice moved out of the system prompt, and from 3 095 for the same
+/// sub-agent policy.
+const RESEARCH_CEILING: u32 = 3_240;
 
 /// The definitions the model was offered on its first request.
 async fn offered(toolset: Toolset, home: &std::path::Path) -> Vec<ToolSchema> {

@@ -12,7 +12,7 @@
 //! firing, a case, another session's message). A notice is never the person
 //! speaking, so a turn it started may use the session's tools under their
 //! usual approval rules but not the setters that change what the session
-//! itself does (its standing goal). Such a call is refused when the model
+//! itself does (its standing goal, its sub-agent policy). Such a call is refused when the model
 //! proposes it, never run, and the model's next request answers it with the
 //! reason: the guarantee does not depend on the tool, the prompt or the
 //! model.
@@ -21,13 +21,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sven_hsm::{Context, Effect};
 use sven_vocab::goal::SET_GOAL_TOOL;
+use sven_vocab::subagents::SET_SUBAGENT_POLICY_TOOL;
 
 use super::loop_core::LoopState;
 
 const ORIGIN_FACT: &str = "turn.origin";
 
 /// Tools a turn may run only when the person started it.
-pub const PERSON_ONLY_TOOLS: &[&str] = &[SET_GOAL_TOOL];
+pub const PERSON_ONLY_TOOLS: &[&str] = &[SET_GOAL_TOOL, SET_SUBAGENT_POLICY_TOOL];
 
 /// What a refused person-only call is answered with.
 pub const REFUSAL: &str = "not applied: only the person can change this, and this turn was \

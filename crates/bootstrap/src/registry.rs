@@ -389,6 +389,16 @@ pub(crate) fn register_session_tools(
     reg.register(SetGoalTool);
 }
 
+/// The person's sub-agent policy of a session: its tool registered, and the
+/// policy returned for the session's `task` tool to enforce.
+fn register_subagent_policy(reg: &mut ToolRegistry) -> Arc<crate::task_tool::SessionSubagents> {
+    let subagents = Arc::new(crate::task_tool::SessionSubagents::default());
+    reg.register(crate::task_tool::SetSubagentPolicyTool::new(Arc::clone(
+        &subagents,
+    )));
+    subagents
+}
+
 /// Parameters shared by the Full and Coding profile builders.
 struct FullProfileParams<'a> {
     cfg: &'a Config,
@@ -442,31 +452,23 @@ fn build_profile_full(p: FullProfileParams<'_>) -> ToolRegistry {
 
     // A delegated child is a whole sven process; where commands are confined it
     // is started inside the same confinement (`TaskTool::with_confinement`).
-    let task = Arc::new(
-        TaskTool::new(
-            Arc::clone(&p.buffer_store),
-            p.tool_event_tx,
-            Some(model_id),
-            p.runtime.agents.clone(),
-            Arc::clone(&p.mode_lock),
-        )
-        .with_scope(p.runtime.path_scope.clone())
-        .with_chunks(p.chunks)
-        .with_near_match(p.near_match)
-        .with_delegation(p.cfg.delegation)
-        .with_wall_clock(p.cfg.agent.child_run_timeout())
-        .with_turn_budgets(
-            Some(p.cfg.agent.max_tool_rounds),
-            p.cfg.model.max_output_tokens,
-        )
-        .with_approver(p.approver, p.approval_mode)
-        .with_disabled_tools(p.cfg.tools.disabled.clone())
-        .with_command_patterns(&p.cfg.tools)
-        .with_media(p.cfg.media_endpoint())
-        .with_parent_terms(crate::task_tool::ParentTerms::of(p.cfg))
-        .with_confinement(p.cfg.tools.confine.clone())
-        .with_executable(p.cfg.agent.child_executable.clone()),
-    );
+    let subagents = register_subagent_policy(&mut reg);
+    let task = Arc::new(TaskTool::for_session(
+        p.cfg,
+        crate::task_tool::SessionTaskParts {
+            buffer_store: Arc::clone(&p.buffer_store),
+            tool_event_tx: p.tool_event_tx,
+            model: model_id,
+            agents: p.runtime.agents.clone(),
+            parent_mode: Arc::clone(&p.mode_lock),
+            scope: p.runtime.path_scope.clone(),
+            chunks: p.chunks,
+            near_match: p.near_match,
+            approver: p.approver,
+            approval_mode: p.approval_mode,
+            subagents,
+        },
+    ));
     crate::task_tool::orchestrate::register(&mut reg, task, p.cfg, &p.runtime.path_scope);
 
     reg
@@ -507,28 +509,23 @@ fn build_profile_research(
 
     register_ask_question(&mut reg, questions);
     register_session_tools(&mut reg, todos, tool_event_tx.clone());
-    reg.register(
-        TaskTool::new(
-            Arc::new(Mutex::new(OutputBufferStore::new())),
+    let subagents = register_subagent_policy(&mut reg);
+    reg.register(TaskTool::for_session(
+        cfg,
+        crate::task_tool::SessionTaskParts {
+            buffer_store: Arc::new(Mutex::new(OutputBufferStore::new())),
             tool_event_tx,
-            Some(cfg.model_reference()),
-            runtime.agents.clone(),
-            mode_lock,
-        )
-        .with_scope(paths.clone())
-        .with_chunks(integrations.chunks.clone())
-        .with_near_match(integrations.near_match.clone())
-        .with_delegation(cfg.delegation)
-        .with_wall_clock(cfg.agent.child_run_timeout())
-        .with_turn_budgets(Some(cfg.agent.max_tool_rounds), cfg.model.max_output_tokens)
-        .with_approver(integrations.approver.clone(), integrations.approval_mode)
-        .with_disabled_tools(cfg.tools.disabled.clone())
-        .with_command_patterns(&cfg.tools)
-        .with_media(cfg.media_endpoint())
-        .with_parent_terms(crate::task_tool::ParentTerms::of(cfg))
-        .with_confinement(cfg.tools.confine.clone())
-        .with_executable(cfg.agent.child_executable.clone()),
-    );
+            model: cfg.model_reference(),
+            agents: runtime.agents.clone(),
+            parent_mode: mode_lock,
+            scope: paths.clone(),
+            chunks: integrations.chunks.clone(),
+            near_match: integrations.near_match.clone(),
+            approver: integrations.approver.clone(),
+            approval_mode: integrations.approval_mode,
+            subagents,
+        },
+    ));
 
     reg
 }
@@ -1072,6 +1069,7 @@ mod tests {
             "system",
             "task",
             "set_goal",
+            "set_subagent_policy",
             "todo",
             // Deferred: a session loads it only when a goal is set, so
             // outside a goal it costs its one-line summary.

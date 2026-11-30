@@ -98,6 +98,7 @@ use sven_vocab::{AgentMode, ApprovalMode};
 use sven_workspace::SharedAgents;
 mod admission;
 mod approver;
+mod assemble;
 mod brief;
 mod budget;
 mod call_stops;
@@ -108,6 +109,7 @@ mod inspect;
 mod isolation;
 pub(crate) mod orchestrate;
 mod permission_client;
+mod policy;
 mod report;
 mod resolve;
 mod runner;
@@ -119,9 +121,11 @@ mod voi;
 mod weigh;
 mod worktree;
 pub use approver::ChildApprover;
+pub(crate) use assemble::SessionTaskParts;
 use isolation::Isolation;
+pub use policy::{SessionSubagents, SetSubagentPolicyTool};
 pub(crate) use resolve::child_mode_allowed;
-use resolve::{child_contract, child_workdir, effective_model, resolve_mode_and_prompt};
+use resolve::{child_contract, child_workdir, resolve_mode_and_prompt};
 use runner::{AcpProcessRunner, ChildRunner};
 pub use session::confinement_flags;
 use session::{CancelGuard, SpawnArgs};
@@ -225,180 +229,8 @@ pub struct TaskTool {
     runner: Arc<dyn ChildRunner>,
     /// Where isolated children's worktrees live, outside every parent tree.
     worktree_root: PathBuf,
-}
-
-impl TaskTool {
-    pub fn new(
-        buffer_store: Arc<Mutex<OutputBufferStore>>,
-        tool_event_tx: mpsc::Sender<ToolEvent>,
-        default_model: Option<String>,
-        agents: SharedAgents,
-        parent_mode: Arc<Mutex<AgentMode>>,
-    ) -> Self {
-        Self {
-            buffer_store,
-            tool_event_tx,
-            default_model,
-            agents,
-            parent_mode,
-            scope: PathScope::default(),
-            wall_clock: None,
-            max_tool_rounds: None,
-            max_output_tokens: None,
-            approver: None,
-            approval_mode: ApprovalMode::Auto,
-            disabled_tools: Vec::new(),
-            command_patterns: None,
-            media: None,
-            terms: None,
-            confinement: None,
-            executable: None,
-            runner: Arc::new(AcpProcessRunner),
-            worktree_root: isolation::default_worktree_root(),
-            chunks: None,
-            ledger: Arc::default(),
-            subgoals: Arc::default(),
-            near_match: None,
-            delegation: crate::config::DelegationConfig::default(),
-            is_subagent: std::env::var(SUBAGENT_DEPTH_ENV).is_ok(),
-        }
-    }
-
-    /// Lets `advisor` say whether two near-identical read-only goals are one.
-    #[must_use]
-    pub(crate) fn with_near_match(mut self, advisor: Option<Arc<dyn NearMatch>>) -> Self {
-        self.near_match = advisor;
-        self
-    }
-
-    /// Holds each call to `delegation.policy` and its numbers.
-    #[must_use]
-    pub fn with_delegation(mut self, delegation: crate::config::DelegationConfig) -> Self {
-        self.delegation = delegation;
-        self
-    }
-
-    /// Lets a call brief its sub-agent from the chunks of `session`'s store.
-    #[must_use]
-    pub fn with_chunks(mut self, session: Option<Arc<sven_executors::ChunkSession>>) -> Self {
-        self.chunks = session;
-        self
-    }
-
-    /// Holds each child to these turn budgets - the session's own.
-    #[must_use]
-    pub fn with_turn_budgets(
-        mut self,
-        max_tool_rounds: Option<u32>,
-        max_output_tokens: Option<u32>,
-    ) -> Self {
-        self.max_tool_rounds = max_tool_rounds;
-        self.max_output_tokens = max_output_tokens;
-        self
-    }
-
-    /// Stops each child after `budget` of wall-clock time, if bounded.
-    #[must_use]
-    pub fn with_wall_clock(mut self, budget: Option<Duration>) -> Self {
-        self.wall_clock = budget;
-        self
-    }
-
-    /// Holds each child to the session's `approval_mode`, and puts the child
-    /// permission requests the contract does not allow outright to
-    /// `approver` instead of refusing them.
-    #[must_use]
-    pub fn with_approver(
-        mut self,
-        approver: Option<ChildApprover>,
-        approval_mode: ApprovalMode,
-    ) -> Self {
-        self.approver = approver;
-        self.approval_mode = approval_mode;
-        self
-    }
-
-    /// Keeps each child from running `tools`, as the session does not run
-    /// them (`tools.disabled`).
-    #[must_use]
-    pub fn with_disabled_tools(mut self, tools: Vec<String>) -> Self {
-        self.disabled_tools = tools;
-        self
-    }
-
-    /// Hands children files through the session's model service, and has
-    /// what they make belong to the same conversation.
-    #[must_use]
-    pub fn with_media(
-        mut self,
-        media: Option<(
-            sven_tools_media::MediaEndpoint,
-            sven_tools_media::MediaConfig,
-        )>,
-    ) -> Self {
-        self.media = media;
-        self
-    }
-
-    /// Holds each child to `terms` (its parent's allow list and endpoints).
-    #[must_use]
-    pub fn with_parent_terms(mut self, terms: Option<ParentTerms>) -> Self {
-        self.terms = terms;
-        self
-    }
-
-    /// Starts each child process inside `confinement`, the confinement of the
-    /// parent's own commands: the child and everything it starts reach no more
-    /// than they do, and cannot loosen it.
-    #[must_use]
-    pub fn with_confinement(
-        mut self,
-        confinement: Option<sven_tools_exec::confine::CommandConfinement>,
-    ) -> Self {
-        self.confinement = confinement;
-        self
-    }
-
-    /// Runs children with the `sven` executable at `path`, for an embedding
-    /// application whose own executable is not `sven`.
-    #[must_use]
-    pub fn with_executable(mut self, path: Option<PathBuf>) -> Self {
-        self.executable = path;
-        self
-    }
-
-    /// Holds each child to the session's shell-command patterns.
-    #[must_use]
-    pub fn with_command_patterns(mut self, tools: &crate::config::ToolsConfig) -> Self {
-        let patterns = (
-            tools.deny_patterns.clone(),
-            tools.auto_approve_patterns.clone(),
-        );
-        self.command_patterns = Some(patterns);
-        self
-    }
-
-    /// Makes isolated children's worktrees under `root`.
-    #[cfg(test)]
-    fn with_worktree_root(mut self, root: PathBuf) -> Self {
-        self.worktree_root = root;
-        self
-    }
-
-    /// Runs children with `runner` instead of a `sven acp serve` process.
-    #[cfg(test)]
-    fn with_runner(mut self, runner: Arc<dyn ChildRunner>) -> Self {
-        self.runner = runner;
-        self
-    }
-
-    /// Holds children inside `scope`'s root rather than the process working
-    /// directory.
-    #[must_use]
-    pub fn with_scope(mut self, scope: PathScope) -> Self {
-        self.scope = scope;
-        self
-    }
+    /// The person's sub-agent policy, and the sub-agents running under it.
+    subagents: Arc<SessionSubagents>,
 }
 
 #[async_trait]
@@ -642,8 +474,16 @@ impl Tool for TaskTool {
             Err(e) => return ToolOutput::err(&call.id, e),
         };
         let prompt = resolved.prompt;
-        let model_override =
-            effective_model(requested_model, resolved.model, self.default_model.clone());
+        // The person's policy decides, whatever the call asked for.
+        let model_override = match self.subagents.model_for(
+            requested_model,
+            &requested_mode,
+            resolved.model,
+            self.default_model.clone(),
+        ) {
+            Ok(model) => model,
+            Err(e) => return ToolOutput::err(&call.id, e),
+        };
 
         if self.is_subagent {
             return ToolOutput::err(&call.id, "sub-agents cannot spawn further sub-agents");
@@ -786,7 +626,22 @@ impl Tool for TaskTool {
             // The child's calls are stopped one by one as the parent's are.
             calls: sven_tool_api::nested_calls::current(),
         };
+        // Within the person's limit on how many run at once.
+        let permit = match self.subagents.permit().await {
+            Ok(permit) => permit,
+            Err(e) => {
+                leader.finish(None);
+                return ToolOutput::err(&call.id, e);
+            }
+        };
         let mut output = self.runner.run(args).await;
+        if permit.waited {
+            output.content = format!(
+                "(started once another sub-agent finished: the person's limit on how many run at once)\n{}",
+                output.content
+            );
+        }
+        drop(permit);
         if let Some(worktree) = isolated {
             output = isolation::settle(worktree, output, &call.id).await;
         }
@@ -1362,8 +1217,8 @@ mod tests {
 
 #[cfg(test)]
 mod persona_model_tests {
+    use super::resolve_mode_and_prompt;
     use super::tests::persona_with_model;
-    use super::{effective_model, resolve_mode_and_prompt};
 
     #[test]
     fn resolve_returns_the_personas_model() {
@@ -1376,26 +1231,5 @@ mod persona_model_tests {
     fn builtin_modes_carry_no_model() {
         let r = resolve_mode_and_prompt("agent", "do it", &[]).unwrap();
         assert!(r.model.is_none());
-    }
-
-    #[test]
-    fn explicit_override_beats_persona_which_beats_session_default() {
-        assert_eq!(
-            effective_model(
-                Some("opus".into()),
-                Some("fast".into()),
-                Some("sonnet".into())
-            ),
-            Some("opus".into())
-        );
-        assert_eq!(
-            effective_model(None, Some("fast".into()), Some("sonnet".into())),
-            Some("fast".into())
-        );
-        assert_eq!(
-            effective_model(None, None, Some("sonnet".into())),
-            Some("sonnet".into())
-        );
-        assert_eq!(effective_model(None, None, None), None);
     }
 }

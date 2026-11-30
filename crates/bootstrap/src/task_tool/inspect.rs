@@ -116,11 +116,12 @@ impl TaskTool {
             },
             "agents" => {
                 let agents = self.agents.get();
+                let policy = self.subagents.policy().describe();
                 if agents.is_empty() {
-                    ToolOutput::ok(&call.id, "(no subagents are defined)")
+                    ToolOutput::ok(&call.id, format!("{policy}\n(no subagents are defined)"))
                 } else {
                     let lines: Vec<String> = agents.iter().map(describe).collect();
-                    ToolOutput::ok(&call.id, lines.join("\n"))
+                    ToolOutput::ok(&call.id, format!("{policy}\n{}", lines.join("\n")))
                 }
             }
             "ledger" => ToolOutput::ok(&call.id, self.ledger.render()),

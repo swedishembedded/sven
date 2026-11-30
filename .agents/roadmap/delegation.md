@@ -23,14 +23,19 @@ Scope: what a person controls about the agents a session starts and reaches: who
   person sent is framed as a peer's that grants nothing, its turn is not the
   person's, and hosts say `peer-notice`.
 
+- Sub-agent policy (`crates/bootstrap/src/task_tool/policy.rs`): allowed
+  models, model per mode, parallel limit (8 by default, 0, or unlimited), set
+  by `set_subagent_policy` in the person's turns only and enforced for every
+  `task` and `plan_tasks` child. `docs/concepts/delegation.md`.
+
 ## Left
 
 - Lifetime on macOS and Windows: no subreaper, so a detached command is
   not followed there.
 
-- Subagent policy: model allow list, model per mode, parallel limit (default
-  8, or unlimited), set by the person by command or sentence, enforced by the
-  `task` tool and `plan_tasks` alike.
+- Sub-agent policy kept across a restart (a `Context` fact or the session
+  store), a configured default (`delegation.subagents`), and `/subagents`
+  commands that set it without the model.
 - Durable notice hand-off: a host acknowledges a notice only after its
   session recorded it, and drops a repeated one (today it is acknowledged
   when routed, so a notice a full or closing session refuses is lost).

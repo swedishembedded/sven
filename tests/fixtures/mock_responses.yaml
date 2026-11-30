@@ -182,6 +182,25 @@ responses:
           shell_command: "echo sven_mock_shell_output"
     after_tool_reply: "Shell command executed. Output contained: sven_mock_shell_output"
 
+  # The person's sub-agent policy, said in a sentence (29_subagent_policy.bats).
+  - match_type: contains
+    pattern: "Limit number of parallel subagents to maximum 2"
+    tool_calls:
+      - id: tc-policy
+        tool: set_subagent_policy
+        args:
+          max_parallel: 2
+    after_tool_reply: "OK, at most two sub-agents at once."
+
+  - match_type: contains
+    pattern: "Only use model mock when starting subagents"
+    tool_calls:
+      - id: tc-policy-models
+        tool: set_subagent_policy
+        args:
+          models: ["mock"]
+    after_tool_reply: "OK, sub-agents run only on mock."
+
   # A shell command that outlives any run deadline a test sets.
   - match_type: contains
     pattern: "run a slow command"

@@ -458,6 +458,16 @@ without sound join only as pictures (`video_only`). Fragmented MP4 is refused.
 | `output` (required) | The file to write, in the working directory; written whole or not at all |
 | `video_only` | Leave the sound out |
 
+### `set_subagent_policy`
+
+Sets the session's sub-agent policy when the person says which models
+sub-agents may use, which model a mode or persona uses, or how many run at
+once: `models` (the only allowed ones; `null` for any), `mode_models` (mode or
+persona name to model; `null` removes one), `max_parallel` (a number, `0` for
+no sub-agents, or `"unlimited"`; 8 unless the person says otherwise) or
+`reset`. Only the person's own turns may run it; it answers with the policy
+in force. See [Sub-agent policy](../concepts/delegation.md#sub-agent-policy).
+
 ### `task`
 
 Delegate to a sub-agent. `spawn` (the default) runs the sub-agent to completion
@@ -474,7 +484,7 @@ parent's permissions and approval mode. See [Delegation](../concepts/delegation.
 | `description` | `spawn`: short label shown in the TUI |
 | `mode` | `spawn`: `research`, `plan`, `agent` (default) or the name of a discovered subagent persona |
 | `workdir` | `spawn`: working directory, inside the session's scope |
-| `model` | `spawn`: model override |
+| `model` | `spawn`: model override, held to the person's sub-agent policy (see `set_subagent_policy`) |
 | `isolation` | `spawn`: `none` (default: a writing child works in the parent's tree) or `worktree` (a writing child works in its own git worktree and its change is merged into the parent's tree when it succeeds; refused for read-only children and outside a git repository). See [Isolated writing children](../concepts/delegation.md#isolated-writing-children) |
 | `inputs` | `spawn`: files the sub-agent works on, handles (`mcp-file://files/...`) or paths in the working directory. Each is named in its first message so it can pass it on to a model, and each image (at most 3 MiB) is attached for it to see. In a conversation of the sven service the sub-agent's own model runs belong to that conversation, and the files they make are relayed with its result. A session held to an allow list (a hosted one) holds its sub-agents to the same list without `task`, the same web and location limits and its own endpoints and key, handed to the child on its stdin (`sven acp serve --parent-terms-stdin`), never through a file or the environment; a hosted child runs inside the host's own confinement |
 | `handle` | `status`, `read`, `grep`: output buffer handle from a spawn (required) |

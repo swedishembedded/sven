@@ -37,6 +37,7 @@ pub mod reply;
 pub mod request;
 pub mod sampling;
 pub mod served;
+pub mod subagents;
 mod todo;
 mod tool_image;
 pub mod turn;
