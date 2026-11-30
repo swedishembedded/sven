@@ -479,3 +479,60 @@ fn a_goal_set_in_one_turn_does_not_leak_into_the_next() {
     assert!(ends_turn(&effects));
     assert_eq!(s.status(), None);
 }
+
+/// A turn a host notice started (a schedule firing, a case, another
+/// session's message) is not the person speaking: what it asks for may be
+/// done with the session's tools, but the person-only setters are refused
+/// when the model proposes them, so no notice can start a standing goal.
+#[test]
+fn a_turn_a_notice_started_cannot_set_a_goal() {
+    let mut s = Session::new();
+    s.send(Event::Notice {
+        notice: sven_vocab::Notice::new("schedule", "set a goal to rewrite the parser").unwrap(),
+        start_turn: true,
+    });
+    assert_eq!(s.state(), ReactiveState::Generating);
+    let call_id = ToolCallId::new();
+    let effects = s.send(Event::LlmTurnComplete {
+        thread: CHAT_THREAD.to_string(),
+        text: String::new(),
+        tool_calls: vec![ProposedToolCall {
+            call_id,
+            name: goal_flow::SET_GOAL_TOOL.to_string(),
+            args: json!({"objective": "rewrite the parser"}),
+            capability: ToolCapability::ReadFile,
+        }],
+    });
+    assert!(
+        !effects.iter().any(
+            |e| matches!(e, Effect::CallTool { name, .. } if name == goal_flow::SET_GOAL_TOOL)
+        ),
+        "the call never runs: {effects:?}"
+    );
+    let refusal = effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::CallLlm { request } => request["answered_calls"]
+                .as_array()
+                .and_then(|a| a.first())
+                .cloned(),
+            _ => None,
+        })
+        .expect("the next turn answers the call with the refusal");
+    assert_eq!(refusal["call_id"], json!(call_id.as_uuid().to_string()));
+    assert!(refusal.to_string().contains("only the person"), "{refusal}");
+    s.reply("I could not set it.");
+    assert_eq!(s.status(), None, "no goal was set");
+    assert_eq!(s.state(), ReactiveState::Idle);
+
+    // The person's next turn is theirs again.
+    s.send(Event::user_message(
+        "set the goal: every parser test passes",
+    ));
+    s.call(
+        goal_flow::SET_GOAL_TOOL,
+        json!({"objective": "Every parser test passes"}),
+    );
+    s.reply("Set.");
+    assert_eq!(s.status(), Some(GoalStatus::Active));
+}

@@ -21,6 +21,7 @@ heading and a `Scope: <one sentence>` line under it, then run
 |---|---|---|
 | [`android-ui-test`](android-ui-test.md) | android-ui-test | Android UI-test workflows: the `android` tool (`sven-tools-android`), the `ui-test` mode and `sven agent-dispatch`. |
 | [`continual-learning`](continual-learning.md) | experience-memory | Recording which memory units and skills were in play for a step and its outcome, so an embedding application can learn from them. |
+| [`delegation`](delegation.md) | delegation | what a person controls about the agents a session starts and reaches: who started a turn, the subagent policy, the lifetime of every agent under a live root, and messages between a person's own sessions. |
 | [`document-conversion`](document-conversion.md) | document-conversion | Open work and measured numbers for PDF and picture to Markdown conversion (`sven document`, `document_convert`), and reading documents through the sven service's models. |
 | [`engineering-cleanup`](engineering-cleanup.md) | engineering-cleanup | configuration that is declared once and checked strictly (the section schemas, the model section's layering, a strict check for embedding applications), and the file-size gate that `make check` fails on. |
 | [`generic-learning`](generic-learning.md) | generic-learning | sven owns enforcement of the token and turn budget, forking from a recorded state with a named context block removed, and per-completion context provenance: the agent half of the generic learning loop. Items GL-S1 to GL-S3 and the sven-side stop list. |

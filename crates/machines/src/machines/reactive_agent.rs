@@ -103,6 +103,7 @@ use super::loop_core::{
     LoopState, Steering, STEER_SIGNAL,
 };
 use super::reactive_goal::{checked, failed, goal_step, goal_turn, person_turn_ended};
+use super::turn_origin::{self, TurnOrigin};
 
 /// The conversation thread name used by the reactive agent.
 pub const CHAT_THREAD: &str = "chat";
@@ -243,6 +244,7 @@ impl ReactiveAgentMachine {
     /// A person's message starts a turn.
     fn person_turn(ctx: &mut Context, text: &str) -> Reaction<ReactiveState> {
         goal_flow::begin_person_turn(ctx);
+        turn_origin::begin(ctx, TurnOrigin::Person);
         let ls = start_loop(ctx);
         Reaction::transition(
             ReactiveState::Generating,
@@ -471,6 +473,7 @@ impl Machine for ReactiveAgentMachine {
                         return Reaction::effects(vec![record]);
                     }
                     goal_flow::begin_person_turn(ctx);
+                    turn_origin::begin(ctx, TurnOrigin::Notice);
                     let ls = start_loop(ctx);
                     Reaction::transition(
                         Generating,
@@ -489,9 +492,14 @@ impl Machine for ReactiveAgentMachine {
                     goal_flow::Answer::Start {
                         announce,
                         instruction,
-                    } => goal_turn(ctx, announce, &instruction),
+                    } => {
+                        turn_origin::begin(ctx, TurnOrigin::Person);
+                        goal_turn(ctx, announce, &instruction)
+                    }
                 },
+                // The embedding application asks for the next turn itself.
                 Event::Internal(InternalEvent::Custom { name, .. }) if name == CONTINUE_SIGNAL => {
+                    turn_origin::begin(ctx, TurnOrigin::Person);
                     let ls = start_loop(ctx);
                     Reaction::transition(
                         Generating,
@@ -582,9 +590,17 @@ impl Machine for ReactiveAgentMachine {
                             ..
                         } => {
                             // `on_llm_turn_complete` already registered the pending
-                            // calls in LoopState.  Emit CallTool effects and stay.
+                            // calls in LoopState.  Emit CallTool effects and stay,
+                            // less the person-only calls a notice's turn proposed:
+                            // those are answered in the next request instead.
                             goal_flow::observe_calls(ctx, &calls);
-                            Reaction::effects(tool_effects)
+                            let (mut effects, settled) = turn_origin::withhold(ctx, tool_effects);
+                            if settled {
+                                let mut ls = LoopState::load(ctx);
+                                effects.push(Self::continuation_turn(&mut ls));
+                                ls.store(ctx);
+                            }
+                            Reaction::effects(effects)
                         }
                         GeneratingAction::EmptyTurn { nudge_effect } => {
                             Reaction::effects(vec![nudge_effect])

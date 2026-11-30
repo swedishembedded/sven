@@ -34,7 +34,9 @@ appropriately worded goal for this session". It words the objective (and a
 check, when a command can decide it) with its `set_goal` tool, and the goal
 starts when its reply ends, in the same answer. The agent sets a goal only in
 a turn you started: during the goal's own turns it cannot change what it is
-working toward, and a session that asks before tool calls asks you first.
+working toward, a turn that a notice started (a schedule firing, a case,
+another session's message) has its `set_goal` call refused with the reason,
+and a session that asks before tool calls asks you first.
 
 ## How a goal runs
 
