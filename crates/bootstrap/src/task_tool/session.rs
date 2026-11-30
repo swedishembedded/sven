@@ -561,6 +561,12 @@ pub(super) async fn run_acp_session(args: SpawnArgs, depth: u32) -> ToolOutput {
     ))
     .args(parent_terms.is_some().then_some("--parent-terms-stdin"))
     .env(SUBAGENT_DEPTH_ENV, depth.to_string())
+    // Bound to this process, sven or the application embedding it: it ends
+    // when this one does, however this one ends (`lineage`).
+    .env(
+        sven_tools_exec::lineage::PARENT_ENV,
+        sven_tools_exec::lineage::parent_marker(),
+    )
     .stdin(std::process::Stdio::piped())
     .stdout(std::process::Stdio::piped())
     .stderr(std::process::Stdio::piped()) // capture stderr for diagnostics

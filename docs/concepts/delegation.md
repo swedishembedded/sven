@@ -267,6 +267,29 @@ A `task` sub-agent never holds more than the session that started it:
 These limits are enforced at the system level, not by the model.  No prompt
 can override them.
 
+## Lifetime
+
+Nothing an agent starts outlives the session that started it. On Linux every
+`sven` process splits at its start into a small keeper and the agent: the
+keeper is a child subreaper, so every process started below it stays in its
+tree however it detaches (`nohup`, `setsid`, a double fork), and it reaps
+them all. When the agent ends, however it ends (killed outright included),
+the keeper ends everything left in its tree and exits as the agent did;
+SIGTERM and SIGHUP sent to it are passed to the agent. A `sven` started by
+another one (a `task` sub-agent, or one a command started) is bound to it:
+its keeper ends its whole tree when that session ends. An agent whose keeper
+is killed outright ends its own descendants. So the root of every tree of
+agents is a session a person or their script started, and the tree ends with
+it. The protocol is model-checked in `formal/tla/ChildLifetime.tla`.
+
+What it does not reach: a process an unconfined command hands to another
+service manager (cron, `at`, `systemd-run`, ssh, a container daemon), and a
+process that had already left its parent when the keeper itself was killed
+outright. A sub-agent confined from other processes' `/proc` entries runs
+without a keeper of its own, inside its parent's. On other platforms a
+sub-agent still ends with its parent's session, but a command that detaches
+is not followed.
+
 ## Cost policy
 
 `delegation.policy` (`off`, `advise`, `enforce`; default `off`) decides whether

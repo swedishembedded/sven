@@ -19,6 +19,7 @@ crates/model-drivers/src/lib.rs	SVEN_MOCK_RESPONSES
 crates/model-drivers/src/lib.rs	XDG_CONFIG_HOME
 crates/remote/src/login/browser.rs	<name>
 crates/tools-android/src/tool.rs	SVEN_ANDROID_SERIAL
+crates/tools-exec/src/lineage.rs	<PARENT_ENV>
 crates/tools-exec/src/search_path.rs	PATH
 crates/tools-fs/src/file/read_file.rs	SVEN_NO_PATH_ASCENT
 crates/tui-nvim/src/bridge.rs	SVEN_REQUIRE_NVIM

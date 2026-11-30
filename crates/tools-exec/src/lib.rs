@@ -5,6 +5,7 @@
 //! command tool.
 pub mod confine;
 pub mod gate;
+pub mod lineage;
 mod search_path;
 pub mod shell;
 

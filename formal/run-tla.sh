@@ -78,6 +78,9 @@ suite=(
   "TurnStop|TurnStopRenewOnly.cfg|violates:EveryTurnEndsOnce|renewing on the stop alone drops the end of a final reply that was queued when the stop came"
   "TurnStop|TurnStopAnnounceOnly.cfg|violates:StopPausesGoal|keeping announcements alone loses the stop's other effects, its goal left running"
   "TurnStop|TurnStopEveryDispatch.cfg|violates:NoModelCallAfterStop|renewing before every dispatch runs the stopped call's continuation"
+  "ChildLifetime|ChildLifetime.cfg|pass|everything a run starts ends once its agent has, however its processes detach or are killed, short of its own keeper killed outright"
+  "ChildLifetime|ChildLifetimeSignalOnly.cfg|violates:NothingOutlivesTheRoot|a sub-agent that only dies with its parent leaves its commands running"
+  "ChildLifetime|ChildLifetimeNoSubreaper.cfg|violates:NothingOutlivesTheRoot|keepers that are not subreapers lose a command that detached to init"
 )
 
 # Workers: TLC's own default is 1. Capped rather than unbounded because the

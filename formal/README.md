@@ -238,6 +238,17 @@ machine ends a stopped turn itself, once, whatever was in flight:
 `GoalStopRace.cfg` (stop at any moment) passes, and `GoalNoAnswerIds.cfg`
 keeps the unnamed protocol as the rejected design.
 
+### `ChildLifetime.tla` -- nothing an agent starts outlives the session that started it
+
+Models `crates/tools-exec/src/lineage.rs` on one tree: a root run's keeper
+and agent, a sub-agent's keeper and agent, a command, and a command that
+detaches through a shell that exits. Any process but the root's keeper may
+be killed outright at any moment, and an orphan goes to its nearest living
+subreaper or to init, as the kernel does. Once the root's agent has ended,
+everything else ends (`NothingOutlivesTheRoot`). Each rejected design fails
+on it: no keepers, the sub-agent only dying with its parent
+(`PR_SET_PDEATHSIG`, the code before), and keepers that are not subreapers.
+
 ### `TurnStop.tla` -- a stopped turn ends once and starts nothing more
 
 Models `crates/kernel/src/erased.rs`'s dispatch loop with

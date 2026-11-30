@@ -74,6 +74,9 @@ fn load_settings(cli: &Cli) -> anyhow::Result<Settings> {
 }
 
 fn main() -> anyhow::Result<()> {
+    // First, while the process has one thread: from here on nothing this run
+    // starts outlives it (`sven_tools_exec::lineage`).
+    sven_tools_exec::lineage::keep();
     // The TLS provider before any TLS code runs: every HTTP client and
     // library that builds one finds it in place.
     sven_http::ensure_crypto_provider();
@@ -97,6 +100,8 @@ fn main() -> anyhow::Result<()> {
     let hosted = run::remote::confine_hosted(&cli)?;
     #[cfg(not(feature = "network"))]
     let hosted = ();
+    // After any confinement that must hold every thread.
+    sven_tools_exec::lineage::watch_keeper();
     // An agent's async work is mostly waiting on the network, and heavy tool
     // work runs on the blocking pool, so a few workers serve any session: one
     // per core would give every process tens of idle threads (and their

@@ -14,10 +14,16 @@ Scope: what a person controls about the agents a session starts and reaches: who
   notice started is not the person's; a person-only tool (`set_goal`) it
   proposes is refused before it runs and answered with the reason.
 
+- Lifetime (`crates/tools-exec/src/lineage.rs`): every sven runs under a
+  keeper (a subreaper) that ends its tree with its agent or with the session
+  it is bound to; `tests/root_lifetime.rs` and `formal/tla/ChildLifetime.tla`.
+  Described in `docs/concepts/delegation.md` (Lifetime).
+
 ## Left
 
-- Root lifetime: every agent process is a root or bound to a live root and
-  ends with it (SIGKILL included), with a TLA+ model of the lifetime protocol.
+- Lifetime on macOS and Windows: no subreaper, so a detached command is
+  not followed there.
+
 - Subagent policy: model allow list, model per mode, parallel limit (default
   8, or unlimited), set by the person by command or sentence, enforced by the
   `task` tool and `plan_tasks` alike.
