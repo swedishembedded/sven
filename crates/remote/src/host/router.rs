@@ -161,6 +161,7 @@ async fn route(
             attachments,
             steer,
             ask_every_tool,
+            ocr_model,
         } => (
             session_id,
             SessionCommand::Input(Input {
@@ -169,6 +170,7 @@ async fn route(
                 attachments,
                 steer,
                 ask_every_tool,
+                ocr_model,
             }),
         ),
         ControlCommand::Notify {

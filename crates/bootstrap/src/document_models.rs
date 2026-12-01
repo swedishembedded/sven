@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Which OCR model `document_convert` and `sven document convert` use.
 //!
-//! The model comes from, in order: the explicit request, `ocr.model`, and
+//! The model comes from, in order: the explicit request, the model the person
+//! prefers (their service names it with each message), `ocr.model`, and
 //! DeepSeek-OCR-2 (or else any OCR model) discovered on the reachable
 //! providers. A loose name ("deepseek ocr v2") is matched to the configured
 //! `ocr.models` aliases and to what the providers report they serve. Nothing
@@ -58,11 +59,25 @@ pub fn convert_options(ocr: &OcrConfig) -> sven_document::ConvertOptions {
 
 pub struct ConfigOcrModels {
     config: Config,
+    /// The model the person prefers, as their service names it with each
+    /// message; tried before `ocr.model`.
+    preferred: Option<sven_tool_api::preference::PreferredModel>,
 }
 
 impl ConfigOcrModels {
     pub fn new(config: Config) -> Self {
-        Self { config }
+        Self {
+            config,
+            preferred: None,
+        }
+    }
+
+    /// Reads documents nobody named a model for with the model `preferred`
+    /// holds, when it holds one, before `ocr.model`.
+    #[must_use]
+    pub fn preferring(mut self, preferred: sven_tool_api::preference::PreferredModel) -> Self {
+        self.preferred = Some(preferred);
+        self
     }
 
     /// Configured aliases first, then every OCR model a reachable provider
@@ -291,7 +306,14 @@ fn unavailable_reason(problems: &[String]) -> String {
 #[async_trait]
 impl OcrModels for ConfigOcrModels {
     async fn resolve(&self, requested: Option<&str>) -> Result<OcrModel, NoOcrModel> {
-        match requested.or(self.config.ocr.model.as_deref()) {
+        let preferred = self
+            .preferred
+            .as_ref()
+            .and_then(sven_tool_api::preference::PreferredModel::get);
+        match requested
+            .or(preferred.as_deref())
+            .or(self.config.ocr.model.as_deref())
+        {
             Some(wanted) => self.named(wanted).await,
             None => self.discovered().await,
         }
@@ -349,6 +371,28 @@ mod tests {
             .await
             .unwrap_or_else(|e| panic!("{e:?}"));
         assert!(model.providers[0].supports_images());
+    }
+
+    /// The model the person prefers (their service names it with each
+    /// message) reads documents nobody named a model for, over `ocr.model`;
+    /// a model named in the request still wins.
+    #[tokio::test]
+    async fn the_person_s_preferred_model_reads_what_no_request_names() {
+        let (_fake, mut config) = signed_in().await;
+        config.ocr.model = Some("openai/tts".into());
+        let preferred = sven_tool_api::preference::PreferredModel::default();
+        let models = ConfigOcrModels::new(config).preferring(preferred.clone());
+        preferred.set(Some("vision/a"));
+        let model = models
+            .resolve(None)
+            .await
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(model.spec, "vision/a");
+        // Named in the request: that one.
+        assert!(models.resolve(Some("openai/tts")).await.is_err());
+        // Cleared: `ocr.model` again (here a model that reads no images).
+        preferred.set(None);
+        assert!(models.resolve(None).await.is_err());
     }
 
     #[tokio::test]

@@ -99,6 +99,12 @@ pub enum ControlCommand {
         /// other host.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         ask_every_tool: bool,
+        /// The model the person prefers for reading scanned pages
+        /// (`document_convert` without a model named), as their service
+        /// holds it: it holds from this turn on. Absent leaves the session's
+        /// choice as it was; blank clears it. An older host ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ocr_model: Option<String>,
     },
 
     /// Tell a session something the system hosting it says: a job finished,
@@ -653,11 +659,40 @@ mod tests {
             attachments: Vec::new(),
             steer: false,
             ask_every_tool: false,
+            ocr_model: None,
         };
         match control_command_to_kernel_event(&cmd) {
             Some(sven_hsm::Event::UserMessage { text }) => assert_eq!(text, "do the thing"),
             other => panic!("expected UserMessage, got {other:?}"),
         }
+    }
+
+    /// The OCR model the person prefers rides along an input as the server
+    /// writes it, and an input that names none says nothing of it.
+    #[test]
+    fn a_servers_input_names_the_preferred_ocr_model() {
+        let parsed: ControlCommand = serde_json::from_value(serde_json::json!({
+            "type": "send_input",
+            "session_id": "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10",
+            "text": "read this scan",
+            "ocr_model": "qwen/qwen3-vl-30b-a3b-instruct",
+        }))
+        .unwrap();
+        let ControlCommand::SendInput { ocr_model, .. } = parsed else {
+            panic!("a send_input");
+        };
+        assert_eq!(ocr_model.as_deref(), Some("qwen/qwen3-vl-30b-a3b-instruct"));
+        let plain = serde_json::to_value(ControlCommand::SendInput {
+            session_id: Uuid::nil(),
+            text: "x".into(),
+            answer_id: None,
+            attachments: Vec::new(),
+            steer: false,
+            ask_every_tool: false,
+            ocr_model: None,
+        })
+        .unwrap();
+        assert!(plain.get("ocr_model").is_none());
     }
 
     /// The JSON a server writes, spelled out so a server in another language
@@ -684,6 +719,7 @@ mod tests {
             attachments: Vec::new(),
             steer: false,
             ask_every_tool: false,
+            ocr_model: None,
         })
         .unwrap();
         assert!(plain.get("attachments").is_none());
@@ -927,6 +963,7 @@ mod tests {
                 attachments: Vec::new(),
                 steer: false,
                 ask_every_tool: false,
+                ocr_model: None,
             }),
             Some(sid)
         );

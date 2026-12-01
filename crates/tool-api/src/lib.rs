@@ -21,6 +21,7 @@ pub mod nested_calls;
 pub mod params;
 pub mod path_scope;
 pub mod policy;
+pub mod preference;
 pub mod search_hint;
 pub mod summary;
 pub mod tool;

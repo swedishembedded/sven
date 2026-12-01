@@ -274,6 +274,9 @@ struct SessionActor {
     context: Arc<SessionContext>,
     mode: AgentMode,
     model: Option<String>,
+    /// The OCR model the person prefers, as the server says it with each
+    /// input; shared with the session's `document_convert`.
+    ocr_model: sven_tool_api::preference::PreferredModel,
     history: Vec<Message>,
     /// The request whose answer the host was stopped in the middle of, kept
     /// from before a restart; asked again, it continues that answer.
@@ -349,6 +352,7 @@ impl SessionActor {
             context,
             mode: AgentMode::Agent,
             model: None,
+            ocr_model: sven_tool_api::preference::PreferredModel::default(),
             history: Vec::new(),
             unfinished: None,
             goal: None,
@@ -578,6 +582,9 @@ impl SessionActor {
 
     /// Takes one input of the server's, as the answer it names.
     async fn take(&mut self, input: answers::Input) {
+        if let Some(model) = &input.ocr_model {
+            self.ocr_model.set(Some(model));
+        }
         self.asking = input.answer_id;
         self.asking_every_tool = input.ask_every_tool;
         self.expecting = false;
@@ -1418,6 +1425,7 @@ mod tests {
                 attachments: Vec::new(),
                 steer: false,
                 ask_every_tool: false,
+                ocr_model: None,
             })
         };
         commands
@@ -1525,6 +1533,7 @@ mod tests {
             attachments: Vec::new(),
             steer,
             ask_every_tool: false,
+            ocr_model: None,
         })
     }
 
@@ -1595,6 +1604,7 @@ mod tests {
             attachments: Vec::new(),
             steer,
             ask_every_tool: true,
+            ocr_model: None,
         })
     }
 

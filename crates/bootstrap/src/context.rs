@@ -83,6 +83,10 @@ pub struct RuntimeContext {
     /// Where tools publish files they wrote as files of the conversation, in
     /// a session of a service that keeps them (`sven rc`).
     pub conversation_files: Option<sven_tool_api::files::ConversationFiles>,
+    /// The OCR model the person prefers, as their service names it with each
+    /// message (`sven rc`); `document_convert` reads with it when no model
+    /// is named.
+    pub preferred_ocr_model: Option<sven_tool_api::preference::PreferredModel>,
 }
 
 impl RuntimeContext {
@@ -160,6 +164,7 @@ impl RuntimeContext {
             scratch_dir: None,
             memory_home: sven_roots::home_dir(),
             conversation_files: None,
+            preferred_ocr_model: None,
         }
     }
 
@@ -196,6 +201,7 @@ impl RuntimeContext {
             path_scope: self.path_scope.clone(),
             scratch_dir: self.scratch_dir.clone(),
             conversation_files: self.conversation_files.clone(),
+            preferred_ocr_model: self.preferred_ocr_model.clone(),
             ..AgentRuntimeContext::default()
         }
     }

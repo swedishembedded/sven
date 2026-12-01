@@ -41,6 +41,8 @@ pub(super) struct Input {
     /// Its turn puts every tool call to the server (someone other than the
     /// owner started it).
     pub ask_every_tool: bool,
+    /// The OCR model the person prefers, when their service names it.
+    pub ocr_model: Option<String>,
 }
 
 #[derive(Debug)]
@@ -186,6 +188,7 @@ mod tests {
             attachments: Vec::new(),
             steer: false,
             ask_every_tool: false,
+            ocr_model: None,
         }
     }
 

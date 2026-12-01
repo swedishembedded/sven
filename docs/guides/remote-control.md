@@ -130,6 +130,13 @@ right after a stop waits until the stopped turn has ended (ten seconds at
 most); one sent while an answer is still running is refused with a note,
 since the session would not see it.
 
+A server may say which model the person prefers for reading scanned pages
+(`ocr_model` on `send_input`). From that turn on, `document_convert` reads
+with it whenever the call names no model, ahead of `ocr.model` in the
+configuration; a message without the field leaves the choice as it was, and
+a blank one clears it. Any file of the session can be shared with the person
+as a download (`share_file`).
+
 A conversation can be shared with people who may also write into it. A
 message one of them sent is answered on the owner's computer, so the server
 marks it (`ask_every_tool` on `send_input`): its turn puts every tool call to

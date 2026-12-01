@@ -83,6 +83,9 @@ impl SessionActor {
             working_dir: dir.clone(),
             reach: self.context.share_reach.clone(),
         })));
+        // The OCR model the person prefers, as the server says it with each
+        // input, reads what no request names a model for.
+        runtime.preferred_ocr_model = Some(self.ocr_model.clone());
         let mut options = SessionOptions::new(
             attachments::for_session(&self.context.config, self.id, &dir),
             runtime,

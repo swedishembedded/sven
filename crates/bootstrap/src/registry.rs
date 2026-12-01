@@ -645,9 +645,13 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
         match documents::document_access(cfg, runtime, scope) {
             Ok(access) => {
                 reg.register_with_display(DocumentLocateTool::new(access.clone()));
+                let mut ocr_models = crate::ConfigOcrModels::new(cfg.clone());
+                if let Some(preferred) = &runtime.preferred_ocr_model {
+                    ocr_models = ocr_models.preferring(preferred.clone());
+                }
                 let mut convert = DocumentConvertTool::new(
                     access,
-                    Arc::new(crate::ConfigOcrModels::new(cfg.clone())),
+                    Arc::new(ocr_models),
                     crate::convert_options(&cfg.ocr),
                 );
                 if !cfg.tools.offers("shell") {
