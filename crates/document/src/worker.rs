@@ -393,9 +393,10 @@ struct Pool {
 impl Pool {
     /// A new worker with the document open, and its page count.
     fn start(&self) -> Result<(Worker, usize), DocumentError> {
-        let process = self.spawner.spawn().map_err(|e| {
-            DocumentError::Invalid(format!("the document worker did not start: {e}"))
-        })?;
+        let process = self
+            .spawner
+            .spawn()
+            .map_err(|e| DocumentError::WorkerUnavailable(e.to_string()))?;
         let (tx, frames) = mpsc::channel();
         let mut output = process.output;
         std::thread::spawn(move || loop {

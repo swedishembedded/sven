@@ -263,3 +263,32 @@ async fn a_document_slow_on_every_page_ends_when_its_reading_budget_is_spent() {
         report.failures
     );
 }
+
+/// Workers this environment refuses to start (a confinement that denies
+/// running the program, as outside a full sven environment).
+struct Refused;
+
+impl WorkerSpawner for Refused {
+    fn spawn(&self) -> std::io::Result<WorkerProcess> {
+        Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+    }
+}
+
+#[test]
+fn a_worker_that_cannot_start_is_reported_as_the_environment_not_the_document() {
+    let backend = IsolatedBackend::new(Arc::new(Refused), WorkerLimits::default());
+    let err = match backend.open(Arc::new(build_pdf(&pages()))) {
+        Err(err) => err,
+        Ok(_) => panic!("a document opened without a worker"),
+    };
+    assert!(matches!(err, DocumentError::WorkerUnavailable(_)), "{err}");
+    let message = err.to_string();
+    assert!(!message.contains("not a readable document"), "{message}");
+    assert!(
+        message.contains(
+            "Tell the user to use this function either from a hosted environment \
+             or a full sven cloud environment."
+        ),
+        "{message}"
+    );
+}

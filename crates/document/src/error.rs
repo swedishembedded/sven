@@ -17,6 +17,15 @@ pub enum DocumentError {
     },
     #[error("not a readable document: {0}")]
     Invalid(String),
+    /// No worker could be started to read the document: the environment
+    /// this runs in (its confinement or installation) refuses it, whatever
+    /// the document is. The message is read by the agent, which passes the
+    /// remedy on.
+    #[error(
+        "the document worker did not start: {0}. Tell the user to use this function either \
+         from a hosted environment or a full sven cloud environment."
+    )]
+    WorkerUnavailable(String),
     /// Neither a PDF nor a picture of a page.
     #[error("{0}")]
     Unsupported(String),
