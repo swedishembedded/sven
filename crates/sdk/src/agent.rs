@@ -242,6 +242,7 @@ impl Agent {
                 });
             }
 
+            self.state.bound_last_reply();
             message = format!(
                 "That answer was rejected: {detail}\n\nReply again with nothing but a JSON \
                  object matching the required schema."

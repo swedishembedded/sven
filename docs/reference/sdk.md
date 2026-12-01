@@ -455,7 +455,10 @@ while a stronger one investigates, without either contract changing.
 
 A rejected answer stays in the thread and the diagnostic is appended after it,
 so the model sees what it got wrong rather than being asked again from a clean
-slate. `max_repairs` bounds this; zero means the first answer is the only one.
+slate. An answer longer than `REPAIR_EXCERPT_BYTES` stays as its head and tail
+with the omitted length between them, so a correction costs a bounded part of
+the context however long the reply was; the agent's record keeps it whole.
+`max_repairs` bounds this; zero means the first answer is the only one.
 
 Three outcomes, deliberately not collapsed into one:
 

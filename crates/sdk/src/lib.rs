@@ -75,7 +75,7 @@ pub use harness::{
     HarnessRun, NamedConversation, Publication, RefusedMessage, TrajectoryImage,
 };
 pub use memory_scope::MemoryScope;
-pub use method::{Method, Strategy};
+pub use method::{Method, Strategy, REPAIR_EXCERPT_BYTES};
 pub use run::{
     Approval, CancelToken, Decision, Question, RunConclusion, RunId, RunOptions, RunOutcome, Usage,
 };

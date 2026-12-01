@@ -398,3 +398,36 @@ async fn the_token_budget_spans_every_repair_attempt() {
         "{got:?}"
     );
 }
+
+#[tokio::test]
+async fn a_repair_turn_resends_a_bounded_excerpt_of_a_long_malformed_answer() {
+    let head = "HEADMARK ";
+    let tail = " TAILMARK";
+    let middle = "filler ".repeat(20_000);
+    let long = format!("{head}{middle}{tail}");
+    let (engine, provider) = engine_with(vec![
+        says(&long),
+        says(r#"{"risk":7,"summary":"repaired"}"#),
+    ]);
+    let mut agent = engine.agent_for(&assess());
+
+    agent
+        .call(&assess().max_repairs(1), &a_change())
+        .await
+        .expect("a repaired result");
+
+    let seen = provider.last_request.lock().unwrap().clone().unwrap();
+    let rendered = format!("{:?}", seen.messages);
+    assert!(
+        rendered.len() < long.len() / 4,
+        "the repair turn carried {} bytes of a {}-byte malformed answer",
+        rendered.len(),
+        long.len()
+    );
+    assert!(
+        rendered.contains("HEADMARK") && rendered.contains("TAILMARK"),
+        "the excerpt keeps where the answer began and ended: {}",
+        &rendered[..rendered.len().min(400)]
+    );
+    assert!(rendered.contains("rejected"), "the diagnostic still follows");
+}

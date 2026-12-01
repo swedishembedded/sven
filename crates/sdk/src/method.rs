@@ -8,6 +8,38 @@ use std::marker::PhantomData;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 
+/// The most bytes of a rejected answer a correction turn sends back: the
+/// answer's beginning and its end, with the omission named between them. A
+/// reply is capped by its caller's output budget, and resending all of it
+/// with every correction would take that budget again from the context, so
+/// a caller sizing a request reserves `max_repairs` of this beside the
+/// correction text, not `max_repairs` whole replies.
+pub const REPAIR_EXCERPT_BYTES: usize = 1024;
+
+/// `reply` as a correction turn resends it: whole when it is at most
+/// [`REPAIR_EXCERPT_BYTES`], else its head and tail with the omitted byte
+/// count between them, cut at character boundaries.
+pub(crate) fn repair_excerpt(reply: &str) -> String {
+    if reply.len() <= REPAIR_EXCERPT_BYTES {
+        return reply.to_string();
+    }
+    let half = REPAIR_EXCERPT_BYTES / 2;
+    let mut head = half;
+    while !reply.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = reply.len() - half;
+    while !reply.is_char_boundary(tail) {
+        tail += 1;
+    }
+    format!(
+        "{}\n[... {} bytes omitted ...]\n{}",
+        &reply[..head],
+        tail - head,
+        &reply[tail..]
+    )
+}
+
 /// How a method's result is obtained.
 ///
 /// Independent of the contract: the same signature can be served either way,

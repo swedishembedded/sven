@@ -6,10 +6,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use sven_hsm::Snapshot;
-use sven_model::{Message, MessageContent};
+use sven_model::{Message, MessageContent, Role};
 use sven_vocab::CompactionRecord;
 
 use crate::meter::Metered;
+use crate::method::repair_excerpt;
 use crate::run::{Approval, RunId};
 
 /// A suspended agent: everything needed to resume it, and nothing that cannot
@@ -269,6 +270,21 @@ impl AgentState {
     pub(crate) fn push_message(&mut self, message: Message) {
         self.record.push(message.clone());
         self.history.push(message);
+    }
+
+    /// Replaces the model's last reply in what the model reads (the record
+    /// keeps it whole) by its excerpt, so a correction turn does not resend
+    /// all of a long malformed answer.
+    pub(crate) fn bound_last_reply(&mut self) {
+        let Some(last) = self.history.last_mut() else {
+            return;
+        };
+        if last.role != Role::Assistant {
+            return;
+        }
+        if let MessageContent::Text(text) = &mut last.content {
+            *text = repair_excerpt(text);
+        }
     }
 
     /// `message` as the model sent it: a tool call whose arguments were not
