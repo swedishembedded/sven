@@ -262,6 +262,14 @@ pub fn conversation_files_endpoint(id: Uuid) -> String {
     format!("conversations/{id}/files")
 }
 
+/// The endpoint, relative to `control_url`, of file `file_id` of
+/// conversation `id`: `DELETE` takes back a file declared and not completed
+/// (its upload failed or was given up), so it holds no room meanwhile.
+#[must_use]
+pub fn conversation_file_endpoint(id: Uuid, file_id: &str) -> String {
+    format!("conversations/{id}/files/{file_id}")
+}
+
 /// The endpoint, relative to `control_url`, that marks file `file_id` of
 /// conversation `id` uploaded.
 #[must_use]

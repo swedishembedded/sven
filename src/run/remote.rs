@@ -253,6 +253,7 @@ pub(crate) async fn run_hosted_host(start: HostedStart) -> anyhow::Result<()> {
         hosted: true,
         wide_access: false,
         shared_workdir,
+        share_reach: sven_remote::ShareReach::WorkingDirectory,
     })
     .await
 }
@@ -287,6 +288,12 @@ pub(crate) async fn run_remote_host(
         hosted: false,
         wide_access,
         shared_workdir: false,
+        // A container the server provisioned (`--login-file`) holds open
+        // tooling and the person's work only: any of its files may be shared.
+        share_reach: login_file.map_or(
+            sven_remote::ShareReach::WorkingDirectory,
+            sven_remote::ShareReach::provisioned,
+        ),
     })
     .await
 }

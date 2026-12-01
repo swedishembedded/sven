@@ -47,6 +47,7 @@ mod attachments;
 mod commands;
 mod conversation;
 mod conversation_files;
+pub use conversation_files::ShareReach;
 mod describe;
 mod hosted;
 mod inbox;
@@ -92,6 +93,8 @@ pub struct HostOptions {
     /// below it, held there, and removed with it. A container serves one
     /// conversation and a person's computer is theirs: neither is split.
     pub shared_workdir: bool,
+    /// Which files a session may share with its conversation.
+    pub share_reach: ShareReach,
 }
 
 /// Runs until interrupted, or until the server stops accepting the token.
@@ -158,6 +161,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         working_dir: options.working_dir,
         hosted: options.hosted,
         shared_workdir: options.shared_workdir,
+        share_reach: options.share_reach,
         openai_base_url: options.login.openai_base_url,
         token: options.login.token,
         client: client.clone(),
@@ -194,6 +198,8 @@ struct SessionContext {
     hosted: bool,
     /// See [`HostOptions::shared_workdir`].
     shared_workdir: bool,
+    /// See [`HostOptions::share_reach`].
+    share_reach: ShareReach,
     openai_base_url: String,
     token: String,
     /// The server, for the files a session's tools publish to its
@@ -975,6 +981,7 @@ mod tests {
             working_dir: dir.to_path_buf(),
             hosted: false,
             shared_workdir: false,
+            share_reach: ShareReach::WorkingDirectory,
             openai_base_url: String::new(),
             token: String::new(),
             client: crate::client::RemoteClient::new("http://127.0.0.1:9/api", "token").unwrap(),
@@ -1342,6 +1349,7 @@ mod tests {
             working_dir: dir.path().to_path_buf(),
             hosted: false,
             shared_workdir: false,
+            share_reach: ShareReach::WorkingDirectory,
             openai_base_url: String::new(),
             token: String::new(),
             client: crate::client::RemoteClient::new("http://127.0.0.1:9/api", "token").unwrap(),
@@ -1385,6 +1393,7 @@ mod tests {
             working_dir: dir.path().to_path_buf(),
             hosted: false,
             shared_workdir: false,
+            share_reach: ShareReach::WorkingDirectory,
             openai_base_url: String::new(),
             token: String::new(),
             client: crate::client::RemoteClient::new("http://127.0.0.1:9/api", "token").unwrap(),
@@ -1487,6 +1496,7 @@ mod tests {
             working_dir: dir.to_path_buf(),
             hosted: false,
             shared_workdir: false,
+            share_reach: ShareReach::WorkingDirectory,
             openai_base_url: String::new(),
             token: String::new(),
             client: crate::client::RemoteClient::new("http://127.0.0.1:9/api", "token").unwrap(),

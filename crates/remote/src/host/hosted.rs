@@ -34,6 +34,9 @@ pub const HOSTED_TOOLS: &[&str] = &[
     // a file of the conversation.
     "document_locate",
     "document_convert",
+    // A file of the conversation's own directory (a converted document, a
+    // model's output saved there) shared with the person as a download.
+    "share_file",
     // Sub-agents: this binary again, inside the same confinement, held to
     // this allow list (without `task`) and this session's endpoints and key,
     // handed over on its stdin.

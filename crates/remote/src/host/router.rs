@@ -416,6 +416,7 @@ mod tests {
             working_dir: dir.path().to_path_buf(),
             hosted: false,
             shared_workdir: false,
+            share_reach: crate::ShareReach::WorkingDirectory,
             openai_base_url: String::new(),
             token: String::new(),
             client: crate::client::RemoteClient::new("http://127.0.0.1:9/api", "token").unwrap(),

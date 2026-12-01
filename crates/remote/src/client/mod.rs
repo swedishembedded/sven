@@ -16,17 +16,17 @@ mod conversation;
 mod discovery;
 mod environment;
 mod errors;
+mod upload;
 
 pub use discovery::{discover, normalize_server};
 pub(crate) use discovery::{discover_once, ensure_on_server, http, Discovery};
 pub use errors::{
     Busy, ConversationNotFound, Disconnected, EnvironmentTaken, TokenRefused, UnreadableCommand,
 };
+pub use upload::UploadSource;
 
 /// How long a request that is not the command stream may take.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long the bytes of one attached file may take to reach the store.
-const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// How long the command stream may take to open, and to stay silent once
 /// open. A request timeout cannot bound it (it is meant to run for minutes),

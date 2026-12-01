@@ -81,6 +81,7 @@ impl SessionActor {
             client: self.context.client.clone(),
             conversation: self.id,
             working_dir: dir.clone(),
+            reach: self.context.share_reach.clone(),
         })));
         let mut options = SessionOptions::new(
             attachments::for_session(&self.context.config, self.id, &dir),

@@ -264,3 +264,153 @@ async fn keepalives_hold_a_quiet_command_stream_open() {
         .expect("the command arrives");
     assert_eq!(next.unwrap().unwrap().seq, 3);
 }
+
+/// What the fake server saw of an upload: each request's method and path,
+/// and the bytes the store was sent.
+#[derive(Debug, Default)]
+struct UploadSeen {
+    requests: Vec<String>,
+    stored: Vec<u8>,
+}
+
+/// A server that declares, stores (as a presigned PUT does: it refuses a
+/// body without a length) and completes uploads; `store_status` is what the
+/// store answers.
+async fn upload_server(
+    store_status: &'static str,
+) -> (String, std::sync::Arc<std::sync::Mutex<UploadSeen>>) {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(UploadSeen::default()));
+    let (record, origin) = (seen.clone(), base.clone());
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read, mut write) = stream.into_split();
+            let mut reader = BufReader::new(read);
+            let mut line = String::new();
+            reader.read_line(&mut line).await.unwrap();
+            let mut parts = line.split_whitespace();
+            let (method, path) = (
+                parts.next().unwrap_or("").to_string(),
+                parts.next().unwrap_or("").to_string(),
+            );
+            let (mut length, mut chunked) = (None, false);
+            loop {
+                line.clear();
+                reader.read_line(&mut line).await.unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = line.trim().split_once(": ") {
+                    if k.eq_ignore_ascii_case("content-length") {
+                        length = Some(v.parse::<usize>().unwrap());
+                    }
+                    if k.eq_ignore_ascii_case("transfer-encoding") && v.contains("chunked") {
+                        chunked = true;
+                    }
+                }
+            }
+            record
+                .lock()
+                .unwrap()
+                .requests
+                .push(format!("{method} {path}"));
+            let (status, body) = if method == "PUT" && (chunked || length.is_none()) {
+                ("411 Length Required", String::new())
+            } else {
+                let mut bytes = vec![0u8; length.unwrap_or(0)];
+                reader.read_exact(&mut bytes).await.unwrap();
+                match (method.as_str(), path.as_str()) {
+                    ("POST", "/api/conversations/00000000-0000-0000-0000-000000000000/files") => (
+                        "201 Created",
+                        format!(
+                            r#"{{"file":{{"uri":"mcp-file://files/f-1"}},"upload":{{"url":"{origin}/store","headers":{{}}}}}}"#
+                        ),
+                    ),
+                    ("PUT", "/store") => {
+                        record.lock().unwrap().stored = bytes;
+                        (store_status, String::new())
+                    }
+                    _ => ("200 OK", "{}".to_string()),
+                }
+            };
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = write.write_all(reply.as_bytes()).await;
+        }
+    });
+    (base, seen)
+}
+
+#[tokio::test]
+async fn a_file_is_streamed_to_the_store_with_its_length_and_completed() {
+    let (base, seen) = upload_server("200 OK").await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("graph.json");
+    let content: Vec<u8> = (0..600_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&path, &content).unwrap();
+    let client = RemoteClient::new(&format!("{base}/api"), "token").unwrap();
+    let source = UploadSource::open(&path, "application/json").unwrap();
+    let id = client
+        .upload_to_conversation(Uuid::nil(), source)
+        .await
+        .unwrap();
+    assert_eq!(id, "f-1");
+    let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen.stored, content,
+        "the store got every byte, with its length"
+    );
+    assert!(
+        seen.requests
+            .iter()
+            .any(|r| r.ends_with("/files/f-1/complete")),
+        "{:?}",
+        seen.requests
+    );
+    assert!(
+        !seen.requests.iter().any(|r| r.starts_with("DELETE")),
+        "{:?}",
+        seen.requests
+    );
+}
+
+#[tokio::test]
+async fn an_upload_the_store_refuses_is_taken_back() {
+    let (base, seen) = upload_server("403 Forbidden").await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, "x").unwrap();
+    let client = RemoteClient::new(&format!("{base}/api"), "token").unwrap();
+    let source = UploadSource::open(&path, "text/plain").unwrap();
+    assert!(client
+        .upload_to_conversation(Uuid::nil(), source)
+        .await
+        .is_err());
+    // The taking back runs beside the caller: give it a moment.
+    for _ in 0..50 {
+        if seen
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .any(|r| r.starts_with("DELETE"))
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.requests.iter().any(
+            |r| r == "DELETE /api/conversations/00000000-0000-0000-0000-000000000000/files/f-1"
+        ),
+        "{:?}",
+        seen.requests
+    );
+    assert!(!seen.requests.iter().any(|r| r.ends_with("/complete")));
+}

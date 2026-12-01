@@ -9,13 +9,14 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use sven_control::remote::{
     conversation_approvals_endpoint, conversation_doc_endpoint,
-    conversation_file_complete_endpoint, conversation_files_endpoint,
+    conversation_file_complete_endpoint, conversation_file_endpoint, conversation_files_endpoint,
     conversation_messages_endpoint, EventBatch,
 };
 use uuid::Uuid;
 
 use super::errors::{superseded, Busy, ConversationNotFound, Disconnected, TokenRefused};
-use super::{RemoteClient, REQUEST_TIMEOUT, UPLOAD_TIMEOUT};
+use super::upload::{complete_timeout, upload_timeout, UploadSource};
+use super::{RemoteClient, REQUEST_TIMEOUT};
 
 impl RemoteClient {
     /// The update that brings a replica of conversation `id`'s shared
@@ -51,27 +52,26 @@ impl RemoteClient {
         Ok(response.bytes().await?.to_vec())
     }
 
-    /// Uploads the file at `path` to conversation `id`'s files, for the
-    /// next message to carry; its id. The bytes go straight to the store the
-    /// server names, which is sent no key.
+    /// Uploads `source` to conversation `id`'s files; its id. The bytes go
+    /// straight to the store the server names, which is sent no key, and are
+    /// streamed from the file `source` opened. A file declared and then not
+    /// completed (the store refused it, the call failed or was given up) is
+    /// taken back from the server, so it holds none of the person's room.
     ///
     /// # Errors
     ///
-    /// The file cannot be read, the token is refused, the conversation does
-    /// not run on this host ([`ConversationNotFound`]), the server refuses the
-    /// file (its reason), or the store does not take it.
+    /// The file cannot be read or changed while it was read, the token is
+    /// refused, the conversation does not run on this host
+    /// ([`ConversationNotFound`]), the server refuses the file (its reason),
+    /// or the store does not take it.
     pub async fn upload_to_conversation(
         &self,
         id: Uuid,
-        path: &std::path::Path,
+        source: UploadSource,
     ) -> anyhow::Result<String> {
-        use sha2::Digest as _;
-        let bytes = tokio::fs::read(path)
-            .await
-            .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?;
-        let name = path
-            .file_name()
-            .map_or_else(|| "file".into(), |name| name.to_string_lossy().into_owned());
+        let (source, sha256) = source.hashed().await?;
+        let name = source.name().to_owned();
+        let size = source.size();
         let declared = self
             .http
             .post(self.url(&conversation_files_endpoint(id)))
@@ -79,9 +79,9 @@ impl RemoteClient {
             .timeout(REQUEST_TIMEOUT)
             .json(&serde_json::json!({
                 "name": name,
-                "mimeType": media_type(path),
-                "size": bytes.len(),
-                "sha256": format!("{:x}", sha2::Sha256::digest(&bytes)),
+                "mimeType": source.mime_type(),
+                "size": size,
+                "sha256": sha256,
             }))
             .send()
             .await?;
@@ -93,10 +93,16 @@ impl RemoteClient {
             .filter(|file_id| !file_id.is_empty())
             .ok_or_else(|| anyhow::anyhow!("the server named no file for {name}"))?
             .to_string();
+        let mut pending = Abandoned::new(self.clone(), id, file_id.clone());
         let url = answer["upload"]["url"]
             .as_str()
             .ok_or_else(|| anyhow::anyhow!("the server named no place to upload {name}"))?;
-        let mut put = self.http.put(url).timeout(UPLOAD_TIMEOUT).body(bytes);
+        let mut put = self
+            .http
+            .put(url)
+            .timeout(upload_timeout(size))
+            .header(reqwest::header::CONTENT_LENGTH, size)
+            .body(source.body());
         for (header, value) in answer["upload"]["headers"]
             .as_object()
             .into_iter()
@@ -116,12 +122,28 @@ impl RemoteClient {
             .http
             .post(self.url(&conversation_file_complete_endpoint(id, &file_id)))
             .bearer_auth(&self.token)
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(complete_timeout(size))
             .json(&serde_json::json!({}))
             .send()
             .await?;
         refused_unless_ok(completed, id, "completing the upload").await?;
+        pending.done();
         Ok(file_id)
+    }
+
+    /// Takes back file `file_id` of conversation `id`, declared and never
+    /// completed. Best effort: the server also sweeps such files later.
+    async fn abandon_upload(&self, id: Uuid, file_id: &str) {
+        let taken = self
+            .http
+            .delete(self.url(&conversation_file_endpoint(id, file_id)))
+            .bearer_auth(&self.token)
+            .timeout(REQUEST_TIMEOUT)
+            .send()
+            .await;
+        if let Err(e) = taken {
+            tracing::warn!("conversation {id}: an unfinished upload was not taken back: {e}");
+        }
     }
 
     /// Adds `text` to conversation `id` as the person's next message, with
@@ -284,27 +306,36 @@ async fn refused_unless_ok(
     }
 }
 
-/// The media type a file is uploaded as, from its extension: the picture
-/// types a terminal attaches, anything else as bytes.
-fn media_type(path: &std::path::Path) -> &'static str {
-    let extension = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    match extension.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "avif" => "image/avif",
-        "bmp" => "image/bmp",
-        "svg" => "image/svg+xml",
-        "tif" | "tiff" => "image/tiff",
-        "ico" => "image/x-icon",
-        "md" => "text/markdown",
-        "json" => "application/json",
-        "txt" => "text/plain",
-        "pdf" => "application/pdf",
-        _ => "application/octet-stream",
+/// A declared upload that, dropped before [`Abandoned::done`] (an error, or
+/// the call given up), is taken back from the server.
+struct Abandoned {
+    client: Option<RemoteClient>,
+    id: Uuid,
+    file_id: String,
+}
+
+impl Abandoned {
+    fn new(client: RemoteClient, id: Uuid, file_id: String) -> Self {
+        Self {
+            client: Some(client),
+            id,
+            file_id,
+        }
+    }
+
+    fn done(&mut self) {
+        self.client = None;
+    }
+}
+
+impl Drop for Abandoned {
+    fn drop(&mut self) {
+        let Some(client) = self.client.take() else {
+            return;
+        };
+        let (id, file_id) = (self.id, std::mem::take(&mut self.file_id));
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move { client.abandon_upload(id, &file_id).await });
+        }
     }
 }

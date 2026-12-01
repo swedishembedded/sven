@@ -17,6 +17,7 @@ pub mod digest;
 pub mod edit_file;
 pub mod find_file;
 pub mod read_file;
+pub mod share_file;
 pub mod snapshot;
 pub mod write_file;
 
@@ -31,5 +32,6 @@ pub use digest::DigestFilesTool;
 pub use edit_file::EditFileTool;
 pub use find_file::FindFileTool;
 pub use read_file::ReadFileTool;
+pub use share_file::ShareFileTool;
 pub use snapshot::ReadJsonSnapshotTool;
 pub use write_file::WriteTool;

@@ -222,7 +222,9 @@ async fn send(
     let (paths, text) = pictures(content);
     let mut attachments = Vec::with_capacity(paths.len());
     for path in &paths {
-        attachments.push(client.upload_to_conversation(conversation, path).await?);
+        let source =
+            crate::client::UploadSource::open(path, sven_tool_api::files::media_type_of(path))?;
+        attachments.push(client.upload_to_conversation(conversation, source).await?);
     }
     translator.sent(&text);
     if let Err(e) = client

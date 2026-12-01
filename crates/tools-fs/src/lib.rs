@@ -24,7 +24,8 @@ pub use file::{
     AttachmentKind, HandleFetcher, LoadedAttachment,
 };
 pub use file::{
-    DigestFilesTool, EditFileTool, FindFileTool, ReadFileTool, ReadJsonSnapshotTool, WriteTool,
+    DigestFilesTool, EditFileTool, FindFileTool, ReadFileTool, ReadJsonSnapshotTool, ShareFileTool,
+    WriteTool,
 };
 
 // ─── OutputCategory contract tests ───────────────────────────────────────────

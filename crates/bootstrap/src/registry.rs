@@ -36,7 +36,9 @@ use sven_tools_ctx::{ChunkExpandTool, ChunkExpander, ContextStore};
 use sven_tools_document::{DocumentConvertTool, DocumentLocateTool};
 #[cfg(feature = "media")]
 use sven_tools_fs::AttachFileTool;
-use sven_tools_fs::{EditFileTool, FindFileTool, OutputBufferStore, ReadFileTool, WriteTool};
+use sven_tools_fs::{
+    EditFileTool, FindFileTool, OutputBufferStore, ReadFileTool, ShareFileTool, WriteTool,
+};
 #[cfg(all(unix, feature = "gdb"))]
 use sven_tools_gdb::GdbSessionState;
 use sven_tools_media::consent::SharingConsent;
@@ -665,6 +667,18 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
         }
     }
 
+    // ── Sharing files with the person ────────────────────────────────────────
+    // A session of the sven service shares any result as a file of its
+    // conversation, downloadable there; which files may go is the host's to
+    // decide (its publisher). Without a service there is no one to share with.
+    if let Some(files) = &runtime.conversation_files {
+        let mut share = ShareFileTool::new(Arc::clone(&files.0), paths.clone());
+        if !cfg.tools.offers("shell") {
+            share = share.without_commands();
+        }
+        reg.register(share);
+    }
+
     // ── Multimodal attachments ───────────────────────────────────────────────
     // attach_file needs the live model to decide whether audio can be sent
     // natively or must be transcribed, so clone the Arc before `model` is
@@ -1043,6 +1057,47 @@ mod tests {
             words.extend(variants.filter_map(|v| v.as_str()).map(str::to_string));
         }
         words
+    }
+
+    /// A session of the sven service (its conversation keeps files) can share
+    /// a file with the person; any other session has no one to share with.
+    #[test]
+    fn only_a_session_of_the_service_can_share_a_file() {
+        struct Nowhere;
+        #[async_trait::async_trait]
+        impl sven_tool_api::files::FilePublisher for Nowhere {
+            async fn publish(
+                &self,
+                _: &std::path::Path,
+                _: &str,
+            ) -> Result<sven_tool_api::files::ArtifactRef, String> {
+                Err("nowhere".into())
+            }
+        }
+        let names = |runtime: AgentRuntimeContext| {
+            let (tx, _rx) = mpsc::channel::<ToolEvent>(16);
+            build_tool_registry(
+                &Config::default(),
+                Arc::new(MockProvider),
+                ToolSetProfile::Full {
+                    questions: Questions::Unavailable,
+                    todos: Arc::new(Mutex::new(Vec::new())),
+                    buffer_store: Arc::new(Mutex::new(OutputBufferStore::default())),
+                },
+                Arc::new(Mutex::new(AgentMode::Agent)),
+                tx,
+                runtime,
+            )
+            .names()
+        };
+        assert!(!names(AgentRuntimeContext::default())
+            .iter()
+            .any(|n| n == "share_file"));
+        let served = AgentRuntimeContext {
+            conversation_files: Some(sven_tool_api::files::ConversationFiles(Arc::new(Nowhere))),
+            ..AgentRuntimeContext::default()
+        };
+        assert!(names(served).iter().any(|n| n == "share_file"));
     }
 
     /// The exact tool set the agent is offered.
