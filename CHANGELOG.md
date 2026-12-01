@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-01
+
 ### Added
 - **control**, **remote**, **bootstrap**: a server names the OCR model the person prefers with each input (`ocr_model` on `send_input`); from that turn on `document_convert` reads with it when the call names no model, ahead of `ocr.model` (`sven_tool_api::preference::PreferredModel`, `ConfigOcrModels::preferring`, `RuntimeContext::preferred_ocr_model`). Absent, the session's choice stays; blank clears it; an older host ignores the field.
 - **tools-fs**, **remote**: `share_file` makes a file downloadable by the person: in a session of the sven service it becomes a file of the conversation, shown with a download link and passed to models by its handle. One regular file per call, up to 5 GiB; a folder is packed into an archive with the shell first (the tool says how). A container the server provisioned (`sven rc --login-file`) may share any file of its machine except beneath `/proc`, `/sys`, `/dev` and the start credential's directory (`ShareReach::Machine`); a person's own computer and a hosted host share only the conversation's own directory (`ShareReach::WorkingDirectory`, new `HostOptions::share_reach`). Offered to hosted hosts too.
