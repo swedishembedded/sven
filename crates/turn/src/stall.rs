@@ -70,6 +70,28 @@ pub struct StallLimits {
     pub no_progress: Option<Duration>,
 }
 
+/// The longest wait for response headers of a server that states no limit:
+/// `local` for one on the user's own hardware.
+#[must_use]
+pub fn default_first_byte(local: bool) -> Duration {
+    if local {
+        DEFAULT_FIRST_BYTE_LOCAL
+    } else {
+        DEFAULT_FIRST_BYTE
+    }
+}
+
+/// The longest silence between two stream chunks of a server that states no
+/// limit: `local` for one on the user's own hardware.
+#[must_use]
+pub fn default_stream_idle(local: bool) -> Duration {
+    if local {
+        DEFAULT_IDLE_LOCAL
+    } else {
+        DEFAULT_IDLE
+    }
+}
+
 impl StallLimits {
     /// Limits from configuration seconds; `None` and `0` select the default.
     #[must_use]
@@ -87,11 +109,7 @@ impl StallLimits {
     }
 
     fn resolve(&self, local: bool, idle: Option<Duration>) -> Resolved {
-        let first_byte = self.first_byte.unwrap_or(if local {
-            DEFAULT_FIRST_BYTE_LOCAL
-        } else {
-            DEFAULT_FIRST_BYTE
-        });
+        let first_byte = self.first_byte.unwrap_or(default_first_byte(local));
         let first_token = self
             .first_token
             .unwrap_or(if local {
@@ -104,11 +122,7 @@ impl StallLimits {
             first_byte,
             first_token,
             no_progress: self.no_progress.unwrap_or(DEFAULT_NO_PROGRESS),
-            idle: idle.unwrap_or(if local {
-                DEFAULT_IDLE_LOCAL
-            } else {
-                DEFAULT_IDLE
-            }),
+            idle: idle.unwrap_or(default_stream_idle(local)),
         }
     }
 }
@@ -312,6 +326,15 @@ mod tests {
     use super::*;
 
     const IDLE: Option<Duration> = Some(Duration::from_secs(300));
+
+    #[test]
+    fn the_defaults_a_host_reads_are_the_ones_a_turn_resolves() {
+        for local in [false, true] {
+            let resolved = StallLimits::default().resolve(local, None);
+            assert_eq!(resolved.first_byte, default_first_byte(local), "{local}");
+            assert_eq!(resolved.idle, default_stream_idle(local), "{local}");
+        }
+    }
 
     #[test]
     fn defaults_are_larger_for_a_local_server() {

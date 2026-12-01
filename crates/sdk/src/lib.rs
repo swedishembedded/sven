@@ -75,7 +75,7 @@ pub use harness::{
     HarnessRun, NamedConversation, Publication, RefusedMessage, TrajectoryImage,
 };
 pub use memory_scope::MemoryScope;
-pub use method::{Method, Strategy, REPAIR_EXCERPT_BYTES};
+pub use method::{Method, Strategy, DEFAULT_MAX_REPAIRS, REPAIR_EXCERPT_BYTES};
 pub use run::{
     Approval, CancelToken, Decision, Question, RunConclusion, RunId, RunOptions, RunOutcome, Usage,
 };
@@ -87,6 +87,12 @@ pub use sven_harness_runtime::{sourced_trace, Source, SourceTracker, SourcedReco
 /// Identifies an approval, as a [`HumanGate::Approval`] and a parked
 /// [`Approval`] carry it.
 pub use sven_hsm::ApprovalId;
+/// The longest a model server that states no limit may take to answer with
+/// its response headers, and be silent between two stream chunks, as
+/// [`default_first_byte`] and [`default_stream_idle`] give them (`local` for a
+/// server on the user's own hardware). A host that bounds requests itself
+/// reads them here instead of keeping a copy.
+pub use sven_turn::{default_first_byte, default_stream_idle};
 pub use sven_vocab::goal::{Goal, GoalCheck, GoalCommand, GoalStatus};
 pub use sven_vocab::HarnessEvent;
 pub use transcript::{ToolCallRecord, Turn};

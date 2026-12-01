@@ -8,6 +8,11 @@ use std::marker::PhantomData;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 
+/// How many corrections a method allows a rejected answer until it states
+/// [`Method::max_repairs`]: a caller sizing a request for one reserves this
+/// many reply excerpts ([`REPAIR_EXCERPT_BYTES`]) beside the correction text.
+pub const DEFAULT_MAX_REPAIRS: u32 = 1;
+
 /// The most bytes of a rejected answer a correction turn sends back: the
 /// answer's beginning and its end, with the omission named between them. A
 /// reply is capped by its caller's output budget, and resending all of it
@@ -95,7 +100,7 @@ where
             role: None,
             task: String::new(),
             strategy: Strategy::default(),
-            max_repairs: 1,
+            max_repairs: DEFAULT_MAX_REPAIRS,
             postcondition: None,
             runtime_schema: None,
             marker: PhantomData,
@@ -127,7 +132,8 @@ where
         self
     }
 
-    /// How many further attempts a rejected answer is worth. Defaults to 1.
+    /// How many further attempts a rejected answer is worth. Defaults to
+    /// [`DEFAULT_MAX_REPAIRS`].
     ///
     /// Bounds the correction loop. Zero means the first answer is the only one:
     /// a rejected answer fails immediately.
@@ -210,5 +216,17 @@ impl Method<serde_json::Value> {
     pub fn with_schema(mut self, schema: serde_json::Value) -> Self {
         self.runtime_schema = Some(schema);
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_method_allows_the_default_repairs_until_told_otherwise() {
+        let method = Method::<String>::new("answer");
+        assert_eq!(method.max_repairs, DEFAULT_MAX_REPAIRS);
+        assert_eq!(method.max_repairs(0).max_repairs, 0);
     }
 }
