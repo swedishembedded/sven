@@ -94,6 +94,16 @@ message is `[{type: image_url, image_url: {url: data:image/png;base64,...}},
   schema, page by page); a converter mode that keeps each value's page and
   the text it came from, and reuses an earlier OCR run instead of paying for
   it again, is not built.
+- **PDF pages as attachments** (a record of an earlier attempt is on the
+  remote branch `wip/sven-pdf-pages-2026-11-27`; it read PDFs in process and
+  is not to be rebased): open the PDF through the worker-backed backend, never
+  in process; add a `page_size` op to `DocumentSource` and the worker
+  protocol, with `render_fitted` choosing the dpi for a pixel budget; carry
+  `region` (fractions of the page) and the per-page text layer into
+  `read_file`, `attach_file` and `--attach`; config `tools.pdf.page_px`
+  (1..=6000) and `max_pages`, with pages beyond the cap named, not dropped.
+  Acceptance: a PDF attached to a vision model arrives as page images plus
+  text layers; an encrypted or malformed PDF is an error naming the file.
 - Multi-frame TIFF scans are refused (`PictureBackend` reads one frame);
   reading every frame as a page is the next source format.
 - **Live runs, 2026-11-11** (`sven document convert` against `brain serve` on
