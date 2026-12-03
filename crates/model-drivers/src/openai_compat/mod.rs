@@ -30,7 +30,7 @@ use request::build_openai_messages;
 #[cfg(feature = "dbus")]
 pub(crate) use request::messages_text;
 pub(crate) use request::{build_openai_messages_with, function_tool};
-use stream::decode_events;
+use stream::{decode_events, decode_whole};
 /// Read by the D-Bus driver, which decodes the same reply fields.
 #[cfg(all(target_os = "linux", feature = "dbus"))]
 pub(crate) use stream::{policy_trace_events, served_identity};
@@ -719,6 +719,23 @@ impl sven_model::ModelProvider for OpenAICompatProvider {
                     crate::server_text::printable(&text)
                 );
             }
+        }
+
+        // A server answers a request that did not ask to stream (and some
+        // answer any request) with one JSON object; the content type says
+        // which, not the request.
+        let whole = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.trim_start().starts_with("application/json"));
+        if whole {
+            let body = resp
+                .text()
+                .await
+                .with_context(|| format!("{} answer could not be read", self.driver_name))?;
+            let events = decode_whole(&body, req.sampling.seed);
+            return Ok(Box::pin(futures::stream::iter(events)));
         }
 
         // SSE events can be split across TCP packets, and a body that ends

@@ -267,6 +267,34 @@ impl SseDecoder {
     }
 }
 
+/// Decode an answer that was not streamed: one `chat.completion` object,
+/// the whole body. It ends the generation only if it carries a finish
+/// reason, as the last frame of a stream would.
+pub(crate) fn decode_whole(body: &str, seed: Option<u64>) -> Vec<anyhow::Result<ResponseEvent>> {
+    let value = match serde_json::from_str::<Value>(body) {
+        Ok(value) => value,
+        Err(e) => return vec![Err(anyhow::anyhow!("malformed answer ({e}): {body}"))],
+    };
+    let mut frame = match parse_sse_chunk(&value) {
+        Ok(frame) => frame,
+        Err(e) => return vec![Err(e)],
+    };
+    let sampled = verbatim_parts(body, &mut frame.events);
+    frame.events.extend(sampled);
+    let mut out: Vec<anyhow::Result<ResponseEvent>> = frame.events.into_iter().map(Ok).collect();
+    if let Some(event) = ServedReport::new(seed).observe(frame.model) {
+        out.push(Ok(event));
+    }
+    out.push(if frame.terminal {
+        Ok(ResponseEvent::Done)
+    } else {
+        Err(anyhow::anyhow!(
+            "the answer carries no finish reason: the generation did not end"
+        ))
+    });
+    out
+}
+
 /// Decode a response body into events, failing on a body that ends before
 /// the generation did and on transport errors.
 pub(crate) fn decode_events<B, E>(
@@ -667,7 +695,12 @@ fn parse_sse_chunk(v: &Value) -> anyhow::Result<Frame> {
         });
     };
 
-    let delta = &choice["delta"];
+    // A streamed chunk carries a `delta`; an answer that was not streamed is
+    // one `chat.completion` whose choice carries the whole `message` instead.
+    let delta = choice
+        .get("delta")
+        .filter(|d| !d.is_null())
+        .unwrap_or(&choice["message"]);
 
     // Thinking delta - two common field names for chain-of-thought reasoning:
     //   • `reasoning_content` - llama.cpp, Qwen3, DeepSeek-R1, xAI Grok-3-mini

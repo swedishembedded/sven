@@ -17,8 +17,8 @@
 //! Covered: text deltas, tool-call fragments, several tool calls in one delta
 //! array and interleaved across deltas by index, arguments split across
 //! chunks, finish reasons, output-token truncation, mid-stream error frames,
-//! usage frames, an interrupted connection, model listing and context-size
-//! discovery.
+//! usage frames, an interrupted connection, an answer that was not streamed,
+//! model listing and context-size discovery.
 
 use crate::common;
 
@@ -40,6 +40,9 @@ enum Ending {
     Complete,
     /// The socket is closed mid-body, with no terminating chunk.
     Abort,
+    /// The one segment is the whole body of an `application/json` answer:
+    /// what a server sends for a request that did not ask to stream.
+    Whole,
 }
 
 /// One scripted answer: chunked transfer, one HTTP chunk per `segments`
@@ -68,6 +71,10 @@ async fn serve(chat: Option<Script>, models: Option<Value>) -> String {
                 if line.starts_with("POST") && line.contains("/chat/completions") {
                     let script = chat.lock().unwrap().take();
                     match script {
+                        Some(s) if matches!(s.ending, Ending::Whole) => {
+                            let body = String::from_utf8(s.segments.concat()).unwrap();
+                            write_plain(&mut sock, 200, &body).await;
+                        }
                         Some(s) => write_chunked(&mut sock, s).await,
                         None => write_plain(&mut sock, 404, "{}").await,
                     }
@@ -186,11 +193,16 @@ fn provider(base: &str) -> Box<dyn ModelProvider> {
 
 /// Run one streaming completion to the end of the byte stream.
 async fn run(script: Script) -> Vec<anyhow::Result<ResponseEvent>> {
+    run_asking(script, true).await
+}
+
+/// Run one completion, asking for a stream or not, to the end of the answer.
+async fn run_asking(script: Script, stream: bool) -> Vec<anyhow::Result<ResponseEvent>> {
     let base = serve(Some(script), None).await;
     let mut stream = provider(&base)
         .complete(CompletionRequest {
             messages: vec![Message::user("go")],
-            stream: true,
+            stream,
             ..Default::default()
         })
         .await
@@ -270,6 +282,50 @@ async fn text_deltas_arrive_in_order_and_the_stream_ends_with_done() {
     );
     assert_eq!(text_of(&events), "Hello");
     assert!(matches!(events.last(), Some(ResponseEvent::Done)));
+}
+
+/// A request that does not ask to stream is answered with one
+/// `chat.completion` object, its choice holding a `message` instead of a
+/// `delta`; it is the same answer, delivered whole.
+#[tokio::test]
+async fn an_answer_that_was_not_streamed_is_read_whole() {
+    let body = json!({"id": "c1", "object": "chat.completion", "model": "m",
+        "choices": [{"index": 0, "finish_reason": "length",
+            "message": {"role": "assistant", "content": "Hello\nthere",
+                "reasoning_content": "think",
+                "tool_calls": [{"index": 0, "id": "t1", "type": "function",
+                    "function": {"name": "ls", "arguments": "{\"p\": \".\"}"}}]}}],
+        "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}});
+    let pretty = serde_json::to_string_pretty(&body).unwrap().into_bytes();
+    let events = ok_events(
+        run_asking(
+            Script {
+                segments: vec![pretty],
+                ending: Ending::Whole,
+            },
+            false,
+        )
+        .await,
+    );
+    assert_eq!(text_of(&events), "Hello\nthere");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ResponseEvent::ThinkingDelta(t) if t == "think")),
+        "{events:?}"
+    );
+    assert_eq!(
+        assemble(&events),
+        vec![(0, "t1".into(), "ls".into(), "{\"p\": \".\"}".into())]
+    );
+    assert!(
+        events.iter().any(|e| matches!(e, ResponseEvent::MaxTokens)),
+        "{events:?}"
+    );
+    assert!(
+        matches!(events.last(), Some(ResponseEvent::Done)),
+        "{events:?}"
+    );
 }
 
 #[tokio::test]
