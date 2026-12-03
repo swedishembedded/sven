@@ -371,6 +371,24 @@ impl SessionController {
         &self.options
     }
 
+    /// A provider for a request beside the conversation (a title), built for
+    /// the session's own model the way the session builds its own: nothing
+    /// a person writes goes to a provider they did not configure.
+    ///
+    /// # Errors
+    /// When the configured model's provider cannot be built.
+    pub fn side_model(&self) -> anyhow::Result<Box<dyn sven_model::ModelProvider>> {
+        if let Some(provider) = self
+            .options
+            .provider_factory
+            .as_ref()
+            .and_then(|factory| factory(&self.spec.model, self.spec.permissions))
+        {
+            return Ok(provider);
+        }
+        sven_model_drivers::from_config(&self.spec.model)
+    }
+
     /// Replaces the session with one running `spec`, carrying the
     /// conversation so far and the MCP servers. Never while a turn runs: the
     /// turn would be left waiting on the old session.

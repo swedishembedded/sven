@@ -20,7 +20,7 @@ use crate::controller::{
 };
 use sven_machines::AgentEvent;
 use sven_mcp_client::McpEvent;
-use sven_model::{CompletionRequest, Message};
+use sven_model::{CompletionRequest, Message, ModelProvider};
 use sven_session_store::make_title;
 use sven_tools_agent::QuestionRequest;
 use sven_turn::TurnLimits;
@@ -97,20 +97,12 @@ pub struct SessionLaunch {
 }
 
 /// Lightweight helper to generate a title from a given model configuration.
-async fn generate_title_with_config(
-    cfg: &ModelConfig,
+async fn generate_title(
+    title_model: &dyn ModelProvider,
     user_text: &str,
     limits: TurnLimits,
 ) -> Option<String> {
     const TITLE_MAX_TOKENS: u32 = 50;
-
-    let title_model = match sven_model_drivers::from_config(cfg) {
-        Ok(m) => m,
-        Err(e) => {
-            warn!(provider = %cfg.provider, model = %cfg.name, error = %e, "title model init failed");
-            return None;
-        }
-    };
 
     let req = CompletionRequest {
         messages: vec![
@@ -128,7 +120,7 @@ async fn generate_title_with_config(
         ..Default::default()
     };
 
-    match sven_turn::complete_text(title_model.as_ref(), req, limits).await {
+    match sven_turn::complete_text(title_model, req, limits).await {
         Ok(text) => {
             let title = text.trim().trim_matches('"').trim();
             (!title.is_empty()).then(|| title.to_string())
@@ -323,21 +315,16 @@ pub(crate) async fn run_kernel_session_task(
             }
 
             AgentRequest::GenerateTitle { user_text } => {
-                let cfg = session.spec().model.clone();
+                let title_model = session.side_model();
                 let event_tx = tx.clone();
                 let limits = title_limits;
                 tokio::spawn(async move {
-                    let openrouter_title = {
-                        let mut free_cfg = cfg.clone();
-                        free_cfg.provider = "openrouter".to_string();
-                        free_cfg.name = "openrouter/free".to_string();
-                        free_cfg.base_url = None;
-                        generate_title_with_config(&free_cfg, &user_text, limits).await
-                    };
-                    let title = if openrouter_title.is_some() {
-                        openrouter_title
-                    } else {
-                        generate_title_with_config(&cfg, &user_text, limits).await
+                    let title = match title_model {
+                        Ok(model) => generate_title(model.as_ref(), &user_text, limits).await,
+                        Err(e) => {
+                            warn!(error = %e, "title model init failed");
+                            None
+                        }
                     };
                     let final_title = title.unwrap_or_else(|| make_title(&user_text));
                     let _ = event_tx.send(AgentEvent::TitleGenerated(final_title)).await;
@@ -405,7 +392,7 @@ mod tests {
     use async_trait::async_trait;
     use serde_json::{json, Value};
     use sven_bootstrap::Config;
-    use sven_model::{CompletionRequest, ModelProvider, ResponseEvent};
+    use sven_model::{CompletionRequest, ResponseEvent};
     use sven_model_drivers::ModelConfig;
     use sven_model_mock::ScriptedMockProvider;
     use sven_tool_api::{policy::ApprovalPolicy, Tool, ToolCall, ToolOutput};
@@ -595,6 +582,54 @@ mod tests {
             seen.iter()
                 .all(|r| r.sampling == sampling && r.want_logprobs),
             "{seen:?}"
+        );
+    }
+
+    // ── A conversation title is asked of the session's own model ────────────
+
+    /// The person's first message is what a title is made from, so it goes to
+    /// the provider the session is configured with and to no other: never a
+    /// public endpoint the person did not configure.
+    #[tokio::test]
+    async fn a_title_is_asked_of_the_sessions_configured_model_only() {
+        let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let seen = Arc::clone(&asked);
+        let factory: ProviderFactory = Box::new(move |cfg, _mode| {
+            seen.lock()
+                .unwrap()
+                .push(format!("{}/{}", cfg.provider, cfg.name));
+            Some(Box::new(ScriptedMockProvider::new(vec![vec![
+                ResponseEvent::TextDelta("Configured Model Title".into()),
+                ResponseEvent::Done,
+            ]])) as Box<dyn ModelProvider>)
+        });
+        let (req_tx, mut ev, _q, _h) = spawn_task(
+            test_config(),
+            model_cfg("mock", "mock-model"),
+            AgentMode::Agent,
+            Some(factory),
+            None,
+        );
+
+        req_tx
+            .send(AgentRequest::GenerateTitle {
+                user_text: "a private first message".into(),
+            })
+            .await
+            .unwrap();
+        let title = loop {
+            match tokio::time::timeout(Duration::from_secs(10), ev.recv()).await {
+                Ok(Some(AgentEvent::TitleGenerated(title))) => break title,
+                Ok(Some(_)) => {}
+                other => panic!("no title event: {other:?}"),
+            }
+        };
+
+        assert_eq!(title, "Configured Model Title");
+        let asked = asked.lock().unwrap();
+        assert!(
+            asked.iter().all(|model| model == "mock/mock-model"),
+            "only the configured model may be asked: {asked:?}"
         );
     }
 
