@@ -51,7 +51,7 @@ use sven_mcp::cli::run_mcp_command;
 /// which are enforced from here on by every HTTP client of the process.
 fn load_settings(cli: &Cli) -> anyhow::Result<Settings> {
     let mut settings = Settings::load(cli.config.as_deref())?;
-    cli.isolation.apply(&mut settings.runtime.network);
+    cli.isolation.apply(&mut settings.runtime.network)?;
     settings.runtime.apply_network()?;
     // A run given its own deadline is bounded by it, not by the 300 s
     // stall defaults (a model shared by several agents may queue longer).

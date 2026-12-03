@@ -432,6 +432,11 @@ pub(super) async fn run_acp_session(args: SpawnArgs, depth: u32) -> ToolOutput {
             read_exec,
         });
     }
+    // The parent's egress proxy goes on the child's stdin, never among its
+    // flags: its URL may carry the workload's credentials (`confinement_proxy`).
+    let proxy = super::serve::confinement_proxy(
+        sven_http::egress::installed().map(sven_http::egress::EgressPolicy::config),
+    );
     let mut cmd = tokio::process::Command::new(&exe);
     cmd.args(serve_args(
         model_override.as_deref(),
@@ -439,12 +444,9 @@ pub(super) async fn run_acp_session(args: SpawnArgs, depth: u32) -> ToolOutput {
         &terms,
         std::time::Instant::now(),
     ))
+    .args(proxy.is_some().then_some("--egress-proxy-stdin"))
     .args(parent_terms.is_some().then_some("--parent-terms-stdin"))
     .env(SUBAGENT_DEPTH_ENV, depth.to_string())
-    // The parent's egress proxy, out of the command line (`confinement_env`).
-    .envs(super::serve::confinement_env(
-        sven_http::egress::installed().map(sven_http::egress::EgressPolicy::config),
-    ))
     // Bound to this process, sven or the application embedding it: it ends
     // when this one does, however this one ends (`lineage`).
     .env(
@@ -487,7 +489,17 @@ pub(super) async fn run_acp_session(args: SpawnArgs, depth: u32) -> ToolOutput {
     }
 
     let mut child_stdin = child.stdin.take().expect("stdin piped");
-    // A child held to its parent's terms reads them first, before ACP.
+    // Before ACP, in this order: the egress proxy, then the parent's terms.
+    if let Some(proxy) = &proxy {
+        use tokio::io::AsyncWriteExt;
+        if let Err(e) = child_stdin.write_all(format!("{proxy}\n").as_bytes()).await {
+            let _ = child.kill().await;
+            return ToolOutput::err(
+                &call_id,
+                format!("the sub-agent could not be given its egress proxy: {e}"),
+            );
+        }
+    }
     if let Some(terms) = &parent_terms {
         use tokio::io::AsyncWriteExt;
         let mut line = serde_json::to_vec(terms).unwrap_or_default();

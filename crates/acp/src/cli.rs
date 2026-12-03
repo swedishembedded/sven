@@ -124,34 +124,55 @@ pub enum AcpCommands {
         /// them, so the key never reaches a file or the environment.
         #[arg(long)]
         parent_terms_stdin: bool,
+
+        /// Read the egress proxy (`--egress-proxy`'s URL) from the first line
+        /// of stdin, before the parent's terms: a parent hands its child its
+        /// proxy there, since the URL may carry the workload's credentials
+        /// and a command line is readable by every user of the machine.
+        #[arg(long)]
+        egress_proxy_stdin: bool,
     },
 }
 
 /// The most a parent's terms line may hold.
 const MAX_TERMS_BYTES: usize = 64 * 1024;
 
-/// The parent's terms, from the first line of stdin, read a byte at a time so
-/// that nothing of the ACP stream after it is consumed.
+/// The parent's terms, from their line of stdin (after the egress proxy's,
+/// when one is sent), read without consuming the ACP stream after it.
 fn read_parent_terms() -> anyhow::Result<sven_bootstrap::task_tool::ParentTerms> {
+    Ok(serde_json::from_slice(&read_stdin_line(
+        "the parent's terms",
+        MAX_TERMS_BYTES,
+    )?)?)
+}
+
+/// The most an egress proxy line may hold.
+const MAX_PROXY_BYTES: usize = 4 * 1024;
+
+/// The egress proxy a parent sends first on stdin (`--egress-proxy-stdin`).
+fn read_egress_proxy() -> anyhow::Result<String> {
+    let line = String::from_utf8(read_stdin_line("the egress proxy", MAX_PROXY_BYTES)?)?;
+    let proxy = line.trim();
+    anyhow::ensure!(!proxy.is_empty(), "the parent sent no egress proxy");
+    Ok(proxy.to_string())
+}
+
+/// One line of stdin, read a byte at a time so that nothing of the ACP
+/// stream after it is consumed.
+fn read_stdin_line(what: &str, max: usize) -> anyhow::Result<Vec<u8>> {
     use std::io::Read;
     let mut line = Vec::new();
     let mut byte = [0u8; 1];
     let mut stdin = std::io::stdin().lock();
     loop {
-        anyhow::ensure!(
-            stdin.read(&mut byte)? == 1,
-            "stdin ended before the parent's terms"
-        );
+        anyhow::ensure!(stdin.read(&mut byte)? == 1, "stdin ended before {what}");
         if byte[0] == b'\n' {
             break;
         }
-        anyhow::ensure!(
-            line.len() < MAX_TERMS_BYTES,
-            "the parent's terms are longer than {MAX_TERMS_BYTES} bytes"
-        );
+        anyhow::ensure!(line.len() < max, "{what} is longer than {max} bytes");
         line.push(byte[0]);
     }
-    Ok(serde_json::from_slice(&line)?)
+    Ok(line)
 }
 
 /// Shell-command patterns a parent hands its sub-agent (`--command-patterns`).
@@ -231,11 +252,16 @@ pub async fn run_acp_command(cmd: &AcpCommands) -> anyhow::Result<()> {
             evidence_store,
             media_session,
             parent_terms_stdin,
+            egress_proxy_stdin,
             isolation,
         } => {
             isolation.activate_state_root()?;
             let mut config = sven_bootstrap::Config::load(None)?;
-            isolation.apply(&mut config.network);
+            isolation.apply(&mut config.network)?;
+            // First on stdin, before the parent's terms.
+            if *egress_proxy_stdin {
+                config.network.proxy = Some(read_egress_proxy()?);
+            }
             config.apply_network()?;
             sven_bootstrap::connectors::add_signed_in(&mut config);
             // Held to a parent's terms: its memory, which will hold the

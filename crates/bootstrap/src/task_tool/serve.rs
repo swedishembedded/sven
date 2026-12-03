@@ -107,7 +107,7 @@ pub(super) fn serve_args(
 
 /// The flags of `sven acp serve` that carry a state root and an egress
 /// policy to a child (`sven-acp`'s `IsolationFlags` reads them back). The
-/// proxy is not among them: it goes in the environment ([`confinement_env`]).
+/// proxy is not among them: it goes on the child's stdin ([`confinement_proxy`]).
 pub fn confinement_flags(
     state_root: Option<&Path>,
     network: Option<&sven_http::egress::NetworkConfig>,
@@ -137,18 +137,12 @@ pub fn confinement_flags(
     args
 }
 
-/// The environment that carries a parent's egress proxy to its child:
-/// `SVEN_EGRESS_PROXY`, which `sven acp serve` reads as `--egress-proxy`. Not
-/// a flag, since the URL may carry the workload's credentials and a command
-/// line is readable by every user of the machine.
-pub fn confinement_env(
-    network: Option<&sven_http::egress::NetworkConfig>,
-) -> Vec<(&'static str, String)> {
-    network
-        .and_then(|network| network.proxy.clone())
-        .map(|proxy| ("SVEN_EGRESS_PROXY", proxy))
-        .into_iter()
-        .collect()
+/// The egress proxy a parent hands its child apart from the flags, which
+/// any user of the machine can read: as the first line of the child's stdin
+/// (`sven acp serve --egress-proxy-stdin`), since its URL may carry the
+/// workload's credentials.
+pub fn confinement_proxy(network: Option<&sven_http::egress::NetworkConfig>) -> Option<String> {
+    network.and_then(|network| network.proxy.clone())
 }
 
 #[cfg(test)]

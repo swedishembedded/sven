@@ -128,7 +128,7 @@ pub use policy::{SessionSubagents, SetSubagentPolicyTool};
 pub(crate) use resolve::child_mode_allowed;
 use resolve::{child_contract, child_workdir, resolve_mode_and_prompt};
 use runner::{AcpProcessRunner, ChildRunner};
-pub use serve::{confinement_env, confinement_flags};
+pub use serve::{confinement_flags, confinement_proxy};
 use session::{CancelGuard, SpawnArgs};
 pub(crate) use subgoals::NearMatch;
 pub use terms::{ParentTerms, TermsConfinement, TermsEndpoint};

@@ -20,12 +20,6 @@ use std::path::PathBuf;
 
 use clap::Args;
 
-/// Where a process takes its egress proxy from besides `--egress-proxy`, and
-/// where a parent hands its own to a sub-agent: a proxy URL may carry the
-/// workload's credentials, and a command line is readable by every user of
-/// the machine, a process's environment only by its owner.
-pub const EGRESS_PROXY_ENV: &str = "SVEN_EGRESS_PROXY";
-
 #[derive(Args, Debug, Default)]
 pub struct IsolationFlags {
     /// Keep every file this process reads or writes for itself (its
@@ -51,10 +45,16 @@ pub struct IsolationFlags {
     pub deny_egress: bool,
 
     /// Send every allowed HTTP(S) request through this proxy
-    /// (`network.proxy`). Prefer `SVEN_EGRESS_PROXY` for one that carries
-    /// credentials: a command line is readable by every user of the machine.
-    #[arg(long, value_name = "URL", env = EGRESS_PROXY_ENV, hide_env_values = true)]
+    /// (`network.proxy`). For one whose URL carries credentials use
+    /// `--egress-proxy-file`: a command line is readable by every user of
+    /// the machine.
+    #[arg(long, value_name = "URL")]
     pub egress_proxy: Option<String>,
+
+    /// As `--egress-proxy`, the URL read from FILE (its first line), which
+    /// can be private to the user where a command line cannot.
+    #[arg(long, value_name = "FILE", conflicts_with = "egress_proxy")]
+    pub egress_proxy_file: Option<PathBuf>,
 
     /// Trust the certificate authorities in this PEM file as well
     /// (`network.ca_bundle`), for a proxy that terminates TLS for emulated
@@ -93,7 +93,10 @@ impl IsolationFlags {
 
     /// The network flags over `network` of the configuration: lists extend
     /// it, a scalar replaces it.
-    pub fn apply(&self, network: &mut sven_http::egress::NetworkConfig) {
+    ///
+    /// # Errors
+    /// `--egress-proxy-file` names a file that cannot be read, or holds no URL.
+    pub fn apply(&self, network: &mut sven_http::egress::NetworkConfig) -> anyhow::Result<()> {
         if !self.allow_hosts.is_empty() || self.deny_egress {
             let hosts = network.allow_hosts.get_or_insert_with(Vec::new);
             for host in &self.allow_hosts {
@@ -105,13 +108,30 @@ impl IsolationFlags {
         if let Some(proxy) = &self.egress_proxy {
             network.proxy = Some(proxy.clone());
         }
+        if let Some(file) = &self.egress_proxy_file {
+            network.proxy = Some(read_proxy_file(file)?);
+        }
         if let Some(bundle) = &self.ca_bundle {
             network.ca_bundle = Some(bundle.clone());
         }
         for (host, addr) in &self.resolve {
             network.resolve.insert(host.clone(), *addr);
         }
+        Ok(())
     }
+}
+
+/// The proxy URL in `file`: its first line, trimmed.
+fn read_proxy_file(file: &std::path::Path) -> anyhow::Result<String> {
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| anyhow::anyhow!("--egress-proxy-file {}: {e}", file.display()))?;
+    let url = text.lines().next().unwrap_or("").trim();
+    anyhow::ensure!(
+        !url.is_empty(),
+        "--egress-proxy-file {} holds no proxy URL",
+        file.display()
+    );
+    Ok(url.to_string())
 }
 
 #[cfg(test)]
@@ -122,7 +142,7 @@ mod tests {
     #[test]
     fn flags_extend_the_file_and_an_allow_list_becomes_exclusive() {
         let mut network = NetworkConfig::default();
-        IsolationFlags::default().apply(&mut network);
+        IsolationFlags::default().apply(&mut network).unwrap();
         assert_eq!(network, NetworkConfig::default(), "no flag, no restriction");
 
         IsolationFlags {
@@ -130,7 +150,8 @@ mod tests {
             resolve: vec![("ntfy.sh".into(), "127.0.0.1".parse().unwrap())],
             ..IsolationFlags::default()
         }
-        .apply(&mut network);
+        .apply(&mut network)
+        .unwrap();
         assert_eq!(network.allow_hosts, Some(vec!["ntfy.sh".to_string()]));
         assert_eq!(network.resolve.len(), 1);
 
@@ -139,7 +160,8 @@ mod tests {
             deny_egress: true,
             ..IsolationFlags::default()
         }
-        .apply(&mut closed);
+        .apply(&mut closed)
+        .unwrap();
         assert_eq!(closed.allow_hosts, Some(vec![]));
     }
 
@@ -174,53 +196,54 @@ mod tests {
                 .expect("the child accepts every flag its parent writes");
             assert_eq!(child.isolation.state_root.as_deref(), Some(root));
             let mut network = NetworkConfig::default();
-            child.isolation.apply(&mut network);
-            // The proxy goes in the environment, as `SVEN_EGRESS_PROXY`.
-            network.proxy = sven_bootstrap::task_tool::confinement_env(Some(&parent))
-                .into_iter()
-                .find(|(name, _)| *name == EGRESS_PROXY_ENV)
-                .map(|(_, proxy)| proxy);
+            child.isolation.apply(&mut network).unwrap();
+            // The proxy goes on the child's stdin (`confinement_proxy`).
+            network.proxy = sven_bootstrap::task_tool::confinement_proxy(Some(&parent));
             assert_eq!(network, parent);
         }
     }
 
     /// The proxy (which may carry its credentials) is never on a command
-    /// line, which any user of the machine can read: the flag takes it from
-    /// `SVEN_EGRESS_PROXY` too, and a parent hands it to its child there, not
-    /// among the flags.
+    /// line, which any user of the machine can read: a host names a file
+    /// that holds it, and a parent hands its own to its child apart from the
+    /// flags (on the child's stdin).
     #[test]
-    fn the_egress_proxy_travels_in_the_environment_not_on_the_command_line() {
-        use clap::CommandFactory;
-        #[derive(clap::Parser)]
-        struct Child {
+    fn the_egress_proxy_is_on_no_command_line() {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Host {
             #[command(flatten)]
             isolation: IsolationFlags,
         }
-        let command = Child::command();
-        let flag = command
-            .get_arguments()
-            .find(|arg| arg.get_id() == "egress_proxy")
-            .expect("the flag exists");
-        assert_eq!(flag.get_env(), Some(std::ffi::OsStr::new(EGRESS_PROXY_ENV)));
-        assert!(flag.is_hide_env_values_set(), "help never prints its value");
+        let proxy = "http://workload:secret@proxy.internal:3128";
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("egress-proxy");
+        std::fs::write(&file, format!("{proxy}\n")).unwrap();
+        let host =
+            Host::try_parse_from(["sven", "--egress-proxy-file", file.to_str().unwrap()]).unwrap();
+        let mut network = NetworkConfig::default();
+        host.isolation.apply(&mut network).unwrap();
+        assert_eq!(network.proxy.as_deref(), Some(proxy));
+        std::fs::write(&file, "\n").unwrap();
+        assert!(
+            host.isolation.apply(&mut NetworkConfig::default()).is_err(),
+            "an empty file is refused"
+        );
 
         let parent = NetworkConfig {
-            proxy: Some("http://workload:secret@proxy.internal:3128".into()),
+            proxy: Some(proxy.into()),
             ..NetworkConfig::default()
         };
         let flags = sven_bootstrap::task_tool::confinement_flags(None, Some(&parent));
         assert!(
             !flags
                 .iter()
-                .any(|flag| flag.contains("secret") || flag == "--egress-proxy"),
+                .any(|flag| flag.contains("secret") || flag.starts_with("--egress-proxy")),
             "{flags:?}"
         );
         assert_eq!(
-            sven_bootstrap::task_tool::confinement_env(Some(&parent)),
-            vec![(
-                EGRESS_PROXY_ENV,
-                "http://workload:secret@proxy.internal:3128".to_string()
-            )]
+            sven_bootstrap::task_tool::confinement_proxy(Some(&parent)).as_deref(),
+            Some(proxy)
         );
     }
 
@@ -243,7 +266,7 @@ mod tests {
         let child =
             Child::try_parse_from(std::iter::once("sven".to_string()).chain(flags)).unwrap();
         let mut network = NetworkConfig::default();
-        child.isolation.apply(&mut network);
+        child.isolation.apply(&mut network).unwrap();
         let policy = sven_http::egress::EgressPolicy::from_config(&network).unwrap();
         let url = |s: &str| reqwest::Url::parse(s).unwrap();
         assert!(policy.check(&url("https://ntfy.sh/topic")).is_ok());
