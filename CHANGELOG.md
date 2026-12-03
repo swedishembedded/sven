@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.2.0] - 2026-12-03
+
 ### Security
 - **network**, **task**: the egress proxy, whose URL may carry the workload's credentials, stays off command lines, which every user of the machine can read. `--egress-proxy-file FILE` reads the URL from a file that can be private to the user, and a sub-agent gets its parent's proxy as the first line of its stdin (`sven acp serve --egress-proxy-stdin`, `sven_bootstrap::task_tool::confinement_proxy`) instead of as a flag (`confinement_flags` no longer writes it). A host that starts sven with `--egress-proxy` and credentials should pass `--egress-proxy-file` instead.
 
