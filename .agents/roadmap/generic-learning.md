@@ -14,6 +14,11 @@ repository of the stack. Built: GL-S1 the run budget
 named context block (`docs/guides/request-replay.md`), GL-S3 per-completion
 context provenance (`docs/internals/token-ledger.md`).
 
+## Stop doing
+
+- Turning thinking off as the default for traces; length is the budget's job.
+- Per-benchmark prompt text as the way to shape reasoning.
+
 ## Finish for release
 
 - [ ] **GL-S4 Interactive runs recorded like headless ones.** Since 06b2ecc5
@@ -33,8 +38,3 @@ context provenance (`docs/internals/token-ledger.md`).
 - **GL-S1b** Side-by-side sub-agents share one budget reservation (today each
   is handed the parent's whole remainder), and a failed child's spending is
   still charged.
-
-## Stop doing
-
-- Turning thinking off as the default for traces; length is the budget's job.
-- Per-benchmark prompt text as the way to shape reasoning.
