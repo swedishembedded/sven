@@ -19,20 +19,20 @@ embedded in a harness run's trajectory, metrics kept across runs of one
 (`SampledReply`, `ContextRewritten{segment, cause}`). Completion-token and
 turn caps are the run budget. Sven records; applications consume.
 
-## Finish for release
+## Needs a GPU run or hardware
 
-- [ ] **Model-shown observations.** A headless step records a tool's raw
-  output, not the text the model was shown (limits, truncation and framing
-  differ), so a trainer has to read the request log instead. Acceptance: for
-  a recorded run, every step observation equals the matching tool message of
-  the next request.
-- [ ] **Fork replay drift** (`sdk/src/fork.rs`): normalise the remaining
+- **Fork replay drift** (`sdk/src/fork.rs`): normalise the remaining
   nondeterministic fields and replay with the recorded build. Over 1275 real
   trials 260 of 543 forks were refused before the fixes of 2026-11-18/19.
   Acceptance needs a real pass: under 10% refused over at least 500 failures.
 
 ## Not started (outside this release)
 
+- **Model-shown observations.** A headless step records a tool's raw
+  output, not the text the model was shown (limits, truncation and framing
+  differ), so a trainer has to read the request log instead. Acceptance: for
+  a recorded run, every step observation equals the matching tool message of
+  the next request.
 - Per-tool duration and time to first token on the step.
 - A mid-session model change recorded per step, not only as a notice.
 - `Agent::trajectory()` embedding an SDLC run's children (collected by
