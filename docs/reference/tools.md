@@ -55,6 +55,7 @@ the rest ([Core and deferred disclosure](#core-and-deferred-disclosure)).
 | [`write_file`](#write_file) | write | `agent` | core |
 | [`edit_file`](#edit_file) | write | `agent` | core |
 | [`shell`](#shell) | shell | all | core |
+| [`jobs`](#jobs) | shell | all | deferred |
 | [`todo`](#todo) | read | all | core |
 | [`tools`](#tools) | read | all | core |
 | [`attach_file`](#attach_file) | read | all | deferred |
@@ -200,9 +201,28 @@ output, is.
 | `timeout_secs` | Seconds before the command is killed; `0` is no limit. Default `tools.timeout_secs`, which is no limit unless configured: a command runs until it ends or the person stops it. A configured `tools.max_timeout_secs` caps it (none by default). A command that runs out of time is killed, the output it wrote before is kept, and the result names the limit |
 | `max_lines` | Lines to show (default 80, at most 1000) |
 | `output_mode` | `auto` (default: first 25%, last 75%), `head`, `tail` or `head_tail` (half each) |
+| `background` | Run it as a background job of the session and return at once with the job's number and its output buffer. Offered where the session keeps a job table (every full session) |
 
 The path scope sets where a command starts, not what it may touch. A command
 matching `tools.deny_patterns` is refused and never runs.
+
+A background command runs until it ends, it is stopped with `jobs`, or the
+session ends; its output goes to its buffer as it arrives, so `task` reads it
+while it runs. At most 8 run at once; the 32 most recent ended jobs are kept.
+When one ends, a session driven by `sven rc` tells the server (the
+`job_ended` event, [Remote control](../guides/remote-control.md)), which starts
+a turn on it, so the agent hears of it without waiting.
+
+### `jobs`
+
+The session's background commands (`shell` with `background`).
+
+| `action` | Does |
+|----------|------|
+| `list` | Every job: its number, whether it runs or how it ended, its buffer and command |
+| `status` | One job (`id`) with the last 40 lines of its output |
+| `wait` | Waits for job `id` to end, for `timeout_secs` at most (default: until it ends), then shows it as `status` does |
+| `stop` | Kills job `id` and every process it started |
 
 ### `todo`
 

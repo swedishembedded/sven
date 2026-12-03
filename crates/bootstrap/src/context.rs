@@ -87,6 +87,9 @@ pub struct RuntimeContext {
     /// message (`sven rc`); `document_convert` reads with it when no model
     /// is named.
     pub preferred_ocr_model: Option<sven_tool_api::preference::PreferredModel>,
+    /// The session's background commands, held by the session's owner (see
+    /// [`sven_turn::AgentRuntimeContext::background_jobs`]).
+    pub background_jobs: Option<std::sync::Arc<sven_tool_api::jobs::JobTable>>,
 }
 
 impl RuntimeContext {
@@ -165,6 +168,7 @@ impl RuntimeContext {
             memory_home: sven_roots::home_dir(),
             conversation_files: None,
             preferred_ocr_model: None,
+            background_jobs: None,
         }
     }
 
@@ -202,6 +206,7 @@ impl RuntimeContext {
             scratch_dir: self.scratch_dir.clone(),
             conversation_files: self.conversation_files.clone(),
             preferred_ocr_model: self.preferred_ocr_model.clone(),
+            background_jobs: self.background_jobs.clone(),
             ..AgentRuntimeContext::default()
         }
     }

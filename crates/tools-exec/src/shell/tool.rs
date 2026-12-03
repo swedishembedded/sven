@@ -109,9 +109,19 @@ pub struct ShellTool {
     /// temporary files stay the session's own instead of the shared `/tmp`.
     /// A [`Self::confine`] sets its own and wins.
     pub tmpdir: Option<std::path::PathBuf>,
+    /// The session's background commands (`background: true`); `None`
+    /// offers none.
+    pub jobs: Option<Arc<super::jobs::JobTable>>,
 }
 
 impl ShellTool {
+    /// Offer `background: true`, running such commands as jobs of `jobs`.
+    #[must_use]
+    pub fn with_jobs(mut self, jobs: Arc<super::jobs::JobTable>) -> Self {
+        self.jobs = Some(jobs);
+        self
+    }
+
     /// The seconds a call may run before it is killed, `None` for no limit:
     /// what the call asks for, else the configured default; `0` asks for
     /// none, and a configured ceiling (`max_timeout_secs`, `0` for none)
@@ -143,6 +153,7 @@ impl Default for ShellTool {
             confine: None,
             launcher: None,
             tmpdir: None,
+            jobs: None,
         }
     }
 }
@@ -201,6 +212,18 @@ impl ShellTool {
         timeout: Option<Duration>,
         sink: &Sink,
     ) -> Result<super::capture::Outcome, String> {
+        let child = self.spawn_child(command, workdir, sink).await?;
+        Ok(run_child(child, timeout, sink).await)
+    }
+
+    /// Starts `command` isolated from the terminal, in a process group of
+    /// its own, its output piped for [`run_child`] to capture into `sink`.
+    async fn spawn_child(
+        &self,
+        command: &str,
+        workdir: Option<&std::path::Path>,
+        sink: &Sink,
+    ) -> Result<tokio::process::Child, String> {
         // On Unix/macOS: bash -c <command>
         // On Windows:    cmd /C <command>  (PowerShell is too verbose for tool use)
         #[cfg(unix)]
@@ -280,7 +303,43 @@ impl ShellTool {
         if let Some(pid) = child.id() {
             self.buffers.lock().await.set_pid(&sink.handle, pid);
         }
-        Ok(run_child(child, timeout, sink).await)
+        Ok(child)
+    }
+
+    /// Starts `command` as a background job writing to `sink`; what the
+    /// agent is told at once.
+    async fn start_job(
+        &self,
+        jobs: &Arc<super::jobs::JobTable>,
+        command: &str,
+        workdir: Option<&std::path::Path>,
+        sink: Sink,
+    ) -> Result<String, String> {
+        jobs.admit()?;
+        let child = self.spawn_child(command, workdir, &sink).await?;
+        let handle = sink.handle.clone();
+        let id = jobs.start(command.to_owned(), handle.clone(), async move {
+            let outcome = run_child(child, None, &sink).await;
+            let mut store = sink.store.lock().await;
+            let failed = !matches!(outcome.exit, Exit::Code(0));
+            match &outcome.exit {
+                Exit::Code(code) => store.finish(&sink.handle, *code),
+                other => store.fail(&sink.handle, other.describe()),
+            }
+            super::jobs::JobExit {
+                described: match &outcome.exit {
+                    Exit::Code(code) => format!("exit {code}"),
+                    other => other.describe(),
+                },
+                failed,
+                elapsed: outcome.elapsed,
+            }
+        });
+        Ok(format!(
+            "Started background job {id}: {command}\nIt runs on while the conversation goes on; \
+             its output is kept in buffer {handle}. You are told when it ends. `jobs` lists, \
+             shows (status), waits for (wait) or stops (stop) it."
+        ))
     }
 
     /// What the buffer `handle` holds, for rendering `limits.lines` of it.
@@ -317,7 +376,7 @@ impl Tool for ShellTool {
     }
 
     fn parameters_schema(&self) -> Value {
-        json!({
+        let mut schema = json!({
             "type": "object",
             // No `description` for the model to write: a surface shows the
             // command itself, so a paraphrase of it would only spend tokens.
@@ -355,7 +414,14 @@ impl Tool for ShellTool {
             },
             "required": ["shell_command"],
             "additionalProperties": false
-        })
+        });
+        if self.jobs.is_some() {
+            schema["properties"]["background"] = json!({
+                "type": "boolean",
+                "description": "Run it in the background and return at once: for a server, a watcher or a long build the conversation should not wait on. You are told when it ends; `jobs` shows, waits for or stops it"
+            });
+        }
+        schema
     }
 
     fn default_policy(&self) -> ApprovalPolicy {
@@ -431,6 +497,25 @@ impl Tool for ShellTool {
             store: Arc::clone(&self.buffers),
             handle,
         };
+        if call.args.get("background").and_then(Value::as_bool) == Some(true) {
+            let Some(jobs) = &self.jobs else {
+                self.buffers
+                    .lock()
+                    .await
+                    .fail(&sink.handle, "no background jobs here".into());
+                return ToolOutput::err(
+                    &call.id,
+                    "this session runs no background commands; run it without `background`",
+                );
+            };
+            return match self
+                .start_job(jobs, &command, workdir.as_deref(), sink)
+                .await
+            {
+                Ok(said) => ToolOutput::ok(&call.id, said),
+                Err(e) => ToolOutput::err(&call.id, e),
+            };
+        }
         let outcome = match self
             .spawn_and_capture(
                 &command,

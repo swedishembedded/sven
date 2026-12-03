@@ -137,6 +137,14 @@ configuration; a message without the field leaves the choice as it was, and
 a blank one clears it. Any file of the session can be shared with the person
 as a download (`share_file`).
 
+A shell command the agent runs in the background (`shell` with `background`,
+[Tools](../reference/tools.md#shell)) leaves the conversation free while it
+runs; it ends with the session. When it ends, `sven rc` sends `job_ended`
+(`session_id` and `text`, the notice the agent should read: which job, how it
+ended, after how long, and its output buffer), so the server can start a turn
+on it as it would for a `notify` it sent. A server that does not know the
+event ignores it, and the agent can still ask with `jobs`.
+
 A conversation can be shared with people who may also write into it. A
 message one of them sent is answered on the owner's computer, so the server
 marks it (`ask_every_tool` on `send_input`): its turn puts every tool call to

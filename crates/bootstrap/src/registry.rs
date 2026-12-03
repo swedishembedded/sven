@@ -663,11 +663,22 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
     // scope sets where a command starts, not what it may touch. Its output
     // goes to the session's buffer store, where the model reads what a result
     // left out.
+    // Its background commands run as jobs of the session's table (its owner's,
+    // so they outlive a rebuild of these tools), listed and stopped by `jobs`.
+    let jobs = runtime
+        .background_jobs
+        .clone()
+        .unwrap_or_else(|| Arc::new(sven_tool_api::jobs::JobTable::new()));
+    reg.register(sven_tools_exec::JobsTool::new(
+        Arc::clone(&jobs),
+        Arc::clone(&buffer_store),
+    ));
     reg.register(
         cfg.tools
             .shell_tool(paths.clone())
             .with_tmpdir(runtime.scratch_dir.clone())
-            .with_buffers(buffer_store, buffers_readable),
+            .with_buffers(buffer_store, buffers_readable)
+            .with_jobs(jobs),
     );
 
     // ── Web ───────────────────────────────────────────────────────────────────
@@ -1067,6 +1078,9 @@ mod tests {
             "find_file",
             "grep",
             "http_request",
+            // Not core: deferred, it costs its summary until a background
+            // command needs it.
+            "jobs",
             "memory",
             "read_file",
             "shell",

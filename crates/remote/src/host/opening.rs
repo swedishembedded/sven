@@ -86,6 +86,9 @@ impl SessionActor {
         // The OCR model the person prefers, as the server says it with each
         // input, reads what no request names a model for.
         runtime.preferred_ocr_model = Some(self.ocr_model.clone());
+        // Its background commands are this session's, whatever controller
+        // runs it.
+        runtime.background_jobs = Some(Arc::clone(&self.jobs));
         let mut options = SessionOptions::new(
             attachments::for_session(&self.context.config, self.id, &dir),
             runtime,

@@ -92,6 +92,11 @@ pub struct AgentRuntimeContext {
     /// The OCR model the person prefers, as their service names it with each
     /// message; `None` outside such a session.
     pub preferred_ocr_model: Option<sven_tool_api::preference::PreferredModel>,
+    /// The session's background commands, held by whoever owns the session
+    /// so a rebuild of its tools leaves them running; `None` gives each
+    /// tool registry a table of its own.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub background_jobs: Option<std::sync::Arc<sven_tool_api::jobs::JobTable>>,
     /// Ids of system-prompt sections left out of every system prompt this
     /// context builds (`append`, `knowledge`, ...): a session forked without
     /// a named context block. See `docs/guides/request-replay.md`.

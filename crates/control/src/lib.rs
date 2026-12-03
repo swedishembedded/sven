@@ -318,6 +318,13 @@ pub enum ControlEvent {
         goal: Option<Box<sven_vocab::goal::Goal>>,
     },
 
+    /// A background command of the session ended (`shell` with
+    /// `background`): `text` is what the agent should be told. Belongs to no
+    /// answer: a server that can starts a turn on it (or holds it for the
+    /// turn running) so the agent tells the person; another ignores it, and
+    /// the agent learns it by asking (`jobs`).
+    JobEnded { session_id: Uuid, text: String },
+
     /// Reply to [`ControlCommand::Attach`]: the conversation transcript so far.
     ///
     /// Sent once, directly to the attaching client (not broadcast to everyone),
@@ -693,6 +700,25 @@ mod tests {
         })
         .unwrap();
         assert!(plain.get("ocr_model").is_none());
+    }
+
+    /// A job's end goes up as the server reads it, spelled out.
+    #[test]
+    fn a_job_ended_event_is_written_as_a_server_reads_it() {
+        let id = Uuid::nil();
+        let written = serde_json::to_value(ControlEvent::JobEnded {
+            session_id: id,
+            text: "Background job 1 ended (exit 0, after 3s): make".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "type": "job_ended",
+                "session_id": "00000000-0000-0000-0000-000000000000",
+                "text": "Background job 1 ended (exit 0, after 3s): make",
+            })
+        );
     }
 
     /// The JSON a server writes, spelled out so a server in another language

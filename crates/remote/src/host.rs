@@ -277,6 +277,11 @@ struct SessionActor {
     /// The OCR model the person prefers, as the server says it with each
     /// input; shared with the session's `document_convert`.
     ocr_model: sven_tool_api::preference::PreferredModel,
+    /// The session's background commands: they outlive a rebuild of its
+    /// controller, and end with the session (this actor dropped).
+    jobs: Arc<sven_tool_api::jobs::JobTable>,
+    /// Hears each of them end.
+    job_ends: mpsc::UnboundedReceiver<sven_tool_api::jobs::JobEnded>,
     history: Vec<Message>,
     /// The request whose answer the host was stopped in the middle of, kept
     /// from before a restart; asked again, it continues that answer.
@@ -347,12 +352,20 @@ struct Steer {
 impl SessionActor {
     fn new(id: Uuid, context: Arc<SessionContext>, activity: Arc<router::Activity>) -> Self {
         let (events_tx, events_rx) = mpsc::channel(1024);
+        let (ended_tx, job_ends) = mpsc::unbounded_channel();
+        let jobs = Arc::new(sven_tool_api::jobs::JobTable::telling(
+            sven_tool_api::jobs::JobEnds(Arc::new(move |ended| {
+                let _ = ended_tx.send(ended);
+            })),
+        ));
         Self {
             id,
             context,
             mode: AgentMode::Agent,
             model: None,
             ocr_model: sven_tool_api::preference::PreferredModel::default(),
+            jobs,
+            job_ends,
             history: Vec::new(),
             unfinished: None,
             goal: None,
@@ -400,6 +413,7 @@ impl SessionActor {
                     None => break,
                 },
                 Some(event) = self.events_rx.recv() => self.forward(event).await,
+                Some(ended) = self.job_ends.recv() => self.job_ended(ended).await,
                 () = sleep_until(deadline), if deadline.is_some() => {
                     tracing::debug!("session {}: a stopped answer never ended", self.id);
                     self.answers.give_up();
@@ -710,6 +724,23 @@ impl SessionActor {
             self.release_held().await;
             self.tell_held_notices().await;
         }
+    }
+
+    /// A background command ended: the server is told, and a server that
+    /// can starts a turn on it (or holds it for the turn running), so the
+    /// agent tells the person without anyone typing.
+    async fn job_ended(&self, ended: sven_tool_api::jobs::JobEnded) {
+        println!(
+            "[{}]   background job {} ended: {}",
+            self.short(),
+            ended.id,
+            ended.exit.described
+        );
+        self.send(ControlEvent::JobEnded {
+            session_id: self.id,
+            text: ended.notice_text(),
+        })
+        .await;
     }
 
     async fn send(&self, event: ControlEvent) {
@@ -1341,6 +1372,54 @@ mod tests {
             })
             .await;
         assert_eq!(again.goal.map(|g| g.status), Some(GoalStatus::Blocked));
+    }
+
+    /// A background command of the session ends: the server is told, with
+    /// what the agent should hear, so it can start a turn on it.
+    #[tokio::test]
+    async fn a_background_job_that_ends_is_told_to_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let (uploads, mut sent) = mpsc::channel(64);
+        let (asks, _asks_open) = mpsc::channel(8);
+        let context = Arc::new(SessionContext {
+            config: Arc::new(mock_config()),
+            working_dir: dir.path().to_path_buf(),
+            hosted: false,
+            shared_workdir: false,
+            share_reach: ShareReach::WorkingDirectory,
+            openai_base_url: String::new(),
+            token: String::new(),
+            client: crate::client::RemoteClient::new("http://127.0.0.1:9/api", "token").unwrap(),
+            uploads,
+            sessions: SessionStore::new(dir.path().join("kept")),
+            asks,
+            mcp_tools_wait_ms: 0,
+        });
+        let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
+        actor
+            .jobs
+            .start("make release".into(), "buf_0001".into(), async {
+                sven_tool_api::jobs::JobExit {
+                    described: "exit 0".into(),
+                    failed: false,
+                    elapsed: Duration::from_secs(3),
+                }
+            });
+        let ended = actor.job_ends.recv().await.expect("the job's end is heard");
+        actor.job_ended(ended).await;
+        let Some(Upload::Event(event)) = sent.recv().await else {
+            panic!("an event");
+        };
+        match *event {
+            ControlEvent::JobEnded { session_id, text } => {
+                assert_eq!(session_id, actor.id);
+                assert!(
+                    text.contains("Background job 1 ended (exit 0, after 3s): make release"),
+                    "{text}"
+                );
+            }
+            other => panic!("expected job_ended, got {other:?}"),
+        }
     }
 
     /// The server asks how a goal stands; a session this run has not opened
