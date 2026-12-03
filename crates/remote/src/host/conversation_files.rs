@@ -106,7 +106,7 @@ impl FilePublisher for ConversationUpload {
         let (name, size) = (source.name().to_owned(), source.size());
         let id = self
             .client
-            .upload_to_conversation(self.conversation, source)
+            .share_to_conversation(self.conversation, source)
             .await
             .map_err(|e| format!("{e:#}"))?;
         Ok(ArtifactRef {

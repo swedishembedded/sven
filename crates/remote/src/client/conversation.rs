@@ -69,12 +69,46 @@ impl RemoteClient {
         id: Uuid,
         source: UploadSource,
     ) -> anyhow::Result<String> {
+        self.declare_and_upload(id, source, false).await
+    }
+
+    /// Shares `source` with the person as a file of conversation `id`, as
+    /// [`Self::upload_to_conversation`] does, declared as the agent's share:
+    /// the server counts it apart from what the person attaches, and answers
+    /// bytes it already holds under the same name with that file, so nothing
+    /// is sent twice.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::upload_to_conversation`].
+    pub async fn share_to_conversation(
+        &self,
+        id: Uuid,
+        source: UploadSource,
+    ) -> anyhow::Result<String> {
+        self.declare_and_upload(id, source, true).await
+    }
+
+    async fn declare_and_upload(
+        &self,
+        id: Uuid,
+        source: UploadSource,
+        shared: bool,
+    ) -> anyhow::Result<String> {
         let (source, sha256) = source.hashed().await?;
         let name = source.name().to_owned();
         let size = source.size();
+        // A query parameter, not a field: a server that does not know shares
+        // refuses a declaration with fields it does not know, and ignores it.
+        let endpoint = conversation_files_endpoint(id);
+        let endpoint = if shared {
+            format!("{endpoint}?origin=shared")
+        } else {
+            endpoint
+        };
         let declared = self
             .http
-            .post(self.url(&conversation_files_endpoint(id)))
+            .post(self.url(&endpoint))
             .bearer_auth(&self.token)
             .timeout(REQUEST_TIMEOUT)
             .json(&serde_json::json!({
@@ -93,6 +127,10 @@ impl RemoteClient {
             .filter(|file_id| !file_id.is_empty())
             .ok_or_else(|| anyhow::anyhow!("the server named no file for {name}"))?
             .to_string();
+        // Bytes the conversation already holds: that file, nothing to send.
+        if shared && answer.get("upload").is_none() {
+            return Ok(file_id);
+        }
         let mut pending = Abandoned::new(self.clone(), id, file_id.clone());
         let url = answer["upload"]["url"]
             .as_str()

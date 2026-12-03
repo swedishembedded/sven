@@ -323,6 +323,14 @@ async fn upload_server(
                 let mut bytes = vec![0u8; length.unwrap_or(0)];
                 reader.read_exact(&mut bytes).await.unwrap();
                 match (method.as_str(), path.as_str()) {
+                    // A share of bytes the conversation already has: that file.
+                    (
+                        "POST",
+                        "/api/conversations/00000000-0000-0000-0000-000000000000/files?origin=shared",
+                    ) => (
+                        "200 OK",
+                        r#"{"file":{"uri":"mcp-file://files/f-0"}}"#.to_string(),
+                    ),
                     ("POST", "/api/conversations/00000000-0000-0000-0000-000000000000/files") => (
                         "201 Created",
                         format!(
@@ -413,4 +421,25 @@ async fn an_upload_the_store_refuses_is_taken_back() {
         seen.requests
     );
     assert!(!seen.requests.iter().any(|r| r.ends_with("/complete")));
+}
+
+#[tokio::test]
+async fn a_share_says_so_and_bytes_already_shared_are_not_sent_again() {
+    let (base, seen) = upload_server("200 OK").await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("report.pdf");
+    std::fs::write(&path, "%PDF-1.7").unwrap();
+    let client = RemoteClient::new(&format!("{base}/api"), "token").unwrap();
+    let source = UploadSource::open(&path, "application/pdf").unwrap();
+    let id = client
+        .share_to_conversation(Uuid::nil(), source)
+        .await
+        .unwrap();
+    assert_eq!(id, "f-0", "the file the conversation already has");
+    let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen.requests,
+        ["POST /api/conversations/00000000-0000-0000-0000-000000000000/files?origin=shared"],
+        "declared as a share, and nothing uploaded or completed"
+    );
 }
