@@ -32,13 +32,9 @@ use sven_tools_agent::{
     ModelCatalogEntry, SetGoalTool, SkillTool, SystemTool, TodoTool, UpdateGoalTool,
 };
 use sven_tools_ctx::{ChunkExpandTool, ChunkExpander, ContextStore};
-#[cfg(feature = "document")]
-use sven_tools_document::{DocumentConvertTool, DocumentLocateTool};
 #[cfg(feature = "media")]
 use sven_tools_fs::AttachFileTool;
-use sven_tools_fs::{
-    EditFileTool, FindFileTool, OutputBufferStore, ReadFileTool, ShareFileTool, WriteTool,
-};
+use sven_tools_fs::{EditFileTool, FindFileTool, OutputBufferStore, ReadFileTool, WriteTool};
 #[cfg(all(unix, feature = "gdb"))]
 use sven_tools_gdb::GdbSessionState;
 use sven_tools_media::consent::SharingConsent;
@@ -571,11 +567,6 @@ fn build_profile_subagent(
     reg
 }
 
-/// How often a document conversion says how far it is: well inside the
-/// silence after which a server ends an answer nothing writes to.
-#[cfg(feature = "document")]
-const DOCUMENT_PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
-
 /// What [`register_base_tools`] registers the shared tool set from.
 struct BaseTools<'a> {
     cfg: &'a Config,
@@ -635,53 +626,8 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
         reg.register(FindFileTool::new(paths.clone()));
     }
 
-    // ── PDF to Markdown ───────────────────────────────────────────────────────
-    // Page text goes from the OCR model to the file; the model gets a record.
-    // document_locate finds the pages (outline, text search) to convert.
-    // Both read and write only through the scope (race-free where commands
-    // are confined), so a served run is offered them too.
-    #[cfg(feature = "document")]
-    if let Some(scope) = tool_scope(cfg, paths) {
-        match documents::document_access(cfg, runtime, scope) {
-            Ok(access) => {
-                reg.register_with_display(DocumentLocateTool::new(access.clone()));
-                let mut ocr_models = crate::ConfigOcrModels::new(cfg.clone());
-                if let Some(preferred) = &runtime.preferred_ocr_model {
-                    ocr_models = ocr_models.preferring(preferred.clone());
-                }
-                let mut convert = DocumentConvertTool::new(
-                    access,
-                    Arc::new(ocr_models),
-                    crate::convert_options(&cfg.ocr),
-                );
-                if !cfg.tools.offers("shell") {
-                    convert = convert.without_commands();
-                }
-                // How far it is, now and then: a long conversion is seen
-                // working, and a server keeps its answer open.
-                convert = convert.with_progress(tool_event_tx.clone(), DOCUMENT_PROGRESS_EVERY);
-                if let Some(pages) = cfg.ocr.confirm_above_pages {
-                    convert = convert.asking_above(pages);
-                }
-                reg.register_with_display(convert);
-            }
-            // Documents that must be read confined are not read at all
-            // where they cannot be.
-            Err(why) => tracing::warn!("document tools are not offered: {why}"),
-        }
-    }
-
-    // ── Sharing files with the person ────────────────────────────────────────
-    // A session of the sven service shares any result as a file of its
-    // conversation, downloadable there; which files may go is the host's to
-    // decide (its publisher). Without a service there is no one to share with.
-    if let Some(files) = &runtime.conversation_files {
-        let mut share = ShareFileTool::new(Arc::clone(&files.0), paths.clone());
-        if !cfg.tools.offers("shell") {
-            share = share.without_commands();
-        }
-        reg.register(share);
-    }
+    // ── Documents and sharing files with the person ──────────────────────────
+    documents::register_document_tools(reg, cfg, runtime, paths, &tool_event_tx);
 
     // ── Multimodal attachments ───────────────────────────────────────────────
     // attach_file needs the live model to decide whether audio can be sent

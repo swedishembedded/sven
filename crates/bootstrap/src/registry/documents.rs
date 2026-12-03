@@ -10,14 +10,80 @@
 //! expertise in document processing for agents then you can procure our
 //! services by sending an email to info@swedishembedded.com.
 
-#[cfg(any(feature = "document", feature = "media"))]
 use std::sync::Arc;
 
-#[cfg(feature = "document")]
+use sven_tool_api::{events::ToolEvent, PathScope};
+use sven_tool_registry::ToolRegistry;
+use sven_tools_fs::ShareFileTool;
 use sven_turn::AgentRuntimeContext;
+use tokio::sync::mpsc;
 
-#[cfg(feature = "document")]
 use crate::Config;
+
+/// How often a document conversion says how far it is: well inside the
+/// silence after which a server ends an answer nothing writes to.
+#[cfg(feature = "document")]
+const DOCUMENT_PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Registers the document tools (PDF to Markdown, finding its pages) and
+/// `share_file`, which makes any file a download of the conversation.
+pub(super) fn register_document_tools(
+    reg: &mut ToolRegistry,
+    cfg: &Config,
+    runtime: &AgentRuntimeContext,
+    paths: &PathScope,
+    tool_event_tx: &mpsc::Sender<ToolEvent>,
+) {
+    // Page text goes from the OCR model to the file; the model gets a record.
+    // document_locate finds the pages (outline, text search) to convert.
+    // Both read and write only through the scope (race-free where commands
+    // are confined), so a served run is offered them too.
+    #[cfg(feature = "document")]
+    if let Some(scope) = super::tool_scope(cfg, paths) {
+        match document_access(cfg, runtime, scope) {
+            Ok(access) => {
+                reg.register_with_display(sven_tools_document::DocumentLocateTool::new(
+                    access.clone(),
+                ));
+                let mut ocr_models = crate::ConfigOcrModels::new(cfg.clone());
+                if let Some(preferred) = &runtime.preferred_ocr_model {
+                    ocr_models = ocr_models.preferring(preferred.clone());
+                }
+                let mut convert = sven_tools_document::DocumentConvertTool::new(
+                    access,
+                    Arc::new(ocr_models),
+                    crate::convert_options(&cfg.ocr),
+                );
+                if !cfg.tools.offers("shell") {
+                    convert = convert.without_commands();
+                }
+                // How far it is, now and then: a long conversion is seen
+                // working, and a server keeps its answer open.
+                convert = convert.with_progress(tool_event_tx.clone(), DOCUMENT_PROGRESS_EVERY);
+                if let Some(pages) = cfg.ocr.confirm_above_pages {
+                    convert = convert.asking_above(pages);
+                }
+                reg.register_with_display(convert);
+            }
+            // Documents that must be read confined are not read at all
+            // where they cannot be.
+            Err(why) => tracing::warn!("document tools are not offered: {why}"),
+        }
+    }
+    #[cfg(not(feature = "document"))]
+    let _ = tool_event_tx;
+
+    // A session of the sven service shares any result as a file of its
+    // conversation, downloadable there; which files may go is the host's to
+    // decide (its publisher). Without a service there is no one to share with.
+    if let Some(files) = &runtime.conversation_files {
+        let mut share = ShareFileTool::new(Arc::clone(&files.0), paths.clone());
+        if !cfg.tools.offers("shell") {
+            share = share.without_commands();
+        }
+        reg.register(share);
+    }
+}
 
 /// The sven service's files of the session's conversation, fetched by handle
 /// into the working directory.

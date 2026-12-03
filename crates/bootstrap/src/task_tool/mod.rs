@@ -113,6 +113,7 @@ mod policy;
 mod report;
 mod resolve;
 mod runner;
+mod serve;
 mod session;
 mod subgoals;
 mod terms;
@@ -127,7 +128,7 @@ pub use policy::{SessionSubagents, SetSubagentPolicyTool};
 pub(crate) use resolve::child_mode_allowed;
 use resolve::{child_contract, child_workdir, resolve_mode_and_prompt};
 use runner::{AcpProcessRunner, ChildRunner};
-pub use session::confinement_flags;
+pub use serve::confinement_flags;
 use session::{CancelGuard, SpawnArgs};
 pub(crate) use subgoals::NearMatch;
 pub use terms::{ParentTerms, TermsConfinement, TermsEndpoint};
@@ -604,7 +605,7 @@ impl Tool for TaskTool {
                 )
             },
             approver: self.approver.clone(),
-            terms: session::ServeTerms {
+            terms: serve::ServeTerms {
                 disabled_tools: self.disabled_tools.clone(),
                 approval: self.approval_mode,
                 command_patterns: self.command_patterns.clone(),
