@@ -25,19 +25,6 @@ each became a correct Markdown table (7.8-8.3 s a page once resident).
 | Page render | 0.9 s median at 150 dpi including PNG encoding |
 | `max_tiles: 0` on a figure page that loops at the default | 193 tokens instead of the token limit; the default stays |
 
-## Finish for release
-
-- [ ] **PDF pages as attachments.** Open the PDF through the worker-backed
-  backend, never in process; add a `page_size` op to `DocumentSource` and the
-  worker protocol, with `render_fitted` choosing the dpi for a pixel budget;
-  carry `region` (fractions of the page) and the per-page text layer into
-  `read_file`, `attach_file` and `--attach`; config `tools.pdf.page_px`
-  (1..=6000) and `max_pages`, pages beyond the cap named, not dropped. An
-  earlier in-process attempt is a record on the remote branch
-  `wip/sven-pdf-pages-2026-11-27`; do not rebase it. Acceptance: a PDF
-  attached to a vision model arrives as page images plus text layers; an
-  encrypted or malformed PDF is an error naming the file.
-
 ## Needs a GPU run or hardware
 
 - `pages_per_request` (off by default): CER and cost per page alone and in
@@ -50,6 +37,16 @@ each became a correct Markdown table (7.8-8.3 s a page once resident).
 
 ## Not started (outside this release)
 
+- **PDF pages as attachments.** Open the PDF through the worker-backed
+  backend, never in process; add a `page_size` op to `DocumentSource` and the
+  worker protocol, with `render_fitted` choosing the dpi for a pixel budget;
+  carry `region` (fractions of the page) and the per-page text layer into
+  `read_file`, `attach_file` and `--attach`; config `tools.pdf.page_px`
+  (1..=6000) and `max_pages`, pages beyond the cap named, not dropped. An
+  earlier in-process attempt is a record on the remote branch
+  `wip/sven-pdf-pages-2026-11-27`; do not rebase it. Acceptance: a PDF
+  attached to a vision model arrives as page images plus text layers; an
+  encrypted or malformed PDF is an error naming the file.
 - DeepSeek-OCR-2 served by default (selection falls back to any OCR model).
 - Parallel text extraction by page range; table-structure detection on the
   text layer; reading order for articles wrapped around pictures; chunk
