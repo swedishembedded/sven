@@ -336,3 +336,57 @@ async fn a_tool_without_the_right_to_write_reports_the_refusal() {
     assert!(out.is_error);
     assert!(out.content.contains("forbidden"), "{}", out.content);
 }
+
+/// An agent annotates a memory through the tool: the annotation lands in the store's append-only log with the
+/// quoted evidence, and reading the log back shows it quoted as untrusted, since an agent wrote it. Evidence that
+/// is not verbatim in the memory is refused, as is an unknown kind.
+#[tokio::test]
+async fn an_agent_annotates_a_memory_and_reads_the_log_back_quoted() {
+    let store = store();
+    let tool = SemanticMemoryTool::personal(store.clone());
+    let reply = run(
+        &tool,
+        json!({"action": "remember", "content": "The relay board runs at 12 volts."}),
+    )
+    .await;
+    let id = remembered_id(&reply.content);
+
+    let out = run(
+        &tool,
+        json!({"action": "annotate", "id": id, "kind": "correction",
+               "body": "It runs at 24 volts since the rev B board.",
+               "evidence": ["runs at 12 volts"]}),
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+
+    let log = run(&tool, json!({"action": "annotations", "id": id})).await;
+    assert!(!log.is_error, "{}", log.content);
+    assert!(log.content.contains("correction"), "{}", log.content);
+    assert!(log.content.contains("24 volts"), "{}", log.content);
+    assert!(
+        log.content.contains("UNTRUSTED"),
+        "an agent's annotation is quoted: {}",
+        log.content
+    );
+
+    let invented = run(
+        &tool,
+        json!({"action": "annotate", "id": id, "kind": "note", "body": "x",
+               "evidence": ["runs at 48 volts"]}),
+    )
+    .await;
+    assert!(
+        invented.is_error,
+        "evidence must be verbatim: {}",
+        invented.content
+    );
+    let unknown = run(
+        &tool,
+        json!({"action": "annotate", "id": id, "kind": "verdict", "body": "x"}),
+    )
+    .await;
+    assert!(unknown.is_error, "{}", unknown.content);
+    let missing = run(&tool, json!({"action": "annotations", "id": "no-such"})).await;
+    assert!(missing.is_error, "{}", missing.content);
+}

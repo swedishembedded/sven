@@ -38,14 +38,18 @@ A session offers two tools that keep things across sessions:
 | `forget` | Delete a specific memory by ID |
 | `list` | List stored memories, newest first (with optional tag filter) |
 | `get` | Retrieve a specific memory by ID |
+| `annotate` | Append a note, correction, claim proposal, challenge or link to a memory's annotation log, with evidence quoted verbatim from it |
+| `annotations` | Read a memory's annotation log, oldest first, each annotation quoted as untrusted |
 
 IDs are opaque text. The tool hands one out when it remembers and expects it
-back unchanged in `forget` and `get`. `recall` returns at most `limit` results
+back unchanged in `forget`, `get`, `annotate` and `annotations`. `recall` returns at most `limit` results
 (default 10) and `list` at most 20 unless `limit` says otherwise.
 
-`remember` and `forget` count as writes and `recall`, `list` and `get` as reads
+`remember`, `forget` and `annotate` count as writes and `recall`, `list`, `get` and `annotations` as reads
 for the permission gate, so a read-only mode can search memory but not change
-it. The tool needs no approval of its own.
+it. The tool needs no approval of its own. The annotation log is append-only: the
+store records what an agent proposes and the evidence behind it and never
+decides what is true; admitting a claim is the host's policy.
 
 ### remember
 

@@ -13,15 +13,14 @@ vectors), the `semantic_memory` tool, hybrid retrieval with reciprocal rank
 fusion, the `Embedder` seam (a local fixed model and an OpenAI-compatible
 one), `sven-sources` (segmentation, explicit reanchoring, redaction), stable
 repository and worktree identity, a scoped store per agent
-(`Agent::with_memory`), frozen scopes for an evaluation
+(`Agent::with_memory`), annotations through the tool (`annotate`,
+`annotations`), frozen scopes for an evaluation
 (`MemoryScope::frozen`), and retrieval quality measured with a served
 embedding model. Sven owns the memory semantics; hosts implement storage
 behind the same traits and decide policy.
 
 ## Finish for release
 
-- [ ] Annotation tools (`NewAnnotation`, already defined by the contract) on
-  the tool surface.
 - [ ] Re-embed existing units when an embedder is added: a unit listing in
   the contract, then a re-embed pass (today a unit is embedded at ingest).
 

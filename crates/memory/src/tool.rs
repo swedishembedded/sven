@@ -15,9 +15,10 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use sven_memory_api::{
-    quote_untrusted, AccessContext, Embedder, GenerationId, GenerationState, MemoryError,
-    MemoryStore, Note, Origin, Permission, Provenance, RetrievalRecord, RetrievalRequest, SourceId,
-    SourceSummary, SpaceId, TrainingUse, UnitId, ENTITY_TAG_PREFIX,
+    quote_untrusted, AccessContext, AnnotationKind, Embedder, Evidence, GenerationId,
+    GenerationState, MemoryError, MemoryStore, NewAnnotation, Note, Origin, Permission, Provenance,
+    RetrievalRecord, RetrievalRequest, SourceId, SourceSummary, SpaceId, TrainingUse, Unit, UnitId,
+    ENTITY_TAG_PREFIX,
 };
 use sven_tool_api::{
     call_records::record_memory_retrieval,
@@ -107,8 +108,10 @@ impl SemanticMemoryTool {
     /// and none anywhere else.
     pub fn personal(store: Arc<dyn MemoryStore>) -> Self {
         let space = SpaceId::new(PERSONAL_SPACE);
-        let access = AccessContext::new("sven")
-            .writing(space.clone(), &[Permission::Ingest, Permission::Delete]);
+        let access = AccessContext::new("sven").writing(
+            space.clone(),
+            &[Permission::Ingest, Permission::Annotate, Permission::Delete],
+        );
         Self::new(store, access, space)
     }
 }
@@ -135,7 +138,7 @@ impl Tool for SemanticMemoryTool {
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["remember", "recall", "forget", "list", "get"],
+                    "enum": ["remember", "recall", "forget", "list", "get", "annotate", "annotations"],
                     "description": "Memory operation to perform"
                 },
                 "content": {
@@ -169,7 +172,21 @@ impl Tool for SemanticMemoryTool {
                 },
                 "id": {
                     "type": "string",
-                    "description": "(forget/get) Memory ID"
+                    "description": "(forget/get/annotate/annotations) Memory ID"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["note", "correction", "claim_proposal", "challenge", "link"],
+                    "description": "(annotate) What the annotation does"
+                },
+                "body": {
+                    "type": "string",
+                    "description": "(annotate) The annotation's text"
+                },
+                "evidence": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "(annotate) Passages of the memory that support it, quoted verbatim"
                 }
             },
             "required": ["action"],
@@ -195,6 +212,8 @@ impl Tool for SemanticMemoryTool {
                 ("recall", ToolCapability::ReadFile),
                 ("list", ToolCapability::ReadFile),
                 ("get", ToolCapability::ReadFile),
+                ("annotate", ToolCapability::WriteFile),
+                ("annotations", ToolCapability::ReadFile),
             ],
             ToolCapability::WriteFile,
         )
@@ -212,9 +231,13 @@ impl Tool for SemanticMemoryTool {
             "forget" => self.forget(call).await,
             "list" => self.list(call).await,
             "get" => self.get(call).await,
+            "annotate" => self.annotate(call).await,
+            "annotations" => self.annotations(call).await,
             other => ToolOutput::err(
                 &call.id,
-                format!("unknown action {other:?}; expected remember|recall|forget|list|get"),
+                format!(
+                    "unknown action {other:?}; expected remember|recall|forget|list|get|annotate|annotations"
+                ),
             ),
         }
     }
@@ -412,17 +435,15 @@ impl SemanticMemoryTool {
         Ok(found)
     }
 
-    async fn get(&self, call: &ToolCall) -> ToolOutput {
-        let Some(id) = str_arg(call, "id") else {
-            return ToolOutput::err(&call.id, "get requires 'id'");
-        };
-        let missing = || ToolOutput::err(&call.id, format!("No memory with ID {id}."));
-        let sources = match self.sources(None).await {
-            Ok(sources) => sources,
-            Err(e) => return ToolOutput::err(&call.id, format!("get failed: {e}")),
-        };
-        let Some(summary) = sources.into_iter().find(|s| s.source_id.as_str() == id) else {
-            return missing();
+    /// The memory `id` names in the tool's space: its summary and its unit.
+    async fn memory(&self, id: &str) -> Result<Option<(SourceSummary, Unit)>, MemoryError> {
+        let Some(summary) = self
+            .sources(None)
+            .await?
+            .into_iter()
+            .find(|s| s.source_id.as_str() == id)
+        else {
+            return Ok(None);
         };
         let unit_id = UnitId::derive(&self.space, &summary.source_id, &summary.revision, 0);
         match self
@@ -430,7 +451,18 @@ impl SemanticMemoryTool {
             .get_unit(&self.access, &self.space, &unit_id)
             .await
         {
-            Ok(Some(unit)) => {
+            Ok(Some(unit)) => Ok(Some((summary, unit))),
+            Ok(None) | Err(MemoryError::NotFound) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn get(&self, call: &ToolCall) -> ToolOutput {
+        let Some(id) = str_arg(call, "id") else {
+            return ToolOutput::err(&call.id, "get requires 'id'");
+        };
+        match self.memory(id).await {
+            Ok(Some((summary, unit))) => {
                 let tags: Vec<&str> = summary.tags.iter().map(String::as_str).collect();
                 ToolOutput::ok(
                     &call.id,
@@ -442,9 +474,129 @@ impl SemanticMemoryTool {
                     ),
                 )
             }
-            Ok(None) | Err(MemoryError::NotFound) => missing(),
+            Ok(None) => ToolOutput::err(&call.id, format!("No memory with ID {id}.")),
             Err(e) => ToolOutput::err(&call.id, format!("get failed: {e}")),
         }
+    }
+
+    /// Appends an annotation to a memory's log. Evidence must be quoted verbatim from the memory; the store
+    /// records the proposal and never decides what is true.
+    async fn annotate(&self, call: &ToolCall) -> ToolOutput {
+        let (Some(id), Some(body)) = (str_arg(call, "id"), str_arg(call, "body")) else {
+            return ToolOutput::err(&call.id, "annotate requires 'id' and 'body'");
+        };
+        let kind = match str_arg(call, "kind").unwrap_or("note") {
+            "note" => AnnotationKind::Note,
+            "correction" => AnnotationKind::Correction,
+            "claim_proposal" => AnnotationKind::ClaimProposal,
+            "challenge" => AnnotationKind::Challenge,
+            "link" => AnnotationKind::Link,
+            other => {
+                return ToolOutput::err(
+                    &call.id,
+                    format!("unknown kind {other:?}; expected note|correction|claim_proposal|challenge|link"),
+                )
+            }
+        };
+        let spans: Vec<String> = match call.args.get("evidence") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(items)) => match items
+                .iter()
+                .map(|v| v.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+            {
+                Some(spans) => spans,
+                None => return ToolOutput::err(&call.id, "'evidence' is a list of strings"),
+            },
+            Some(_) => return ToolOutput::err(&call.id, "'evidence' is a list of strings"),
+        };
+        let unit = match self.memory(id).await {
+            Ok(Some((_, unit))) => unit,
+            Ok(None) => return ToolOutput::err(&call.id, format!("No memory with ID {id}.")),
+            Err(e) => return ToolOutput::err(&call.id, format!("annotate failed: {e}")),
+        };
+        if let Some(span) = spans
+            .iter()
+            .find(|span| span.is_empty() || !unit.text.contains(span.as_str()))
+        {
+            return ToolOutput::err(
+                &call.id,
+                format!("evidence {span:?} is not quoted verbatim from memory {id}"),
+            );
+        }
+        let target = unit.to_anchor();
+        let head = match self
+            .store
+            .annotation_head(&self.access, &self.space, &target)
+            .await
+        {
+            Ok(head) => head,
+            Err(e) => return ToolOutput::err(&call.id, format!("annotate failed: {e}")),
+        };
+        let annotation = NewAnnotation {
+            evidence: spans
+                .into_iter()
+                .map(|span| Evidence {
+                    unit: target.clone(),
+                    span,
+                })
+                .collect(),
+            target,
+            kind,
+            body: body.to_owned(),
+            expected_revision: head,
+        };
+        match self
+            .store
+            .append_annotation(&self.access, &self.space, annotation)
+            .await
+        {
+            Ok(stored) => ToolOutput::ok(
+                &call.id,
+                format!(
+                    "Annotated memory {id} (annotation {}).",
+                    stored.annotation_id
+                ),
+            ),
+            Err(e) => ToolOutput::err(&call.id, format!("annotate failed: {e}")),
+        }
+    }
+
+    /// A memory's annotation log, oldest first. Every annotation was written by an agent or a person through a
+    /// tool, so each is quoted as untrusted.
+    async fn annotations(&self, call: &ToolCall) -> ToolOutput {
+        let Some(id) = str_arg(call, "id") else {
+            return ToolOutput::err(&call.id, "annotations requires 'id'");
+        };
+        let unit = match self.memory(id).await {
+            Ok(Some((_, unit))) => unit,
+            Ok(None) => return ToolOutput::err(&call.id, format!("No memory with ID {id}.")),
+            Err(e) => return ToolOutput::err(&call.id, format!("annotations failed: {e}")),
+        };
+        let log = match self
+            .store
+            .annotations(&self.access, &self.space, &unit.to_anchor())
+            .await
+        {
+            Ok(log) => log,
+            Err(e) => return ToolOutput::err(&call.id, format!("annotations failed: {e}")),
+        };
+        if log.is_empty() {
+            return ToolOutput::ok(&call.id, format!("Memory {id} has no annotations."));
+        }
+        let mut lines = vec![format!("Annotations of memory {id}, oldest first:")];
+        for annotation in &log {
+            let kind = serde_json::to_value(annotation.content.kind)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            lines.push(format!(
+                "- {kind} by {}: {}",
+                annotation.author,
+                quote_untrusted("annotation", &annotation.content.body)
+            ));
+        }
+        ToolOutput::ok(&call.id, lines.join("\n"))
     }
 }
 
