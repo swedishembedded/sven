@@ -429,5 +429,8 @@ async fn a_repair_turn_resends_a_bounded_excerpt_of_a_long_malformed_answer() {
         "the excerpt keeps where the answer began and ended: {}",
         &rendered[..rendered.len().min(400)]
     );
-    assert!(rendered.contains("rejected"), "the diagnostic still follows");
+    assert!(
+        rendered.contains("rejected"),
+        "the diagnostic still follows"
+    );
 }
