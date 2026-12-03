@@ -203,7 +203,9 @@ async fn a_page_that_hangs_its_worker_is_stopped_at_its_deadline_and_the_rest_co
         crash: None,
         slow: Duration::ZERO,
     };
-    let (backend, started) = isolated(Arc::new(trouble), Duration::from_secs(1));
+    // Long enough that a healthy page on a loaded machine is never taken for
+    // a hung one (1 s was not); the hung page costs the deadline either way.
+    let (backend, started) = isolated(Arc::new(trouble), Duration::from_secs(5));
     let began = Instant::now();
     let (report, md) = convert(Arc::new(backend)).await;
     assert!(
