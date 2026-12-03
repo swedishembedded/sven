@@ -19,9 +19,9 @@ context provenance (`docs/internals/token-ledger.md`).
 - Turning thinking off as the default for traces; length is the budget's job.
 - Per-benchmark prompt text as the way to shape reasoning.
 
-## Finish for release
+## Not started (outside this release)
 
-- [ ] **GL-S4 Interactive runs recorded like headless ones.** Since 06b2ecc5
+- **GL-S4 Interactive runs recorded like headless ones.** Since 06b2ecc5
   the TUI sends what a headless run sends and marks typed turns
   `extra.sven.origin: human`, and its `--record-requests` log is the headless
   format. Left: its ATIF trace is folded from the chat view, so steps lack
@@ -30,9 +30,6 @@ context provenance (`docs/internals/token-ledger.md`).
   Acceptance: the trace of an interactive run of a scripted mock task equals
   the headless trace of the same turns step for step, apart from the `human`
   steps.
-
-## Not started (outside this release)
-
 - **GL-S2b** `--load-trace` taking a step index, and dropping a named block
   that is a message rather than a system-prompt section.
 - **GL-S1b** Side-by-side sub-agents share one budget reservation (today each
