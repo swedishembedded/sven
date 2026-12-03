@@ -31,16 +31,12 @@ use super::render::{
     DEFAULT_VISIBLE_LINES, MAX_VISIBLE_BYTES, MAX_VISIBLE_LINES,
 };
 
-/// Default ceiling on a model-supplied `timeout_secs` (`tools.max_timeout_secs`).
-///
-/// The argument comes straight from the model, so without a bound a single
-/// call could pin a task and a shell essentially forever (`timeout_secs:
-/// 4294967295` is ~136 years; a model-issued loop over 1e10 years held one
-/// agent attempt idle for 17 minutes). Half an hour covers a legitimate
-/// build or test run; a longer one is raised through the setting. The
-/// system prompt asks the model to pass 600 s for builds and test suites; a
-/// call that names none gets [`ShellTool::timeout_secs`] (30 s by default).
-pub const DEFAULT_MAX_TIMEOUT_SECS: u64 = 1800;
+/// The ceiling on a call's `timeout_secs` unless `tools.max_timeout_secs`
+/// sets one: none. A command runs until it ends, or until the person stops
+/// it (a served session stops one call alone; a terminal has Ctrl-C), or
+/// until the limit a call or the configuration asks for. A build, a test
+/// suite or a long download is not killed by sven's own clock.
+pub const DEFAULT_MAX_TIMEOUT_SECS: u64 = 0;
 
 /// Bytes of one command's output the session keeps for `buf_read`/`buf_grep`
 /// unless [`ShellTool::capture_quota_bytes`] says otherwise.
@@ -115,10 +111,27 @@ pub struct ShellTool {
     pub tmpdir: Option<std::path::PathBuf>,
 }
 
+impl ShellTool {
+    /// The seconds a call may run before it is killed, `None` for no limit:
+    /// what the call asks for, else the configured default; `0` asks for
+    /// none, and a configured ceiling (`max_timeout_secs`, `0` for none)
+    /// bounds both.
+    #[must_use]
+    pub fn limit_for(&self, requested: Option<u64>) -> Option<u64> {
+        let asked = requested.unwrap_or(self.timeout_secs);
+        match (asked, self.max_timeout_secs) {
+            (0, 0) => None,
+            (0, ceiling) => Some(ceiling),
+            (asked, 0) => Some(asked),
+            (asked, ceiling) => Some(asked.min(ceiling)),
+        }
+    }
+}
+
 impl Default for ShellTool {
     fn default() -> Self {
         Self {
-            timeout_secs: 30,
+            timeout_secs: 0,
             max_timeout_secs: DEFAULT_MAX_TIMEOUT_SECS,
             scope: PathScope::default(),
             policy: Arc::default(),
@@ -185,7 +198,7 @@ impl ShellTool {
         &self,
         command: &str,
         workdir: Option<&std::path::Path>,
-        timeout: Duration,
+        timeout: Option<Duration>,
         sink: &Sink,
     ) -> Result<super::capture::Outcome, String> {
         // On Unix/macOS: bash -c <command>
@@ -299,8 +312,8 @@ impl Tool for ShellTool {
         "Run a non-interactive shell command (bash; cmd.exe on Windows); stdin is empty,\n\
          so prompts fail. Shows the first 20 and last 60 lines, then the exit code; the\n\
          rest is kept under a buffer handle. Filter at the source or raise max_lines.\n\
-         Use it for builds, tests, git and running programs; pass timeout_secs for builds,\n\
-         test suites and other long runs."
+         Use it for builds, tests, git and running programs. A command runs until it ends\n\
+         unless timeout_secs (or the configuration) sets a limit."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -320,9 +333,12 @@ impl Tool for ShellTool {
                 "timeout_secs": {
                     "type": "integer",
                     "description": format!(
-                        "Seconds before kill (default {}, max {})",
-                        self.timeout_secs.min(self.max_timeout_secs),
-                        self.max_timeout_secs
+                        "Seconds before kill (default {}, max {}; 0 = none)",
+                        self.limit_for(None).map_or_else(|| "none".to_string(), |s| s.to_string()),
+                        match self.max_timeout_secs {
+                            0 => "none".to_string(),
+                            max => max.to_string(),
+                        }
                     )
                 },
                 "max_lines": {
@@ -398,12 +414,7 @@ impl Tool for ShellTool {
             },
             None => self.scope.root().map(std::path::Path::to_path_buf),
         };
-        let timeout_secs = call
-            .args
-            .get("timeout_secs")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(self.timeout_secs)
-            .min(self.max_timeout_secs);
+        let timeout_secs = self.limit_for(call.args.get("timeout_secs").and_then(Value::as_u64));
 
         debug!(cmd = %command, "executing shell tool");
 
@@ -424,7 +435,7 @@ impl Tool for ShellTool {
             .spawn_and_capture(
                 &command,
                 workdir.as_deref(),
-                Duration::from_secs(timeout_secs),
+                timeout_secs.map(Duration::from_secs),
                 &sink,
             )
             .await
@@ -448,16 +459,23 @@ impl Tool for ShellTool {
         let footer = Footer {
             exit: outcome.exit.describe(),
             duration: outcome.elapsed,
-            note: matches!(outcome.exit, Exit::TimedOut).then(|| {
-                format!(
-                    "timeout after {timeout_secs}s: the command was killed. The limit used was \
-                     {timeout_secs}s; the longest a call may ask for is {max}s \
-                     (tools.max_timeout_secs). Retry with a larger timeout_secs (up to {max}) if it \
-                     needs the time, or take a different approach (smaller steps, a narrower \
-                     command, running it in the background).",
-                    max = self.max_timeout_secs
-                )
-            }),
+            note: match (&outcome.exit, timeout_secs) {
+                (Exit::TimedOut, Some(used)) => Some(match self.max_timeout_secs {
+                    0 => format!(
+                        "timeout after {used}s: the command was killed at the limit it was given. \
+                         Retry with a larger timeout_secs, or 0 for none, if it needs the time; \
+                         or take a different approach (smaller steps, a narrower command)."
+                    ),
+                    max => format!(
+                        "timeout after {used}s: the command was killed. The limit used was \
+                         {used}s; the longest a call may ask for is {max}s \
+                         (tools.max_timeout_secs). Retry with a larger timeout_secs (up to {max}) \
+                         if it needs the time, or take a different approach (smaller steps, a \
+                         narrower command)."
+                    ),
+                }),
+                _ => None,
+            },
             buffer: self.buffers_readable.then_some(BufferAccess {
                 handle: &sink.handle,
             }),

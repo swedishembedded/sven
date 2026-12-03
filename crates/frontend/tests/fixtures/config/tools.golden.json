@@ -158,7 +158,7 @@
         "rust_command": "cargo clippy --message-format json",
         "typescript_command": null
       },
-      "max_timeout_secs": 1800,
+      "max_timeout_secs": 0,
       "media": {
         "dir": ".sven/media",
         "provider": null,

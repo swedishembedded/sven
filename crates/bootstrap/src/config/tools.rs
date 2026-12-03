@@ -54,10 +54,13 @@ pub struct ToolsConfig {
     /// How a host that must not touch its machine (`sven rc --hosted`)
     /// limits its sessions.
     pub only: Option<Vec<String>>,
-    /// Timeout in seconds for a single tool call
+    /// Seconds a shell call that names no `timeout_secs` may run before it
+    /// is killed; `0` (the default) is no limit: a command runs until it
+    /// ends or the person stops it.
     pub timeout_secs: u64,
     /// Longest wall time in seconds a single shell call may ask for through
-    /// its own `timeout_secs` argument; a larger request is cut to it.
+    /// its own `timeout_secs` argument, a larger request cut to it; `0` (the
+    /// default) is no ceiling.
     pub max_timeout_secs: u64,
     /// Web fetch and search configuration
     #[serde(default)]
@@ -198,7 +201,7 @@ impl Default for ToolsConfig {
             disabled: Vec::new(),
             preload: Vec::new(),
             only: None,
-            timeout_secs: 30,
+            timeout_secs: 0,
             max_timeout_secs: sven_tools_exec::shell::DEFAULT_MAX_TIMEOUT_SECS,
             web: WebConfig::default(),
             memory: MemoryConfig::default(),

@@ -413,12 +413,13 @@ tools:
   # When set, the ONLY tools a session offers and runs; every other is removed.
   # only: [web_search, web_fetch]
 
-  # Timeout for a single tool call, in seconds.
-  timeout_secs: 30
+  # Seconds a shell call that names no timeout may run; 0 (the default) is no
+  # limit: a command runs until it ends or the person stops it.
+  timeout_secs: 0
 
   # Longest a single shell call may ask for through its own `timeout_secs`
-  # argument, in seconds; a larger request is cut to it.
-  max_timeout_secs: 1800
+  # argument, in seconds, a larger request cut to it; 0 (the default) is none.
+  max_timeout_secs: 0
 
   # How much of each tool's definition every request carries: "full" sends all
   # of them; "deferred" sends the core tools and the ones the model has loaded

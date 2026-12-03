@@ -204,14 +204,65 @@ mod behaviour {
     }
 
     #[test]
-    fn the_default_ceiling_is_half_an_hour_and_a_bare_call_gets_thirty_seconds() {
+    fn by_default_a_command_runs_until_it_ends_and_a_call_may_set_its_own_limit() {
         let tool = ShellTool::default();
-        assert_eq!(tool.max_timeout_secs, 1800);
-        assert_eq!(tool.timeout_secs, 30);
+        assert_eq!(
+            (tool.timeout_secs, tool.max_timeout_secs),
+            (0, 0),
+            "no limit unless configured"
+        );
+        assert_eq!(
+            tool.limit_for(None),
+            None,
+            "a bare call is not killed by sven's clock"
+        );
+        assert_eq!(tool.limit_for(Some(0)), None, "0 asks for no limit");
+        assert_eq!(
+            tool.limit_for(Some(7200)),
+            Some(7200),
+            "no ceiling unless configured"
+        );
         let schema = tool.parameters_schema().to_string();
+        assert!(schema.contains("default none"), "{schema}");
+        // A configured default and ceiling still hold.
+        let bounded = ShellTool {
+            timeout_secs: 30,
+            max_timeout_secs: 600,
+            ..Default::default()
+        };
+        assert_eq!(bounded.limit_for(None), Some(30));
+        assert_eq!(
+            bounded.limit_for(Some(0)),
+            Some(600),
+            "no limit is the ceiling where one is set"
+        );
+        assert_eq!(bounded.limit_for(Some(3600)), Some(600));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn only_a_configured_or_requested_limit_kills_a_command() {
+        // A tool whose configured default is 1 s kills `sleep 3`; the default
+        // tool lets it finish.
+        let bounded = ShellTool {
+            timeout_secs: 1,
+            ..Default::default()
+        };
+        let killed = bounded
+            .execute(&call("1", json!({ "shell_command": "sleep 3" })))
+            .await;
         assert!(
-            schema.contains("default 30") && schema.contains("max 1800"),
-            "{schema}"
+            killed.is_error && killed.content.contains("timeout after 1s"),
+            "{}",
+            killed.content
+        );
+        let finished = ShellTool::default()
+            .execute(&call("2", json!({ "shell_command": "sleep 3; echo done" })))
+            .await;
+        assert!(
+            !finished.is_error && finished.content.contains("done"),
+            "{}",
+            finished.content
         );
     }
 

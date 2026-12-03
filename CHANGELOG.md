@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **shell**, **config**: a shell command runs until it ends, or until the person stops it, unless a limit is asked for: `tools.timeout_secs` and `tools.max_timeout_secs` now default to `0`, no limit, where they were 30 s for a call that named none and 1800 s at most. A call may still pass `timeout_secs` (`0` for none), and a configured default or ceiling still applies. A build, a test suite or a long download is no longer killed by sven's own clock. `ShellTool::limit_for` says which limit applies.
+
 ## [6.0.0] - 2026-12-01
 
 ### Added

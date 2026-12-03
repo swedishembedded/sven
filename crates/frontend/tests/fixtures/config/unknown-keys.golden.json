@@ -172,7 +172,7 @@
         "rust_command": null,
         "typescript_command": null
       },
-      "max_timeout_secs": 1800,
+      "max_timeout_secs": 0,
       "media": {
         "dir": ".sven/media",
         "provider": null,
@@ -183,7 +183,7 @@
       },
       "only": null,
       "preload": [],
-      "timeout_secs": 30,
+      "timeout_secs": 0,
       "web": {
         "fetch_max_chars": 20000,
         "public_only": false,

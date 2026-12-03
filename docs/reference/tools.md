@@ -197,7 +197,7 @@ output, is.
 |-----------|-------------|
 | `shell_command` (required) | The command line |
 | `workdir` | Working directory; must stay inside the path scope (default: the scope root or the working directory) |
-| `timeout_secs` | Default `tools.timeout_secs` (30), at most `tools.max_timeout_secs` (1800); a larger request is cut to the ceiling. A command that runs out of time is killed, the output it wrote before is kept, and the result names the limit |
+| `timeout_secs` | Seconds before the command is killed; `0` is no limit. Default `tools.timeout_secs`, which is no limit unless configured: a command runs until it ends or the person stops it. A configured `tools.max_timeout_secs` caps it (none by default). A command that runs out of time is killed, the output it wrote before is kept, and the result names the limit |
 | `max_lines` | Lines to show (default 80, at most 1000) |
 | `output_mode` | `auto` (default: first 25%, last 75%), `head`, `tail` or `head_tail` (half each) |
 

@@ -148,10 +148,11 @@ pub(super) struct Outcome {
 
 /// Drive `child` to completion or to `limit`, streaming its output to `sink`.
 ///
-/// On timeout the whole process group is killed and the shell reaped, and
+/// Without a `limit` it waits until the command ends (or the call is
+/// dropped). On timeout the whole process group is killed and the shell reaped, and
 /// what the command wrote before then is kept. Dropping this future (a
 /// cancelled call) kills the group too.
-pub(super) async fn run_child(mut child: Child, limit: Duration, sink: &Sink) -> Outcome {
+pub(super) async fn run_child(mut child: Child, limit: Option<Duration>, sink: &Sink) -> Outcome {
     let started = Instant::now();
     #[cfg(unix)]
     let mut group = super::kill_group::KillOnDrop::new(child.id());
@@ -164,7 +165,7 @@ pub(super) async fn run_child(mut child: Child, limit: Duration, sink: &Sink) ->
     let mut out = Pump::new(stdout);
     let mut err = Pump::new(stderr);
 
-    let waited = tokio::time::timeout(limit, async {
+    let run = async {
         let drain = async {
             tokio::join!(out.run(sink), err.run(sink));
         };
@@ -176,8 +177,11 @@ pub(super) async fn run_child(mut child: Child, limit: Duration, sink: &Sink) ->
             }
             _ = &mut drain => child.wait().await,
         }
-    })
-    .await;
+    };
+    let waited = match limit {
+        Some(limit) => tokio::time::timeout(limit, run).await,
+        None => Ok(run.await),
+    };
 
     let exit = match waited {
         Ok(Ok(status)) => {

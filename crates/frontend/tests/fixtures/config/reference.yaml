@@ -210,8 +210,9 @@ tools:
   # Tools, by name, a session never offers the model and never runs.
   disabled: []
 
-  # Timeout for a single tool call, in seconds.
-  timeout_secs: 30
+  # Seconds a shell call that names no timeout may run; 0 (the default) is no
+  # limit: a command runs until it ends or the person stops it.
+  timeout_secs: 0
 
   # How much of each tool's definition every request carries: "full" sends all
   # of them; "deferred" sends the core tools and the ones the model has loaded
