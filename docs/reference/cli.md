@@ -51,7 +51,7 @@ both for that step and the steps after it.
 | `--state-root DIR` | - | Keep every file this process reads or writes for itself under `DIR` and read no `/etc/sven` or user configuration; see [Independent agents](../guides/independent-agents.md). `sven acp serve` takes it too. |
 | `--allow-host HOST[:PORT]` | `network.allow_hosts` | Repeatable. A host the HTTP tools may reach; giving any makes the list exclusive. |
 | `--deny-egress` | `network.allow_hosts: []` | The HTTP tools reach nothing unless `--allow-host` lists it. |
-| `--egress-proxy URL` | `network.proxy` | Send every allowed HTTP(S) request through this proxy. |
+| `--egress-proxy URL` | `network.proxy` | Send every allowed HTTP(S) request through this proxy. Also read from `SVEN_EGRESS_PROXY`, the place for a URL with credentials: a command line is readable by every user of the machine. A sub-agent gets its parent's proxy there, never as a flag. |
 | `--ca-bundle FILE` | `network.ca_bundle` | Trust these certificate authorities as well. |
 | `--resolve HOST=ADDR` | `network.resolve` | Repeatable. Resolve a host name to an address for direct connections. |
 | `--disable-tool NAME` | `tools.disabled` | Repeatable. Remove a tool from the session: `--disable-tool shell` runs an agent with no command execution. |

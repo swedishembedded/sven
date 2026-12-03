@@ -441,6 +441,10 @@ pub(super) async fn run_acp_session(args: SpawnArgs, depth: u32) -> ToolOutput {
     ))
     .args(parent_terms.is_some().then_some("--parent-terms-stdin"))
     .env(SUBAGENT_DEPTH_ENV, depth.to_string())
+    // The parent's egress proxy, out of the command line (`confinement_env`).
+    .envs(super::serve::confinement_env(
+        sven_http::egress::installed().map(sven_http::egress::EgressPolicy::config),
+    ))
     // Bound to this process, sven or the application embedding it: it ends
     // when this one does, however this one ends (`lineage`).
     .env(

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **network**, **task**: the egress proxy, whose URL may carry the workload's credentials, stays off command lines, which every user of the machine can read. `--egress-proxy` also reads `SVEN_EGRESS_PROXY` (its value hidden from help), and a sub-agent gets its parent's proxy in that variable instead of as a flag (`sven_bootstrap::task_tool::confinement_env`; `confinement_flags` no longer writes it). A host that started sven with the flag should pass the variable instead.
+
 ## [6.1.0] - 2026-12-03
 
 ### Added

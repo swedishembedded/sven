@@ -20,6 +20,12 @@ use std::path::PathBuf;
 
 use clap::Args;
 
+/// Where a process takes its egress proxy from besides `--egress-proxy`, and
+/// where a parent hands its own to a sub-agent: a proxy URL may carry the
+/// workload's credentials, and a command line is readable by every user of
+/// the machine, a process's environment only by its owner.
+pub const EGRESS_PROXY_ENV: &str = "SVEN_EGRESS_PROXY";
+
 #[derive(Args, Debug, Default)]
 pub struct IsolationFlags {
     /// Keep every file this process reads or writes for itself (its
@@ -45,8 +51,9 @@ pub struct IsolationFlags {
     pub deny_egress: bool,
 
     /// Send every allowed HTTP(S) request through this proxy
-    /// (`network.proxy`).
-    #[arg(long, value_name = "URL")]
+    /// (`network.proxy`). Prefer `SVEN_EGRESS_PROXY` for one that carries
+    /// credentials: a command line is readable by every user of the machine.
+    #[arg(long, value_name = "URL", env = EGRESS_PROXY_ENV, hide_env_values = true)]
     pub egress_proxy: Option<String>,
 
     /// Trust the certificate authorities in this PEM file as well
@@ -168,8 +175,53 @@ mod tests {
             assert_eq!(child.isolation.state_root.as_deref(), Some(root));
             let mut network = NetworkConfig::default();
             child.isolation.apply(&mut network);
+            // The proxy goes in the environment, as `SVEN_EGRESS_PROXY`.
+            network.proxy = sven_bootstrap::task_tool::confinement_env(Some(&parent))
+                .into_iter()
+                .find(|(name, _)| *name == EGRESS_PROXY_ENV)
+                .map(|(_, proxy)| proxy);
             assert_eq!(network, parent);
         }
+    }
+
+    /// The proxy (which may carry its credentials) is never on a command
+    /// line, which any user of the machine can read: the flag takes it from
+    /// `SVEN_EGRESS_PROXY` too, and a parent hands it to its child there, not
+    /// among the flags.
+    #[test]
+    fn the_egress_proxy_travels_in_the_environment_not_on_the_command_line() {
+        use clap::CommandFactory;
+        #[derive(clap::Parser)]
+        struct Child {
+            #[command(flatten)]
+            isolation: IsolationFlags,
+        }
+        let command = Child::command();
+        let flag = command
+            .get_arguments()
+            .find(|arg| arg.get_id() == "egress_proxy")
+            .expect("the flag exists");
+        assert_eq!(flag.get_env(), Some(std::ffi::OsStr::new(EGRESS_PROXY_ENV)));
+        assert!(flag.is_hide_env_values_set(), "help never prints its value");
+
+        let parent = NetworkConfig {
+            proxy: Some("http://workload:secret@proxy.internal:3128".into()),
+            ..NetworkConfig::default()
+        };
+        let flags = sven_bootstrap::task_tool::confinement_flags(None, Some(&parent));
+        assert!(
+            !flags
+                .iter()
+                .any(|flag| flag.contains("secret") || flag == "--egress-proxy"),
+            "{flags:?}"
+        );
+        assert_eq!(
+            sven_bootstrap::task_tool::confinement_env(Some(&parent)),
+            vec![(
+                EGRESS_PROXY_ENV,
+                "http://workload:secret@proxy.internal:3128".to_string()
+            )]
+        );
     }
 
     /// A sub-agent started with its parent's flags enforces the parent's egress
