@@ -11,7 +11,6 @@ sven-config      = { path = "../config" }
 sven-model       = { path = "../model" }
 sven-vocab = { path = "../vocab" }
 sven-rt    = { path = "../rt" }
-sven-memory-api = { path = "../memory-api" }
 sven-model-mock  = { path = "../model-mock" }
 anyhow      = { workspace = true }
 async-trait = { workspace = true }
@@ -37,13 +36,13 @@ sven-audio = { path = "../sven-audio", optional = true }
 
 # memfd_create and fcntl seals (the blob wire format) exist on Linux only.
 # Who owns a local server's connection record, and whether its process lives.
+# Semantic memory's embedder is native only (its index is SQLite).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio       = { workspace = true }
+sven-memory-api = { path = "../memory-api" }
 
-# In a browser the drivers speak HTTP through reqwest's fetch backend; tokio
-# only for its channels, sven-rt for tasks and time.
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-tokio       = { version = "1", default-features = false, features = ["sync", "macros"] }
+# In a browser the drivers speak HTTP through reqwest's fetch backend, with
+# sven-rt for tasks and time.
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

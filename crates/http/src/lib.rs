@@ -63,15 +63,15 @@ pub fn client_builder_resolving(_inner: Option<()>) -> reqwest::ClientBuilder {
 /// usual roots, the authorities [`trust_model_authorities`] added.
 pub fn model_client_builder() -> reqwest::ClientBuilder {
     ensure_crypto_provider();
-    let mut builder = reqwest::Client::builder();
+    let builder = reqwest::Client::builder();
     #[cfg(not(target_arch = "wasm32"))]
-    for authority in model_authorities()
+    let builder = model_authorities()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .iter()
-    {
-        builder = builder.add_root_certificate(authority.clone());
-    }
+        .fold(builder, |builder, authority| {
+            builder.add_root_certificate(authority.clone())
+        });
     builder
 }
 
