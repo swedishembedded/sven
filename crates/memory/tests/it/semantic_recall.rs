@@ -88,3 +88,27 @@ async fn a_misspelt_word_finds_by_letters_what_the_word_index_misses() {
         spec.generation_id("sven-segmenter-notes-1").to_string()
     );
 }
+
+/// Notes remembered before the tool had an embedder are embedded when one is added, so recall by meaning finds
+/// them too, without remembering them again.
+#[tokio::test]
+async fn notes_remembered_before_an_embedder_are_found_by_meaning_once_it_is_added() {
+    let store = Arc::new(SqliteMemory::open_in_memory().expect("a store"));
+    let lexical = SemanticMemoryTool::personal(store.clone());
+    run(
+        &lexical,
+        json!({"action": "remember", "content": "Deploying the service needs a rollout window"}),
+    )
+    .await;
+
+    let semantic = SemanticMemoryTool::personal(store.clone())
+        .with_embedder(Arc::new(HashingEmbedder::default()))
+        .await
+        .expect("the generation opens");
+    let found = run(
+        &semantic,
+        json!({"action": "recall", "query": "deployment"}),
+    )
+    .await;
+    assert!(found.contains("Deploying the service"), "{found}");
+}

@@ -199,11 +199,12 @@ What computes vectors is the host's choice, behind `sven_memory_api::Embedder`:
   different checkpoint behind the same model name is not noticed.
 
 A change of embedder is a new index generation (its id derives from the embedding
-spec and the segmenter version), not a migration: units are embedded when they
-are ingested, so notes made before an embedder was given are found by word only
-until they are remembered again. `SemanticMemoryTool::with_embedder` registers
-and activates the generation, embeds what is remembered and the query that
-recalls, and the trajectory's memory record names the generation that answered.
+spec and the segmenter version), not a migration. `SemanticMemoryTool::with_embedder`
+registers the generation; a new one first takes the vectors of the notes the
+tool's space already holds (embedded in batches of 32), so notes made before an
+embedder was given are found by meaning too. It then activates the generation,
+embeds what is remembered and the query that recalls, and the trajectory's memory
+record names the generation that answered.
 
 ## Segmentation and anchors
 

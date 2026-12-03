@@ -19,11 +19,6 @@ repository and worktree identity, a scoped store per agent
 embedding model. Sven owns the memory semantics; hosts implement storage
 behind the same traits and decide policy.
 
-## Finish for release
-
-- [ ] Re-embed existing units when an embedder is added: a unit listing in
-  the contract, then a re-embed pass (today a unit is embedded at ingest).
-
 ## Needs a GPU run or hardware
 
 - Embed in parallel batches and offer the query instruction, then re-measure

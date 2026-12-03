@@ -83,25 +83,52 @@ impl SemanticMemoryTool {
     /// Makes the tool search by meaning as well as by word: what it remembers
     /// from now on is embedded with `embedder`, and a recall reads the vectors
     /// of the generation of that model, which is registered and activated here.
-    /// Notes remembered before are found by word only until they are
-    /// remembered again.
+    /// When the generation is new, the notes the tool's space already holds are
+    /// embedded into it first, in bounded batches, so recall by meaning finds
+    /// them too; a generation that already existed has its notes' vectors.
     ///
     /// # Errors
-    /// The store's refusal to register or activate the generation.
+    /// The store's refusal to register, fill or activate the generation, or the
+    /// embedder's failure.
     pub async fn with_embedder(mut self, embedder: Arc<dyn Embedder>) -> Result<Self, MemoryError> {
-        let generation = self
+        let registered = self
             .store
             .register_generation(embedder.spec(), NOTES_SEGMENTER)
-            .await?
-            .generation_id;
+            .await?;
+        let generation = registered.generation_id;
+        self.semantic = Some(Semantic {
+            embedder,
+            generation: generation.clone(),
+        });
+        if registered.state == GenerationState::Building {
+            self.embed_existing().await?;
+        }
         self.store
             .set_generation_state(&generation, GenerationState::Active)
             .await?;
-        self.semantic = Some(Semantic {
-            embedder,
-            generation,
-        });
         Ok(self)
+    }
+
+    /// Embeds every note of the tool's space (a note is one unit) into the
+    /// semantic generation, 32 at a time.
+    async fn embed_existing(&self) -> Result<(), MemoryError> {
+        const EMBED_BATCH: usize = 32;
+        let mut units = Vec::new();
+        for summary in self.sources(None).await? {
+            let unit_id = UnitId::derive(&self.space, &summary.source_id, &summary.revision, 0);
+            if let Some(unit) = self
+                .store
+                .get_unit(&self.access, &self.space, &unit_id)
+                .await?
+            {
+                units.push((unit.unit_id, unit.text));
+            }
+        }
+        for batch in units.chunks(EMBED_BATCH) {
+            let (ids, texts): (Vec<UnitId>, Vec<String>) = batch.iter().cloned().unzip();
+            self.embed_units(&ids, &texts).await?;
+        }
+        Ok(())
     }
 
     /// A tool over the [`PERSONAL_SPACE`] of `store`, with full rights in it
