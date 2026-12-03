@@ -20,10 +20,9 @@ use tokio::sync::mpsc;
 
 use crate::Config;
 
-/// How often a document conversion says how far it is: well inside the
-/// silence after which a server ends an answer nothing writes to.
-#[cfg(feature = "document")]
-const DOCUMENT_PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+/// How often a long document conversion or share says how far it is: well
+/// inside the silence after which a server ends an answer nothing writes to.
+const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Registers the document tools (PDF to Markdown, finding its pages) and
 /// `share_file`, which makes any file a download of the conversation.
@@ -59,7 +58,7 @@ pub(super) fn register_document_tools(
                 }
                 // How far it is, now and then: a long conversion is seen
                 // working, and a server keeps its answer open.
-                convert = convert.with_progress(tool_event_tx.clone(), DOCUMENT_PROGRESS_EVERY);
+                convert = convert.with_progress(tool_event_tx.clone(), PROGRESS_EVERY);
                 if let Some(pages) = cfg.ocr.confirm_above_pages {
                     convert = convert.asking_above(pages);
                 }
@@ -70,14 +69,12 @@ pub(super) fn register_document_tools(
             Err(why) => tracing::warn!("document tools are not offered: {why}"),
         }
     }
-    #[cfg(not(feature = "document"))]
-    let _ = tool_event_tx;
-
     // A session of the sven service shares any result as a file of its
     // conversation, downloadable there; which files may go is the host's to
     // decide (its publisher). Without a service there is no one to share with.
     if let Some(files) = &runtime.conversation_files {
-        let mut share = ShareFileTool::new(Arc::clone(&files.0), paths.clone());
+        let mut share = ShareFileTool::new(Arc::clone(&files.0), paths.clone())
+            .with_progress(tool_event_tx.clone(), PROGRESS_EVERY);
         if !cfg.tools.offers("shell") {
             share = share.without_commands();
         }

@@ -18,11 +18,15 @@
 //! sending an email to info@swedishembedded.com.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use sven_tool_api::files::{media_type_of, FilePublisher, MAX_SHARED_FILE_BYTES};
-use sven_tool_api::{ApprovalPolicy, PathScope, Tool, ToolCall, ToolCapability, ToolOutput};
+use sven_tool_api::{
+    ApprovalPolicy, PathScope, Tool, ToolCall, ToolCapability, ToolEvent, ToolOutput,
+};
+use tokio::sync::mpsc;
 
 pub struct ShareFileTool {
     publisher: Arc<dyn FilePublisher>,
@@ -30,6 +34,8 @@ pub struct ShareFileTool {
     scope: PathScope,
     /// The session has a shell to pack a folder into an archive with.
     commands: bool,
+    /// Where to say, now and then, that a long share is still at work.
+    progress: Option<(mpsc::Sender<ToolEvent>, Duration)>,
 }
 
 impl ShareFileTool {
@@ -39,7 +45,17 @@ impl ShareFileTool {
             publisher,
             scope,
             commands: true,
+            progress: None,
         }
+    }
+
+    /// Says on `events`, every `every` while a share runs, that it is still
+    /// at work: a large file takes a while to upload, and the person sees
+    /// it working rather than a call that is silent.
+    #[must_use]
+    pub fn with_progress(mut self, events: mpsc::Sender<ToolEvent>, every: Duration) -> Self {
+        self.progress = Some((events, every));
+        self
     }
 
     /// For a session without a shell: a folder cannot be packed here, so the
@@ -165,7 +181,37 @@ impl Tool for ShareFileTool {
                 ),
             );
         }
-        match self.publisher.publish(&path, media_type_of(&path)).await {
+        let publishing = self.publisher.publish(&path, media_type_of(&path));
+        let published = match &self.progress {
+            None => publishing.await,
+            Some((events, every)) => {
+                let name = path.file_name().map_or_else(
+                    || requested.to_owned(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let started = Instant::now();
+                let mut ticks =
+                    tokio::time::interval_at(tokio::time::Instant::now() + *every, *every);
+                tokio::pin!(publishing);
+                loop {
+                    tokio::select! {
+                        done = &mut publishing => break done,
+                        _ = ticks.tick() => {
+                            // A full channel drops a report: the next one says as much.
+                            let _ = events.try_send(ToolEvent::Progress {
+                                call_id: call.id.clone(),
+                                message: format!(
+                                    "sharing {name} ({}), {}s so far",
+                                    shown_size(meta.len()),
+                                    started.elapsed().as_secs()
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+        };
+        match published {
             Ok(shared) => ToolOutput::ok(
                 &call.id,
                 format!(
@@ -214,6 +260,35 @@ mod tests {
         async fn publish(&self, _: &Path, _: &str) -> Result<ArtifactRef, String> {
             Err("the account's storage is full".into())
         }
+    }
+
+    /// Takes its time, as a large upload does.
+    struct Slow;
+
+    #[async_trait]
+    impl FilePublisher for Slow {
+        async fn publish(&self, path: &Path, mime_type: &str) -> Result<ArtifactRef, String> {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            Recorded::default().publish(path, mime_type).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_long_share_says_it_is_still_at_work() {
+        let work = tempfile::tempdir().unwrap();
+        std::fs::write(work.path().join("build.tar.gz"), "x").unwrap();
+        let (events, mut heard) = tokio::sync::mpsc::channel(16);
+        let tool = tool(Arc::new(Slow), work.path())
+            .with_progress(events, std::time::Duration::from_millis(40));
+        let out = tool.execute(&call(json!({"path": "build.tar.gz"}))).await;
+        assert!(!out.is_error, "{}", out.content);
+        let mut said = Vec::new();
+        while let Ok(sven_tool_api::ToolEvent::Progress { call_id, message }) = heard.try_recv() {
+            assert_eq!(call_id, "c1");
+            said.push(message);
+        }
+        assert!(!said.is_empty(), "nothing was said while it worked");
+        assert!(said[0].contains("build.tar.gz"), "{said:?}");
     }
 
     fn call(args: Value) -> ToolCall {
