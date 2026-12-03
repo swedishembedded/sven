@@ -234,7 +234,7 @@ impl DbusProvider {
 ///
 /// Each assistant turn goes as it was filed: its text, its reasoning, each
 /// call's argument text; its `sampled` record is returned beside the values
-/// (`(index, record)`), to be written verbatim ([`flatten_messages_with_sampled`]).
+/// (`(index, record)`), to be written verbatim (`flatten_messages_with_sampled`).
 pub fn flatten_messages(messages: &[Message]) -> Vec<Value> {
     flatten_messages_with_sampled(messages).0
 }
