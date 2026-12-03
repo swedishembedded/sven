@@ -41,6 +41,13 @@ the measured numbers behind it. Status is written there and nowhere else:
 restating it. When work lands, its description moves into `docs/` and the
 ledger (or its finished section) is deleted in the same commit.
 
+Every ledger has the same sections after its scope, each present only when it
+has content: `## Status` (what is built, pointing at `docs/`), `## Finish for
+release` (started work that needs no heavy GPU run, each item with its
+acceptance), `## Needs a GPU run or hardware`, `## Not started (outside this
+release)`, and `## Measured` (only the numbers an open item depends on).
+History stays in git, not in a ledger.
+
 Add a ledger as `.agents/roadmap/<name>.md` with its title as the first `# `
 heading and a `Scope: <one sentence>` line under it, then run
 `make generate/roadmap/index`. `make check/gates/roadmap-index` (part of

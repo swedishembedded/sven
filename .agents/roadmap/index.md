@@ -10,6 +10,13 @@ the measured numbers behind it. Status is written there and nowhere else:
 restating it. When work lands, its description moves into `docs/` and the
 ledger (or its finished section) is deleted in the same commit.
 
+Every ledger has the same sections after its scope, each present only when it
+has content: `## Status` (what is built, pointing at `docs/`), `## Finish for
+release` (started work that needs no heavy GPU run, each item with its
+acceptance), `## Needs a GPU run or hardware`, `## Not started (outside this
+release)`, and `## Measured` (only the numbers an open item depends on).
+History stays in git, not in a ledger.
+
 Add a ledger as `.agents/roadmap/<name>.md` with its title as the first `# `
 heading and a `Scope: <one sentence>` line under it, then run
 `make generate/roadmap/index`. `make check/gates/roadmap-index` (part of
@@ -20,19 +27,17 @@ heading and a `Scope: <one sentence>` line under it, then run
 | ledger | title | scope |
 |---|---|---|
 | [`android-ui-test`](android-ui-test.md) | android-ui-test | Android UI-test workflows: the `android` tool (`sven-tools-android`), the `ui-test` mode and `sven agent-dispatch`. |
-| [`continual-learning`](continual-learning.md) | experience-memory | Recording which memory units and skills were in play for a step and its outcome, so an embedding application can learn from them. |
 | [`delegation`](delegation.md) | delegation | what a person controls about the agents a session starts and reaches: who started a turn, the subagent policy, the lifetime of every agent under a live root, and messages between a person's own sessions. |
-| [`document-conversion`](document-conversion.md) | document-conversion | Open work and measured numbers for PDF and picture to Markdown conversion (`sven document`, `document_convert`), and reading documents through the sven service's models. |
-| [`engineering-cleanup`](engineering-cleanup.md) | engineering-cleanup | configuration that is declared once and checked strictly (the section schemas, the model section's layering, a strict check for embedding applications), and the file-size gate that `make check` fails on. |
-| [`generic-learning`](generic-learning.md) | generic-learning | sven owns enforcement of the token and turn budget, forking from a recorded state with a named context block removed, and per-completion context provenance: the agent half of the generic learning loop. Items GL-S1 to GL-S3 and the sven-side stop list. |
+| [`document-conversion`](document-conversion.md) | document-conversion | PDF and picture to Markdown conversion (`sven document`, `document_convert`), reading documents through the sven service's models, and PDF pages as attachments. |
+| [`engineering-cleanup`](engineering-cleanup.md) | engineering-cleanup | configuration that is declared once and checked strictly (the section schemas, a strict check for embedding applications), and the file-size gate that `make check` fails on. |
+| [`generic-learning`](generic-learning.md) | generic-learning | sven owns enforcement of the token and turn budget, forking from a recorded state with a named context block removed, and per-completion context provenance: the agent half of the generic learning loop. |
 | [`goals`](goals.md) | goals | standing goals (`/goal`): what is left after the supervised goal loop, its check commands and its terminal and `sven rc` surfaces shipped. |
 | [`harness-performance`](harness-performance.md) | harness-performance | Making sven a fast, efficient, precise and robust coding harness for any model, and proving it with measured runs. |
 | [`harness-workflows`](harness-workflows.md) | harness-workflows | Open work on the harness workflow language and runtime (`sven-harness-spec`, `sven-harness-runtime`, `sven harness`). |
 | [`independent-agents`](independent-agents.md) | independent-agents | Running sven as an independent actor on a network an embedding application controls: egress control, an API tool, and per-run state, with nothing shared between agents on one machine. |
 | [`mcp-client`](mcp-client.md) | mcp-client | sven as an MCP client: a current-protocol client for any remote or local MCP server, standalone with any model provider, with a guided sign-in and a tool policy that holds after the server's tool list changes. |
-| [`memory`](memory.md) | memory | Agent memory: the `sven-memory-api` contract, the `sven-memory-sqlite` adapter and the `semantic_memory` tool. |
+| [`memory`](memory.md) | memory | Agent memory: the `sven-memory-api` contract, the `sven-memory-sqlite` adapter, the `semantic_memory` tool, and what an embedding application needs to learn from which memory units and skills were in play. |
 | [`model-router`](model-router.md) | model-router | Routing a request to models beyond the session language model (image, speech, video and other brain-served models). |
-| [`remote-control`](remote-control.md) | remote-control | `sven auth login` and `sven rc` (`sven-remote`), the HTTP binding in |
-| [`research-upgrades`](research-upgrades.md) | research-to-stack - sven share | Isolated multi-attempt runs, per-attempt effects and the prompt each model call saw, for an embedding application. |
+| [`remote-control`](remote-control.md) | remote-control | `sven auth login` and `sven rc` (`sven-remote`), the HTTP binding in `sven_control::remote`, and running sven's agent core in a browser. |
 | [`security`](security.md) | security | Hardening `sven rc` so that a compromised remote-control server (which chooses tool calls and relays approvals) gets no more than the machine owner allowed locally. |
-| [`training-instrumentation`](training-instrumentation.md) | Training-grade trajectories | What a trajectory records so an application that trains models can learn from it and a run can be reproduced. |
+| [`training-instrumentation`](training-instrumentation.md) | training-instrumentation | What a trajectory records so an application that trains models can learn from it and a run can be reproduced. |

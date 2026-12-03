@@ -1,38 +1,54 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- Copyright (c) 2026 Martin Schröder <info@swedishembedded.com> -->
+
 # memory
 
-Scope: Agent memory: the `sven-memory-api` contract, the `sven-memory-sqlite` adapter and the `semantic_memory` tool.
+Scope: Agent memory: the `sven-memory-api` contract, the `sven-memory-sqlite` adapter, the `semantic_memory` tool, and what an embedding application needs to learn from which memory units and skills were in play.
 
-**Status: in progress. The `sven-memory-api` contract, its conformance suite,
-the `sven-memory-sqlite` adapter and the `semantic_memory` tool on top of them
-exist; the items below remain.**
+## Status
 
-## Goal
+Built and described in `docs/concepts/memory.md`: the `sven-memory-api`
+contract and its conformance suite, `sven-memory-sqlite` (FTS5 BM25, optional
+vectors), the `semantic_memory` tool, hybrid retrieval with reciprocal rank
+fusion, the `Embedder` seam (a local fixed model and an OpenAI-compatible
+one), `sven-sources` (segmentation, explicit reanchoring, redaction), stable
+repository and worktree identity, a scoped store per agent
+(`Agent::with_memory`), frozen scopes for an evaluation
+(`MemoryScope::frozen`), and retrieval quality measured with a served
+embedding model. Sven owns the memory semantics; hosts implement storage
+behind the same traits and decide policy.
 
-Agent memory that an embedding application can host as well as the CLI can.
-The host builds the access context, and memory honours it as given. Memory
-records sources, units and annotations under opaque ids, with anchors that
-still resolve after a source is edited. Search is lexical with no model, and
-becomes hybrid once the host supplies embeddings. Indexes can be rebuilt, and
-a change of embedding model starts a new index generation. Sven owns the
-memory semantics. Hosts implement storage behind the same traits, and one
-conformance suite checks every implementation.
+## Finish for release
 
-## Done (docs/concepts/memory.md)
+- [ ] Annotation tools (`NewAnnotation`, already defined by the contract) on
+  the tool surface.
+- [ ] Re-embed existing units when an embedder is added: a unit listing in
+  the contract, then a re-embed pass (today a unit is embedded at ingest).
 
-Hybrid retrieval behind the store contract with three conformance cases, the
-`Embedder` seam with a local fixed model and an OpenAI-compatible one, the
-`sven-sources` crate (segmentation, explicit reanchoring, redaction, BM25,
-reciprocal rank fusion), stable repository/worktree identity, and a scoped store
-per agent (`Agent::with_memory`), freezing a scope on a named snapshot for an
-evaluation (`MemoryScope::frozen`), and the bundled `SqliteMemory` behind the
-`sqlite-memory` feature of the SDK.
+## Needs a GPU run or hardware
 
-## Left to do
+- Embed in parallel batches and offer the query instruction, then re-measure
+  retrieval quality with a served embedding model.
 
-- [ ] Add annotation tools (`NewAnnotation`, already defined by the contract)
-  to the tool surface.
-- [ ] Re-embed existing units when an embedder is added (the contract has no unit
-  listing yet; today a unit is embedded when it is ingested).
-- [ ] A model override per agent.
-- [x] Measure retrieval quality with a served embedding model (docs/concepts/memory.md).
-- [ ] Embed in parallel batches and offer the query instruction, then re-measure.
+## Not started (outside this release)
+
+- A model override per agent.
+- **CL-S1** Unit evidence and lifecycle: append-only evidence revisions
+  (outcome, verdict strength, trajectory id, environment fingerprint, state
+  candidate/provisional/active/stale/retired, use and withhold counters),
+  state changed only by the host with an expected revision, active refused for
+  an untrusted unit. Conformance cases for each.
+- **CL-S2** Retrieval and withholding recorded in the trajectory (unit ids,
+  revisions, scores, whether each was put in context or withheld by a
+  host-seeded hook).
+- **CL-S3** Skills with origin and a lifecycle: `skill propose` writes a
+  candidate package with its origin, outside default discovery, which the
+  host activates or retires.
+- **RS-S4** A cap on recalled units and skills injected per turn, with the
+  injected tokens per unit and the dropped candidates recorded.
+- **RS-S5** A test that an agent run leaves the workspace unchanged apart from
+  its own edits (sven writes no summary files on its own), and the docs say so.
+
+Invariants: sven records, hosts decide; the agent's own words never count as
+evidence for a state change; untrusted retrieved content stays quoted and
+never becomes an active unit.
