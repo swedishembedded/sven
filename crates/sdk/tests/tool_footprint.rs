@@ -38,8 +38,10 @@ use sven_turn::ledger::schema_tokens;
 /// is about (shell, grep, skill, ask_question; the prompt no longer holds it),
 /// and from 4 760 when every session gained the person's sub-agent policy
 /// (`set_subagent_policy`, ~144; deferred where tools are, so a session that
-/// defers pays only its summary).
-const CODING_CEILING: u32 = 4_905;
+/// defers pays only its summary), and from 4 905 when shell commands could
+/// run in the background (`jobs` ~170, `shell`'s `background` ~65; `jobs` is
+/// deferred, so a session that defers pays only its summary).
+const CODING_CEILING: u32 = 5_155;
 /// Estimated tokens of every definition `Toolset::research()` offers. Raised
 /// from 2 390 for the same two goal tools, from 2 680 for the same growth of
 /// `task`, from 2 850 for the same intent, from 3 070 for the same

@@ -105,13 +105,18 @@ pub(crate) type ProviderFactory = Box<
 
 impl SessionOptions {
     /// A surface with nobody to ask, under auto approval: the options every
-    /// other surface starts from.
+    /// other surface starts from. The session's background commands are
+    /// held here, so they run on through every rebuild of it (a model or
+    /// mode change) and end with the surface.
     #[must_use]
     pub fn new(
         config: Arc<Config>,
-        runtime: RuntimeContext,
+        mut runtime: RuntimeContext,
         events: mpsc::Sender<AgentEvent>,
     ) -> Self {
+        runtime
+            .background_jobs
+            .get_or_insert_with(|| Arc::new(sven_tool_api::jobs::JobTable::new()));
         Self {
             config,
             runtime,

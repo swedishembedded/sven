@@ -107,3 +107,59 @@ async fn a_question_is_not_routed_to_a_tool_the_agent_does_not_have() {
     let reply = agent.send("pick one").await.expect("a reply").reply;
     assert!(reply.contains("Axum"), "{reply}");
 }
+
+/// A background command outlives the turn that started it: the agent's next
+/// turn waits for it and reads its output. Each turn builds its tools afresh,
+/// so the job table is the agent's, not a turn's.
+#[tokio::test]
+async fn a_background_command_outlives_the_turn_that_started_it() {
+    let call = |id: &str, name: &str, args: serde_json::Value| {
+        vec![
+            ResponseEvent::ToolCall {
+                index: 0,
+                id: id.into(),
+                name: name.into(),
+                arguments: args.to_string(),
+            },
+            ResponseEvent::Done,
+        ]
+    };
+    let says = |text: &str| vec![ResponseEvent::TextDelta(text.into()), ResponseEvent::Done];
+    let provider = Arc::new(ScriptedMockProvider::new(vec![
+        call(
+            "c1",
+            "shell",
+            serde_json::json!({"shell_command": "sleep 1; echo built", "background": true}),
+        ),
+        says("started"),
+        call(
+            "c2",
+            "jobs",
+            serde_json::json!({"action": "wait", "id": 1, "timeout_secs": 20}),
+        ),
+        says("done"),
+    ]));
+    let engine = Engine::builder()
+        .model_provider(provider)
+        .toolset(Toolset::coding())
+        .build()
+        .expect("an engine builds");
+    let mut agent = engine.agent("agent");
+    let turn = std::time::Duration::from_secs(30);
+    tokio::time::timeout(turn, agent.send("start the build"))
+        .await
+        .expect("the first turn ends")
+        .expect("an outcome");
+    tokio::time::timeout(turn, agent.send("is it done?"))
+        .await
+        .expect("the second turn ends")
+        .expect("an outcome");
+    let waited = agent
+        .state()
+        .history()
+        .iter()
+        .map(|message| format!("{message:?}"))
+        .find(|message| message.contains("ended: exit 0"))
+        .expect("the second turn read the job's end");
+    assert!(waited.contains("built"), "{waited}");
+}

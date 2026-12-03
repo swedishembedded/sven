@@ -53,6 +53,10 @@ pub struct Agent {
     /// This agent's own memory tool (see [`Agent::with_memory`]); it takes the
     /// place of one of the same name that the engine registers.
     memory_tool: Option<Arc<dyn sven_tool_api::Tool>>,
+    /// The commands it runs in the background (`shell` with `background`).
+    /// Each turn builds its tools afresh; the jobs are the agent's, so they
+    /// run on between turns and end when it is dropped.
+    jobs: Arc<sven_tool_api::jobs::JobTable>,
 }
 
 impl Agent {
@@ -65,6 +69,7 @@ impl Agent {
             gates: None,
             journal: None,
             memory_tool: None,
+            jobs: Arc::new(sven_tool_api::jobs::JobTable::new()),
         }
     }
 
@@ -303,6 +308,7 @@ impl Agent {
             // An embedded engine never opens the user's own memory store; a
             // host that wants memory adds its tool with `Engine::builder().tool`.
             memory_home: None,
+            background_jobs: Some(Arc::clone(&self.jobs)),
             // A run that announces its deadline tells the model its time as
             // the headless runner does (`Time: U of T min used, ...` at the
             // end of each request).
