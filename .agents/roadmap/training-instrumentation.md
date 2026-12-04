@@ -33,6 +33,16 @@ turn caps are the run budget. Sven records; applications consume.
   differ), so a trainer has to read the request log instead. Acceptance: for
   a recorded run, every step observation equals the matching tool message of
   the next request.
+- **The session's working directory.** A session records no working
+  directory, so an application that learns from a developer's sessions cannot
+  tell which project each belongs to and keep a project on one side of its
+  evaluation. Acceptance: every session the TUI, the headless runner and the
+  SDK save carries `extra.sven.working_directory`, and sessions saved before it
+  read back without it.
+- **A failed tool result marked on the step.** A tool output's `is_error`
+  reaches the trajectory only through the request log's `error: ` framing.
+  Acceptance: an observation result of a tool that reported an error carries
+  `extra.is_error` `true`, for every surface that saves a session.
 - Per-tool duration and time to first token on the step.
 - A mid-session model change recorded per step, not only as a notice.
 - `Agent::trajectory()` embedding an SDLC run's children (collected by
