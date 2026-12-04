@@ -15,8 +15,9 @@ one), `sven-sources` (segmentation, explicit reanchoring, redaction), stable
 repository and worktree identity, a scoped store per agent
 (`Agent::with_memory`), annotations through the tool (`annotate`,
 `annotations`), frozen scopes for an evaluation
-(`MemoryScope::frozen`), each loaded skill's revision in the trajectory
-(`extra.sven.skill`, `docs/reference/sdk.md`), and retrieval quality measured with a served
+(`MemoryScope::frozen`), each loaded skill's revision and origin in the trajectory
+(`extra.sven.skill`, `docs/reference/sdk.md`), agent-proposed skills held
+apart until the host activates them (`docs/guides/skills.md`), and retrieval quality measured with a served
 embedding model. Sven owns the memory semantics; hosts implement storage
 behind the same traits and decide policy.
 
@@ -36,14 +37,11 @@ behind the same traits and decide policy.
 - **CL-S2** Retrieval and withholding recorded in the trajectory (unit ids,
   revisions, scores, whether each was put in context or withheld by a
   host-seeded hook).
-- **CL-S3** Skills with origin and a lifecycle: `skill propose` writes a
-  candidate package with its origin, outside default discovery, which the
-  host activates or retires.
-- **CL-S3b** Skill trust, the rest: an embedding host chooses the kinds of
-  skill it allows (`EngineBuilder::skill_origins`); the same choice in the
-  configuration file for `sven rc` and the terminal, a `proposed` origin that
-  is never loadable until the host activates it (with CL-S3), and a skill's
-  declared needs only narrowing what the session already may do.
+- **CL-S3b** Skill trust, the rest: the choice of allowed skill origins
+  (`EngineBuilder::skill_origins`) in the configuration file for `sven rc`
+  and the terminal; a skill's declared needs only narrowing what the session
+  already may do; proposals (`SkillProposeTool`) offered by `sven rc` to the
+  person, with activation from the terminal.
 - **RS-S4** A cap on recalled units and skills injected per turn, with the
   injected tokens per unit and the dropped candidates recorded.
 - **RS-S5** A test that an agent run leaves the workspace unchanged apart from

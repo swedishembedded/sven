@@ -32,6 +32,9 @@ pub enum SkillOrigin {
     Ancestor,
     /// Added by the host for this session (`add_served_skills`).
     Served,
+    /// Proposed by an agent and not yet activated: only
+    /// [`crate::proposed_skills`] lists one, and discovery never finds one.
+    Proposed,
 }
 
 impl SkillOrigin {
@@ -44,6 +47,7 @@ impl SkillOrigin {
             Self::Project => "project",
             Self::Ancestor => "ancestor",
             Self::Served => "served",
+            Self::Proposed => "proposed",
         }
     }
 }

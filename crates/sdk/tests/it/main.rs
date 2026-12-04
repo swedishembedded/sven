@@ -74,6 +74,7 @@ mod run_decoding;
 mod sampling_contract;
 mod search;
 mod seat;
+mod skill_proposals;
 mod skill_record;
 mod state_version;
 mod tool_rounds;

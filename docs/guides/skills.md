@@ -202,6 +202,25 @@ response and reads the file with `read_file`.
 
 ---
 
+### Skills an agent proposes
+
+An application that embeds sven can let its agents write down a procedure
+that worked as a skill for later sessions, without letting any agent change
+what a session is told. It registers `SkillProposeTool` with a directory of
+its own for proposals (`sven_sdk::workspace::SkillProposeTool::new(dir)`).
+The agent's `skill_propose` call (name, description, body) writes
+`<dir>/<name>/SKILL.md`; the gate treats it as writing a file. That directory
+is never searched for skills, so a proposal is neither listed nor loadable,
+including by the session that proposed it. Its frontmatter is written by sven
+from the description alone, so a proposal cannot give itself settings such as
+`always`.
+
+The application reviews proposals with `proposed_skills(dir)`, and then either
+moves one into a skill root with `activate_proposed_skill(dir, name, root)`,
+after which sessions find it like any other skill there, or discards it with
+`retire_proposed_skill(dir, name)`. Proposing the same skill twice changes
+nothing; a different proposal under a taken name is refused.
+
 ### Tips
 
 **Write descriptions as trigger phrases.**  The model matches the description

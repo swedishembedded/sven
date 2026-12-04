@@ -17,6 +17,7 @@ pub mod ask_question;
 pub mod goal;
 pub mod harness_vars;
 pub mod skill;
+pub mod skill_propose;
 pub mod system;
 pub mod todo;
 
@@ -24,6 +25,7 @@ pub use ask_question::{AskQuestionTool, Question, QuestionRequest};
 pub use goal::{SetGoalTool, UpdateGoalTool};
 pub use harness_vars::HarnessVarTool;
 pub use skill::SkillTool;
+pub use skill_propose::SkillProposeTool;
 mod skill_search;
 pub use system::{ModelCatalogEntry, SystemTool};
 pub use todo::TodoTool;

@@ -361,7 +361,7 @@ pub fn add_served_skills(skills: &SharedSkills, dir: &Path, source: &str) {
 
 /// Scan one skills root directory and return all valid skills found within it
 /// (including those nested at any depth).
-fn scan_skills_dir(dir: &Path, source: &str, origin: SkillOrigin) -> Vec<SkillInfo> {
+pub(crate) fn scan_skills_dir(dir: &Path, source: &str, origin: SkillOrigin) -> Vec<SkillInfo> {
     let mut skills = Vec::new();
     scan_recursive(dir, dir, (source, origin), &mut skills);
     skills

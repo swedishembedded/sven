@@ -276,6 +276,9 @@ pub enum SkillOrigin {
     Ancestor,
     /// Added by the host for the session.
     Served,
+    /// Proposed by an agent; recorded for completeness, as a host may load
+    /// one in a session of its own to evaluate it.
+    Proposed,
 }
 
 /// One skill a call loaded into the model's context.

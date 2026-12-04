@@ -77,6 +77,7 @@ fn trajectory_origin(origin: SkillOrigin) -> atif::SkillOrigin {
         SkillOrigin::Project => atif::SkillOrigin::Project,
         SkillOrigin::Ancestor => atif::SkillOrigin::Ancestor,
         SkillOrigin::Served => atif::SkillOrigin::Served,
+        SkillOrigin::Proposed => atif::SkillOrigin::Proposed,
     }
 }
 

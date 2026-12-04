@@ -24,8 +24,13 @@ pub use agents::{discover_agents, AgentInfo, SharedAgents};
 mod skill_frontmatter;
 mod skill_load;
 mod skill_origin;
+mod skill_proposals;
 pub use skill_load::{load_skill_from_disk, LoadedSkill};
 pub use skill_origin::SkillOrigin;
+pub use skill_proposals::{
+    activate_proposed_skill, proposed_skills, retire_proposed_skill, write_proposal, ProposalError,
+    WrittenProposal, MAX_PROPOSAL_DESCRIPTION_CHARS,
+};
 pub mod skills;
 pub use skills::{
     add_served_skills, discover_commands, discover_skills, discover_skills_anchored,

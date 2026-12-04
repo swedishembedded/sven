@@ -185,9 +185,11 @@ pub use sven_workspace::SkillOrigin;
 /// exactly which definitions were in effect, without a second discovery
 /// implementation that could disagree with sven's.
 pub mod workspace {
+    pub use sven_tools_agent::SkillProposeTool;
     pub use sven_workspace::{
-        discover_agents, discover_commands, discover_skills, find_project_context_file, AgentInfo,
-        SkillInfo, SkillOrigin,
+        activate_proposed_skill, discover_agents, discover_commands, discover_skills,
+        find_project_context_file, proposed_skills, retire_proposed_skill, AgentInfo,
+        ProposalError, SkillInfo, SkillOrigin,
     };
 }
 
