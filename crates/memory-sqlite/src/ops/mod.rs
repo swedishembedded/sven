@@ -9,9 +9,11 @@
 mod annotate;
 mod generations;
 mod ingest;
+mod lifecycle;
 mod retrieve;
 
 pub(crate) use annotate::{annotation_head, annotations, append_annotation};
 pub(crate) use generations::{put_embeddings, register_generation, set_generation_state};
 pub(crate) use ingest::{delete_source, ingest, ingest_in};
+pub(crate) use lifecycle::{append_unit_evidence, set_unit_state, unit_lifecycle};
 pub(crate) use retrieve::{get_unit, list_sources, retrieve};

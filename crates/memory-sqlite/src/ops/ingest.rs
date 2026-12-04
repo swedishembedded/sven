@@ -216,6 +216,13 @@ pub(crate) fn delete_source(
         params![space.as_str(), source.as_str()],
     )
     .map_err(storage)?;
+    for table in ["mem_unit_evidence", "mem_unit_lifecycle"] {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE space_id = ?1 AND source_id = ?2"),
+            params![space.as_str(), source.as_str()],
+        )
+        .map_err(storage)?;
+    }
     tx.execute("DELETE FROM mem_sources WHERE id = ?1", [row])
         .map_err(storage)?;
     tx.commit().map_err(storage)?;

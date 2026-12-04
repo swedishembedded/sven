@@ -30,6 +30,7 @@ mod embedder;
 mod error;
 mod generation;
 mod ids;
+mod lifecycle;
 mod note;
 mod provenance;
 mod quote;
@@ -46,6 +47,10 @@ pub use embedder::Embedder;
 pub use error::MemoryError;
 pub use generation::{EmbeddingSpec, GenerationState, IndexGeneration, PromptStyle};
 pub use ids::{sha256_hex, AnnotationId, GenerationId, RevisionId, SourceId, SpaceId, UnitId};
+pub use lifecycle::{
+    EvidenceOutcome, NewUnitEvidence, StateChange, UnitEvidence, UnitLifecycle, UnitState,
+    VerdictStrength, MAX_EVIDENCE_REF_BYTES,
+};
 pub use note::{label_of, Note, ENTITY_TAG_PREFIX, MAX_LABEL_CHARS, SOURCE_TAG_PREFIX};
 pub use provenance::{Origin, Provenance, TrainingUse};
 pub use quote::quote_untrusted;

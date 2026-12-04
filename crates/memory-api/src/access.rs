@@ -29,6 +29,12 @@ pub enum Permission {
     Annotate,
     /// Delete sources from a writable space.
     Delete,
+    /// Record evidence about units of a writable space (whoever measures
+    /// runs that used them).
+    RecordEvidence,
+    /// Decide the state of units of a writable space: the host's own
+    /// permission, never an agent's.
+    Curate,
 }
 
 /// Upper bounds the host places on what one call may return.

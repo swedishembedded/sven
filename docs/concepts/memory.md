@@ -229,6 +229,28 @@ belongs to (the same for every worktree of it and for clones of one `origin`) an
 its checkout, so memory about a codebase can be kept under the repository and not
 under the path it was checked out in; it reads only the directory it is given.
 
+## Evidence and state of a unit
+
+Whether a unit helps is measured, not assumed from how often it is repeated.
+Every unit has an append-only evidence log and a state its host decides.
+Whoever measured a run that used the unit (an evaluation, a verifier, the
+learning side) appends evidence with `append_unit_evidence`: the outcome
+(`helped`, `hurt`, `neutral`), how strong the verdict is (`verified` by a check
+the agent could not influence, `judged` by a person or a model, or only
+`observed`), the trajectory it was measured on and a fingerprint of the
+environment. That needs `Permission::RecordEvidence`.
+
+The state (`candidate`, `provisional`, `active`, `stale`, `retired`) changes
+only through `set_unit_state`, which needs `Permission::Curate`, a permission
+a host keeps for itself. Every evidence record and state change moves the
+unit's lifecycle revision on, and a state change names the revision its
+author read (`unit_lifecycle`), so a decision made before new evidence arrived
+is refused with the current revision. `retired` is final. A unit whose source
+an agent wrote, or which was imported, becomes `active` only while the newest
+verified verdict says it helped; what a person stated needs no verdict.
+Deleting a source deletes its units' evidence and state. A frozen snapshot
+reads both and refuses to change either.
+
 ## Freezing memory for an evaluation
 
 What a retrieval-assisted agent answers depends on what its memory held, so an

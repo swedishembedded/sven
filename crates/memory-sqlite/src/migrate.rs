@@ -85,6 +85,25 @@ const MIGRATIONS: &[&str] = &[
          resulting_revision TEXT NOT NULL
      );
      CREATE INDEX mem_annotations_by_unit ON mem_annotations(space_id, source_id, unit_id);",
+    // Version 2: a unit's evidence and the state its host gave it.
+    "CREATE TABLE mem_unit_lifecycle (
+         space_id  TEXT NOT NULL,
+         source_id TEXT NOT NULL,
+         unit_id   TEXT NOT NULL,
+         state     TEXT NOT NULL,
+         revision  INTEGER NOT NULL,
+         PRIMARY KEY (space_id, source_id, unit_id)
+     );
+     CREATE TABLE mem_unit_evidence (
+         id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+         space_id           TEXT NOT NULL,
+         source_id          TEXT NOT NULL,
+         unit_id            TEXT NOT NULL,
+         author             TEXT NOT NULL,
+         content            TEXT NOT NULL,
+         resulting_revision INTEGER NOT NULL
+     );
+     CREATE INDEX mem_unit_evidence_by_unit ON mem_unit_evidence(space_id, source_id, unit_id);",
 ];
 
 /// The schema version this build reads and writes.

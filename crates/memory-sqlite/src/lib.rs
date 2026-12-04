@@ -29,8 +29,9 @@ use async_trait::async_trait;
 use rusqlite::Connection;
 use sven_memory_api::{
     AccessContext, Annotation, EmbeddingSpec, GenerationId, GenerationState, IndexGeneration,
-    IngestOutcome, IngestRequest, MemoryError, MemoryStore, NewAnnotation, RetrievalRequest,
-    RetrievalResponse, RevisionId, SourceId, SourceSummary, SpaceId, Unit, UnitAnchor, UnitId,
+    IngestOutcome, IngestRequest, MemoryError, MemoryStore, NewAnnotation, NewUnitEvidence,
+    RetrievalRequest, RetrievalResponse, RevisionId, SourceId, SourceSummary, SpaceId, StateChange,
+    Unit, UnitAnchor, UnitEvidence, UnitId, UnitLifecycle,
 };
 
 pub use legacy::LegacyImport;
@@ -257,6 +258,39 @@ impl MemoryStore for SqliteMemory {
     ) -> Result<Vec<Annotation>, MemoryError> {
         let (ctx, space, unit) = (ctx.clone(), space.clone(), unit.clone());
         self.run(move |conn| ops::annotations(conn, &ctx, &space, &unit))
+            .await
+    }
+
+    async fn append_unit_evidence(
+        &self,
+        ctx: &AccessContext,
+        space: &SpaceId,
+        evidence: NewUnitEvidence,
+    ) -> Result<UnitEvidence, MemoryError> {
+        let (ctx, space) = (ctx.clone(), space.clone());
+        self.run(move |conn| ops::append_unit_evidence(conn, &ctx, &space, &evidence))
+            .await
+    }
+
+    async fn unit_lifecycle(
+        &self,
+        ctx: &AccessContext,
+        space: &SpaceId,
+        unit: &UnitAnchor,
+    ) -> Result<UnitLifecycle, MemoryError> {
+        let (ctx, space, unit) = (ctx.clone(), space.clone(), unit.clone());
+        self.run(move |conn| ops::unit_lifecycle(conn, &ctx, &space, &unit))
+            .await
+    }
+
+    async fn set_unit_state(
+        &self,
+        ctx: &AccessContext,
+        space: &SpaceId,
+        change: StateChange,
+    ) -> Result<UnitLifecycle, MemoryError> {
+        let (ctx, space) = (ctx.clone(), space.clone());
+        self.run(move |conn| ops::set_unit_state(conn, &ctx, &space, &change))
             .await
     }
 

@@ -7,8 +7,9 @@ use async_trait::async_trait;
 
 use crate::{
     AccessContext, Annotation, EmbeddingSpec, GenerationId, GenerationState, IndexGeneration,
-    IngestOutcome, IngestRequest, MemoryError, NewAnnotation, RetrievalRequest, RetrievalResponse,
-    RevisionId, SourceId, SourceSummary, SpaceId, Unit, UnitAnchor, UnitId,
+    IngestOutcome, IngestRequest, MemoryError, NewAnnotation, NewUnitEvidence, RetrievalRequest,
+    RetrievalResponse, RevisionId, SourceId, SourceSummary, SpaceId, StateChange, Unit, UnitAnchor,
+    UnitEvidence, UnitId, UnitLifecycle,
 };
 
 /// Scoped memory storage.
@@ -124,6 +125,49 @@ pub trait MemoryStore: Send + Sync {
         space: &SpaceId,
         unit: &UnitAnchor,
     ) -> Result<Vec<Annotation>, MemoryError>;
+
+    /// Appends to the evidence log of the target unit and moves its
+    /// lifecycle revision on.
+    ///
+    /// # Errors
+    /// [`MemoryError::Forbidden`] without [`crate::Permission::RecordEvidence`]
+    /// in the space; [`MemoryError::InvalidInput`] if
+    /// [`NewUnitEvidence::validate`] fails; [`MemoryError::Conflict`] with the
+    /// source's revision if the target names an older one;
+    /// [`MemoryError::NotFound`] if the unit is not in a readable space.
+    async fn append_unit_evidence(
+        &self,
+        ctx: &AccessContext,
+        space: &SpaceId,
+        evidence: NewUnitEvidence,
+    ) -> Result<UnitEvidence, MemoryError>;
+
+    /// The state, evidence and lifecycle revision of `unit`.
+    ///
+    /// # Errors
+    /// As for [`Self::annotation_head`].
+    async fn unit_lifecycle(
+        &self,
+        ctx: &AccessContext,
+        space: &SpaceId,
+        unit: &UnitAnchor,
+    ) -> Result<UnitLifecycle, MemoryError>;
+
+    /// Moves the target unit to `change.to`.
+    ///
+    /// # Errors
+    /// [`MemoryError::Forbidden`] without [`crate::Permission::Curate`] in the
+    /// space, for leaving [`crate::UnitState::Retired`], or for making a unit
+    /// of an untrusted origin active without a verified verdict that it
+    /// helped ([`UnitLifecycle::verified_to_help`]);
+    /// [`MemoryError::Conflict`] with the current lifecycle revision if
+    /// `expected_revision` is stale.
+    async fn set_unit_state(
+        &self,
+        ctx: &AccessContext,
+        space: &SpaceId,
+        change: StateChange,
+    ) -> Result<UnitLifecycle, MemoryError>;
 
     /// Registers the generation for `spec` and `segmenter_version` in state
     /// [`GenerationState::Building`], or returns it if it exists.

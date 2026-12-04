@@ -21,8 +21,8 @@ use async_trait::async_trait;
 use sven_memory_api::{
     sha256_hex, AccessContext, Annotation, EmbeddingSpec, GenerationId, GenerationState,
     IndexGeneration, IngestOutcome, IngestRequest, MemoryError, MemoryStore, NewAnnotation,
-    RetrievalRequest, RetrievalResponse, RevisionId, SourceId, SourceSummary, SpaceId, Unit,
-    UnitAnchor, UnitId,
+    NewUnitEvidence, RetrievalRequest, RetrievalResponse, RevisionId, SourceId, SourceSummary,
+    SpaceId, StateChange, Unit, UnitAnchor, UnitEvidence, UnitId, UnitLifecycle,
 };
 
 /// The identity of the content `ctx` can read in `spaces`: the digest of every
@@ -189,6 +189,33 @@ impl MemoryStore for FrozenMemory {
         unit: &UnitAnchor,
     ) -> Result<Vec<Annotation>, MemoryError> {
         self.inner.annotations(ctx, space, unit).await
+    }
+
+    async fn append_unit_evidence(
+        &self,
+        _ctx: &AccessContext,
+        _space: &SpaceId,
+        _evidence: NewUnitEvidence,
+    ) -> Result<UnitEvidence, MemoryError> {
+        Err(frozen())
+    }
+
+    async fn unit_lifecycle(
+        &self,
+        ctx: &AccessContext,
+        space: &SpaceId,
+        unit: &UnitAnchor,
+    ) -> Result<UnitLifecycle, MemoryError> {
+        self.inner.unit_lifecycle(ctx, space, unit).await
+    }
+
+    async fn set_unit_state(
+        &self,
+        _ctx: &AccessContext,
+        _space: &SpaceId,
+        _change: StateChange,
+    ) -> Result<UnitLifecycle, MemoryError> {
+        Err(frozen())
     }
 
     async fn register_generation(

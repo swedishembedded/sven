@@ -17,7 +17,9 @@ repository and worktree identity, a scoped store per agent
 `annotations`), frozen scopes for an evaluation
 (`MemoryScope::frozen`), each loaded skill's revision and origin in the trajectory
 (`extra.sven.skill`, `docs/reference/sdk.md`), agent-proposed skills held
-apart until the host activates them (`docs/guides/skills.md`), and retrieval quality measured with a served
+apart until the host activates them (`docs/guides/skills.md`), and each
+unit's evidence log and host-decided state, an untrusted unit active only on a
+verified verdict that it helped (`docs/concepts/memory.md`), and retrieval quality measured with a served
 embedding model. Sven owns the memory semantics; hosts implement storage
 behind the same traits and decide policy.
 
@@ -29,11 +31,8 @@ behind the same traits and decide policy.
 ## Not started (outside this release)
 
 - A model override per agent.
-- **CL-S1** Unit evidence and lifecycle: append-only evidence revisions
-  (outcome, verdict strength, trajectory id, environment fingerprint, state
-  candidate/provisional/active/stale/retired, use and withhold counters),
-  state changed only by the host with an expected revision, active refused for
-  an untrusted unit. Conformance cases for each.
+- **CL-S1b** Use and withhold counters on a unit's lifecycle (how often it was
+  put into context and how often a host withheld it), recorded with CL-S2.
 - **CL-S2** Retrieval and withholding recorded in the trajectory (unit ids,
   revisions, scores, whether each was put in context or withheld by a
   host-seeded hook).

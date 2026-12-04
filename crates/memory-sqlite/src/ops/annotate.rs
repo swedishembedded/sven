@@ -22,8 +22,9 @@ use crate::{
 /// Longest annotation body, in bytes.
 const MAX_BODY_BYTES: usize = 64 * 1024;
 
-/// The log revision of `target`, or why it has none.
-fn head_of(
+/// The log revision of `target`, or why it has none: also how a write checks
+/// that an anchor names a unit of the source as it is now.
+pub(crate) fn head_of(
     conn: &Connection,
     space: &SpaceId,
     target: &UnitAnchor,
