@@ -92,6 +92,7 @@ use tracing::warn;
 
 use crate::shared::Shared;
 pub use crate::skill_frontmatter::{parse_skill_file, parse_skill_frontmatter, ParsedSkill};
+use crate::skill_origin::{origin_of_dir, walk_base, SkillOrigin, CONFIG_DIRS};
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -148,6 +149,8 @@ pub struct SkillInfo {
     pub content: String,
     /// Optional sven-specific metadata.
     pub sven_meta: Option<SvenSkillMeta>,
+    /// The kind of place the skill was found in.
+    pub origin: SkillOrigin,
 }
 
 /// A shared, live-refreshable collection of discovered skills.
@@ -223,6 +226,7 @@ fn try_load_skill(
     skill_md: &Path,
     command: &str,
     source: &str,
+    origin: SkillOrigin,
 ) -> Option<SkillInfo> {
     let size = skill_md.metadata().map(|m| m.len()).unwrap_or(0);
     if size > MAX_SKILL_FILE_BYTES {
@@ -277,6 +281,7 @@ fn try_load_skill(
         skill_dir: skill_dir.to_path_buf(),
         content: parsed.body,
         sven_meta: parsed.sven_meta,
+        origin,
     })
 }
 
@@ -311,7 +316,12 @@ fn find_skill_md(dir: &Path) -> Option<PathBuf> {
     })
 }
 
-fn scan_recursive(root: &Path, dir: &Path, source: &str, out: &mut Vec<SkillInfo>) {
+fn scan_recursive(
+    root: &Path,
+    dir: &Path,
+    (source, origin): (&str, SkillOrigin),
+    out: &mut Vec<SkillInfo>,
+) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -324,14 +334,14 @@ fn scan_recursive(root: &Path, dir: &Path, source: &str, out: &mut Vec<SkillInfo
 
         if let Some(skill_md) = find_skill_md(&child) {
             let command = command_from_path(root, &child);
-            if let Some(skill) = try_load_skill(&child, &skill_md, &command, source) {
+            if let Some(skill) = try_load_skill(&child, &skill_md, &command, source, origin) {
                 out.push(skill);
             }
         }
 
         // Recurse unconditionally - a skill directory may have sub-skill
         // subdirectories even if no SKILL.md exists at this level.
-        scan_recursive(root, &child, source, out);
+        scan_recursive(root, &child, (source, origin), out);
     }
 }
 
@@ -341,7 +351,7 @@ fn scan_recursive(root: &Path, dir: &Path, source: &str, out: &mut Vec<SkillInfo
 /// a served one of the same name.
 pub fn add_served_skills(skills: &SharedSkills, dir: &Path, source: &str) {
     let current = skills.get();
-    let mut merged: Vec<SkillInfo> = scan_skills_dir(dir, source)
+    let mut merged: Vec<SkillInfo> = scan_skills_dir(dir, source, SkillOrigin::Served)
         .into_iter()
         .filter(|served| current.iter().all(|known| known.command != served.command))
         .collect();
@@ -351,9 +361,9 @@ pub fn add_served_skills(skills: &SharedSkills, dir: &Path, source: &str) {
 
 /// Scan one skills root directory and return all valid skills found within it
 /// (including those nested at any depth).
-fn scan_skills_dir(dir: &Path, source: &str) -> Vec<SkillInfo> {
+fn scan_skills_dir(dir: &Path, source: &str, origin: SkillOrigin) -> Vec<SkillInfo> {
     let mut skills = Vec::new();
-    scan_recursive(dir, dir, source, &mut skills);
+    scan_recursive(dir, dir, (source, origin), &mut skills);
     skills
 }
 
@@ -412,10 +422,7 @@ pub(crate) fn build_sorted_search_dirs_within(
     home: Option<&Path>,
     ceiling: Option<&Path>,
 ) -> Vec<PathBuf> {
-    let base = project_root
-        .map(|p| p.to_path_buf())
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(|| PathBuf::from("/"));
+    let base = walk_base(project_root);
 
     let mut all_dirs: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     for dir in ancestor_chain_within(&base, ceiling) {
@@ -575,12 +582,12 @@ pub(crate) fn discover_skills_within(
     // don't cause the same physical directory to be parsed twice.
     let mut scanned: HashSet<PathBuf> = HashSet::new();
 
-    let mut load = |dir: PathBuf, source: &str| {
+    let mut load = |dir: PathBuf, source: &str, origin: SkillOrigin| {
         let canonical = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
         if !scanned.insert(canonical) {
             return;
         }
-        for skill in scan_skills_dir(&dir, source) {
+        for skill in scan_skills_dir(&dir, source, origin) {
             map.insert(skill.command.clone(), skill);
         }
     };
@@ -591,17 +598,26 @@ pub(crate) fn discover_skills_within(
         // /usr/share and /usr/local/share are Unix filesystem conventions.
         #[cfg(unix)]
         {
-            load(PathBuf::from("/usr/share/sven/skills"), "/usr/share/sven");
+            load(
+                PathBuf::from("/usr/share/sven/skills"),
+                "/usr/share/sven",
+                SkillOrigin::System,
+            );
             load(
                 PathBuf::from("/usr/local/share/sven/skills"),
                 "/usr/local/share/sven",
+                SkillOrigin::System,
             );
         }
         // On non-Unix platforms, use the platform data directory (e.g.
         // %ProgramData%\sven on Windows, /Library/Application Support on macOS).
         #[cfg(not(unix))]
         if let Some(data_dir) = sven_roots::data_dir() {
-            load(data_dir.join("sven").join("skills"), "system-data");
+            load(
+                data_dir.join("sven").join("skills"),
+                "system-data",
+                SkillOrigin::System,
+            );
         }
     }
 
@@ -609,25 +625,17 @@ pub(crate) fn discover_skills_within(
     // order (.agents < .claude < .codex < .cursor < .sven) means .sven/ wins
     // on collision at the same directory depth.  .codex/ is included for
     // compatibility with Codex-based tooling (mirrors Cursor's compat list).
+    let base = walk_base(project_root);
     for dir in &build_sorted_search_dirs_within(project_root, home, ceiling) {
+        let origin = origin_of_dir(dir, &base, home);
         let label = dir.to_string_lossy();
-        load(
-            dir.join(".agents").join("skills"),
-            &format!("{label}/.agents"),
-        );
-        load(
-            dir.join(".claude").join("skills"),
-            &format!("{label}/.claude"),
-        );
-        load(
-            dir.join(".codex").join("skills"),
-            &format!("{label}/.codex"),
-        );
-        load(
-            dir.join(".cursor").join("skills"),
-            &format!("{label}/.cursor"),
-        );
-        load(dir.join(".sven").join("skills"), &format!("{label}/.sven"));
+        for config in CONFIG_DIRS {
+            load(
+                dir.join(config).join("skills"),
+                &format!("{label}/{config}"),
+                origin,
+            );
+        }
     }
 
     let mut result: Vec<SkillInfo> = map.into_values().collect();
@@ -641,7 +649,11 @@ pub(crate) fn discover_skills_within(
 ///
 /// Returns `None` when the file is oversized, unreadable, or produces no
 /// usable content.
-fn try_load_command(md_path: &Path, command: &str, source: &str) -> Option<SkillInfo> {
+fn try_load_command(
+    md_path: &Path,
+    command: &str,
+    (source, origin): (&str, SkillOrigin),
+) -> Option<SkillInfo> {
     let size = md_path.metadata().map(|m| m.len()).unwrap_or(0);
     if size > MAX_SKILL_FILE_BYTES {
         warn!(
@@ -683,15 +695,16 @@ fn try_load_command(md_path: &Path, command: &str, source: &str) -> Option<Skill
         skill_dir: md_path.parent().unwrap_or(md_path).to_path_buf(),
         content: parsed.body,
         sven_meta: parsed.sven_meta,
+        origin,
     })
 }
 
 /// Scan one commands root directory and return all valid commands found within
 /// it (including those nested at any depth).
-fn scan_commands_dir(dir: &Path, source: &str) -> Vec<SkillInfo> {
+fn scan_commands_dir(dir: &Path, source: &str, origin: SkillOrigin) -> Vec<SkillInfo> {
     enumerate_md_files_recursive(dir, dir)
         .into_iter()
-        .filter_map(|(key, path)| try_load_command(&path, &key, source))
+        .filter_map(|(key, path)| try_load_command(&path, &key, (source, origin)))
         .collect()
 }
 
@@ -730,34 +743,17 @@ fn scan_commands_dir(dir: &Path, source: &str) -> Vec<SkillInfo> {
 pub fn discover_commands(project_root: Option<&Path>) -> Vec<SkillInfo> {
     let mut map: HashMap<String, SkillInfo> = HashMap::new();
 
-    let mut load = |dir: PathBuf, source: &str| {
-        for cmd in scan_commands_dir(&dir, source) {
-            map.insert(cmd.command.clone(), cmd);
-        }
-    };
-
-    for dir in &build_sorted_search_dirs(project_root, sven_roots::home_dir().as_deref()) {
+    let home = sven_roots::home_dir();
+    let base = walk_base(project_root);
+    for dir in &build_sorted_search_dirs(project_root, home.as_deref()) {
+        let origin = origin_of_dir(dir, &base, home.as_deref());
         let label = dir.to_string_lossy();
-        load(
-            dir.join(".agents").join("commands"),
-            &format!("{label}/.agents"),
-        );
-        load(
-            dir.join(".claude").join("commands"),
-            &format!("{label}/.claude"),
-        );
-        load(
-            dir.join(".codex").join("commands"),
-            &format!("{label}/.codex"),
-        );
-        load(
-            dir.join(".cursor").join("commands"),
-            &format!("{label}/.cursor"),
-        );
-        load(
-            dir.join(".sven").join("commands"),
-            &format!("{label}/.sven"),
-        );
+        for config in CONFIG_DIRS {
+            let source = format!("{label}/{config}");
+            for cmd in scan_commands_dir(&dir.join(config).join("commands"), &source, origin) {
+                map.insert(cmd.command.clone(), cmd);
+            }
+        }
     }
 
     let mut result: Vec<SkillInfo> = map.into_values().collect();
@@ -1239,7 +1235,8 @@ mod served_tests {
         skill(local.path(), "review", "Mine.");
         skill(served.path(), "review", "Theirs.");
         skill(served.path(), "case-manager", "Interview for a case.");
-        let skills = SharedSkills::new(scan_skills_dir(local.path(), "local"));
+        let skills =
+            SharedSkills::new(scan_skills_dir(local.path(), "local", SkillOrigin::Project));
         add_served_skills(&skills, served.path(), "served");
         let all = skills.get();
         let review = all.iter().find(|s| s.command == "review").unwrap();

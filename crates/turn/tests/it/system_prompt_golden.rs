@@ -35,6 +35,7 @@ fn skill(command: &str, activation: Option<Activation>) -> SkillInfo {
             activation: Some(a),
             ..SvenSkillMeta::default()
         }),
+        origin: sven_workspace::SkillOrigin::Project,
     }
 }
 

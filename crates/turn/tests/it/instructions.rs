@@ -41,6 +41,7 @@ fn skill(command: &str, description: &str, activation: Option<Activation>) -> Sk
             activation: Some(a),
             ..SvenSkillMeta::default()
         }),
+        origin: sven_workspace::SkillOrigin::Project,
     }
 }
 

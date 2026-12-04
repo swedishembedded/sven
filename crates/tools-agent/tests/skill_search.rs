@@ -30,6 +30,7 @@ fn skill(command: &str, description: &str) -> SkillInfo {
         skill_dir: PathBuf::from(format!("skills/{command}")),
         content: "body".to_string(),
         sven_meta: None,
+        origin: sven_workspace::SkillOrigin::Project,
     }
 }
 

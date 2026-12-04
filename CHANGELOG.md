@@ -8,9 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **trajectory**, **skills**: a step whose `skill` call loaded a skill carries `extra.sven.skill` (`sven.skill.v1`): the skill's command, its declared version and `skill_md_sha256`, the SHA-256 of the `SKILL.md` bytes loaded, so a run is reproducible and comparable by the skill revisions it ran under. `validate_trajectory` checks the record. The sdk's `AgentState` is version 6 (it keeps the loads across a resume; older states still read).
+- **trajectory**, **skills**: a step whose `skill` call loaded a skill carries `extra.sven.skill` (`sven.skill.v1`): the skill's command, its declared version, its `origin` and `skill_md_sha256`, the SHA-256 of the `SKILL.md` bytes loaded, so a run is reproducible and comparable by the skill revisions it ran under. `validate_trajectory` checks the record. The sdk's `AgentState` is version 6 (it keeps the loads across a resume; older states still read).
+- **workspace**: every discovered skill and command says where it was found (`SkillInfo::origin`, `SkillOrigin`: system, home, project, a directory above either, or served by the host), so a host can make policy about kinds of skill.
 
 ### Changed
+- **workspace**: `SkillInfo` has the new `origin` field; code that builds one by hand sets it.
 - **workspace**: `load_skill_content_from_disk` is replaced by `load_skill_from_disk`, which returns the body with the digest of the bytes it was parsed from (`LoadedSkill`) and bounds the read itself instead of trusting a size looked up before it.
 
 ## [6.2.0] - 2026-12-03

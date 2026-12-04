@@ -153,8 +153,17 @@ pub struct SkillInfo {
     pub skill_dir:     PathBuf,        // /.../sven/plan/
     pub content:       String,         // body after the closing ---
     pub sven_meta:     Option<SvenSkillMeta>,
+    pub origin:        SkillOrigin,    // where it was found (see below)
 }
 ```
+
+`SkillOrigin` is the kind of place discovery found the skill in: `System`
+(the system directories), `Project` (the project's own configuration
+directories, or the working directory's when there is no project), `Home`
+(the home directory's), `Ancestor` (any other directory of the walk, above the
+project or the home directory) or `Served` (added by the host with
+`add_served_skills`). It is the origin of the copy that won precedence, and
+commands carry one too.
 
 `SvenSkillMeta` carries availability guards (`requires_bins`, `requires_env`),
 the `always` and `user_invocable_only` flags, and the optional `activation`
@@ -268,8 +277,8 @@ Its files' paths below are relative to it.
 ```
 
 Every successful `load` is recorded for the trajectory: the tool reports the
-skill's command, its declared version and the SHA-256 of the `SKILL.md` bytes it
-read (`load_skill_from_disk` hashes the very bytes it parses) with
+skill's command, its declared version, its origin and the SHA-256 of the
+`SKILL.md` bytes it read (`load_skill_from_disk` hashes the very bytes it parses) with
 `sven_tool_api::call_records::record_skill_load`, and the executor files it as
 `extra.sven.skill` on the step that made the call. A run can then be pinned to,
 and compared by, the skill revisions it actually ran under.

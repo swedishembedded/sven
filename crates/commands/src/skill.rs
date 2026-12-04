@@ -305,6 +305,7 @@ mod tests {
             skill_dir: PathBuf::from("skills"),
             content: "body".to_string(),
             sven_meta: None,
+            origin: sven_workspace::SkillOrigin::Project,
         };
         let cmds = make_command_slash_commands(&[info]);
         assert_eq!(cmds[0].name, "review-code");

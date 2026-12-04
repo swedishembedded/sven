@@ -27,6 +27,7 @@ fn skill(command: &str, description: &str, meta: Option<SvenSkillMeta>) -> Skill
         skill_dir: PathBuf::from(format!("skills/{command}")),
         content: "body".to_string(),
         sven_meta: meta,
+        origin: sven_workspace::SkillOrigin::Project,
     }
 }
 

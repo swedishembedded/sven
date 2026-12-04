@@ -425,6 +425,7 @@ mod tests {
                 skill_dir: std::path::PathBuf::new(),
                 content: String::new(),
                 sven_meta: None,
+                origin: sven_workspace::SkillOrigin::Project,
             }]);
         let with = system_prompt(
             AgentMode::Agent,

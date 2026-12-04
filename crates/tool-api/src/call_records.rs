@@ -133,6 +133,7 @@ mod tests {
                 call_id: String::new(),
                 command: "engineering/debug".to_string(),
                 version: None,
+                origin: atif::SkillOrigin::Project,
                 skill_md_sha256: "0".repeat(64),
             })
         })

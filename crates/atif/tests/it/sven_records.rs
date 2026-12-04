@@ -13,7 +13,8 @@
 use atif::{
     validate_trajectory, AgentProfile, ArgumentViolation, CallTiming, GateAuthority, GateDecision,
     GateOutcome, GateRecord, MemoryAnchor, MemoryRecord, MemoryResult, MemoryRetrieval, SkillLoad,
-    SkillRecord, StepOrigin, TimingRecord, ToolInvocation, TraceStep, Trajectory, ValidationError,
+    SkillOrigin, SkillRecord, StepOrigin, TimingRecord, ToolInvocation, TraceStep, Trajectory,
+    ValidationError,
 };
 use serde_json::{json, Value};
 
@@ -262,6 +263,7 @@ fn skill_load(call_id: &str, digest: &str) -> SkillLoad {
         call_id: call_id.to_string(),
         command: "engineering/debug".to_string(),
         version: Some("1.2.0".to_string()),
+        origin: SkillOrigin::Project,
         skill_md_sha256: digest.to_string(),
     }
 }
@@ -277,6 +279,7 @@ fn a_skill_record_is_written_under_extra_sven_skill_and_validates() {
     let skill = &t.steps[0].extra.as_ref().unwrap()["sven"]["skill"];
     assert_eq!(skill["schema"], "sven.skill.v1");
     assert_eq!(skill["loads"][0]["skill_md_sha256"], DIGEST);
+    assert_eq!(skill["loads"][0]["origin"], "project");
     let back = SkillRecord::from_extra(t.steps[0].extra.as_ref().unwrap()).unwrap();
     assert_eq!(back.loads, vec![skill_load("call_1", DIGEST)]);
 }

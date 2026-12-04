@@ -28,7 +28,7 @@ pub use step::{ReasoningEffort, StepOrigin, TraceStep};
 pub use subagent::SubagentRef;
 pub use sven_records::{
     ArgumentViolation, CallTiming, GateAuthority, GateDecision, GateOutcome, GateRecord,
-    MemoryAnchor, MemoryRecord, MemoryResult, MemoryRetrieval, SkillLoad, SkillRecord,
+    MemoryAnchor, MemoryRecord, MemoryResult, MemoryRetrieval, SkillLoad, SkillOrigin, SkillRecord,
     TimingRecord, SVEN_EXTRA_KEY,
 };
 pub use tool::ToolInvocation;

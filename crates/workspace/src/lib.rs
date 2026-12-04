@@ -23,7 +23,9 @@ pub use agents::{discover_agents, AgentInfo, SharedAgents};
 
 mod skill_frontmatter;
 mod skill_load;
+mod skill_origin;
 pub use skill_load::{load_skill_from_disk, LoadedSkill};
+pub use skill_origin::SkillOrigin;
 pub mod skills;
 pub use skills::{
     add_served_skills, discover_commands, discover_skills, discover_skills_anchored,

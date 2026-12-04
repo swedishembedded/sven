@@ -4,7 +4,7 @@
 //! Spec: loading a skill is part of the configuration a run succeeded or
 //! failed under, so the exported trajectory records it. The step that made
 //! the `skill` call carries `extra.sven.skill` naming the skill's command,
-//! its declared version and the SHA-256 of the exact `SKILL.md` bytes that
+//! its declared version, the kind of place it was found in and the SHA-256 of the exact `SKILL.md` bytes that
 //! were loaded, so a later run can be pinned to the same revision and a
 //! changed skill is told apart from the one that was measured.
 //!
@@ -18,7 +18,7 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 use sven_model::ResponseEvent;
 use sven_model_mock::ScriptedMockProvider;
-use sven_sdk::atif::{validate_trajectory, SkillRecord};
+use sven_sdk::atif::{validate_trajectory, SkillOrigin, SkillRecord};
 use sven_sdk::{Engine, Toolset};
 
 const SKILL_MD: &str = "---\n\
@@ -79,6 +79,7 @@ async fn a_loaded_skill_is_recorded_with_its_revision() {
     assert_eq!(load.call_id, "s1", "the executor names the call");
     assert_eq!(load.command, "engineering/debug");
     assert_eq!(load.version.as_deref(), Some("1.2.0"));
+    assert_eq!(load.origin, SkillOrigin::Project, "found in the project");
     let expected = format!("{:x}", Sha256::digest(SKILL_MD.as_bytes()));
     assert_eq!(load.skill_md_sha256, expected, "the bytes that were loaded");
 }

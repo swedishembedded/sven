@@ -262,6 +262,22 @@ impl MemoryRecord {
 
 // ── extra.sven.skill ─────────────────────────────────────────────────────────
 
+/// The kind of place a loaded skill was found in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillOrigin {
+    /// A system directory shared by every user of the machine.
+    System,
+    /// The home directory of the user the session runs as.
+    Home,
+    /// The project the session works in.
+    Project,
+    /// A directory above the project or the home directory.
+    Ancestor,
+    /// Added by the host for the session.
+    Served,
+}
+
 /// One skill a call loaded into the model's context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillLoad {
@@ -274,6 +290,8 @@ pub struct SkillLoad {
     /// declaration, not an identity: two revisions can declare the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The kind of place the skill was found in.
+    pub origin: SkillOrigin,
     /// The SHA-256 of the `SKILL.md` bytes that were loaded, as 64 lowercase
     /// hexadecimal digits: the revision the model was given. Bundled files the
     /// skill points at are not part of it; they are read when the model asks.

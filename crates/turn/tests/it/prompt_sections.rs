@@ -29,6 +29,7 @@ fn skill() -> SkillInfo {
         skill_dir: PathBuf::from("/proj/skills/review"),
         content: "body".into(),
         sven_meta: None,
+        origin: sven_workspace::SkillOrigin::Project,
     }
 }
 

@@ -34,7 +34,7 @@ use tracing::debug;
 use std::sync::Arc;
 
 use sven_tool_registry::{Bm25Ranker, ToolRanker};
-use sven_workspace::{load_skill_from_disk, SharedSkills, SkillInfo};
+use sven_workspace::{load_skill_from_disk, SharedSkills, SkillInfo, SkillOrigin};
 
 use sven_hsm::ToolCapability;
 
@@ -67,6 +67,17 @@ fn build_description(skills: &[SkillInfo]) -> String {
      search: the skills that best match a `query`, best first.\n\
      read: one of a skill's bundled files: `name` and the file's `path` as load lists it."
         .to_string()
+}
+
+/// A skill's origin as the trajectory names it.
+fn trajectory_origin(origin: SkillOrigin) -> atif::SkillOrigin {
+    match origin {
+        SkillOrigin::System => atif::SkillOrigin::System,
+        SkillOrigin::Home => atif::SkillOrigin::Home,
+        SkillOrigin::Project => atif::SkillOrigin::Project,
+        SkillOrigin::Ancestor => atif::SkillOrigin::Ancestor,
+        SkillOrigin::Served => atif::SkillOrigin::Served,
+    }
 }
 
 /// Return the direct children of `parent` in the skill hierarchy.
@@ -295,6 +306,7 @@ impl SkillTool {
             call_id: String::new(),
             command: command.clone(),
             version: skill.version.clone(),
+            origin: trajectory_origin(skill.origin),
             skill_md_sha256: loaded.skill_md_sha256,
         });
         let content = loaded.body.trim_end().to_string();
@@ -522,6 +534,7 @@ mod tests {
             skill_dir,
             content: content.to_string(),
             sven_meta: None,
+            origin: sven_workspace::SkillOrigin::Project,
         }
     }
 
@@ -549,6 +562,7 @@ mod tests {
             skill_dir,
             content: body.to_string(),
             sven_meta: None,
+            origin: sven_workspace::SkillOrigin::Project,
         }
     }
 

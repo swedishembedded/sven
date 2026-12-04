@@ -39,9 +39,8 @@ behind the same traits and decide policy.
 - **CL-S3** Skills with origin and a lifecycle: `skill propose` writes a
   candidate package with its origin, outside default discovery, which the
   host activates or retires.
-- **CL-S3b** Skill origin and trust: `SkillInfo` keeps where a skill was
-  found (system, home, project, a directory above the project, served,
-  proposed) and the origin is added to `extra.sven.skill`; an embedding host
+- **CL-S3b** Skill trust: every skill's origin is recorded (`SkillOrigin`,
+  `extra.sven.skill`; a `proposed` origin comes with CL-S3); an embedding host
   chooses which origins are listed and loadable (`discover_skills_anchored`
   only chooses roots today); a skill's declared needs only narrow what the
   session already may do. Acceptance: a host that allows only system and

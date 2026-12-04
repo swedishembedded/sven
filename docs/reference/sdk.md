@@ -808,8 +808,10 @@ What the document says about the model's view of the run:
   task of its own.
 - **Skill use.** The step whose `skill` call loaded a skill carries
   `extra.sven.skill`: `{"schema": "sven.skill.v1", "loads": [...]}`, each load
-  with `call_id`, `command`, `version` (the frontmatter's, if it declares one)
-  and `skill_md_sha256`, the SHA-256 of the `SKILL.md` bytes that were loaded,
+  with `call_id`, `command`, `version` (the frontmatter's, if it declares one),
+  `origin` (where it was found: `system`, `home`, `project`, `ancestor` for a
+  directory above the project or home, or `served` by the host) and
+  `skill_md_sha256`, the SHA-256 of the `SKILL.md` bytes that were loaded,
   as 64 lowercase hex digits. The digest, not the version, identifies the
   revision the model was given; a skill's bundled files are not part of it. A
   load that failed (no such skill, an unreadable file) has no entry.

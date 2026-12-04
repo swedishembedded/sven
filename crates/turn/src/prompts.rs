@@ -919,6 +919,7 @@ mod tests {
             skill_dir: PathBuf::from(format!("skills/{command}")),
             content: format!("## {command} content"),
             sven_meta: None,
+            origin: sven_workspace::SkillOrigin::Project,
         }
     }
 
