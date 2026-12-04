@@ -42,6 +42,9 @@ pub struct Engine {
     /// Whether sessions read skills and sub-agents from the host user's home
     /// ([`EngineBuilder::host_instructions`]).
     host_instructions: bool,
+    /// The kinds of skill sessions may list and load
+    /// ([`EngineBuilder::skill_origins`]); `None` allows every kind found.
+    skill_origins: Option<Arc<[sven_workspace::SkillOrigin]>>,
     /// The most a harness run on this engine may do, whatever its document
     /// declares; `None` leaves the document's own declaration the whole cap.
     host_capabilities: Option<Arc<[sven_hsm::ToolCapability]>>,
@@ -280,6 +283,11 @@ impl Engine {
         self.host_instructions
     }
 
+    /// The kinds of skill the host allows, when it chose.
+    pub(crate) fn skill_origins(&self) -> Option<&[sven_workspace::SkillOrigin]> {
+        self.skill_origins.as_deref()
+    }
+
     pub(crate) fn audit_log(&self) -> Option<&std::path::Path> {
         self.audit_log.as_deref()
     }
@@ -363,6 +371,7 @@ pub struct EngineBuilder {
     /// Whether sessions read skills and sub-agents from the host user's home
     /// ([`EngineBuilder::host_instructions`]).
     host_instructions: bool,
+    skill_origins: Option<Vec<sven_workspace::SkillOrigin>>,
     host_capabilities: Option<Vec<sven_hsm::ToolCapability>>,
     model_roles: std::collections::BTreeMap<String, Arc<dyn ModelProvider>>,
 }
@@ -506,6 +515,21 @@ impl EngineBuilder {
     #[must_use]
     pub fn host_instructions(mut self, enabled: bool) -> Self {
         self.host_instructions = enabled;
+        self
+    }
+
+    /// Allows sessions only the skills found in `origins`: any other skill
+    /// discovered from the project (one in a directory above it, say) is
+    /// neither listed to the model nor loadable. By default every skill
+    /// discovery finds is allowed. This chooses among what discovery finds;
+    /// whether the home directory is searched at all is
+    /// [`Self::host_instructions`].
+    #[must_use]
+    pub fn skill_origins(
+        mut self,
+        origins: impl IntoIterator<Item = sven_workspace::SkillOrigin>,
+    ) -> Self {
+        self.skill_origins = Some(origins.into_iter().collect());
         self
     }
 
@@ -681,6 +705,7 @@ impl EngineBuilder {
             paths,
             audit_log: self.audit_log,
             host_instructions: self.host_instructions,
+            skill_origins: self.skill_origins.map(Into::into),
             host_capabilities: self.host_capabilities.map(Into::into),
             model_roles: Arc::new(self.model_roles),
             harnesses: Arc::new(sven_harness_runtime::HarnessRegistry::new()),

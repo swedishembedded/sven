@@ -172,6 +172,10 @@ pub use sven_sdk_macros::agent;
 /// form instead of writing a second log format.
 pub use sven_chain as chain;
 
+/// The kinds of place a skill is found in, which
+/// [`EngineBuilder::skill_origins`] chooses among.
+pub use sven_workspace::SkillOrigin;
+
 /// The definitions that shape an agent in a project: Markdown subagents,
 /// skills and reusable commands, found by the same rules the interactive
 /// sessions use (a project's own definitions override those of its parent
@@ -183,7 +187,7 @@ pub use sven_chain as chain;
 pub mod workspace {
     pub use sven_workspace::{
         discover_agents, discover_commands, discover_skills, find_project_context_file, AgentInfo,
-        SkillInfo,
+        SkillInfo, SkillOrigin,
     };
 }
 

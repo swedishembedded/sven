@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use sven_model::ResponseEvent;
 use sven_model_mock::ScriptedMockProvider;
 use sven_sdk::atif::{validate_trajectory, SkillOrigin, SkillRecord};
-use sven_sdk::{Engine, Toolset};
+use sven_sdk::{Engine, SkillOrigin as Found, Toolset};
 
 const SKILL_MD: &str = "---\n\
 description: Find the root cause of a failure before changing code.\n\
@@ -82,4 +82,54 @@ async fn a_loaded_skill_is_recorded_with_its_revision() {
     assert_eq!(load.origin, SkillOrigin::Project, "found in the project");
     let expected = format!("{:x}", Sha256::digest(SKILL_MD.as_bytes()));
     assert_eq!(load.skill_md_sha256, expected, "the bytes that were loaded");
+}
+
+/// Spec: a host chooses which kinds of skill its sessions may use. A skill
+/// found in a directory above the project, when the host allows only the
+/// project's own, is neither offered nor loadable, and nothing is recorded
+/// for the refused load; the project's own skill still loads.
+#[tokio::test]
+async fn a_skill_of_an_origin_the_host_does_not_allow_is_not_loadable() {
+    let top = tempfile::tempdir().expect("a directory above the project");
+    let root = top.path().join("project");
+    let write = |dir: std::path::PathBuf| {
+        std::fs::create_dir_all(&dir).expect("the skill directory");
+        std::fs::write(dir.join("SKILL.md"), SKILL_MD).expect("the skill");
+    };
+    write(top.path().join(".sven/skills/above"));
+    write(root.join(".sven/skills/ours"));
+
+    let scripts = vec![
+        load("a1", "above"),
+        load("o1", "ours"),
+        vec![ResponseEvent::TextDelta("ok".into()), ResponseEvent::Done],
+    ];
+    let engine = Engine::builder()
+        .model_provider(Arc::new(ScriptedMockProvider::new(scripts)))
+        .project_root(&root)
+        .skill_origins([Found::Project])
+        .toolset(Toolset::research())
+        .build()
+        .expect("an engine builds");
+
+    let mut agent = engine.agent("agent");
+    tokio::time::timeout(std::time::Duration::from_secs(20), agent.send("go"))
+        .await
+        .expect("the run ends")
+        .expect("an outcome");
+
+    let trajectory = agent.trajectory();
+    let loaded: Vec<String> = trajectory
+        .steps
+        .iter()
+        .filter_map(|s| SkillRecord::from_extra(s.extra.as_ref()?))
+        .flat_map(|record| record.loads)
+        .map(|load| load.command)
+        .collect();
+    assert_eq!(loaded, ["ours"], "only the project's own skill loads");
+    let refused = serde_json::to_string(&trajectory).expect("serializes");
+    assert!(
+        refused.contains(r#"skill \"above\" not found"#),
+        "the other is unknown to the session"
+    );
 }

@@ -241,6 +241,10 @@ home directory (`~/.agents`, `~/.cursor`, ...): the agent is shaped by the
 application and its project, never by whichever user runs the process. Skills
 and sub-agents of the project root are still found. An application that wants
 the `sven` application's behaviour calls `EngineBuilder::host_instructions(true)`.
+Of the skills found, `EngineBuilder::skill_origins` keeps only those of the
+kinds it lists (`SkillOrigin::Project`, `Ancestor` for a directory above the
+project, `Home`, `System`, `Served`); any other is neither listed to the model
+nor loadable. By default every skill found is kept.
 The agent never opens the user's memory store either; register a tool for that.
 
 ### The user seat

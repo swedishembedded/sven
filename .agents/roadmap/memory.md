@@ -39,13 +39,11 @@ behind the same traits and decide policy.
 - **CL-S3** Skills with origin and a lifecycle: `skill propose` writes a
   candidate package with its origin, outside default discovery, which the
   host activates or retires.
-- **CL-S3b** Skill trust: every skill's origin is recorded (`SkillOrigin`,
-  `extra.sven.skill`; a `proposed` origin comes with CL-S3); an embedding host
-  chooses which origins are listed and loadable (`discover_skills_anchored`
-  only chooses roots today); a skill's declared needs only narrow what the
-  session already may do. Acceptance: a host that allows only system and
-  project skills lists and loads no home or ancestor-directory skill, and a
-  proposed skill (CL-S3) is never loadable until the host activates it.
+- **CL-S3b** Skill trust, the rest: an embedding host chooses the kinds of
+  skill it allows (`EngineBuilder::skill_origins`); the same choice in the
+  configuration file for `sven rc` and the terminal, a `proposed` origin that
+  is never loadable until the host activates it (with CL-S3), and a skill's
+  declared needs only narrowing what the session already may do.
 - **RS-S4** A cap on recalled units and skills injected per turn, with the
   injected tokens per unit and the dropped candidates recorded.
 - **RS-S5** A test that an agent run leaves the workspace unchanged apart from

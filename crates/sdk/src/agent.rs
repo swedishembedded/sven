@@ -295,7 +295,7 @@ impl Agent {
         // knows no project at all.
         let paths = self.engine.paths();
         let discovered = match paths.root() {
-            Some(root) => crate::run_support::detect_context(root, self.engine.host_instructions()),
+            Some(root) => crate::run_support::detect_context(root, &self.engine),
             None => RuntimeContext::default(),
         };
         let runtime_ctx = RuntimeContext {
