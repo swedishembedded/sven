@@ -325,7 +325,9 @@ run leaves a valid partial document. A run that ends in an error, a timeout or a
 
 A step whose tool call the permission gate decided about, or whose arguments
 broke the tool's parameter schema, carries `extra.sven.gate`; a step that read
-from memory carries `extra.sven.memory`; a step whose tool calls ran carries
+from memory carries `extra.sven.memory`; a step that loaded a skill carries
+`extra.sven.skill` (the skill and the SHA-256 of the revision loaded); a step
+whose tool calls ran carries
 `extra.sven.timing` (milliseconds per call). Their fields are listed in
 **[The Sven SDK](../reference/sdk.md)**, section "Trajectories".
 

@@ -81,6 +81,10 @@ pub struct AgentState {
     /// first.
     #[serde(default)]
     pub(crate) memory_retrievals: Vec<atif::MemoryRetrieval>,
+    /// Which skill each `skill` load the agent made put into its context,
+    /// oldest first.
+    #[serde(default)]
+    pub(crate) skill_loads: Vec<atif::SkillLoad>,
     /// How long each tool call the agent made ran, by call id.
     #[serde(default)]
     pub(crate) call_timings: Vec<atif::CallTiming>,
@@ -107,7 +111,7 @@ pub(crate) struct CompactionMark {
 impl AgentState {
     /// The format this build writes.
     ///
-    /// Version 5 added how long each tool call ran; version 4 added the record, the whole conversation the trajectory is
+    /// Version 6 added the skills the agent's calls loaded; version 5 added how long each tool call ran; version 4 added the record, the whole conversation the trajectory is
     /// built from; version 3 added the account of each model request; version 2 added the gate decisions and memory retrievals of the agent's
     /// calls; version 1 added the format version itself, the event sequence and
     /// the parked run. Version 0 is every state written before: it has none of
@@ -115,7 +119,7 @@ impl AgentState {
     /// nowhere, and is written back as the current version. A state with a
     /// version above this one was written by a newer build and is refused by
     /// [`Engine::resume`](crate::Engine::resume) rather than resumed wrongly.
-    pub const CURRENT_VERSION: u32 = 5;
+    pub const CURRENT_VERSION: u32 = 6;
 
     /// Creates the state of an agent that has not run yet.
     #[must_use]
@@ -137,6 +141,7 @@ impl AgentState {
             unparsed_arguments: BTreeMap::new(),
             gate_decisions: Vec::new(),
             memory_retrievals: Vec::new(),
+            skill_loads: Vec::new(),
             call_timings: Vec::new(),
         }
     }
@@ -148,6 +153,7 @@ impl AgentState {
         &mut self,
         decisions: Vec<atif::GateDecision>,
         retrievals: &[atif::MemoryRetrieval],
+        skill_loads: &[atif::SkillLoad],
         timings: Vec<atif::CallTiming>,
     ) {
         for decision in decisions {
@@ -161,6 +167,7 @@ impl AgentState {
             }
         }
         self.memory_retrievals.extend(retrievals.iter().cloned());
+        self.skill_loads.extend(skill_loads.iter().cloned());
         for timing in timings {
             match self
                 .call_timings

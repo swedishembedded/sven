@@ -96,6 +96,7 @@ impl Agent {
                 requests: &requests,
                 gate_decisions: &self.state.gate_decisions,
                 memory_retrievals: &self.state.memory_retrievals,
+                skill_loads: &self.state.skill_loads,
                 call_timings: &self.state.call_timings,
                 origins: &[],
                 reasonings: &reasonings,

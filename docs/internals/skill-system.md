@@ -267,6 +267,13 @@ Its files' paths below are relative to it.
 </skill_content>
 ```
 
+Every successful `load` is recorded for the trajectory: the tool reports the
+skill's command, its declared version and the SHA-256 of the `SKILL.md` bytes it
+read (`load_skill_from_disk` hashes the very bytes it parses) with
+`sven_tool_api::call_records::record_skill_load`, and the executor files it as
+`extra.sven.skill` on the step that made the call. A run can then be pinned to,
+and compared by, the skill revisions it actually ran under.
+
 The sub-skills hint is constructed by matching skills whose command starts with
 `parent.command + "/"` and whose remainder contains no further `/` (direct
 children only).  Grandchildren are not listed at the parent level; they appear

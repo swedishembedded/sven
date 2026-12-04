@@ -806,6 +806,14 @@ What the document says about the model's view of the run:
   `rank` and `inserted` (whether it was put into the model's context). The
   executor fills in `call_id`. The tool must record before it hands work to a
   task of its own.
+- **Skill use.** The step whose `skill` call loaded a skill carries
+  `extra.sven.skill`: `{"schema": "sven.skill.v1", "loads": [...]}`, each load
+  with `call_id`, `command`, `version` (the frontmatter's, if it declares one)
+  and `skill_md_sha256`, the SHA-256 of the `SKILL.md` bytes that were loaded,
+  as 64 lowercase hex digits. The digest, not the version, identifies the
+  revision the model was given; a skill's bundled files are not part of it. A
+  load that failed (no such skill, an unreadable file) has no entry.
+  `validate_trajectory` refuses a digest of any other form.
 - **Tool durations.** The step that made a call that ran carries
   `extra.sven.timing`: `{"schema": "sven.timing.v1", "calls": [...]}`, each
   entry with `call_id` and `duration_ms`, the wall-clock time in milliseconds

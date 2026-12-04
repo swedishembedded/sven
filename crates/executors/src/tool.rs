@@ -498,13 +498,17 @@ impl EffectExecutor for ToolExecutor {
 
             let ran_for = started.elapsed();
 
-            // What the tool says it retrieved belongs to this call, whatever
+            // What the tool says it retrieved or loaded belongs to this call, whatever
             // came of the call.
             if mapping.is_some() {
                 if let Ok(mut s) = store.lock() {
                     for mut retrieval in recorder.memory_retrievals() {
                         retrieval.call_id.clone_from(&tool_call.id);
                         s.record_memory_retrieval(retrieval);
+                    }
+                    for mut load in recorder.skill_loads() {
+                        load.call_id.clone_from(&tool_call.id);
+                        s.record_skill_load(load);
                     }
                 }
             }

@@ -34,7 +34,7 @@ use tracing::debug;
 use std::sync::Arc;
 
 use sven_tool_registry::{Bm25Ranker, ToolRanker};
-use sven_workspace::{load_skill_content_from_disk, SharedSkills, SkillInfo};
+use sven_workspace::{load_skill_from_disk, SharedSkills, SkillInfo};
 
 use sven_hsm::ToolCapability;
 
@@ -277,8 +277,8 @@ impl SkillTool {
                 skill.skill_dir.display()
             )
         };
-        let content = match load_skill_content_from_disk(&skill.skill_md_path) {
-            Some(body) => body,
+        let loaded = match load_skill_from_disk(&skill.skill_md_path) {
+            Some(loaded) => loaded,
             None => {
                 return ToolOutput::err(
                     &call.id,
@@ -289,7 +289,15 @@ impl SkillTool {
                 );
             }
         };
-        let content = content.trim_end();
+        // The revision the model is given is part of the configuration the
+        // run happened under; the trajectory names it.
+        sven_tool_api::call_records::record_skill_load(atif::SkillLoad {
+            call_id: String::new(),
+            command: command.clone(),
+            version: skill.version.clone(),
+            skill_md_sha256: loaded.skill_md_sha256,
+        });
+        let content = loaded.body.trim_end().to_string();
         let sub_skills_hint = build_sub_skills_hint(skill, &current_skills);
 
         ToolOutput::ok(

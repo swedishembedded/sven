@@ -54,6 +54,7 @@ pub(super) struct Evidence {
     reasonings: Vec<(usize, String)>,
     gate_decisions: Vec<atif::GateDecision>,
     memory_retrievals: Vec<atif::MemoryRetrieval>,
+    skill_loads: Vec<atif::SkillLoad>,
     call_timings: Vec<atif::CallTiming>,
     unparsed_arguments: std::collections::HashMap<String, String>,
     /// The conversations the run's tasks ran in, by name, in the order each
@@ -95,6 +96,7 @@ impl Evidence {
             reasonings,
             gate_decisions,
             memory_retrievals,
+            skill_loads,
             call_timings,
             unparsed,
         ) = handle
@@ -109,6 +111,7 @@ impl Evidence {
                     store.transcript_reasonings(&thread),
                     store.gate_decisions(),
                     store.memory_retrievals().to_vec(),
+                    store.skill_loads().to_vec(),
                     store.call_timings(),
                     store.unparsed_arguments().clone(),
                 )
@@ -176,6 +179,7 @@ impl Evidence {
             reasonings,
             gate_decisions,
             memory_retrievals,
+            skill_loads,
             call_timings,
             unparsed_arguments: unparsed,
             conversations,
@@ -264,6 +268,7 @@ pub(super) fn build_trajectory(
                 reasonings: &evidence.reasonings,
                 gate_decisions: &evidence.gate_decisions,
                 memory_retrievals: &evidence.memory_retrievals,
+                skill_loads: &evidence.skill_loads,
                 call_timings: &evidence.call_timings,
                 system_steps: true,
             },
@@ -448,6 +453,7 @@ fn conversation_trajectory(
             reasonings: &conversation.reasonings,
             gate_decisions: &[],
             memory_retrievals: &[],
+            skill_loads: &[],
             call_timings: &[],
             system_steps: true,
         },

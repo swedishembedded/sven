@@ -22,11 +22,12 @@ pub mod agents;
 pub use agents::{discover_agents, AgentInfo, SharedAgents};
 
 mod skill_frontmatter;
+mod skill_load;
+pub use skill_load::{load_skill_from_disk, LoadedSkill};
 pub mod skills;
 pub use skills::{
     add_served_skills, discover_commands, discover_skills, discover_skills_anchored,
-    load_skill_content_from_disk, parse_skill_file, parse_skill_frontmatter, ParsedSkill,
-    SharedSkills, SkillInfo, SvenSkillMeta,
+    parse_skill_file, parse_skill_frontmatter, ParsedSkill, SharedSkills, SkillInfo, SvenSkillMeta,
 };
 
 pub mod knowledge;

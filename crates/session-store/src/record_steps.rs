@@ -11,10 +11,10 @@
 //! the same thing to a trajectory: messages in order, each model request's
 //! account at the message its response ended on, the compactions where they
 //! fired, and what the permission gate and memory tools recorded about the
-//! calls. This is the one place that turns them into steps, so every export
+//! calls, and which skills they loaded. This is the one place that turns them into steps, so every export
 //! of a conversation says the same things the same way.
 
-use atif::{CallTiming, GateDecision, MemoryRetrieval, TraceStep};
+use atif::{CallTiming, GateDecision, MemoryRetrieval, SkillLoad, TraceStep};
 use sven_model::Message;
 use sven_vocab::{CompactionRecord, RequestRecord};
 
@@ -34,6 +34,8 @@ pub struct ConversationFacts<'a> {
     pub gate_decisions: &'a [GateDecision],
     /// What memory retrievals returned.
     pub memory_retrievals: &'a [MemoryRetrieval],
+    /// Which skills `skill` loads put into the model's context.
+    pub skill_loads: &'a [SkillLoad],
     /// How long tool calls ran.
     pub call_timings: &'a [CallTiming],
     /// What the model reasoned before the assistant message at each position
@@ -92,6 +94,9 @@ fn build(
     }
     for retrieval in facts.memory_retrievals {
         assembler.push_memory_retrieval(retrieval.clone());
+    }
+    for load in facts.skill_loads {
+        assembler.push_skill_load(load.clone());
     }
     for timing in facts.call_timings {
         assembler.push_call_timing(timing.clone());

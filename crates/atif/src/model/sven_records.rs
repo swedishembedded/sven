@@ -11,14 +11,15 @@
 //!
 //! ATIF leaves `extra` to its producer. A producer that records something
 //! other consumers must be able to rely on files it under a namespace; sven's
-//! is `sven`, and this module defines the three records a reader can depend on:
+//! is `sven`, and this module defines the records a reader can depend on:
 //!
 //! - `extra.sven.gate` ([`GateRecord`]): what the permission gate decided
 //!   about each tool call the step made, who decided it, and any
 //!   tool-argument violations a schema pre-check found.
 //! - `extra.sven.memory` ([`MemoryRecord`]): what each memory retrieval the
 //!   step made returned, and which results were put into the model's context.
-//!
+//! - `extra.sven.skill` ([`SkillRecord`]): which skill each `skill` load the
+//!   step made put into the model's context, and the revision it was.
 //! - `extra.sven.timing` ([`TimingRecord`]): how long each tool call the step
 //!   made took to run, in wall-clock milliseconds.
 //!
@@ -252,6 +253,78 @@ impl MemoryRecord {
     }
 
     /// The record at `extra.sven.memory`, if present and well-formed.
+    #[must_use]
+    pub fn from_extra(extra: &Value) -> Option<Self> {
+        let value = extra.get(SVEN_EXTRA_KEY)?.get(Self::NAME)?;
+        serde_json::from_value(value.clone()).ok()
+    }
+}
+
+// ── extra.sven.skill ─────────────────────────────────────────────────────────
+
+/// One skill a call loaded into the model's context.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillLoad {
+    /// The `tool_call_id` of the call that loaded the skill; it names a call
+    /// of the same step.
+    pub call_id: String,
+    /// The skill's command, the path it is loaded by (`engineering/debug`).
+    pub command: String,
+    /// The version the skill's frontmatter declares, if it declares one. A
+    /// declaration, not an identity: two revisions can declare the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The SHA-256 of the `SKILL.md` bytes that were loaded, as 64 lowercase
+    /// hexadecimal digits: the revision the model was given. Bundled files the
+    /// skill points at are not part of it; they are read when the model asks.
+    pub skill_md_sha256: String,
+}
+
+impl SkillLoad {
+    /// Whether `digest` is a SHA-256 written as 64 lowercase hex digits.
+    #[must_use]
+    pub fn is_sha256_hex(digest: &str) -> bool {
+        digest.len() == 64
+            && digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
+}
+
+/// `extra.sven.skill`: the skills the calls of one step loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillRecord {
+    /// Always [`SkillRecord::SCHEMA`] for a record this crate writes.
+    pub schema: String,
+    /// One entry per loaded skill, in call order.
+    pub loads: Vec<SkillLoad>,
+}
+
+impl SkillRecord {
+    /// The version string of the shape defined here.
+    pub const SCHEMA: &'static str = "sven.skill.v1";
+    /// The name this record is filed under inside `extra.sven`.
+    pub const NAME: &'static str = "skill";
+
+    /// A record of `loads`.
+    #[must_use]
+    pub fn new(loads: Vec<SkillLoad>) -> Self {
+        Self {
+            schema: Self::SCHEMA.to_string(),
+            loads,
+        }
+    }
+
+    /// Files this record at `extra.sven.skill`, replacing any earlier one.
+    pub fn insert_into_extra(&self, extra: &mut Option<Value>) {
+        insert_record(
+            extra,
+            Self::NAME,
+            serde_json::to_value(self).expect("SkillRecord always serializes"),
+        );
+    }
+
+    /// The record at `extra.sven.skill`, if present and well-formed.
     #[must_use]
     pub fn from_extra(extra: &Value) -> Option<Self> {
         let value = extra.get(SVEN_EXTRA_KEY)?.get(Self::NAME)?;

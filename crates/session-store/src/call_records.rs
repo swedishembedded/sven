@@ -8,24 +8,29 @@
 // sending an email to info@swedishembedded.com.
 
 //! What is known about the calls a step made beyond their arguments and
-//! results: the gate's decisions and the memory they read.
+//! results: the gate's decisions, the memory they read and the skills they
+//! loaded.
 //!
 //! The facts arrive on their own schedule. A decision can be made before the
 //! model's call is complete, or after the step that holds the call has closed,
 //! so they are kept by call id and written onto whichever step holds the call
-//! as `extra.sven.gate`, `extra.sven.memory` and `extra.sven.timing`, whenever either appears.
+//! as `extra.sven.gate`, `extra.sven.memory`, `extra.sven.skill` and
+//! `extra.sven.timing`, whenever each appears.
 
 use std::collections::BTreeMap;
 
 use atif::{
-    CallTiming, GateDecision, GateRecord, MemoryRecord, MemoryRetrieval, TimingRecord, TraceStep,
+    CallTiming, GateDecision, GateRecord, MemoryRecord, MemoryRetrieval, SkillLoad, SkillRecord,
+    TimingRecord, TraceStep,
 };
 
-/// Gate decisions, memory retrievals and durations, by the id of the call they concern.
+/// Gate decisions, memory retrievals, skill loads and durations, by the id of
+/// the call they concern.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct CallRecords {
     decisions: BTreeMap<String, GateDecision>,
     retrievals: BTreeMap<String, Vec<MemoryRetrieval>>,
+    skill_loads: BTreeMap<String, Vec<SkillLoad>>,
     timings: BTreeMap<String, CallTiming>,
 }
 
@@ -41,6 +46,14 @@ impl CallRecords {
             .entry(retrieval.call_id.clone())
             .or_default()
             .push(retrieval);
+    }
+
+    /// Keeps `load` for its call, after the call's earlier loads.
+    pub(crate) fn add_skill_load(&mut self, load: SkillLoad) {
+        self.skill_loads
+            .entry(load.call_id.clone())
+            .or_default()
+            .push(load);
     }
 
     /// Keeps `timing` for its call, replacing an earlier one: a call runs
@@ -67,6 +80,12 @@ impl CallRecords {
             .flatten()
             .cloned()
             .collect();
+        let skill_loads: Vec<SkillLoad> = ids
+            .iter()
+            .filter_map(|id| self.skill_loads.get(*id))
+            .flatten()
+            .cloned()
+            .collect();
         let timings: Vec<CallTiming> = ids
             .iter()
             .filter_map(|id| self.timings.get(*id).cloned())
@@ -76,6 +95,9 @@ impl CallRecords {
         }
         if !retrievals.is_empty() {
             MemoryRecord::new(retrievals).insert_into_extra(&mut step.extra);
+        }
+        if !skill_loads.is_empty() {
+            SkillRecord::new(skill_loads).insert_into_extra(&mut step.extra);
         }
         if !timings.is_empty() {
             TimingRecord::new(timings).insert_into_extra(&mut step.extra);

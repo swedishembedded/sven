@@ -67,6 +67,7 @@ impl Agent {
             state.absorb_call_records(
                 store.gate_decisions(),
                 store.memory_retrievals(),
+                store.skill_loads(),
                 store.call_timings(),
             );
             (held, compactions)

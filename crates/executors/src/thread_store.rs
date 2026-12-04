@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use atif::{CallTiming, GateAuthority, GateDecision, GateOutcome, MemoryRetrieval};
+use atif::{CallTiming, GateAuthority, GateDecision, GateOutcome, MemoryRetrieval, SkillLoad};
 use sven_hsm::{ProposedToolCall, ToolCallId, ToolCapability};
 use sven_tool_registry::ToolRegistry;
 
@@ -56,6 +56,9 @@ pub struct ThreadStore {
     gate_decisions: HashMap<String, GateDecision>,
     /// What each memory retrieval a tool made returned, oldest first.
     memory_retrievals: Vec<MemoryRetrieval>,
+    /// Which skill each `skill` load put into the model's context, oldest
+    /// first.
+    skill_loads: Vec<SkillLoad>,
     /// How long each tool call ran, by the model's call id.
     call_timings: HashMap<String, CallTiming>,
     /// Every message ever appended, in order, with its thread. Unlike the
@@ -398,6 +401,17 @@ impl ThreadStore {
     #[must_use]
     pub fn memory_retrievals(&self) -> &[MemoryRetrieval] {
         &self.memory_retrievals
+    }
+
+    /// Keeps which skill a load put into the model's context.
+    pub fn record_skill_load(&mut self, load: SkillLoad) {
+        self.skill_loads.push(load);
+    }
+
+    /// Every skill load recorded so far, oldest first.
+    #[must_use]
+    pub fn skill_loads(&self) -> &[SkillLoad] {
+        &self.skill_loads
     }
 
     /// Keeps how long the tool call the model named `call_id` ran, replacing

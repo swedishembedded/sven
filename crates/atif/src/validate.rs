@@ -23,7 +23,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::model::{
-    GateRecord, MemoryRecord, StepOrigin, TimingRecord, TraceStep, Trajectory, SVEN_EXTRA_KEY,
+    GateRecord, MemoryRecord, SkillLoad, SkillRecord, StepOrigin, TimingRecord, TraceStep,
+    Trajectory, SVEN_EXTRA_KEY,
 };
 
 /// A single ATIF v1.7 rule violation, as collected by [`validate_trajectory`].
@@ -100,7 +101,7 @@ pub enum ValidationError {
         source_call_id: String,
     },
 
-    /// A record sven files under `extra.sven` (`sven.gate`, `sven.memory`) is
+    /// A record sven files under `extra.sven` (`sven.gate`, `sven.skill`, ...) is
     /// not the shape its schema defines.
     #[error("step_id={step_id}: `extra.sven.{name}` is malformed: {reason}", name = record.trim_start_matches("sven."))]
     InvalidSvenRecord {
@@ -283,7 +284,7 @@ fn validate_subagent_refs(step: &crate::model::TraceStep, errors: &mut Vec<Valid
     }
 }
 
-/// Checks the `extra.sven.gate` and `extra.sven.memory` records of `step`:
+/// Checks the records sven files under `extra.sven` of `step`:
 /// each must carry the schema version this crate knows, have the shape that
 /// schema defines, and name only calls the step made.
 fn validate_sven_records(step: &TraceStep, errors: &mut Vec<ValidationError>) {
@@ -365,6 +366,25 @@ fn validate_sven_records(step: &TraceStep, errors: &mut Vec<ValidationError>) {
         &|value| {
             parse::<MemoryRecord>(value)
                 .map(|r| r.retrievals.into_iter().map(|d| d.call_id).collect())
+        },
+    );
+    check(
+        "sven.skill",
+        SkillRecord::NAME,
+        SkillRecord::SCHEMA,
+        &|value| {
+            let record = parse::<SkillRecord>(value)?;
+            if let Some(bad) = record
+                .loads
+                .iter()
+                .find(|load| !SkillLoad::is_sha256_hex(&load.skill_md_sha256))
+            {
+                return Err(format!(
+                    "`skill_md_sha256` of call `{}` is not 64 lowercase hex digits",
+                    bad.call_id
+                ));
+            }
+            Ok(record.loads.into_iter().map(|load| load.call_id).collect())
         },
     );
     check(

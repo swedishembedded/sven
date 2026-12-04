@@ -97,6 +97,7 @@ pub(crate) fn record_child(
                     requests: &requests,
                     gate_decisions: &gate_decisions,
                     memory_retrievals: store.memory_retrievals(),
+                    skill_loads: store.skill_loads(),
                     call_timings: &call_timings,
                     origins: &[],
                     reasonings: &store.transcript_reasonings(thread),

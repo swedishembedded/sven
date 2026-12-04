@@ -86,6 +86,7 @@ fn each_model_response_is_its_own_agent_step() {
             requests: &requests,
             gate_decisions: &[],
             memory_retrievals: &[],
+            skill_loads: &[],
             call_timings: &[],
             origins: &[],
             reasonings: &[],

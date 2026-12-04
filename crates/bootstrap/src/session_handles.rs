@@ -279,6 +279,13 @@ impl RuntimeHandle {
         read_store(&self.conv_store, |store| store.memory_retrievals().to_vec())
     }
 
+    /// Which skill each `skill` load the session's calls made put into the
+    /// model's context, oldest first.
+    #[must_use]
+    pub fn skill_loads(&self) -> Vec<atif::SkillLoad> {
+        read_store(&self.conv_store, |store| store.skill_loads().to_vec())
+    }
+
     /// How long each tool call the session ran took, ordered by call id.
     #[must_use]
     pub fn call_timings(&self) -> Vec<atif::CallTiming> {

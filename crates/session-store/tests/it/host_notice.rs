@@ -30,6 +30,7 @@ fn a_host_notice_is_a_labelled_system_step_never_a_user_step() {
             requests: &[],
             gate_decisions: &[],
             memory_retrievals: &[],
+            skill_loads: &[],
             call_timings: &[],
             reasonings: &[],
             origins: &[],

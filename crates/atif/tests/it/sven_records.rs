@@ -7,13 +7,13 @@
 // expertise in agent audit trails you can procure our services by sending an
 // email to info@swedishembedded.com.
 
-//! The `extra.sven.gate`, `extra.sven.memory` and `extra.sven.timing` records: their wire shape,
+//! The `extra.sven.gate`, `extra.sven.memory`, `extra.sven.skill` and `extra.sven.timing` records: their wire shape,
 //! and the rules `validate_trajectory` enforces on them.
 
 use atif::{
     validate_trajectory, AgentProfile, ArgumentViolation, CallTiming, GateAuthority, GateDecision,
-    GateOutcome, GateRecord, MemoryAnchor, MemoryRecord, MemoryResult, MemoryRetrieval, StepOrigin,
-    TimingRecord, ToolInvocation, TraceStep, Trajectory, ValidationError,
+    GateOutcome, GateRecord, MemoryAnchor, MemoryRecord, MemoryResult, MemoryRetrieval, SkillLoad,
+    SkillRecord, StepOrigin, TimingRecord, ToolInvocation, TraceStep, Trajectory, ValidationError,
 };
 use serde_json::{json, Value};
 
@@ -255,4 +255,68 @@ fn a_timing_naming_a_call_the_step_did_not_make_or_a_negative_duration_is_refuse
         )),
         "{errs:?}"
     );
+}
+
+fn skill_load(call_id: &str, digest: &str) -> SkillLoad {
+    SkillLoad {
+        call_id: call_id.to_string(),
+        command: "engineering/debug".to_string(),
+        version: Some("1.2.0".to_string()),
+        skill_md_sha256: digest.to_string(),
+    }
+}
+
+const DIGEST: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+#[test]
+fn a_skill_record_is_written_under_extra_sven_skill_and_validates() {
+    let t = trajectory_with(|step| {
+        SkillRecord::new(vec![skill_load("call_1", DIGEST)]).insert_into_extra(&mut step.extra);
+    });
+    assert_eq!(validate_trajectory(&t), Ok(()));
+    let skill = &t.steps[0].extra.as_ref().unwrap()["sven"]["skill"];
+    assert_eq!(skill["schema"], "sven.skill.v1");
+    assert_eq!(skill["loads"][0]["skill_md_sha256"], DIGEST);
+    let back = SkillRecord::from_extra(t.steps[0].extra.as_ref().unwrap()).unwrap();
+    assert_eq!(back.loads, vec![skill_load("call_1", DIGEST)]);
+}
+
+#[test]
+fn a_skill_record_naming_a_call_the_step_did_not_make_is_refused() {
+    let t = trajectory_with(|step| {
+        SkillRecord::new(vec![skill_load("call_9", DIGEST)]).insert_into_extra(&mut step.extra);
+    });
+    let errs = validate_trajectory(&t).unwrap_err();
+    assert!(
+        errs.iter().any(|e| matches!(
+            e,
+            ValidationError::DanglingSvenCallId { record: "sven.skill", call_id, .. } if call_id == "call_9"
+        )),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn a_skill_digest_that_is_not_a_sha256_is_refused() {
+    for bad in [
+        "",
+        "abc",
+        &DIGEST.to_uppercase(),
+        &format!("sha256:{DIGEST}"),
+    ] {
+        let t = trajectory_with(|step| {
+            SkillRecord::new(vec![skill_load("call_1", bad)]).insert_into_extra(&mut step.extra);
+        });
+        let errs = validate_trajectory(&t).unwrap_err();
+        assert!(
+            errs.iter().any(|e| matches!(
+                e,
+                ValidationError::InvalidSvenRecord {
+                    record: "sven.skill",
+                    ..
+                }
+            )),
+            "{bad:?}: {errs:?}"
+        );
+    }
 }

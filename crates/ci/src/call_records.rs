@@ -10,20 +10,21 @@
 //! The records of what happened to a run's calls, carried from the sessions
 //! that made them into the trajectory the runner writes.
 //!
-//! The gate's decisions, the memory a call read and how long it ran are kept in the session's
+//! The gate's decisions, the memory a call read, the skills it loaded and how long it ran are kept in the session's
 //! conversation store, not announced as events a surface might miss, so a
 //! runner reads them from the session once its turn has run. A session lasts
 //! one turn, so the runner keeps what each turn left.
 
-use atif::{CallTiming, GateDecision, MemoryRetrieval};
+use atif::{CallTiming, GateDecision, MemoryRetrieval, SkillLoad};
 use sven_bootstrap::RuntimeHandle;
 use sven_session_store::StepAssembler;
 
-/// Gate decisions, memory retrievals and durations of the calls a run has made.
+/// Gate decisions, memory retrievals, skill loads and durations of the calls a run has made.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct CallRecords {
     decisions: Vec<GateDecision>,
     retrievals: Vec<MemoryRetrieval>,
+    skill_loads: Vec<SkillLoad>,
     timings: Vec<CallTiming>,
 }
 
@@ -33,6 +34,7 @@ impl CallRecords {
         Self {
             decisions: handle.gate_decisions(),
             retrievals: handle.memory_retrievals(),
+            skill_loads: handle.skill_loads(),
             timings: handle.call_timings(),
         }
     }
@@ -51,6 +53,7 @@ impl CallRecords {
             }
         }
         self.retrievals.extend(later.retrievals);
+        self.skill_loads.extend(later.skill_loads);
         for timing in later.timings {
             match self
                 .timings
@@ -71,6 +74,9 @@ impl CallRecords {
         }
         for retrieval in &self.retrievals {
             assembler.push_memory_retrieval(retrieval.clone());
+        }
+        for load in &self.skill_loads {
+            assembler.push_skill_load(load.clone());
         }
         for timing in &self.timings {
             assembler.push_call_timing(timing.clone());
