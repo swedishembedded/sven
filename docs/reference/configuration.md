@@ -1136,6 +1136,17 @@ knowledge:
 | `subagents` | a name, `(readonly)` and a summary of at most 80 characters (a count above 50) | `task` `action: "agents"` |
 | `knowledge` | a subsystem and the files it covers (a count above 50) | `search_knowledge`, `list_knowledge` |
 
+`skills` has one more key:
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `origins` | absent (every skill found) | The kinds of place a session's skills may come from: `system`, `home`, `project`, `ancestor` (a directory above the project or home) and `served` (offered by the server you signed in to). A skill found anywhere else is neither listed nor loadable. Applies to every session the file configures, the terminal's and `sven rc`'s. |
+
+```yaml
+skills:
+  origins: [project, served]
+```
+
 A program that reads the configuration file defers the three listings unless
 the file says otherwise; a configuration an embedding application builds in code
 (`Config::default()`) is `full`. `--skill-disclosure`, `--subagent-disclosure`

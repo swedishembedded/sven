@@ -36,11 +36,9 @@ behind the same traits and decide policy.
 - **CL-S2** Retrieval and withholding recorded in the trajectory (unit ids,
   revisions, scores, whether each was put in context or withheld by a
   host-seeded hook).
-- **CL-S3b** Skill trust, the rest: the choice of allowed skill origins
-  (`EngineBuilder::skill_origins`) in the configuration file for `sven rc`
-  and the terminal; a skill's declared needs only narrowing what the session
-  already may do; proposals (`SkillProposeTool`) offered by `sven rc` to the
-  person, with activation from the terminal.
+- **CL-S3b** Skill trust, the rest: a skill's declared needs only narrowing
+  what the session already may do; proposals (`SkillProposeTool`) offered by
+  `sven rc` to the person, with activation from the terminal.
 - **RS-S4** A cap on recalled units and skills injected per turn, with the
   injected tokens per unit and the dropped candidates recorded.
 - **RS-S5** A test that an agent run leaves the workspace unchanged apart from

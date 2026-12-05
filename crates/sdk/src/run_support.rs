@@ -39,14 +39,7 @@ pub(crate) fn detect_context(
         )
     };
     if let Some(allowed) = engine.skill_origins() {
-        let kept: Vec<_> = context
-            .skills
-            .get()
-            .iter()
-            .filter(|skill| allowed.contains(&skill.origin))
-            .cloned()
-            .collect();
-        context.skills.set(kept);
+        sven_workspace::retain_skill_origins(&context.skills, allowed);
     }
     context
 }

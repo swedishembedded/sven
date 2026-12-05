@@ -591,11 +591,10 @@ impl RuntimeBuilder {
             wait_for_tools_ms: self.wait_for_mcp_tools_ms,
         })
         .await?;
-        // The skills the signed-in server offers join the session's, below
-        // the person's own. A session rebuild keeps those it already has.
-        if !reused_mcp {
-            crate::connectors::add_served_skills(&mcp_manager, &self.runtime_ctx.skills).await;
-        }
+        // The server's skills join (once per session), then the configured
+        // origins bind every skill the session holds.
+        let skills = (&self.runtime_ctx.skills, &self.config.skills);
+        crate::connectors::settle_skills(&mcp_manager, skills, !reused_mcp).await;
 
         // ── Build tool registry ───────────────────────────────────────────────
         // Seed the mode lock from the interactive mode so in-session `/mode`

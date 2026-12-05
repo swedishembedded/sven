@@ -250,7 +250,7 @@ pub fn served_skills_dir() -> Option<std::path::PathBuf> {
 /// in front of the agent, so one offered by any other configured server is
 /// never taken. Best effort: a server without skills, or one that cannot be
 /// reached, leaves the skills as they were.
-pub async fn add_served_skills(
+async fn add_served_skills(
     manager: &sven_mcp_client::McpManager,
     skills: &sven_workspace::SharedSkills,
 ) {
@@ -272,6 +272,22 @@ pub async fn add_served_skills(
             sven_workspace::add_served_skills(skills, &dir, "served");
         }
         Err(e) => tracing::debug!("no skills from the signed-in server: {e:#}"),
+    }
+}
+
+/// The skills a session ends up with: the signed-in server's added when
+/// `add_served` (a rebuilt session keeps those it already has), then only
+/// those of the origins `config` allows, the server's included.
+pub async fn settle_skills(
+    manager: &sven_mcp_client::McpManager,
+    (skills, config): (&sven_workspace::SharedSkills, &crate::config::SkillsConfig),
+    add_served: bool,
+) {
+    if add_served {
+        add_served_skills(manager, skills).await;
+    }
+    if let Some(allowed) = &config.origins {
+        sven_workspace::retain_skill_origins(skills, allowed);
     }
 }
 

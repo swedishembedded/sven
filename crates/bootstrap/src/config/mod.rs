@@ -44,7 +44,7 @@ pub use context::{AssemblyConfig, AssemblyMode, ContextSettings};
 pub use cost::CostSettings;
 pub use delegation::{DelegationConfig, DelegationPolicy};
 pub use disclosure::DisclosureConfig;
-pub use listing::ListingConfig;
+pub use listing::{ListingConfig, SkillsConfig};
 pub use ocr::{OcrConfig, Specs};
 pub use orchestration::Orchestration;
 pub use profile::RunProfile;
@@ -91,9 +91,10 @@ pub struct Config {
     /// Whether `task` declines a sub-agent that would cost more than it
     /// saves. See `docs/concepts/delegation.md`.
     pub delegation: DelegationConfig,
-    /// How much of each skill the system prompt carries. See
-    /// `docs/internals/instruction-disclosure.md`.
-    pub skills: ListingConfig,
+    /// How much of each skill the system prompt carries (see
+    /// `docs/internals/instruction-disclosure.md`), and which kinds of skill
+    /// a session keeps.
+    pub skills: SkillsConfig,
     /// How much of each subagent the system prompt carries.
     pub subagents: ListingConfig,
     /// How much of each knowledge document the system prompt carries.
@@ -281,7 +282,7 @@ impl Config {
             ("context", ContextSettings::schema()),
             ("cost", CostSettings::schema()),
             ("delegation", DelegationConfig::schema()),
-            ("skills", ListingConfig::schema()),
+            ("skills", SkillsConfig::schema()),
             ("subagents", ListingConfig::schema()),
             ("knowledge", ListingConfig::schema()),
             ("ocr", OcrConfig::schema()),
@@ -348,8 +349,10 @@ impl Config {
         if !document.contains_path(&["tools", "disclosure", "mode"]) {
             self.tools.disclosure.mode = sven_tool_registry::Disclosure::Deferred;
         }
+        if !document.contains_path(&["skills", "disclosure"]) {
+            self.skills.disclosure = sven_turn::instructions::ListingDisclosure::Deferred;
+        }
         for (section, listing) in [
-            ("skills", &mut self.skills),
             ("subagents", &mut self.subagents),
             ("knowledge", &mut self.knowledge),
         ] {
