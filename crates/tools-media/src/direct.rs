@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sven_tool_api::tool::{ArtifactRef, ToolOutput, ToolOutputPart};
 
-use super::{file_to_write, shown, MediaConfig, MediaEndpoint};
+use super::{file_to_write, invocation, shown, MediaConfig, MediaEndpoint};
 
 /// How long one call may take.
 const TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -366,7 +366,7 @@ async fn call(endpoint: &MediaEndpoint, body: &Value) -> Result<Made, String> {
                 finish_reason: answer["choices"][0]["finish_reason"].as_str().map(str::to_owned),
             })
         }
-        other => Err(format!("`{other}` runs only through the sven service; a provider of its own runs chat, image and speech")),
+        other => Err(format!("`{other}` is not an operation a provider of its own runs: it runs chat, image and speech")),
     }
 }
 
@@ -420,7 +420,7 @@ pub(crate) async fn run(
             index + 1
         );
         let relative = match output.filter(|_| index == 0) {
-            Some(output) => output.to_owned(),
+            Some(output) => invocation::saved_as(output, mime, Some(ext)),
             None => config
                 .dir
                 .join(format!("{stem}-{name}"))

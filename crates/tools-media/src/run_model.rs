@@ -25,6 +25,10 @@ use sven_model_drivers::invoke::DATA_SHARING_NOT_ALLOWED;
 use super::consent::{SharingAnswer, SharingConsent};
 use super::{direct, generate, invocation, invoker, MediaConfig, MediaEndpoint};
 
+/// The operations `run_model` runs, through the sven service or a provider
+/// of its own.
+const OPERATIONS: [&str; 4] = ["chat", "image", "speech", "video"];
+
 pub struct RunModelTool {
     endpoint: MediaEndpoint,
     config: MediaConfig,
@@ -178,14 +182,14 @@ impl Tool for RunModelTool {
         "Run one model once (chat, vision, image, speech, audio, video); files in and out by handle"
     }
     fn description(&self) -> &str {
-        "Runs one model once and answers its text and the files it made. Give `model` (an id from the model list), `operation` (chat, image, speech, transcribe, audio or video, as the model's parameters say), `prompt` (what to make, ask or say), `inputs` (files it reads: handles like mcp-file://files/<id> from the conversation or an earlier run, or paths in the working directory; e.g. the image to edit, the picture to describe; for a chat model whose input includes them, a PDF, a sound or a video to read) and `params` (the model's own parameters by name, e.g. aspect_ratio, resolution, voice, format, duration; for a video that offers them, `first_frame` and `last_frame`, each an image handle or path, to start and end on, and `previous_job_id`, the job an earlier video's answer named, to continue that clip; for a chat, `response_format`, e.g. {\"type\": \"json_schema\", \"json_schema\": {\"name\": \"fields\", \"strict\": true, \"schema\": {...}}}, to have the answer as that JSON, which the service checks and says when it is not, and `pdf_engine: \"pdf-text\"` to give a PDF as its text to a model that reads no files; for speech, `turns` ([{text, voice, instructions}]) to voice several speakers, and a sound in `inputs` (with `reference_transcript`) to speak in that voice, for a model that clones one). What it makes is shown to the person and answered by handle; pass a handle in `inputs` to the next run to edit or reuse it, without reading it yourself. Give `name`, a short name for what it makes (e.g. `sven-slap-1`), so the person finds it among the conversation's files; `output` also saves the first file at that path in the working directory, and names it so when no `name` is given. Run once for each thing the person asked for: one image asked for is one run, of one model. Every run is charged and a video takes minutes, so before running several (to compare models, or variants nobody asked for) ask the person first, saying how many; when they asked for several, run them in their own calls. What a run was charged is shown to the person beside the conversation: do not work it out or report it."
+        "Runs one model once and answers its text and the files it made. Give `model` (an id from the model list), `operation` (chat, image, speech or video, as the model's parameters say; to read a recording, give it in `inputs` to a chat model that reads audio), `prompt` (what to make, ask or say), `inputs` (files it reads: handles like mcp-file://files/<id> from the conversation or an earlier run, or paths in the working directory; e.g. the image to edit, the picture to describe; for a chat model whose input includes them, a PDF, a sound or a video to read) and `params` (the model's own parameters by name, e.g. aspect_ratio, resolution, voice, format, duration; for a video that offers them, `first_frame` and `last_frame`, each an image handle or path, to start and end on, and `previous_job_id`, the job an earlier video's answer named, to continue that clip; for a chat, `response_format`, e.g. {\"type\": \"json_schema\", \"json_schema\": {\"name\": \"fields\", \"strict\": true, \"schema\": {...}}}, to have the answer as that JSON, which the service checks and says when it is not, and `pdf_engine: \"pdf-text\"` to give a PDF as its text to a model that reads no files; for speech, `turns` ([{text, voice, instructions}]) to voice several speakers, and a sound in `inputs` (with `reference_transcript`) to speak in that voice, for a model that clones one). What it makes is shown to the person and answered by handle; pass a handle in `inputs` to the next run to edit or reuse it, without reading it yourself. Give `name`, a short name for what it makes (e.g. `sven-slap-1`), so the person finds it among the conversation's files; `output` also saves the first file at that path in the working directory, and names it so when no `name` is given. Run once for each thing the person asked for: one image asked for is one run, of one model. Every run is charged and a video takes minutes, so before running several (to compare models, or variants nobody asked for) ask the person first, saying how many; when they asked for several, run them in their own calls. What a run was charged is shown to the person beside the conversation: do not work it out or report it."
     }
     fn parameters_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
                 "model": { "type": "string", "description": "A model id from the model list" },
-                "operation": { "type": "string", "enum": ["chat", "image", "speech", "transcribe", "audio", "video"] },
+                "operation": { "type": "string", "enum": OPERATIONS },
                 "prompt": { "type": "string", "description": "What to make, ask or say" },
                 "inputs": { "type": "array", "items": { "type": "string" }, "description": "Files it reads: handles (mcp-file://files/...) or paths in the working directory" },
                 "params": { "type": "object", "description": "The operation's parameters, as the model lists them" },
@@ -278,6 +282,12 @@ impl RunModelTool {
         let Some(operation) = args.get("operation").and_then(Value::as_str) else {
             return ToolOutput::err(&call.id, "`operation` is required: see model_schema");
         };
+        if !OPERATIONS.contains(&operation) {
+            return ToolOutput::err(
+                &call.id,
+                format!("`{operation}` is not an operation run_model runs: it runs chat, image, speech or video; to read a recording, give it in `inputs` to a chat model that reads audio"),
+            );
+        }
         if operation == "video" {
             return match self.video(args).await {
                 Ok((text, published)) => {

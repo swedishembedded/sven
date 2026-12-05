@@ -9,6 +9,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Fixed
+- **tools**: `run_model` saves a file under the extension of what the model made when the `output` path's extension names another type: MP3 speech asked for at `line.wav` is `line.mp3`, so a decoder is never handed MP3 bytes under a WAV name. The path written is the one answered.
+- **tools**: `run_model` no longer offers `transcribe` and `audio`, which neither the sven service nor a provider of its own runs; they are refused before anything is sent, with the operations that run. A recording is read by a chat model that takes audio.
+
 ## [7.0.0] - 2026-12-05
 
 ### Added

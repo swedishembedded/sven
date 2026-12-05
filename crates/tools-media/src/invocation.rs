@@ -67,6 +67,22 @@ fn type_of(path: &Path) -> &'static str {
     }
 }
 
+/// Where a file of type `mime` asked for at `output` is saved: at `output`,
+/// unless its extension names another type, then under `extension`, the one
+/// of what was made (MP3 speech asked for at `line.wav` is `line.mp3`). An
+/// extension that names no type is the agent's to choose.
+pub(crate) fn saved_as(output: &str, mime: &str, extension: Option<&str>) -> String {
+    let asked = Path::new(output);
+    match (type_of(asked), extension) {
+        ("application/octet-stream", _) | (_, None) => output.to_owned(),
+        (named, Some(extension)) if named != mime => asked
+            .with_extension(extension)
+            .to_string_lossy()
+            .into_owned(),
+        _ => output.to_owned(),
+    }
+}
+
 /// Each input as the service takes it: a handle as it is, a file of the
 /// working directory read and sent inline.
 fn inputs(workdir: &Path, args: &Map<String, Value>) -> Result<Vec<Value>, String> {
@@ -252,7 +268,11 @@ async fn place(
         .await
         .map_err(|e| format!("fetching {}: {e:#}", made.name))?;
     let relative: PathBuf = match output {
-        Some(output) => PathBuf::from(output),
+        Some(output) => PathBuf::from(saved_as(
+            output,
+            &made.mime_type,
+            Path::new(&made.name).extension().and_then(|e| e.to_str()),
+        )),
         None => config.dir.join(format!(
             "{}-{}",
             invoked

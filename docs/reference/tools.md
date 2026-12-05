@@ -424,11 +424,11 @@ again in another call is another picture.
 | Parameter | Description |
 |-----------|-------------|
 | `model` (required) | A model id from `models` |
-| `operation` (required) | `chat` (text, also from images), `image`, `speech`, `transcribe`, `audio` (music and sound) or `video`, as `model_schema` says |
+| `operation` (required) | `chat` (text, also from images and, for a model that reads them, recordings), `image`, `speech` or `video`, as `model_schema` says; any other is refused before anything is sent |
 | `prompt` (required) | What to make, ask or say |
 | `inputs` | Files it reads: handles from the conversation or an earlier call, or paths in the working directory (sent inline, at most 15 MiB each) |
 | `params` | The operation's parameters by name, as `model_schema` lists them (e.g. `aspect_ratio`, `resolution`, `voice`, `format`) |
-| `output` | Also save the first file at this path in the working directory |
+| `output` | Also save the first file at this path in the working directory, under the extension of what was made when the path's own names another type (MP3 speech asked for at `line.wav` is saved as `line.mp3`) |
 | `name` | A short name for what it makes; the file's extension is added |
 | `keep_as` | `chat` only: `markdown`, `json` or `text` keeps the answer as a file (a page's OCR, extracted fields) and answers its handle or path instead of its text, so the text never passes through the session's own model unless the agent reads it. JSON is kept as JSON only when it parses, otherwise as text with a note |
 

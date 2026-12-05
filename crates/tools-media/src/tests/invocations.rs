@@ -581,3 +581,53 @@ async fn speech_asks_for_raw_pcm_unless_told_and_keeps_a_wav_answer_whole() {
         (Some("wav"), Some(7))
     );
 }
+
+/// A file is saved under the extension of what the model made, not the one
+/// the agent guessed: MP3 speech asked for at `line.wav` is `line.mp3`, so no
+/// player or decoder is handed MP3 bytes under a WAV name.
+#[tokio::test]
+async fn a_file_is_saved_under_the_extension_of_what_was_made() {
+    let fake = serve(0).await;
+    let dir = tempfile::tempdir().unwrap();
+    let ask = json!({"model": "openai/tts", "operation": "speech", "prompt": "hello there", "params": {"format": "mp3"}, "output": "voice/line.wav"});
+    let service = call(&invoking(&fake, dir.path(), None), "s1", ask.clone()).await;
+    let direct = RunModelTool::new(
+        endpoint(&fake),
+        MediaConfig {
+            provider: Some("brain".into()),
+            ..MediaConfig::default()
+        },
+        dir.path().to_path_buf(),
+    );
+    let mut own = ask;
+    own["output"] = json!("own/line.wav");
+    let own = call(&direct, "s2", own).await;
+    for (out, path) in [(&service, "voice/line.mp3"), (&own, "own/line.mp3")] {
+        assert!(!out.is_error, "{}", out.content);
+        assert_eq!(out.artifacts[0].uri, path);
+        assert!(out.content.contains(path), "{}", out.content);
+        assert!(dir.path().join(path).is_file());
+        assert!(!dir.path().join(path).with_extension("wav").exists());
+    }
+    // An extension that names no type is the agent's to choose.
+    let raw = call(&invoking(&fake, dir.path(), None), "s3", json!({"model": "openai/tts", "operation": "speech", "prompt": "hi", "params": {"format": "mp3"}, "output": "voice/take-1"})).await;
+    assert_eq!(raw.artifacts[0].uri, "voice/take-1");
+}
+
+/// An operation nothing behind `run_model` runs is refused before anything
+/// is sent or charged, naming the ones that run.
+#[tokio::test]
+async fn an_operation_that_nothing_runs_is_refused_before_it_is_sent() {
+    let fake = serve(0).await;
+    let dir = tempfile::tempdir().unwrap();
+    for operation in ["transcribe", "audio", "dance"] {
+        let out = call(&invoking(&fake, dir.path(), None), "t1", json!({"model": "elevenlabs/scribe-v2", "operation": operation, "prompt": "Transcribe this."})).await;
+        assert!(out.is_error, "{operation}: {}", out.content);
+        assert!(
+            out.content.contains("chat, image, speech or video"),
+            "{}",
+            out.content
+        );
+    }
+    assert!(fake.invoked.lock().unwrap().is_empty());
+}

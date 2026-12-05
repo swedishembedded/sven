@@ -92,6 +92,11 @@ fn invoked_answer(index: usize, body: &Value) -> Value {
                 json!({"id": format!("inv{index}"), "status": "completed", "text": text, "finish_reason": finish, "outputs": [], "usage": {"cost_micro_usd": "300"}})
             }
         }
+        // MP3 when asked for it, as the service's hosted voices answer.
+        Some("speech") if body["params"]["format"] == "mp3" => {
+            json!({"id": format!("inv{index}"), "status": "completed", "text": null,
+            "outputs": [{"uri": handle_of(index), "name": "audio-1.mp3", "mimeType": "audio/mpeg", "size": 48}], "usage": {"cost_micro_usd": "250"}})
+        }
         Some("speech") => json!({"id": format!("inv{index}"), "status": "completed", "text": null,
             "outputs": [{"uri": handle_of(index), "name": "audio-1.wav", "mimeType": "audio/wav", "size": 48}], "usage": {"cost_micro_usd": "250"}}),
         _ => json!({"id": format!("inv{index}"), "status": "completed", "text": null,
