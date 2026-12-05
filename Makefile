@@ -622,17 +622,39 @@ release/publish:
 	git push $(RELEASE_REMOTE) HEAD "$(TAG)"
 	$(MAKE) package/deb/publish
 
-## release/patch - bump the patch version (0.1.x to 0.1.x+1), commit and tag (local only; release/publish pushes)
-release/patch: _require-cargo-release $(RELEASE_TESTS)
-	@cargo release patch -p sven --execute --no-confirm
+# Everything a bump needs, checked before any file is touched.
+_release/preflight:
+	@command -v bump2version >/dev/null 2>&1 || \
+		{ echo "error: bump2version not found - install it with 'pip install bump2version'"; exit 1; }
+	@[ -z "$$(git status --porcelain --untracked-files=no)" ] || \
+		{ echo "error: uncommitted changes (see git status); a release commit holds only the bump"; exit 1; }
+	@grep -q '^## \[Unreleased\]$$' CHANGELOG.md || \
+		{ echo "error: CHANGELOG.md has no '## [Unreleased]' section to release"; exit 1; }
+	@awk '/^## \[Unreleased\]$$/ { on = 1; next } /^## \[/ { on = 0 } on && /^- / { found = 1 } END { exit !found }' CHANGELOG.md || \
+		{ echo "error: CHANGELOG.md's '## [Unreleased]' section has no entries; there is nothing to release"; exit 1; }
 
-## release/minor - bump the minor version (0.x.0 to 0.x+1.0), commit and tag (local only; release/publish pushes)
-release/minor: _require-cargo-release $(RELEASE_TESTS)
-	@cargo release minor -p sven --execute --no-confirm
+## release/patch - bump the patch version, date the CHANGELOG section, commit and tag v<version> (local only; release/publish pushes)
+release/patch: _release/preflight $(RELEASE_TESTS)
+	bump2version --no-commit --no-tag patch
+	$(MAKE) _release/finalize
 
-## release/major - bump the major version (x.0.0 to x+1.0.0), commit and tag (local only; release/publish pushes)
-release/major: _require-cargo-release $(RELEASE_TESTS)
-	@cargo release major -p sven --execute --no-confirm
+## release/minor - bump the minor version, date the CHANGELOG section, commit and tag v<version> (local only)
+release/minor: _release/preflight $(RELEASE_TESTS)
+	bump2version --no-commit --no-tag minor
+	$(MAKE) _release/finalize
+
+## release/major - bump the major version, date the CHANGELOG section, commit and tag v<version> (local only)
+release/major: _release/preflight $(RELEASE_TESTS)
+	bump2version --no-commit --no-tag major
+	$(MAKE) _release/finalize
+
+# A sub-make, so VERSION and TAG are the bumped ones. The Unreleased entries
+# become the version's section under a fresh, empty Unreleased heading; the tag
+# is made last, on the commit that holds all of it. Cargo.lock is not tracked.
+_release/finalize:
+	sed -i 's/^## \[Unreleased\]$$/## [Unreleased]\n\n## [$(VERSION)] - '"$$(date -u +%F)"'/' CHANGELOG.md
+	git commit -m "chore: release $(TAG)" -- .bumpversion.cfg Cargo.toml site/package.json CHANGELOG.md
+	git tag -a "$(TAG)" -m "Release $(TAG)"
 
 ## site - lists the site targets; does nothing (released with sven, at sven's version; the infrastructure repository deploys it)
 site:
@@ -646,13 +668,6 @@ site/build:
 ## site/serve - serve the site locally on http://localhost:3000
 site/serve:
 	$(MAKE) -C site serve
-
-# Install cargo-release if not already present.
-_require-cargo-release:
-	@if ! cargo release --version >/dev/null 2>&1; then \
-	    echo "cargo-release not found - installing..."; \
-	    cargo install cargo-release --locked; \
-	fi
 
 # ---------------------------------------------------------------------------
 ##@ Samples and tooling
@@ -796,6 +811,6 @@ generate/roadmap/index:
         samples hooks hooks/install $(SAMPLE_CATEGORY_TARGETS) $(SAMPLE_NAME_TARGETS) \
         $(SAMPLE_BUILD_TARGETS) $(SAMPLE_RUN_TARGETS) \
         release release/publish release/patch release/minor release/major \
-        _require-cargo-release \
+        _release/preflight _release/finalize \
         site site/build site/serve \
         benchmark benchmark/build benchmark/terminal-bench benchmark/report benchmark/ledger benchmark/ablation

@@ -49,7 +49,7 @@ sven/
 ├── Cargo.lock
 ├── architecture.toml           # Crate tiers and dependency rules (checked by xtask)
 ├── Cross.toml                  # cross-rs config for aarch64 builds
-└── release.toml                # cargo-release config
+└── .bumpversion.cfg            # bump2version: the files that carry the release version
 ```
 
 ## Workspace crates (`crates/`)
@@ -128,7 +128,7 @@ Run `make help` for the full list.
 | `package/deb` | Build Debian package (`package` lists) |
 | `docs` / `docs/build` / `docs/check` / `docs/pdf` | Build manual and publication / publication only / verify it / PDF manual |
 | `test/formal` | Machine-check the TLA+ models |
-| `release/patch\|minor\|major` | Bump version via cargo-release, commit and tag (local only) |
+| `release/patch\|minor\|major` | Bump version via bump2version, date the CHANGELOG, commit and tag (local only) |
 | `package/dist` | Build release artifacts into `dist/` (`package` lists) |
 | `package/deb/publish` | Sign the release `.deb` and attach it (and its `.asc`) to the tag's GitHub release, replacing an earlier upload (`RELEASE_REMOTE`, default `origin`) |
 | `release/publish` | Push HEAD and the tag to `RELEASE_REMOTE` (starts `release.yml`), then `package/deb/publish` |
