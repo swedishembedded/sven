@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+What is versioned: the `sven` command line (subcommands, flags, exit codes and headless output), the configuration files and their keys, the public API of the `sven-sdk` crate (including the types it re-exports), and the formats sven writes to disk and reads back (conversations, trajectories, saved agent state, memory databases). A change that removes or renames any of them, makes a stricter reading of an existing one, or adds a field to a public struct a host builds by hand is marked **BREAKING** and bumps the major version; a new capability bumps the minor version.
+
 ## [Unreleased]
 
 ### Added
@@ -12,12 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **workspace**: every discovered skill and command says where it was found (`SkillInfo::origin`, `SkillOrigin`: system, home, project, a directory above either, or served by the host), so a host can make policy about kinds of skill.
 - **memory**: a unit has an append-only evidence log (`append_unit_evidence`: outcome, verdict strength, trajectory, environment fingerprint; `Permission::RecordEvidence`) and a state its host decides (`set_unit_state`, `Permission::Curate`, against the lifecycle revision read with `unit_lifecycle`). A unit an agent wrote, or one imported, becomes active only while the newest verified verdict says it helped; retired is final. The conformance suite holds every adapter to it; `sven-memory-sqlite` stores it in schema version 2, which a database from before is migrated to.
 - **skills**, **sdk**: agents can propose skills without changing any session. `SkillProposeTool` (`skill_propose`, classified as writing a file) writes a proposal into a directory the host chose, which is never a skill root, with frontmatter sven writes from the description alone; the host reviews proposals with `proposed_skills` and activates one into a skill root (`activate_proposed_skill`) or discards it (`retire_proposed_skill`). `SkillOrigin::Proposed` marks a listed proposal.
+- **memory**: the `semantic_memory` tool takes `annotate` and `annotations`: a memory is annotated with a kind, a text and the passages of it that support the note, and its annotation log is read back with the passages quoted as untrusted text. Adding an embedder to a space that already holds notes embeds those notes into the new generation, in bounded batches, so recall by meaning finds them without remembering them again.
 - **config**: `skills.origins` keeps only the skills found in the kinds of place it lists, for every session the configuration builds (the terminal's, `sven rc`'s, headless runs).
 - **sdk**: `EngineBuilder::skill_origins` keeps only the skills of the kinds a host allows (`sven_sdk::SkillOrigin`); a skill of another kind, such as one in a directory above the project, is neither listed nor loadable.
 
 ### Changed
-- **workspace**: `SkillInfo` has the new `origin` field; code that builds one by hand sets it.
-- **workspace**: `load_skill_content_from_disk` is replaced by `load_skill_from_disk`, which returns the body with the digest of the bytes it was parsed from (`LoadedSkill`) and bounds the read itself instead of trusting a size looked up before it.
+- **workspace**, **sdk** (**BREAKING**): `SkillInfo` (also `sven_sdk::workspace::SkillInfo`) has the new `origin` field; code that builds one by hand sets it.
+- **workspace** (**BREAKING**): `load_skill_content_from_disk` is replaced by `load_skill_from_disk`, which returns the body with the digest of the bytes it was parsed from (`LoadedSkill`) and bounds the read itself instead of trusting a size looked up before it.
+
+### Fixed
+- **model-drivers**: an OpenAI-compatible server's answer to a request with `stream: false` (one `chat.completion` object) is read whole instead of failing the turn as cut short; the content type decides how a body is decoded.
+- **frontend**: a conversation's title is asked of the session's own configured model and, failing that, named locally; the terminal no longer sends the first message to the public OpenRouter endpoint for a title.
 
 ## [6.2.0] - 2026-12-03
 
