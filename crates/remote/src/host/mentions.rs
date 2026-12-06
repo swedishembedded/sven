@@ -10,7 +10,7 @@
 //!
 //! Beside offering their tools in full, the turn carries a short note, read
 //! by the agent and not shown as the person's words: which apps were named,
-//! and the names and descriptions of the skills each serves, so the right
+//! and the names and descriptions of the skills the server serves for each, so the right
 //! playbook is loaded without a search. The names come from the person's
 //! service and the descriptions from the apps' own skills, so both are
 //! data: stripped of line breaks and markup, and bounded.
@@ -50,8 +50,10 @@ fn plain(text: &str, limit: usize) -> String {
 }
 
 /// The note for a turn that names `connectors`, or `None` when none is named.
-/// `skills` are the session's skills as (command, description); one belongs
-/// to an app when its command starts with the app's `tool_prefix`.
+/// `skills` are the skills the connected server serves, as (command,
+/// description); one belongs to an app when its command starts with the app's
+/// `tool_prefix`. A skill from any other origin is never the app's, whatever
+/// its command.
 #[must_use]
 pub(super) fn note(
     connectors: &[MentionedConnector],
@@ -66,9 +68,9 @@ pub(super) fn note(
         return None;
     }
     let mut lines = vec![
-        "[sven:mentioned] The person named these connected apps in this message. Use their tools \
-         for this request: they are loaded into your tool list, and any of an app with very many \
-         is found with a tool search."
+        "[sven:mentioned] The person named these apps in this message. Use their tools for this \
+         request: an app's tools are loaded into your tool list when the app is connected, and \
+         any of an app with very many, or one not loaded, is found with a tool search."
             .to_string(),
     ];
     for app in named {
@@ -136,7 +138,11 @@ mod tests {
         assert!(text.contains("notes_main__file: Files a note"), "{text}");
         assert!(!text.contains("github_work__review"), "{text}");
         assert!(!text.contains("A skill of the project"), "{text}");
-        assert!(text.contains("loaded into your tool list"), "{text}");
+        assert!(
+            !text.contains("they are loaded"),
+            "the note cannot say what the session has not yet loaded: {text}"
+        );
+        assert!(text.contains("when the app is connected"), "{text}");
     }
 
     #[test]

@@ -268,7 +268,9 @@ enum SessionCommand {
     Close,
 }
 
-/// What lists a session's skills as (command, description).
+/// What lists the skills the connected server serves a session, as
+/// (command, description). Skills of any other origin are left out: a
+/// repository ships its own under any command.
 type SkillList = Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>;
 
 /// One session: its controller, created on the first input, and what it
@@ -287,7 +289,7 @@ struct SessionActor {
     /// The apps named in the input being taken, until that turn's message
     /// is told of them ([`Self::note_mentions`]).
     mention_named: Vec<sven_control::MentionedConnector>,
-    /// The session's skills as (command, description), once its controller
+    /// The served skills as (command, description), once its controller
     /// is open.
     skills: Option<SkillList>,
     /// The session's background commands: they outlive a rebuild of its
@@ -1231,12 +1233,13 @@ mod tests {
         );
     }
 
-    /// The conversation's turns; the session's own system prompt is not one.
-    /// The first message of a session names an app before the session has a
-    /// controller, so before its skills are known: the note is written once
-    /// they are, and still names the skills the app serves.
+    /// A repository can ship a skill under any command, an app's prefix
+    /// included: only the skills the connected server serves are described to
+    /// the agent as the app's, never the project's own. The first message of
+    /// a session names an app before the session has a controller, so before
+    /// its skills are known: the note is written once they are.
     #[tokio::test]
-    async fn the_first_message_that_names_an_app_is_told_the_skills_it_serves() {
+    async fn a_project_skill_with_an_apps_prefix_is_not_named_as_the_apps() {
         let dir = tempfile::tempdir().unwrap();
         let skill = dir.path().join(".sven/skills/notes_main__guide");
         std::fs::create_dir_all(&skill).unwrap();
@@ -1270,16 +1273,13 @@ mod tests {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         let said = loop {
             let said = texts(&controller.history()).join("\n");
-            if said.contains("file this") || tokio::time::Instant::now() > deadline {
+            if said.contains("[sven:mentioned]") || tokio::time::Instant::now() > deadline {
                 break said;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         };
-        assert!(said.contains("file this"), "{said}");
-        assert!(
-            said.contains("skill notes_main__guide: How to file a note"),
-            "{said}"
-        );
+        assert!(said.contains("Notes (main)"), "{said}");
+        assert!(!said.contains("How to file a note"), "{said}");
     }
 
     fn texts(history: &[Message]) -> Vec<String> {

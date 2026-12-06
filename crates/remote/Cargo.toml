@@ -30,6 +30,7 @@ sven-tools-exec    = { path = "../tools-exec" }
 # Loading an attached image as the model's own input (the `media` feature).
 sven-tools-fs      = { path = "../tools-fs" }
 sven-vocab         = { path = "../vocab" }
+sven-workspace     = { path = "../workspace" }
 async-trait        = { workspace = true }
 anyhow     = { workspace = true }
 base64     = { workspace = true }

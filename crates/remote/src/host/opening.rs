@@ -93,6 +93,7 @@ impl SessionActor {
             skills
                 .get()
                 .iter()
+                .filter(|s| s.origin == sven_workspace::SkillOrigin::Served)
                 .map(|s| (s.command.clone(), s.description.clone()))
                 .collect()
         }));
