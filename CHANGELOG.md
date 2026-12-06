@@ -9,6 +9,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Changed
+- **mcp**: a tool result with structured content reaches the model once, as its JSON, in place of the text sent beside it (the specification's copy for text-only clients, or a server's digest of it), so a following call gets exact ids and values and the model does not read the same data twice. A result without structured content is passed on as before; images, audio and resources are kept.
+
 ### Fixed
 - **tools**: `run_model` saves a file under the extension of what the model made when the `output` path's extension names another type: MP3 speech asked for at `line.wav` is `line.mp3`, so a decoder is never handed MP3 bytes under a WAV name. The path written is the one answered.
 - **tools**: `run_model` no longer offers `transcribe` and `audio`, which neither the sven service nor a provider of its own runs; they are refused before anything is sent, with the operations that run. A recording is read by a chat model that takes audio.

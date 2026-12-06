@@ -149,10 +149,6 @@ impl Tool for McpTool {
     }
 }
 
-/// An MCP tool result as sven's tool output, nothing dropped: text, images
-/// and audio as themselves, an embedded resource as its text (or a note
-/// naming a binary one), a resource link as its URI, and the structured
-/// result as JSON when the server sent no content to read it from.
 /// A tool of an MCP server offered under its own name, as if it ran here:
 /// for a host that keeps its plan in one process and runs tools in another
 /// (a sandbox, a verifier). The host gives each the capability its local
@@ -235,13 +231,26 @@ impl Tool for ForwardedTool {
     }
 }
 
+/// An MCP tool result as sven's tool output: images and audio as
+/// themselves, an embedded resource as its text (or a note naming a binary
+/// one), a resource link as its URI. A structured result reaches the model
+/// once, as its JSON, in place of the text sent beside it: that text is a
+/// rendering of the same data (the specification's copy for clients that
+/// read text, or a digest), and the data carries the exact ids and values
+/// a following call needs. Without structured content the text is kept.
 pub fn tool_output(call_id: &str, result: CallToolResult) -> ToolOutput {
-    let mut parts: Vec<ToolOutputPart> = result.content.into_iter().map(content_part).collect();
-    if parts.is_empty() {
-        if let Some(structured) = &result.structured_content {
-            parts.push(ToolOutputPart::Text(structured.to_string()));
-        }
+    let structured = result.structured_content;
+    let mut parts: Vec<ToolOutputPart> = Vec::new();
+    if let Some(data) = &structured {
+        parts.push(ToolOutputPart::Text(data.to_string()));
     }
+    parts.extend(
+        result
+            .content
+            .into_iter()
+            .filter(|block| structured.is_none() || !matches!(block, ContentBlock::Text(_)))
+            .map(content_part),
+    );
     let mut output = ToolOutput::with_parts(call_id, parts);
     output.is_error = result.is_error.unwrap_or(false);
     output
@@ -350,5 +359,66 @@ mod tests {
         assert!(matches!(small, ToolOutputPart::Image(url) if url == "data:image/png;base64,aGk="));
         let huge = media(false, "image/png", "A".repeat(MAX_MEDIA_BASE64 + 1));
         assert!(matches!(huge, ToolOutputPart::Text(note) if note.contains("too large")));
+    }
+
+    fn result(value: serde_json::Value) -> CallToolResult {
+        serde_json::from_value(value).expect("a CallToolResult")
+    }
+
+    fn texts(output: &ToolOutput) -> Vec<String> {
+        output
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                ToolOutputPart::Text(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_structured_result_reaches_the_model_once_as_its_data_whatever_text_came_with_it() {
+        // The text a server sends beside structured content is a rendering of it (the spec's
+        // backwards-compatible copy, or a digest): the model gets the data, exactly, once.
+        let both = tool_output(
+            "c1",
+            result(serde_json::json!({
+                "content": [{ "type": "text", "text": "3 companies; the first is Acme" }],
+                "structuredContent": { "data": { "ids": ["a", "b", "c"] } }
+            })),
+        );
+        assert_eq!(
+            texts(&both),
+            vec![r#"{"data":{"ids":["a","b","c"]}}"#.to_string()]
+        );
+
+        // What is not text is kept beside it.
+        let with_image = tool_output(
+            "c2",
+            result(serde_json::json!({
+                "content": [
+                    { "type": "text", "text": "{\"n\":1}" },
+                    { "type": "image", "data": "aGk=", "mimeType": "image/png" }
+                ],
+                "structuredContent": { "n": 1 }
+            })),
+        );
+        assert_eq!(texts(&with_image), vec![r#"{"n":1}"#.to_string()]);
+        assert!(with_image
+            .parts
+            .iter()
+            .any(|p| matches!(p, ToolOutputPart::Image(_))));
+    }
+
+    #[test]
+    fn a_result_without_structured_content_is_passed_on_as_sent() {
+        let plain = tool_output(
+            "c3",
+            result(
+                serde_json::json!({ "content": [{ "type": "text", "text": "hello" }], "isError": true }),
+            ),
+        );
+        assert_eq!(texts(&plain), vec!["hello".to_string()]);
+        assert!(plain.is_error);
     }
 }
