@@ -1358,6 +1358,23 @@ mod tests {
         );
     }
 
+    /// What a person named in their message is offered in full from the first
+    /// request, by the start of its tool names, and what they did not name
+    /// stays deferred.
+    #[tokio::test]
+    async fn tools_a_person_mentioned_are_in_the_first_request_without_a_search() {
+        let mut config = mock_config();
+        config.tools.disclosure.mode = sven_tool_registry::Disclosure::Deferred;
+        let mentioned = sven_tool_api::mentions::MentionedTools::default();
+        mentioned.add(["web_fetch"]);
+        let mut ctx = RuntimeContext::empty();
+        ctx.mentioned_tools = Some(mentioned);
+        let req = first_request_configured(config, ctx).await;
+        let names: Vec<&str> = req.tools.iter().map(|t| t.name.as_str()).collect();
+        assert!(names.contains(&"web_fetch"), "{names:?}");
+        assert!(!names.contains(&"task"), "{names:?}");
+    }
+
     #[tokio::test]
     async fn orchestration_plan_offers_plan_tasks_from_the_first_request() {
         let off = deferred_first_tools(|_| {}).await;

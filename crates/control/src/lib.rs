@@ -33,6 +33,18 @@ use uuid::Uuid;
 
 // ── Operator → Agent commands ─────────────────────────────────────────────────
 
+/// A connected app the person named in a message (`send_input`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MentionedConnector {
+    /// The app's name, as the person knows it.
+    pub name: String,
+    /// Which of the person's accounts of it, when it has several.
+    pub account: String,
+    /// The start of the names of its tools as the server offers them
+    /// (`<app>_<account>__`); its skills' directories start the same way.
+    pub tool_prefix: String,
+}
+
 /// Commands sent by a remote operator to control the agent.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -105,6 +117,12 @@ pub enum ControlCommand {
         /// choice as it was; blank clears it. An older host ignores it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ocr_model: Option<String>,
+        /// The connected apps the person named in this message: the host
+        /// offers their tools in full from this turn on, without a search,
+        /// and tells the agent, for this turn only, which were named and
+        /// what skills they serve. Only ever adds; an older host ignores it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mentioned_connectors: Vec<MentionedConnector>,
     },
 
     /// Tell a session something the system hosting it says: a job finished,
@@ -667,6 +685,7 @@ mod tests {
             steer: false,
             ask_every_tool: false,
             ocr_model: None,
+            mentioned_connectors: Vec::new(),
         };
         match control_command_to_kernel_event(&cmd) {
             Some(sven_hsm::Event::UserMessage { text }) => assert_eq!(text, "do the thing"),
@@ -697,9 +716,52 @@ mod tests {
             steer: false,
             ask_every_tool: false,
             ocr_model: None,
+            mentioned_connectors: Vec::new(),
         })
         .unwrap();
         assert!(plain.get("ocr_model").is_none());
+    }
+
+    /// The apps the person named ride along an input as the server writes
+    /// them, and an input that names none says nothing of them.
+    #[test]
+    fn a_servers_input_names_the_connectors_the_person_mentioned() {
+        let parsed: ControlCommand = serde_json::from_value(serde_json::json!({
+            "type": "send_input",
+            "session_id": "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10",
+            "text": "@iris what changed?",
+            "mentioned_connectors": [
+                {"name": "Iris", "account": "main", "tool_prefix": "iris_main__"}
+            ],
+        }))
+        .unwrap();
+        let ControlCommand::SendInput {
+            mentioned_connectors,
+            ..
+        } = parsed
+        else {
+            panic!("a send_input");
+        };
+        assert_eq!(
+            mentioned_connectors,
+            [MentionedConnector {
+                name: "Iris".into(),
+                account: "main".into(),
+                tool_prefix: "iris_main__".into(),
+            }]
+        );
+        let plain = serde_json::to_value(ControlCommand::SendInput {
+            session_id: Uuid::nil(),
+            text: "x".into(),
+            answer_id: None,
+            attachments: Vec::new(),
+            steer: false,
+            ask_every_tool: false,
+            ocr_model: None,
+            mentioned_connectors: Vec::new(),
+        })
+        .unwrap();
+        assert!(plain.get("mentioned_connectors").is_none());
     }
 
     /// A job's end goes up as the server reads it, spelled out.
@@ -746,6 +808,7 @@ mod tests {
             steer: false,
             ask_every_tool: false,
             ocr_model: None,
+            mentioned_connectors: Vec::new(),
         })
         .unwrap();
         assert!(plain.get("attachments").is_none());
@@ -990,6 +1053,7 @@ mod tests {
                 steer: false,
                 ask_every_tool: false,
                 ocr_model: None,
+                mentioned_connectors: Vec::new(),
             }),
             Some(sid)
         );

@@ -222,6 +222,20 @@ pub fn sign_in_notice(connection: &sven_mcp_client::AccountConnection) -> String
     )
 }
 
+/// The start of the tool names of the apps a person named, from what the
+/// server says of them (`<app>_<account>__`, a tool's name as the server
+/// offers it, less the tool): as the session names those tools
+/// (`connectors-<app>_<account>__<tool>`). What cannot be the start of a
+/// name, and an empty claim that would name every tool, is left out.
+#[must_use]
+pub fn mentioned_tool_prefixes(offered: &[String]) -> Vec<String> {
+    offered
+        .iter()
+        .filter(|prefix| sven_tool_api::mentions::is_tool_prefix(prefix))
+        .map(|prefix| format!("{SERVER}-{prefix}"))
+        .collect()
+}
+
 /// The services and accounts behind the `connectors` server's tools, from
 /// the tool names (`connectors-<service>_<account>__<tool>`): what a list
 /// of the account's servers shows.
@@ -306,6 +320,19 @@ mod tests {
         assert_eq!(
             account_target(&["https://a.example/mcp".into(), "extra".into()]),
             None
+        );
+    }
+
+    #[test]
+    fn a_mentioned_apps_prefix_is_the_start_of_its_tools_names_in_the_session() {
+        let said = |p: &[&str]| p.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            mentioned_tool_prefixes(&said(&["iris_main__", "github_work__"])),
+            ["connectors-iris_main__", "connectors-github_work__"]
+        );
+        assert!(
+            mentioned_tool_prefixes(&said(&["", "a b", "../x", "*"])).is_empty(),
+            "an empty claim would name every tool of the server"
         );
     }
 

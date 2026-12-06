@@ -43,6 +43,7 @@ use std::sync::{Arc, RwLock, Weak};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sven_hsm::ToolCallId;
+use sven_tool_api::mentions::{MentionedTools, MAX_TOOLS_PER_PREFIX};
 use sven_tool_api::{Tool, ToolCall};
 use sven_vocab::{AgentMode, ToolSchema};
 
@@ -232,6 +233,39 @@ impl ToolRegistry {
         self.preloaded.read().map(|p| p.clone()).unwrap_or_default()
     }
 
+    /// Carries the prefixes of the tools a person mentioned from the host to
+    /// the turn executor, which loads the matching tools as the person's own
+    /// load ([`Self::mention_activations`]). The registry offers nothing
+    /// by them itself: a mention is a load, kept in the session's state.
+    pub fn set_mentions(&mut self, mentioned: MentionedTools) {
+        self.mentioned = mentioned;
+    }
+
+    /// The deferred tools the person's mentions name that `all_tools_mode`
+    /// offers, in the order of the mentions and by name within each, at most
+    /// [`MAX_TOOLS_PER_PREFIX`] of each prefix: what the executor adds to the
+    /// session's loaded tools. Empty when every tool is offered anyway.
+    #[must_use]
+    pub fn mention_activations(&self, all_tools_mode: &str) -> Vec<String> {
+        let prefixes = self.mentioned.prefixes();
+        if prefixes.is_empty()
+            || all_tools_mode.is_empty()
+            || self.disclosure == Disclosure::Full
+            || self.get(DISCOVERY_TOOL).is_none()
+        {
+            return Vec::new();
+        }
+        let mode = AgentMode::from_name(all_tools_mode).unwrap_or(AgentMode::Agent);
+        let in_mode = tools_in_mode(&self.tools, mode);
+        let mut deferred: Vec<&str> = in_mode
+            .iter()
+            .filter(|t| !is_core(t.as_ref()))
+            .map(|t| t.name())
+            .collect();
+        deferred.sort_unstable();
+        mentioned_names(deferred.into_iter(), &prefixes)
+    }
+
     /// The tools, and the definitions, one model request carries.
     ///
     /// Named tools win; else the mode's tools, which under deferral are the
@@ -347,6 +381,26 @@ impl ToolRegistry {
         }
         was_held
     }
+}
+
+/// The tools, of `names` in name order, a person mentioned: those starting
+/// with one of `prefixes`, in the order the prefixes were named, at most
+/// [`MAX_TOOLS_PER_PREFIX`] of each (an account that serves more leaves the
+/// rest to a search).
+fn mentioned_names<'a>(
+    names: impl Iterator<Item = &'a str> + Clone,
+    prefixes: &[String],
+) -> Vec<String> {
+    prefixes
+        .iter()
+        .flat_map(|prefix| {
+            names
+                .clone()
+                .filter(|name| name.starts_with(prefix.as_str()))
+                .take(MAX_TOOLS_PER_PREFIX)
+        })
+        .map(str::to_owned)
+        .collect()
 }
 
 fn tools_in_mode(tools: &ToolTable, mode: AgentMode) -> Vec<Arc<dyn Tool>> {

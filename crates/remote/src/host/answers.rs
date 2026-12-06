@@ -43,6 +43,8 @@ pub(super) struct Input {
     pub ask_every_tool: bool,
     /// The OCR model the person prefers, when their service names it.
     pub ocr_model: Option<String>,
+    /// The connected apps the person named in it.
+    pub mentioned_connectors: Vec<sven_control::MentionedConnector>,
 }
 
 #[derive(Debug)]
@@ -189,6 +191,7 @@ mod tests {
             steer: false,
             ask_every_tool: false,
             ocr_model: None,
+            mentioned_connectors: Vec::new(),
         }
     }
 

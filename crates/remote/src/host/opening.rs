@@ -86,6 +86,16 @@ impl SessionActor {
         // The OCR model the person prefers, as the server says it with each
         // input, reads what no request names a model for.
         runtime.preferred_ocr_model = Some(self.ocr_model.clone());
+        // The tools of the apps the person names are offered in full.
+        runtime.mentioned_tools = Some(self.mentioned.clone());
+        let skills = runtime.skills.clone();
+        self.skills = Some(Arc::new(move || {
+            skills
+                .get()
+                .iter()
+                .map(|s| (s.command.clone(), s.description.clone()))
+                .collect()
+        }));
         // Its background commands are this session's, whatever controller
         // runs it.
         runtime.background_jobs = Some(Arc::clone(&self.jobs));

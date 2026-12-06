@@ -9,6 +9,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Added
+- **control**, **remote**, **tool-registry**: a server names the connected apps the person mentioned in a message (`mentioned_connectors` on `send_input`: `name`, `account`, `tool_prefix`); from that turn on the session's `connectors` tools that start with a prefix are offered in full beside the loaded ones, bounded to 40 per prefix and 32 prefixes, with no `tools` search (`sven_tool_api::mentions::MentionedTools`, `ToolRegistry::set_mentions`, `RuntimeContext::mentioned_tools`), and that turn's message ends with a note of the apps named and the names and descriptions of the skills they serve, never changing the person's own text. Absent, nothing changes; an older host ignores the field.
+
 ### Changed
 - **mcp**: a tool result with structured content reaches the model once, as its JSON, in place of the text sent beside it (the specification's copy for text-only clients, or a server's digest of it), so a following call gets exact ids and values and the model does not read the same data twice. A result without structured content is passed on as before; images, audio and resources are kept.
 

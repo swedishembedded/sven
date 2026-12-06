@@ -28,6 +28,7 @@ pub use search::{Bm25Ranker, PreparedRanking, RankedTool, RankingParams, ToolRan
 // Re-export the tool-api vocabulary a registry consumer typically needs
 // alongside the registry itself, so `sven_tool_registry::{Tool, ToolCall,
 // ApprovalPolicy, ...}` works without an extra `sven-tool-api` dependency.
+pub use sven_tool_api::mentions::{MentionedTools, MAX_TOOLS_PER_PREFIX};
 pub use sven_tool_api::{
     ApprovalPolicy, OutputCategory, PermissionRequester, Tool, ToolCall, ToolCapability,
     ToolDisplay, ToolDisplayRegistry, ToolOutput, ToolOutputPart,

@@ -18,6 +18,7 @@ pub mod events;
 pub mod files;
 pub mod grep_match;
 pub mod jobs;
+pub mod mentions;
 pub mod nested_calls;
 pub mod params;
 pub mod path_scope;

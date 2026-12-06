@@ -84,6 +84,9 @@ pub struct ToolRegistry {
     /// Deferred tools offered in full from the first request; see
     /// [`ToolRegistry::set_preload`]. Shared with the [`crate::ToolCatalog`].
     pub(crate) preloaded: Arc<RwLock<Vec<String>>>,
+    /// Tools offered in full because the person named their app; see
+    /// [`ToolRegistry::set_mentions`].
+    pub(crate) mentioned: sven_tool_api::mentions::MentionedTools,
     /// Calls whose arguments the model garbled beyond repair, with the reason
     /// each is not run; see [`ToolRegistry::refuse_unparsed`].
     refused: std::sync::Mutex<crate::refusal::Refused>,
@@ -109,6 +112,7 @@ impl ToolRegistry {
             disclosure: crate::Disclosure::default(),
             held_back: std::sync::Mutex::default(),
             preloaded: Arc::default(),
+            mentioned: sven_tool_api::mentions::MentionedTools::default(),
             refused: std::sync::Mutex::default(),
             display_registry: Arc::new(RwLock::new(ToolDisplayRegistry::new())),
             permission_requester: None,

@@ -51,6 +51,7 @@ pub use conversation_files::ShareReach;
 mod describe;
 mod hosted;
 mod inbox;
+mod mentions;
 mod opening;
 mod router;
 mod services;
@@ -267,6 +268,9 @@ enum SessionCommand {
     Close,
 }
 
+/// What lists a session's skills as (command, description).
+type SkillList = Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>;
+
 /// One session: its controller, created on the first input, and what it
 /// needs to create one.
 struct SessionActor {
@@ -277,6 +281,15 @@ struct SessionActor {
     /// The OCR model the person prefers, as the server says it with each
     /// input; shared with the session's `document_convert`.
     ocr_model: sven_tool_api::preference::PreferredModel,
+    /// The tools of the apps the person has named in their messages, which
+    /// the session's tool list offers in full; shared with its registry.
+    mentioned: sven_tool_api::mentions::MentionedTools,
+    /// What the agent is told of the apps named in the input being taken,
+    /// added to that turn's message only (`host/mentions.rs`).
+    mention_note: Option<String>,
+    /// The session's skills as (command, description), once its controller
+    /// is open.
+    skills: Option<SkillList>,
     /// The session's background commands: they outlive a rebuild of its
     /// controller, and end with the session (this actor dropped).
     jobs: Arc<sven_tool_api::jobs::JobTable>,
@@ -364,6 +377,9 @@ impl SessionActor {
             mode: AgentMode::Agent,
             model: None,
             ocr_model: sven_tool_api::preference::PreferredModel::default(),
+            mentioned: sven_tool_api::mentions::MentionedTools::default(),
+            mention_note: None,
+            skills: None,
             jobs,
             job_ends,
             history: Vec::new(),
@@ -559,6 +575,13 @@ impl SessionActor {
                 }
             }
         };
+        let mut input = input;
+        if let Some(note) = self.mention_note.take() {
+            if !input.text.is_empty() {
+                input.text.push_str("\n\n");
+            }
+            input.text.push_str(&note);
+        }
         if self.working {
             // A message steers the running turn only when it carries the same
             // authority: one someone else sent never rides on the owner's
@@ -599,6 +622,17 @@ impl SessionActor {
         if let Some(model) = &input.ocr_model {
             self.ocr_model.set(Some(model));
         }
+        let prefixes: Vec<String> = input
+            .mentioned_connectors
+            .iter()
+            .map(|c| c.tool_prefix.clone())
+            .collect();
+        self.mentioned
+            .add(sven_bootstrap::connectors::mentioned_tool_prefixes(
+                &prefixes,
+            ));
+        let skills = self.skills.as_ref().map(|list| list()).unwrap_or_default();
+        self.mention_note = mentions::note(&input.mentioned_connectors, &skills);
         self.asking = input.answer_id;
         self.asking_every_tool = input.ask_every_tool;
         self.expecting = false;
@@ -1505,6 +1539,7 @@ mod tests {
                 steer: false,
                 ask_every_tool: false,
                 ocr_model: None,
+                mentioned_connectors: Vec::new(),
             })
         };
         commands
@@ -1613,6 +1648,7 @@ mod tests {
             steer,
             ask_every_tool: false,
             ocr_model: None,
+            mentioned_connectors: Vec::new(),
         })
     }
 
@@ -1684,6 +1720,7 @@ mod tests {
             steer,
             ask_every_tool: true,
             ocr_model: None,
+            mentioned_connectors: Vec::new(),
         })
     }
 

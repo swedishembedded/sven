@@ -137,6 +137,20 @@ configuration; a message without the field leaves the choice as it was, and
 a blank one clears it. Any file of the session can be shared with the person
 as a download (`share_file`).
 
+A server may also name the connected apps the person mentioned in a message
+(`mentioned_connectors` on `send_input`: each one's `name`, `account` and
+`tool_prefix`, the start of its tools' names as the server offers them, such
+as `iris_main__`). From that turn on the tools of the `connectors` server that
+start with a prefix are in every request in full, so the agent calls them
+without a `tools` search or load: after the ones it loaded itself, at most 40
+for each prefix and 32 prefixes for the session; the ones nobody named stay
+deferred, and a later message that names none takes nothing away. For that
+turn only, the message the model reads ends with a short note naming the apps
+and, for each, the name and description of the session's skills whose
+directory starts with its prefix (at most 8 apps and 5 skills each, one plain
+bounded line apiece, the service's words kept as data); the person's own text
+is not changed. An older host ignores the field.
+
 A shell command the agent runs in the background (`shell` with `background`,
 [Tools](../reference/tools.md#shell)) leaves the conversation free while it
 runs; it ends with the session. When it ends, `sven rc` sends `job_ended`

@@ -92,6 +92,9 @@ pub struct AgentRuntimeContext {
     /// The OCR model the person prefers, as their service names it with each
     /// message; `None` outside such a session.
     pub preferred_ocr_model: Option<sven_tool_api::preference::PreferredModel>,
+    /// The tools a person named in their messages, which the session's tool
+    /// list offers in full without a search (`sven rc`); `None` elsewhere.
+    pub mentioned_tools: Option<sven_tool_api::mentions::MentionedTools>,
     /// The session's background commands, held by whoever owns the session
     /// so a rebuild of its tools leaves them running; `None` gives each
     /// tool registry a table of its own.

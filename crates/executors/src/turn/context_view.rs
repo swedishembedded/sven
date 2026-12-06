@@ -52,6 +52,19 @@ impl TurnExecutor {
 
         let mut activate = Vec::new();
         let mut active = req.active_tools.clone();
+        // What the person named is loaded as if they had loaded it: appended
+        // to the session's loaded tools, once, after the ones already there,
+        // so the list the provider cached stays a prefix. A state that names
+        // its own tools is offered exactly those.
+        if !self.no_tools && req.tools.is_empty() {
+            for name in self.tools.mention_activations(&req.all_tools_mode) {
+                if !active.contains(&name) {
+                    active.push(name.clone());
+                    activate.push(name);
+                }
+            }
+        }
+        let with_mentions = (active.clone(), activate.clone());
         if demotes && !active.iter().any(|n| n == EXPAND_TOOL_NAME) {
             active.push(EXPAND_TOOL_NAME.to_string());
             activate.push(EXPAND_TOOL_NAME.to_string());
@@ -59,8 +72,8 @@ impl TurnExecutor {
         let mut offered = offer(self, &active);
         if demotes && !offers_expansion(&offered) {
             view = None;
-            activate.clear();
-            offered = offer(self, &req.active_tools);
+            (active, activate) = with_mentions;
+            offered = offer(self, &active);
         }
         Planned {
             offered,

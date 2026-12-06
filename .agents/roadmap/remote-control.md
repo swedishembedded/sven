@@ -21,6 +21,10 @@ writer, read by `sven rc show [--follow]`.
 
 ## Not started (outside this release)
 
+- Skills of a mentioned app are listed from the skills the session already
+  discovered; a skill the `connectors` server serves after the session
+  opened is not named until the session's skills are refreshed.
+
 - Replicas that write: a person's message added offline and merged, which
   needs the server to authorize each update before the document can be the
   record itself.

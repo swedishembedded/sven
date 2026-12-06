@@ -342,3 +342,97 @@ fn preloading_reports_the_names_the_registry_does_not_have() {
         Some("task")
     );
 }
+
+fn mcp_stub(name: &'static str) -> Stub {
+    Stub {
+        mcp: true,
+        capability: ToolCapability::NetworkAccess,
+        ..stub(name)
+    }
+}
+
+/// A registry with the accounts' tools of a connectors server (`<server>-<account>__<tool>`).
+fn registry_with_accounts() -> ToolRegistry {
+    let mut reg = registry(Disclosure::Deferred);
+    for name in [
+        "connectors-iris_main__get_cv_spec",
+        "connectors-iris_main__list_claims",
+        "connectors-github_work__create_issue",
+        "connectors-github_home__create_issue",
+    ] {
+        reg.register(mcp_stub(name));
+    }
+    reg
+}
+
+#[test]
+fn a_mention_names_the_tools_to_load_and_offers_nothing_itself() {
+    let mut reg = registry_with_accounts();
+    let mentioned = sven_tool_registry::MentionedTools::default();
+    reg.set_mentions(mentioned.clone());
+    assert!(reg.mention_activations("agent").is_empty());
+    let before = names(&reg.offer(&offer(&[])).schemas)
+        .into_iter()
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+
+    mentioned.add(["connectors-iris_main__", "connectors-github_work__"]);
+    assert_eq!(
+        reg.mention_activations("agent"),
+        [
+            "connectors-iris_main__get_cv_spec",
+            "connectors-iris_main__list_claims",
+            "connectors-github_work__create_issue"
+        ],
+        "in the order mentioned, by name within each; the account nobody named is not there"
+    );
+    assert_eq!(
+        names(&reg.offer(&offer(&[])).schemas),
+        before,
+        "a request carries them only once they are loaded into the session"
+    );
+}
+
+#[test]
+fn a_mention_loads_nothing_where_every_tool_is_offered_or_the_prefix_names_nothing() {
+    let mut full = registry(Disclosure::Full);
+    full.register(mcp_stub("connectors-iris_main__get_cv_spec"));
+    let mentioned = sven_tool_registry::MentionedTools::default();
+    full.set_mentions(mentioned.clone());
+    mentioned.add(["connectors-iris_main__"]);
+    assert!(full.mention_activations("agent").is_empty());
+
+    let mut reg = registry_with_accounts();
+    reg.set_mentions(mentioned);
+    assert!(reg.mention_activations("").is_empty());
+    let other = sven_tool_registry::MentionedTools::default();
+    other.add(["connectors-nobody_main__", "web"]);
+    reg.set_mentions(other);
+    assert_eq!(
+        reg.mention_activations("agent"),
+        ["web_fetch"],
+        "a prefix names the tools it starts, core tools never"
+    );
+}
+
+#[test]
+fn a_prefix_loads_a_bounded_number_and_the_rest_stay_searchable() {
+    let mut reg = registry_with_accounts();
+    for n in 0..60 {
+        let name: &'static str =
+            Box::leak(format!("connectors-big_main__tool{n:02}").into_boxed_str());
+        reg.register(mcp_stub(name));
+    }
+    let mentioned = sven_tool_registry::MentionedTools::default();
+    reg.set_mentions(mentioned.clone());
+    mentioned.add(["connectors-big_main__"]);
+    let loaded = reg.mention_activations("agent");
+    assert_eq!(loaded.len(), sven_tool_registry::MAX_TOOLS_PER_PREFIX);
+    let listed: Vec<_> = reg
+        .catalog()
+        .deferred_descriptors(AgentMode::Agent)
+        .into_iter()
+        .map(|d| d.name)
+        .collect();
+    assert!(listed.contains(&"connectors-big_main__tool59".to_string()));
+}
