@@ -56,10 +56,14 @@ impl TurnExecutor {
         // there are now, appended to the session's loaded tools after the ones
         // already there, so the list the provider cached stays a prefix. The
         // mention is spent here; tools a server adds later need a new one. A
-        // state that names its own tools is offered exactly those.
+        // state that names its own tools is offered exactly those, and spends
+        // the mention without loading it, so it cannot surface in a later turn.
+        let prefixes = self
+            .mentions
+            .as_ref()
+            .map(MentionedTools::take)
+            .unwrap_or_default();
         if !self.no_tools && req.tools.is_empty() {
-            let prefixes = self.mentions.as_ref().map(MentionedTools::take);
-            let prefixes = prefixes.unwrap_or_default();
             for name in self
                 .tools
                 .mention_activations(&prefixes, &req.all_tools_mode)
@@ -120,4 +124,92 @@ impl TurnExecutor {
 /// Whether `offered` carries the expansion tool's definition.
 pub(super) fn offers_expansion(offered: &OfferedTools) -> bool {
     offered.schemas.iter().any(|s| s.name == EXPAND_TOOL_NAME)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
+    use serde_json::{json, Value};
+    use sven_tool_registry::{
+        ApprovalPolicy, Disclosure, Tool, ToolCall, ToolCapability, ToolOutput, ToolRegistry,
+        DISCOVERY_TOOL,
+    };
+
+    use super::*;
+    use crate::ThreadStore;
+
+    struct Named(&'static str, bool);
+
+    #[async_trait]
+    impl Tool for Named {
+        fn name(&self) -> &str {
+            self.0
+        }
+        fn description(&self) -> &str {
+            "A tool."
+        }
+        fn parameters_schema(&self) -> Value {
+            json!({"type": "object"})
+        }
+        fn default_policy(&self) -> ApprovalPolicy {
+            ApprovalPolicy::Auto
+        }
+        fn is_mcp(&self) -> bool {
+            self.1
+        }
+        fn kernel_capability(&self) -> ToolCapability {
+            ToolCapability::NetworkAccess
+        }
+        async fn execute(&self, call: &ToolCall) -> ToolOutput {
+            ToolOutput::ok(&call.id, "ran")
+        }
+    }
+
+    fn executor(mentioned: &MentionedTools) -> TurnExecutor {
+        let mut registry = ToolRegistry::new();
+        registry.register(Named(DISCOVERY_TOOL, false));
+        registry.register(Named("shell", false));
+        registry.register(Named("connectors-notes_main__get_note", true));
+        registry.set_disclosure(Disclosure::Deferred);
+        TurnExecutor::new(
+            Arc::new(sven_model_mock::MockProvider),
+            None,
+            Arc::new(registry),
+            Arc::new(Mutex::new(ThreadStore::new())),
+            Arc::new(Mutex::new(std::collections::HashMap::new())),
+            Arc::new(tokio::sync::Mutex::new(None)),
+        )
+        .with_mentions(Some(mentioned.clone()))
+    }
+
+    fn request(tools: &[&str]) -> TurnRequest {
+        TurnRequest {
+            tools: tools.iter().map(|t| (*t).to_string()).collect(),
+            all_tools_mode: "agent".into(),
+            ..TurnRequest::default()
+        }
+    }
+
+    /// A mention is acted on at the turn it was made in. A state that names
+    /// its own tools is offered exactly those, and the mention is spent
+    /// there too: it must not load the app's tools into a later, unrelated
+    /// turn.
+    #[test]
+    fn a_mention_is_spent_by_a_turn_whose_state_names_its_own_tools() {
+        let mentioned = MentionedTools::default();
+        let mut turn = executor(&mentioned);
+        mentioned.add(["connectors-notes_main__"]);
+
+        let named = turn.plan_request(&request(&["shell"]), &[]);
+        assert!(named.activate.is_empty(), "{:?}", named.activate);
+
+        let later = turn.plan_request(&request(&[]), &[]);
+        assert!(
+            later.activate.is_empty(),
+            "the mention leaked into a later turn: {:?}",
+            later.activate
+        );
+    }
 }
