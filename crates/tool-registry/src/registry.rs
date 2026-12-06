@@ -84,7 +84,9 @@ pub struct ToolRegistry {
     /// Deferred tools offered in full from the first request; see
     /// [`ToolRegistry::set_preload`]. Shared with the [`crate::ToolCatalog`].
     pub(crate) preloaded: Arc<RwLock<Vec<String>>>,
-    /// Tools offered in full because the person named their app; see
+    /// The starts of the tool names a person named, carried from the host to
+    /// the turn executor, which loads the matching tools into the session's
+    /// own loaded tools; the registry offers nothing by them itself. See
     /// [`ToolRegistry::set_mentions`].
     pub(crate) mentioned: sven_tool_api::mentions::MentionedTools,
     /// Calls whose arguments the model garbled beyond repair, with the reason

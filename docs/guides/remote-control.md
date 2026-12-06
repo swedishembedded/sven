@@ -140,7 +140,8 @@ as a download (`share_file`).
 A server may also name the connected apps the person mentioned in a message
 (`mentioned_connectors` on `send_input`: each one's `name`, `account` and
 `tool_prefix`, the start of its tools' names as the server offers them, such
-as `iris_main__`). From that turn on the tools of the `connectors` server that
+as `notes_main__`; one that does not end in `__` is not a whole account's
+and is ignored). From that turn on the tools of the `connectors` server that
 start with a prefix are in every request in full, so the agent calls them
 without a `tools` search or load: after the ones it loaded itself, at most 40
 for each prefix and 32 prefixes for the session; the ones nobody named stay

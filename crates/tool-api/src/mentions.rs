@@ -41,6 +41,15 @@ pub fn is_tool_prefix(prefix: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// Whether `prefix` is the start of one account's tool names as a service
+/// says it: `<app>_<account>__`, whole, so it can name the tools of no other
+/// account (`a` would name every app starting with that letter, and
+/// `notes_main` also `notes_main2__…`).
+#[must_use]
+pub fn is_account_prefix(prefix: &str) -> bool {
+    is_tool_prefix(prefix) && prefix.len() > 2 && prefix.ends_with("__")
+}
+
 impl MentionedTools {
     /// Adds the prefixes that can start a tool's name and are not kept yet,
     /// up to [`MAX_MENTIONED_PREFIXES`] in all; the rest are ignored.
@@ -90,11 +99,11 @@ mod tests {
     fn a_clone_sees_what_was_added_once_each_in_the_order_named() {
         let held = MentionedTools::default();
         let seen = held.clone();
-        held.add(["connectors-iris_main__", "connectors-github_work__"]);
-        held.add(["connectors-iris_main__"]);
+        held.add(["connectors-notes_main__", "connectors-github_work__"]);
+        held.add(["connectors-notes_main__"]);
         assert_eq!(
             seen.prefixes(),
-            ["connectors-iris_main__", "connectors-github_work__"]
+            ["connectors-notes_main__", "connectors-github_work__"]
         );
     }
 
@@ -111,6 +120,14 @@ mod tests {
         assert!(held.prefixes().is_empty());
         held.add(["ok-name_1__"]);
         assert_eq!(held.prefixes(), ["ok-name_1__"]);
+    }
+
+    #[test]
+    fn an_account_prefix_is_whole_so_it_names_one_accounts_tools() {
+        assert!(is_account_prefix("notes_main__"));
+        for partial in ["", "__", "n", "notes_main", "notes_main_", "notes main__"] {
+            assert!(!is_account_prefix(partial), "{partial:?}");
+        }
     }
 
     #[test]

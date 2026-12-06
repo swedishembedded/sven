@@ -62,27 +62,29 @@ impl SessionActor {
         let model = self.model_config()?;
         self.state(SessionState::Running).await;
         self.expect_ending();
-        if self.controller.is_none() && !input.images.is_empty() {
+        let mut input = input;
+        let opened = self.controller.is_none();
+        if opened {
             self.controller = Some(self.open_controller(model.clone()).await?);
+            // The session's skills are known from here: the first message is
+            // told of the apps it names, as every later one is when taken.
+            self.note_mentions(&mut input.text);
         }
-        match &mut self.controller {
-            Some(controller) if !input.images.is_empty() => {
-                let mut parts = vec![sven_model::ContentPart::text(input.text)];
-                parts.extend(input.images);
-                controller
-                    .submit_parts(parts, Some(self.mode), Some(model))
-                    .await?
-            }
-            Some(controller) => {
-                controller
-                    .submit(input.text, Some(self.mode), Some(model))
-                    .await?
-            }
-            None => {
-                let controller = self.open_controller(model).await?;
-                controller.post(input.text).await?;
-                self.controller = Some(controller);
-            }
+        let Some(controller) = &mut self.controller else {
+            anyhow::bail!("the session has no controller");
+        };
+        if !input.images.is_empty() {
+            let mut parts = vec![sven_model::ContentPart::text(input.text)];
+            parts.extend(input.images);
+            controller
+                .submit_parts(parts, Some(self.mode), Some(model))
+                .await?;
+        } else if opened {
+            controller.post(input.text).await?;
+        } else {
+            controller
+                .submit(input.text, Some(self.mode), Some(model))
+                .await?;
         }
         Ok(())
     }

@@ -284,9 +284,9 @@ struct SessionActor {
     /// The tools of the apps the person has named in their messages, which
     /// the session's tool list offers in full; shared with its registry.
     mentioned: sven_tool_api::mentions::MentionedTools,
-    /// What the agent is told of the apps named in the input being taken,
-    /// added to that turn's message only (`host/mentions.rs`).
-    mention_note: Option<String>,
+    /// The apps named in the input being taken, until that turn's message
+    /// is told of them ([`Self::note_mentions`]).
+    mention_named: Vec<sven_control::MentionedConnector>,
     /// The session's skills as (command, description), once its controller
     /// is open.
     skills: Option<SkillList>,
@@ -378,7 +378,7 @@ impl SessionActor {
             model: None,
             ocr_model: sven_tool_api::preference::PreferredModel::default(),
             mentioned: sven_tool_api::mentions::MentionedTools::default(),
-            mention_note: None,
+            mention_named: Vec::new(),
             skills: None,
             jobs,
             job_ends,
@@ -576,11 +576,10 @@ impl SessionActor {
             }
         };
         let mut input = input;
-        if let Some(note) = self.mention_note.take() {
-            if !input.text.is_empty() {
-                input.text.push_str("\n\n");
-            }
-            input.text.push_str(&note);
+        // A session without a controller does not know its skills yet: its
+        // first message is told of the apps once it is opened (`submit`).
+        if self.controller.is_some() {
+            self.note_mentions(&mut input.text);
         }
         if self.working {
             // A message steers the running turn only when it carries the same
@@ -617,6 +616,20 @@ impl SessionActor {
         }
     }
 
+    /// Ends `text` with what the agent is told of the apps named in the input
+    /// being taken (`host/mentions.rs`), once: the apps, and the skills each
+    /// serves as the session knows them now. The person's words stay as sent.
+    fn note_mentions(&mut self, text: &mut String) {
+        let named = std::mem::take(&mut self.mention_named);
+        let skills = self.skills.as_ref().map(|list| list()).unwrap_or_default();
+        if let Some(note) = mentions::note(&named, &skills) {
+            if !text.is_empty() {
+                text.push_str("\n\n");
+            }
+            text.push_str(&note);
+        }
+    }
+
     /// Takes one input of the server's, as the answer it names.
     async fn take(&mut self, input: answers::Input) {
         if let Some(model) = &input.ocr_model {
@@ -631,8 +644,7 @@ impl SessionActor {
             .add(sven_bootstrap::connectors::mentioned_tool_prefixes(
                 &prefixes,
             ));
-        let skills = self.skills.as_ref().map(|list| list()).unwrap_or_default();
-        self.mention_note = mentions::note(&input.mentioned_connectors, &skills);
+        self.mention_named.clone_from(&input.mentioned_connectors);
         self.asking = input.answer_id;
         self.asking_every_tool = input.ask_every_tool;
         self.expecting = false;
@@ -1220,6 +1232,56 @@ mod tests {
     }
 
     /// The conversation's turns; the session's own system prompt is not one.
+    /// The first message of a session names an app before the session has a
+    /// controller, so before its skills are known: the note is written once
+    /// they are, and still names the skills the app serves.
+    #[tokio::test]
+    async fn the_first_message_that_names_an_app_is_told_the_skills_it_serves() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = dir.path().join(".sven/skills/notes_main__guide");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: notes_main__guide\ndescription: \"How to file a note\"\n---\n\nBody.\n",
+        )
+        .unwrap();
+        let mut actor = idle_session(dir.path(), mock_config(), 0);
+        actor.scripted_model = Some(ModelConfig {
+            provider: "mock".into(),
+            name: "mock-model".into(),
+            ..ModelConfig::default()
+        });
+        actor
+            .take(answers::Input {
+                text: "file this".into(),
+                answer_id: Some("a".into()),
+                attachments: Vec::new(),
+                steer: false,
+                ask_every_tool: false,
+                ocr_model: None,
+                mentioned_connectors: vec![sven_control::MentionedConnector {
+                    name: "Notes".into(),
+                    account: "main".into(),
+                    tool_prefix: "notes_main__".into(),
+                }],
+            })
+            .await;
+        let controller = actor.controller.as_ref().expect("the session opened");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let said = loop {
+            let said = texts(&controller.history()).join("\n");
+            if said.contains("file this") || tokio::time::Instant::now() > deadline {
+                break said;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert!(said.contains("file this"), "{said}");
+        assert!(
+            said.contains("skill notes_main__guide: How to file a note"),
+            "{said}"
+        );
+    }
+
     fn texts(history: &[Message]) -> Vec<String> {
         history
             .iter()
