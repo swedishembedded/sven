@@ -594,7 +594,7 @@ mod tests {
     #[tokio::test]
     async fn a_server_that_cannot_announce_changes_has_its_prompts_listed_again_with_its_tools() {
         let (tx, mut rx) = mpsc::channel(8);
-        let tell = handler_for("iris", &tx);
+        let tell = handler_for("notes", &tx);
         let alive = Arc::new(AtomicBool::new(true));
         let still = alive.clone();
         let relist = tokio::spawn(async move {
@@ -609,8 +609,8 @@ mod tests {
         assert_eq!(
             first,
             [
-                ("iris".to_string(), ListChanged::Tools),
-                ("iris".to_string(), ListChanged::Prompts)
+                ("notes".to_string(), ListChanged::Tools),
+                ("notes".to_string(), ListChanged::Prompts)
             ]
         );
         alive.store(false, Ordering::SeqCst);

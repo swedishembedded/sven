@@ -355,8 +355,8 @@ fn mcp_stub(name: &'static str) -> Stub {
 fn registry_with_accounts() -> ToolRegistry {
     let mut reg = registry(Disclosure::Deferred);
     for name in [
-        "connectors-iris_main__get_cv_spec",
-        "connectors-iris_main__list_claims",
+        "connectors-notes_main__get_note",
+        "connectors-notes_main__list_notes",
         "connectors-github_work__create_issue",
         "connectors-github_home__create_issue",
     ] {
@@ -376,12 +376,12 @@ fn a_mention_names_the_tools_to_load_and_offers_nothing_itself() {
         .map(str::to_string)
         .collect::<Vec<_>>();
 
-    mentioned.add(["connectors-iris_main__", "connectors-github_work__"]);
+    mentioned.add(["connectors-notes_main__", "connectors-github_work__"]);
     assert_eq!(
         reg.mention_activations("agent"),
         [
-            "connectors-iris_main__get_cv_spec",
-            "connectors-iris_main__list_claims",
+            "connectors-notes_main__get_note",
+            "connectors-notes_main__list_notes",
             "connectors-github_work__create_issue"
         ],
         "in the order mentioned, by name within each; the account nobody named is not there"
@@ -396,10 +396,10 @@ fn a_mention_names_the_tools_to_load_and_offers_nothing_itself() {
 #[test]
 fn a_mention_loads_nothing_where_every_tool_is_offered_or_the_prefix_names_nothing() {
     let mut full = registry(Disclosure::Full);
-    full.register(mcp_stub("connectors-iris_main__get_cv_spec"));
+    full.register(mcp_stub("connectors-notes_main__get_note"));
     let mentioned = sven_tool_registry::MentionedTools::default();
     full.set_mentions(mentioned.clone());
-    mentioned.add(["connectors-iris_main__"]);
+    mentioned.add(["connectors-notes_main__"]);
     assert!(full.mention_activations("agent").is_empty());
 
     let mut reg = registry_with_accounts();

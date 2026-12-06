@@ -729,9 +729,9 @@ mod tests {
         let parsed: ControlCommand = serde_json::from_value(serde_json::json!({
             "type": "send_input",
             "session_id": "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10",
-            "text": "@iris what changed?",
+            "text": "@notes what changed?",
             "mentioned_connectors": [
-                {"name": "Iris", "account": "main", "tool_prefix": "iris_main__"}
+                {"name": "Notes", "account": "main", "tool_prefix": "notes_main__"}
             ],
         }))
         .unwrap();
@@ -745,9 +745,9 @@ mod tests {
         assert_eq!(
             mentioned_connectors,
             [MentionedConnector {
-                name: "Iris".into(),
+                name: "Notes".into(),
                 account: "main".into(),
-                tool_prefix: "iris_main__".into(),
+                tool_prefix: "notes_main__".into(),
             }]
         );
         let plain = serde_json::to_value(ControlCommand::SendInput {

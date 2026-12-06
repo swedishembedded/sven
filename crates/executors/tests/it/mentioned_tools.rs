@@ -98,8 +98,8 @@ async fn session(
         registry.register(Named(name, false));
     }
     for name in [
-        "connectors-iris_main__get_cv_spec",
-        "connectors-iris_main__list_claims",
+        "connectors-notes_main__get_note",
+        "connectors-notes_main__list_notes",
         "connectors-github_work__create_issue",
     ] {
         registry.register(Named(name, true));
@@ -153,8 +153,8 @@ async fn a_mention_appends_to_the_loaded_tools_and_a_later_load_follows_it() {
         "{first:?}"
     );
 
-    mentioned.add(["connectors-iris_main__"]);
-    ask(&rt, &seen, "@iris what changed?").await;
+    mentioned.add(["connectors-notes_main__"]);
+    ask(&rt, &seen, "@notes what changed?").await;
     let second = names(seen.lock().unwrap().last().unwrap());
     assert_eq!(
         &second[..first.len()],
@@ -164,8 +164,8 @@ async fn a_mention_appends_to_the_loaded_tools_and_a_later_load_follows_it() {
     assert_eq!(
         second[first.len()..],
         [
-            "connectors-iris_main__get_cv_spec",
-            "connectors-iris_main__list_claims"
+            "connectors-notes_main__get_note",
+            "connectors-notes_main__list_notes"
         ],
         "after what was loaded before"
     );
@@ -181,8 +181,8 @@ async fn a_mention_appends_to_the_loaded_tools_and_a_later_load_follows_it() {
     assert_eq!(third[second.len()..], ["task"]);
 
     // Mentioning again adds nothing.
-    mentioned.add(["connectors-iris_main__"]);
-    ask(&rt, &seen, "@iris again").await;
+    mentioned.add(["connectors-notes_main__"]);
+    ask(&rt, &seen, "@notes again").await;
     assert_eq!(names(seen.lock().unwrap().last().unwrap()), third);
     rt.abort();
 }
@@ -190,15 +190,15 @@ async fn a_mention_appends_to_the_loaded_tools_and_a_later_load_follows_it() {
 #[tokio::test]
 async fn the_mentioned_tools_belong_to_the_state_a_snapshot_restores() {
     let (rt, mentioned, seen) = session(&[]).await;
-    mentioned.add(["connectors-iris_main__"]);
-    ask(&rt, &seen, "@iris what changed?").await;
+    mentioned.add(["connectors-notes_main__"]);
+    ask(&rt, &seen, "@notes what changed?").await;
     let snapshot = rt.capture().await.expect("a snapshot");
     rt.abort();
     assert_eq!(
         snapshot.context.active_tools,
         [
-            "connectors-iris_main__get_cv_spec",
-            "connectors-iris_main__list_claims"
+            "connectors-notes_main__get_note",
+            "connectors-notes_main__list_notes"
         ]
     );
     let kept: Context =
