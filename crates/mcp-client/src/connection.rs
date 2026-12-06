@@ -18,13 +18,13 @@
 //! A [`Connection`] is cheap to clone (it holds the peer handle only), so the
 //! manager hands out clones and never holds its own lock across a call.
 //!
-//! A server's tool list is followed for as long as its connection lives
-//! ([`follow`]): one that announces changes (`tools.listChanged`) gets a
-//! `subscriptions/listen` stream, opened again with backoff whenever it ends
-//! and followed by a re-list each time, so a change made while it was down
-//! is still seen; one that refuses a stream (an older revision delivers its
-//! notifications unsolicited) or announces nothing is listed again every
-//! [`RELIST_EVERY`].
+//! A server's tool and prompt lists are followed for as long as its
+//! connection lives ([`follow`]): one that announces changes
+//! (`tools.listChanged`) gets a `subscriptions/listen` stream, opened again
+//! with backoff whenever it ends and followed by a re-list each time, so a
+//! change made while it was down is still seen; one that refuses a stream (an
+//! older revision delivers its notifications unsolicited) or announces
+//! nothing has both lists fetched again every [`RELIST_EVERY`].
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -163,12 +163,20 @@ async fn follow(service: std::sync::Weak<Service>, tell: Handler) {
 
 /// Lists the server again every [`RELIST_EVERY`] while its connection lives.
 async fn relist_until_dropped(service: &std::sync::Weak<Service>, tell: &Handler) {
+    relist_while(RELIST_EVERY, || service.strong_count() > 0, tell).await;
+}
+
+/// Asks for everything a server lists, its tools and its prompts, every
+/// `every` while `alive`: a server that cannot announce changes has its
+/// prompts followed as its tools are.
+async fn relist_while(every: Duration, alive: impl Fn() -> bool, tell: &Handler) {
     loop {
-        tokio::time::sleep(RELIST_EVERY).await;
-        if service.strong_count() == 0 {
+        tokio::time::sleep(every).await;
+        if !alive() {
             return;
         }
         tell.notify(ListChanged::Tools);
+        tell.notify(ListChanged::Prompts);
     }
 }
 
@@ -575,4 +583,40 @@ fn auth_required(error: &anyhow::Error) -> Option<AuthRequired> {
             _ => found(cause),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_server_that_cannot_announce_changes_has_its_prompts_listed_again_with_its_tools() {
+        let (tx, mut rx) = mpsc::channel(8);
+        let tell = handler_for("iris", &tx);
+        let alive = Arc::new(AtomicBool::new(true));
+        let still = alive.clone();
+        let relist = tokio::spawn(async move {
+            relist_while(
+                Duration::from_millis(5),
+                move || still.load(Ordering::SeqCst),
+                &tell,
+            )
+            .await
+        });
+        let first = [rx.recv().await.unwrap(), rx.recv().await.unwrap()];
+        assert_eq!(
+            first,
+            [
+                ("iris".to_string(), ListChanged::Tools),
+                ("iris".to_string(), ListChanged::Prompts)
+            ]
+        );
+        alive.store(false, Ordering::SeqCst);
+        tokio::time::timeout(Duration::from_secs(5), relist)
+            .await
+            .expect("stops once the connection is gone")
+            .unwrap();
+    }
 }
