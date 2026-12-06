@@ -234,10 +234,13 @@ impl Tool for ForwardedTool {
 /// An MCP tool result as sven's tool output: images and audio as
 /// themselves, an embedded resource as its text (or a note naming a binary
 /// one), a resource link as its URI. A structured result reaches the model
-/// once, as its JSON, in place of the text sent beside it: that text is a
-/// rendering of the same data (the specification's copy for clients that
-/// read text, or a digest), and the data carries the exact ids and values
-/// a following call needs. Without structured content the text is kept.
+/// once, as its JSON, which carries the exact ids and values a following call
+/// needs; text that is only that data again (the specification's copy for
+/// text-only clients) is not sent twice, and any other text is kept after it:
+/// a digest, a notice that the data is partial, the explanation of a failure.
+/// Without structured content every block is kept. Text is bounded where all
+/// tool output is (`agent.tool_result_token_cap`), the data as much as the
+/// rest.
 pub fn tool_output(call_id: &str, result: CallToolResult) -> ToolOutput {
     let structured = result.structured_content;
     let mut parts: Vec<ToolOutputPart> = Vec::new();
@@ -248,12 +251,20 @@ pub fn tool_output(call_id: &str, result: CallToolResult) -> ToolOutput {
         result
             .content
             .into_iter()
-            .filter(|block| structured.is_none() || !matches!(block, ContentBlock::Text(_)))
+            .filter(|block| !repeats(block, structured.as_ref()))
             .map(content_part),
     );
     let mut output = ToolOutput::with_parts(call_id, parts);
     output.is_error = result.is_error.unwrap_or(false);
     output
+}
+
+/// Whether `block` is text that is the JSON of `data` and nothing else.
+fn repeats(block: &ContentBlock, data: Option<&Value>) -> bool {
+    let (ContentBlock::Text(text), Some(data)) = (block, data) else {
+        return false;
+    };
+    serde_json::from_str::<Value>(&text.text).is_ok_and(|copy| copy == *data)
 }
 
 /// The most base64 of one image or sound kept from a tool's result; text
@@ -377,20 +388,17 @@ mod tests {
     }
 
     #[test]
-    fn a_structured_result_reaches_the_model_once_as_its_data_whatever_text_came_with_it() {
-        // The text a server sends beside structured content is a rendering of it (the spec's
-        // backwards-compatible copy, or a digest): the model gets the data, exactly, once.
-        let both = tool_output(
+    fn a_structured_result_reaches_the_model_once_as_its_data_beside_its_copy() {
+        // The spec's backwards-compatible text copy is the same data: the model gets it once,
+        // exactly, whatever its spacing or key order.
+        let copy = tool_output(
             "c1",
             result(serde_json::json!({
-                "content": [{ "type": "text", "text": "3 companies; the first is Acme" }],
-                "structuredContent": { "data": { "ids": ["a", "b", "c"] } }
+                "content": [{ "type": "text", "text": "{ \"ids\": [\"a\", \"b\"], \"n\": 2 }" }],
+                "structuredContent": { "n": 2, "ids": ["a", "b"] }
             })),
         );
-        assert_eq!(
-            texts(&both),
-            vec![r#"{"data":{"ids":["a","b","c"]}}"#.to_string()]
-        );
+        assert_eq!(texts(&copy), vec![r#"{"ids":["a","b"],"n":2}"#.to_string()]);
 
         // What is not text is kept beside it.
         let with_image = tool_output(
@@ -408,6 +416,49 @@ mod tests {
             .parts
             .iter()
             .any(|p| matches!(p, ToolOutputPart::Image(_))));
+    }
+
+    #[test]
+    fn text_that_says_more_than_the_data_is_kept_after_it() {
+        // A truncation notice or a digest is not the data: dropping it would hide that the data
+        // is partial.
+        let notice = tool_output(
+            "c4",
+            result(serde_json::json!({
+                "content": [
+                    { "type": "text", "text": "[showing 2 of 40 items]" },
+                    { "type": "text", "text": "{\"items\":[1,2]}" }
+                ],
+                "structuredContent": { "items": [1, 2] }
+            })),
+        );
+        assert_eq!(
+            texts(&notice),
+            vec![
+                r#"{"items":[1,2]}"#.to_string(),
+                "[showing 2 of 40 items]".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_call_keeps_its_explanation_beside_the_structured_data() {
+        let failed = tool_output(
+            "c5",
+            result(serde_json::json!({
+                "content": [{ "type": "text", "text": "quota exceeded; retry after 60 s" }],
+                "structuredContent": { "code": 429 },
+                "isError": true
+            })),
+        );
+        assert!(failed.is_error);
+        assert_eq!(
+            texts(&failed),
+            vec![
+                r#"{"code":429}"#.to_string(),
+                "quota exceeded; retry after 60 s".to_string()
+            ]
+        );
     }
 
     #[test]
