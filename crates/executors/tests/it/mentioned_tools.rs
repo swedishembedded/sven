@@ -92,6 +92,7 @@ async fn session(
     ErasedRuntime,
     MentionedTools,
     Arc<Mutex<Vec<sven_model::CompletionRequest>>>,
+    Arc<ToolRegistry>,
 ) {
     let mut registry = ToolRegistry::new();
     for name in [DISCOVERY_TOOL, "shell", "web_fetch", "task"] {
@@ -106,16 +107,17 @@ async fn session(
     }
     registry.set_disclosure(Disclosure::Deferred);
     let mentioned = MentionedTools::default();
-    registry.set_mentions(mentioned.clone());
     let seen = Arc::new(Mutex::new(Vec::new()));
+    let registry = Arc::new(registry);
     let turn = TurnExecutor::new(
         Arc::new(Recorder(Arc::clone(&seen))),
         None,
-        Arc::new(registry),
+        Arc::clone(&registry),
         Arc::new(Mutex::new(ThreadStore::new())),
         Arc::new(Mutex::new(std::collections::HashMap::new())),
         Arc::new(tokio::sync::Mutex::new(None)),
-    );
+    )
+    .with_mentions(Some(mentioned.clone()));
     let mut context = Context::new();
     context.activate_tools(&loaded.iter().map(|n| (*n).to_string()).collect::<Vec<_>>());
     let rt = ErasedRuntime::spawn(
@@ -125,7 +127,7 @@ async fn session(
         CompositeExecutorBuilder::default().with_turn(turn).build(),
         64,
     );
-    (rt, mentioned, seen)
+    (rt, mentioned, seen, registry)
 }
 
 async fn ask(rt: &ErasedRuntime, seen: &Mutex<Vec<sven_model::CompletionRequest>>, text: &str) {
@@ -144,7 +146,7 @@ async fn ask(rt: &ErasedRuntime, seen: &Mutex<Vec<sven_model::CompletionRequest>
 
 #[tokio::test]
 async fn a_mention_appends_to_the_loaded_tools_and_a_later_load_follows_it() {
-    let (rt, mentioned, seen) = session(&["web_fetch"]).await;
+    let (rt, mentioned, seen, _registry) = session(&["web_fetch"]).await;
     ask(&rt, &seen, "hello").await;
     let first = names(seen.lock().unwrap().last().unwrap());
     assert!(first.contains(&"web_fetch".to_string()));
@@ -189,7 +191,7 @@ async fn a_mention_appends_to_the_loaded_tools_and_a_later_load_follows_it() {
 
 #[tokio::test]
 async fn the_mentioned_tools_belong_to_the_state_a_snapshot_restores() {
-    let (rt, mentioned, seen) = session(&[]).await;
+    let (rt, mentioned, seen, _registry) = session(&[]).await;
     mentioned.add(["connectors-notes_main__"]);
     ask(&rt, &seen, "@notes what changed?").await;
     let snapshot = rt.capture().await.expect("a snapshot");
@@ -204,4 +206,36 @@ async fn the_mentioned_tools_belong_to_the_state_a_snapshot_restores() {
     let kept: Context =
         serde_json::from_value(serde_json::to_value(&snapshot.context).unwrap()).unwrap();
     assert_eq!(kept.active_tools, snapshot.context.active_tools);
+}
+
+#[tokio::test]
+async fn a_mention_loads_the_tools_there_are_then_and_not_those_a_server_adds_later() {
+    let (rt, mentioned, seen, registry) = session(&[]).await;
+    mentioned.add(["connectors-notes_main__"]);
+    ask(&rt, &seen, "@notes what changed?").await;
+    let first = names(seen.lock().unwrap().last().unwrap());
+
+    // The server announces another tool under the mentioned prefix.
+    let mut tools: Vec<Arc<dyn Tool>> = [
+        "connectors-notes_main__get_note",
+        "connectors-notes_main__list_notes",
+        "connectors-notes_main__delete_note",
+    ]
+    .into_iter()
+    .map(|n| Arc::new(Named(n, true)) as Arc<dyn Tool>)
+    .collect();
+    registry.replace_mcp_tools(std::mem::take(&mut tools));
+    ask(&rt, &seen, "anything new?").await;
+    assert_eq!(
+        names(seen.lock().unwrap().last().unwrap()),
+        first,
+        "a mention is one load, not a standing claim on the prefix"
+    );
+
+    // Mentioned again, it is loaded: a person's load, after the first ones.
+    mentioned.add(["connectors-notes_main__"]);
+    ask(&rt, &seen, "@notes again").await;
+    let third = names(seen.lock().unwrap().last().unwrap());
+    assert_eq!(third[first.len()..], ["connectors-notes_main__delete_note"]);
+    rt.abort();
 }

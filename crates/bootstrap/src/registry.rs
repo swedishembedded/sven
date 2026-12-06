@@ -323,12 +323,6 @@ pub fn build_tool_registry_with_integrations(
         ),
     };
 
-    // What a person names in their messages is offered in full; set before
-    // the registry's catalog is made from it.
-    if let Some(mentioned) = &sub_agent_runtime.mentioned_tools {
-        reg.set_mentions(mentioned.clone());
-    }
-
     // A profile without the full `context` tool still has to answer the
     // references a shortened result carries.
     if let Some(expander) = integrations.expander() {

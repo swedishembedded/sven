@@ -182,6 +182,9 @@ pub struct TurnExecutor {
     attachment_root: Option<std::path::PathBuf>,
     /// What each thread sent last, to tell where a segment ends.
     segments: segments::Segments,
+    /// The tools the person named, held by the host until the next request
+    /// loads them; see [`Self::with_mentions`].
+    mentions: Option<sven_tool_registry::MentionedTools>,
 }
 
 impl TurnExecutor {
@@ -217,6 +220,7 @@ impl TurnExecutor {
             time_notices: std::collections::HashMap::new(),
             attachment_root: None,
             segments: segments::Segments::default(),
+            mentions: None,
             no_tools: false,
             compaction: CompactionConfig::default(),
             cache_totals: Arc::new(Mutex::new(HashMap::new())),

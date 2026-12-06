@@ -21,6 +21,10 @@ writer, read by `sven rc show [--follow]`.
 
 ## Not started (outside this release)
 
+- A mention loads the tools there are at that turn; a tool a server adds
+  later under the prefix waits for a new mention (by design: a mention is one
+  load done by the person, not a standing claim).
+
 - Skills of a mentioned app are listed from the skills the session already
   discovered; a skill the `connectors` server serves after the session
   opened is not named until the session's skills are refreshed.

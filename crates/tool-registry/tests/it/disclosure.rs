@@ -365,20 +365,24 @@ fn registry_with_accounts() -> ToolRegistry {
     reg
 }
 
+fn said(prefixes: &[&str]) -> Vec<String> {
+    prefixes.iter().map(|p| (*p).to_string()).collect()
+}
+
 #[test]
 fn a_mention_names_the_tools_to_load_and_offers_nothing_itself() {
-    let mut reg = registry_with_accounts();
-    let mentioned = sven_tool_registry::MentionedTools::default();
-    reg.set_mentions(mentioned.clone());
-    assert!(reg.mention_activations("agent").is_empty());
+    let reg = registry_with_accounts();
+    assert!(reg.mention_activations(&[], "agent").is_empty());
     let before = names(&reg.offer(&offer(&[])).schemas)
         .into_iter()
         .map(str::to_string)
         .collect::<Vec<_>>();
 
-    mentioned.add(["connectors-notes_main__", "connectors-github_work__"]);
     assert_eq!(
-        reg.mention_activations("agent"),
+        reg.mention_activations(
+            &said(&["connectors-notes_main__", "connectors-github_work__"]),
+            "agent"
+        ),
         [
             "connectors-notes_main__get_note",
             "connectors-notes_main__list_notes",
@@ -397,19 +401,16 @@ fn a_mention_names_the_tools_to_load_and_offers_nothing_itself() {
 fn a_mention_loads_nothing_where_every_tool_is_offered_or_the_prefix_names_nothing() {
     let mut full = registry(Disclosure::Full);
     full.register(mcp_stub("connectors-notes_main__get_note"));
-    let mentioned = sven_tool_registry::MentionedTools::default();
-    full.set_mentions(mentioned.clone());
-    mentioned.add(["connectors-notes_main__"]);
-    assert!(full.mention_activations("agent").is_empty());
+    assert!(full
+        .mention_activations(&said(&["connectors-notes_main__"]), "agent")
+        .is_empty());
 
-    let mut reg = registry_with_accounts();
-    reg.set_mentions(mentioned);
-    assert!(reg.mention_activations("").is_empty());
-    let other = sven_tool_registry::MentionedTools::default();
-    other.add(["connectors-nobody_main__", "web"]);
-    reg.set_mentions(other);
+    let reg = registry_with_accounts();
+    assert!(reg
+        .mention_activations(&said(&["connectors-notes_main__"]), "")
+        .is_empty());
     assert_eq!(
-        reg.mention_activations("agent"),
+        reg.mention_activations(&said(&["connectors-nobody_main__", "web"]), "agent"),
         ["web_fetch"],
         "a prefix names the tools it starts, core tools never"
     );
@@ -423,10 +424,7 @@ fn a_prefix_loads_a_bounded_number_and_the_rest_stay_searchable() {
             Box::leak(format!("connectors-big_main__tool{n:02}").into_boxed_str());
         reg.register(mcp_stub(name));
     }
-    let mentioned = sven_tool_registry::MentionedTools::default();
-    reg.set_mentions(mentioned.clone());
-    mentioned.add(["connectors-big_main__"]);
-    let loaded = reg.mention_activations("agent");
+    let loaded = reg.mention_activations(&said(&["connectors-big_main__"]), "agent");
     assert_eq!(loaded.len(), sven_tool_registry::MAX_TOOLS_PER_PREFIX);
     let listed: Vec<_> = reg
         .catalog()

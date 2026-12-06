@@ -149,6 +149,8 @@ pub(crate) struct ExecutorParts {
     pub model_roles: Option<sven_turn::ModelResolver>,
     /// The run's deadline, when the host enforces one.
     pub time_budget: Option<sven_turn::TimeBudget>,
+    /// Where the host leaves the tools a person named, for the turn executor.
+    pub mentioned_tools: Option<sven_tool_registry::MentionedTools>,
 }
 
 /// A caller-supplied executor replaces the default composite wholesale;
@@ -181,6 +183,7 @@ pub(crate) fn compose(
         parts.cancel_handle,
     )
     .with_no_tools(parts.no_tools)
+    .with_mentions(parts.mentioned_tools)
     .with_compaction_config(parts.config.agent.compaction())
     .with_turn_limits(
         parts

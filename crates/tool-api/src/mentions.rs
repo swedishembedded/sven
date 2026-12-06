@@ -8,13 +8,14 @@
 // sending an email to info@swedishembedded.com.
 //! The tools a person named in their message, as the service they use says
 //! it with each message: the start of their names (`<server>-<account>__`),
-//! shared between the host that hears it and the registry that offers tools,
-//! so the tools are in the next request in full, with no search or load.
+//! handed from the host that hears it to the turn executor, which turns them
+//! into the tools there are at that turn and loads those, once: a mention is
+//! a load done by the person, not a standing claim on a prefix.
 
 use std::sync::{Arc, RwLock};
 
-/// The most prefixes a session keeps. The first ones stay: a session that
-/// has been told this many has been told enough to offer what it was asked.
+/// The most prefixes held for one turn. The first ones stay: a message that
+/// names this many has named enough to offer what it was asked.
 pub const MAX_MENTIONED_PREFIXES: usize = 32;
 
 /// The longest prefix kept; a tool's name is bounded well below it.
@@ -24,9 +25,8 @@ pub const MAX_PREFIX_BYTES: usize = 128;
 /// serves hundreds leaves the rest to a search, as any other deferred tool.
 pub const MAX_TOOLS_PER_PREFIX: usize = 40;
 
-/// The prefixes of the tool names a person mentioned, kept for the session
-/// (the set only grows, so the request keeps its shape). Clones share one
-/// set.
+/// The prefixes of the tool names a person mentioned, held until the turn
+/// executor takes them ([`Self::take`]). Clones share one queue.
 #[derive(Clone, Default)]
 pub struct MentionedTools(Arc<RwLock<Vec<String>>>);
 
@@ -51,7 +51,7 @@ pub fn is_account_prefix(prefix: &str) -> bool {
 }
 
 impl MentionedTools {
-    /// Adds the prefixes that can start a tool's name and are not kept yet,
+    /// Adds the prefixes that can start a tool's name and are not held yet,
     /// up to [`MAX_MENTIONED_PREFIXES`] in all; the rest are ignored.
     pub fn add<I, S>(&self, prefixes: I)
     where
@@ -73,13 +73,25 @@ impl MentionedTools {
         }
     }
 
-    /// The prefixes kept, in the order they were first named.
+    /// The prefixes held, in the order they were first named.
     #[must_use]
     pub fn prefixes(&self) -> Vec<String> {
         self.0
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Hands over the prefixes held and forgets them: each mention is acted
+    /// on once.
+    #[must_use]
+    pub fn take(&self) -> Vec<String> {
+        std::mem::take(
+            &mut *self
+                .0
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
     }
 }
 
@@ -94,6 +106,16 @@ impl std::fmt::Debug for MentionedTools {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_taken_is_forgotten_so_a_mention_is_acted_on_once() {
+        let held = MentionedTools::default();
+        held.add(["srv-a__"]);
+        assert_eq!(held.take(), ["srv-a__"]);
+        assert!(held.take().is_empty());
+        held.add(["srv-a__"]);
+        assert_eq!(held.take(), ["srv-a__"], "named again, it is held again");
+    }
 
     #[test]
     fn a_clone_sees_what_was_added_once_each_in_the_order_named() {

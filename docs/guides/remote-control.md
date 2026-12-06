@@ -141,11 +141,13 @@ A server may also name the connected apps the person mentioned in a message
 (`mentioned_connectors` on `send_input`: each one's `name`, `account` and
 `tool_prefix`, the start of its tools' names as the server offers them, such
 as `notes_main__`; one that does not end in `__` is not a whole account's
-and is ignored). From that turn on the tools of the `connectors` server that
-start with a prefix are in every request in full, so the agent calls them
-without a `tools` search or load: after the ones it loaded itself, at most 40
-for each prefix and 32 prefixes for the session; the ones nobody named stay
-deferred, and a later message that names none takes nothing away. For that
+and is ignored). At that turn the tools of the `connectors` server that
+start with a prefix are loaded into the session, once, as if the person had
+loaded them, so the agent calls them without a `tools` search: after the ones
+it loaded itself, at most 40 for each prefix and 32 prefixes in a message; the
+ones nobody named stay deferred, a later message that names none takes
+nothing away, and a tool the server adds under the prefix afterwards is
+loaded only when a message names the app again. For that
 turn only, the message the model reads ends with a short note naming the apps
 and, for each, the name and description of the session's skills whose
 directory starts with its prefix (at most 8 apps and 5 skills each, one plain

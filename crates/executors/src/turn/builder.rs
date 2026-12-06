@@ -27,6 +27,14 @@ impl TurnExecutor {
         self
     }
 
+    /// Where the host leaves the tools a person named: the next request
+    /// takes them and loads the tools they start, once.
+    #[must_use]
+    pub fn with_mentions(mut self, mentions: Option<sven_tool_registry::MentionedTools>) -> Self {
+        self.mentions = mentions;
+        self
+    }
+
     /// Configure proactive compaction (see [`CompactionConfig`]).
     #[must_use]
     pub fn with_compaction_config(mut self, compaction: CompactionConfig) -> Self {

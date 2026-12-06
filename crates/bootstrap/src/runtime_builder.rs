@@ -857,6 +857,7 @@ impl RuntimeBuilder {
                 tool_executor_override: self.tool_executor_override.take(),
                 reconcile_capabilities: harness_session,
                 time_budget: self.runtime_ctx.time_budget,
+                mentioned_tools: runtime.mentioned_tools.clone(),
             },
         );
 

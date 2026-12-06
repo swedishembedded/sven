@@ -16,7 +16,7 @@
 
 use sven_chunks::EXPAND_TOOL_NAME;
 use sven_model::Message;
-use sven_tool_registry::{OfferedTools, ToolOffer};
+use sven_tool_registry::{MentionedTools, OfferedTools, ToolOffer};
 use sven_vocab::{ContextView, TurnRequest};
 
 use super::TurnExecutor;
@@ -52,12 +52,18 @@ impl TurnExecutor {
 
         let mut activate = Vec::new();
         let mut active = req.active_tools.clone();
-        // What the person named is loaded as if they had loaded it: appended
-        // to the session's loaded tools, once, after the ones already there,
-        // so the list the provider cached stays a prefix. A state that names
-        // its own tools is offered exactly those.
+        // What the person named is loaded as if they had loaded it: the tools
+        // there are now, appended to the session's loaded tools after the ones
+        // already there, so the list the provider cached stays a prefix. The
+        // mention is spent here; tools a server adds later need a new one. A
+        // state that names its own tools is offered exactly those.
         if !self.no_tools && req.tools.is_empty() {
-            for name in self.tools.mention_activations(&req.all_tools_mode) {
+            let prefixes = self.mentions.as_ref().map(MentionedTools::take);
+            let prefixes = prefixes.unwrap_or_default();
+            for name in self
+                .tools
+                .mention_activations(&prefixes, &req.all_tools_mode)
+            {
                 if !active.contains(&name) {
                     active.push(name.clone());
                     activate.push(name);
