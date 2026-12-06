@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-06
+
 ### Added
 - **control**, **remote**, **tool-registry**: a server names the connected apps the person mentioned in a message (`mentioned_connectors` on `send_input`: `name`, `account`, `tool_prefix`); at that turn the `connectors` tools there are that start with a prefix are loaded into the session once, as if the person had loaded them (append-only, deduplicated, restored by a snapshot), bounded to 40 per prefix and 32 prefixes, with no `tools` search; a tool a server adds later under the prefix needs a new mention (`sven_tool_api::mentions::MentionedTools`, `TurnExecutor::with_mentions`, `RuntimeContext::mentioned_tools`), and that turn's message ends with a note of the apps named and the names and descriptions of the skills they serve, never changing the person's own text. A `tool_prefix` names one whole account (it ends in `__`); any other is ignored. Absent, nothing changes; an older host ignores the field.
 
