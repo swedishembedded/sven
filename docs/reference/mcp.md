@@ -102,7 +102,12 @@ and lists them again when the server says they changed.
   themselves, an embedded resource as its text, a resource link as its URI,
   and a structured result as JSON when the server sent nothing else.
 - A prompt is a slash command named `/<server>/<prompt>` in the TUI, with the
-  prompt's arguments completed as `<name>`.
+  prompt's arguments completed as `<name>` (required) or `[name]` (optional).
+  Arguments bind by name with `name=value` or `--name value`; the free text
+  left over fills the required arguments, one word each, the last required
+  one taking the whole remainder. With no required argument left, the first
+  open argument takes the remainder, so an unquoted `/server/search find me
+  jobs` sends `find me jobs` whole. Quote a value to keep it one word.
 
 ### Files
 
