@@ -23,5 +23,6 @@ sha2          = { workspace = true }
 hex           = { workspace = true }
 
 [dev-dependencies]
+sven-test-support = { path = "../test-support" }
 serde_yaml = { workspace = true }
 tempfile = { workspace = true }

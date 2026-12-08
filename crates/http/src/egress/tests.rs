@@ -4,8 +4,7 @@
 
 use super::*;
 use crate::model_client_builder;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use sven_test_support::http::{Response, Server};
 
 fn policy(yaml_hosts: &[&str]) -> EgressPolicy {
     EgressPolicy::from_config(&NetworkConfig {
@@ -90,32 +89,9 @@ fn a_malformed_configuration_fails_at_startup() {
     .contains("no certificate"));
 }
 
-/// Answers one request per connection with `reply`; returns the address and
-/// the first request line it saw.
-async fn server(reply: &'static str) -> (SocketAddr, tokio::sync::mpsc::Receiver<String>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (tx, rx) = tokio::sync::mpsc::channel(8);
-    tokio::spawn(async move {
-        loop {
-            let Ok((mut stream, _)) = listener.accept().await else {
-                return;
-            };
-            let tx = tx.clone();
-            tokio::spawn(async move {
-                let mut buf = vec![0u8; 4096];
-                let n = stream.read(&mut buf).await.unwrap_or(0);
-                let head = String::from_utf8_lossy(&buf[..n]).to_string();
-                let _ = tx.send(head.lines().next().unwrap_or("").to_string()).await;
-                let body = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
-                    reply.len()
-                );
-                let _ = stream.write_all(body.as_bytes()).await;
-            });
-        }
-    });
-    (addr, rx)
+/// Answers every request with `reply`.
+fn server(reply: &'static str) -> Server {
+    Server::reply(Response::new(200).body(reply))
 }
 
 fn client(p: &EgressPolicy) -> reqwest::Client {
@@ -124,12 +100,13 @@ fn client(p: &EgressPolicy) -> reqwest::Client {
 
 #[tokio::test]
 async fn an_allowed_local_server_is_reached_and_everything_else_refused() {
-    let (addr, mut seen) = server("hello").await;
+    let upstream = server("hello");
+    let addr = upstream.addr();
     let p = policy(&[&format!("127.0.0.1:{}", addr.port())]);
     let c = client(&p);
     let ok = c.get(format!("http://{addr}/a")).send().await.unwrap();
     assert_eq!(ok.text().await.unwrap(), "hello");
-    assert_eq!(seen.recv().await.unwrap(), "GET /a HTTP/1.1");
+    assert_eq!(upstream.requests()[0].request_line(), "GET /a HTTP/1.1");
 
     // Another port on the same address, an IP literal and a name: all refused,
     // and the server never sees a connection.
@@ -145,24 +122,19 @@ async fn an_allowed_local_server_is_reached_and_everything_else_refused() {
             "{target}: {text}"
         );
     }
-    assert!(seen.try_recv().is_err());
+    assert_eq!(
+        upstream.requests().len(),
+        1,
+        "only the allowed request arrived"
+    );
 }
 
 #[tokio::test]
 async fn a_redirect_out_of_the_list_is_refused() {
-    let (target, mut seen) = server("secret").await;
-    let location: &'static str = Box::leak(
-        format!("HTTP/1.1 302 Found\r\nlocation: http://{target}/\r\ncontent-length: 0\r\n\r\n")
-            .into_boxed_str(),
-    );
-    let front = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let front_addr = front.local_addr().unwrap();
-    tokio::spawn(async move {
-        let (mut s, _) = front.accept().await.unwrap();
-        let mut b = [0u8; 1024];
-        let _ = s.read(&mut b).await;
-        let _ = s.write_all(location.as_bytes()).await;
-    });
+    let target = server("secret");
+    let front =
+        Server::reply(Response::new(302).header("location", format!("http://{}/", target.addr())));
+    let front_addr = front.addr();
     let p = policy(&[&format!("127.0.0.1:{}", front_addr.port())]);
     let err = client(&p)
         .get(format!("http://{front_addr}/"))
@@ -170,12 +142,13 @@ async fn a_redirect_out_of_the_list_is_refused() {
         .await
         .unwrap_err();
     assert!(crate::describe(&err).contains("refused"));
-    assert!(seen.try_recv().is_err());
+    assert!(target.requests().is_empty());
 }
 
 #[tokio::test]
 async fn a_mapped_name_reaches_the_local_emulator() {
-    let (addr, _seen) = server("emulated").await;
+    let emulator = server("emulated");
+    let addr = emulator.addr();
     let mut resolve = BTreeMap::new();
     resolve.insert("ntfy.sh".to_string(), "127.0.0.1".parse().unwrap());
     let p = EgressPolicy::from_config(&NetworkConfig {
@@ -197,10 +170,10 @@ async fn a_mapped_name_reaches_the_local_emulator() {
 
 #[tokio::test]
 async fn allowed_requests_go_through_the_proxy_and_refused_ones_never_do() {
-    let (proxy, mut seen) = server("via proxy").await;
+    let proxy = server("via proxy");
     let p = EgressPolicy::from_config(&NetworkConfig {
         allow_hosts: Some(vec!["emulated.test".into()]),
-        proxy: Some(format!("http://{proxy}")),
+        proxy: Some(format!("http://{}", proxy.addr())),
         ..NetworkConfig::default()
     })
     .unwrap();
@@ -215,12 +188,13 @@ async fn allowed_requests_go_through_the_proxy_and_refused_ones_never_do() {
         .unwrap();
     assert_eq!(body, "via proxy");
     assert_eq!(
-        seen.recv().await.unwrap(),
+        proxy.requests()[0].request_line(),
         "GET http://emulated.test/x HTTP/1.1"
     );
     assert!(c.get("http://other.test/").send().await.is_err());
-    assert!(
-        seen.try_recv().is_err(),
+    assert_eq!(
+        proxy.requests().len(),
+        1,
         "a refused destination reached the proxy"
     );
 }

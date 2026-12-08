@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use sven_test_support::http::{Response, Server};
 
 fn call(args: Value) -> ToolCall {
     ToolCall {
@@ -14,44 +14,19 @@ fn call(args: Value) -> ToolCall {
 }
 
 /// Echoes the request it received as the body of a 201.
-async fn echo_server() -> std::net::SocketAddr {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        loop {
-            let Ok((mut s, _)) = listener.accept().await else {
-                return;
-            };
-            tokio::spawn(async move {
-                let mut buf = vec![0u8; 8192];
-                let mut n = 0;
-                // Read until the body (after the blank line) is in.
-                loop {
-                    let k = s.read(&mut buf[n..]).await.unwrap_or(0);
-                    n += k;
-                    let seen = String::from_utf8_lossy(&buf[..n]).to_string();
-                    if k == 0
-                        || seen.contains("\r\n\r\n")
-                            && (seen.ends_with("ping") || !seen.starts_with("POST"))
-                    {
-                        break;
-                    }
-                }
-                let echoed = String::from_utf8_lossy(&buf[..n]).to_string();
-                let reply = format!(
-                    "HTTP/1.1 201 Created\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{echoed}",
-                    echoed.len()
-                );
-                let _ = s.write_all(reply.as_bytes()).await;
-            });
-        }
-    });
-    addr
+fn echo_server() -> Server {
+    Server::start(|request| {
+        let echoed = format!("{}\r\n\r\n{}", request.head, request.body_text());
+        Response::new(201)
+            .header("content-type", "text/plain")
+            .body(echoed)
+    })
 }
 
 #[tokio::test]
 async fn a_post_carries_method_headers_and_body_and_returns_status_and_headers() {
-    let addr = echo_server().await;
+    let server = echo_server();
+    let addr = server.addr();
     let out = HttpRequestTool::default()
         .execute(&call(json!({
             "url": format!("http://{addr}/topic"),
@@ -74,24 +49,10 @@ async fn a_post_carries_method_headers_and_body_and_returns_status_and_headers()
 
 #[tokio::test]
 async fn an_endless_answer_is_read_only_up_to_max_bytes() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(async move {
-        let (mut s, _) = listener.accept().await.unwrap();
-        let mut b = [0u8; 1024];
-        let _ = s.read(&mut b).await;
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n")
-            .await;
-        let chunk = vec![b'z'; 16 * 1024];
-        let mut sent = 0usize;
-        // Far past anything the caller asked for: the reader must hang up.
-        while s.write_all(&chunk).await.is_ok() && sent < 512 * 1024 * 1024 {
-            sent += chunk.len();
-        }
-        let _ = done_tx.send(sent);
-    });
+    // Far past anything the caller asked for: the reader must hang up.
+    let limit = 512 * 1024 * 1024;
+    let server = Server::reply(Response::endless(&[b'z'; 16 * 1024], limit));
+    let addr = server.addr();
     let out = HttpRequestTool::default()
         .execute(&call(
             json!({"url": format!("http://{addr}/"), "max_bytes": 1000}),
@@ -100,11 +61,17 @@ async fn an_endless_answer_is_read_only_up_to_max_bytes() {
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains("truncated"));
     assert!(out.content.matches('z').count() == 1000);
-    let sent = tokio::time::timeout(Duration::from_secs(10), done_rx)
-        .await
-        .expect("the server saw the client hang up")
-        .unwrap();
-    assert!(sent < 512 * 1024 * 1024);
+    let sent = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(&sent) = server.finished_streams().first() {
+                return sent;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the server saw the client hang up");
+    assert!(sent < limit);
 }
 
 #[tokio::test]
@@ -141,18 +108,8 @@ async fn bad_arguments_are_refused_before_anything_is_sent() {
 
 #[tokio::test]
 async fn a_refused_status_is_an_answer_and_an_unreachable_host_an_error() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let (mut s, _) = listener.accept().await.unwrap();
-        let mut b = [0u8; 1024];
-        let _ = s.read(&mut b).await;
-        let _ = s
-            .write_all(
-                b"HTTP/1.1 404 Not Found\r\ncontent-length: 4\r\nconnection: close\r\n\r\nnope",
-            )
-            .await;
-    });
+    let server = Server::reply(Response::new(404).body("nope"));
+    let addr = server.addr();
     let tool = HttpRequestTool::default();
     let out = tool
         .execute(&call(json!({"url": format!("http://{addr}/")})))

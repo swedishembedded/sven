@@ -218,6 +218,7 @@ impl ToolDisplay for WebFetchTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sven_test_support::http::{Response, Server};
 
     #[test]
     fn html_to_text_strips_tags() {
@@ -260,26 +261,12 @@ mod tests {
     /// one memory budget, and one page must not take it.
     #[tokio::test]
     async fn an_endless_page_is_read_only_up_to_the_cap() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0u8; 1024];
-            let _ = socket.read(&mut request).await;
-            let _ = socket
-                .write_all(
-                    b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\n",
-                )
-                .await;
-            let chunk = vec![b'a'; 64 * 1024];
-            // Far past the cap; the reader must stop and hang up first.
-            for _ in 0..(4 * MAX_BODY_BYTES / chunk.len()) {
-                if socket.write_all(&chunk).await.is_err() {
-                    return;
-                }
-            }
-        });
+        // Far past the cap; the reader must stop and hang up first.
+        let server = Server::reply(
+            Response::endless(&[b'a'; 64 * 1024], 4 * MAX_BODY_BYTES)
+                .header("content-type", "text/plain"),
+        );
+        let address = server.addr();
         let text = fetch_url(&format!("http://{address}/"), usize::MAX, false)
             .await
             .unwrap();

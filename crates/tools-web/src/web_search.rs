@@ -275,6 +275,7 @@ impl ToolDisplay for WebSearchTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sven_test_support::http::{Response, Server};
     use sven_tool_api::tool::Tool;
 
     #[test]
@@ -313,45 +314,12 @@ mod tests {
         );
     }
 
-    /// A one-request HTTP server: answers `status` with `body`, and hands
-    /// back the request it received (head and body, as text).
-    async fn one_answer(
-        status: u16,
-        body: &'static str,
-    ) -> (String, tokio::task::JoinHandle<String>) {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}/v1", listener.local_addr().unwrap());
-        let served = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = Vec::new();
-            let mut buf = [0u8; 4096];
-            loop {
-                let n = socket.read(&mut buf).await.unwrap();
-                request.extend_from_slice(&buf[..n]);
-                let text = String::from_utf8_lossy(&request);
-                if let Some(end) = text.find("\r\n\r\n") {
-                    let length = text[..end]
-                        .lines()
-                        .find_map(|l| {
-                            l.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .map(|v| v.trim().parse::<usize>().unwrap())
-                        })
-                        .unwrap_or(0);
-                    if request.len() >= end + 4 + length || n == 0 {
-                        break;
-                    }
-                }
-            }
-            let answer = format!(
-                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            socket.write_all(answer.as_bytes()).await.unwrap();
-            String::from_utf8_lossy(&request).into_owned()
-        });
-        (base, served)
+    /// A loopback server answering `status` with `body`, and the base URL
+    /// the tool is pointed at.
+    fn one_answer(status: u16, body: &'static str) -> (Server, String) {
+        let server = Server::reply(Response::json(status, body));
+        let base = format!("{}/v1", server.url());
+        (server, base)
     }
 
     fn sven_tool(base_url: String) -> WebSearchTool {
@@ -373,11 +341,10 @@ mod tests {
 
     #[tokio::test]
     async fn through_a_sven_service_it_posts_the_query_with_the_key_and_lists_the_results() {
-        let (base, served) = one_answer(
+        let (served, base) = one_answer(
             200,
             r#"{"results":[{"title":"Swedish Embedded","url":"https://swedishembedded.com/","description":"Firmware"}]}"#,
-        )
-        .await;
+        );
         let out = sven_tool(base)
             .execute(&call(
                 serde_json::json!({"query": "embedded rust", "count": 3}),
@@ -387,25 +354,30 @@ mod tests {
         assert!(out.content.contains("1. **Swedish Embedded**"));
         assert!(out.content.contains("https://swedishembedded.com/"));
         assert!(out.provenance.is_some());
-        let request = served.await.unwrap();
-        assert!(request.starts_with("POST /v1/search "), "{request}");
-        assert!(request
-            .to_ascii_lowercase()
-            .contains("authorization: bearer sk-sven-account"));
-        assert!(request.contains(r#""query":"embedded rust""#) && request.contains(r#""count":3"#));
+        let request = served.requests().remove(0);
+        assert!(
+            request.request_line().starts_with("POST /v1/search "),
+            "{}",
+            request.head
+        );
+        assert_eq!(
+            request.header("authorization"),
+            Some("Bearer sk-sven-account")
+        );
+        let body = request.body_text();
+        assert!(body.contains(r#""query":"embedded rust""#) && body.contains(r#""count":3"#));
     }
 
     #[tokio::test]
     async fn a_refusal_from_the_sven_service_reaches_the_agent_in_its_own_words() {
-        let (base, served) = one_answer(
+        let (served, base) = one_answer(
             402,
             r#"{"error":{"message":"the account does not have enough credit for this request","type":"insufficient_quota"}}"#,
-        )
-        .await;
+        );
         let out = sven_tool(base)
             .execute(&call(serde_json::json!({"query": "q"})))
             .await;
-        served.await.unwrap();
+        assert_eq!(served.requests().len(), 1, "the tool asked once");
         assert!(out.is_error);
         assert!(
             out.content.contains("does not have enough credit"),
@@ -419,11 +391,11 @@ mod tests {
     async fn an_answer_that_is_not_search_results_is_an_error_not_an_empty_search() {
         // A base URL that reaches a web page (a proxy's or the site's own)
         // instead of the API: success with nothing found would hide it.
-        let (base, served) = one_answer(200, "<html>sign in</html>").await;
+        let (served, base) = one_answer(200, "<html>sign in</html>");
         let out = sven_tool(base)
             .execute(&call(serde_json::json!({"query": "q"})))
             .await;
-        served.await.unwrap();
+        assert_eq!(served.requests().len(), 1, "the tool asked once");
         assert!(out.is_error, "{}", out.content);
         assert!(out.content.contains("search results"), "{}", out.content);
     }

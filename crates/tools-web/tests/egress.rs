@@ -8,90 +8,56 @@
 //! machine: refused destinations are never connected to, which the counting
 //! server proves.
 
-use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use serde_json::{json, Value};
 use sven_http::egress::{EgressPolicy, NetworkConfig};
+use sven_test_support::http::{Response, Server};
 use sven_tool_api::tool::{Tool, ToolCall};
 use sven_tools_web::{HttpRequestTool, WebFetchTool, WebSearchTool};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 struct World {
-    allowed: SocketAddr,
+    allowed: Server,
     /// A second local server the policy does not list.
-    forbidden: SocketAddr,
-    forbidden_hits: Arc<AtomicUsize>,
+    forbidden: Server,
 }
 
-async fn serve(hits: Arc<AtomicUsize>, body: &'static str) -> SocketAddr {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        loop {
-            let Ok((mut s, _)) = listener.accept().await else {
-                return;
-            };
-            hits.fetch_add(1, Ordering::SeqCst);
-            let mut b = [0u8; 2048];
-            let _ = s.read(&mut b).await;
-            let reply = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = s.write_all(reply.as_bytes()).await;
-        }
-    });
-    addr
-}
-
-/// The servers live on a runtime of their own thread, so they outlive any
-/// one test's runtime.
+/// The servers live as long as the process, so they outlive any one test's
+/// runtime; the policy is installed once, naming only the allowed one.
 fn world() -> &'static World {
     static WORLD: OnceLock<World> = OnceLock::new();
     WORLD.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()
-                .unwrap();
-            let world = rt.block_on(async {
-                let forbidden_hits = Arc::new(AtomicUsize::new(0));
-                let allowed = serve(Arc::new(AtomicUsize::new(0)), "allowed body").await;
-                let forbidden = serve(forbidden_hits.clone(), "SECRET").await;
-                World {
-                    allowed,
-                    forbidden,
-                    forbidden_hits,
-                }
-            });
-            let policy = EgressPolicy::from_config(&NetworkConfig {
-                allow_hosts: Some(vec![
-                    format!("127.0.0.1:{}", world.allowed.port()),
-                    "service.test".into(),
-                    "api.search.brave.com".into(),
-                ]),
-                resolve: [
-                    ("service.test".to_string(), "127.0.0.1".parse().unwrap()),
-                    // The fixed search endpoint, emulated locally.
-                    (
-                        "api.search.brave.com".to_string(),
-                        "127.0.0.1".parse().unwrap(),
-                    ),
-                ]
-                .into(),
-                ..NetworkConfig::default()
-            })
-            .unwrap();
-            sven_http::egress::install(policy).unwrap();
-            tx.send(world).unwrap();
-            // Park: dropping the runtime would stop the servers.
-            std::thread::park();
-        });
-        rx.recv().unwrap()
+        let world = World {
+            allowed: Server::reply(plain("allowed body")),
+            forbidden: Server::reply(plain("SECRET")),
+        };
+        let policy = EgressPolicy::from_config(&NetworkConfig {
+            allow_hosts: Some(vec![
+                format!("127.0.0.1:{}", world.allowed.port()),
+                "service.test".into(),
+                "api.search.brave.com".into(),
+            ]),
+            resolve: [
+                ("service.test".to_string(), "127.0.0.1".parse().unwrap()),
+                // The fixed search endpoint, emulated locally.
+                (
+                    "api.search.brave.com".to_string(),
+                    "127.0.0.1".parse().unwrap(),
+                ),
+            ]
+            .into(),
+            ..NetworkConfig::default()
+        })
+        .unwrap();
+        sven_http::egress::install(policy).unwrap();
+        world
     })
+}
+
+fn plain(body: &'static str) -> Response {
+    Response::new(200)
+        .header("content-type", "text/plain")
+        .body(body)
 }
 
 fn call(name: &str, args: Value) -> ToolCall {
@@ -109,7 +75,7 @@ async fn web_fetch_reaches_the_allowed_server_and_refuses_the_other() {
     let ok = fetch
         .execute(&call(
             "web_fetch",
-            json!({"url": format!("http://{}/", w.allowed)}),
+            json!({"url": format!("http://{}/", w.allowed.addr())}),
         ))
         .await;
     assert!(
@@ -118,11 +84,11 @@ async fn web_fetch_reaches_the_allowed_server_and_refuses_the_other() {
         ok.content
     );
 
-    let before = w.forbidden_hits.load(Ordering::SeqCst);
+    let before = w.forbidden.connections();
     let no = fetch
         .execute(&call(
             "web_fetch",
-            json!({"url": format!("http://{}/", w.forbidden)}),
+            json!({"url": format!("http://{}/", w.forbidden.addr())}),
         ))
         .await;
     assert!(
@@ -131,7 +97,7 @@ async fn web_fetch_reaches_the_allowed_server_and_refuses_the_other() {
         no.content
     );
     assert_eq!(
-        w.forbidden_hits.load(Ordering::SeqCst),
+        w.forbidden.connections(),
         before,
         "a refused fetch connected"
     );
@@ -141,9 +107,9 @@ async fn web_fetch_reaches_the_allowed_server_and_refuses_the_other() {
 async fn http_request_refuses_every_destination_outside_the_list() {
     let w = world();
     let tool = HttpRequestTool::default();
-    let before = w.forbidden_hits.load(Ordering::SeqCst);
+    let before = w.forbidden.connections();
     for url in [
-        format!("http://{}/", w.forbidden),
+        format!("http://{}/", w.forbidden.addr()),
         "https://example.com/".to_string(),
         "http://169.254.169.254/latest/meta-data/".to_string(),
         "http://localhost:1/".to_string(),
@@ -160,7 +126,7 @@ async fn http_request_refuses_every_destination_outside_the_list() {
             out.content
         );
     }
-    assert_eq!(w.forbidden_hits.load(Ordering::SeqCst), before);
+    assert_eq!(w.forbidden.connections(), before);
 }
 
 #[tokio::test]
@@ -221,7 +187,7 @@ async fn the_search_endpoint_is_governed_by_the_list_and_the_resolver() {
 #[tokio::test]
 async fn an_installed_policy_replaces_public_only() {
     let w = world();
-    let url = format!("http://{}/", w.allowed);
+    let url = format!("http://{}/", w.allowed.addr());
     let fetched = WebFetchTool::default()
         .public_only()
         .execute(&call("web_fetch", json!({"url": url})))
@@ -235,7 +201,7 @@ async fn an_installed_policy_replaces_public_only() {
         .public_only()
         .execute(&call(
             "http_request",
-            json!({"url": format!("http://{}/", w.forbidden)}),
+            json!({"url": format!("http://{}/", w.forbidden.addr())}),
         ))
         .await;
     assert!(requested.is_error && requested.content.contains("network.allow_hosts"));
