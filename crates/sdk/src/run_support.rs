@@ -16,34 +16,6 @@ use sven_hsm::ApprovalId;
 
 use crate::run::Decision;
 
-/// The context a session detects at `root`: git, CI, project knowledge, and
-/// the skills and sub-agents of the project. Those of the host user's home
-/// directory are read only when the application opted in
-/// ([`crate::EngineBuilder::host_instructions`]), so an embedded agent is not
-/// shaped by whichever user runs the process; of the skills found, only those
-/// of an origin the application allows are kept
-/// ([`crate::EngineBuilder::skill_origins`]).
-pub(crate) fn detect_context(
-    root: &std::path::Path,
-    engine: &crate::Engine,
-) -> sven_bootstrap::RuntimeContext {
-    let root = Some(root.to_path_buf());
-    let context = if engine.host_instructions() {
-        sven_bootstrap::RuntimeContext::auto_detect_at(root)
-    } else {
-        let skills = sven_workspace::discover_skills_anchored(root.as_deref(), None, false);
-        sven_bootstrap::RuntimeContext::auto_detect_with(
-            root,
-            sven_workspace::SharedSkills::new(skills),
-            sven_workspace::SharedAgents::new(Vec::new()),
-        )
-    };
-    if let Some(allowed) = engine.skill_origins() {
-        sven_workspace::retain_skill_origins(&context.skills, allowed);
-    }
-    context
-}
-
 /// What a run past its deadline is stopped with.
 pub(crate) const DEADLINE_REACHED: &str = "run deadline reached";
 /// What a run that spent its output-token budget is stopped with.

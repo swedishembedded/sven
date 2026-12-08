@@ -18,7 +18,9 @@ are held by review.
   agent loop.
 - Surfaces reach `RuntimeBuilder` only through `sven-frontend`'s
   `SessionController` (`crates/frontend/src/controller.rs`). The SDK builds its
-  own per-turn `Agent` and harness runs on it. `grep -rn "RuntimeBuilder::new"
+  own sessions on it - an `Agent`'s turns and harness runs - all through
+  `Engine::session_builder` (`crates/sdk/src/session.rs`), so an engine-wide
+  setting is applied once. `grep -rn "RuntimeBuilder::new"
   crates src` lists every construction site and is the completeness check for
   any change to how a session is assembled.
 

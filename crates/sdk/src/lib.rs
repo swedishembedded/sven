@@ -59,6 +59,7 @@ mod run;
 mod run_support;
 pub mod search;
 pub mod seat;
+mod session;
 mod state;
 mod transcript;
 

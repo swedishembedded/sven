@@ -6,7 +6,7 @@
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use sven_bootstrap::{RuntimeBuilder, RuntimeContext};
+use sven_bootstrap::RuntimeContext;
 use sven_hsm::{Event, InternalEvent};
 use sven_model::Message;
 use sven_session_model::reduce_history;
@@ -21,13 +21,14 @@ use sven_machines::machines::loop_core::MAX_ROUNDS_REACHED_FACT;
 use crate::engine::Engine;
 use crate::error::CallError;
 use crate::events::{EventStream, RunEvent, EVENT_CAPACITY};
-use crate::gates::{ask_through, forward, GateHandler, HumanGate};
+use crate::gates::{GateHandler, HumanGate};
 use crate::meter::Meter;
 use crate::method::{Method, Strategy};
 use crate::run::{Approval, Decision, Question, RunConclusion, RunId, RunOptions, RunOutcome};
 use crate::run_support::{
     parse_candidate, stop, Entry, TurnOptions, BUDGET_REACHED, DEADLINE_REACHED,
 };
+use crate::session::{answer_gates, project_context, SessionParts};
 use crate::state::AgentState;
 
 mod capture;
@@ -293,21 +294,13 @@ impl Agent {
         // A project root is discovered from the way the CLI discovers its
         // project, and confines the built-in tools; without one the session
         // knows no project at all.
-        let paths = self.engine.paths();
-        let discovered = match paths.root() {
-            Some(root) => crate::run_support::detect_context(root, &self.engine),
-            None => RuntimeContext::default(),
-        };
+        let discovered = project_context(&self.engine, self.engine.paths());
         let runtime_ctx = RuntimeContext {
             system_prompt_override: options
                 .role
                 .clone()
                 .or_else(|| self.engine.config().agent.system_prompt.clone()),
             no_tools: options.no_tools,
-            path_scope: paths,
-            // An embedded engine never opens the user's own memory store; a
-            // host that wants memory adds its tool with `Engine::builder().tool`.
-            memory_home: None,
             background_jobs: Some(Arc::clone(&self.jobs)),
             // A run that announces its deadline tells the model its time as
             // the headless runner does (`Time: U of T min used, ...` at the
@@ -397,36 +390,20 @@ impl Agent {
             ),
         };
 
-        // The turn executor parks the abort sender for the model call in
-        // flight here; taking it interrupts that call.
-        let abort_slot = Arc::new(tokio::sync::Mutex::new(None));
-        let mut builder = RuntimeBuilder::new(self.engine.config(), self.state.mode.clone())
-            .with_cancel_handle(Arc::clone(&abort_slot))
-            .with_decoding(bounds.decoding)
-            .with_allow_interactive_oauth(false)
-            .with_runtime_context(runtime_ctx)
+        let human = self.gates.clone().or_else(|| self.engine.human());
+        let (builder, abort_slot) = self.engine.session_builder(SessionParts {
+            config: self.engine.config(),
+            mode: self.state.mode.clone(),
+            runtime: runtime_ctx,
+            decoding: bounds.decoding,
+            extra_tools: self.extra_tools(),
+            human: human.clone(),
+        });
+        let mut builder = builder
             .with_context_facts(facts)
-            .with_builtin_tools(self.engine.toolset().builtin())
-            .with_extra_tools(self.extra_tools())
-            .with_initial_history(self.state.history.clone())
-            .with_approval_mode(self.engine.approvals().into());
-        if self.engine.parks_questions() {
-            builder = builder.with_parked_questions();
-        }
+            .with_initial_history(self.state.history.clone());
         if self.engine.parks_approvals() {
             builder = builder.with_parked_approvals();
-        }
-        let human = self.gates.clone().or_else(|| self.engine.human());
-        // The model's `ask_question` goes to the host's handler, unless the
-        // host chose to park it.
-        if let (Some(handler), false) = (&human, self.engine.parks_questions()) {
-            builder = builder.with_tool_question_tx(ask_through(Arc::clone(handler)));
-        }
-        if let Some(registry) = self.engine.machines() {
-            builder = builder.with_mode_registry(registry);
-        }
-        if let Some(provider) = self.engine.provider() {
-            builder = builder.with_shared_model_provider(provider);
         }
         if let Some(snapshot) = self.state.kernel.clone() {
             builder = builder.with_kernel_snapshot(snapshot);
@@ -443,10 +420,7 @@ impl Agent {
             Some(provider) => provider.model_name().to_string(),
             None => self.engine.config().model.name.clone(),
         });
-        match human {
-            Some(handler) => tokio::spawn(forward(bundle.channels, run_id, handler)),
-            None => tokio::spawn(bundle.channels.answer_unattended()),
-        };
+        answer_gates(bundle.channels, run_id, human);
 
         let mut observations = bundle.handle.subscribe_observations();
         // The history as seeded, so the store can be checked for this turn's

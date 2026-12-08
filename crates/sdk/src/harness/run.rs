@@ -8,7 +8,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use sven_bootstrap::{RuntimeBuilder, RuntimeContext};
 use sven_harness_runtime::{
     apply_to_snapshot, HarnessMachine, HarnessRunData, HarnessRunState, RunValues, TraceRecord,
     OUTCOME_FACT,
@@ -34,17 +33,18 @@ use super::trajectory::Evidence;
 use super::HarnessCheckpoint;
 use crate::engine::Engine;
 use crate::error::CallError;
-use crate::gates::{ask_through, forward};
 use crate::meter::Meter;
 use crate::run::{RunConclusion, RunOptions};
+use crate::session::{answer_gates, project_context, SessionParts};
 
 /// How many captures may be served with nothing processed in between
 /// before a resting run is judged stuck.
 const STALLED_CAPTURES: u32 = 128;
 
 /// The mode string a harness run builds under. The machine and its policy
-/// come from [`RuntimeBuilder::with_machine`]; the mode only picks the
-/// built-in tool profile's default, which the engine's toolset overrides.
+/// come from [`sven_bootstrap::RuntimeBuilder::with_machine`]; the mode
+/// only picks the built-in tool profile's default, which the engine's
+/// toolset overrides.
 const HARNESS_MODE: &str = "agent";
 
 /// One execution of a harness: an independent kernel session, run to a
@@ -319,17 +319,7 @@ impl HarnessRun {
             .clone()
             .unwrap_or_else(|| self.engine.paths());
         let root = paths.root().map(std::path::Path::to_path_buf);
-        let discovered = match paths.root() {
-            Some(root) => crate::run_support::detect_context(root, &self.engine),
-            None => RuntimeContext::default(),
-        };
-        let runtime_ctx = RuntimeContext {
-            path_scope: paths,
-            // An embedded engine never opens the user's own memory store; a
-            // host that wants memory adds its tool with `Engine::builder().tool`.
-            memory_home: None,
-            ..discovered
-        };
+        let runtime_ctx = project_context(&self.engine, paths);
 
         // The run's private directory, settled before anything is built on it.
         // A fresh run's data is built here because the document's scratchpad
@@ -368,29 +358,27 @@ impl HarnessRun {
             restored_state = Some(HarnessRunState::load(&restored.snapshot.context));
         }
 
-        // The turn executor parks the abort sender for the model call in
-        // flight here; taking it interrupts that call.
-        let abort_slot = Arc::new(tokio::sync::Mutex::new(None));
         // The children this run starts leave their records here, for the
         // trajectory to embed.
         let children = sven_bootstrap::child_records::ChildRecords::default();
         let trajectory_slot = live_trajectory::Slot::default();
-        let config = config_for(&self.plan, self.engine.config());
-        let mut builder = RuntimeBuilder::new(config, HARNESS_MODE)
-            .with_cancel_handle(Arc::clone(&abort_slot))
-            .with_decoding(bounds.decoding)
-            .with_child_records(children.clone())
-            .with_allow_interactive_oauth(false)
-            .with_runtime_context(runtime_ctx)
-            .with_audit_log_path(self.engine.audit_log_or(scratch.audit_log()))
-            .with_builtin_tools(self.engine.toolset().builtin())
-            .with_extra_tools(harness_tools(
+        let human = self.engine.human();
+        let (builder, abort_slot) = self.engine.session_builder(SessionParts {
+            config: config_for(&self.plan, self.engine.config()),
+            mode: HARNESS_MODE.to_string(),
+            runtime: runtime_ctx,
+            decoding: bounds.decoding,
+            extra_tools: harness_tools(
                 root.as_deref(),
                 &self.engine.config().tools.path_prefix,
                 self.engine.tools(),
                 live_trajectory::hook(&trajectory_slot),
-            ))
-            .with_approval_mode(self.engine.approvals().into())
+            ),
+            human: human.clone(),
+        });
+        let mut builder = builder
+            .with_child_records(children.clone())
+            .with_audit_log_path(self.engine.audit_log_or(scratch.audit_log()))
             .with_harnesses(self.engine.harness_registry())
             .with_required_mcp_servers(&super::run_support::named_mcp_servers(
                 &self.plan,
@@ -398,21 +386,6 @@ impl HarnessRun {
             ));
         if let Some(roles) = self.engine.model_roles() {
             builder = builder.with_model_roles(roles);
-        }
-        if self.engine.parks_questions() {
-            builder = builder.with_parked_questions();
-        }
-        let human = self.engine.human();
-        // The model's `ask_question` goes to the host's handler, unless the
-        // host chose to park it.
-        if let (Some(responder), false) = (&human, self.engine.parks_questions()) {
-            builder = builder.with_tool_question_tx(ask_through(Arc::clone(responder)));
-        }
-        if let Some(registry) = self.engine.machines() {
-            builder = builder.with_mode_registry(registry);
-        }
-        if let Some(provider) = self.engine.provider() {
-            builder = builder.with_shared_model_provider(provider);
         }
 
         // What starts (or continues) the machine. A fresh run is kicked with
@@ -494,14 +467,11 @@ impl HarnessRun {
             .build_session()
             .await
             .map_err(CallError::Infrastructure)?;
-        match human {
-            Some(handler) => tokio::spawn(forward(
-                session.channels,
-                crate::RunId::from_text(&self.run_id),
-                handler,
-            )),
-            None => tokio::spawn(session.channels.answer_unattended()),
-        };
+        answer_gates(
+            session.channels,
+            crate::RunId::from_text(&self.run_id),
+            human,
+        );
 
         let source = (reads_trajectory || self.item_conversations.is_some()).then(|| {
             Arc::new(live_trajectory::Source {
