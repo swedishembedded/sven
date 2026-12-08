@@ -139,7 +139,7 @@ pub fn write_atomic(target: &Path, bytes: &[u8], durability: Durability) -> io::
 
 /// `.<name>.tmp-<pid>-<n>` beside `target`: hidden from a directory listing
 /// that skips dot files, and never shared by two writes in flight.
-fn temp_path(target: &Path) -> PathBuf {
+pub(crate) fn temp_path(target: &Path) -> PathBuf {
     static WRITES: AtomicU64 = AtomicU64::new(0);
     let name = target
         .file_name()

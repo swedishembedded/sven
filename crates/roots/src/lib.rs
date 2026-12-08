@@ -21,7 +21,11 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 pub mod atomic;
+#[cfg(not(target_arch = "wasm32"))]
+mod atomic_async;
 pub use atomic::{write_atomic, AtomicFile, Durability};
+#[cfg(not(target_arch = "wasm32"))]
+pub use atomic_async::AsyncAtomicFile;
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 

@@ -8,5 +8,10 @@ license     = "Apache-2.0"
 [dependencies]
 dirs = { workspace = true }
 
+# Streaming writes; the browser build has no files to write.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true, features = ["fs", "io-util"] }
+
 [dev-dependencies]
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
