@@ -48,89 +48,10 @@ impl EffectExecutor for InternalExecutor {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use sven_hsm::{
-        Context, Effect, Event, Hsm, MachineId, ObservationSink, PermissionPolicy, Reaction,
-    };
-    use sven_kernel::{EffectExecutor, ErasedRuntime, EventSink};
+    use sven_hsm::Effect;
 
     use super::InternalExecutor;
-
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-    enum TS {
-        Top,
-        Idle,
-        Done,
-    }
-    struct OneShotMachine(MachineId);
-    impl OneShotMachine {
-        fn new() -> Self {
-            Self(MachineId::new())
-        }
-    }
-    impl sven_hsm::Machine for OneShotMachine {
-        type State = TS;
-        fn id(&self) -> MachineId {
-            self.0
-        }
-        fn top(&self) -> TS {
-            TS::Top
-        }
-        fn initial(&self) -> TS {
-            TS::Idle
-        }
-        fn superstate(&self, s: TS) -> TS {
-            match s {
-                TS::Top => TS::Top,
-                _ => TS::Top,
-            }
-        }
-        fn is_terminal(&self, s: TS) -> bool {
-            s == TS::Done
-        }
-        fn dispatch_state(&mut self, s: TS, e: &Event, ctx: &mut Context) -> Reaction<TS> {
-            match s {
-                TS::Top => Reaction::Handled(vec![]),
-                TS::Idle => {
-                    if e.is_lifecycle() {
-                        return Reaction::Handled(vec![]);
-                    }
-                    ctx.set_fact("received_event_kind", format!("{:?}", e.kind()));
-                    Reaction::Transition {
-                        target: TS::Done,
-                        effects: vec![],
-                        rationale: "got event".into(),
-                    }
-                }
-                TS::Done => Reaction::Handled(vec![]),
-            }
-        }
-    }
-
-    struct NoOpExec;
-    #[async_trait::async_trait]
-    impl EffectExecutor for NoOpExec {
-        async fn execute(&mut self, _: Effect, _: &EventSink, _: &ObservationSink) {}
-    }
-
-    async fn run_internal_effect(exec: &mut InternalExecutor, effect: Effect) -> String {
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
-        let sink = rt.sink();
-        exec.execute(effect, &sink, &sven_hsm::ObservationSink::default())
-            .await;
-        rt.wait_done().await;
-        let report = rt.join().await.unwrap();
-        report
-            .ctx
-            .fact("received_event_kind")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_else(|| "no event received".into())
-    }
+    use crate::one_shot::{answer_kind, assert_no_answer};
 
     #[tokio::test]
     async fn emit_internal_posts_custom_event() {
@@ -139,30 +60,11 @@ mod tests {
             name: "my_signal".into(),
             payload: json!({"data": 42}),
         };
-        let kind = run_internal_effect(&mut exec, effect).await;
-        assert_eq!(kind, "Custom");
+        assert_eq!(answer_kind(&mut exec, effect).await, "Custom");
     }
 
     #[tokio::test]
     async fn non_emit_internal_effect_is_ignored() {
-        let mut exec = InternalExecutor::new();
-        // PersistAudit should be silently ignored.
-        let effect = Effect::PersistAudit;
-
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
-        let sink = rt.sink();
-        exec.execute(effect, &sink, &sven_hsm::ObservationSink::default())
-            .await;
-
-        // The machine should NOT have transitioned since no event was emitted.
-        sven_rt::sleep(std::time::Duration::from_millis(20)).await;
-        assert!(!rt.status().done, "machine should still be in Idle");
-        rt.abort();
+        assert_no_answer(&mut InternalExecutor::new(), Effect::PersistAudit).await;
     }
 }

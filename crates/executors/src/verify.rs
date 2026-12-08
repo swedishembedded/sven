@@ -396,7 +396,7 @@ impl sven_kernel::EffectExecutor for VerifyExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sven_kernel::EffectExecutor;
+    use crate::one_shot::{answer, assert_no_answer};
 
     fn tempdir() -> tempfile::TempDir {
         tempfile::TempDir::new().expect("tempdir")
@@ -863,96 +863,11 @@ mod tests {
 
     // ── VerifyExecutor ──────────────────────────────────────────────────────
 
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-    enum TS {
-        Top,
-        Idle,
-        Done,
-    }
-    struct OneShotMachine(sven_hsm::MachineId);
-    impl OneShotMachine {
-        fn new() -> Self {
-            Self(sven_hsm::MachineId::new())
-        }
-    }
-    impl sven_hsm::Machine for OneShotMachine {
-        type State = TS;
-        fn id(&self) -> sven_hsm::MachineId {
-            self.0
-        }
-        fn top(&self) -> TS {
-            TS::Top
-        }
-        fn initial(&self) -> TS {
-            TS::Idle
-        }
-        fn superstate(&self, _s: TS) -> TS {
-            TS::Top
-        }
-        fn is_terminal(&self, s: TS) -> bool {
-            s == TS::Done
-        }
-        fn dispatch_state(
-            &mut self,
-            s: TS,
-            e: &sven_hsm::Event,
-            ctx: &mut sven_hsm::Context,
-        ) -> sven_hsm::Reaction<TS> {
-            match s {
-                TS::Top => sven_hsm::Reaction::Handled(vec![]),
-                TS::Idle => {
-                    if e.is_lifecycle() {
-                        return sven_hsm::Reaction::Handled(vec![]);
-                    }
-                    if let sven_hsm::Event::VerificationComplete { verdict } = e {
-                        ctx.set_fact("verdict", serde_json::to_value(verdict).unwrap());
-                    }
-                    sven_hsm::Reaction::Transition {
-                        target: TS::Done,
-                        effects: vec![],
-                        rationale: "got event".into(),
-                    }
-                }
-                TS::Done => sven_hsm::Reaction::Handled(vec![]),
-            }
-        }
-    }
-
-    struct NoOpExec;
-    #[async_trait::async_trait]
-    impl sven_kernel::EffectExecutor for NoOpExec {
-        async fn execute(
-            &mut self,
-            _: sven_hsm::Effect,
-            _: &sven_kernel::EventSink,
-            _: &sven_hsm::ObservationSink,
-        ) {
-        }
-    }
-
     async fn run_verify_effect(exec: &mut VerifyExecutor, spec: VerifierSpec) -> VerifierVerdict {
-        let rt = sven_kernel::ErasedRuntime::spawn(
-            Box::new(sven_hsm::Hsm::new(OneShotMachine::new())),
-            sven_hsm::Context::new(),
-            sven_hsm::PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
-        let sink = rt.sink();
-        exec.execute(
-            sven_hsm::Effect::Verify { spec },
-            &sink,
-            &sven_hsm::ObservationSink::default(),
-        )
-        .await;
-        rt.wait_done().await;
-        let report = rt.join().await.unwrap();
-        let verdict = report
-            .ctx
-            .fact("verdict")
-            .cloned()
-            .expect("verdict fact set");
-        serde_json::from_value(verdict).unwrap()
+        match answer(exec, sven_hsm::Effect::Verify { spec }).await {
+            sven_hsm::Event::VerificationComplete { verdict } => verdict,
+            other => panic!("expected VerificationComplete, got {other:?}"),
+        }
     }
 
     #[tokio::test]
@@ -988,25 +903,6 @@ mod tests {
     async fn verify_executor_ignores_non_verify_effects() {
         let dir = tempdir();
         let mut exec = VerifyExecutor::new(dir.path());
-        let rt = sven_kernel::ErasedRuntime::spawn(
-            Box::new(sven_hsm::Hsm::new(OneShotMachine::new())),
-            sven_hsm::Context::new(),
-            sven_hsm::PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
-        let sink = rt.sink();
-        exec.execute(
-            sven_hsm::Effect::PersistAudit,
-            &sink,
-            &sven_hsm::ObservationSink::default(),
-        )
-        .await;
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        assert!(
-            !rt.status().done,
-            "a non-Verify effect must not post anything"
-        );
-        rt.abort();
+        assert_no_answer(&mut exec, sven_hsm::Effect::PersistAudit).await;
     }
 }

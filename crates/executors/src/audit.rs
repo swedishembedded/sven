@@ -165,82 +165,13 @@ impl EffectExecutor for AuditExecutor {
 #[cfg(test)]
 mod tests {
     use sven_hsm::{
-        AuditRecord, AuditTrailHandle, Context, Effect, Event, EventKind, Hsm, MachineId,
-        ObservationSink, PermissionPolicy, Principal, Reaction, ToolAuditRecord, ToolCallId,
-        ToolCapability,
+        AuditRecord, AuditTrailHandle, Context, Effect, Event, EventKind, Hsm, ObservationSink,
+        PermissionPolicy, Principal, ToolAuditRecord, ToolCallId, ToolCapability,
     };
-    use sven_kernel::{EffectExecutor, ErasedRuntime, EventSink};
+    use sven_kernel::{EffectExecutor, EventSink};
 
     use super::{verify_chain, AuditExecutor, ChainedLine, GENESIS_HASH};
-
-    struct NoOpExec;
-    #[async_trait::async_trait]
-    impl EffectExecutor for NoOpExec {
-        async fn execute(&mut self, _: Effect, _: &EventSink, _: &ObservationSink) {}
-    }
-
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-    enum TS {
-        Top,
-        Idle,
-        Done,
-    }
-    struct TinyMachine(MachineId);
-    impl TinyMachine {
-        fn new() -> Self {
-            Self(MachineId::new())
-        }
-    }
-    impl sven_hsm::Machine for TinyMachine {
-        type State = TS;
-        fn id(&self) -> MachineId {
-            self.0
-        }
-        fn top(&self) -> TS {
-            TS::Top
-        }
-        fn initial(&self) -> TS {
-            TS::Idle
-        }
-        fn superstate(&self, s: TS) -> TS {
-            match s {
-                TS::Top => TS::Top,
-                _ => TS::Top,
-            }
-        }
-        fn is_terminal(&self, s: TS) -> bool {
-            s == TS::Done
-        }
-        fn dispatch_state(&mut self, s: TS, e: &Event, _ctx: &mut Context) -> Reaction<TS> {
-            match s {
-                TS::Top | TS::Done => Reaction::Handled(vec![]),
-                TS::Idle => {
-                    if e.is_lifecycle() {
-                        Reaction::Handled(vec![])
-                    } else {
-                        Reaction::Transition {
-                            target: TS::Done,
-                            effects: vec![],
-                            rationale: "done".into(),
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Spawns a throwaway runtime just to obtain a live `EventSink`.
-    fn sink_fixture() -> (ErasedRuntime, EventSink) {
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(TinyMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
-        let sink = rt.sink();
-        (rt, sink)
-    }
+    use crate::one_shot::{OneShot, OneShotMachine};
 
     async fn flush(exec: &mut AuditExecutor, sink: &EventSink) {
         exec.execute(Effect::PersistAudit, sink, &ObservationSink::default())
@@ -260,7 +191,8 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let log_path = dir.path().join("audit.jsonl");
         let mut exec = AuditExecutor::new(&log_path);
-        let (rt, sink) = sink_fixture();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
 
         flush(&mut exec, &sink).await;
 
@@ -269,7 +201,7 @@ mod tests {
         assert_eq!(lines[0].prev_hash, GENESIS_HASH);
         assert_eq!(lines[0].entry["kind"].as_str(), Some("checkpoint"));
         assert_eq!(verify_chain(&log_path).unwrap(), 1);
-        rt.abort();
+        one_shot.rt.abort();
     }
 
     #[tokio::test]
@@ -277,7 +209,8 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let log_path = dir.path().join("audit.jsonl");
         let mut exec = AuditExecutor::new(&log_path);
-        let (rt, sink) = sink_fixture();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
 
         flush(&mut exec, &sink).await;
         flush(&mut exec, &sink).await;
@@ -289,7 +222,7 @@ mod tests {
             "second line must chain from the first"
         );
         assert_eq!(verify_chain(&log_path).unwrap(), 2);
-        rt.abort();
+        one_shot.rt.abort();
     }
 
     #[tokio::test]
@@ -297,7 +230,8 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let log_path = dir.path().join("audit.jsonl");
         let mut exec = AuditExecutor::new(&log_path);
-        let (rt, sink) = sink_fixture();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
 
         exec.execute(
             Effect::EmitInternal {
@@ -313,7 +247,7 @@ mod tests {
             !log_path.exists(),
             "log should not be created for unhandled effects"
         );
-        rt.abort();
+        one_shot.rt.abort();
     }
 
     #[tokio::test]
@@ -340,7 +274,8 @@ mod tests {
         trail.sync_from(&ctx);
 
         let mut exec = AuditExecutor::with_trail(&log_path, trail);
-        let (rt, sink) = sink_fixture();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
         flush(&mut exec, &sink).await;
 
         let lines = parse_lines(&log_path);
@@ -365,7 +300,7 @@ mod tests {
         assert_eq!(tool.actor_id.as_deref(), Some("alice"));
 
         assert_eq!(verify_chain(&log_path).unwrap(), 2);
-        rt.abort();
+        one_shot.rt.abort();
     }
 
     #[tokio::test]
@@ -379,7 +314,8 @@ mod tests {
         trail.sync_from(&ctx);
 
         let mut exec = AuditExecutor::with_trail(&log_path, trail.clone());
-        let (rt, sink) = sink_fixture();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
 
         flush(&mut exec, &sink).await;
         assert_eq!(parse_lines(&log_path).len(), 1);
@@ -397,14 +333,15 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1].prev_hash, lines[0].hash);
         assert_eq!(verify_chain(&log_path).unwrap(), 2);
-        rt.abort();
+        one_shot.rt.abort();
     }
 
     #[tokio::test]
     async fn new_executor_resumes_existing_chain() {
         let dir = tempfile::TempDir::new().unwrap();
         let log_path = dir.path().join("audit.jsonl");
-        let (rt, sink) = sink_fixture();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
 
         let mut first = AuditExecutor::new(&log_path);
         flush(&mut first, &sink).await;
@@ -418,7 +355,7 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1].prev_hash, lines[0].hash);
         assert_eq!(verify_chain(&log_path).unwrap(), 2);
-        rt.abort();
+        one_shot.rt.abort();
     }
 
     #[tokio::test]
@@ -428,7 +365,8 @@ mod tests {
         // line 3 forever. Every flush must chain from the on-disk tip.
         let dir = tempfile::TempDir::new().unwrap();
         let log_path = dir.path().join("audit.jsonl");
-        let (rt, sink) = sink_fixture();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
 
         let mut a = AuditExecutor::new(&log_path);
         let mut b = AuditExecutor::new(&log_path);
@@ -442,7 +380,7 @@ mod tests {
             3,
             "interleaved writers must extend one linear chain"
         );
-        rt.abort();
+        one_shot.rt.abort();
     }
 
     #[tokio::test]
@@ -462,7 +400,8 @@ mod tests {
         );
 
         let mut exec = AuditExecutor::new(&log_path);
-        let (rt, sink) = sink_fixture();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
         flush(&mut exec, &sink).await;
 
         assert_eq!(
@@ -479,7 +418,7 @@ mod tests {
                     .starts_with("audit.jsonl.legacy-")
             });
         assert!(legacy_rotated, "legacy file must be preserved, not deleted");
-        rt.abort();
+        one_shot.rt.abort();
     }
 
     #[tokio::test]
@@ -489,7 +428,8 @@ mod tests {
         // instead of forking from GENESIS.
         let dir = tempfile::TempDir::new().unwrap();
         let log_path = dir.path().join("audit.jsonl");
-        let (rt, sink) = sink_fixture();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
 
         let mut exec = AuditExecutor::new(&log_path);
         flush(&mut exec, &sink).await;
@@ -512,7 +452,7 @@ mod tests {
             2,
             "flush must truncate the torn tail and continue the chain"
         );
-        rt.abort();
+        one_shot.rt.abort();
     }
 
     #[tokio::test]
@@ -531,7 +471,7 @@ mod tests {
         let mut ctx = Context::new();
         ctx.principal = Some(Principal::new("acme", "alice"));
         let rt = ErasedRuntime::spawn_with_audit_trail(
-            Box::new(Hsm::new(TinyMachine::new())),
+            Box::new(Hsm::new(OneShotMachine::new())),
             ctx,
             PermissionPolicy::builder().build(),
             executor,

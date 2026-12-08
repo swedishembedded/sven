@@ -385,83 +385,13 @@ mod tests {
     use std::sync::Arc;
 
     use serde_json::json;
-    use sven_hsm::{Context, Effect, Event, Hsm, MachineId, PermissionPolicy, Reaction};
-    use sven_kernel::{EffectExecutor, ErasedRuntime};
+    use sven_hsm::{Effect, Event};
+    use sven_kernel::EffectExecutor;
     use sven_tool_registry::ToolRegistry;
 
-    use super::{CompositeExecutor, CompositeExecutorBuilder};
+    use super::CompositeExecutorBuilder;
+    use crate::one_shot::{answer, answer_kind, OneShot};
     use crate::user::{ApprovalRequest, UserQuestion};
-
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-    enum TS {
-        Top,
-        Idle,
-        Done,
-    }
-    struct OneShotMachine(MachineId);
-    impl OneShotMachine {
-        fn new() -> Self {
-            Self(MachineId::new())
-        }
-    }
-    impl sven_hsm::Machine for OneShotMachine {
-        type State = TS;
-        fn id(&self) -> MachineId {
-            self.0
-        }
-        fn top(&self) -> TS {
-            TS::Top
-        }
-        fn initial(&self) -> TS {
-            TS::Idle
-        }
-        fn superstate(&self, s: TS) -> TS {
-            match s {
-                TS::Top => TS::Top,
-                _ => TS::Top,
-            }
-        }
-        fn is_terminal(&self, s: TS) -> bool {
-            s == TS::Done
-        }
-        fn dispatch_state(&mut self, s: TS, e: &Event, ctx: &mut Context) -> Reaction<TS> {
-            match s {
-                TS::Top => Reaction::Handled(vec![]),
-                TS::Idle => {
-                    if e.is_lifecycle() {
-                        return Reaction::Handled(vec![]);
-                    }
-                    ctx.set_fact("received_event_kind", format!("{:?}", e.kind()));
-                    Reaction::Transition {
-                        target: TS::Done,
-                        effects: vec![],
-                        rationale: "got event".into(),
-                    }
-                }
-                TS::Done => Reaction::Handled(vec![]),
-            }
-        }
-    }
-
-    async fn run_composite_effect(exec: &mut CompositeExecutor, effect: Effect) -> String {
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            super::CompositeExecutor::builder().build(),
-            16,
-        );
-        let sink = rt.sink();
-        exec.execute(effect, &sink, &sven_hsm::ObservationSink::default())
-            .await;
-        rt.wait_done().await;
-        let report = rt.join().await.unwrap();
-        report
-            .ctx
-            .fact("received_event_kind")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_else(|| "no event received".into())
-    }
 
     #[tokio::test]
     async fn composite_routes_emit_internal_to_internal_executor() {
@@ -470,7 +400,7 @@ mod tests {
             name: "test_signal".into(),
             payload: json!({}),
         };
-        let kind = run_composite_effect(&mut exec, effect).await;
+        let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "Custom");
     }
 
@@ -519,7 +449,7 @@ mod tests {
         for (effect, want) in cases {
             let described = format!("{effect:?}");
             let mut exec = CompositeExecutorBuilder::default().build();
-            let got = run_composite_effect(&mut exec, effect).await;
+            let got = answer_kind(&mut exec, effect).await;
             assert_eq!(got, want, "{described}");
         }
     }
@@ -558,17 +488,11 @@ mod tests {
             capability: sven_hsm::ToolCapability::ReadFile,
         };
 
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            CompositeExecutorBuilder::default().build(),
-            16,
-        );
-        let sink = rt.sink();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
         exec.execute(effect, &sink, &sven_hsm::ObservationSink::default())
             .await;
-        rt.abort();
+        one_shot.rt.abort();
 
         let effects = recorded.lock().unwrap();
         assert_eq!(
@@ -600,17 +524,12 @@ mod tests {
             .with_tools(Arc::new(ToolRegistry::new()), Default::default())
             .build();
 
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            super::CompositeExecutorBuilder::default().build(),
-            16,
+        let Event::ToolFailed { error, .. } = answer(&mut exec, effect).await else {
+            panic!("an unknown tool is answered with ToolFailed");
+        };
+        assert!(
+            error.contains("unknown tool"),
+            "the tool executor answered, not the empty slot: {error}"
         );
-        let sink = rt.sink();
-        exec.execute(effect, &sink, &sven_hsm::ObservationSink::default())
-            .await;
-        sven_rt::sleep(std::time::Duration::from_millis(20)).await;
-        rt.abort();
     }
 }

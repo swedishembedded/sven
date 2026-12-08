@@ -46,6 +46,8 @@ pub mod chunks;
 pub mod composite;
 pub mod internal;
 mod notices;
+#[cfg(test)]
+mod one_shot;
 pub mod thread_store;
 pub mod timer;
 pub mod tool;

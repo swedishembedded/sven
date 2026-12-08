@@ -59,130 +59,29 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use sven_hsm::{Context, Effect, Event, Hsm, MachineId, PermissionPolicy, Reaction, TimerId};
-    use sven_kernel::{EffectExecutor, ErasedRuntime, VirtualClock};
+    use sven_hsm::{Effect, ObservationSink, TimerId};
+    use sven_kernel::{EffectExecutor, VirtualClock};
 
     use super::TimerExecutor;
-
-    // ── Minimal test machine that fires to Done on Timeout ────────────────────
-
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-    enum TS {
-        Top,
-        Idle,
-        Done,
-    }
-
-    struct OneShotMachine(MachineId);
-    impl OneShotMachine {
-        fn new() -> Self {
-            Self(MachineId::new())
-        }
-    }
-
-    impl sven_hsm::Machine for OneShotMachine {
-        type State = TS;
-        fn id(&self) -> MachineId {
-            self.0
-        }
-        fn top(&self) -> TS {
-            TS::Top
-        }
-        fn initial(&self) -> TS {
-            TS::Idle
-        }
-        fn superstate(&self, s: TS) -> TS {
-            match s {
-                TS::Top => TS::Top,
-                _ => TS::Top,
-            }
-        }
-        fn is_terminal(&self, s: TS) -> bool {
-            s == TS::Done
-        }
-        fn dispatch_state(&mut self, s: TS, e: &Event, ctx: &mut Context) -> Reaction<TS> {
-            match s {
-                TS::Top => Reaction::Handled(vec![]),
-                TS::Idle => {
-                    if e.is_lifecycle() {
-                        return Reaction::Handled(vec![]);
-                    }
-                    ctx.set_fact("received_event_kind", format!("{:?}", e.kind()));
-                    Reaction::Transition {
-                        target: TS::Done,
-                        effects: vec![],
-                        rationale: "got event".into(),
-                    }
-                }
-                TS::Done => Reaction::Handled(vec![]),
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn timeout_fires_after_virtual_time_advances() {
-        let clock = VirtualClock::new();
-        let timer_exec = TimerExecutor::new(Arc::new(clock.clone()));
-
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            timer_exec,
-            16,
-        );
-        let sink = rt.sink();
-
-        // Schedule a 10-second timeout directly via a cloned TimerService.
-        let timer_id = TimerId::new();
-        let mut svc = sven_kernel::TimerService::new(Arc::new(clock.clone()), sink);
-        svc.schedule(timer_id, Duration::from_secs(10));
-
-        // Advance virtual time past the deadline.
-        clock.advance(Duration::from_secs(11));
-
-        rt.wait_done().await;
-        let report = rt.join().await.unwrap();
-        assert_eq!(
-            report
-                .ctx
-                .fact("received_event_kind")
-                .and_then(|v| v.as_str()),
-            Some("Timeout")
-        );
-    }
+    use crate::one_shot::{kind_of, OneShot};
 
     #[tokio::test]
     async fn schedule_timeout_effect_fires_after_advance() {
         let clock = VirtualClock::new();
-        let timer_exec = TimerExecutor::new(Arc::new(clock.clone()));
-
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            timer_exec,
-            16,
-        );
-        let sink = rt.sink();
-
-        // Exercise the executor's execute() path directly.
-        let timer_id = TimerId::new();
-        let effect = Effect::ScheduleTimeout {
-            timer_id,
-            duration: Duration::from_secs(5),
-        };
-
-        // We need a TimerExecutor reference to call execute; use a second one.
-        let mut exec2 = TimerExecutor::new(Arc::new(clock.clone()));
-        exec2
-            .execute(effect, &sink, &sven_hsm::ObservationSink::default())
-            .await;
+        let mut exec = TimerExecutor::new(Arc::new(clock.clone()));
+        let one_shot = OneShot::spawn();
+        exec.execute(
+            Effect::ScheduleTimeout {
+                timer_id: TimerId::new(),
+                duration: Duration::from_secs(5),
+            },
+            &one_shot.sink(),
+            &ObservationSink::default(),
+        )
+        .await;
 
         clock.advance(Duration::from_secs(6));
-        rt.wait_done().await;
-
-        assert!(rt.status().done);
+        assert_eq!(kind_of(&one_shot.first_event().await), "Timeout");
     }
 
     /// A timeout cancelled through the executor never fires, and one
@@ -191,15 +90,9 @@ mod tests {
     async fn cancel_timeout_effect_stops_only_that_timeout() {
         let clock = VirtualClock::new();
         let mut exec = TimerExecutor::new(Arc::new(clock.clone()));
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            TimerExecutor::new(Arc::new(clock.clone())),
-            16,
-        );
-        let sink = rt.sink();
-        let obs = sven_hsm::ObservationSink::default();
+        let one_shot = OneShot::spawn();
+        let sink = one_shot.sink();
+        let obs = ObservationSink::default();
         let cancelled = TimerId::new();
         exec.execute(
             Effect::ScheduleTimeout {
@@ -221,7 +114,7 @@ mod tests {
 
         clock.advance(Duration::from_secs(10));
         sven_rt::sleep(Duration::from_millis(20)).await;
-        assert!(!rt.status().done, "a cancelled timeout fired");
+        assert!(!one_shot.rt.status().done, "a cancelled timeout fired");
 
         exec.execute(
             Effect::ScheduleTimeout {
@@ -233,16 +126,9 @@ mod tests {
         )
         .await;
         clock.advance(Duration::from_secs(6));
-        sven_rt::timeout(Duration::from_secs(5), rt.wait_done())
+        let fired = sven_rt::timeout(Duration::from_secs(5), one_shot.first_event())
             .await
             .expect("the later timeout fires");
-        let report = rt.join().await.unwrap();
-        assert_eq!(
-            report
-                .ctx
-                .fact("received_event_kind")
-                .and_then(|v| v.as_str()),
-            Some("Timeout")
-        );
+        assert_eq!(kind_of(&fired), "Timeout");
     }
 }

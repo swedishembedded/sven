@@ -414,116 +414,12 @@ impl EffectExecutor for UserExecutor {
 
 #[cfg(test)]
 mod tests {
-    use sven_hsm::{
-        ApprovalId, Context, Effect, Event, Hsm, MachineId, ObservationSink, PermissionPolicy,
-        Reaction, ToolCapability,
-    };
-    use sven_kernel::{EffectExecutor, ErasedRuntime, EventSink};
+    use sven_hsm::{ApprovalId, Effect, ObservationSink, ToolCapability};
+    use sven_kernel::EffectExecutor;
     use tokio::sync::mpsc;
 
     use super::{ApprovalMode, ApprovalRequest, UserExecutor, UserQuestion};
-
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-    enum TS {
-        Top,
-        Idle,
-        Done,
-    }
-    struct OneShotMachine(MachineId);
-    impl OneShotMachine {
-        fn new() -> Self {
-            Self(MachineId::new())
-        }
-    }
-    impl sven_hsm::Machine for OneShotMachine {
-        type State = TS;
-        fn id(&self) -> MachineId {
-            self.0
-        }
-        fn top(&self) -> TS {
-            TS::Top
-        }
-        fn initial(&self) -> TS {
-            TS::Idle
-        }
-        fn superstate(&self, s: TS) -> TS {
-            match s {
-                TS::Top => TS::Top,
-                _ => TS::Top,
-            }
-        }
-        fn is_terminal(&self, s: TS) -> bool {
-            s == TS::Done
-        }
-        fn dispatch_state(&mut self, s: TS, e: &Event, ctx: &mut Context) -> Reaction<TS> {
-            match s {
-                TS::Top => Reaction::Handled(vec![]),
-                TS::Idle => {
-                    if e.is_lifecycle() {
-                        return Reaction::Handled(vec![]);
-                    }
-                    ctx.set_fact("received_event_kind", format!("{:?}", e.kind()));
-                    Reaction::Transition {
-                        target: TS::Done,
-                        effects: vec![],
-                        rationale: "got event".into(),
-                    }
-                }
-                TS::Done => Reaction::Handled(vec![]),
-            }
-        }
-    }
-
-    struct NoOpExec;
-    #[async_trait::async_trait]
-    impl EffectExecutor for NoOpExec {
-        async fn execute(&mut self, _effect: Effect, _sink: &EventSink, _obs: &ObservationSink) {}
-    }
-
-    async fn run_user_effect(exec: &mut UserExecutor, effect: Effect) -> String {
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
-        let sink = rt.sink();
-        exec.execute(effect, &sink, &sven_hsm::ObservationSink::default())
-            .await;
-        rt.wait_done().await;
-        let report = rt.join().await.unwrap();
-        report
-            .ctx
-            .fact("received_event_kind")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_else(|| "no event received".into())
-    }
-
-    /// Runs `effect` and asserts the machine is **never** driven to a
-    /// terminal state - i.e. no kernel event ever arrives for it. Unlike
-    /// [`run_user_effect`] (which awaits `wait_done()` unconditionally and
-    /// would hang forever here), this races the wait against a short timeout,
-    /// since a real absence-of-event is indistinguishable from "still
-    /// pending" without one.
-    async fn assert_no_kernel_event(exec: &mut UserExecutor, effect: Effect) {
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
-        let sink = rt.sink();
-        exec.execute(effect, &sink, &sven_hsm::ObservationSink::default())
-            .await;
-        let outcome = sven_rt::timeout(std::time::Duration::from_millis(200), rt.wait_done()).await;
-        rt.abort();
-        assert!(
-            outcome.is_err(),
-            "no kernel event should ever be posted for this effect, but the machine reached a terminal state"
-        );
-    }
+    use crate::one_shot::{answer_kind, assert_no_answer, OneShot};
 
     #[tokio::test]
     async fn ask_user_emits_user_message_with_reply() {
@@ -542,7 +438,7 @@ mod tests {
             q.reply_tx.send("Alice".into()).unwrap();
         });
 
-        let kind = run_user_effect(&mut exec, effect).await;
+        let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "UserMessage");
     }
 
@@ -558,32 +454,16 @@ mod tests {
             let question = q_rx.recv().await.unwrap();
             drop(question);
         });
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
-        exec.execute(
-            Effect::AskUser {
-                prompt: "which?".into(),
-            },
-            &rt.sink(),
-            &ObservationSink::default(),
+        let effect = Effect::AskUser {
+            prompt: "which?".into(),
+        };
+        let kind = sven_rt::timeout(
+            std::time::Duration::from_secs(5),
+            answer_kind(&mut exec, effect),
         )
-        .await;
-        sven_rt::timeout(std::time::Duration::from_secs(5), rt.wait_done())
-            .await
-            .expect("answered without waiting for anyone");
-        let report = rt.join().await.unwrap();
-        assert_eq!(
-            report
-                .ctx
-                .fact("received_event_kind")
-                .and_then(|v| v.as_str()),
-            Some("UserMessage")
-        );
+        .await
+        .expect("answered without waiting for anyone");
+        assert_eq!(kind, "UserMessage");
     }
 
     #[tokio::test]
@@ -605,7 +485,7 @@ mod tests {
             req.reply_tx.send(true).unwrap();
         });
 
-        let kind = run_user_effect(&mut exec, effect).await;
+        let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "HumanApproved");
     }
 
@@ -628,7 +508,7 @@ mod tests {
             req.reply_tx.send(false).unwrap();
         });
 
-        let kind = run_user_effect(&mut exec, effect).await;
+        let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "HumanRejected");
     }
 
@@ -647,7 +527,7 @@ mod tests {
         };
         let kind = sven_rt::timeout(
             std::time::Duration::from_secs(5),
-            run_user_effect(&mut exec, effect),
+            answer_kind(&mut exec, effect),
         )
         .await
         .expect("answered without waiting for anyone");
@@ -675,7 +555,7 @@ mod tests {
 
         // No kernel event should ever arrive for this effect - the answer is
         // wholly out of band.
-        assert_no_kernel_event(&mut exec, effect).await;
+        assert_no_answer(&mut exec, effect).await;
 
         let parked = p_rx.recv().await.expect("parked question forwarded");
         assert_eq!(parked.question_id, question_id);
@@ -702,7 +582,7 @@ mod tests {
             options: vec![],
         };
         // Must not panic (no sink configured) and must still post no event.
-        assert_no_kernel_event(&mut exec, effect).await;
+        assert_no_answer(&mut exec, effect).await;
     }
 
     #[tokio::test]
@@ -715,7 +595,7 @@ mod tests {
         let effect = Effect::AskUser {
             prompt: "Hello?".into(),
         };
-        let kind = run_user_effect(&mut exec, effect).await;
+        let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "UserMessage");
     }
     /// A question still waiting when its run stops is withdrawn: the
@@ -726,13 +606,7 @@ mod tests {
             let (qtx, mut qrx) = mpsc::channel(4);
             let (atx, mut arx) = mpsc::channel(4);
             let mut exec = UserExecutor::new(qtx, atx).with_approval_mode(ApprovalMode::Manual);
-            let rt = ErasedRuntime::spawn(
-                Box::new(Hsm::new(OneShotMachine::new())),
-                Context::new(),
-                PermissionPolicy::builder().build(),
-                NoOpExec,
-                16,
-            );
+            let one_shot = OneShot::spawn();
             let effect = if approval {
                 Effect::RequestHumanApproval {
                     approval_id: ApprovalId::new(),
@@ -745,7 +619,7 @@ mod tests {
                     prompt: "which?".into(),
                 }
             };
-            exec.execute(effect, &rt.sink(), &ObservationSink::default())
+            exec.execute(effect, &one_shot.sink(), &ObservationSink::default())
                 .await;
             let reply: Box<dyn Fn() -> bool + Send> = if approval {
                 let req = arx.recv().await.expect("approval forwarded");
@@ -756,7 +630,7 @@ mod tests {
             };
             assert!(!reply(), "still waiting while the run is live");
 
-            rt.cancel();
+            one_shot.rt.cancel();
             let mut withdrawn = false;
             for _ in 0..200 {
                 if reply() {

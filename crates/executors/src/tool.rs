@@ -774,95 +774,11 @@ mod tests {
     use std::collections::HashSet;
     use std::sync::{Arc, Mutex};
 
-    use sven_hsm::{
-        Context, Effect, Event, Hsm, MachineId, ObservationSink, PermissionPolicy, Reaction,
-        ToolCallId, ToolCapability,
-    };
-    use sven_kernel::{EffectExecutor, ErasedRuntime, EventSink};
+    use sven_hsm::{Effect, ToolCallId, ToolCapability};
     use sven_tool_registry::ToolRegistry;
 
     use super::ToolExecutor;
-
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-    pub(super) enum TS {
-        Top,
-        Idle,
-        Done,
-    }
-
-    pub(super) struct OneShotMachine(MachineId);
-    impl OneShotMachine {
-        pub(super) fn new() -> Self {
-            Self(MachineId::new())
-        }
-    }
-
-    impl sven_hsm::Machine for OneShotMachine {
-        type State = TS;
-        fn id(&self) -> MachineId {
-            self.0
-        }
-        fn top(&self) -> TS {
-            TS::Top
-        }
-        fn initial(&self) -> TS {
-            TS::Idle
-        }
-        fn superstate(&self, s: TS) -> TS {
-            match s {
-                TS::Top => TS::Top,
-                _ => TS::Top,
-            }
-        }
-        fn is_terminal(&self, s: TS) -> bool {
-            s == TS::Done
-        }
-        fn dispatch_state(&mut self, s: TS, e: &Event, ctx: &mut Context) -> Reaction<TS> {
-            match s {
-                TS::Top => Reaction::Handled(vec![]),
-                TS::Idle => {
-                    if e.is_lifecycle() {
-                        Reaction::Handled(vec![])
-                    } else {
-                        ctx.set_fact("received_event_kind", format!("{:?}", e.kind()));
-                        ctx.set_fact("received_event", format!("{e:?}"));
-                        Reaction::Transition {
-                            target: TS::Done,
-                            effects: vec![],
-                            rationale: "got domain event".into(),
-                        }
-                    }
-                }
-                TS::Done => Reaction::Handled(vec![]),
-            }
-        }
-    }
-
-    pub(super) struct NoOpExec;
-    #[async_trait::async_trait]
-    impl EffectExecutor for NoOpExec {
-        async fn execute(&mut self, _effect: Effect, _sink: &EventSink, _obs: &ObservationSink) {}
-    }
-
-    pub(super) async fn run_tool_effect(exec: &mut ToolExecutor, effect: Effect) -> String {
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
-        let sink = rt.sink();
-        exec.execute(effect, &sink, &sven_hsm::ObservationSink::default())
-            .await;
-        rt.wait_done().await;
-        let report = rt.join().await.unwrap();
-        report
-            .ctx
-            .fact("received_event_kind")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_else(|| "no event received".into())
-    }
+    use crate::one_shot::{answer, answer_kind, answer_observed};
 
     #[tokio::test]
     async fn unknown_tool_emits_tool_failed() {
@@ -875,7 +791,7 @@ mod tests {
             capability: ToolCapability::ReadFile,
             args: serde_json::Value::Null,
         };
-        let kind = run_tool_effect(&mut exec, effect).await;
+        let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "ToolFailed");
     }
 
@@ -892,7 +808,7 @@ mod tests {
             capability: ToolCapability::ExecuteShell,
             args: serde_json::Value::Null,
         };
-        let kind = run_tool_effect(&mut exec, effect).await;
+        let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "ToolFailed");
     }
 
@@ -937,7 +853,7 @@ mod tests {
             capability: ToolCapability::ReadFile,
             args: serde_json::Value::Null,
         };
-        let kind = run_tool_effect(&mut exec, effect).await;
+        let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "ToolFailed");
         assert!(
             !ran.load(std::sync::atomic::Ordering::SeqCst),
@@ -961,7 +877,7 @@ mod tests {
             capability: ToolCapability::ReadFile,
             args: serde_json::Value::Null,
         };
-        let kind = run_tool_effect(&mut exec, effect).await;
+        let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "ToolSucceeded");
         assert!(ran.load(std::sync::atomic::Ordering::SeqCst));
     }
@@ -1009,7 +925,7 @@ mod tests {
             capability: ToolCapability::ReadFile,
             args: serde_json::Value::Null,
         };
-        let kind = run_tool_effect(&mut exec, effect).await;
+        let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "QuestionAsked");
     }
 
@@ -1193,28 +1109,19 @@ mod tests {
             .lock()
             .unwrap()
             .insert(call_id, ("t1".into(), "orig".into()));
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
         let obs = sven_hsm::ObservationSink::new(16);
         let mut seen = obs.subscribe();
-        exec.execute(
+        answer_observed(
+            &mut exec,
             Effect::CallTool {
                 call_id,
                 name: "picture".into(),
                 capability: ToolCapability::ReadFile,
                 args: serde_json::Value::Null,
             },
-            &rt.sink(),
             &obs,
         )
         .await;
-        rt.wait_done().await;
-        let _ = rt.join().await;
 
         let mut finished = None;
         while let Ok(event) = seen.try_recv() {
@@ -1271,27 +1178,16 @@ mod tests {
             .insert(call_id, (thread_id.to_string(), orig_id));
         exec.store = Arc::clone(&store);
 
-        let rt = ErasedRuntime::spawn(
-            Box::new(Hsm::new(OneShotMachine::new())),
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            NoOpExec,
-            16,
-        );
-        let sink = rt.sink();
-        exec.execute(
+        answer(
+            exec,
             Effect::CallTool {
                 call_id,
                 name: tool_name.into(),
                 capability: ToolCapability::ReadFile,
                 args,
             },
-            &sink,
-            &sven_hsm::ObservationSink::default(),
         )
         .await;
-        rt.wait_done().await;
-        let _ = rt.join().await;
 
         // Message::as_text() only handles Text/ContentParts, not ToolResult -
         // extract directly from the tool-result content instead.
@@ -1522,8 +1418,8 @@ mod watchdog_tests {
     use sven_hsm::{Effect, ToolCallId};
     use sven_tool_registry::{ApprovalPolicy, Tool, ToolRegistry};
 
-    use super::tests::run_tool_effect;
     use super::ToolExecutor;
+    use crate::one_shot::{answer_kind, OneShot};
 
     struct HangingTool;
     #[async_trait::async_trait]
@@ -1592,7 +1488,7 @@ mod watchdog_tests {
             .with_tool_timeout(Duration::from_millis(50));
 
         assert_eq!(
-            run_tool_effect(&mut exec, effect("hangs")).await,
+            answer_kind(&mut exec, effect("hangs")).await,
             "ToolFailed",
             "a hung tool must fail the call, not stall the machine"
         );
@@ -1636,13 +1532,10 @@ mod watchdog_tests {
         let mut exec = ToolExecutor::new(Arc::new(registry), HashSet::new())
             .with_tool_timeout(Duration::from_millis(50));
         assert_eq!(
-            run_tool_effect(&mut exec, effect("long")).await,
+            answer_kind(&mut exec, effect("long")).await,
             "ToolSucceeded"
         );
-        assert_eq!(
-            run_tool_effect(&mut exec, effect("hangs")).await,
-            "ToolFailed"
-        );
+        assert_eq!(answer_kind(&mut exec, effect("hangs")).await, "ToolFailed");
     }
 
     /// Holds a guard for as long as its call runs, so a test can see when
@@ -1716,29 +1609,17 @@ mod watchdog_tests {
         let cancel = sven_kernel::CancelScope::new();
         let mut exec =
             ToolExecutor::new(Arc::new(registry), HashSet::new()).with_cancel(cancel.clone());
-        let rt = sven_kernel::ErasedRuntime::spawn(
-            Box::new(sven_hsm::Hsm::new(super::tests::OneShotMachine::new())),
-            sven_hsm::Context::new(),
-            sven_hsm::PermissionPolicy::builder().build(),
-            super::tests::NoOpExec,
-            16,
-        );
+        let one_shot = OneShot::spawn();
         sven_kernel::EffectExecutor::execute(
             &mut exec,
             effect("delegating"),
-            &rt.sink(),
+            &one_shot.sink(),
             &sven_hsm::ObservationSink::default(),
         )
         .await;
         sven_rt::sleep(Duration::from_millis(20)).await;
         assert!(cancel.cancel_call("child-call"));
-        rt.wait_done().await;
-        let report = rt.join().await.unwrap();
-        let received = report
-            .ctx
-            .fact("received_event")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_default();
+        let received = format!("{:?}", one_shot.first_event().await);
         assert!(received.contains("ToolSucceeded"), "{received}");
         assert!(!cancel.is_cancelled(), "the run goes on");
         assert!(!cancel.cancel_call("child-call"), "gone once it ended");
@@ -1753,17 +1634,11 @@ mod watchdog_tests {
         let cancel = sven_kernel::CancelScope::new();
         let mut exec =
             ToolExecutor::new(Arc::new(registry), HashSet::new()).with_cancel(cancel.clone());
-        let rt = sven_kernel::ErasedRuntime::spawn(
-            Box::new(sven_hsm::Hsm::new(super::tests::OneShotMachine::new())),
-            sven_hsm::Context::new(),
-            sven_hsm::PermissionPolicy::builder().build(),
-            super::tests::NoOpExec,
-            16,
-        );
+        let one_shot = OneShot::spawn();
         sven_kernel::EffectExecutor::execute(
             &mut exec,
             effect("held"),
-            &rt.sink(),
+            &one_shot.sink(),
             &sven_hsm::ObservationSink::default(),
         )
         .await;
@@ -1791,13 +1666,7 @@ mod watchdog_tests {
         let cancel = sven_kernel::CancelScope::new();
         let mut exec =
             ToolExecutor::new(Arc::new(registry), HashSet::new()).with_cancel(cancel.clone());
-        let rt = sven_kernel::ErasedRuntime::spawn(
-            Box::new(sven_hsm::Hsm::new(super::tests::OneShotMachine::new())),
-            sven_hsm::Context::new(),
-            sven_hsm::PermissionPolicy::builder().build(),
-            super::tests::NoOpExec,
-            16,
-        );
+        let one_shot = OneShot::spawn();
         let held = effect("held");
         let Effect::CallTool { call_id, .. } = &held else {
             unreachable!()
@@ -1806,7 +1675,7 @@ mod watchdog_tests {
         sven_kernel::EffectExecutor::execute(
             &mut exec,
             held,
-            &rt.sink(),
+            &one_shot.sink(),
             &sven_hsm::ObservationSink::default(),
         )
         .await;
@@ -1817,13 +1686,7 @@ mod watchdog_tests {
         );
 
         assert!(cancel.cancel_call(&id));
-        rt.wait_done().await;
-        let report = rt.join().await.unwrap();
-        let received = report
-            .ctx
-            .fact("received_event")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_default();
+        let received = format!("{:?}", one_shot.first_event().await);
         assert!(
             received.contains("ToolFailed") && received.contains(crate::tool::CANCELLED_BY_PERSON),
             "{received}"
@@ -1848,7 +1711,7 @@ mod watchdog_tests {
         let mut exec = ToolExecutor::new(Arc::new(registry), HashSet::new());
 
         assert_eq!(
-            run_tool_effect(&mut exec, effect("panics")).await,
+            answer_kind(&mut exec, effect("panics")).await,
             "ToolFailed",
             "a panicking tool must fail the call, not stall the machine"
         );
@@ -1863,8 +1726,8 @@ mod reconcile_tests {
     use sven_hsm::{Effect, ToolCallId, ToolCapability};
     use sven_tool_registry::{ApprovalPolicy, Tool, ToolRegistry};
 
-    use super::tests::run_tool_effect;
     use super::ToolExecutor;
+    use crate::one_shot::answer_kind;
 
     /// A tool whose registry capability is `ExecuteShell`, whatever its name
     /// suggests, recording whether it ran.
@@ -1914,7 +1777,7 @@ mod reconcile_tests {
         let ran = Arc::new(AtomicBool::new(false));
         let mut exec = executor(&ran).with_capability_reconciliation();
 
-        let kind = run_tool_effect(&mut exec, call_authorized_as_read()).await;
+        let kind = answer_kind(&mut exec, call_authorized_as_read()).await;
 
         assert_eq!(kind, "ToolFailed");
         assert!(!ran.load(Ordering::SeqCst), "the tool must not run");
@@ -1925,7 +1788,7 @@ mod reconcile_tests {
         let ran = Arc::new(AtomicBool::new(false));
         let mut exec = executor(&ran);
 
-        let kind = run_tool_effect(&mut exec, call_authorized_as_read()).await;
+        let kind = answer_kind(&mut exec, call_authorized_as_read()).await;
 
         assert_eq!(kind, "ToolSucceeded");
         assert!(ran.load(Ordering::SeqCst));
