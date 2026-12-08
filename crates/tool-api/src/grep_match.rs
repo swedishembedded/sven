@@ -6,6 +6,11 @@
 
 use std::path::{Path, PathBuf};
 
+use serde_json::{json, Value};
+
+use crate::params::opt_u64;
+use crate::tool::{ToolCall, ToolOutput};
+
 /// One regex match, optionally associated with a source file.
 ///
 /// Buffer grep results have `file = None` (the handle identifies the source).
@@ -116,4 +121,119 @@ pub fn render_matches(pattern: &str, matches: &[GrepMatch], unnamed: &str) -> St
         lines.push(String::new());
     }
     lines.join("\n")
+}
+
+/// What a grep tool is asked: which handle, the pattern, and how much to
+/// show (2 context lines and 50 matches unless the call says otherwise).
+pub struct GrepArgs {
+    pub handle: String,
+    pub pattern: String,
+    pub context_lines: usize,
+    pub limit: usize,
+}
+
+/// What a line-range read is asked: which handle and lines (1-indexed,
+/// inclusive), not yet checked against each other.
+pub struct ReadArgs {
+    pub handle: String,
+    pub start_line: usize,
+    pub end_line: usize,
+}
+
+impl GrepArgs {
+    /// # Errors
+    /// The error output for a missing `handle` or `pattern`.
+    pub fn from_call(call: &ToolCall) -> Result<Self, ToolOutput> {
+        Ok(Self {
+            handle: required(call, "handle", Value::as_str)?.to_string(),
+            pattern: required(call, "pattern", Value::as_str)?.to_string(),
+            context_lines: opt_u64(call, "context_lines").unwrap_or(2) as usize,
+            limit: opt_u64(call, "limit").unwrap_or(50) as usize,
+        })
+    }
+}
+
+impl ReadArgs {
+    /// # Errors
+    /// The error output for a missing `handle`, `start_line` or `end_line`.
+    pub fn from_call(call: &ToolCall) -> Result<Self, ToolOutput> {
+        Ok(Self {
+            handle: required(call, "handle", Value::as_str)?.to_string(),
+            start_line: required(call, "start_line", Value::as_u64)? as usize,
+            end_line: required(call, "end_line", Value::as_u64)? as usize,
+        })
+    }
+}
+
+fn required<'a, T>(
+    call: &'a ToolCall,
+    key: &str,
+    read: impl Fn(&'a Value) -> Option<T>,
+) -> Result<T, ToolOutput> {
+    call.args
+        .get(key)
+        .and_then(read)
+        .ok_or_else(|| ToolOutput::err(&call.id, format!("missing required parameter '{key}'")))
+}
+
+/// The parameters of a grep tool over handles that `handle` describes, with
+/// the tool's own `extra` properties.
+#[must_use]
+pub fn grep_schema(handle: &str, extra: Value) -> Value {
+    schema(
+        handle,
+        json!({
+            "pattern": {
+                "type": "string",
+                "description": "Regex pattern to search for (Rust regex syntax). \
+                                Use (?i) for case-insensitive."
+            },
+            "context_lines": {
+                "type": "integer",
+                "description": "Lines of context to show before and after each match (default 2)"
+            },
+            "limit": {
+                "type": "integer",
+                "description": "Maximum number of matches to return (default 50)"
+            }
+        }),
+        extra,
+        &["handle", "pattern"],
+    )
+}
+
+/// The parameters of a line-range read over handles that `handle`
+/// describes, with the tool's own `extra` properties.
+#[must_use]
+pub fn read_schema(handle: &str, extra: Value) -> Value {
+    schema(
+        handle,
+        json!({
+            "start_line": {
+                "type": "integer",
+                "description": "First line to read (1-indexed, inclusive)"
+            },
+            "end_line": {
+                "type": "integer",
+                "description": "Last line to read (1-indexed, inclusive)"
+            }
+        }),
+        extra,
+        &["handle", "start_line", "end_line"],
+    )
+}
+
+fn schema(handle: &str, shared: Value, extra: Value, required: &[&str]) -> Value {
+    let mut properties = json!({ "handle": { "type": "string", "description": handle } });
+    for part in [shared, extra] {
+        if let (Some(all), Value::Object(part)) = (properties.as_object_mut(), part) {
+            all.extend(part);
+        }
+    }
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": false
+    })
 }

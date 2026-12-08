@@ -11,6 +11,7 @@ use sven_vocab::AgentMode;
 
 use sven_hsm::ToolCapability;
 
+use sven_tool_api::grep_match::{read_schema, ReadArgs};
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolOutput};
 
@@ -50,25 +51,7 @@ impl Tool for BufReadTool {
     }
 
     fn parameters_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "handle": {
-                    "type": "string",
-                    "description": "Buffer handle ID returned by `task` or `shell`"
-                },
-                "start_line": {
-                    "type": "integer",
-                    "description": "First line to read (1-indexed, inclusive)"
-                },
-                "end_line": {
-                    "type": "integer",
-                    "description": "Last line to read (1-indexed, inclusive)"
-                }
-            },
-            "required": ["handle", "start_line", "end_line"],
-            "additionalProperties": false
-        })
+        read_schema("Buffer handle ID returned by `task` or `shell`", json!({}))
     }
 
     fn default_policy(&self) -> ApprovalPolicy {
@@ -87,17 +70,13 @@ impl Tool for BufReadTool {
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {
-        let handle = match call.args.get("handle").and_then(|v| v.as_str()) {
-            Some(h) => h.to_string(),
-            None => return ToolOutput::err(&call.id, "missing required parameter 'handle'"),
-        };
-        let start_line = match call.args.get("start_line").and_then(|v| v.as_u64()) {
-            Some(n) => n as usize,
-            None => return ToolOutput::err(&call.id, "missing required parameter 'start_line'"),
-        };
-        let end_line = match call.args.get("end_line").and_then(|v| v.as_u64()) {
-            Some(n) => n as usize,
-            None => return ToolOutput::err(&call.id, "missing required parameter 'end_line'"),
+        let ReadArgs {
+            handle,
+            start_line,
+            end_line,
+        } = match ReadArgs::from_call(call) {
+            Ok(args) => args,
+            Err(out) => return out,
         };
 
         if start_line < 1 {

@@ -12,7 +12,8 @@ use sven_vocab::AgentMode;
 
 use sven_hsm::ToolCapability;
 
-use sven_tool_api::grep_match::render_matches;
+use sven_tool_api::grep_match::{grep_schema, render_matches, GrepArgs};
+use sven_tool_api::params::opt_str;
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolOutput};
 
@@ -51,34 +52,10 @@ impl Tool for ContextGrepTool {
     }
 
     fn parameters_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "handle": {
-                    "type": "string",
-                    "description": "Context handle ID returned by context_open"
-                },
-                "pattern": {
-                    "type": "string",
-                    "description": "Regex pattern to search for (Rust regex syntax). \
-                                    Use (?i) for case-insensitive."
-                },
-                "file": {
-                    "type": "string",
-                    "description": "For directory handles: path substring to limit search to one file"
-                },
-                "context_lines": {
-                    "type": "integer",
-                    "description": "Lines of context to show before and after each match (default 2)"
-                },
-                "limit": {
-                    "type": "integer",
-                    "description": "Maximum number of matches to return (default 50)"
-                }
-            },
-            "required": ["handle", "pattern"],
-            "additionalProperties": false
-        })
+        grep_schema(
+            "Context handle ID returned by context_open",
+            json!({ "file": { "type": "string", "description": "For directory handles: path substring to limit search to one file" } }),
+        )
     }
 
     fn default_policy(&self) -> ApprovalPolicy {
@@ -97,29 +74,16 @@ impl Tool for ContextGrepTool {
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {
-        let handle = match call.args.get("handle").and_then(|v| v.as_str()) {
-            Some(h) => h.to_string(),
-            None => return ToolOutput::err(&call.id, "missing required parameter 'handle'"),
+        let GrepArgs {
+            handle,
+            pattern,
+            context_lines,
+            limit,
+        } = match GrepArgs::from_call(call) {
+            Ok(args) => args,
+            Err(out) => return out,
         };
-        let pattern = match call.args.get("pattern").and_then(|v| v.as_str()) {
-            Some(p) => p.to_string(),
-            None => return ToolOutput::err(&call.id, "missing required parameter 'pattern'"),
-        };
-        let file_hint = call
-            .args
-            .get("file")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
-        let context_lines = call
-            .args
-            .get("context_lines")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(2) as usize;
-        let limit = call
-            .args
-            .get("limit")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(50) as usize;
+        let file_hint = opt_str(call, "file").map(str::to_string);
 
         debug!(handle = %handle, pattern = %pattern, "context_grep tool");
 
