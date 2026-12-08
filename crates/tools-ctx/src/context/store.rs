@@ -443,18 +443,16 @@ impl ContextStore {
                             continue;
                         }
                     }
-                    let remaining = if limit > 0 {
-                        limit - results.len()
-                    } else {
-                        usize::MAX
-                    };
+                    // `results` holds every earlier file's matches, so the
+                    // limit is the total, not what is left of it.
+                    let total = if limit > 0 { limit } else { usize::MAX };
                     grep_lines(
                         |line| re.is_match(line),
                         &entry.mmap,
                         &entry.line_index,
                         Some(&entry.path),
                         context_lines,
-                        remaining,
+                        total,
                         &mut results,
                     );
                 }

@@ -8,4 +8,5 @@
 //! others run beside it.
 
 mod context_integration;
+mod directory_grep;
 mod expand;
