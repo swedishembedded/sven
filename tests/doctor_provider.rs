@@ -16,49 +16,29 @@
 //! making LLM provider configuration diagnosable then you can procure our
 //! services by sending an email to info@swedishembedded.com.
 
-use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::Value;
+use sven_test_support::http::{unused_addr, Response, Server};
 
 /// A loopback server whose `/v1/models` answers with `models`; anything else is
-/// a 404. Lives until the test ends.
-fn serve(models: Value) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
-    let base = format!("http://{}/v1", listener.local_addr().unwrap());
-    let body = models.to_string();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let body = body.clone();
-            std::thread::spawn(move || {
-                let mut stream = stream;
-                let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                let head = String::from_utf8_lossy(&buf[..n]).to_string();
-                let (status, body) = if head.starts_with("GET /v1/models") {
-                    (200, body)
-                } else {
-                    (404, "{}".to_string())
-                };
-                let reply = format!(
-                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(reply.as_bytes());
-            });
+/// a 404. Lives as long as the returned server does.
+fn serve(models: Value) -> (Server, String) {
+    let server = Server::start(move |request| {
+        if request.request_line().starts_with("GET /v1/models") {
+            Response::json(200, &models)
+        } else {
+            Response::json(404, "{}")
         }
     });
-    base
+    let base = format!("{}/v1", server.url());
+    (server, base)
 }
 
 /// A base URL nothing listens on.
 fn dead() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}/v1", listener.local_addr().unwrap());
-    drop(listener);
-    base
+    format!("http://{}/v1", unused_addr())
 }
 
 struct Scratch(PathBuf);
@@ -124,7 +104,7 @@ fn local_model(base: &str, name: &str) -> String {
 
 #[test]
 fn a_served_model_that_can_call_tools_is_ready() {
-    let base = serve(
+    let (_server, base) = serve(
         serde_json::json!({"object": "list", "data": [{"id": "resident", "capabilities": ["chat", "tools"]}]}),
     );
     let scratch = Scratch::new("ready");
@@ -152,7 +132,7 @@ fn a_server_that_is_down_fails_the_endpoint_check_and_exits_non_zero() {
 
 #[test]
 fn a_model_the_server_does_not_serve_is_named_with_what_it_does_serve() {
-    let base = serve(serde_json::json!({"object": "list", "data": [{"id": "other"}]}));
+    let (_server, base) = serve(serde_json::json!({"object": "list", "data": [{"id": "other"}]}));
     let scratch = Scratch::new("unserved");
     let out = scratch.doctor(&local_model(&base, "wanted"));
     assert_ne!(out.status.code(), Some(0));

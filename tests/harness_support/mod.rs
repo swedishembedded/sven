@@ -14,14 +14,13 @@
 
 pub mod cli;
 
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
+use sven_test_support::http::{Bound, Request, Response};
 
 pub const KEY: &str = "sk-test-5f0c9d7e-not-a-real-key";
 pub const MODEL: &str = "openai/scripted-coder";
@@ -39,8 +38,6 @@ pub struct Seen {
     pub models: Vec<String>,
     /// The body of each chat request, in order.
     pub bodies: Vec<String>,
-    /// Connections accepted, whether or not a request followed.
-    pub connections: usize,
 }
 
 /// A loopback chat-completions server that answers its n-th request with the
@@ -48,6 +45,7 @@ pub struct Seen {
 pub struct Server {
     pub base: String,
     pub seen: Arc<Mutex<Seen>>,
+    _http: sven_test_support::http::Server,
 }
 
 pub enum Turn {
@@ -58,78 +56,48 @@ pub enum Turn {
 }
 
 pub fn serve(script: Vec<Turn>) -> Server {
-    serve_on(
-        TcpListener::bind("127.0.0.1:0").expect("a free port"),
-        script,
-    )
+    serve_on(Bound::new(), script)
 }
 
-/// [`serve`] on a listener the caller bound, so the port is known before the
-/// script is written.
-pub fn serve_on(listener: TcpListener, script: Vec<Turn>) -> Server {
-    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+/// [`serve`] on a port the caller took, so it is known before the script is
+/// written.
+pub fn serve_on(bound: Bound, script: Vec<Turn>) -> Server {
+    let base = format!("{}/v1", bound.url());
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let next = Arc::new(AtomicUsize::new(0));
-    let script = Arc::new(script);
+    let next = AtomicUsize::new(0);
     let log = Arc::clone(&seen);
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            log.lock().unwrap().connections += 1;
-            let (script, next, log) = (Arc::clone(&script), Arc::clone(&next), Arc::clone(&log));
-            std::thread::spawn(move || answer(stream, &script, &next, &log));
-        }
-    });
-    Server { base, seen }
+    let http = bound.serve(move |request| answer(request, &script, &next, &log));
+    Server {
+        base,
+        seen,
+        _http: http,
+    }
 }
 
-fn answer(mut stream: TcpStream, script: &[Turn], next: &AtomicUsize, log: &Mutex<Seen>) {
-    let mut head = Vec::new();
-    let mut byte = [0u8; 1];
-    while !head.ends_with(b"\r\n\r\n") {
-        if stream.read(&mut byte).unwrap_or(0) == 0 {
-            return;
-        }
-        head.push(byte[0]);
-    }
-    let head = String::from_utf8_lossy(&head).to_string();
-    let length = head
-        .lines()
-        .find_map(|l| {
-            l.to_ascii_lowercase()
-                .strip_prefix("content-length:")
-                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
-        })
-        .unwrap_or(0);
-    let mut body = vec![0u8; length];
-    let _ = stream.read_exact(&mut body);
-    if !head.starts_with("POST /v1/chat/completions") {
-        let _ =
-            stream.write_all(b"HTTP/1.1 404 X\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
-        return;
+fn answer(request: &Request, script: &[Turn], next: &AtomicUsize, log: &Mutex<Seen>) -> Response {
+    if !request
+        .request_line()
+        .starts_with("POST /v1/chat/completions")
+    {
+        return Response::json(404, "{}");
     }
     {
         let mut seen = log.lock().unwrap();
         seen.requests += 1;
-        seen.bodies
-            .push(String::from_utf8_lossy(&body).into_owned());
-        if let Some(model) = serde_json::from_slice::<Value>(&body)
+        seen.bodies.push(request.body_text());
+        if let Some(model) = serde_json::from_slice::<Value>(&request.body)
             .ok()
             .and_then(|b| b["model"].as_str().map(str::to_string))
         {
             seen.models.push(model);
         }
-        if let Some(auth) = head
-            .lines()
-            .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
-        {
-            seen.authorization
-                .push(auth.split_once(':').unwrap().1.trim().to_string());
+        if let Some(auth) = request.header("authorization") {
+            seen.authorization.push(auth.to_string());
         }
     }
     let n = next.fetch_add(1, Ordering::SeqCst);
     if matches!(script.get(n), Some(Turn::Stall)) {
-        std::thread::sleep(std::time::Duration::from_secs(120));
-        return;
+        return Response::silent();
     }
     let mut events = Vec::new();
     match script.get(n) {
@@ -152,14 +120,12 @@ fn answer(mut stream: TcpStream, script: &[Turn], next: &AtomicUsize, log: &Mute
             events.push(json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}));
         }
     }
-    let mut reply = String::from(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
-    );
-    for event in events {
-        reply.push_str(&format!("data: {event}\n\n"));
-    }
-    reply.push_str("data: [DONE]\n\n");
-    let _ = stream.write_all(reply.as_bytes());
+    let mut body: String = events
+        .iter()
+        .map(|event| format!("data: {event}\n\n"))
+        .collect();
+    body.push_str("data: [DONE]\n\n");
+    Response::sse(body)
 }
 
 /// A fresh copy of the sample's repository in a tempdir, and a scratch

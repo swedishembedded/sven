@@ -62,10 +62,10 @@ async fn a_confined_sessions_sub_agent_and_its_tools_stay_inside_the_confinement
     let extra_port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let extra = extra_port.local_addr().unwrap().port();
     let escape = |what: &str| format!(": < {what} && echo ESCAPE'D'");
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let model_port = listener.local_addr().unwrap().port();
+    let bound = sven_test_support::http::Bound::new();
+    let model_port = bound.addr().port();
     let model = serve_on(
-        listener,
+        bound,
         vec![
             Turn::Calls(vec![
                 shell("echo hi > made.txt && echo WROTE-IN-TREE"),

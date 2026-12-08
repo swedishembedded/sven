@@ -21,53 +21,32 @@
 
 mod harness_support;
 
-use std::io::{BufRead, BufReader, Write};
+use harness_support::{serve_on, Turn};
 use std::sync::{Arc, Mutex};
 
-use harness_support::{serve_on, Turn};
 use serde_json::json;
 use sven_model::ResponseEvent;
 use sven_model_mock::CallbackProvider;
 use sven_sdk::{Engine, Toolset};
+use sven_test_support::http::{Response, Server};
 
 /// A proxy that answers every request with `PROXIED-OK` and keeps each
 /// request's head.
-fn stand_in_proxy() -> (u16, Arc<Mutex<Vec<String>>>) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let heads = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&heads);
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut head = String::new();
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                    break;
-                }
-                head.push_str(&line);
-            }
-            seen.lock().unwrap().push(head);
-            let body = "PROXIED-OK";
-            let mut stream = stream;
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-        }
-    });
-    (port, heads)
+fn stand_in_proxy() -> Server {
+    Server::reply(
+        Response::new(200)
+            .header("Content-Type", "text/plain")
+            .body("PROXIED-OK"),
+    )
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sub_agent_fetches_through_its_parents_proxy_handed_over_off_the_command_line() {
     let root = tempfile::tempdir().unwrap();
-    let (proxy_port, heads) = stand_in_proxy();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy = stand_in_proxy();
+    let proxy_port = proxy.port();
     let model = serve_on(
-        listener,
+        sven_test_support::http::Bound::new(),
         vec![
             Turn::Calls(vec![(
                 "tools",
@@ -143,7 +122,7 @@ async fn a_sub_agent_fetches_through_its_parents_proxy_handed_over_off_the_comma
         .await
         .expect("a reply");
 
-    let heads = heads.lock().unwrap();
+    let heads: Vec<String> = proxy.requests().into_iter().map(|r| r.head).collect();
     let fetched = heads
         .iter()
         .find(|head| head.contains("pages.example.test"))

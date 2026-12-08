@@ -272,6 +272,7 @@ network = [
 minimal = []
 
 [dev-dependencies]
+sven-test-support = { path = "crates/test-support" }
 serde_json       = { workspace = true }
 uuid             = { workspace = true }
 sven-bootstrap   = { path = "crates/bootstrap" }

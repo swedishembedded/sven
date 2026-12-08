@@ -23,49 +23,35 @@
 // XDG_RUNTIME_DIR, and they are owner-only files.
 #![cfg(unix)]
 
-use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{json, Value};
+use sven_test_support::http::{Response, Server};
 
 /// A loopback OpenAI-shaped server whose `/v1/models` answers `models` to a
-/// request bearing `key`, and 401 to any other. Returns its origin
-/// (`http://127.0.0.1:PORT`). Lives until the test ends.
-fn serve(models: Value, key: &str) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    let body = models.to_string();
+/// request bearing `key`, and 401 to any other. Returns it and its origin
+/// (`http://127.0.0.1:PORT`); it lives as long as the server is held.
+fn serve(models: Value, key: &str) -> (Server, String) {
     let auth = format!("authorization: bearer {}", key.to_ascii_lowercase());
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let (body, auth) = (body.clone(), auth.clone());
-            std::thread::spawn(move || {
-                let mut stream = stream;
-                let mut buf = [0u8; 8192];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                let head = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
-                let (status, body) = if !head.contains(&auth) {
-                    (
-                        401,
-                        r#"{"error":{"message":"missing or invalid API key"}}"#.to_string(),
-                    )
-                } else if head.starts_with("get /v1/models") {
-                    (200, body)
-                } else {
-                    (404, "{}".to_string())
-                };
-                let reply = format!(
-                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(reply.as_bytes());
-            });
+    let server = Server::start(move |request| {
+        let head = request.head.to_ascii_lowercase();
+        if !head.contains(&auth) {
+            Response::json(401, r#"{"error":{"message":"missing or invalid API key"}}"#)
+        } else if request
+            .request_line()
+            .to_ascii_lowercase()
+            .starts_with("get /v1/models")
+        {
+            Response::json(200, &models)
+        } else {
+            Response::json(404, "{}")
         }
     });
-    origin
+    let origin = server.url();
+    (server, origin)
 }
 
 fn models() -> Value {
@@ -173,7 +159,7 @@ fn dead_pid() -> u32 {
 #[test]
 fn a_running_brain_is_used_with_no_configuration() {
     let machine = Machine::new("brain");
-    let origin = serve(models(), "sk-brain-record");
+    let (_server, origin) = serve(models(), "sk-brain-record");
     machine.brain_record(std::process::id(), &origin, "sk-brain-record");
     let out = machine.run(&["doctor", "provider", "--json"]);
     assert_eq!(
@@ -214,7 +200,7 @@ fn a_running_brain_is_used_with_no_configuration() {
 #[test]
 fn with_nothing_to_use_the_error_says_what_to_run_not_what_to_export() {
     let machine = Machine::new("nothing");
-    let origin = serve(models(), "sk-brain-gone");
+    let (_server, origin) = serve(models(), "sk-brain-gone");
     machine.brain_record(dead_pid(), &origin, "sk-brain-gone");
     let out = machine.run(&["doctor", "provider"]);
     assert_ne!(
@@ -238,7 +224,7 @@ fn with_nothing_to_use_the_error_says_what_to_run_not_what_to_export() {
 #[test]
 fn a_stored_key_is_kept_private_and_never_sent_to_another_endpoint() {
     let machine = Machine::new("stored");
-    let origin = serve(models(), "sk-stored-once");
+    let (_server, origin) = serve(models(), "sk-stored-once");
     // An entry for the driver at another endpoint, naming no key of its own.
     machine.write_config(&format!(
         "providers:\n  gateway:\n    name: openrouter\n    base_url: {origin}/v1\n"
@@ -316,7 +302,7 @@ fn a_stored_key_is_kept_private_and_never_sent_to_another_endpoint() {
 #[test]
 fn a_provider_that_refuses_the_key_fails_the_endpoint_check() {
     let machine = Machine::new("refused");
-    let origin = serve(models(), "sk-the-right-one");
+    let (_server, origin) = serve(models(), "sk-the-right-one");
     machine.write_config(&format!(
         "providers:\n  gateway:\n    name: openrouter\n    base_url: {origin}/v1\n    api_key: sk-a-wrong-one\n"
     ));
@@ -336,7 +322,7 @@ fn a_provider_that_refuses_the_key_fails_the_endpoint_check() {
 #[test]
 fn a_model_its_provider_does_not_serve_is_reported_before_the_first_request() {
     let machine = Machine::new("unserved");
-    let origin = serve(models(), "sk-k");
+    let (_server, origin) = serve(models(), "sk-k");
     machine.write_config(&format!("providers:\n  gateway:\n    name: openrouter\n    base_url: {origin}/v1\n    api_key: sk-k\n"));
     let out = machine.run(&[
         "-M",
@@ -363,7 +349,7 @@ fn a_model_its_provider_does_not_serve_is_reported_before_the_first_request() {
 #[test]
 fn a_brain_named_by_its_base_url_gets_that_servers_key() {
     let machine = Machine::new("named");
-    let origin = serve(models(), "sk-brain-named");
+    let (_server, origin) = serve(models(), "sk-brain-named");
     machine.brain_record(std::process::id(), &origin, "sk-brain-named");
     machine.write_config(&format!(
         "model:\n  provider: brain\n  name: Qwen/Qwen3-0.6B\n  base_url: {origin}/v1\n"
