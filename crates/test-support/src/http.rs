@@ -18,7 +18,7 @@
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,6 +34,12 @@ pub struct Request {
 }
 
 impl Request {
+    /// The request line: `GET /a HTTP/1.1`.
+    #[must_use]
+    pub fn request_line(&self) -> &str {
+        self.head.lines().next().unwrap_or_default()
+    }
+
     /// The value of the first header named `name`, ignoring case.
     #[must_use]
     pub fn header(&self, name: &str) -> Option<&str> {
@@ -183,6 +189,7 @@ pub struct Server {
 struct Shared {
     requests: Mutex<Vec<Request>>,
     finished_streams: Mutex<Vec<usize>>,
+    connections: AtomicUsize,
     stopped: AtomicBool,
 }
 
@@ -205,6 +212,7 @@ impl Server {
                     return;
                 }
                 let Ok(stream) = stream else { continue };
+                served.connections.fetch_add(1, Ordering::SeqCst);
                 let (served, handler) = (Arc::clone(&served), Arc::clone(&handler));
                 std::thread::spawn(move || {
                     let _ = serve_connection(stream, &served, handler.as_ref());
@@ -253,6 +261,12 @@ impl Server {
     #[must_use]
     pub fn requests(&self) -> Vec<Request> {
         self.shared.requests.lock().expect("not poisoned").clone()
+    }
+
+    /// How many connections were accepted, whether or not a request followed.
+    #[must_use]
+    pub fn connections(&self) -> usize {
+        self.shared.connections.load(Ordering::SeqCst)
     }
 
     /// For each [`Response::endless`] answer that ended, the bytes of its
@@ -481,6 +495,8 @@ mod tests {
             (seen.method.as_str(), seen.path.as_str()),
             ("POST", "/v1/x")
         );
+        assert_eq!(seen.request_line(), "POST /v1/x HTTP/1.1");
+        assert_eq!(server.connections(), 1);
         assert_eq!(seen.header("x-title"), Some("hi"));
         assert_eq!(seen.body_text(), "ping");
     }
