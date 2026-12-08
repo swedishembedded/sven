@@ -44,13 +44,17 @@ async fn run(shell: &ShellTool, command: &str) -> ToolOutput {
         .await
 }
 
-/// Output with the run-dependent duration removed.
+/// Output with the run-dependent duration removed, its lines sorted: how a
+/// command's stdout and stderr lines interleave depends on when each pipe is
+/// read, not on the launcher.
 fn stable(out: &ToolOutput) -> String {
-    out.content
+    let mut lines: Vec<&str> = out
+        .content
         .lines()
         .map(|l| l.split(" | Duration").next().unwrap_or(l))
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect();
+    lines.sort_unstable();
+    lines.join("\n")
 }
 
 #[tokio::test]
