@@ -227,41 +227,8 @@ fn message_to_gemini_parts(
                     // Gemini genuinely accepts audio, delivered the same way as
                     // images: an `inline_data` blob carrying the base64 payload
                     // with its real MIME type.
-                    sven_model::ContentPart::Audio { audio_url, .. } => {
-                        if let Ok(DataUrl {
-                            media_type: mime,
-                            payload: data,
-                            ..
-                        }) = DataUrl::parse(audio_url)
-                        {
-                            json!({
-                                "inline_data": {
-                                    "mime_type": mime,
-                                    "data": data,
-                                }
-                            })
-                        } else {
-                            json!({ "file_data": { "file_uri": audio_url } })
-                        }
-                    }
-                    sven_model::ContentPart::Image { image_url, .. } => {
-                        if let Ok(DataUrl {
-                            media_type: mime,
-                            payload: data,
-                            ..
-                        }) = DataUrl::parse(image_url)
-                        {
-                            json!({
-                                "inline_data": {
-                                    "mime_type": mime,
-                                    "data": data,
-                                }
-                            })
-                        } else {
-                            // Remote URL
-                            json!({ "file_data": { "file_uri": image_url } })
-                        }
-                    }
+                    sven_model::ContentPart::Audio { audio_url, .. } => blob_part(audio_url),
+                    sven_model::ContentPart::Image { image_url, .. } => blob_part(image_url),
                 })
                 .collect()
         }
@@ -331,15 +298,8 @@ fn message_to_gemini_parts(
                             sven_model::ToolContentPart::Text { .. } => None,
                         };
                         if let Some(url) = blob_url {
-                            if let Ok(DataUrl {
-                                media_type: mime,
-                                payload: data,
-                                ..
-                            }) = DataUrl::parse(url)
-                            {
-                                result_parts.push(json!({
-                                    "inline_data": { "mime_type": mime, "data": data }
-                                }));
+                            if let Ok(url) = DataUrl::parse(url) {
+                                result_parts.push(inline_data(url));
                             }
                         }
                     }
@@ -503,6 +463,19 @@ fn models_from_list(body: &Value) -> Vec<ModelCatalogEntry> {
             })
         })
         .collect()
+}
+
+/// An image or audio part: inline when it is a data URL, else by URI for
+/// the API to fetch.
+fn blob_part(url: &str) -> Value {
+    match DataUrl::parse(url) {
+        Ok(url) => inline_data(url),
+        Err(_) => json!({ "file_data": { "file_uri": url } }),
+    }
+}
+
+fn inline_data(url: DataUrl<'_>) -> Value {
+    json!({ "inline_data": { "mime_type": url.media_type, "data": url.payload } })
 }
 
 #[cfg(test)]

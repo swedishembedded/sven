@@ -112,24 +112,7 @@ impl sven_model::ModelProvider for BedrockProvider {
                         sven_model::ContentPart::Audio { .. } => {
                             json!({ "text": AUDIO_PLACEHOLDER })
                         }
-                        sven_model::ContentPart::Image { image_url, .. } => {
-                            if let Ok(DataUrl {
-                                media_type: mime,
-                                payload: b64,
-                                ..
-                            }) = DataUrl::parse(image_url)
-                            {
-                                let format = normalize_bedrock_image_format(mime);
-                                json!({
-                                    "image": {
-                                        "format": format,
-                                        "source": { "bytes": b64 },
-                                    }
-                                })
-                            } else {
-                                json!({ "text": format!("[image: {}]", image_url) })
-                            }
-                        }
+                        sven_model::ContentPart::Image { image_url, .. } => image_block(image_url),
                     })
                     .collect(),
                 MessageContent::ToolCall {
@@ -162,22 +145,7 @@ impl sven_model::ModelProvider for BedrockProvider {
                                     json!({ "text": AUDIO_PLACEHOLDER })
                                 }
                                 sven_model::ToolContentPart::Image { image_url } => {
-                                    if let Ok(DataUrl {
-                                        media_type: mime,
-                                        payload: b64,
-                                        ..
-                                    }) = DataUrl::parse(image_url)
-                                    {
-                                        let format = normalize_bedrock_image_format(mime);
-                                        json!({
-                                            "image": {
-                                                "format": format,
-                                                "source": { "bytes": b64 },
-                                            }
-                                        })
-                                    } else {
-                                        json!({ "text": format!("[image: {}]", image_url) })
-                                    }
+                                    image_block(image_url)
                                 }
                             })
                             .collect(),
@@ -464,6 +432,20 @@ fn normalize_bedrock_image_format(mime: &str) -> String {
         "jpg" => "jpeg".to_string(),
         // gif, webp, png, jpeg - all valid Bedrock formats, pass through
         other => other.to_string(),
+    }
+}
+
+/// The content block of an image: inline when it is a data URL, else a
+/// text placeholder (Converse takes no image by URL).
+fn image_block(image_url: &str) -> Value {
+    match DataUrl::parse(image_url) {
+        Ok(url) => json!({
+            "image": {
+                "format": normalize_bedrock_image_format(url.media_type),
+                "source": { "bytes": url.payload },
+            }
+        }),
+        Err(_) => json!({ "text": format!("[image: {}]", image_url) }),
     }
 }
 

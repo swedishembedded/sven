@@ -566,28 +566,7 @@ pub(crate) fn build_anthropic_messages(messages: &[sven_model::Message]) -> (Str
                         ContentPart::Audio { .. } => {
                             json!({ "type": "text", "text": ANTHROPIC_AUDIO_OMITTED })
                         }
-                        ContentPart::Image { image_url, .. } => {
-                            if let Ok(DataUrl {
-                                media_type: mime,
-                                payload: data,
-                                ..
-                            }) = DataUrl::parse(image_url)
-                            {
-                                json!({
-                                    "type": "image",
-                                    "source": {
-                                        "type": "base64",
-                                        "media_type": mime,
-                                        "data": data,
-                                    }
-                                })
-                            } else {
-                                json!({
-                                    "type": "image",
-                                    "source": { "type": "url", "url": image_url }
-                                })
-                            }
-                        }
+                        ContentPart::Image { image_url, .. } => image_block(image_url),
                     })
                     .collect();
                 out.push(json!({ "role": role, "content": content }));
@@ -641,28 +620,7 @@ pub(crate) fn build_anthropic_messages(messages: &[sven_model::Message]) -> (Str
                                 ToolContentPart::Audio { .. } => {
                                     json!({ "type": "text", "text": ANTHROPIC_AUDIO_OMITTED })
                                 }
-                                ToolContentPart::Image { image_url } => {
-                                    if let Ok(DataUrl {
-                                        media_type: mime,
-                                        payload: data,
-                                        ..
-                                    }) = DataUrl::parse(image_url)
-                                    {
-                                        json!({
-                                            "type": "image",
-                                            "source": {
-                                                "type": "base64",
-                                                "media_type": mime,
-                                                "data": data,
-                                            }
-                                        })
-                                    } else {
-                                        json!({
-                                            "type": "image",
-                                            "source": { "type": "url", "url": image_url }
-                                        })
-                                    }
-                                }
+                                ToolContentPart::Image { image_url } => image_block(image_url),
                             })
                             .collect();
                         json!(arr)
@@ -703,6 +661,25 @@ fn models_from_list(body: &Value) -> Vec<ModelCatalogEntry> {
             })
         })
         .collect()
+}
+
+/// The content block of an image: inline when it is a data URL, else by
+/// URL for the API to fetch.
+fn image_block(image_url: &str) -> Value {
+    match DataUrl::parse(image_url) {
+        Ok(url) => json!({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": url.media_type,
+                "data": url.payload,
+            }
+        }),
+        Err(_) => json!({
+            "type": "image",
+            "source": { "type": "url", "url": image_url }
+        }),
+    }
 }
 
 #[cfg(test)]
