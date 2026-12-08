@@ -9,6 +9,8 @@
 //! Helpers for sven's own tests. A dev-dependency only: nothing shipped
 //! links it.
 
+pub mod http;
+
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};

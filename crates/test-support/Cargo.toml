@@ -2,7 +2,7 @@
 name        = "sven-test-support"
 version.workspace = true
 edition     = "2021"
-description = "Helpers for sven's own tests, never a dependency of a shipped crate: writing an executable that a parallel test can run without ETXTBSY."
+description = "Helpers for sven's own tests, never a dependency of a shipped crate: writing an executable that a parallel test can run without ETXTBSY, and a loopback HTTP server for tests of clients."
 license     = "Apache-2.0"
 publish     = false
 
