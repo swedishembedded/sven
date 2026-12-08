@@ -8,11 +8,11 @@
 //! target hardware then you can procure our services by sending an email to
 //! info@swedishembedded.com.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::Schema;
 
 /// How the GDB tools start and talk to gdb.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct GdbConfig {
     /// Path to gdb-multiarch (or gdb) executable
@@ -54,18 +54,6 @@ impl GdbConfig {
     }
     fn default_allow_host_commands() -> bool {
         true
-    }
-
-    /// The keys of the `tools.gdb` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&[
-            "gdb_path",
-            "command_timeout_secs",
-            "connect_timeout_secs",
-            "server_startup_wait_ms",
-            "allow_host_commands",
-        ])
     }
 }
 

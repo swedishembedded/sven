@@ -9,15 +9,15 @@
 //! then you can procure our services by sending an email to
 //! info@swedishembedded.com.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::Schema;
 
 use crate::web_fetch::DEFAULT_MAX_CHARS;
 use crate::web_search::SearchBackend;
 use crate::{HttpRequestTool, WebFetchTool, WebSearchTool};
 
 /// Which service `web_search` asks.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SearchProvider {
     /// The sven service when one is known (signed in with `sven rc`, or a
@@ -48,7 +48,7 @@ impl std::fmt::Debug for SvenEndpoint {
 }
 
 /// The `tools.web.search` section.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct WebSearchConfig {
     /// Which service searches (default `auto`).
@@ -85,7 +85,7 @@ impl WebSearchConfig {
 }
 
 /// The `tools.web` section: what `web_fetch` and `web_search` are given.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct WebConfig {
     /// Search backend configuration
@@ -110,16 +110,6 @@ impl Default for WebConfig {
 }
 
 impl WebConfig {
-    /// The keys of the `tools.web` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::fields([
-            ("search", Schema::keys(&["provider", "api_key"])),
-            ("fetch_max_chars", Schema::value()),
-            ("public_only", Schema::value()),
-        ])
-    }
-
     /// The `web_fetch` tool, capped at [`Self::fetch_max_chars`] unless the
     /// caller asks for another length.
     #[must_use]
@@ -154,7 +144,7 @@ impl WebConfig {
 }
 
 /// The `tools.lints` section: the command that lints each kind of project.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct LintsConfig {
     /// Override the lint command for Rust projects
@@ -163,14 +153,6 @@ pub struct LintsConfig {
     pub typescript_command: Option<String>,
     /// Override the lint command for Python projects
     pub python_command: Option<String>,
-}
-
-impl LintsConfig {
-    /// The keys of the `tools.lints` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&["rust_command", "typescript_command", "python_command"])
-    }
 }
 
 #[cfg(test)]

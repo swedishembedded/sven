@@ -11,8 +11,8 @@
 
 use std::time::Duration;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::Schema;
 use sven_executors::CompactionConfig;
 use sven_turn::{StallLimits, ThinkingBudget, TurnLimits};
 use sven_vocab::AgentMode;
@@ -73,8 +73,14 @@ fn default_compaction_output_reserve() -> f32 {
     0.02
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
+#[schemars(extend("x-ignored" = {
+    "compaction_keep_recent":
+        "a compaction now summarises the whole conversation; remove the key",
+    "compaction_strategy":
+        "a compaction now asks for one set of notes on the whole conversation; remove the key",
+}))]
 pub struct AgentConfig {
     /// Default mode when none is specified on the CLI
     #[serde(default = "default_agent_mode")]
@@ -274,55 +280,6 @@ pub struct AgentConfig {
 }
 
 impl AgentConfig {
-    /// The keys of the `agent:` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&[
-            "default_mode",
-            "max_tool_rounds",
-            "max_completion_tokens",
-            "max_turns",
-            "drop_context_blocks",
-            "compaction_threshold",
-            "compaction_summary_tokens",
-            "tool_result_token_cap",
-            "note_repeated_results",
-            "compaction_overhead_reserve",
-            "compaction_output_reserve",
-            "system_prompt",
-            "profile",
-            "max_step_timeout_secs",
-            "max_run_timeout_secs",
-            "max_thinking_tokens",
-            "thinking_timeout_secs",
-            "stream_idle_timeout_secs",
-            "first_byte_timeout_secs",
-            "first_token_timeout_secs",
-            "no_progress_timeout_secs",
-            "child_executable",
-            "transient_retries",
-            "transient_retry_delay_ms",
-            "child_run_timeout_secs",
-            "orchestration",
-            "orchestration_max_parallel",
-            "orchestration_max_fanout",
-            "orchestration_max_tasks",
-            "orchestration_max_graphs",
-        ])
-        .with(
-            "compaction_keep_recent",
-            Schema::ignored(
-                "a compaction now summarises the whole conversation; remove the key",
-            ),
-        )
-        .with(
-            "compaction_strategy",
-            Schema::ignored(
-                "a compaction now asks for one set of notes on the whole conversation; remove the key",
-            ),
-        )
-    }
-
     /// The run budget `max_completion_tokens` and `max_turns` set.
     #[must_use]
     pub fn run_budget(&self) -> sven_model_drivers::run_budget::RunBudgetLimits {
@@ -556,8 +513,7 @@ mod tests {
                 .collect::<String>()
         ))
         .unwrap();
-        let schema = sven_config::Schema::fields([("agent", AgentConfig::schema())]);
-        let warnings = document.unknown_keys(&schema);
+        let warnings = document.unknown_keys(&sven_config::Schema::of::<super::super::Config>());
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         assert!(
             warnings.iter().all(|w| w.contains("is ignored")),

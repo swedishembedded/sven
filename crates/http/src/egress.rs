@@ -35,6 +35,7 @@ use std::sync::{Arc, OnceLock};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{ClientBuilder, Proxy, Url};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Names under this suffix are never resolved: they carry a refused
@@ -42,7 +43,7 @@ use serde::{Deserialize, Serialize};
 const REFUSED_SUFFIX: &str = ".egress-refused.invalid";
 
 /// The `network` configuration section.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct NetworkConfig {
     /// The hosts HTTP(S) clients may reach. Absent: no restriction. Present

@@ -43,8 +43,7 @@ pub use callback::{
     bind_loopback, open_browser, sign_in_link, wait_showing, Redirect, CALLBACK_TIMEOUT,
 };
 pub use config::{
-    mcp_servers_schema, McpOAuthConfig, McpServerConfig, McpServers, McpToolPolicy, McpTransport,
-    SpawnRestriction,
+    McpOAuthConfig, McpServerConfig, McpServers, McpToolPolicy, McpTransport, SpawnRestriction,
 };
 pub use events::{McpEvent, NoticeLevel};
 pub use exchange::{connect_account, AccountConnection, AccountConnector, TokenExchange};

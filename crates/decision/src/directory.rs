@@ -9,6 +9,7 @@
 //! What a decision provider reports about the models it can serve, and how a
 //! configured model is turned into one that is ready to use.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{DecisionError, QuestionKind};
@@ -65,7 +66,7 @@ pub struct Selection {
 }
 
 /// How good a model must be to be used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MinimumQuality {
     /// Any model that can answer.

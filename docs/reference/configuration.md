@@ -93,9 +93,7 @@ logged as a warning naming its path (``Unrecognised config field
 is reported once. A value of the wrong type is different: the file cannot be
 read, so sven logs `config could not be decoded and is being IGNORED IN FULL`
 and runs on the defaults rather than refusing to start. Read the warnings after
-editing the file; `sven show-config` prints what was actually loaded. The
-contents of `tools.context` are accepted as written and not checked for
-misspelt keys.
+editing the file; `sven show-config` prints what was actually loaded.
 
 **The model is chosen for you when the file names none.** With no `model:`
 section, sven picks your account's default model once `sven auth login`

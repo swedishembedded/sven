@@ -19,7 +19,17 @@ use crate::SharedSkills;
 pub(crate) const CONFIG_DIRS: [&str; 5] = [".agents", ".claude", ".codex", ".cursor", ".sven"];
 
 /// The kind of place a skill or command was found in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillOrigin {
     /// A system directory (`/usr/share/sven/skills`, `/usr/local/share/...`,

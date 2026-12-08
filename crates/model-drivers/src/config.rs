@@ -7,10 +7,9 @@
 //!
 //! Owned here because this crate is what reads it: [`crate::from_config`]
 //! constructs a driver from a [`ModelConfig`], and [`crate::ModelResolver`]
-//! turns a model string into one. The section's keys ([`ModelConfig::schema`],
-//! [`providers_schema`]), its defaults, how an unconfigured model is detected
-//! from the environment and how a named endpoint is expanded ([`settle`]) all
-//! live beside the types.
+//! turns a model string into one. The section's keys (the types' fields), its
+//! defaults, how an unconfigured model is detected from the environment and
+//! how a named endpoint is expanded ([`settle`]) all live beside the types.
 //!
 //! Swedish Embedded AB implements model-provider integration for its clients.
 //! If your team needs expertise in connecting agents to hosted and local
@@ -19,25 +18,19 @@
 
 use std::collections::HashMap;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::{default_true, Schema};
+use sven_config::default_true;
 
 /// The named endpoints of the `providers:` section, by name.
 pub type Providers = HashMap<String, ProviderEntry>;
-
-/// The keys of the `providers:` section: an entry per endpoint, named by the
-/// user.
-#[must_use]
-pub fn providers_schema() -> Schema {
-    Schema::entries(ProviderEntry::schema())
-}
 
 /// Per-model parameter overrides nested under a [`ProviderEntry`].
 ///
 /// All fields are optional; absent fields inherit from the provider-level
 /// defaults defined in [`ProviderEntry`], which in turn fall back to the
 /// [`ModelConfig`] defaults.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct ModelParams {
     /// Total context window in tokens (input + output combined).
@@ -94,34 +87,19 @@ pub struct ModelParams {
     pub input_modalities: Option<Vec<String>>,
 }
 
-impl ModelParams {
-    /// The keys of a `providers.<name>.models.<model>` entry.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&[
-            "max_tokens",
-            "max_output_tokens",
-            "max_input_tokens",
-            "temperature",
-            "driver_options",
-            "cache_system_prompt",
-            "extended_cache_time",
-            "cache_tools",
-            "cache_conversation",
-            "cache_images",
-            "cache_tool_results",
-            "mock_responses_file",
-            "input_modalities",
-        ])
-    }
-}
-
 /// A named provider entry in the `providers` config section.
 ///
 /// Represents a single API endpoint (e.g. a local LLM server, a cloud
 /// provider account) together with all the models available on that endpoint.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// `max_output_tokens` and `max_input_tokens` are accepted here although
+/// only a model entry acts on them, as they always have been.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
+#[schemars(extend(
+    "x-ignored" = { "api_key_env": API_KEY_ENV_REMOVED },
+    "x-accepted" = ["max_output_tokens", "max_input_tokens"],
+))]
 pub struct ProviderEntry {
     /// Driver identifier that speaks this endpoint's protocol.
     /// Run `sven list-providers` for the full list.
@@ -210,33 +188,6 @@ impl Default for ProviderEntry {
 }
 
 impl ProviderEntry {
-    /// The keys of a `providers.<name>` entry.
-    ///
-    /// `max_output_tokens` and `max_input_tokens` are accepted here although
-    /// only a model entry acts on them, as they always have been.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&[
-            "name",
-            "base_url",
-            "api_key_file",
-            "api_key",
-            "max_tokens",
-            "max_output_tokens",
-            "max_input_tokens",
-            "temperature",
-            "driver_options",
-            "azure_resource",
-            "azure_deployment",
-            "azure_api_version",
-            "aws_region",
-            "mock_responses_file",
-            "input_modalities",
-        ])
-        .with("api_key_env", Schema::ignored(API_KEY_ENV_REMOVED))
-        .with("models", Schema::entries(ModelParams::schema()))
-    }
-
     /// Build a [`ModelConfig`] for the given `model_name` by merging:
     /// provider-level defaults → per-model overrides.
     #[must_use]
@@ -315,8 +266,9 @@ pub const SESSION_HEADER: &str = "x-sven-session";
 
 /// The active model: which driver, which model, how it is reached and what
 /// it is allowed - the `model:` section, and what every driver is built from.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
+#[schemars(extend("x-ignored" = { "api_key_env": API_KEY_ENV_REMOVED }))]
 pub struct ModelConfig {
     /// Provider identifier.  Run `sven list-providers` for the full list.
     /// Common values: "openai" | "anthropic" | "google" | "azure" | "aws" |
@@ -543,40 +495,6 @@ impl Default for ModelConfig {
             sampling_best_effort: false,
             detection_fallback: None,
         }
-    }
-}
-
-impl ModelConfig {
-    /// The keys of the `model:` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&[
-            "provider",
-            "name",
-            "api_key_file",
-            "api_key",
-            "base_url",
-            "max_tokens",
-            "max_output_tokens",
-            "max_input_tokens",
-            "temperature",
-            "azure_resource",
-            "azure_deployment",
-            "azure_api_version",
-            "aws_region",
-            "cache_system_prompt",
-            "extended_cache_time",
-            "cache_tools",
-            "cache_conversation",
-            "cache_images",
-            "cache_tool_results",
-            "driver_options",
-            "enable_thinking",
-            "mock_responses_file",
-            "input_modalities",
-            "sampling_best_effort",
-        ])
-        .with("api_key_env", Schema::ignored(API_KEY_ENV_REMOVED))
     }
 }
 

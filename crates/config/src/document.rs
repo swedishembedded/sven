@@ -173,7 +173,7 @@ impl ConfigDocument {
     #[must_use]
     pub fn unknown_keys(&self, schema: &Schema) -> Vec<String> {
         let mut warnings = Vec::new();
-        schema.report(&self.root, "", &mut warnings);
+        schema.report(&self.root, &mut warnings);
         warnings
     }
 
@@ -432,19 +432,6 @@ mod tests {
     fn deeply_nested_yaml_does_not_overflow_the_stack() {
         let nested: String = "a:\n".to_string() + &"  ".repeat(200).repeat(200);
         let _ = ConfigDocument::load(Some(file(&nested).path()));
-    }
-
-    #[test]
-    fn unknown_keys_are_reported_against_the_schema() {
-        let doc = ConfigDocument::from_yaml("model: {provider: x}\nrounds: 1\nextra: 2\n").unwrap();
-        let schema = Schema::fields([
-            ("model", Schema::keys(&["provider", "name"])),
-            ("rounds", Schema::value()),
-        ]);
-        assert_eq!(
-            doc.unknown_keys(&schema),
-            ["Unrecognised config field `.extra` - check spelling or update sven"]
-        );
     }
 
     // ── expand_env_vars ───────────────────────────────────────────────────────

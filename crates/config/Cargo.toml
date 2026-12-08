@@ -6,7 +6,9 @@ description = "Loading sven's configuration file: file and environment layering,
 
 [dependencies]
 anyhow       = { workspace = true }
+schemars     = { workspace = true }
 serde        = { workspace = true }
+serde_json   = { workspace = true }
 serde_yaml   = { workspace = true }
 sven-roots   = { path = "../roots" }
 tracing      = { workspace = true }

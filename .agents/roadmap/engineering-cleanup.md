@@ -14,16 +14,15 @@ lost to provider expansion, a prompt naming tools the session lacked) share
 one cause: a configuration fact declared twice. The items below remove the
 second declaration; they are refactoring and wait for the release.
 
+Done: EC-2. Each section's keys are its type's fields: the types derive
+`schemars::JsonSchema` and `sven_config::Schema::of` reads the known keys
+from it (tagged, flattened and renamed fields as serde reads them); removed
+and silently accepted keys are the type's `x-ignored` and `x-accepted`
+extensions. `crates/frontend/tests/config_sections.rs` and the golden
+fixtures pin it.
+
 ## Not started (outside this release)
 
-- **EC-2 One declaration per configuration section (M).** About twenty
-  sections describe their keys twice: the serde type and a hand-written
-  `Schema` (`crates/config/src/schema.rs`) that only reports unknown keys.
-  Target: the known keys are the properties of `schemars::schema_for!` of the
-  section type (renames, aliases, flattening honoured), `Kind::Ignored` a
-  field attribute; the hand-written `schema()` functions go. Safety net first:
-  every section's `Default` and a fully populated value report no unknown
-  key, and a corpus of real configuration files keeps its pinned warnings.
 - **EC-4 A strict check for embedding applications (S/M, after EC-2).**
   `sven config check FILE [--strict]` and a `--strict-config` run flag that
   refuses before the first request on an unknown key, an ignored section, a

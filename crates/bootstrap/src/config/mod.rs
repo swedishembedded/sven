@@ -32,12 +32,13 @@ mod tools;
 
 use std::path::Path;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sven_config::{ConfigDocument, Schema};
 use sven_decision::config::DecisionConfig;
 use sven_http::egress::{EgressPolicy, NetworkConfig};
-use sven_mcp_client::{mcp_servers_schema, McpServers};
-use sven_model_drivers::{providers_schema, ModelConfig, ModelSection, Providers};
+use sven_mcp_client::McpServers;
+use sven_model_drivers::{ModelConfig, ModelSection, Providers};
 
 pub use agent::AgentConfig;
 pub use context::{AssemblyConfig, AssemblyMode, ContextSettings};
@@ -53,7 +54,7 @@ pub use tools::ToolsConfig;
 /// Everything a session is configured by.
 ///
 /// Every section is optional in the file; an absent one has its defaults.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct Config {
     /// The active model.
@@ -112,11 +113,6 @@ pub struct Config {
 /// where it is when the entry names no URL (a running brain, the server
 /// signed in to) and the key stored for it. Tests give their own, so the
 /// outcome never depends on the sign-in or keys of the machine they run on.
-/// The keys of the `network:` section.
-fn network_schema() -> Schema {
-    Schema::keys(&["allow_hosts", "proxy", "ca_bundle", "resolve"])
-}
-
 trait ProviderLookup {
     fn base_url(&self, entry: &sven_model_drivers::ProviderEntry) -> Option<String>;
     fn key(&self, entry: &sven_model_drivers::ProviderEntry) -> Option<String>;
@@ -269,27 +265,6 @@ impl Config {
         self.tools.web.search_tool(self.sven_search_endpoint())
     }
 
-    /// The keys of the sections this type reads.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::fields([
-            ("model", ModelConfig::schema()),
-            ("agent", AgentConfig::schema()),
-            ("tools", ToolsConfig::schema()),
-            ("providers", providers_schema()),
-            ("mcp_servers", mcp_servers_schema()),
-            ("decision", DecisionConfig::schema()),
-            ("context", ContextSettings::schema()),
-            ("cost", CostSettings::schema()),
-            ("delegation", DelegationConfig::schema()),
-            ("skills", SkillsConfig::schema()),
-            ("subagents", ListingConfig::schema()),
-            ("knowledge", ListingConfig::schema()),
-            ("ocr", OcrConfig::schema()),
-            ("network", network_schema()),
-        ])
-    }
-
     /// Loads the configuration the way every sven program does: every file
     /// found (see [`ConfigDocument::load`]), then `extra` - the `--config`
     /// flag - over them.
@@ -305,7 +280,7 @@ impl Config {
     /// path that cannot be read.
     pub fn load(extra: Option<&Path>) -> anyhow::Result<Self> {
         let document = ConfigDocument::load(extra)?;
-        document.warn_unknown_keys(&Self::schema().with("tui", Schema::value()));
+        document.warn_unknown_keys(&Schema::of::<Self>().allowing("tui"));
         Ok(Self::from_document(&document))
     }
 
@@ -591,7 +566,7 @@ mod tests {
     #[test]
     fn a_removed_key_is_reported_with_its_replacement() {
         let doc = document("providers: {gw: {name: openai, api_key_env: TOKEN}}\n");
-        let warnings = doc.unknown_keys(&Config::schema());
+        let warnings = doc.unknown_keys(&Schema::of::<Config>());
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(
             warnings[0].contains("providers.gw.api_key_env")
@@ -604,7 +579,7 @@ mod tests {
     fn the_schema_names_every_section_it_reads_and_reports_the_rest() {
         let doc = document("model: {provider: x}\nmcp_servers: {a: {enable: true}}\nbogus: 1\n");
         assert_eq!(
-            doc.unknown_keys(&Config::schema()),
+            doc.unknown_keys(&Schema::of::<Config>()),
             [
                 "Unrecognised config field `mcp_servers.a.enable` - check spelling or update sven",
                 "Unrecognised config field `.bogus` - check spelling or update sven",

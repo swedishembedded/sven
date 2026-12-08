@@ -413,45 +413,6 @@ fn a_sign_in_wins_and_keeps_the_cloud_choice_in_reserve() {
     assert_eq!(reserve.provider, "anthropic");
 }
 
-// ── Schema ───────────────────────────────────────────────────────────────
-
-/// Every field of a section is a key its schema recognises: a key added to
-/// the type but not to the schema would be warned about as unknown, and the
-/// reverse would let a typo through.
-#[test]
-fn each_schema_names_exactly_its_types_fields() {
-    fn keys_of(value: serde_json::Value) -> Vec<String> {
-        let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
-        keys.sort();
-        keys
-    }
-    fn reported(schema: &Schema, keys: &[String]) -> Vec<String> {
-        let yaml: String = keys.iter().map(|k| format!("{k}: 1\n")).collect();
-        sven_config::ConfigDocument::from_yaml(&yaml)
-            .unwrap()
-            .unknown_keys(schema)
-    }
-    let full_model = ModelConfig {
-        api_key_file: Some(String::new()),
-        input_modalities: Some(vec![]),
-        ..ModelConfig::default()
-    };
-    let model_keys = keys_of(serde_json::to_value(full_model).unwrap());
-    assert!(reported(&ModelConfig::schema(), &model_keys).is_empty());
-    assert_eq!(model_keys.len(), 22);
-
-    let full_params: ModelParams = serde_json::from_value(serde_json::json!({
-        "max_tokens": 1, "max_output_tokens": 1, "max_input_tokens": 1, "temperature": 1.0,
-        "driver_options": {}, "cache_system_prompt": true, "extended_cache_time": true,
-        "cache_tools": true, "cache_conversation": true, "cache_images": true,
-        "cache_tool_results": true, "mock_responses_file": "f", "input_modalities": []
-    }))
-    .unwrap();
-    let params_keys = keys_of(serde_json::to_value(full_params).unwrap());
-    assert!(reported(&ModelParams::schema(), &params_keys).is_empty());
-    assert_eq!(params_keys.len(), 13);
-}
-
 #[test]
 #[cfg(unix)]
 fn detected_brain_keeps_the_cloud_choice_in_reserve() {

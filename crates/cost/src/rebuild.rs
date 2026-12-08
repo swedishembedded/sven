@@ -19,6 +19,7 @@
 //! Only the prompt side is compared. What the two options share (the tokens a
 //! step appends, the output) cancels.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sven_model_catalog::Pricing;
 use sven_vocab::cost::{GateAction, GateReason, RebuildKind, RebuildRecord, Recommendation};
@@ -154,7 +155,7 @@ pub fn expected_remaining_requests(requests_so_far: u32, declared: Option<u32>, 
 }
 
 /// What the gate does with a rebuild.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum CacheAware {
     /// Nothing is weighed and nothing is recorded.

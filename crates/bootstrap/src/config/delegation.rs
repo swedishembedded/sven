@@ -10,11 +10,11 @@
 //! that would cost more than it saves, and the numbers that decision uses.
 //! See `docs/concepts/delegation.md`.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::Schema;
 
 /// What `task` does about a subtask a sub-agent would not pay for.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DelegationPolicy {
     /// Every call launches, as without the policy.
@@ -29,7 +29,7 @@ pub enum DelegationPolicy {
 }
 
 /// `delegation`. Every count is estimated tokens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct DelegationConfig {
     pub policy: DelegationPolicy,
@@ -75,25 +75,6 @@ impl Default for DelegationConfig {
     }
 }
 
-impl DelegationConfig {
-    /// The keys of the `delegation` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&[
-            "policy",
-            "child_overhead_tokens",
-            "report_tokens",
-            "min_samples",
-            "unknown_work_tokens",
-            "replay_rounds",
-            "parallel_credit_tokens",
-            "write_surcharge_tokens",
-            "context_window_tokens",
-            "assumed_parent_context_tokens",
-        ])
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use sven_config::ConfigDocument;
@@ -130,26 +111,5 @@ mod tests {
             config("delegation: {policy: advise}\n").delegation.policy,
             DelegationPolicy::Advise
         );
-    }
-
-    #[test]
-    fn every_key_of_the_section_is_in_its_schema() {
-        let all = serde_json::to_value(DelegationConfig::default()).unwrap();
-        let keys: Vec<&str> = all
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
-        let doc = ConfigDocument::from_yaml(&format!(
-            "delegation:\n{}",
-            keys.iter()
-                .map(|k| format!("  {k}: 1\n"))
-                .collect::<String>()
-                .replace("policy: 1", "policy: off")
-        ))
-        .unwrap();
-        let unknown = doc.unknown_keys(&Config::schema());
-        assert!(unknown.is_empty(), "{unknown:?}");
     }
 }

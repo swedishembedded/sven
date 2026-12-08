@@ -15,10 +15,11 @@
 //! them; nothing here converts or labels it. A price served by an endpoint is
 //! in the currency that endpoint bills in.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// What a model's provider charges, per million tokens.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Pricing {
     /// Prompt tokens that are neither read from nor written to the cache.
     pub input_per_mtok: f64,
@@ -31,7 +32,7 @@ pub struct Pricing {
 }
 
 /// Prompt-cache terms of a provider.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CachePricing {
     /// Prompt tokens served from the cache.
     pub read_per_mtok: f64,

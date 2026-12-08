@@ -10,10 +10,11 @@
 //! which turns a task graph it submits into parallel isolated writers. See
 //! `docs/concepts/orchestration.md`.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// How a session may split its work across sub-agents.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Orchestration {
     /// No `plan_tasks` tool; delegation is the `task` tool alone.

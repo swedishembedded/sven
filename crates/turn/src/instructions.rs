@@ -23,6 +23,7 @@
 
 use std::path::{Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sven_workspace::{
@@ -31,7 +32,7 @@ use sven_workspace::{
 };
 
 /// How much of each entry of a catalog listing the system prompt carries.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ListingDisclosure {
     /// Every entry's whole metadata, as the listing always was.

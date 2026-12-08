@@ -7,7 +7,6 @@ license     = "Apache-2.0"
 
 [dependencies]
 sven-tool-api = { path = "../tool-api" }
-sven-config   = { path = "../config" }
 sven-hsm      = { path = "../hsm" }
 sven-vocab    = { path = "../vocab" }
 sven-harness-spec = { path = "../harness-spec" }
@@ -20,6 +19,7 @@ sven-model-drivers = { path = "../model-drivers", optional = true }
 anyhow        = { workspace = true }
 async-trait   = { workspace = true }
 regex         = { workspace = true }
+schemars      = { workspace = true }
 serde         = { workspace = true }
 serde_json    = { workspace = true }
 sha2          = { workspace = true }

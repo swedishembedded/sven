@@ -9,6 +9,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Fixed
+- **config**: a misspelt key under `tools.context` or under a `cost.prices` entry is reported as unrecognised when the file loads, and `sven config set` refuses it, as everywhere else in the file; before, both were accepted in silence and the value dropped. The keys every section recognises are now read from the section's own type, so a key added to a section can no longer be warned about as unknown.
+
 ## [7.3.0] - 2026-12-09
 
 ### Added

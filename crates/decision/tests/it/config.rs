@@ -8,7 +8,7 @@
 // services by sending an email to info@swedishembedded.com.
 //! Spec: the `decision` section of the configuration file.
 
-use sven_config::{ConfigDocument, Schema};
+use sven_config::ConfigDocument;
 use sven_decision::config::{
     DecisionConfig, DecisionMode, PolicyMode, DEFAULT_TIMEOUT_MS, FALLBACK_INPUT_TOKENS,
 };
@@ -108,26 +108,6 @@ fn values_outside_their_range_are_refused_naming_the_key() {
         let err = read(yaml).validate().expect_err(yaml);
         assert!(err.contains(key), "{yaml}: {err}");
     }
-}
-
-#[test]
-fn the_schema_knows_every_key_and_reports_a_typo() {
-    let schema = Schema::fields([("decision", DecisionConfig::schema())]);
-    let all = "decision:\n  enabled: true\n  mode: auto\n  provider: brain\n  model: auto\n  \
-               timeout_ms: 500\n  warn_if_unavailable: true\n  \
-               brain: {url: 'http://x', api_key: k, max_concurrent_requests: 2, cache_entries: 8}\n  \
-               features: {context_selection: true, tool_routing: true, skill_selection: true, \
-               delegation: true, model_routing: false, cache_routing: true, permission_advisory: false}\n  \
-               policy: {mode: apply, max_decision_input_tokens: 400, minimum_model_quality: any}\n";
-    let document = ConfigDocument::from_yaml(all).unwrap();
-    assert!(document.unknown_keys(&schema).is_empty());
-    let typo = ConfigDocument::from_yaml("decision: {features: {tool_routng: true}}\n").unwrap();
-    let unknown = typo.unknown_keys(&schema);
-    assert_eq!(unknown.len(), 1);
-    assert!(
-        unknown[0].contains("decision.features.tool_routng"),
-        "{unknown:?}"
-    );
 }
 
 #[test]

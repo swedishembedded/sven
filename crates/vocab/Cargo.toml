@@ -7,6 +7,7 @@ license     = "Apache-2.0"
 
 [dependencies]
 clap       = { workspace = true }
+schemars   = { workspace = true }
 serde      = { workspace = true }
 serde_json = { workspace = true }
 # `verify::spec_hash` - a canonical-JSON content digest, pure computation

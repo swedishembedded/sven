@@ -9,15 +9,15 @@
 //! language-model agents access to audio then you can procure our services by
 //! sending an email to info@swedishembedded.com.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::Schema;
 
 /// Speech-to-text (ASR) fallback configuration.
 ///
 /// `attach_file` sends audio to this brain model over D-Bus when it must turn
 /// it into text - either because the active model has no audio modality, or
 /// because the caller asked for `force_transcribe` (builds with `asr` only).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
 pub struct AsrConfig {
     /// Manifest id of the served ASR model, as `ListModels` reports it
     /// (`brain/nemotronasr`). This is NOT brain's CLI spelling: the CLI
@@ -50,14 +50,6 @@ impl Default for AsrConfig {
             bus_address: None,
             timeout_secs: default_asr_timeout_secs(),
         }
-    }
-}
-
-impl AsrConfig {
-    /// The keys of the `tools.asr` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&["model", "bus_address", "timeout_secs"])
     }
 }
 

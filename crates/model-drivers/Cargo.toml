@@ -15,6 +15,7 @@ sven-model-mock  = { path = "../model-mock" }
 anyhow      = { workspace = true }
 async-trait = { workspace = true }
 futures     = { workspace = true }
+schemars    = { workspace = true }
 serde       = { workspace = true }
 serde_json  = { workspace = true }
 reqwest     = { workspace = true }

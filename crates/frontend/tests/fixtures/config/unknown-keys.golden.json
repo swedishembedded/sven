@@ -218,6 +218,7 @@
     "WARN Unrecognised config field `providers.local.base_uri` - check spelling or update sven",
     "WARN Unrecognised config field `providers.local.models.m.max_token` - check spelling or update sven",
     "WARN Unrecognised config field `tools.asr.modle` - check spelling or update sven",
+    "WARN Unrecognised config field `tools.context.max_paralel` - check spelling or update sven",
     "WARN Unrecognised config field `tools.gdb.gdb_pth` - check spelling or update sven",
     "WARN Unrecognised config field `tools.lints.go_command` - check spelling or update sven",
     "WARN Unrecognised config field `tools.web.fetch_max_char` - check spelling or update sven",

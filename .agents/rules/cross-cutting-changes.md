@@ -187,9 +187,11 @@ MCP servers to `sven-mcp-client`, a tool's settings to that tool's crate, the
 agent loop and tool assembly to `sven-bootstrap` (`bootstrap/src/config/`), the
 interactive UI to `sven-frontend` (`frontend/src/settings.rs`).
 
-1. The section's struct in that crate (`#[serde(default)]` for compatibility)
-   and its key in the section's `schema()`: a key the schema lacks is reported
-   as unrecognised when the file loads.
+1. The section's struct in that crate (`#[serde(default)]` for compatibility),
+   deriving `schemars::JsonSchema`: its fields are the keys the unknown-key
+   report recognises (`config/src/schema.rs`). A removed key that is still
+   accepted goes in the type's `x-ignored` extension, with the reason it is
+   reported.
 2. Layering and `${VAR}` expansion belong to `config/src/document.rs`; touch it
    only to change how files are found or merged.
 3. If the file format changes: a fixture and its golden record in

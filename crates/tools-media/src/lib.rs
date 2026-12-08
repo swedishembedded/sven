@@ -58,6 +58,7 @@ pub use run_model::RunModelTool;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -71,7 +72,7 @@ use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
 const MAX_INPUT_BYTES: u64 = 40 * 1024 * 1024;
 
 /// The `tools.media` section.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, JsonSchema)]
 #[serde(default)]
 pub struct MediaConfig {
     /// The `providers.<name>` entry to generate with (base URL and key); none
@@ -95,14 +96,6 @@ pub struct MediaConfig {
     /// sign-in. Set by the session builder, never read from a file.
     #[serde(skip)]
     pub offered: bool,
-}
-
-impl MediaConfig {
-    /// The keys of the `tools.media` section.
-    #[must_use]
-    pub fn schema() -> sven_config::Schema {
-        sven_config::Schema::keys(&["provider", "dir", "timeout_secs"])
-    }
 }
 
 impl Default for MediaConfig {

@@ -18,8 +18,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::Schema;
 use sven_tool_api::PathScope;
 use sven_tool_registry::ToolPolicy;
 use sven_tools_ctx::MemoryConfig;
@@ -31,7 +31,7 @@ use sven_tools_web::{LintsConfig, WebConfig};
 use super::DisclosureConfig;
 use crate::context_query::ContextConfig;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct ToolsConfig {
     /// Automatically approve shell commands matching these glob patterns
@@ -125,28 +125,6 @@ impl ToolsConfig {
                 .only
                 .as_ref()
                 .is_none_or(|only| only.iter().any(|t| t == name))
-    }
-
-    /// The keys of the `tools:` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&[
-            "auto_approve_patterns",
-            "deny_patterns",
-            "disabled",
-            "preload",
-            "only",
-            "timeout_secs",
-            "max_timeout_secs",
-        ])
-        .with("web", WebConfig::schema())
-        .with("memory", MemoryConfig::schema())
-        .with("lints", LintsConfig::schema())
-        .with("gdb", GdbConfig::schema())
-        .with("asr", AsrConfig::schema())
-        .with("media", sven_tools_media::MediaConfig::schema())
-        .with("context", ContextConfig::schema())
-        .with("disclosure", DisclosureConfig::schema())
     }
 
     /// Refuses a launcher together with a confinement: Landlock on the
@@ -243,20 +221,6 @@ mod tests {
         assert_eq!(p.decide("make check"), ApprovalPolicy::Auto);
         assert_eq!(p.decide("make clean"), ApprovalPolicy::Deny);
         assert_eq!(p.decide("cat x"), ApprovalPolicy::Ask);
-    }
-
-    #[test]
-    fn every_key_the_section_reads_is_known_to_its_schema() {
-        // A key the section decodes but its schema omits is applied and yet
-        // warned about as unrecognised, as `tools.only` was.
-        let section = serde_yaml::Mapping::from_iter([(
-            "tools".into(),
-            serde_yaml::to_value(ToolsConfig::default()).unwrap(),
-        )]);
-        let doc = sven_config::ConfigDocument::from_yaml(&serde_yaml::to_string(&section).unwrap())
-            .unwrap();
-        let unknown = doc.unknown_keys(&super::super::Config::schema());
-        assert!(unknown.is_empty(), "{unknown:?}");
     }
 
     #[test]

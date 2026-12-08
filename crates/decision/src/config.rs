@@ -22,8 +22,9 @@
 //!   policy: {mode: apply, minimum_model_quality: validated}
 //! ```
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::{default_true, Schema};
+use sven_config::default_true;
 
 use crate::brain::{BrainSettings, DEFAULT_URL};
 use crate::directory::{MinimumQuality, AUTO};
@@ -37,7 +38,7 @@ pub const MAX_TIMEOUT_MS: u64 = 600_000;
 pub const FALLBACK_INPUT_TOKENS: u32 = 256;
 
 /// What the session does about decisions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DecisionMode {
     /// Use a decision model when one is usable; when it is not, behave
@@ -50,7 +51,7 @@ pub enum DecisionMode {
 }
 
 /// Where decisions come from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
     /// A Brain server, reached over HTTP.
@@ -58,7 +59,7 @@ pub enum ProviderKind {
 }
 
 /// How a verdict is used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PolicyMode {
     /// An accepted verdict changes behaviour.
@@ -70,7 +71,7 @@ pub enum PolicyMode {
 }
 
 /// `decision.brain`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct BrainConfig {
     /// The server's base URL; where `brain serve --openai` listens by default.
@@ -147,7 +148,7 @@ impl Feature {
 }
 
 /// `decision.features`: which decision points may ask a model.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct FeatureFlags {
     pub context_selection: bool,
@@ -191,7 +192,7 @@ impl Default for FeatureFlags {
 }
 
 /// `decision.policy`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct PolicySection {
     pub mode: PolicyMode,
@@ -213,7 +214,7 @@ impl Default for PolicySection {
 }
 
 /// The `decision` section.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct DecisionConfig {
     /// Decisions are off, whatever `mode` says, unless this is set.
@@ -249,39 +250,6 @@ impl Default for DecisionConfig {
 }
 
 impl DecisionConfig {
-    /// The keys of the `decision` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::fields([
-            ("enabled", Schema::value()),
-            ("mode", Schema::value()),
-            ("provider", Schema::value()),
-            ("model", Schema::value()),
-            ("timeout_ms", Schema::value()),
-            ("warn_if_unavailable", Schema::value()),
-            (
-                "brain",
-                Schema::keys(&["url", "api_key", "max_concurrent_requests", "cache_entries"]),
-            ),
-            (
-                "features",
-                Schema::keys(&[
-                    "context_selection",
-                    "tool_routing",
-                    "skill_selection",
-                    "delegation",
-                    "model_routing",
-                    "cache_routing",
-                    "permission_advisory",
-                ]),
-            ),
-            (
-                "policy",
-                Schema::keys(&["mode", "max_decision_input_tokens", "minimum_model_quality"]),
-            ),
-        ])
-    }
-
     /// What the session does: [`DecisionMode::Off`] unless `enabled`.
     #[must_use]
     pub fn effective_mode(&self) -> DecisionMode {

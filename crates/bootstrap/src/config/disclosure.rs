@@ -9,12 +9,12 @@
 //! The `tools.disclosure` section: how much of each tool's definition a
 //! model request carries.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::Schema;
 use sven_tool_registry::Disclosure;
 
 /// `tools.disclosure`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct DisclosureConfig {
     /// `full` sends every tool's definition with every request. `deferred`
@@ -31,13 +31,5 @@ impl Default for DisclosureConfig {
         Self {
             mode: Disclosure::Full,
         }
-    }
-}
-
-impl DisclosureConfig {
-    /// The keys of the `tools.disclosure` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&["mode"])
     }
 }

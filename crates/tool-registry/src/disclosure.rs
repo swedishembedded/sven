@@ -40,6 +40,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, RwLock, Weak};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sven_hsm::ToolCallId;
@@ -74,7 +75,7 @@ pub const CORE_TOOLS: &[&str] = &[
 ];
 
 /// How much of each tool's definition a model request carries.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Disclosure {
     /// Every tool the mode offers, in full.

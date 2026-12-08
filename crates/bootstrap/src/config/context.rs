@@ -9,15 +9,15 @@
 //! The `context` section: how the context of a request is assembled from the
 //! conversation. See `docs/internals/context-assembly.md`.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sven_chunks::StoreLimits;
-use sven_config::Schema;
 use sven_turn::assembly::{
     PolicyConfig, DEFAULT_BUDGET_TOKENS, DEFAULT_KEEP_RECENT_ROUNDS, DEFAULT_MIN_DEMOTE_TOKENS,
 };
 
 /// `context`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct ContextSettings {
     pub assembly: AssemblyConfig,
@@ -28,16 +28,8 @@ pub struct ContextSettings {
     pub evidence_store: Option<std::path::PathBuf>,
 }
 
-impl ContextSettings {
-    /// The keys of the `context` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::fields([("assembly", AssemblyConfig::schema())])
-    }
-}
-
 /// How the history becomes the context of a request.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AssemblyMode {
     /// The conversation is sent as it is.
@@ -53,7 +45,7 @@ pub enum AssemblyMode {
 }
 
 /// `context.assembly`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct AssemblyConfig {
     /// `off` sends the conversation unchanged; `demote` shrinks the tool
@@ -84,18 +76,6 @@ impl Default for AssemblyConfig {
 }
 
 impl AssemblyConfig {
-    /// The keys of the `context.assembly` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&[
-            "mode",
-            "budget_tokens",
-            "keep_recent_rounds",
-            "min_demote_tokens",
-            "resident_bytes",
-        ])
-    }
-
     /// Whether any assembly is on.
     #[must_use]
     pub fn enabled(&self) -> bool {
@@ -182,9 +162,11 @@ mod tests {
     #[test]
     fn an_unrecognised_key_is_reported_and_the_known_ones_are_not() {
         let known = document("context: {assembly: {mode: demote, budget_tokens: 1}}\n");
-        assert!(known.unknown_keys(&Config::schema()).is_empty());
+        assert!(known
+            .unknown_keys(&sven_config::Schema::of::<Config>())
+            .is_empty());
         let typo = document("context: {assembly: {mod: demote}}\n");
-        let unknown = typo.unknown_keys(&Config::schema());
+        let unknown = typo.unknown_keys(&sven_config::Schema::of::<Config>());
         assert_eq!(unknown.len(), 1);
         assert!(unknown[0].contains("context.assembly.mod"), "{unknown:?}");
     }

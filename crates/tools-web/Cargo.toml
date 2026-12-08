@@ -10,9 +10,9 @@ sven-http = { path = "../http" }
 sven-tool-api = { path = "../tool-api" }
 sven-hsm      = { path = "../hsm" }
 sven-vocab    = { path = "../vocab" }
-sven-config   = { path = "../config" }
 anyhow        = { workspace = true }
 async-trait   = { workspace = true }
+schemars      = { workspace = true }
 serde         = { workspace = true }
 serde_json    = { workspace = true }
 tokio         = { workspace = true }

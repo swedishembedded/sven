@@ -8,6 +8,7 @@ description = "The cache of what model endpoints serve (limits, modalities, pric
 sven-roots = { path = "../roots" }
 sven-rt    = { path = "../rt" }
 anyhow     = { workspace = true }
+schemars   = { workspace = true }
 serde      = { workspace = true }
 serde_json = { workspace = true }
 

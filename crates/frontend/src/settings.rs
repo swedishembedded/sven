@@ -19,12 +19,13 @@
 
 use std::path::Path;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sven_bootstrap::Config;
 use sven_config::{ConfigDocument, Schema};
 
 /// The `tui:` section of the configuration file.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct TuiConfig {
     /// Colour theme: "dark" | "light" | "solarized"
@@ -48,7 +49,7 @@ pub struct TuiConfig {
 }
 
 /// The `tui.voice:` section: where speech is transcribed and how.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct VoiceConfig {
     /// The provider that transcribes: `sven` (the default; the signed-in
@@ -74,14 +75,6 @@ impl Default for VoiceConfig {
     }
 }
 
-impl VoiceConfig {
-    /// The keys of the `tui.voice:` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&["provider", "model", "language", "live_preview"])
-    }
-}
-
 impl Default for TuiConfig {
     fn default() -> Self {
         Self {
@@ -95,27 +88,12 @@ impl Default for TuiConfig {
     }
 }
 
-impl TuiConfig {
-    /// The keys of the `tui:` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::fields([
-            ("theme", Schema::value()),
-            ("code_line_numbers", Schema::value()),
-            ("wrap_width", Schema::value()),
-            ("ascii_borders", Schema::value()),
-            ("show_thinking", Schema::value()),
-            ("voice", VoiceConfig::schema()),
-        ])
-    }
-}
-
 /// Every section of the configuration file: what a session runs under, and
 /// how the interactive UI looks.
 ///
 /// Serializes in the layout of the file: the runtime sections and `tui:` side
 /// by side.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, JsonSchema)]
 pub struct Settings {
     /// The sections a session is built from.
     #[serde(flatten)]
@@ -132,12 +110,6 @@ struct TuiSection {
 }
 
 impl Settings {
-    /// The keys of every section of the file.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Config::schema().with("tui", TuiConfig::schema())
-    }
-
     /// Loads the configuration file the way [`Config::load`] does, with the
     /// `tui:` section read as well.
     ///
@@ -146,7 +118,7 @@ impl Settings {
     /// As [`ConfigDocument::load`].
     pub fn load(extra: Option<&Path>) -> anyhow::Result<Self> {
         let document = ConfigDocument::load(extra)?;
-        document.warn_unknown_keys(&Self::schema());
+        document.warn_unknown_keys(&Schema::of::<Self>());
         Ok(Self::from_document(&document))
     }
 
@@ -157,7 +129,7 @@ impl Settings {
     /// As [`ConfigDocument::load_explicit`].
     pub fn load_explicit(extra: Option<&Path>) -> anyhow::Result<Self> {
         let document = ConfigDocument::load_explicit(extra)?;
-        document.warn_unknown_keys(&Self::schema());
+        document.warn_unknown_keys(&Schema::of::<Self>());
         Ok(Self::from_document(&document))
     }
 
@@ -170,7 +142,7 @@ impl Settings {
     ///
     /// Each key sven does not know, else why a value cannot be read.
     pub fn validate(document: &ConfigDocument) -> Result<(), String> {
-        let unknown = document.unknown_keys(&Self::schema());
+        let unknown = document.unknown_keys(&Schema::of::<Self>());
         if !unknown.is_empty() {
             return Err(unknown.join("; "));
         }
@@ -220,11 +192,11 @@ mod tests {
     fn the_tui_section_is_reported_against_its_own_keys() {
         let document = ConfigDocument::from_yaml("tui: {colour: red}\n").unwrap();
         assert_eq!(
-            document.unknown_keys(&Settings::schema()),
+            document.unknown_keys(&Schema::of::<Settings>()),
             ["Unrecognised config field `tui.colour` - check spelling or update sven"]
         );
         assert!(document
-            .unknown_keys(&Config::schema().with("tui", Schema::value()))
+            .unknown_keys(&Schema::of::<Config>().allowing("tui"))
             .is_empty());
     }
 
@@ -240,7 +212,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            document.unknown_keys(&Settings::schema()),
+            document.unknown_keys(&Schema::of::<Settings>()),
             ["Unrecognised config field `tui.voice.pitch` - check spelling or update sven"]
         );
         let voice = Settings::from_document(&document).tui.voice;

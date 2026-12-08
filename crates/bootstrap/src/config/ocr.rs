@@ -10,12 +10,12 @@
 
 use std::collections::BTreeMap;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::Schema;
 
 /// One or several model specs: several are replicas of the same model, e.g.
 /// one server per GPU, and share the work.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Specs {
     One(String),
@@ -31,7 +31,7 @@ impl Specs {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct OcrConfig {
     /// The OCR model `document_convert` and `sven document convert` use when
@@ -77,25 +77,6 @@ pub struct OcrConfig {
     /// agreed (`confirmed`). Default 20.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub confirm_above_pages: Option<usize>,
-}
-
-impl OcrConfig {
-    /// The keys of the `ocr` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&[
-            "model",
-            "concurrency",
-            "dpi",
-            "max_tokens",
-            "pages_per_request",
-            "layout",
-            "prompt",
-            "isolate",
-            "confirm_above_pages",
-        ])
-        .with("models", Schema::entries(Schema::value()))
-    }
 }
 
 #[cfg(test)]

@@ -9,10 +9,11 @@
 //! `agent.profile`: a named, versioned run profile that fixes what a session
 //! sends a model besides the conversation. See `docs/guides/run-profiles.md`.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// What a session sends a model besides the conversation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RunProfile {
     /// sven's own system prompt and tool set, as configured.

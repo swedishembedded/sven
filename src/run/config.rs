@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use sven_config::scope::{self, Scope};
-use sven_config::ConfigDocument;
+use sven_config::{ConfigDocument, Schema};
 use sven_frontend::Settings;
 
 use crate::cli::ConfigCommands;
@@ -83,7 +83,7 @@ fn file_of(scope: Scope, here: &Path) -> anyhow::Result<PathBuf> {
 fn known_key(path: &[String], text: &str) -> anyhow::Result<()> {
     let probe = scope::with_value_at(serde_yaml::Value::Null, path, serde_yaml::Value::Null)
         .map_err(anyhow::Error::msg)?;
-    let unknown = ConfigDocument::from_value(probe).unknown_keys(&Settings::schema());
+    let unknown = ConfigDocument::from_value(probe).unknown_keys(&Schema::of::<Settings>());
     anyhow::ensure!(unknown.is_empty(), "{text}: {}", unknown.join("; "));
     Ok(())
 }

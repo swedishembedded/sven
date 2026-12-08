@@ -5,8 +5,7 @@
 //! each configured MCP server.
 //!
 //! Owned here because this crate is what reads it: [`crate::McpManager`] is
-//! built from a [`McpServers`] map. The section's keys are declared beside the
-//! types ([`mcp_servers_schema`]).
+//! built from a [`McpServers`] map. The section's keys are its types' fields.
 //!
 //! Swedish Embedded AB implements MCP client integration for its clients. If
 //! your team needs expertise in connecting agents to Model Context Protocol
@@ -15,25 +14,19 @@
 
 use std::collections::HashMap;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::{default_true, Schema};
+use sven_config::default_true;
 
 /// The configured servers, by the name that prefixes their tools.
 pub type McpServers = HashMap<String, McpServerConfig>;
-
-/// The keys of the `mcp_servers:` section: an entry per server, named by the
-/// user.
-#[must_use]
-pub fn mcp_servers_schema() -> Schema {
-    Schema::entries(McpServerConfig::schema())
-}
 
 /// Transport configuration for an MCP server.
 ///
 /// Supports stdio (subprocess) and HTTP (streamable HTTP / SSE) transports.
 /// Its `Debug` names an HTTP server's headers but never their values: they
 /// carry keys.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum McpTransport {
     /// Run an MCP server as a child process communicating over stdin/stdout.
@@ -104,7 +97,7 @@ impl Default for McpTransport {
 ///       url: "https://mcp.atlassian.com/v2"
 ///     oauth: {}
 /// ```
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct McpOAuthConfig {
     /// OAuth scopes to request.  Leave empty to have sven discover them
@@ -142,7 +135,7 @@ fn default_mcp_timeout() -> u64 {
 }
 
 /// What sven may do with one of a server's tools without asking.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum McpToolPolicy {
     /// Runs without asking, in every approval mode.
@@ -215,7 +208,7 @@ impl std::fmt::Debug for SpawnRestriction {
 ///     oauth: {}   # scopes auto-discovered from the server
 ///     enabled: true
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct McpServerConfig {
     /// Transport to use for this MCP server.
@@ -298,33 +291,6 @@ impl McpServerConfig {
             }),
             ..Self::default()
         }
-    }
-
-    /// The keys of an `mcp_servers.<name>` entry.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::fields([
-            // stdio: type, command, args; http: type, url, headers.
-            (
-                "transport",
-                Schema::keys(&["type", "command", "args", "url", "headers"]),
-            ),
-            ("enabled", Schema::value()),
-            ("env", Schema::value()),
-            (
-                "oauth",
-                Schema::keys(&[
-                    "scopes",
-                    "client_id",
-                    "client_secret",
-                    "redirect_uri",
-                    "callback_port",
-                    "client_metadata_url",
-                ]),
-            ),
-            ("timeout_secs", Schema::value()),
-            ("tools", Schema::value()),
-        ])
     }
 }
 

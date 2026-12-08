@@ -12,14 +12,14 @@
 
 use std::collections::BTreeMap;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::Schema;
 use sven_cost::CacheAware;
 use sven_executors::CostPolicy;
 use sven_model_catalog::Pricing;
 
 /// `cost`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct CostSettings {
     /// `off` weighs nothing; `advise` records, per request, whether a demotion
@@ -37,12 +37,6 @@ pub struct CostSettings {
 }
 
 impl CostSettings {
-    /// The keys of the `cost` section.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::keys(&["cache_aware", "remaining_requests", "prices"])
-    }
-
     /// What the turn executor is given.
     ///
     /// # Errors

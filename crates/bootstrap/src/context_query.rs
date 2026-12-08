@@ -27,8 +27,8 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, Mutex};
 use tracing::{debug, info, warn};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sven_config::Schema;
 use sven_model::{CompletionRequest, Message, ModelProvider};
 use sven_tool_api::{
     events::ToolEvent,
@@ -47,7 +47,7 @@ use sven_vocab::AgentMode;
 /// These tools allow the agent to process files and directories far beyond the
 /// LLM context window by keeping content memory-mapped and providing the model
 /// with symbolic handles and structured access operations.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct ContextConfig {
     /// Maximum number of concurrent sub-agent queries for `context_query`.
@@ -72,15 +72,6 @@ impl Default for ContextConfig {
             sub_query_max_chars: 120_000,
             sub_query_timeout_secs: 120,
         }
-    }
-}
-
-impl ContextConfig {
-    /// The keys of the `tools.context` section: accepted as written, none of
-    /// them checked against the four fields.
-    #[must_use]
-    pub fn schema() -> Schema {
-        Schema::value()
     }
 }
 
