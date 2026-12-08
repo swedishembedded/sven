@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The kernel runtime for a machine whose type is chosen at run time.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot, watch};
@@ -18,6 +20,32 @@ use crate::{
     publish_cancelled, run_effects, CancelScope, EffectExecutor, EventSink, InFlight, TurnScope,
     OBSERVATION_CAPACITY,
 };
+
+/// Holds a dispatch's effects until the host has kept what it must of the
+/// transition.
+///
+/// Called with the machine's state and context after every transition, the
+/// initial entry included, before any effect the transition emitted runs:
+/// `None` lets them run at once, a [`BarrierWait`] holds them until it ends.
+/// A host keeps a record durable here before the work after it starts - a
+/// harness writes an item's checkpoint before the next item's first model
+/// call goes out. The wait is not cut short by a stop: what it writes must
+/// not race what the host writes once the run is over. It runs on every
+/// dispatch, so deciding whether to hold must be cheap.
+pub type DispatchBarrier = Arc<dyn Fn(&str, &Context) -> Option<BarrierWait> + Send + Sync>;
+
+/// What a [`DispatchBarrier`] holds a dispatch's effects for.
+pub type BarrierWait = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// What a host hands a runtime it spawns to mirror and hold its dispatches.
+#[derive(Clone, Default)]
+pub struct RuntimeHooks {
+    /// The audit-trail mirror the runtime publishes into; see
+    /// [`ErasedRuntime::spawn_with_hooks`].
+    pub audit_trail: AuditTrailHandle,
+    /// Holds each dispatch's effects until the host lets them run.
+    pub barrier: Option<DispatchBarrier>,
+}
 
 /// A handle to a running kernel backed by a `Box<dyn ErasedMachine>`: the one
 /// runtime. A machine known at compile time runs as
@@ -70,21 +98,22 @@ impl ErasedRuntime {
     where
         E: EffectExecutor + 'static,
     {
-        Self::spawn_with_audit_trail(
+        Self::spawn_with_hooks(
             machine,
             ctx,
             policy,
             executor,
             queue_depth,
             child_spawner,
-            AuditTrailHandle::new(),
+            RuntimeHooks::default(),
         )
     }
 
     /// Like [`spawn_with_children`](Self::spawn_with_children) but mirroring
-    /// the audit trail into a caller-supplied [`AuditTrailHandle`].
+    /// the audit trail into `hooks.audit_trail` and holding each dispatch's
+    /// effects on `hooks.barrier`.
     ///
-    /// Share a clone of `trail` with an audit-persisting executor: the
+    /// Share a clone of the trail with an audit-persisting executor: the
     /// consumer task syncs the handle before and after every dispatch's
     /// effects and then executes
     /// [`Effect::PersistAudit`](sven_hsm::Effect::PersistAudit) itself, so every
@@ -92,20 +121,20 @@ impl ErasedRuntime {
     /// terminal dispatch — reaches the durable log without any machine
     /// having to emit `PersistAudit`. Executors without an audit slot ignore
     /// the effect.
-    pub fn spawn_with_audit_trail<E>(
+    pub fn spawn_with_hooks<E>(
         machine: Box<dyn ErasedMachine>,
         ctx: Context,
         policy: PermissionPolicy,
         executor: E,
         queue_depth: usize,
         child_spawner: Option<Arc<dyn ChildSpawner>>,
-        trail: AuditTrailHandle,
+        hooks: RuntimeHooks,
     ) -> Self
     where
         E: EffectExecutor + 'static,
     {
         let children = Children::new(child_spawner, CancelScope::new(), None);
-        Self::launch(machine, ctx, policy, executor, queue_depth, children, trail)
+        Self::launch(machine, ctx, policy, executor, queue_depth, children, hooks)
     }
 
     /// Starts `machine` as a child run under `run`, the terms its parent
@@ -140,7 +169,7 @@ impl ErasedRuntime {
             executor,
             queue_depth,
             children,
-            AuditTrailHandle::new(),
+            RuntimeHooks::default(),
         )
     }
 
@@ -151,11 +180,15 @@ impl ErasedRuntime {
         executor: E,
         queue_depth: usize,
         children: Children,
-        trail: AuditTrailHandle,
+        hooks: RuntimeHooks,
     ) -> Self
     where
         E: EffectExecutor + 'static,
     {
+        let RuntimeHooks {
+            audit_trail: trail,
+            barrier,
+        } = hooks;
         let (tx, rx) = mpsc::channel::<Event>(queue_depth.max(1));
         let (status_tx, status_rx) = watch::channel(RuntimeStatus::default());
         let (capture_tx, capture_rx) = mpsc::channel::<oneshot::Sender<Snapshot>>(1);
@@ -175,7 +208,10 @@ impl ErasedRuntime {
             sink.clone(),
             obs.clone(),
             status_tx,
-            tap.clone(),
+            Dispatches {
+                tap: tap.clone(),
+                barrier,
+            },
             trail.clone(),
             children,
             turn.clone(),
@@ -361,7 +397,7 @@ async fn erased_consumer_loop<E>(
     sink: EventSink,
     obs: ObservationSink,
     status_tx: watch::Sender<RuntimeStatus>,
-    tap: watch::Sender<Option<Arc<Snapshot>>>,
+    dispatches: Dispatches,
     trail: AuditTrailHandle,
     mut children: Children,
     turn: TurnScope,
@@ -389,6 +425,10 @@ where
     // Mirror the audit trail *before* running effects so a `PersistAudit`
     // effect in this batch sees the records of the dispatch that emitted it.
     trail.sync_from(&ctx);
+    let held = dispatches.hold(machine.as_ref(), &ctx);
+    if let Some(wait) = held {
+        wait.await;
+    }
     run_effects(
         &policy,
         StateLabel(machine.state_label()),
@@ -487,8 +527,14 @@ where
         // Mirror the audit trail *before* running effects (see init above).
         trail.sync_from(&ctx);
         // The transition is complete and its effects have not begun: the tap
-        // shows a long effect (a model turn) as in flight, not as over.
-        tap_snapshot(&tap, machine.state_label(), &ctx);
+        // shows a long effect (a model turn) as in flight, not as over, and
+        // the barrier keeps the effects waiting until the host has kept
+        // what it must of the transition.
+        dispatches.tap(machine.state_label(), &ctx);
+        let held = dispatches.hold(machine.as_ref(), &ctx);
+        if let Some(wait) = held {
+            wait.await;
+        }
         let this_turn = turn.current();
         // Dispatched while its turn is stopped (a result that was already
         // queued when the stop came): its work is the stopped turn's and is
@@ -557,14 +603,29 @@ where
     }
 }
 
-/// Hands the tap's receivers the state and context after a dispatch's
-/// transition. The context is cloned only while someone is tapping.
-fn tap_snapshot(tap: &watch::Sender<Option<Arc<Snapshot>>>, state: String, ctx: &Context) {
-    if tap.receiver_count() > 0 {
-        tap.send_replace(Some(Arc::new(Snapshot {
-            state,
-            context: ctx.clone(),
-        })));
+/// What the consumer loop shows a host after each transition, and waits on.
+struct Dispatches {
+    tap: watch::Sender<Option<Arc<Snapshot>>>,
+    barrier: Option<DispatchBarrier>,
+}
+
+impl Dispatches {
+    /// Hands the tap's receivers the state and context after a dispatch's
+    /// transition. The context is cloned only while someone is tapping.
+    fn tap(&self, state: String, ctx: &Context) {
+        if self.tap.receiver_count() > 0 {
+            self.tap.send_replace(Some(Arc::new(Snapshot {
+                state,
+                context: ctx.clone(),
+            })));
+        }
+    }
+
+    /// What the barrier holds the transition the machine just made for.
+    fn hold(&self, machine: &dyn ErasedMachine, ctx: &Context) -> Option<BarrierWait> {
+        self.barrier
+            .as_ref()
+            .and_then(|barrier| barrier(&machine.state_label(), ctx))
     }
 }
 

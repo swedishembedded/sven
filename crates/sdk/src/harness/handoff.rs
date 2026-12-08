@@ -1,19 +1,32 @@
 // Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! What a harness run hands its host and requires of it: each finished
-//! task's published files with a checkpoint taken right after, and, before a
-//! fresh run starts, the files its `file` inputs name.
+//! What a harness run hands its host and requires of it: a checkpoint at
+//! each completed `for_each` item, each finished task's published files with
+//! a checkpoint taken right after, and, before a fresh run starts, the files
+//! its `file` inputs name.
+//!
+//! Checkpoints and publications are handed over on the kernel's dispatch
+//! barrier: the transition that recorded them holds its effects until the
+//! host's sink has returned, so what the host keeps there is kept before the
+//! work after it starts, and a run killed at any moment resumes no earlier
+//! than the last item or task it handed over.
 //!
 //! Swedish Embedded AB implements solutions for handing finished work from
 //! an automated run to the system around it for its clients. If your team
 //! needs expertise in resumable agent workflows then you can procure our
 //! services by sending an email to info@swedishembedded.com.
 
-use serde_json::Value;
-use sven_harness_runtime::TraceRecord;
-use sven_hsm::Snapshot;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
+use serde_json::Value;
+use sven_bootstrap::{BarrierWait, DispatchBarrier};
+use sven_harness_runtime::{TraceRecord, RUN_STATE_FACT};
+use sven_harness_spec::{HarnessPlan, PlanIteration, PlanPrimitive};
+use sven_hsm::{Context, Snapshot};
+
+use super::run_support::{checkpoint_at, finished_item_loop};
 use super::HarnessCheckpoint;
 use crate::error::CallError;
 
@@ -32,30 +45,108 @@ pub struct Publication {
     pub checkpoint: HarnessCheckpoint,
 }
 
-pub(super) type PublicationSink = Box<dyn Fn(Publication) + Send + Sync>;
+pub(super) type PublicationSink = Arc<dyn Fn(Publication) + Send + Sync>;
 
-/// Gives `sink` each publication `records` hold, with the run as it rests at
-/// `snapshot`.
-pub(super) fn hand_over(
-    records: &[TraceRecord],
-    snapshot: &Snapshot,
-    plan_digest: &str,
-    run_id: &str,
-    sink: &PublicationSink,
-) {
-    for record in records {
-        if let TraceRecord::Published { step, task, files } = record {
-            sink(Publication {
-                step: step.clone(),
-                task: task.clone(),
-                files: files.clone(),
-                checkpoint: super::run_support::checkpoint_at(
-                    snapshot.clone(),
-                    plan_digest,
-                    run_id,
-                ),
-            });
+/// Receives the checkpoint a host asked for at each completed work item.
+pub(super) type ItemCheckpointSink = Arc<dyn Fn(HarnessCheckpoint) + Send + Sync>;
+
+/// The sinks a host keeps a run's progress with, and the run they are for.
+pub(super) struct Keepers {
+    pub plan: Arc<HarnessPlan>,
+    pub run_id: String,
+    pub item_checkpoint: Option<ItemCheckpointSink>,
+    pub publication: Option<PublicationSink>,
+}
+
+impl Keepers {
+    /// The barrier that hands the sinks what each transition recorded,
+    /// before the transition's effects run; `None` when no sink is set.
+    /// `seen` trace records are already the host's (a resumed run's).
+    pub fn barrier(self, seen: usize) -> Option<DispatchBarrier> {
+        if self.item_checkpoint.is_none() && self.publication.is_none() {
+            return None;
         }
+        let keepers = Arc::new(self);
+        let seen = AtomicUsize::new(seen);
+        Some(Arc::new(move |state: &str, ctx: &Context| {
+            let trace = ctx.fact(RUN_STATE_FACT)?.get("trace")?.as_array()?;
+            let new = trace.get(seen.swap(trace.len(), Ordering::Relaxed)..)?;
+            Arc::clone(&keepers).hand_over(new, state, ctx)
+        }))
+    }
+
+    /// What the host is handed for the trace records `new` a transition to
+    /// `state` added, if anything.
+    fn hand_over(
+        self: Arc<Self>,
+        new: &[Value],
+        state: &str,
+        ctx: &Context,
+    ) -> Option<BarrierWait> {
+        let records: Vec<TraceRecord> = new
+            .iter()
+            .filter_map(|record| serde_json::from_value(record.clone()).ok())
+            .collect();
+        let item_done = self.item_checkpoint.is_some()
+            && records
+                .iter()
+                .filter_map(finished_item_loop)
+                .any(|step| self.checkpoints_each_item(step));
+        let published = self.publication.is_some()
+            && records
+                .iter()
+                .any(|r| matches!(r, TraceRecord::Published { .. }));
+        if !item_done && !published {
+            return None;
+        }
+        let snapshot = Snapshot {
+            state: state.to_string(),
+            context: ctx.clone(),
+        };
+        // The sinks are the host's and may block (a durable write): they run
+        // off the runtime's threads while the transition's effects wait.
+        Some(Box::pin(async move {
+            let handed = tokio::task::spawn_blocking(move || {
+                let checkpoint =
+                    || checkpoint_at(snapshot.clone(), &self.plan.digest, &self.run_id);
+                if let (true, Some(sink)) = (item_done, &self.item_checkpoint) {
+                    sink(checkpoint());
+                }
+                if let (true, Some(sink)) = (published, &self.publication) {
+                    for record in records {
+                        if let TraceRecord::Published { step, task, files } = record {
+                            sink(Publication {
+                                step,
+                                task,
+                                files,
+                                checkpoint: checkpoint(),
+                            });
+                        }
+                    }
+                }
+            })
+            .await;
+            // A sink that panicked is the host's failure, not one to drop.
+            if let Err(failed) = handed {
+                if failed.is_panic() {
+                    std::panic::resume_unwind(failed.into_panic());
+                }
+            }
+        }))
+    }
+
+    /// Whether `step` is a `for_each` that checkpoints each item.
+    fn checkpoints_each_item(&self, step: &str) -> bool {
+        matches!(
+            self.plan.step(step).map(|s| &s.primitive),
+            Some(PlanPrimitive::Iterate {
+                iteration: PlanIteration::ForEach {
+                    checkpoint_each_item: true,
+                    ..
+                },
+                ..
+            })
+        )
     }
 }
 

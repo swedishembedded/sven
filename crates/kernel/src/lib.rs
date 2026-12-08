@@ -49,7 +49,7 @@ pub use children::{ChildRun, ChildSpawner};
 mod clock;
 mod erased;
 pub use clock::{Clock, SystemClock, TimerService, VirtualClock};
-pub use erased::ErasedRuntime;
+pub use erased::{BarrierWait, DispatchBarrier, ErasedRuntime, RuntimeHooks};
 mod effect_failure;
 pub use effect_failure::failure_event;
 

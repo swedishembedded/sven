@@ -305,7 +305,7 @@ impl CompositeExecutorBuilder {
     /// mirrored in `trail` to `log_path`.
     ///
     /// Share the same [`AuditTrailHandle`] with the runtime (see
-    /// `sven_kernel::ErasedRuntime::spawn_with_audit_trail`) so `PersistAudit`
+    /// `sven_kernel::ErasedRuntime::spawn_with_hooks`) so `PersistAudit`
     /// flushes every dispatch and tool audit record accumulated since the
     /// previous flush.
     #[cfg(not(target_arch = "wasm32"))]

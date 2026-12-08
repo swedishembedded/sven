@@ -168,10 +168,18 @@ fn a_killed_sweep_resumes_at_the_item_it_was_on() {
     child.kill().expect("sven is still running");
     child.wait().unwrap();
 
+    // Item a's checkpoint was kept before item b's first model call went
+    // out, so by the time item b is stalled it is whole and nothing of it
+    // is still being written.
     assert!(checkpoint.is_file(), "the completed item left a checkpoint");
+    let writing: Vec<_> = std::fs::read_dir(checkpoint.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".checkpoint.json.tmp-"))
+        .collect();
     assert!(
-        !checkpoint.with_extension("json.partial").exists(),
-        "no half-written file is left behind"
+        writing.is_empty(),
+        "no half-written file is left behind: {writing:?}"
     );
     let out = run(Command::new(env!("CARGO_BIN_EXE_sven"))
         .current_dir(setup.scratch.path())

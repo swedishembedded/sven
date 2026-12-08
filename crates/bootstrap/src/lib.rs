@@ -78,6 +78,7 @@ pub use runtime_builder::{
     KernelChannels, RuntimeBuilder, RuntimeHandle, SessionBundle, ToolExecutorFactory,
 };
 pub use supervisor::{SessionId, SessionSupervisor};
+pub use sven_kernel::{BarrierWait, DispatchBarrier};
 pub use sven_mcp_client::McpManager;
 pub use sven_tool_registry::{Disclosure, DISCOVERY_TOOL};
 /// What a session's `ask_question` tool sends a surface that answers it.

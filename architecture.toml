@@ -409,7 +409,7 @@ path = "crates/executors/tests/it/pipeline_integration.rs"
 lines = 1066
 [[allow.large_file]]
 path = "crates/bootstrap/src/runtime_builder.rs"
-lines = 973
+lines = 984
 [[allow.large_file]]
 path = "tests/context_pipeline_test.rs"
 lines = 850

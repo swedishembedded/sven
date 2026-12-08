@@ -739,9 +739,10 @@ checkpoint carried with the time the resume began. `harness replay
 `HarnessRun::on_publish(sink)` hands the host a `Publication` (step, task,
 files with digests, and a `HarnessCheckpoint` of the run right after it) for
 every task that publishes, the last one included when the run ends right
-after it. Keeping the files and the checkpoint together lets a host resume a
-killed run past every published task; a published file replaced before the
-resume is what the tasks after it read.
+after it; the work after the task waits until `sink` has returned. Keeping
+the files and the checkpoint together lets a host resume a killed run past
+every published task; a published file replaced before the resume is what
+the tasks after it read.
 
 **Checkpoint.** A run stopped by a bound (`RunConclusion::Timeout` or
 `BudgetExhausted`) leaves a `HarnessCheckpoint`: the kernel snapshot, the plan
@@ -758,14 +759,18 @@ cases for each waiting state.
 
 **Item checkpoints.** A host that must survive a kill it cannot catch (an OOM
 kill, a power cut) asks for a checkpoint each time a `for_each` item completes:
-`HarnessRun::on_item_checkpoint(sink)`. The run is tapped after every dispatch
-(`ErasedRuntime::snapshots`), so the checkpoint arrives while the next item is
-already underway, not when the run next comes to rest; it is a checkpoint like
+`HarnessRun::on_item_checkpoint(sink)`. The checkpoint is taken at the
+dispatch that completes the item, not when the run next comes to rest, and
+that dispatch's effects - the next item's first model call, say - wait until
+`sink` has returned (`RuntimeBuilder::with_dispatch_barrier`), so what the
+sink keeps is kept before the next item does anything. It is a checkpoint like
 the one a deadline leaves, resumable with `Harness::resume`, and the item in
-flight starts its interrupted step again. `sven harness run
---checkpoint-out FILE` keeps the latest one in `FILE` (replaced atomically,
-removed when the run ends with a verdict). The same tap publishes the trace
-as the run goes: a step's records no longer wait for the step to end.
+flight starts its interrupted step again. `on_publish` sinks are handed their
+publications the same way. `sven harness run --checkpoint-out FILE` keeps the
+latest one in `FILE` (flushed to the disk and replaced atomically, removed when
+the run ends with a verdict). The trace is published from a tap of the run
+after every dispatch (`ErasedRuntime::snapshots`): a step's records do not
+wait for the step to end.
 
 **Recording.** `HarnessRun::with_recording()` keeps the machine's input event
 log - kickoff, model answers, tool results, child verdicts, approvals -

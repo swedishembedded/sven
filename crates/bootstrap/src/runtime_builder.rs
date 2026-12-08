@@ -27,7 +27,7 @@ use std::sync::Arc;
 use crate::Config;
 use sven_executors::{user::ApprovalRequest, user::UserQuestion, ThreadStore};
 use sven_hsm::{Context, Principal, ToolCallId};
-use sven_kernel::{EffectExecutor, ErasedRuntime};
+use sven_kernel::{DispatchBarrier, EffectExecutor, ErasedRuntime, RuntimeHooks};
 use sven_mcp_client::{McpEvent, McpManager};
 use sven_model::Message;
 use sven_model_drivers::ModelConfig;
@@ -115,6 +115,7 @@ pub struct RuntimeBuilder {
     /// Kernel state to resume into instead of starting from the machine's
     /// initial state. See [`RuntimeBuilder::with_kernel_snapshot`].
     kernel_snapshot: Option<sven_hsm::Snapshot>,
+    dispatch_barrier: Option<DispatchBarrier>,
     /// Domain facts seeded into the session's context before it starts.
     /// See [`RuntimeBuilder::with_context_facts`].
     context_facts: serde_json::Map<String, serde_json::Value>,
@@ -186,6 +187,7 @@ impl RuntimeBuilder {
             model_provider_override: None,
             model_roles: None,
             kernel_snapshot: None,
+            dispatch_barrier: None,
             context_facts: serde_json::Map::new(),
             builtin_tools: BuiltinTools::default(),
             extra_tools: Vec::new(),
@@ -526,6 +528,12 @@ impl RuntimeBuilder {
     /// state (see `Machine::all_states`).
     pub fn with_kernel_snapshot(mut self, snapshot: sven_hsm::Snapshot) -> Self {
         self.kernel_snapshot = Some(snapshot);
+        self
+    }
+
+    /// Hold each dispatch's effects until `barrier` lets them run ([`DispatchBarrier`]).
+    pub fn with_dispatch_barrier(mut self, barrier: DispatchBarrier) -> Self {
+        self.dispatch_barrier = Some(barrier);
         self
     }
 
@@ -907,14 +915,17 @@ impl RuntimeBuilder {
         if child_spawner.is_some() {
             init_ctx.set_fact("parallel_execution", serde_json::json!(true));
         }
-        let erased_runtime = ErasedRuntime::spawn_with_audit_trail(
+        let erased_runtime = ErasedRuntime::spawn_with_hooks(
             machine,
             init_ctx,
             policy,
             executor,
             64,
             child_spawner,
-            audit_trail,
+            RuntimeHooks {
+                audit_trail,
+                barrier: self.dispatch_barrier.take(),
+            },
         );
 
         // Forward the legacy `ToolEvent` side channel onto the kernel's own

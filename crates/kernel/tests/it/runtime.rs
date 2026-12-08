@@ -12,7 +12,10 @@ use sven_hsm::{
     Context, Effect, Event, Hsm, ObservationSink, PermissionPolicy, ToolAuditOutcome,
     ToolCapability,
 };
-use sven_kernel::{Clock, EffectExecutor, ErasedRuntime, EventSink, TimerService, VirtualClock};
+use sven_kernel::{
+    BarrierWait, Clock, DispatchBarrier, EffectExecutor, ErasedRuntime, EventSink, RuntimeHooks,
+    TimerService, VirtualClock,
+};
 
 /// Executor that turns `ScheduleTimeout`/`CancelTimeout` into real timer tasks
 /// via a [`TimerService`] backed by the injected clock.
@@ -341,6 +344,74 @@ async fn a_snapshot_tap_shows_the_machine_mid_flight_where_a_capture_waits() {
         .await
         .expect("the runtime is alive");
     rt.abort();
+}
+
+/// A dispatch barrier holds the effects of a transition until it ends: a
+/// host keeps what it must of the transition (a checkpoint) before the work
+/// after it (the next model call) starts.
+#[tokio::test]
+async fn a_dispatch_barrier_holds_the_transitions_effects_until_it_ends() {
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let released = Mutex::new(Some(released));
+    let barrier: DispatchBarrier = Arc::new(move |state: &str, _ctx: &Context| {
+        if state != "Busy" {
+            return None;
+        }
+        let wait = released.lock().unwrap().take()?;
+        Some(Box::pin(async move {
+            let _ = wait.await;
+        }) as BarrierWait)
+    });
+    let calls = Arc::new(Mutex::new(0));
+    let rt = ErasedRuntime::spawn_with_hooks(
+        Box::new(Hsm::new(ToolThenWait::default())),
+        Context::new(),
+        PermissionPolicy::builder()
+            .allow_globally([ToolCapability::ReadFile])
+            .build(),
+        CountedToolExec {
+            calls: Arc::clone(&calls),
+        },
+        16,
+        None,
+        RuntimeHooks {
+            barrier: Some(barrier),
+            ..RuntimeHooks::default()
+        },
+    );
+    let mut tap = rt.snapshots();
+    assert!(rt.post(Event::user_message("hi")).await);
+    tap.wait_for(|snapshot| snapshot.as_ref().is_some_and(|s| s.state == "Busy"))
+        .await
+        .expect("the runtime is alive");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        *calls.lock().unwrap(),
+        0,
+        "the tool call waits for the barrier"
+    );
+
+    release.send(()).unwrap();
+    tap.wait_for(|snapshot| snapshot.as_ref().is_some_and(|s| s.state == "Idle"))
+        .await
+        .expect("the runtime is alive");
+    assert_eq!(*calls.lock().unwrap(), 1, "and runs once it ends");
+    rt.abort();
+}
+
+/// [`SpawnedToolExec`], counting the tool calls it was handed.
+struct CountedToolExec {
+    calls: Arc<Mutex<usize>>,
+}
+
+#[async_trait]
+impl EffectExecutor for CountedToolExec {
+    async fn execute(&mut self, effect: Effect, sink: &EventSink, obs: &ObservationSink) {
+        if matches!(effect, Effect::CallTool { .. }) {
+            *self.calls.lock().unwrap() += 1;
+        }
+        SpawnedToolExec.execute(effect, sink, obs).await;
+    }
 }
 
 #[tokio::test]

@@ -13,13 +13,15 @@ use sven_harness_runtime::{
     apply_to_snapshot, HarnessMachine, HarnessRunData, HarnessRunState, RunValues, TraceRecord,
     OUTCOME_FACT,
 };
-use sven_harness_spec::{HarnessBundle, HarnessPlan, PlanIteration, PlanPrimitive};
+use sven_harness_spec::{HarnessBundle, HarnessPlan};
 use sven_hsm::submachine::ErasedMachine;
 use sven_hsm::{Event, Snapshot};
 use sven_vocab::{HarnessEvent, SessionEvent};
 use tokio::sync::broadcast;
 
-use super::handoff::{check_input_files, hand_over, Publication, PublicationSink};
+use super::handoff::{
+    check_input_files, ItemCheckpointSink, Keepers, Publication, PublicationSink,
+};
 use super::live_trajectory;
 pub use super::outcome::{HarnessFailure, HarnessOutcome};
 use super::record::{start_checkpoint, Recorder};
@@ -91,9 +93,6 @@ pub struct HarnessRun {
     /// What the host provided the run, known once it executes.
     pub(super) run_values: RunValues,
 }
-
-/// Receives the checkpoint a host asked for at each completed work item.
-type ItemCheckpointSink = Box<dyn Fn(HarnessCheckpoint) + Send + Sync>;
 
 struct RestoredMachine {
     machine: Box<dyn ErasedMachine>,
@@ -262,15 +261,16 @@ impl HarnessRun {
     /// Hands `sink` a checkpoint each time a `for_each` item completes, so a
     /// host can keep the latest one durable: a run killed without warning
     /// then resumes at the item it was on ([`super::Harness::resume`]) and
-    /// never repeats a completed one. The checkpoint is taken the next time
-    /// the machine is at rest after the item, so it can already include
-    /// work on the following one.
+    /// never repeats a completed one. The checkpoint is taken at the step
+    /// that completes the item, which may already start the next one; the
+    /// run holds that step's work (the next model call) until `sink` has
+    /// returned, so what `sink` writes is kept before anything after it.
     #[must_use]
     pub fn on_item_checkpoint(
         mut self,
         sink: impl Fn(HarnessCheckpoint) + Send + Sync + 'static,
     ) -> Self {
-        self.item_checkpoint = Some(Box::new(sink));
+        self.item_checkpoint = Some(Arc::new(sink));
         self
     }
 
@@ -278,43 +278,12 @@ impl HarnessRun {
     /// a checkpoint of the run as it rests after it. A host that keeps the
     /// files and the checkpoint together resumes a killed run past every
     /// task it published, and can replace a published file before resuming:
-    /// the tasks after it then read the replacement.
+    /// the tasks after it then read the replacement. As with
+    /// [`Self::on_item_checkpoint`], the run goes on once `sink` returns.
     #[must_use]
     pub fn on_publish(mut self, sink: impl Fn(Publication) + Send + Sync + 'static) -> Self {
-        self.publication = Some(Box::new(sink));
+        self.publication = Some(Arc::new(sink));
         self
-    }
-
-    /// Gives the host's publication sink each publication `records` hold,
-    /// with the run as it rests at `snapshot`.
-    fn hand_publications(&self, records: &[TraceRecord], snapshot: &Snapshot) {
-        if let Some(sink) = &self.publication {
-            hand_over(records, snapshot, &self.plan.digest, &self.run_id, sink);
-        }
-    }
-
-    /// Gives the host's item-checkpoint sink the run as it rests at
-    /// `snapshot`, when an item has just completed.
-    fn checkpoint_item(&self, completed_loops: &[String], snapshot: &Snapshot) {
-        let marked = completed_loops.iter().any(|step| {
-            matches!(
-                self.plan.step(step).map(|s| &s.primitive),
-                Some(PlanPrimitive::Iterate {
-                    iteration: PlanIteration::ForEach {
-                        checkpoint_each_item: true,
-                        ..
-                    },
-                    ..
-                })
-            )
-        });
-        if let (true, Some(sink)) = (marked, &self.item_checkpoint) {
-            sink(checkpoint_at(
-                snapshot.clone(),
-                &self.plan.digest,
-                &self.run_id,
-            ));
-        }
     }
 
     /// The checkpoint of a run that a bound stopped, after
@@ -511,6 +480,15 @@ impl HarnessRun {
             None => policy,
         };
         builder = builder.with_machine(machine, policy);
+        let keepers = Keepers {
+            plan: Arc::clone(&self.plan),
+            run_id: self.run_id.clone(),
+            item_checkpoint: self.item_checkpoint.clone(),
+            publication: self.publication.clone(),
+        };
+        if let Some(barrier) = keepers.barrier(resumed_trace_len) {
+            builder = builder.with_dispatch_barrier(barrier);
+        }
 
         let session = builder
             .build_session()
@@ -663,7 +641,7 @@ impl HarnessRun {
                         tap_open = changed.is_ok();
                         let latest = tap.borrow_and_update().clone();
                         if let Some(snapshot) = latest {
-                            let (completed_loops, published) = publish_trace(
+                            let completed_loops = publish_trace(
                                 &snapshot.context,
                                 &mut emitted_trace,
                                 &self.trace_tx,
@@ -671,14 +649,12 @@ impl HarnessRun {
                                 &self.run_id,
                                 &mut observed,
                             );
-                            self.checkpoint_item(&completed_loops, &snapshot);
-                            self.hand_publications(&published, &snapshot);
                             live_trajectory::hand_over_finished(handoff.as_mut(), &completed_loops);
                         }
                     },
                     captured = settled.as_mut() => match captured {
                         Some(snapshot) => {
-                            let (completed_loops, published) = publish_trace(
+                            let completed_loops = publish_trace(
                                 &snapshot.context,
                                 &mut emitted_trace,
                                 &self.trace_tx,
@@ -686,8 +662,6 @@ impl HarnessRun {
                                 &self.run_id,
                                 &mut observed,
                             );
-                            self.checkpoint_item(&completed_loops, &snapshot);
-                            self.hand_publications(&published, &snapshot);
                             live_trajectory::hand_over_finished(handoff.as_mut(), &completed_loops);
                             // A capture is only served when the machine has
                             // nothing left to do; two in a row over the very
@@ -733,22 +707,13 @@ impl HarnessRun {
             .await
             .map_err(|e| CallError::Infrastructure(anyhow::anyhow!(e)))?;
         let run_state = HarnessRunState::load(&report.ctx);
-        let (_, published) = publish_trace(
+        publish_trace(
             &report.ctx,
             &mut emitted_trace,
             &self.trace_tx,
             &self.events,
             &self.run_id,
             &mut observed,
-        );
-        // A task that published right before the run ended is handed over
-        // too, with the run as it ended.
-        self.hand_publications(
-            &published,
-            &Snapshot {
-                state: report.state_label.clone(),
-                context: report.ctx.clone(),
-            },
         );
         let result = outcome_of(&report.state_label, report.ctx.fact(OUTCOME_FACT));
         let state_label = report.state_label.clone();

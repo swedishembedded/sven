@@ -458,7 +458,7 @@ mod tests {
     #[tokio::test]
     async fn erased_runtime_session_writes_verifiable_audit_log() {
         use crate::CompositeExecutorBuilder;
-        use sven_kernel::ErasedRuntime;
+        use sven_kernel::{ErasedRuntime, RuntimeHooks};
 
         let dir = tempfile::TempDir::new().unwrap();
         let log_path = dir.path().join("audit.jsonl");
@@ -470,14 +470,17 @@ mod tests {
 
         let mut ctx = Context::new();
         ctx.principal = Some(Principal::new("acme", "alice"));
-        let rt = ErasedRuntime::spawn_with_audit_trail(
+        let rt = ErasedRuntime::spawn_with_hooks(
             Box::new(Hsm::new(OneShotMachine::new())),
             ctx,
             PermissionPolicy::builder().build(),
             executor,
             16,
             None,
-            trail,
+            RuntimeHooks {
+                audit_trail: trail,
+                barrier: None,
+            },
         );
 
         rt.post(Event::UserMessage {
