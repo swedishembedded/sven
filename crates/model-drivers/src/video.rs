@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
 use serde_json::{json, Value};
+use sven_roots::{AsyncAtomicFile, Durability};
 
 /// How long one request other than a download may take.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -419,30 +420,22 @@ impl VideoClient {
         if !media.starts_with("video/") {
             bail!("downloading the video: the server sent {media:?}, not a video");
         }
-        if let Some(parent) = path.parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .with_context(|| format!("creating {}", parent.display()))?;
-        }
-        let partial = path.with_extension("part");
-        let mut file = tokio::fs::File::create(&partial)
+        // Streamed to a file beside `path` that is renamed into place only once
+        // whole: a download that fails or is cut off leaves no partial video.
+        let mut file = AsyncAtomicFile::create(path)
             .await
-            .with_context(|| format!("writing {}", partial.display()))?;
+            .with_context(|| format!("writing {}", path.display()))?;
         let mut written = 0u64;
         while let Some(chunk) = response.chunk().await.context("downloading the video")? {
             written += chunk.len() as u64;
             if written > MAX_VIDEO_BYTES {
-                drop(file);
-                let _ = tokio::fs::remove_file(&partial).await;
                 bail!("downloading the video: larger than {MAX_VIDEO_BYTES} bytes");
             }
             file.write_all(&chunk)
                 .await
-                .with_context(|| format!("writing {}", partial.display()))?;
+                .with_context(|| format!("writing {}", path.display()))?;
         }
-        file.flush().await?;
-        drop(file);
-        tokio::fs::rename(&partial, path)
+        file.commit(Durability::Durable)
             .await
             .with_context(|| format!("moving the video to {}", path.display()))?;
         Ok(written)
@@ -519,5 +512,59 @@ mod tests {
             models[0].pricing,
             [("duration_seconds".to_owned(), "0.01".to_owned())]
         );
+    }
+
+    mod download {
+        use super::*;
+        use sven_test_support::http::{Response, Server};
+
+        fn names(dir: &Path) -> Vec<String> {
+            let mut names: Vec<_> = std::fs::read_dir(dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        }
+
+        fn mp4(segments: &[&[u8]], terminate: bool) -> Server {
+            Server::reply(
+                Response::new(200)
+                    .header("content-type", "video/mp4")
+                    .chunked(
+                        segments.iter().map(|s| s.to_vec()).collect(),
+                        Duration::ZERO,
+                        terminate,
+                    ),
+            )
+        }
+
+        #[tokio::test]
+        async fn a_downloaded_clip_is_the_file_and_nothing_is_left_beside_it() {
+            let server = mp4(&[b"abc", b"def"], true);
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("out/clip.mp4");
+            let written = VideoClient::new(&server.url(), "k")
+                .download("vid_1", &path)
+                .await
+                .unwrap();
+            assert_eq!(written, 6);
+            assert_eq!(std::fs::read(&path).unwrap(), b"abcdef");
+            assert_eq!(names(path.parent().unwrap()), ["clip.mp4"]);
+        }
+
+        #[tokio::test]
+        async fn a_connection_lost_mid_download_leaves_no_partial_file_and_keeps_the_old_clip() {
+            let server = mp4(&[b"abc"], false);
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("clip.mp4");
+            std::fs::write(&path, b"old clip").unwrap();
+            let failed = VideoClient::new(&server.url(), "k")
+                .download("vid_1", &path)
+                .await;
+            assert!(failed.is_err(), "a torn body is an error");
+            assert_eq!(std::fs::read(&path).unwrap(), b"old clip");
+            assert_eq!(names(dir.path()), ["clip.mp4"]);
+        }
     }
 }
