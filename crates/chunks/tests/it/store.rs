@@ -389,3 +389,42 @@ fn a_stored_payload_leaves_no_temporary_file_behind() {
         .collect();
     assert_eq!(payloads.len(), 1, "{payloads:?}");
 }
+
+/// Payloads are not flushed to the disk on each write, so a power loss can
+/// leave one short or empty under its digest. Such a payload is never served
+/// (see above) and is repaired by the next put of its content, whether the
+/// index still holds its record or lost it in the same crash.
+#[test]
+fn a_torn_payload_is_rewritten_when_its_content_is_put_again() {
+    let content = "evidence the model needs\n".repeat(64);
+    for index_survived in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let id = open(dir.path(), 0)
+            .put(&content, draft(ChunkKind::CommandOutput))
+            .unwrap()
+            .chunk
+            .id;
+        let payload = fs::read_dir(dir.path().join("payloads"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        fs::write(&payload, &content.as_bytes()[..100]).unwrap();
+        if !index_survived {
+            fs::remove_file(dir.path().join("index.jsonl")).unwrap();
+        }
+
+        let mut store = open(dir.path(), 0);
+        assert!(store.read(&id).is_err(), "a torn payload is never served");
+        store
+            .put(&content, draft(ChunkKind::CommandOutput))
+            .unwrap();
+        assert_eq!(
+            store.read(&id).unwrap(),
+            content,
+            "index_survived={index_survived}: the torn payload was kept"
+        );
+        assert_eq!(fs::read_to_string(&payload).unwrap(), content);
+    }
+}

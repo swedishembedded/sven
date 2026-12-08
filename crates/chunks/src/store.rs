@@ -27,8 +27,17 @@
 //! payloads stay resident even past the bound, so a bound smaller than the
 //! pinned set is exceeded by exactly that set. [`StoreLimits::max_chunk_bytes`]
 //! bounds one payload; larger content is refused rather than truncated.
+//!
+//! # Integrity
+//!
+//! A payload is written atomically but not flushed to the disk, so a power
+//! loss can leave it short or empty under its digest. A payload is therefore
+//! trusted only once its bytes have matched its digest in this process: a
+//! read checks it and never returns a mismatch, and recording content whose
+//! payload is not yet known to be intact checks the file and rewrites it
+//! when it does not match. Each payload is checked at most once per open.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -89,6 +98,8 @@ pub struct ChunkStore {
     chunks: BTreeMap<ChunkId, ContextChunk>,
     resident: HashMap<ChunkId, Resident>,
     resident_bytes: usize,
+    /// Digests whose payload file this process wrote or found intact.
+    intact: HashSet<String>,
     clock: u64,
     read_only: bool,
 }
@@ -136,6 +147,7 @@ impl ChunkStore {
             chunks,
             resident: HashMap::new(),
             resident_bytes: 0,
+            intact: HashSet::new(),
             clock: 0,
             read_only,
         }
@@ -154,7 +166,9 @@ impl ChunkStore {
     }
 
     /// Record `content`. Identical content is stored once: the existing record
-    /// is updated (see `ContextChunk::merge`) and `deduplicated` is set.
+    /// is updated (see `ContextChunk::merge`) and `deduplicated` is set. A
+    /// payload file that does not match `content`'s digest (torn by a power
+    /// loss) is rewritten.
     ///
     /// # Errors
     ///
@@ -170,12 +184,15 @@ impl ChunkStore {
             );
         }
         let id = ChunkId::for_content(content.as_bytes());
+        let digest = match self.chunks.get(&id) {
+            Some(existing) => existing.content_ref.digest.clone(),
+            None => content_digest(content.as_bytes()),
+        };
+        self.ensure_payload(&digest, content)?;
         let (chunk, deduplicated) = if let Some(existing) = self.chunks.get_mut(&id) {
             existing.merge(draft);
             (existing.clone(), true)
         } else {
-            let digest = content_digest(content.as_bytes());
-            self.write_payload(&digest, content)?;
             (
                 ContextChunk::from_parts(id.clone(), digest, content.len(), draft),
                 false,
@@ -245,6 +262,7 @@ impl ChunkStore {
             bail!("payload of {id} does not match its digest");
         }
         let text = String::from_utf8(bytes).map_err(|_| anyhow!("payload of {id} is not UTF-8"))?;
+        self.intact.insert(digest);
         self.admit(id, text.clone());
         Ok(text)
     }
@@ -313,19 +331,27 @@ impl ChunkStore {
         self.dir.join(PAYLOAD_DIR).join(digest)
     }
 
-    fn write_payload(&self, digest: &str, content: &str) -> Result<()> {
-        let target = self.payload_path(digest);
-        if target.exists() {
+    /// Make the payload file of `digest` hold `content`, unless this process
+    /// already wrote it or found it intact.
+    fn ensure_payload(&mut self, digest: &str, content: &str) -> Result<()> {
+        if self.intact.contains(digest) {
             return Ok(());
         }
-        // A cache of tool output, written on every new chunk: atomic against
-        // a crash of the process, not flushed to the disk on each write.
-        sven_roots::write_atomic(
-            &target,
-            content.as_bytes(),
-            sven_roots::Durability::ProcessCrash,
-        )
-        .context("write chunk payload")
+        let target = self.payload_path(digest);
+        let on_disk_intact = fs::read(&target).is_ok_and(|bytes| content_digest(&bytes) == digest);
+        if !on_disk_intact {
+            // Written on every new chunk: atomic against a crash of the
+            // process, not flushed to the disk. A power loss that tears it is
+            // caught by the digest check above or in `read`.
+            sven_roots::write_atomic(
+                &target,
+                content.as_bytes(),
+                sven_roots::Durability::ProcessCrash,
+            )
+            .context("write chunk payload")?;
+        }
+        self.intact.insert(digest.to_string());
+        Ok(())
     }
 
     fn append_index(&self, chunk: &ContextChunk) -> Result<()> {
