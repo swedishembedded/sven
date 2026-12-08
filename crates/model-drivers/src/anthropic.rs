@@ -4,6 +4,7 @@
 use anyhow::{bail, Context};
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use sven_vocab::DataUrl;
 use tracing::{debug, warn};
 
 use sven_model::{catalog::ModelCatalogEntry, CompletionRequest, ResponseEvent, ResponseStream};
@@ -566,7 +567,12 @@ pub(crate) fn build_anthropic_messages(messages: &[sven_model::Message]) -> (Str
                             json!({ "type": "text", "text": ANTHROPIC_AUDIO_OMITTED })
                         }
                         ContentPart::Image { image_url, .. } => {
-                            if let Ok((mime, data)) = sven_model::parse_data_url_parts(image_url) {
+                            if let Ok(DataUrl {
+                                media_type: mime,
+                                payload: data,
+                                ..
+                            }) = DataUrl::parse(image_url)
+                            {
                                 json!({
                                     "type": "image",
                                     "source": {
@@ -636,8 +642,11 @@ pub(crate) fn build_anthropic_messages(messages: &[sven_model::Message]) -> (Str
                                     json!({ "type": "text", "text": ANTHROPIC_AUDIO_OMITTED })
                                 }
                                 ToolContentPart::Image { image_url } => {
-                                    if let Ok((mime, data)) =
-                                        sven_model::parse_data_url_parts(image_url)
+                                    if let Ok(DataUrl {
+                                        media_type: mime,
+                                        payload: data,
+                                        ..
+                                    }) = DataUrl::parse(image_url)
                                     {
                                         json!({
                                             "type": "image",

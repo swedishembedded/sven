@@ -16,10 +16,4 @@ pub enum ImageError {
 
     #[error("could not encode image: {0}")]
     Encode(String),
-
-    #[error("invalid data URL: '{0}'")]
-    InvalidDataUrl(String),
-
-    #[error("base64 decode error: {0}")]
-    Base64(String),
 }

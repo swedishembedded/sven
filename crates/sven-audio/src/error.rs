@@ -30,10 +30,4 @@ pub enum AudioError {
 
     #[error("unsupported WAV sample format: {0}")]
     UnsupportedSampleFormat(String),
-
-    #[error("invalid data URL: '{0}'")]
-    InvalidDataUrl(String),
-
-    #[error("base64 decode error: {0}")]
-    Base64(String),
 }

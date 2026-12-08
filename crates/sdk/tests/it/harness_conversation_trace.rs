@@ -19,7 +19,6 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use base64::Engine as _;
 use serde_json::json;
 use sven_model::{ContentPart, MessageContent, ResponseEvent};
 use sven_model_mock::CallbackProvider;
@@ -53,9 +52,9 @@ const PNG: &[u8] = &[
 type Seen = Arc<Mutex<Vec<Vec<u8>>>>;
 
 fn decode(url: &str) -> Vec<u8> {
-    let (_, data) = sven_model::parse_data_url_parts(url).expect("a data URL");
-    base64::engine::general_purpose::STANDARD
-        .decode(data)
+    sven_vocab::DataUrl::parse(url)
+        .expect("a data URL")
+        .decode()
         .expect("base64")
 }
 

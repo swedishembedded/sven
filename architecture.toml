@@ -337,6 +337,16 @@ dependencies of its own, so this can never become a cycle.
 """
 
 [[same_layer]]
+from = "sven-image"
+to   = "sven-vocab"
+why  = """
+Both are leaf "foundation" crates. sven-image fits a data URL for a model and
+reads it with `sven_vocab::DataUrl`, the one reading of a data URL every
+crate shares, rather than a copy of its own. sven-vocab has no sven
+dependencies of its own, so this can never become a cycle.
+"""
+
+[[same_layer]]
 from = "sven-hsm"
 to   = "sven-rt"
 why  = """

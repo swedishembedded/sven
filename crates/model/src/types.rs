@@ -253,13 +253,6 @@ pub fn image_approx_tokens(detail: Option<&str>) -> usize {
     }
 }
 
-pub fn parse_data_url_parts(url: &str) -> Result<(String, String), &'static str> {
-    let rest = url.strip_prefix("data:").ok_or("not a data URL")?;
-    let (meta, b64) = rest.split_once(',').ok_or("malformed data URL")?;
-    let mime = meta.strip_suffix(";base64").unwrap_or(meta).to_string();
-    Ok((mime, b64.to_string()))
-}
-
 // ─── Message types ────────────────────────────────────────────────────────────
 
 /// A single message in the conversation history.

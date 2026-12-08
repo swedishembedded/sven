@@ -396,30 +396,6 @@ fn wav_channels(bytes: &[u8]) -> Option<u16> {
     None
 }
 
-/// Decode a `data:audio/…;base64,<b64>` URL into `(mime, raw_bytes)`.
-pub fn parse_data_url(data_url: &str) -> Result<(String, Vec<u8>), AudioError> {
-    let rest = data_url
-        .strip_prefix("data:")
-        .ok_or_else(|| AudioError::InvalidDataUrl(truncate_for_error(data_url)))?;
-    let (meta, b64) = rest
-        .split_once(',')
-        .ok_or_else(|| AudioError::InvalidDataUrl(truncate_for_error(data_url)))?;
-    let mime = meta.strip_suffix(";base64").unwrap_or(meta).to_string();
-    let bytes = B64
-        .decode(b64)
-        .map_err(|e| AudioError::Base64(e.to_string()))?;
-    Ok((mime, bytes))
-}
-
-/// Keep error messages readable when the offending value is a huge data URL.
-fn truncate_for_error(s: &str) -> String {
-    if s.len() <= 64 {
-        s.to_string()
-    } else {
-        format!("{}…", &s[..64])
-    }
-}
-
 /// Return whether `ext` names an audio format sven is willing to accept.
 ///
 /// Deliberately broader than what [`parse_wav`] can decode: the extra formats
@@ -805,8 +781,9 @@ mod tests {
 
         let url = load_audio_data_url(&path).unwrap();
         assert!(url.starts_with("data:audio/wav;base64,"));
-        let (mime, decoded) = parse_data_url(&url).unwrap();
-        assert_eq!(mime, "audio/wav");
+        let decoded = B64
+            .decode(url.trim_start_matches("data:audio/wav;base64,"))
+            .unwrap();
         assert_eq!(decoded, bytes, "payload must be the untouched file bytes");
     }
 
@@ -868,23 +845,5 @@ mod tests {
         for ext in &["png", "rs", "txt", ""] {
             assert!(!is_audio_extension(ext), "{ext} should not be audio");
         }
-    }
-
-    // ── Data URLs ─────────────────────────────────────────────────────────────
-
-    #[test]
-    fn parse_data_url_rejects_non_data_url() {
-        assert!(matches!(
-            parse_data_url("https://example.com/a.wav"),
-            Err(AudioError::InvalidDataUrl(_))
-        ));
-    }
-
-    #[test]
-    fn parse_data_url_rejects_bad_base64() {
-        assert!(matches!(
-            parse_data_url("data:audio/wav;base64,!!!!not base64!!!!"),
-            Err(AudioError::Base64(_))
-        ));
     }
 }

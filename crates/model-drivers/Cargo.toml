@@ -31,7 +31,6 @@ serde_yaml  = { workspace = true }
 # the generic action client. Images and audio travel as raw tensors, so the
 # transport decodes them itself (sven-image, sven-audio).
 zbus       = { version = "5", default-features = false, features = ["tokio"], optional = true }
-base64     = { workspace = true, optional = true }
 sven-image = { path = "../image", optional = true }
 sven-audio = { path = "../sven-audio", optional = true }
 
@@ -63,7 +62,7 @@ zbus = { version = "5", default-features = false, features = ["tokio", "p2p"] }
 # Off by default: an assembly that wants `provider: dbus` (or speech
 # transcription, which rides the same transport) opts in. Linux only (blobs
 # travel in sealed memfds); on other targets the provider is refused by name.
-dbus = ["dep:zbus", "dep:nix", "dep:base64", "dep:sven-image", "dep:sven-audio"]
+dbus = ["dep:zbus", "dep:nix", "dep:sven-image", "dep:sven-audio"]
 
 # In a browser, chrono reads the clock through JavaScript's Date; its
 # default clock panics there.

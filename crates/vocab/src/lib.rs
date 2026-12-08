@@ -25,6 +25,7 @@ use serde_json::Value;
 mod artifact;
 mod conclusion;
 pub mod cost;
+mod data_url;
 pub mod goal;
 pub mod harness;
 pub mod intent;
@@ -58,6 +59,7 @@ pub use ledger::{
 pub use tool_image::{ShownImages, ToolImage, MAX_IMAGES, MAX_IMAGE_BASE64_BYTES};
 
 pub use conclusion::announces_unfinished_work;
+pub use data_url::{DataUrl, DataUrlError};
 pub use mode::AgentMode;
 pub use notice::{Notice, NoticeError, NoticeFrom};
 pub use reply::{ArgError, ContextRewrite, ReplyFinish, SampledCall, SampledReply};

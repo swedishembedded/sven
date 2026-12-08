@@ -762,7 +762,7 @@ mod sized_for_model_tests {
             url.len(),
             kept.len()
         );
-        let (_, bytes) = sven_image::parse_data_url(kept).unwrap();
+        let bytes = sven_vocab::DataUrl::parse(kept).unwrap().decode().unwrap();
         let fitted = image::load_from_memory(&bytes).unwrap();
         assert_eq!(fitted.width(), sven_image::MODEL_LONG_EDGE);
         assert_eq!(sized.content, "made it");

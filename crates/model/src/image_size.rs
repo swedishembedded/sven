@@ -20,8 +20,7 @@ const PREFIX_CHARS: usize = 64 * 1024;
 /// `(width, height)` of the image in `data_url`, or `None` when it is not a
 /// base64 data URL of a PNG, JPEG, WebP or GIF image with a readable header.
 pub(crate) fn data_url_dimensions(data_url: &str) -> Option<(u32, u32)> {
-    let (_, payload) = data_url.strip_prefix("data:")?.split_once(',')?;
-    let payload = payload.trim();
+    let payload = sven_vocab::DataUrl::parse(data_url).ok()?.payload.trim();
     if payload.len() > PREFIX_CHARS {
         let head = STANDARD.decode(&payload[..PREFIX_CHARS]).ok()?;
         if let Some(size) = dimensions(&head) {

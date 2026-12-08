@@ -28,10 +28,10 @@ fn audio_part_json(audio_url: &str, format: Option<&str>) -> Value {
         format: format.map(|f| f.to_string()),
     };
     let fmt = derived.audio_format().to_string();
-    match sven_model::parse_data_url_parts(audio_url) {
-        Ok((_mime, b64)) => json!({
+    match sven_vocab::DataUrl::parse(audio_url) {
+        Ok(url) => json!({
             "type": "input_audio",
-            "input_audio": { "data": b64, "format": fmt },
+            "input_audio": { "data": url.payload, "format": fmt },
         }),
         Err(_) => json!({
             "type": "text",

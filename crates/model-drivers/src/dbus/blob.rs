@@ -22,7 +22,6 @@ use std::io::Write;
 use std::os::fd::OwnedFd as StdOwnedFd;
 
 use anyhow::{bail, Context};
-use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use nix::fcntl::{fcntl, FcntlArg, SealFlag};
 use nix::sys::memfd::{memfd_create, MemFdCreateFlag};
 use serde_json::json;
@@ -46,13 +45,14 @@ pub struct EncodedBlob {
 
 /// Decode a `data:` URL into its raw bytes.
 fn decode_data_url(url: &str, what: &str) -> anyhow::Result<Vec<u8>> {
-    let (_mime, b64) = sven_model::parse_data_url_parts(url).map_err(|e| {
-        anyhow::anyhow!(
-            "the D-Bus transport requires an inline data URL for {what}, \
-             but got something else ({e}). Remote URLs are not fetched."
-        )
-    })?;
-    B64.decode(b64.as_bytes())
+    sven_vocab::DataUrl::parse(url)
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "the D-Bus transport requires an inline data URL for {what}, \
+                 but got something else ({e}). Remote URLs are not fetched."
+            )
+        })?
+        .decode()
         .with_context(|| format!("decoding base64 {what} payload"))
 }
 
@@ -172,6 +172,7 @@ pub fn read_fd_to_string(fd: &OwnedFd) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 
     /// 1×1 red PNG.
     const MINIMAL_PNG: &[u8] = &[
@@ -350,7 +351,7 @@ mod tests {
             vec![
                 r#"marked: 12 bytes"#,
                 r#"unmarked: 12 bytes"#,
-                r#"padded: decoding base64 an image payload: Invalid symbol 32, offset 0."#,
+                r#"padded: 12 bytes"#,
                 r#"params: 12 bytes"#,
                 r#"remote: the D-Bus transport requires an inline data URL for an image, but got something else (not a data URL). Remote URLs are not fetched."#,
                 r#"no comma: the D-Bus transport requires an inline data URL for an image, but got something else (malformed data URL). Remote URLs are not fetched."#,

@@ -150,23 +150,6 @@ fn encode_image_bytes(raw: &[u8], hint_path: &Path) -> Result<EncodedImage, Imag
     encode_for_model(img)
 }
 
-/// Parse a data URL and return `(mime_type, raw_bytes)`.
-///
-/// Accepts `data:<mime>;base64,<data>` format.
-pub fn parse_data_url(data_url: &str) -> Result<(String, Vec<u8>), ImageError> {
-    let rest = data_url
-        .strip_prefix("data:")
-        .ok_or_else(|| ImageError::InvalidDataUrl(data_url.to_string()))?;
-    let (meta, b64) = rest
-        .split_once(',')
-        .ok_or_else(|| ImageError::InvalidDataUrl(data_url.to_string()))?;
-    let mime = meta.strip_suffix(";base64").unwrap_or(meta).to_string();
-    let bytes = B64
-        .decode(b64)
-        .map_err(|e| ImageError::Base64(e.to_string()))?;
-    Ok((mime, bytes))
-}
-
 // ─── Raw HWC f32 pixels (D-Bus wire convention) ──────────────────────────────
 
 /// Default maximum dimension for the raw-pixel path.
@@ -250,19 +233,6 @@ pub fn is_image_extension(ext: &str) -> bool {
 mod tests {
     use super::*;
     use std::io::Cursor;
-
-    #[test]
-    fn parse_data_url_valid() {
-        let url = "data:image/png;base64,aGVsbG8=";
-        let (mime, bytes) = parse_data_url(url).unwrap();
-        assert_eq!(mime, "image/png");
-        assert_eq!(bytes, b"hello");
-    }
-
-    #[test]
-    fn parse_data_url_invalid_prefix() {
-        assert!(parse_data_url("not-a-data-url").is_err());
-    }
 
     #[test]
     fn is_image_extension_recognises_known_formats() {

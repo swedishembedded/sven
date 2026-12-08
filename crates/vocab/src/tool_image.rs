@@ -86,14 +86,15 @@ impl ShownImages {
     }
 }
 
-/// `(media type, base64)` of a `data:<raster>;base64,<data>` URL.
+/// `(media type, base64)` of a `data:<raster>;base64,<data>` URL. The
+/// `;base64` marker is required: [`ToolImage::data`] is base64 to every
+/// client, and a URL without the marker holds URL-encoded text.
 fn raster_data_url(url: &str) -> Option<(&str, &str)> {
-    let (meta, data) = url.strip_prefix("data:")?.split_once(',')?;
-    let media_type = meta.strip_suffix(";base64")?;
+    let url = crate::DataUrl::parse(url).ok().filter(|url| url.base64)?;
     RASTER_TYPES
         .iter()
-        .find(|known| known.eq_ignore_ascii_case(media_type))
-        .map(|known| (*known, data))
+        .find(|known| known.eq_ignore_ascii_case(url.media_type))
+        .map(|known| (*known, url.payload))
 }
 
 #[cfg(test)]

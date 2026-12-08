@@ -26,6 +26,7 @@ use chrono::Utc;
 use futures::stream;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use sven_vocab::DataUrl;
 use tracing::debug;
 
 use sven_model::{CompletionRequest, MessageContent, ResponseEvent, ResponseStream, Role};
@@ -112,8 +113,13 @@ impl sven_model::ModelProvider for BedrockProvider {
                             json!({ "text": AUDIO_PLACEHOLDER })
                         }
                         sven_model::ContentPart::Image { image_url, .. } => {
-                            if let Ok((mime, b64)) = sven_model::parse_data_url_parts(image_url) {
-                                let format = normalize_bedrock_image_format(&mime);
+                            if let Ok(DataUrl {
+                                media_type: mime,
+                                payload: b64,
+                                ..
+                            }) = DataUrl::parse(image_url)
+                            {
+                                let format = normalize_bedrock_image_format(mime);
                                 json!({
                                     "image": {
                                         "format": format,
@@ -156,10 +162,13 @@ impl sven_model::ModelProvider for BedrockProvider {
                                     json!({ "text": AUDIO_PLACEHOLDER })
                                 }
                                 sven_model::ToolContentPart::Image { image_url } => {
-                                    if let Ok((mime, b64)) =
-                                        sven_model::parse_data_url_parts(image_url)
+                                    if let Ok(DataUrl {
+                                        media_type: mime,
+                                        payload: b64,
+                                        ..
+                                    }) = DataUrl::parse(image_url)
                                     {
-                                        let format = normalize_bedrock_image_format(&mime);
+                                        let format = normalize_bedrock_image_format(mime);
                                         json!({
                                             "image": {
                                                 "format": format,

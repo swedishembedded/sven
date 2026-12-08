@@ -13,6 +13,7 @@
 //! `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse`
 
 use std::collections::HashMap;
+use sven_vocab::DataUrl;
 
 use anyhow::{bail, Context};
 use async_trait::async_trait;
@@ -227,7 +228,12 @@ fn message_to_gemini_parts(
                     // images: an `inline_data` blob carrying the base64 payload
                     // with its real MIME type.
                     sven_model::ContentPart::Audio { audio_url, .. } => {
-                        if let Ok((mime, data)) = sven_model::parse_data_url_parts(audio_url) {
+                        if let Ok(DataUrl {
+                            media_type: mime,
+                            payload: data,
+                            ..
+                        }) = DataUrl::parse(audio_url)
+                        {
                             json!({
                                 "inline_data": {
                                     "mime_type": mime,
@@ -239,7 +245,12 @@ fn message_to_gemini_parts(
                         }
                     }
                     sven_model::ContentPart::Image { image_url, .. } => {
-                        if let Ok((mime, data)) = sven_model::parse_data_url_parts(image_url) {
+                        if let Ok(DataUrl {
+                            media_type: mime,
+                            payload: data,
+                            ..
+                        }) = DataUrl::parse(image_url)
+                        {
                             json!({
                                 "inline_data": {
                                     "mime_type": mime,
@@ -320,7 +331,12 @@ fn message_to_gemini_parts(
                             sven_model::ToolContentPart::Text { .. } => None,
                         };
                         if let Some(url) = blob_url {
-                            if let Ok((mime, data)) = sven_model::parse_data_url_parts(url) {
+                            if let Ok(DataUrl {
+                                media_type: mime,
+                                payload: data,
+                                ..
+                            }) = DataUrl::parse(url)
+                            {
                                 result_parts.push(json!({
                                     "inline_data": { "mime_type": mime, "data": data }
                                 }));

@@ -26,7 +26,7 @@ use std::io::Cursor;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 
-use crate::{parse_data_url, EncodedImage, ImageError};
+use crate::{EncodedImage, ImageError};
 
 /// The longest edge, in pixels, an image is given to a model: the largest a
 /// current model reads (Claude's high-resolution models), so none is given
@@ -109,10 +109,11 @@ fn is_graphic(img: &image::DynamicImage) -> bool {
 /// URL at all (a remote image is the server's to fetch).
 #[must_use]
 pub fn for_model(data_url: &str) -> Option<String> {
-    let (mime, bytes) = parse_data_url(data_url).ok()?;
-    if !mime.starts_with("image/") {
+    let url = sven_vocab::DataUrl::parse(data_url).ok()?;
+    if !url.media_type.starts_with("image/") {
         return None;
     }
+    let bytes = url.decode().ok()?;
     let img = image::load_from_memory(&bytes).ok()?;
     let fits = img.width().max(img.height()) <= MODEL_LONG_EDGE;
     if fits && bytes.len() <= PNG_KEPT_UNDER {
@@ -153,8 +154,12 @@ mod tests {
     }
 
     fn decoded(url: &str) -> (String, image::DynamicImage) {
-        let (mime, bytes) = parse_data_url(url).unwrap();
-        (mime, image::load_from_memory(&bytes).unwrap())
+        let url = sven_vocab::DataUrl::parse(url).unwrap();
+        let bytes = url.decode().unwrap();
+        (
+            url.media_type.to_string(),
+            image::load_from_memory(&bytes).unwrap(),
+        )
     }
 
     /// A photo or rendering: every pixel different, as noise is.
@@ -260,7 +265,7 @@ mod tests {
             vec![
                 r#"marked: fitted true"#,
                 r#"unmarked: fitted true"#,
-                r#"padded: fitted false"#,
+                r#"padded: fitted true"#,
                 r#"params: fitted true"#,
                 r#"remote: fitted false"#,
                 r#"no comma: fitted false"#,

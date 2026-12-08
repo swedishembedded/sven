@@ -17,7 +17,6 @@
 //! a text segment that says so; nothing is dropped silently.
 
 use atif::{ContentSegment, ImageMediaType};
-use base64::Engine as _;
 use sha2::{Digest, Sha256};
 use sven_model::{ContentPart, ToolContentPart};
 
@@ -79,18 +78,16 @@ impl ImageSink {
     }
 
     fn store(&mut self, image_url: &str) -> Result<(ImageMediaType, String), String> {
-        let (mime, data) = sven_model::parse_data_url_parts(image_url)
+        let url = sven_vocab::DataUrl::parse(image_url)
             .map_err(|e| format!("{e}; only inline images are kept"))?;
-        let (media_type, extension) = match mime.as_str() {
+        let (media_type, extension) = match url.media_type {
             "image/png" => (ImageMediaType::Png, "png"),
             "image/jpeg" | "image/jpg" => (ImageMediaType::Jpeg, "jpg"),
             "image/gif" => (ImageMediaType::Gif, "gif"),
             "image/webp" => (ImageMediaType::Webp, "webp"),
             other => return Err(format!("media type `{other}` is not an ATIF image type")),
         };
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(data.as_bytes())
-            .map_err(|e| format!("invalid base64: {e}"))?;
+        let bytes = url.decode().map_err(|e| format!("invalid base64: {e}"))?;
         let digest: String = Sha256::digest(&bytes)
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -180,7 +177,7 @@ mod tests {
             vec![
                 r#"marked: recorded"#,
                 r#"unmarked: recorded"#,
-                r#"padded: [image not recorded: invalid base64: Invalid symbol 32, offset 0.]"#,
+                r#"padded: recorded"#,
                 r#"params: [image not recorded: media type `image/png;name=a` is not an ATIF image type]"#,
                 r#"remote: [image not recorded: not a data URL; only inline images are kept]"#,
                 r#"no comma: [image not recorded: malformed data URL; only inline images are kept]"#,
