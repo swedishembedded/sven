@@ -1120,6 +1120,41 @@ mod tests {
         assert_eq!(got, expected, "the agent's tool set changed");
     }
 
+    /// The exact tool set `sven tool` lists and runs, pinned for the same
+    /// reason as the agent's.
+    #[test]
+    fn the_sven_tool_set_is_what_we_think_it_is() {
+        let mut got = crate::build_cli_tool_registry(&Config::default()).names();
+        got.sort();
+        let mut expected = vec![
+            "edit_file",
+            "find_file",
+            "grep",
+            "http_request",
+            "memory",
+            "read_file",
+            "set_goal",
+            "shell",
+            "skill",
+            "todo",
+            "update_goal",
+            "web_fetch",
+            "web_search",
+            "write_file",
+        ];
+        if cfg!(feature = "media") {
+            expected.push("attach_file");
+        }
+        if cfg!(feature = "document") {
+            expected.extend(["document_convert", "document_locate"]);
+        }
+        if cfg!(all(unix, feature = "gdb")) {
+            expected.push("gdb");
+        }
+        expected.sort_unstable();
+        assert_eq!(got, expected, "the `sven tool` set changed");
+    }
+
     /// Every tool a machine allow-lists for a state must be one the agent is
     /// actually offered.
     ///
