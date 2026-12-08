@@ -43,7 +43,6 @@ async-trait      = { workspace = true }
 futures          = { workspace = true }
 agent-client-protocol = { version = "0.10.4", features = ["unstable_session_usage"] }
 tokio-util       = { version = "0.7", features = ["compat"] }
-futures-util     = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 [dev-dependencies]
 tokio  = { workspace = true, features = ["rt-multi-thread"] }

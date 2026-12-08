@@ -14,7 +14,6 @@ atif        = { path = "../atif" }
 # tool vocabulary also builds for a browser.
 tokio       = { version = "1", default-features = false, features = ["rt", "macros", "sync"] }
 async-trait = { workspace = true }
-serde       = { workspace = true }
 serde_json  = { workspace = true }
 
 # Background jobs wait with a clock (`jobs::JobTable::wait`): native only.

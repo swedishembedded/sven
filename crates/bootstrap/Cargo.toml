@@ -53,7 +53,6 @@ uuid         = { workspace = true }
 tokio-util   = { version = "0.7", features = ["compat"] }
 tracing      = { workspace = true }
 agent-client-protocol = { version = "0.10.4", features = ["unstable_session_usage"] }
-futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 [features]
 # What `default-features = false` leaves is the minimal assembly: the kernel,

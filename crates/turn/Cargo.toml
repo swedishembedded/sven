@@ -18,7 +18,6 @@ schemars    = { workspace = true }
 serde       = { workspace = true }
 serde_json  = { workspace = true }
 tracing     = { workspace = true }
-uuid        = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio       = { workspace = true }

@@ -23,7 +23,6 @@ sven-hsm      = { path = "../hsm" }
 sven-roots = { path = "../roots" }
 chrono        = { workspace = true }
 uuid          = { workspace = true }
-libc          = { workspace = true }
 
 [dev-dependencies]
 tempfile      = { workspace = true }
