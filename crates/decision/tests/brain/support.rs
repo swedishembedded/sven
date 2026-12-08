@@ -137,23 +137,32 @@ pub fn recorded_reply(received: &Received) -> Reply {
     }
 }
 
-/// A loopback address that accepts connections and never answers.
-pub async fn silent() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        let mut held = Vec::new();
-        while let Ok((stream, _)) = listener.accept().await {
-            held.push(stream);
-        }
-    });
-    url
+/// A loopback address that accepts connections and never answers, for as
+/// long as this is held.
+pub struct Silent {
+    url: String,
+    _server: sven_test_support::http::Server,
+}
+
+impl std::ops::Deref for Silent {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.url
+    }
+}
+
+pub fn silent() -> Silent {
+    let server =
+        sven_test_support::http::Server::reply(sven_test_support::http::Response::silent());
+    Silent {
+        url: server.url(),
+        _server: server,
+    }
 }
 
 /// A loopback address nothing listens on.
-pub async fn closed() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    format!("http://{}", listener.local_addr().unwrap())
+pub fn closed() -> String {
+    format!("http://{}", sven_test_support::http::unused_addr())
 }
 
 async fn serve(

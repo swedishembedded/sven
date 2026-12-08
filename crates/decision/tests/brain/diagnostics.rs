@@ -132,7 +132,7 @@ async fn decisions_that_are_off_never_contact_anything() {
 
 #[tokio::test]
 async fn required_mode_refuses_to_start_without_a_suitable_model() {
-    let unreachable = DecisionRuntime::new(config(&closed().await, "mode: required")).unwrap();
+    let unreachable = DecisionRuntime::new(config(&closed(), "mode: required")).unwrap();
     let err = unreachable.require_ready().await.expect_err("refused");
     assert!(
         err.contains("required") && err.contains("decision.brain.url"),
@@ -213,7 +213,7 @@ async fn the_doctor_probes_even_when_decisions_are_off_and_says_so() {
 
 #[tokio::test]
 async fn the_doctor_names_why_decisions_are_unavailable() {
-    let report = run_doctor(&config(&closed().await, "")).await;
+    let report = run_doctor(&config(&closed(), "")).await;
     let Status::Unavailable { class, message } = &report.status else {
         panic!("unavailable")
     };

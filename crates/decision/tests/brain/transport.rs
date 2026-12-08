@@ -105,7 +105,7 @@ async fn an_answer_missing_for_a_question_is_an_invalid_response() {
 
 #[tokio::test]
 async fn nothing_listening_is_unreachable() {
-    let err = provider(&closed().await, LAYA)
+    let err = provider(&closed(), LAYA)
         .decide(&recorded_request())
         .await
         .expect_err("unreachable");
@@ -119,7 +119,7 @@ async fn a_provider_that_never_answers_times_out_at_the_deadline() {
         ..recorded_request()
     };
     let started = std::time::Instant::now();
-    let err = provider(&silent().await, LAYA)
+    let err = provider(&silent(), LAYA)
         .decide(&request)
         .await
         .expect_err("timeout");
