@@ -151,4 +151,41 @@ mod tests {
         }
         assert!(sink.into_images().is_empty());
     }
+
+    /// The forms a data URL arrives in; what this site makes of each is
+    /// pinned below.
+    fn data_url_forms(mime: &str, b64: &str) -> [(&'static str, String); 7] {
+        [
+            ("marked", format!("data:{mime};base64,{b64}")),
+            ("unmarked", format!("data:{mime},{b64}")),
+            ("padded", format!("data:{mime};base64, {b64}\n")),
+            ("params", format!("data:{mime};name=a;base64,{b64}")),
+            ("remote", "https://example.com/a".to_string()),
+            ("no comma", format!("data:{mime};base64")),
+            ("bad base64", format!("data:{mime};base64,!!!")),
+        ]
+    }
+
+    #[test]
+    fn each_data_url_form_is_recorded_or_refused_as_pinned() {
+        let got: Vec<String> = data_url_forms("image/png", PNG_B64)
+            .into_iter()
+            .map(|(form, url)| match ImageSink::default().image(&url) {
+                ContentSegment::Text { text } => format!("{form}: {text}"),
+                _ => format!("{form}: recorded"),
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                r#"marked: recorded"#,
+                r#"unmarked: recorded"#,
+                r#"padded: [image not recorded: invalid base64: Invalid symbol 32, offset 0.]"#,
+                r#"params: [image not recorded: media type `image/png;name=a` is not an ATIF image type]"#,
+                r#"remote: [image not recorded: not a data URL; only inline images are kept]"#,
+                r#"no comma: [image not recorded: malformed data URL; only inline images are kept]"#,
+                r#"bad base64: [image not recorded: invalid base64: Invalid symbol 33, offset 0.]"#,
+            ]
+        );
+    }
 }

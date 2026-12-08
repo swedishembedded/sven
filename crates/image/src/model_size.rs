@@ -230,4 +230,42 @@ mod tests {
         assert_eq!(for_model("data:audio/wav;base64,UklGRg=="), None);
         assert_eq!(for_model("data:image/png;base64,bm90IGFuIGltYWdl"), None);
     }
+
+    /// The forms a data URL arrives in; what this site makes of each is
+    /// pinned below.
+    fn data_url_forms(mime: &str, b64: &str) -> [(&'static str, String); 7] {
+        [
+            ("marked", format!("data:{mime};base64,{b64}")),
+            ("unmarked", format!("data:{mime},{b64}")),
+            ("padded", format!("data:{mime};base64, {b64}\n")),
+            ("params", format!("data:{mime};name=a;base64,{b64}")),
+            ("remote", "https://example.com/a".to_string()),
+            ("no comma", format!("data:{mime};base64")),
+            ("bad base64", format!("data:{mime};base64,!!!")),
+        ]
+    }
+
+    #[test]
+    fn each_data_url_form_is_fitted_or_left_as_pinned() {
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgb8(MODEL_LONG_EDGE + 10, 4)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let got: Vec<String> = data_url_forms("image/png", &B64.encode(png))
+            .into_iter()
+            .map(|(form, url)| format!("{form}: fitted {}", for_model(&url).is_some()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                r#"marked: fitted true"#,
+                r#"unmarked: fitted true"#,
+                r#"padded: fitted false"#,
+                r#"params: fitted true"#,
+                r#"remote: fitted false"#,
+                r#"no comma: fitted false"#,
+                r#"bad base64: fitted false"#,
+            ]
+        );
+    }
 }

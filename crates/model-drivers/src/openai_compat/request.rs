@@ -349,4 +349,38 @@ mod echo_tests {
         );
         assert!(sent["messages"][0].get("sampled").is_none());
     }
+
+    /// The forms a data URL arrives in; what this site makes of each is
+    /// pinned below.
+    fn data_url_forms(mime: &str, b64: &str) -> [(&'static str, String); 7] {
+        [
+            ("marked", format!("data:{mime};base64,{b64}")),
+            ("unmarked", format!("data:{mime},{b64}")),
+            ("padded", format!("data:{mime};base64, {b64}\n")),
+            ("params", format!("data:{mime};name=a;base64,{b64}")),
+            ("remote", "https://example.com/a".to_string()),
+            ("no comma", format!("data:{mime};base64")),
+            ("bad base64", format!("data:{mime};base64,!!!")),
+        ]
+    }
+
+    #[test]
+    fn each_data_url_form_becomes_the_pinned_audio_part() {
+        let got: Vec<String> = data_url_forms("audio/wav", "UklGRg==")
+            .into_iter()
+            .map(|(form, url)| format!("{form}: {}", audio_part_json(&url, None)))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                r#"marked: {"input_audio":{"data":"UklGRg==","format":"wav"},"type":"input_audio"}"#,
+                r#"unmarked: {"input_audio":{"data":"UklGRg==","format":"wav"},"type":"input_audio"}"#,
+                r#"padded: {"input_audio":{"data":" UklGRg==\n","format":"wav"},"type":"input_audio"}"#,
+                r#"params: {"input_audio":{"data":"UklGRg==","format":"wav"},"type":"input_audio"}"#,
+                r#"remote: {"text":"[audio omitted: not an inline data URL: https://example.com/a]","type":"text"}"#,
+                r#"no comma: {"text":"[audio omitted: not an inline data URL: data:audio/wav;base64]","type":"text"}"#,
+                r#"bad base64: {"input_audio":{"data":"!!!","format":"wav"},"type":"input_audio"}"#,
+            ]
+        );
+    }
 }

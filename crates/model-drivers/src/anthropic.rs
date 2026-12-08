@@ -1095,4 +1095,43 @@ mod tests {
         assert_eq!(img["type"], "image");
         assert_eq!(img["source"]["type"], "base64");
     }
+
+    /// The forms a data URL arrives in; what this site makes of each is
+    /// pinned below.
+    fn data_url_forms(mime: &str, b64: &str) -> [(&'static str, String); 7] {
+        [
+            ("marked", format!("data:{mime};base64,{b64}")),
+            ("unmarked", format!("data:{mime},{b64}")),
+            ("padded", format!("data:{mime};base64, {b64}\n")),
+            ("params", format!("data:{mime};name=a;base64,{b64}")),
+            ("remote", "https://example.com/a".to_string()),
+            ("no comma", format!("data:{mime};base64")),
+            ("bad base64", format!("data:{mime};base64,!!!")),
+        ]
+    }
+
+    #[test]
+    fn each_data_url_form_becomes_the_pinned_image_block() {
+        let got: Vec<String> = data_url_forms("image/png", "iVBORw0KGgo=")
+            .into_iter()
+            .map(|(form, url)| {
+                let msg =
+                    sven_model::Message::user_with_parts(vec![sven_model::ContentPart::image(url)]);
+                let (_, msgs) = build_anthropic_messages(&[msg]);
+                format!("{form}: {}", msgs[0]["content"][0])
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                r#"marked: {"source":{"data":"iVBORw0KGgo=","media_type":"image/png","type":"base64"},"type":"image"}"#,
+                r#"unmarked: {"source":{"data":"iVBORw0KGgo=","media_type":"image/png","type":"base64"},"type":"image"}"#,
+                r#"padded: {"source":{"data":" iVBORw0KGgo=\n","media_type":"image/png","type":"base64"},"type":"image"}"#,
+                r#"params: {"source":{"data":"iVBORw0KGgo=","media_type":"image/png;name=a","type":"base64"},"type":"image"}"#,
+                r#"remote: {"source":{"type":"url","url":"https://example.com/a"},"type":"image"}"#,
+                r#"no comma: {"source":{"type":"url","url":"data:image/png;base64"},"type":"image"}"#,
+                r#"bad base64: {"source":{"data":"!!!","media_type":"image/png","type":"base64"},"type":"image"}"#,
+            ]
+        );
+    }
 }

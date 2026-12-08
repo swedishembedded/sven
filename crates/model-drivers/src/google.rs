@@ -820,4 +820,43 @@ mod tests {
         assert_eq!(out["properties"]["count"]["nullable"], true);
         assert_eq!(out["required"], json!(["mode"]));
     }
+
+    /// The forms a data URL arrives in; what this site makes of each is
+    /// pinned below.
+    fn data_url_forms(mime: &str, b64: &str) -> [(&'static str, String); 7] {
+        [
+            ("marked", format!("data:{mime};base64,{b64}")),
+            ("unmarked", format!("data:{mime},{b64}")),
+            ("padded", format!("data:{mime};base64, {b64}\n")),
+            ("params", format!("data:{mime};name=a;base64,{b64}")),
+            ("remote", "https://example.com/a".to_string()),
+            ("no comma", format!("data:{mime};base64")),
+            ("bad base64", format!("data:{mime};base64,!!!")),
+        ]
+    }
+
+    #[test]
+    fn each_data_url_form_becomes_the_pinned_part() {
+        let got: Vec<String> = data_url_forms("image/png", "iVBORw0KGgo=")
+            .into_iter()
+            .map(|(form, url)| {
+                let msg =
+                    sven_model::Message::user_with_parts(vec![sven_model::ContentPart::image(url)]);
+                let parts = message_to_gemini_parts(&msg, &HashMap::new());
+                format!("{form}: {}", parts[0])
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                r#"marked: {"inline_data":{"data":"iVBORw0KGgo=","mime_type":"image/png"}}"#,
+                r#"unmarked: {"inline_data":{"data":"iVBORw0KGgo=","mime_type":"image/png"}}"#,
+                r#"padded: {"inline_data":{"data":" iVBORw0KGgo=\n","mime_type":"image/png"}}"#,
+                r#"params: {"inline_data":{"data":"iVBORw0KGgo=","mime_type":"image/png;name=a"}}"#,
+                r#"remote: {"file_data":{"file_uri":"https://example.com/a"}}"#,
+                r#"no comma: {"file_data":{"file_uri":"data:image/png;base64"}}"#,
+                r#"bad base64: {"inline_data":{"data":"!!!","mime_type":"image/png"}}"#,
+            ]
+        );
+    }
 }

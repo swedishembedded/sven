@@ -321,4 +321,41 @@ mod tests {
         let err = check_size(MAX_BLOB_BYTES + 1, "image").unwrap_err();
         assert!(err.to_string().contains("over the"), "{err}");
     }
+
+    /// The forms a data URL arrives in; what this site makes of each is
+    /// pinned below.
+    fn data_url_forms(mime: &str, b64: &str) -> [(&'static str, String); 7] {
+        [
+            ("marked", format!("data:{mime};base64,{b64}")),
+            ("unmarked", format!("data:{mime},{b64}")),
+            ("padded", format!("data:{mime};base64, {b64}\n")),
+            ("params", format!("data:{mime};name=a;base64,{b64}")),
+            ("remote", "https://example.com/a".to_string()),
+            ("no comma", format!("data:{mime};base64")),
+            ("bad base64", format!("data:{mime};base64,!!!")),
+        ]
+    }
+
+    #[test]
+    fn each_data_url_form_is_encoded_or_refused_as_pinned() {
+        let got: Vec<String> = data_url_forms("image/png", &B64.encode(MINIMAL_PNG))
+            .into_iter()
+            .map(|(form, url)| match encode_image(&url, 1024) {
+                Ok(blob) => format!("{form}: {} bytes", blob.bytes.len()),
+                Err(e) => format!("{form}: {e:#}"),
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                r#"marked: 12 bytes"#,
+                r#"unmarked: 12 bytes"#,
+                r#"padded: decoding base64 an image payload: Invalid symbol 32, offset 0."#,
+                r#"params: 12 bytes"#,
+                r#"remote: the D-Bus transport requires an inline data URL for an image, but got something else (not a data URL). Remote URLs are not fetched."#,
+                r#"no comma: the D-Bus transport requires an inline data URL for an image, but got something else (malformed data URL). Remote URLs are not fetched."#,
+                r#"bad base64: decoding base64 an image payload: Invalid symbol 33, offset 0."#,
+            ]
+        );
+    }
 }
