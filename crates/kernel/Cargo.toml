@@ -24,6 +24,7 @@ tokio = { version = "1", default-features = false, features = ["sync", "macros"]
 uuid  = { workspace = true, features = ["js"] }
 
 [dev-dependencies]
+sven-hsm    = { path = "../hsm", features = ["testing"] }
 async-trait = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

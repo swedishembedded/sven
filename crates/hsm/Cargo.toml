@@ -21,5 +21,11 @@ sven-rt     = { path = "../rt" }
 uuid        = { workspace = true, features = ["js"] }
 
 [dev-dependencies]
+sven-hsm    = { path = ".", features = ["testing"] }
 tokio       = { workspace = true }
 serde_json  = { workspace = true }
+
+[features]
+# The example machines of `sven_hsm::testing`, for the tests of this crate and
+# of the runtime that drives it. Not part of any shipped build.
+testing = []

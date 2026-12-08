@@ -11,9 +11,7 @@
 //! agent runtimes then you can procure our services by sending an email to
 //! info@swedishembedded.com.
 
-use crate::common;
-
-use common::{AgentMachine, St};
+use sven_hsm::testing::{AgentMachine, St};
 use sven_hsm::{replay, Context, Event, Hsm, RestoreError, Snapshot};
 
 /// Drives a fresh machine up to a non-initial state, returning it with its
@@ -111,7 +109,7 @@ fn restoring_a_machine_that_cannot_enumerate_its_states_names_the_problem() {
 
     // `Opaque` deliberately leaves `all_states()` at its empty default, which
     // is what every machine that never opted into coverage tooling looks like.
-    let err = Hsm::restore(common::OpaqueMachine::new(), &snap)
+    let err = Hsm::restore(sven_hsm::testing::OpaqueMachine::new(), &snap)
         .expect_err("a machine with no enumerable states cannot be restored");
 
     assert!(

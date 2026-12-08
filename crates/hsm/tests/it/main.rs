@@ -7,9 +7,6 @@
 //! process-wide state (the current directory, environment variables): the
 //! others run beside it.
 
-#[path = "../common/mod.rs"]
-mod common;
-
 mod active_instructions;
 mod active_tools;
 mod engine;

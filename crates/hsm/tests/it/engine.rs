@@ -2,11 +2,9 @@
 //! self-transitions, inherited transitions, terminal-state `Ignored`,
 //! event-sourcing replay equality, and state/transition coverage.
 
-use crate::common;
-
 use std::collections::HashSet;
 
-use common::{call_llm, enter, exit, AgentMachine, St};
+use sven_hsm::testing::{call_llm, enter, exit, AgentMachine, St};
 use sven_hsm::{Context, Effect, Event, Hsm, Machine};
 
 /// Builds an initialized machine plus a fresh context.
@@ -237,7 +235,7 @@ fn replay_script() -> Vec<Event> {
             args: Value::Null,
         },
         Event::ToolSucceeded {
-            call_id: common::fixed_tool_id(),
+            call_id: sven_hsm::testing::fixed_tool_id(),
             observation: Value::Null,
         },
         Event::HumanApproved {
@@ -301,7 +299,7 @@ fn state_and_transition_coverage() {
             args: Value::Null,
         },
         Event::ToolFailed {
-            call_id: common::fixed_tool_id(),
+            call_id: sven_hsm::testing::fixed_tool_id(),
             error: "boom".into(),
         },
         Event::LlmProposedToolCall {
@@ -318,7 +316,7 @@ fn state_and_transition_coverage() {
             args: Value::Null,
         },
         Event::ToolSucceeded {
-            call_id: common::fixed_tool_id(),
+            call_id: sven_hsm::testing::fixed_tool_id(),
             observation: Value::Null,
         },
         Event::HumanRejected {
@@ -326,7 +324,7 @@ fn state_and_transition_coverage() {
             reason: None,
         },
         Event::ToolSucceeded {
-            call_id: common::fixed_tool_id(),
+            call_id: sven_hsm::testing::fixed_tool_id(),
             observation: Value::Null,
         },
         Event::HumanApproved {
@@ -392,7 +390,7 @@ fn state_and_transition_coverage() {
 /// never come back.
 #[test]
 fn a_cyclic_initial_transition_stops_instead_of_spinning_forever() {
-    use common::probes::CyclicInitMachine;
+    use sven_hsm::testing::probes::CyclicInitMachine;
 
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

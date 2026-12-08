@@ -47,7 +47,7 @@
 //! Implement [`Machine`] for your state enum, then drive it with [`Hsm`] (pure,
 //! synchronous, perfect for tests) or `sven_kernel::ErasedRuntime`
 //! (async, with real effect execution, in the separate `sven-kernel` crate).
-//! See that crate's integration tests for a worked 3-level example.
+//! `sven_hsm::testing` (the `testing` feature) holds a worked 3-level example.
 
 #![warn(missing_docs)]
 
@@ -66,6 +66,8 @@ pub mod report;
 pub mod snapshot;
 pub mod status;
 pub mod submachine;
+#[cfg(feature = "testing")]
+pub mod testing;
 
 // ---- Curated public API re-exports ----
 

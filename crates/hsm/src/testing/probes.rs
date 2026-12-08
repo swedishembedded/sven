@@ -9,8 +9,8 @@
 //! barely, allow: initial transitions that form a cycle, and a child that is
 //! already finished the moment it is built.
 
-use sven_hsm::event::InternalEvent;
-use sven_hsm::{Context, Event, Machine, MachineId, Reaction};
+use crate::event::InternalEvent;
+use crate::{Context, Event, Machine, MachineId, Reaction};
 
 // ---------------------------------------------------------------------------
 // CyclicInitMachine - a machine that violates the initial-transition contract.

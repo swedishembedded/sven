@@ -7,9 +7,6 @@
 //! process-wide state (the current directory, environment variables): the
 //! others run beside it.
 
-#[path = "../common/mod.rs"]
-mod common;
-
 mod child_run_contract;
 mod child_spawner;
 mod runtime;

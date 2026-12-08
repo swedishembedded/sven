@@ -1,9 +1,7 @@
 //! Permission choke-point tests driven through real dispatches: the effects a
 //! transition emits are validated against a policy for the resulting state.
 
-use crate::common;
-
-use common::{AgentMachine, St};
+use sven_hsm::testing::{AgentMachine, St};
 use sven_hsm::{
     validate_effects_are_allowed, Context, Event, Hsm, MachineError, PermissionPolicy,
     ToolCapability,

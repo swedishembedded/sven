@@ -1,15 +1,19 @@
-//! Shared example machines for the integration tests.
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//! Example machines for the tests of the kernel and of the runtime that
+//! drives it (`testing` feature; not part of any shipped build).
 //!
 //! [`AgentMachine`] is the worked 3-level (actually up-to-4-level) hierarchy the
 //! engine tests exercise; [`TimerMachine`] is a minimal machine for the
 //! virtual-time runtime test.
 
-#![allow(dead_code)]
+use std::time::Duration;
 
 use serde_json::Value;
 
-use sven_hsm::event::InternalEvent;
-use sven_hsm::{
+use crate::event::InternalEvent;
+use crate::{
     Context, Effect, Event, EventKind, Machine, MachineId, Reaction, TimerId, ToolCallId,
     ToolCapability,
 };
@@ -106,17 +110,9 @@ pub fn call_shell() -> Effect {
 }
 
 /// The example agent machine.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct AgentMachine {
     id: MachineId,
-}
-
-impl Default for AgentMachine {
-    fn default() -> Self {
-        Self {
-            id: MachineId::new(),
-        }
-    }
 }
 
 impl AgentMachine {
@@ -206,12 +202,7 @@ impl Machine for AgentMachine {
         ]
     }
 
-    fn dispatch_state(
-        &mut self,
-        state: St,
-        event: &Event,
-        _ctx: &mut sven_hsm::Context,
-    ) -> Reaction<St> {
+    fn dispatch_state(&mut self, state: St, event: &Event, _ctx: &mut Context) -> Reaction<St> {
         use St::*;
 
         // Lifecycle entry/exit markers shared by every non-root state.
@@ -356,21 +347,29 @@ pub fn timer_id() -> TimerId {
 /// Minimal machine demonstrating a scheduled timeout.
 pub struct TimerMachine {
     id: MachineId,
+    timeout: Duration,
 }
 
 impl Default for TimerMachine {
     fn default() -> Self {
-        Self {
-            id: MachineId::new(),
-        }
+        Self::with_timeout(Duration::from_secs(30))
     }
 }
 
 impl TimerMachine {
-    /// Creates a fresh timer machine.
+    /// Creates a fresh timer machine with a 30 s timeout.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates a timer machine whose timeout is `timeout`.
+    #[must_use]
+    pub fn with_timeout(timeout: Duration) -> Self {
+        Self {
+            id: MachineId::new(),
+            timeout,
+        }
     }
 }
 
@@ -406,9 +405,8 @@ impl Machine for TimerMachine {
         &mut self,
         state: TState,
         event: &Event,
-        _ctx: &mut sven_hsm::Context,
+        _ctx: &mut Context,
     ) -> Reaction<TState> {
-        use std::time::Duration;
         match state {
             TState::Top => Reaction::Ignored,
             TState::Idle => match event {
@@ -419,7 +417,7 @@ impl Machine for TimerMachine {
                 Event::Internal(InternalEvent::Entry) => {
                     Reaction::effects([Effect::ScheduleTimeout {
                         timer_id: timer_id(),
-                        duration: Duration::from_secs(30),
+                        duration: self.timeout,
                     }])
                 }
                 Event::Timeout { timer_id: t } if *t == timer_id() => {
@@ -447,16 +445,9 @@ pub enum GState {
 }
 
 /// Machine whose entry action requests a capability its policy forbids.
+#[derive(Default)]
 pub struct GuardMachine {
     id: MachineId,
-}
-
-impl Default for GuardMachine {
-    fn default() -> Self {
-        Self {
-            id: MachineId::new(),
-        }
-    }
 }
 
 impl GuardMachine {
@@ -490,7 +481,7 @@ impl Machine for GuardMachine {
         &mut self,
         state: GState,
         event: &Event,
-        _ctx: &mut sven_hsm::Context,
+        _ctx: &mut Context,
     ) -> Reaction<GState> {
         match state {
             GState::Top => Reaction::Ignored,
@@ -528,16 +519,9 @@ pub fn parent_handled() -> Effect {
 }
 
 /// Parent machine for submachine composition tests.
+#[derive(Default)]
 pub struct ParentMachine {
     id: MachineId,
-}
-
-impl Default for ParentMachine {
-    fn default() -> Self {
-        Self {
-            id: MachineId::new(),
-        }
-    }
 }
 
 impl ParentMachine {
@@ -575,7 +559,7 @@ impl Machine for ParentMachine {
         &mut self,
         state: PState,
         event: &Event,
-        _ctx: &mut sven_hsm::Context,
+        _ctx: &mut Context,
     ) -> Reaction<PState> {
         match state {
             PState::Top => Reaction::Ignored,

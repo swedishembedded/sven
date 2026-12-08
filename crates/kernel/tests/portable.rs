@@ -10,13 +10,11 @@
 //! the exact transition trace, so passing on both is parity by construction,
 //! not by comparing two implementations: there is one.
 
-mod common;
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use common::{AgentMachine, TimerMachine};
+use sven_hsm::testing::{AgentMachine, TimerMachine};
 use sven_hsm::{Context, Effect, Event, Hsm, ObservationSink, PermissionPolicy, UiEvent};
 use sven_kernel::{Clock, EffectExecutor, ErasedRuntime, EventSink, SystemClock, TimerService};
 

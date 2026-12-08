@@ -2,14 +2,12 @@
 //! permission gate rejecting effects before execution, and the
 //! executor-result-re-enters-the-queue loop.
 
-use crate::common;
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use common::{AgentMachine, GuardMachine, TimerMachine};
 use serde_json::Value;
+use sven_hsm::testing::{AgentMachine, GuardMachine, TimerMachine};
 use sven_hsm::{
     Context, Effect, Event, Hsm, ObservationSink, PermissionPolicy, ToolAuditOutcome,
     ToolCapability,
@@ -234,7 +232,7 @@ impl sven_hsm::Machine for ToolThenWait {
                 Event::UserMessage { .. } => Reaction::transition(
                     CState::Busy,
                     [Effect::CallTool {
-                        call_id: common::fixed_tool_id(),
+                        call_id: sven_hsm::testing::fixed_tool_id(),
                         name: "reader".into(),
                         capability: ToolCapability::ReadFile,
                         args: Value::Null,

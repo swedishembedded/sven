@@ -1,9 +1,7 @@
 //! Submachine composition tests: child-first routing, bubbling of unhandled
 //! events to the parent, and `SubmachineCompleted` on child termination.
 
-use crate::common;
-
-use common::{parent_handled, AgentMachine, PState, ParentMachine};
+use sven_hsm::testing::{parent_handled, AgentMachine, PState, ParentMachine};
 use sven_hsm::{Context, Event, Hsm, Submachine};
 
 #[test]
@@ -81,7 +79,7 @@ fn events_route_directly_to_parent_when_no_child_is_active() {
 /// came - was dispatched into a machine that had already ended.
 #[test]
 fn a_child_that_is_already_done_when_installed_completes_immediately() {
-    use common::probes::DoneOnArrivalMachine;
+    use sven_hsm::testing::probes::DoneOnArrivalMachine;
 
     let mut sm = Submachine::new(ParentMachine::new());
     let mut ctx = Context::new();
