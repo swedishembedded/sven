@@ -44,6 +44,14 @@ fn two_sequential_atomic_writes_read_back_correctly() {
     write_trajectory_atomic(&path, &sample(1, "second"), Some(&fp1)).unwrap();
     let (loaded2, _fp2) = read_trajectory_with_fingerprint(&path).unwrap();
     assert_eq!(loaded2.steps[0].message.as_text(), Some("second"));
+
+    // Nothing but the document and its lock sidecar is left beside it.
+    let mut left: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["trace.json", "trace.json.lock"]);
 }
 
 #[test]

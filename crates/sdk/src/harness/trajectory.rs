@@ -661,3 +661,21 @@ impl HarnessRun {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_image_is_written_whole_with_nothing_left_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = TrajectoryImage {
+            path: "images/abc.png".into(),
+            bytes: b"png bytes".to_vec(),
+        };
+        write_trajectory_images(dir.path(), &[image.clone(), image]).unwrap();
+        let images = dir.path().join("images");
+        assert_eq!(std::fs::read(images.join("abc.png")).unwrap(), b"png bytes");
+        assert_eq!(std::fs::read_dir(images).unwrap().count(), 1);
+    }
+}

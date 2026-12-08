@@ -272,6 +272,12 @@ mod tests {
         let first = write_proposal(dir.path(), "a/b", "Do b.", "Body.").unwrap();
         let again = write_proposal(dir.path(), "a/b", "Do b.", "Body.").unwrap();
         assert_eq!(first, again);
+        let package = first.skill_md_path.parent().unwrap();
+        assert_eq!(
+            std::fs::read_dir(package).unwrap().count(),
+            1,
+            "only SKILL.md"
+        );
         assert!(matches!(
             write_proposal(dir.path(), "a/b", "Do b.", "Other body."),
             Err(ProposalError::Exists(_))

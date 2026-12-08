@@ -251,3 +251,21 @@ pub(super) fn write_final(
         eprintln!("warning: cannot write the final trajectory: {e}");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trajectory_is_replaced_whole_with_nothing_left_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("run/trajectory.json");
+        write_atomically(&file, "{}").unwrap();
+        write_atomically(&file, "{\"steps\":[]}").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"steps\":[]}");
+        assert_eq!(
+            std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
+            1
+        );
+    }
+}

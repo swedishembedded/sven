@@ -375,3 +375,17 @@ fn a_record_the_writer_is_still_appending_does_not_fail_a_read_only_open() {
         "a writer still refuses a damaged index"
     );
 }
+
+#[test]
+fn a_stored_payload_leaves_no_temporary_file_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(dir.path(), 1 << 20);
+    store
+        .put("payload bytes", draft(ChunkKind::CommandOutput))
+        .unwrap();
+    let payloads: Vec<String> = fs::read_dir(dir.path().join("payloads"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(payloads.len(), 1, "{payloads:?}");
+}
