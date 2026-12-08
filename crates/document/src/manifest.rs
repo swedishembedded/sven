@@ -145,22 +145,14 @@ impl Manifest {
     }
 }
 
-/// Write `bytes` to a temporary file beside `path`, then rename over it.
+/// Replace `path` with `bytes` whole, flushed to the disk: a converted
+/// document and the manifest a resumed conversion trusts.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), DocumentError> {
-    let fail = |source| DocumentError::Write {
-        path: path.display().to_string(),
-        source,
-    };
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(fail)?;
-    }
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".tmp-{}", std::process::id()));
-    let temp = path.with_file_name(name);
-    std::fs::write(&temp, bytes).map_err(fail)?;
-    std::fs::rename(&temp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&temp);
-        fail(e)
+    sven_roots::write_atomic(path, bytes, sven_roots::Durability::Durable).map_err(|source| {
+        DocumentError::Write {
+            path: path.display().to_string(),
+            source,
+        }
     })
 }
 

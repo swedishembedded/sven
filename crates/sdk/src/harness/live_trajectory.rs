@@ -55,7 +55,6 @@ impl Drop for Cleanup {
     fn drop(&mut self) {
         if let Some(file) = &self.file {
             let _ = std::fs::remove_file(file);
-            let _ = std::fs::remove_file(partial(file));
             // The images the trajectory names live in the run's private
             // directory beside it.
             if let Some(dir) = file.parent() {
@@ -63,11 +62,6 @@ impl Drop for Cleanup {
             }
         }
     }
-}
-
-/// The private file a trajectory is written to before it is renamed into place.
-fn partial(file: &Path) -> PathBuf {
-    file.with_extension("json.partial")
 }
 
 /// The slot the gate tool's hook reads, filled once the run's session exists.
@@ -217,16 +211,12 @@ impl Handoff {
     }
 }
 
-/// Writes `text` to `path` through a private file renamed into place, so a
-/// reader never sees half of it.
+/// Writes `text` to `path` whole and flushed to the disk, so a reader never
+/// sees half of it and a host reading it after a crash sees how far the run
+/// got.
 pub(super) fn write_atomically(path: &Path, text: &str) -> Result<(), String> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| format!("{} has no directory", path.display()))?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let partial = partial(path);
-    std::fs::write(&partial, text).map_err(|e| format!("{}: {e}", partial.display()))?;
-    std::fs::rename(&partial, path).map_err(|e| format!("{}: {e}", path.display()))
+    sven_roots::write_atomic(path, text.as_bytes(), sven_roots::Durability::Durable)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Writes the final `trajectory` to `file`, for a host that keeps it; a

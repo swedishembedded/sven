@@ -378,11 +378,8 @@ fn settled(result: RunResult, progress_checkpoint: Option<PathBuf>) -> RunResult
 /// Writes `checkpoint` to `file` so that a reader, or a crash, sees the
 /// previous checkpoint or this one, never half of it.
 fn write_atomically(file: &Path, checkpoint: &HarnessCheckpoint) -> std::io::Result<()> {
-    let mut staging = file.as_os_str().to_owned();
-    staging.push(".partial");
-    let staging = PathBuf::from(staging);
-    std::fs::write(&staging, serde_json::to_vec_pretty(checkpoint)?)?;
-    std::fs::rename(&staging, file)
+    let bytes = serde_json::to_vec_pretty(checkpoint)?;
+    sven_roots::write_atomic(file, &bytes, sven_roots::Durability::Durable)
 }
 
 /// `--model PROVIDER/NAME` with the `--model-endpoint` it is served from, as

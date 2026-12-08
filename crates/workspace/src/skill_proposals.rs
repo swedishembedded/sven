@@ -148,10 +148,7 @@ pub fn write_proposal(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
-    std::fs::create_dir_all(&package)?;
-    let partial = package.join(".SKILL.md.partial");
-    std::fs::write(&partial, &bytes)?;
-    std::fs::rename(&partial, &skill_md_path)?;
+    sven_roots::write_atomic(&skill_md_path, &bytes, sven_roots::Durability::Durable)?;
     Ok(WrittenProposal {
         skill_md_path,
         skill_md_sha256,

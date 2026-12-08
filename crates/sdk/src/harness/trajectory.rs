@@ -361,12 +361,9 @@ pub fn write_trajectory_images(
         if target.exists() {
             continue;
         }
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let partial = target.with_extension("partial");
-        std::fs::write(&partial, &image.bytes)?;
-        std::fs::rename(&partial, &target)?;
+        // Durable: an image is never written again once its name exists,
+        // so a file torn by a power loss would stay torn.
+        sven_roots::write_atomic(&target, &image.bytes, sven_roots::Durability::Durable)?;
     }
     Ok(())
 }

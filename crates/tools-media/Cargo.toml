@@ -11,6 +11,7 @@ license     = "Apache-2.0"
 fake-server = []
 
 [dependencies]
+sven-roots = { path = "../roots" }
 sven-tool-api      = { path = "../tool-api" }
 sven-hsm           = { path = "../hsm" }
 sven-model-drivers = { path = "../model-drivers", default-features = false }

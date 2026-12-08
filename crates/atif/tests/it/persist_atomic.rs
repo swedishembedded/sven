@@ -141,6 +141,8 @@ fn remove_trajectory_cleans_lock_sidecar_and_orphaned_temps() {
     // Plant an orphaned temp, as a crashed writer would leave behind.
     let orphan = dir.path().join("trace.json.tmp.9999.0");
     fs::write(&orphan, "half-written").unwrap();
+    let hidden_orphan = dir.path().join(".trace.json.tmp-9999-0");
+    fs::write(&hidden_orphan, "half-written").unwrap();
     // An unrelated neighbour must survive.
     let neighbour = dir.path().join("other.json");
     fs::write(&neighbour, "{}").unwrap();
@@ -150,6 +152,7 @@ fn remove_trajectory_cleans_lock_sidecar_and_orphaned_temps() {
     assert!(!path.exists(), "document removed");
     assert!(!lock.exists(), "lock sidecar removed");
     assert!(!orphan.exists(), "orphaned temp removed");
+    assert!(!hidden_orphan.exists(), "orphaned temp removed");
     assert!(neighbour.exists(), "unrelated file untouched");
 
     // Removing a trajectory that never existed is not an error (idempotent).

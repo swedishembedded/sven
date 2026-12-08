@@ -318,9 +318,14 @@ impl ChunkStore {
         if target.exists() {
             return Ok(());
         }
-        let tmp = target.with_extension("tmp");
-        fs::write(&tmp, content).context("write chunk payload")?;
-        fs::rename(&tmp, &target).context("publish chunk payload")
+        // A cache of tool output, written on every new chunk: atomic against
+        // a crash of the process, not flushed to the disk on each write.
+        sven_roots::write_atomic(
+            &target,
+            content.as_bytes(),
+            sven_roots::Durability::ProcessCrash,
+        )
+        .context("write chunk payload")
     }
 
     fn append_index(&self, chunk: &ContextChunk) -> Result<()> {

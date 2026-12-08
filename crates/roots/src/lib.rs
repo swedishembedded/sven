@@ -20,6 +20,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+pub mod atomic;
+pub use atomic::{write_atomic, AtomicFile, Durability};
+
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 /// Keeps all of this process's per-user state under `root`, created (private

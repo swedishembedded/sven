@@ -94,8 +94,8 @@ Pictures larger than 12,000 pixels on a side are refused rather than decoded.
    produced text is marked failed in the output.
 5. **Publish.** Pages are assembled in order (`--page-markers` adds
    `<!-- page: N -->`; `--dedupe-headers` removes running headers and footers)
-   and written by temporary file and atomic rename. An error before that leaves
-   any existing output untouched.
+   and written by temporary file, flushed to the disk and renamed into place.
+   An error before that, or a crash, leaves any existing output untouched.
 
 Native text is plain text: it keeps reading order but not headings or tables.
 Use `--ocr always` when the structure matters.

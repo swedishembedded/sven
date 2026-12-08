@@ -108,9 +108,10 @@ pub fn read_trajectory_with_fingerprint(
 ///    [`FileFingerprint`] against `expected`. Mismatch (or an unexpected
 ///    appearance/disappearance of the file) fails with
 ///    [`PersistError::Conflict`] instead of overwriting.
-/// 3. Serialize to a **writer-unique** temp file in the same directory (so
-///    `rename` stays on one filesystem, and concurrent writers can never
-///    stomp on each other's temp file) and `fsync` it, so the rename can
+/// 3. Serialize to a **writer-unique** temp file in the same directory
+///    ([`sven_roots::write_atomic`]: `rename` stays on one filesystem, and
+///    concurrent writers can never stomp on each other's temp file) and
+///    `fsync` it, so the rename can
 ///    never publish an empty/partial file after a crash.
 /// 4. Replace the target via a single `rename()` (atomic on POSIX).
 ///
@@ -154,50 +155,37 @@ pub fn write_trajectory_atomic(
         }
     }
 
-    let temp_path = unique_temp_path(path);
-    let write_and_rename = || -> Result<(), PersistError> {
-        {
-            use std::io::Write;
-            let mut temp = fs::File::create(&temp_path)?;
-            temp.write_all(content.as_bytes())?;
-            // Durability: the data must be on disk before the rename makes
-            // it the document, or a crash could publish a truncated file.
-            temp.sync_all()?;
-        }
-        fs::rename(&temp_path, path)?;
-        Ok(())
-    };
-    if let Err(e) = write_and_rename() {
-        let _ = fs::remove_file(&temp_path);
-        return Err(e);
-    }
+    // Durable: the content is on disk before the rename makes it the
+    // document, or a crash could publish a truncated file.
+    sven_roots::write_atomic(path, content.as_bytes(), sven_roots::Durability::Durable)?;
     Ok(())
 }
 
 /// Remove a trajectory document together with its writer artifacts: the
 /// `.json.lock` lock sidecar [`write_trajectory_atomic`] creates and any
-/// orphaned `.json.tmp.*` temp files a crashed writer left behind. Callers
-/// that delete trajectory files directly leak the sidecar — use this.
+/// temporary file a crashed writer left behind (`.<file>.tmp-*`, and the
+/// `<file>.tmp.*` of earlier versions). Callers that delete trajectory files
+/// directly leak the sidecar — use this.
 ///
 /// Missing files are not an error (idempotent); sidecar/temp cleanup is
 /// best-effort and only the document's own removal can fail.
 pub fn remove_trajectory(path: &Path) -> std::io::Result<()> {
     let _ = fs::remove_file(path.with_extension("json.lock"));
-    if let (Some(parent), Some(temp_prefix)) = (
-        path.parent(),
+    let temp_prefixes: Vec<String> = [
+        sven_roots::atomic::temp_prefix(path),
         path.with_extension("json.tmp.")
             .file_name()
             .map(|n| n.to_string_lossy().into_owned()),
-    ) {
-        if let Ok(entries) = fs::read_dir(parent) {
-            for entry in entries.flatten() {
-                if entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(&temp_prefix)
-                {
-                    let _ = fs::remove_file(entry.path());
-                }
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if let Some(Ok(entries)) = path.parent().map(fs::read_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if temp_prefixes.iter().any(|prefix| name.starts_with(prefix)) {
+                let _ = fs::remove_file(entry.path());
             }
         }
     }
@@ -205,15 +193,4 @@ pub fn remove_trajectory(path: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         other => other,
     }
-}
-
-/// A temp path beside `path` that no concurrent writer (thread or process)
-/// can collide on: `<file>.json.tmp.<pid>.<seq>`. A deterministic shared
-/// name (the old scheme) let one writer rename another's half-written temp
-/// file — or fail because a sibling already renamed the shared temp away.
-fn unique_temp_path(path: &Path) -> std::path::PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    path.with_extension(format!("json.tmp.{}.{}", std::process::id(), seq))
 }

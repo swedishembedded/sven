@@ -18,37 +18,15 @@ use anyhow::Context;
 ///
 /// # Errors
 ///
-/// The directory cannot be made, or the file written or renamed into place.
+/// The directory cannot be made, or the file written, flushed or renamed
+/// into place.
 pub fn write_private(file: &Path, body: &str) -> anyhow::Result<()> {
-    let dir = file
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("{} has no directory", file.display()))?;
-    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let name = file
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("secret");
-    let aside = dir.join(format!(".{name}.tmp-{}", std::process::id()));
-    {
-        use std::io::Write;
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut f = options
-            .open(&aside)
-            .with_context(|| format!("writing {}", aside.display()))?;
-        // The mode above applies only when the file is created; an aside left
-        // by a crashed writer keeps whatever mode it had.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        }
-        f.write_all(body.as_bytes())?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&aside, file).with_context(|| format!("writing {}", file.display()))
+    use std::io::Write;
+    let writing = || format!("writing {}", file.display());
+    let mut f = sven_roots::AtomicFile::create_private(file).with_context(writing)?;
+    f.write_all(body.as_bytes()).with_context(writing)?;
+    f.commit(sven_roots::Durability::Durable)
+        .with_context(writing)
 }
 
 #[cfg(test)]

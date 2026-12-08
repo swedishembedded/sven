@@ -460,19 +460,8 @@ pub(super) fn write_joined(
     let base = first.ftyp.len() as u64 + sized.len() as u64 + mdat_header;
     let moov = moov(movies, first, tracks, &chunks, base, wide)?;
 
-    let dir = output
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let temporary = dir.join(format!(
-        ".{}.part",
-        output
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("joined.mp4")
-    ));
     let written = (|| -> Result<()> {
-        let mut out = BufWriter::new(File::create(&temporary)?);
+        let mut out = BufWriter::new(sven_roots::AtomicFile::create(output)?);
         out.write_all(&first.ftyp)?;
         out.write_all(&moov)?;
         if mdat_header == 16 {
@@ -499,15 +488,11 @@ pub(super) fn write_joined(
                 out.write_all(&buf)?;
             }
         }
-        out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+        // A joined film is a result someone keeps: flushed to the disk.
+        out.into_inner()
+            .map_err(|e| e.into_error())?
+            .commit(sven_roots::Durability::Durable)?;
         Ok(())
     })();
-    match written {
-        Ok(()) => std::fs::rename(&temporary, output)
-            .with_context(|| format!("writing {}", output.display())),
-        Err(error) => {
-            let _ = std::fs::remove_file(&temporary);
-            Err(error.context(format!("writing {}", output.display())))
-        }
-    }
+    written.with_context(|| format!("writing {}", output.display()))
 }
