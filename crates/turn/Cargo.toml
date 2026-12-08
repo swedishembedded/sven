@@ -29,6 +29,7 @@ tokio       = { version = "1", default-features = false, features = ["sync", "ma
 sven-rt     = { path = "../rt" }
 
 [dev-dependencies]
+sven-test-support = { path = "../test-support" }
 # Paused time, so the idle-timeout test does not wait in real time.
 tokio       = { workspace = true, features = ["test-util"] }
 sven-model-mock = { path = "../model-mock" }

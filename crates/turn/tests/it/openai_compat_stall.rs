@@ -14,21 +14,15 @@
 use std::time::Duration;
 
 use sven_model_drivers::{from_config, ModelConfig};
+use sven_test_support::http::{Response, Server};
 use sven_turn::{stream_turn, StallLimits, TurnLimits};
-use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
 #[tokio::test]
 async fn a_server_that_accepts_and_never_answers_fails_the_turn() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    // Hold every accepted connection open and silent for the whole test.
-    let accepted = tokio::spawn(async move {
-        let mut held = Vec::new();
-        while let Ok((socket, _)) = listener.accept().await {
-            held.push(socket);
-        }
-    });
+    // Accepts every connection and holds it open and silent for the whole test.
+    let server = Server::reply(Response::silent());
+    let addr = server.addr();
 
     let provider = from_config(&ModelConfig {
         provider: "sven".into(),
@@ -61,5 +55,4 @@ async fn a_server_that_accepts_and_never_answers_fails_the_turn() {
             .contains(&format!("no response headers from sven {addr} after 0.4 s")),
         "{err}"
     );
-    accepted.abort();
 }

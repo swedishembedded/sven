@@ -175,8 +175,7 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::json;
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    use tokio::net::TcpListener;
+    use sven_test_support::http::{Request, Response, Server};
     use tokio::sync::mpsc;
 
     use super::*;
@@ -216,78 +215,19 @@ mod tests {
         vec![0.0; (seconds * 16_000.0) as usize]
     }
 
-    /// What the mock service saw of one request.
-    struct Seen {
-        path: String,
-        authorization: String,
-        body: Vec<u8>,
+    fn has(request: &Request, needle: &str) -> bool {
+        request
+            .body
+            .windows(needle.len())
+            .any(|w| w == needle.as_bytes())
     }
 
-    impl Seen {
-        fn has(&self, needle: &str) -> bool {
-            self.body
-                .windows(needle.len())
-                .any(|w| w == needle.as_bytes())
-        }
-    }
-
-    /// Answers every request with `status` and `answer`.
-    async fn serve(
-        status: u16,
-        answer: serde_json::Value,
-    ) -> (String, mpsc::UnboundedReceiver<Seen>) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!(
-            "http://127.0.0.1:{}/v1",
-            listener.local_addr().unwrap().port()
-        );
-        let (seen_tx, seen_rx) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            loop {
-                let Ok((stream, _)) = listener.accept().await else {
-                    return;
-                };
-                let seen_tx = seen_tx.clone();
-                let answer = answer.to_string();
-                tokio::spawn(async move {
-                    let (read, mut write) = stream.into_split();
-                    let mut reader = BufReader::new(read);
-                    let mut line = String::new();
-                    reader.read_line(&mut line).await.unwrap();
-                    let path = line.split_whitespace().nth(1).unwrap_or("").to_owned();
-                    let (mut length, mut authorization) = (0usize, String::new());
-                    loop {
-                        let mut header = String::new();
-                        reader.read_line(&mut header).await.unwrap();
-                        let header = header.trim();
-                        if header.is_empty() {
-                            break;
-                        }
-                        if let Some((k, v)) = header.split_once(": ") {
-                            match k.to_ascii_lowercase().as_str() {
-                                "content-length" => length = v.parse().unwrap_or(0),
-                                "authorization" => authorization = v.to_owned(),
-                                _ => {}
-                            }
-                        }
-                    }
-                    let mut body = vec![0u8; length];
-                    reader.read_exact(&mut body).await.unwrap();
-                    let _ = seen_tx.send(Seen {
-                        path,
-                        authorization,
-                        body,
-                    });
-                    let reply = format!(
-                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n\
-                         Content-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-                        answer.len()
-                    );
-                    let _ = write.write_all(reply.as_bytes()).await;
-                });
-            }
-        });
-        (base, seen_rx)
+    /// Answers every request with `status` and `answer`; the server and the
+    /// `/v1` base URL it is reached at.
+    fn serve(status: u16, answer: serde_json::Value) -> (Server, String) {
+        let server = Server::reply(Response::json(status, answer));
+        let base = format!("{}/v1", server.url());
+        (server, base)
     }
 
     /// An app whose `tui.voice.provider` is a local service at `base`, with
@@ -342,11 +282,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_phrase_is_transcribed_inserted_at_the_cursor_and_never_submitted() {
-        let (base, mut seen) = serve(
+        let (server, base) = serve(
             200,
             json!({"text": "hej världen", "usage": {"seconds": 1.0}}),
-        )
-        .await;
+        );
         let signal = [tone(0.8), silence(0.6)].concat();
         let (mut app, mut events) = dictating_app(&base, signal, false);
         let (agent_tx, mut agent_rx) = mpsc::channel(8);
@@ -364,12 +303,12 @@ mod tests {
         assert_eq!(app.input.cursor, "fix hej världen".len());
         assert!(agent_rx.try_recv().is_err(), "dictation never submits");
 
-        let request = seen.recv().await.unwrap();
+        let request = server.requests().remove(0);
         assert_eq!(request.path, "/v1/audio/transcriptions");
-        assert_eq!(request.authorization, "Bearer key-for-test");
-        assert!(request.has("name=\"file\"") && request.has("OggS"));
-        assert!(request.has("name=\"model\"") && request.has("qwen/qwen3-asr-0.6b"));
-        assert!(request.has("name=\"language\""));
+        assert_eq!(request.header("authorization"), Some("Bearer key-for-test"));
+        assert!(has(&request, "name=\"file\"") && has(&request, "OggS"));
+        assert!(has(&request, "name=\"model\"") && has(&request, "qwen/qwen3-asr-0.6b"));
+        assert!(has(&request, "name=\"language\""));
 
         // Stopping with nothing left open ends cleanly.
         app.dispatch_action(Action::ToggleVoice).await;
@@ -385,7 +324,7 @@ mod tests {
 
     #[tokio::test]
     async fn live_preview_shows_provisional_text_that_the_final_replaces() {
-        let (base, _seen) = serve(200, json!({"text": "hej"})).await;
+        let (_server, base) = serve(200, json!({"text": "hej"}));
         let (mut app, mut events) = dictating_app(&base, tone(1.5), true);
         app.dispatch_action(Action::ToggleVoice).await;
 
@@ -412,7 +351,7 @@ mod tests {
 
     #[tokio::test]
     async fn live_preview_off_sends_only_the_final_request() {
-        let (base, mut seen) = serve(200, json!({"text": "hej"})).await;
+        let (server, base) = serve(200, json!({"text": "hej"}));
         let (mut app, mut events) = dictating_app(&base, tone(2.5), false);
         app.dispatch_action(Action::ToggleVoice).await;
         // Let the session take in the whole signal, then stop it.
@@ -423,13 +362,12 @@ mod tests {
         })
         .await;
         assert_eq!(app.input_buffer_for_test(), "hej");
-        seen.recv().await.unwrap();
-        assert!(seen.try_recv().is_err(), "one request for one phrase");
+        assert_eq!(server.requests().len(), 1, "one request for one phrase");
     }
 
     #[tokio::test]
     async fn a_refused_request_stops_listening_with_the_servers_message_as_a_toast() {
-        let (base, _seen) = serve(402, json!({"error": {"message": "balance exhausted"}})).await;
+        let (_server, base) = serve(402, json!({"error": {"message": "balance exhausted"}}));
         let (mut app, mut events) = dictating_app(&base, [tone(0.8), silence(0.6)].concat(), false);
         app.inject_input("keep");
         app.dispatch_action(Action::ToggleVoice).await;
@@ -450,7 +388,7 @@ mod tests {
 
     #[tokio::test]
     async fn no_microphone_is_a_toast_not_a_panic() {
-        let (base, _seen) = serve(200, json!({"text": "x"})).await;
+        let (_server, base) = serve(200, json!({"text": "x"}));
         let (mut app, mut events) = dictating_app(&base, Vec::new(), false);
         app.voice.test_source = Some(Box::new(Failing));
         app.dispatch_action(Action::ToggleVoice).await;

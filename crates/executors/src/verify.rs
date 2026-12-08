@@ -397,6 +397,7 @@ impl sven_kernel::EffectExecutor for VerifyExecutor {
 mod tests {
     use super::*;
     use crate::one_shot::{answer, assert_no_answer};
+    use sven_test_support::http::{Response, Server};
 
     fn tempdir() -> tempfile::TempDir {
         tempfile::TempDir::new().expect("tempdir")
@@ -786,28 +787,16 @@ mod tests {
     // the whole point of this test is that HttpPredicate actually makes a
     // request and inspects the response, not just parses a spec.
 
-    async fn serve_once(status_line: &'static str, body: &'static str) -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
-            let response = format!(
-                "{status_line}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = socket.write_all(response.as_bytes()).await;
-            let _ = socket.shutdown().await;
-        });
-        format!("http://{addr}/")
+    /// A server answering every request with `status` and `body`.
+    fn serve_once(status: u16, body: &'static str) -> Server {
+        Server::reply(Response::new(status).body(body))
     }
 
     #[tokio::test]
     async fn http_predicate_passes_on_matching_status_and_body() {
         let dir = tempdir();
-        let url = serve_once("HTTP/1.1 200 OK", "build succeeded").await;
+        let server = serve_once(200, "build succeeded");
+        let url = format!("{}/", server.url());
         let spec = VerifierSpec::HttpPredicate {
             url,
             expect_status: Some(200),
@@ -819,7 +808,8 @@ mod tests {
     #[tokio::test]
     async fn http_predicate_fails_on_wrong_status() {
         let dir = tempdir();
-        let url = serve_once("HTTP/1.1 500 Internal Server Error", "oops").await;
+        let server = serve_once(500, "oops");
+        let url = format!("{}/", server.url());
         let spec = VerifierSpec::HttpPredicate {
             url,
             expect_status: Some(200),
@@ -834,7 +824,8 @@ mod tests {
     #[tokio::test]
     async fn http_predicate_fails_on_missing_body_substring() {
         let dir = tempdir();
-        let url = serve_once("HTTP/1.1 200 OK", "build failed").await;
+        let server = serve_once(200, "build failed");
+        let url = format!("{}/", server.url());
         let spec = VerifierSpec::HttpPredicate {
             url,
             expect_status: Some(200),

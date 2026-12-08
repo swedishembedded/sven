@@ -13,14 +13,11 @@
 //! OpenAI-compatible driver against a local server, over many generated
 //! replies.
 
-use std::sync::{Arc, Mutex};
-
 use serde_json::{json, Value};
 use sven_model::Message;
 use sven_model_drivers::{from_config, ModelConfig};
+use sven_test_support::http::{Response, Server};
 use sven_turn::{stream_turn, TurnLimits};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
 /// A small deterministic generator, so every case is reproducible by its seed.
@@ -107,45 +104,9 @@ fn stream_of(rng: &mut Lcg, reply: &Reply) -> String {
     body
 }
 
-/// A server that answers each request with the next of `answers`, recording each request's body.
-async fn server(answers: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let bodies = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&bodies);
-    tokio::spawn(async move {
-        for answer in answers {
-            let Ok((mut socket, _)) = listener.accept().await else {
-                return;
-            };
-            let mut buf = Vec::new();
-            let body = loop {
-                let mut chunk = [0u8; 8192];
-                let n = socket.read(&mut chunk).await.unwrap();
-                buf.extend_from_slice(&chunk[..n]);
-                let text = String::from_utf8_lossy(&buf).to_string();
-                if let Some(head_end) = text.find("\r\n\r\n") {
-                    let len: usize = text[..head_end]
-                        .lines()
-                        .find_map(|l| {
-                            l.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .map(|v| v.trim().parse().unwrap())
-                        })
-                        .unwrap_or(0);
-                    if buf.len() >= head_end + 4 + len {
-                        break String::from_utf8(buf[head_end + 4..head_end + 4 + len].to_vec())
-                            .unwrap();
-                    }
-                }
-            };
-            seen.lock().unwrap().push(body);
-            let head = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", answer.len());
-            socket.write_all(head.as_bytes()).await.unwrap();
-            socket.write_all(answer.as_bytes()).await.unwrap();
-        }
-    });
-    (format!("http://{addr}/v1"), bodies)
+/// A server that answers each request with the next of `answers`, recording each request.
+fn server(answers: Vec<String>) -> Server {
+    Server::sequence(answers.into_iter().map(Response::sse).collect())
 }
 
 async fn turn(base: &str, messages: Vec<Message>) -> sven_turn::StreamedTurn {
@@ -199,8 +160,8 @@ async fn the_next_request_sends_every_reply_back_as_it_arrived() {
         if reply.text.is_empty() && reply.calls.is_empty() && reply.reasoning.is_empty() {
             continue;
         }
-        let (base, bodies) =
-            server(vec![stream_of(&mut rng, &reply), "data: [DONE]\n\n".into()]).await;
+        let upstream = server(vec![stream_of(&mut rng, &reply), "data: [DONE]\n\n".into()]);
+        let base = format!("{}/v1", upstream.url());
         let user = Message::user("go");
         let first = turn(&base, vec![user.clone()]).await;
         let mut history = vec![user];
@@ -209,7 +170,7 @@ async fn the_next_request_sends_every_reply_back_as_it_arrived() {
             history.push(Message::tool_result(&call.id, "ok"));
         }
         turn(&base, history).await;
-        let sent = bodies.lock().unwrap()[1].clone();
+        let sent = upstream.requests()[1].body_text();
         let request: Value = serde_json::from_str(&sent).unwrap();
         let answer = request["messages"]
             .as_array()

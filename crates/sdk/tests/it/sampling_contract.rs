@@ -26,84 +26,45 @@ use sven_sdk::{
     tool::{ApprovalPolicy, Tool, ToolCall, ToolCapability, ToolOutput},
     CallError, Engine, RunOptions,
 };
+use sven_test_support::http::{self, Response};
 use sven_vocab::SessionEvent;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
 
 /// A loopback OpenAI-compatible server: lists one model and answers chat
 /// completions from a script, recording every request body it was sent.
 struct Server {
     base_url: String,
-    chats: Arc<Mutex<Vec<Value>>>,
+    http: http::Server,
 }
 
 impl Server {
     /// `replies` are SSE bodies, one per chat request in order.
-    async fn start(replies: Vec<String>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
-        let chats = Arc::new(Mutex::new(Vec::new()));
-        let seen = Arc::clone(&chats);
-        let replies = Arc::new(Mutex::new(replies.into_iter()));
-        tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
-                let seen = Arc::clone(&seen);
-                let replies = Arc::clone(&replies);
-                tokio::spawn(async move {
-                    let (read_half, mut write_half) = stream.into_split();
-                    let mut reader = BufReader::new(read_half);
-                    let mut line = String::new();
-                    reader.read_line(&mut line).await.unwrap_or(0);
-                    let request_line = line.clone();
-                    let mut length = 0usize;
-                    loop {
-                        line.clear();
-                        if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
-                            break;
-                        }
-                        if line.trim().is_empty() {
-                            break;
-                        }
-                        if let Some((k, v)) = line.trim().split_once(": ") {
-                            if k.eq_ignore_ascii_case("content-length") {
-                                length = v.parse().unwrap_or(0);
-                            }
-                        }
-                    }
-                    let mut body = vec![0u8; length];
-                    let _ = reader.read_exact(&mut body).await;
-                    let (status, kind, reply) =
-                        if request_line.starts_with("POST /v1/chat/completions") {
-                            seen.lock()
-                                .unwrap()
-                                .push(serde_json::from_slice(&body).unwrap_or(Value::Null));
-                            let next = replies.lock().unwrap().next();
-                            match next {
-                                Some(sse) => (200, "text/event-stream", sse),
-                                None => (500, "application/json", "{}".to_string()),
-                            }
-                        } else if request_line.starts_with("GET /v1/models") {
-                            (
-                                200,
-                                "application/json",
-                                r#"{"object":"list","data":[{"id":"m"}]}"#.to_string(),
-                            )
-                        } else {
-                            (404, "application/json", "{}".to_string())
-                        };
-                    let response = format!(
-                        "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                        reply.len()
-                    );
-                    let _ = write_half.write_all(response.as_bytes()).await;
-                });
+    fn start(replies: Vec<String>) -> Self {
+        let replies = Mutex::new(replies.into_iter());
+        let http = http::Server::start(move |request| {
+            if request.method == "POST" && request.path.starts_with("/v1/chat/completions") {
+                match replies.lock().unwrap().next() {
+                    Some(sse) => Response::sse(sse),
+                    None => Response::json(500, "{}"),
+                }
+            } else if request.method == "GET" && request.path.starts_with("/v1/models") {
+                Response::json(200, r#"{"object":"list","data":[{"id":"m"}]}"#)
+            } else {
+                Response::json(404, "{}")
             }
         });
-        Self { base_url, chats }
+        Self {
+            base_url: format!("{}/v1", http.url()),
+            http,
+        }
     }
 
     fn chat_bodies(&self) -> Vec<Value> {
-        self.chats.lock().unwrap().clone()
+        self.http
+            .requests()
+            .iter()
+            .filter(|r| r.method == "POST" && r.path.starts_with("/v1/chat/completions"))
+            .map(|r| serde_json::from_slice(&r.body).unwrap_or(Value::Null))
+            .collect()
     }
 }
 
@@ -198,7 +159,7 @@ fn step_facts(agent: &sven_sdk::Agent, key: &str) -> Vec<Value> {
 
 #[tokio::test]
 async fn a_generic_server_refuses_controls_it_may_ignore_before_sending() {
-    let server = Server::start(vec![answer(None)]).await;
+    let server = Server::start(vec![answer(None)]);
     let mut agent = engine(&server, "openai", false).agent("agent");
     let error = agent
         .send_with("hi", seeded())
@@ -216,7 +177,7 @@ async fn a_generic_server_refuses_controls_it_may_ignore_before_sending() {
 
 #[tokio::test]
 async fn best_effort_sends_them_warns_once_and_records_them_as_unhonoured() {
-    let server = Server::start(vec![probe_call(), answer(None)]).await;
+    let server = Server::start(vec![probe_call(), answer(None)]);
     let mut agent = engine(&server, "openai", true).agent("agent");
     let mut events = agent.events();
     agent.send_with("hi", seeded()).await.expect("an outcome");
@@ -251,7 +212,7 @@ async fn best_effort_sends_them_warns_once_and_records_them_as_unhonoured() {
 
 #[tokio::test]
 async fn a_brain_server_honours_seed_and_top_k() {
-    let server = Server::start(vec![answer(Some(7))]).await;
+    let server = Server::start(vec![answer(Some(7))]);
     let mut agent = engine(&server, "brain", false).agent("agent");
     agent.send_with("hi", seeded()).await.expect("an outcome");
 
@@ -270,7 +231,7 @@ async fn a_brain_server_honours_seed_and_top_k() {
 
 #[tokio::test]
 async fn best_effort_counts_a_seed_the_server_echoes_as_honoured() {
-    let server = Server::start(vec![answer(Some(7))]).await;
+    let server = Server::start(vec![answer(Some(7))]);
     let mut agent = engine(&server, "openai", true).agent("agent");
     agent.send_with("hi", seeded()).await.expect("an outcome");
     assert_eq!(

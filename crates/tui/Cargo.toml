@@ -45,4 +45,5 @@ chrono      = { workspace = true }
 base64      = { workspace = true }
 
 [dev-dependencies]
+sven-test-support = { path = "../test-support" }
 tempfile     = { workspace = true }
