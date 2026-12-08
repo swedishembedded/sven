@@ -350,23 +350,9 @@ mod echo_tests {
         assert!(sent["messages"][0].get("sampled").is_none());
     }
 
-    /// The forms a data URL arrives in; what this site makes of each is
-    /// pinned below.
-    fn data_url_forms(mime: &str, b64: &str) -> [(&'static str, String); 7] {
-        [
-            ("marked", format!("data:{mime};base64,{b64}")),
-            ("unmarked", format!("data:{mime},{b64}")),
-            ("padded", format!("data:{mime};base64, {b64}\n")),
-            ("params", format!("data:{mime};name=a;base64,{b64}")),
-            ("remote", "https://example.com/a".to_string()),
-            ("no comma", format!("data:{mime};base64")),
-            ("bad base64", format!("data:{mime};base64,!!!")),
-        ]
-    }
-
     #[test]
     fn each_data_url_form_becomes_the_pinned_audio_part() {
-        let got: Vec<String> = data_url_forms("audio/wav", "UklGRg==")
+        let got: Vec<String> = sven_vocab::data_url::testing::forms("audio/wav", "UklGRg==")
             .into_iter()
             .map(|(form, url)| format!("{form}: {}", audio_part_json(&url, None)))
             .collect();

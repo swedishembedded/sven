@@ -85,6 +85,27 @@ impl<'a> DataUrl<'a> {
     }
 }
 
+/// The forms a data URL arrives in, for the tests of every reader
+/// (`testing` feature; not part of any shipped build).
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
+    /// `(name, url)` for each form of a `mime` URL whose payload is `b64`:
+    /// with and without the `;base64` marker, padded, with a parameter,
+    /// remote, without a payload and with a payload that is not base64.
+    #[must_use]
+    pub fn forms(mime: &str, b64: &str) -> [(&'static str, String); 7] {
+        [
+            ("marked", format!("data:{mime};base64,{b64}")),
+            ("unmarked", format!("data:{mime},{b64}")),
+            ("padded", format!("data:{mime};base64, {b64}\n")),
+            ("params", format!("data:{mime};name=a;base64,{b64}")),
+            ("remote", "https://example.com/a".to_string()),
+            ("no comma", format!("data:{mime};base64")),
+            ("bad base64", format!("data:{mime};base64,!!!")),
+        ]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

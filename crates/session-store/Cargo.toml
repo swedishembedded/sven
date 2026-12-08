@@ -24,4 +24,5 @@ chrono        = { workspace = true }
 uuid          = { workspace = true }
 
 [dev-dependencies]
+sven-vocab = { path = "../vocab", features = ["testing"] }
 tempfile      = { workspace = true }

@@ -167,23 +167,9 @@ mod tests {
         assert_eq!(shown.note, TOO_MANY_NOTE);
     }
 
-    /// The forms a data URL arrives in; what this site makes of each is
-    /// pinned below.
-    fn data_url_forms(mime: &str, b64: &str) -> [(&'static str, String); 7] {
-        [
-            ("marked", format!("data:{mime};base64,{b64}")),
-            ("unmarked", format!("data:{mime},{b64}")),
-            ("padded", format!("data:{mime};base64, {b64}\n")),
-            ("params", format!("data:{mime};name=a;base64,{b64}")),
-            ("remote", "https://example.com/a".to_string()),
-            ("no comma", format!("data:{mime};base64")),
-            ("bad base64", format!("data:{mime};base64,!!!")),
-        ]
-    }
-
     #[test]
     fn each_data_url_form_is_carried_or_skipped_as_pinned() {
-        let got: Vec<String> = data_url_forms("image/png", "iVBO")
+        let got: Vec<String> = crate::data_url::testing::forms("image/png", "iVBO")
             .into_iter()
             .map(|(form, url)| {
                 let shown = ShownImages::from_parts(&[image(&url)]);

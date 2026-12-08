@@ -25,7 +25,7 @@ use serde_json::Value;
 mod artifact;
 mod conclusion;
 pub mod cost;
-mod data_url;
+pub mod data_url;
 pub mod goal;
 pub mod harness;
 pub mod intent;

@@ -12,4 +12,5 @@ lru       = { workspace = true }
 sven-vocab = { path = "../vocab" }
 
 [dev-dependencies]
+sven-vocab = { path = "../vocab", features = ["testing"] }
 tempfile = { workspace = true }
