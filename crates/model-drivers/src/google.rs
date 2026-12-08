@@ -16,7 +16,6 @@ use std::collections::HashMap;
 
 use anyhow::{bail, Context};
 use async_trait::async_trait;
-use futures::StreamExt;
 use serde_json::{json, Value};
 use tracing::debug;
 
@@ -192,36 +191,14 @@ impl sven_model::ModelProvider for GoogleProvider {
             );
         }
 
-        let byte_stream = resp.bytes_stream();
-        // Use a raw-byte buffer so that multi-byte UTF-8 sequences split
-        // across chunk boundaries are never corrupted.  '\n' (0x0A) is
-        // never a continuation byte, so splitting on it is safe.
-        let event_stream = byte_stream
-            .scan(Vec::<u8>::new(), |buf, chunk| {
-                match chunk {
-                    Ok(b) => buf.extend_from_slice(&b),
-                    Err(e) => {
-                        return futures::future::ready(Some(vec![Err(anyhow::anyhow!(e))]));
-                    }
-                }
-                let mut events = Vec::new();
-                while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
-                    let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
-                    let line = String::from_utf8_lossy(&line_bytes)
-                        .trim_end_matches(['\r', '\n'])
-                        .to_string();
-                    if let Some(data) = line.strip_prefix("data: ") {
-                        let data = data.trim();
-                        if data == "[DONE]" {
-                            events.push(Ok(ResponseEvent::Done));
-                        } else if let Ok(v) = serde_json::from_str::<Value>(data) {
-                            events.push(parse_gemini_chunk(&v));
-                        }
-                    }
-                }
-                futures::future::ready(Some(events))
-            })
-            .flat_map(futures::stream::iter);
+        let event_stream = crate::sse::data_events(resp.bytes_stream(), |data| {
+            if data == "[DONE]" {
+                return vec![Ok(ResponseEvent::Done)];
+            }
+            serde_json::from_str::<Value>(data)
+                .map(|v| vec![parse_gemini_chunk(&v)])
+                .unwrap_or_default()
+        });
 
         Ok(Box::pin(event_stream))
     }
@@ -703,71 +680,6 @@ mod tests {
         assert_eq!(parts[1]["inline_data"]["data"], "abc=");
     }
 
-    // ── SSE Unicode chunk-boundary preservation ───────────────────────────────
-
-    fn drain_sse_bytes(buf: &mut Vec<u8>) -> Vec<ResponseEvent> {
-        let mut events = Vec::new();
-        while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
-            let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
-            let line = String::from_utf8_lossy(&line_bytes)
-                .trim_end_matches(['\r', '\n'])
-                .to_string();
-            if let Some(data) = line.strip_prefix("data: ") {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(data) {
-                    if let Ok(ev) = parse_gemini_chunk(&v) {
-                        events.push(ev);
-                    }
-                }
-            }
-        }
-        events
-    }
-
-    fn assert_google_unicode_survives_split(content: &str, split_pos: usize) {
-        let json_line = format!(
-            r#"data: {{"candidates":[{{"content":{{"parts":[{{"text":"{content}"}}]}}}}]}}"#
-        );
-        let raw: Vec<u8> = format!("{json_line}\n").into_bytes();
-        assert!(split_pos < raw.len(), "split_pos out of range");
-
-        let mut buf = Vec::new();
-        buf.extend_from_slice(&raw[..split_pos]);
-        assert!(
-            drain_sse_bytes(&mut buf).is_empty(),
-            "unexpected early event at split={split_pos}"
-        );
-        buf.extend_from_slice(&raw[split_pos..]);
-        let events = drain_sse_bytes(&mut buf);
-        assert_eq!(events.len(), 1);
-        assert!(
-            matches!(&events[0], ResponseEvent::TextDelta(t) if t == content),
-            "split at {split_pos}: expected TextDelta({content:?}), got {:?}",
-            events[0]
-        );
-    }
-
-    #[test]
-    fn unicode_2byte_split_preserved() {
-        let content = "caf\u{00e9}";
-        let json_line = format!(
-            r#"data: {{"candidates":[{{"content":{{"parts":[{{"text":"{content}"}}]}}}}]}}"#
-        );
-        let raw: Vec<u8> = format!("{json_line}\n").into_bytes();
-        let split_pos = raw.iter().position(|&b| b == 0xC3).expect("é not found");
-        assert_google_unicode_survives_split(content, split_pos);
-    }
-
-    #[test]
-    fn unicode_3byte_split_after_byte1_preserved() {
-        let content = "\u{4e2d}";
-        let json_line = format!(
-            r#"data: {{"candidates":[{{"content":{{"parts":[{{"text":"{content}"}}]}}}}]}}"#
-        );
-        let raw: Vec<u8> = format!("{json_line}\n").into_bytes();
-        let split_pos = raw.iter().position(|&b| b == 0xE4).expect("中 not found");
-        assert_google_unicode_survives_split(content, split_pos);
-    }
-
     // ── sanitize_schema_for_gemini ────────────────────────────────────────────
 
     #[test]
@@ -907,18 +819,5 @@ mod tests {
         assert_eq!(out["properties"]["count"]["format"], "int32");
         assert_eq!(out["properties"]["count"]["nullable"], true);
         assert_eq!(out["required"], json!(["mode"]));
-    }
-
-    #[test]
-    fn unicode_4byte_emoji_split_preserved() {
-        let content = "\u{1F389}";
-        let json_line = format!(
-            r#"data: {{"candidates":[{{"content":{{"parts":[{{"text":"{content}"}}]}}}}]}}"#
-        );
-        let raw: Vec<u8> = format!("{json_line}\n").into_bytes();
-        let lead = raw.iter().position(|&b| b == 0xF0).expect("🎉 not found");
-        assert_google_unicode_survives_split(content, lead + 1);
-        assert_google_unicode_survives_split(content, lead + 2);
-        assert_google_unicode_survives_split(content, lead + 3);
     }
 }

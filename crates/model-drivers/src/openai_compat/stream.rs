@@ -35,8 +35,7 @@ pub(super) struct Frame {
 /// payload that is not JSON is an error: dropping it would silently lose
 /// whatever it carried, including tool-call arguments.
 pub(super) fn parse_sse_data_line(line: &str) -> Option<anyhow::Result<Frame>> {
-    // `data:` may be followed by one optional space (SSE grammar).
-    let data = line.strip_prefix("data:")?.trim();
+    let data = crate::sse::data_field(line)?;
     if data.is_empty() {
         return None;
     }
@@ -126,35 +125,24 @@ fn verbatim_parts(data: &str, events: &mut [ResponseEvent]) -> Option<ResponseEv
         .map(|raw| ResponseEvent::Sampled(raw.to_owned()))
 }
 
-/// Drain all complete `\n`-terminated SSE lines from a raw-byte buffer,
-/// recording in `finished` whether a terminal frame was seen.
+/// The events of the SSE lines `lines` completed, recording in `finished`
+/// whether a terminal frame was seen.
 ///
-/// Any trailing incomplete line is left in `buf`.  Because `\n` (0x0A) never
-/// appears inside a multi-byte UTF-8 continuation byte, every slice ending at
-/// a `\n` position is guaranteed to be complete UTF-8.
-///
-/// A chunk that completes at least one SSE line but yields no parseable event
-/// (comment keepalives - `: ping` - blank lines, unknown non-`data` fields)
-/// still returns one empty `TextDelta`: bytes arrived, so the connection is
-/// alive and the caller's stream-idle watchdog must be reset.  The same
-/// contract as the Anthropic driver, which maps the wire-level `ping` event
-/// to an empty `TextDelta` for exactly this reason.  An empty `TextDelta` is
-/// a no-op downstream (`stream_turn`'s non-empty guard skips it) beyond that
-/// watchdog reset.
-fn drain_lines(
-    buf: &mut Vec<u8>,
+/// Lines that complete but yield no parseable event (comment keepalives -
+/// `: ping` - blank lines, unknown non-`data` fields) still return one empty
+/// `TextDelta`: bytes arrived, so the connection is alive and the caller's
+/// stream-idle watchdog must be reset.  The same contract as the Anthropic
+/// driver, which maps the wire-level `ping` event to an empty `TextDelta` for
+/// exactly this reason.  An empty `TextDelta` is a no-op downstream
+/// (`stream_turn`'s non-empty guard skips it) beyond that watchdog reset.
+fn read_lines(
+    lines: Vec<String>,
     finished: &mut bool,
     served: &mut ServedReport,
 ) -> Vec<anyhow::Result<ResponseEvent>> {
+    let completed_line = !lines.is_empty();
     let mut events = Vec::new();
-    let mut completed_line = false;
-    while let Some(nl_pos) = buf.iter().position(|&b| b == b'\n') {
-        let line_bytes: Vec<u8> = buf.drain(..=nl_pos).collect();
-        // Safe: the slice ends at a '\n' byte boundary, so it is valid UTF-8.
-        let line = String::from_utf8_lossy(&line_bytes)
-            .trim_end_matches(['\r', '\n'])
-            .to_string();
-        completed_line = true;
+    for line in lines {
         match parse_sse_data_line(&line) {
             Some(Ok(frame)) => {
                 *finished |= frame.terminal;
@@ -175,13 +163,14 @@ fn drain_lines(
     events
 }
 
-/// Test-facing form of [`drain_lines`] for callers that do not track
-/// completion.
+/// The events of every complete SSE line in `buf`, for tests that do not
+/// track completion; a trailing partial line stays in `buf`.
 #[cfg(test)]
 pub(crate) fn drain_complete_sse_lines_bytes(
     buf: &mut Vec<u8>,
 ) -> Vec<anyhow::Result<ResponseEvent>> {
-    drain_lines(buf, &mut false, &mut ServedReport::new(None))
+    let lines = crate::sse::complete_lines(buf);
+    read_lines(lines, &mut false, &mut ServedReport::new(None))
 }
 
 /// Drain all complete `\n`-terminated SSE lines from `buf`.
@@ -202,7 +191,7 @@ pub(crate) fn drain_complete_sse_lines(buf: &mut String) -> Vec<anyhow::Result<R
 /// remembers whether the generation reached a terminal frame, so the end of
 /// the byte stream can be told apart from an interrupted connection.
 struct SseDecoder {
-    buf: Vec<u8>,
+    lines: crate::sse::SseLines,
     finished: bool,
     served: ServedReport,
 }
@@ -236,15 +225,15 @@ impl ServedReport {
 impl SseDecoder {
     fn new(seed: Option<u64>) -> Self {
         Self {
-            buf: Vec::new(),
+            lines: crate::sse::SseLines::default(),
             finished: false,
             served: ServedReport::new(seed),
         }
     }
 
     fn push(&mut self, bytes: &[u8]) -> Vec<anyhow::Result<ResponseEvent>> {
-        self.buf.extend_from_slice(bytes);
-        drain_lines(&mut self.buf, &mut self.finished, &mut self.served)
+        let lines = self.lines.push(bytes);
+        read_lines(lines, &mut self.finished, &mut self.served)
     }
 
     /// The byte stream ended cleanly. Flush an unterminated last line, then
@@ -253,11 +242,8 @@ impl SseDecoder {
     /// short, and handing that on as a complete turn would execute truncated
     /// tool calls.
     fn end(&mut self) -> Vec<anyhow::Result<ResponseEvent>> {
-        let mut out = Vec::new();
-        if !self.buf.is_empty() {
-            self.buf.push(b'\n');
-            out = drain_lines(&mut self.buf, &mut self.finished, &mut self.served);
-        }
+        let last = self.lines.finish().into_iter().collect();
+        let mut out = read_lines(last, &mut self.finished, &mut self.served);
         if !self.finished {
             out.push(Err(anyhow::anyhow!(
                 "stream ended before the response finished (connection closed without a finish reason or [DONE])"

@@ -48,6 +48,7 @@ pub mod request_log;
 mod resolve;
 pub mod run_budget;
 pub mod server_text;
+mod sse;
 pub mod sven_service;
 mod thinking;
 #[cfg(not(target_arch = "wasm32"))]
