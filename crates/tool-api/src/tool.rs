@@ -86,6 +86,14 @@ pub trait Tool: sven_rt::MaybeSend + sven_rt::MaybeSync {
     fn longest_run(&self) -> Option<std::time::Duration> {
         None
     }
+    /// Whether the tool works only inside an agent session: it acts on what a
+    /// session holds (its mode, its background jobs, its sub-agents, the
+    /// person answering it, the context it has loaded) and a direct call
+    /// with no session behind it (`sven tool`) has none of. `false`, the
+    /// default, for a tool a direct call can run.
+    fn needs_session(&self) -> bool {
+        false
+    }
     /// The capability one call exercises, for a tool whose actions differ in
     /// effect (a memory tool that reads and writes). What the kernel gates
     /// that call under. Defaults to [`Self::kernel_capability`].

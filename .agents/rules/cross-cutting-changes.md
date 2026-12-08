@@ -43,7 +43,10 @@ and `sven-tool-registry` the registry, and neither holds a concrete tool.
 2. A new tool is deferred. Only `sven_tool_registry::CORE_TOOLS` is sent in full
    with every request; adding to it needs a measured reason
    (`docs/internals/tool-disclosure.md`).
-3. Register it in `bootstrap/src/registry.rs`.
+3. Register it in `bootstrap/src/registry.rs`. `sven tool` offers every tool
+   a session is offered, so a tool that acts on the session's own state (its
+   mode, sub-agents, jobs, the person answering) says so with
+   `Tool::needs_session`.
 4. If it is exposed over MCP: `DEFAULT_TOOL_NAMES` in `mcp/src/registry.rs`, a
    curated allowlist (stateful and TUI-dependent tools stay out), not derived
    from the linked crates.

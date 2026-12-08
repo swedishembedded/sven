@@ -197,6 +197,10 @@ impl Tool for ChunkExpandTool {
     fn name(&self) -> &str {
         EXPAND_TOOL_NAME
     }
+    /// It expands the session's own chunks.
+    fn needs_session(&self) -> bool {
+        true
+    }
 
     fn summary(&self) -> &str {
         "Return the raw text of a chunk that a shortened tool result referred to."

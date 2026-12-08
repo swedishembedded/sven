@@ -56,7 +56,7 @@ mod completion;
 mod detached;
 mod documents;
 pub(crate) use completion::{complete, Completion, DeferredDisclosure};
-pub use detached::detached_tool_registry;
+pub use detached::{build_cli_tool_registry, detached_tool_registry};
 
 // ── Integration tool providers ────────────────────────────────────────────────
 
@@ -268,7 +268,7 @@ pub fn build_tool_registry_with_integrations(
             buffer_store,
         } => build_profile_full(FullProfileParams {
             cfg,
-            model,
+            model: Some(model),
             mode_lock,
             questions,
             todos,
@@ -288,7 +288,7 @@ pub fn build_tool_registry_with_integrations(
             buffer_store,
         } => build_profile_full(FullProfileParams {
             cfg,
-            model,
+            model: Some(model),
             mode_lock,
             questions,
             todos,
@@ -379,7 +379,7 @@ fn system_tool(
 
 /// The tools that keep the session's own state: its todo list, and the
 /// goal the model reports on or sets when asked.
-pub(crate) fn register_session_tools(
+fn register_session_tools(
     reg: &mut ToolRegistry,
     todos: Arc<Mutex<Vec<TodoItem>>>,
     events: mpsc::Sender<ToolEvent>,
@@ -402,7 +402,9 @@ fn register_subagent_policy(reg: &mut ToolRegistry) -> Arc<crate::task_tool::Ses
 /// Parameters shared by the Full and Coding profile builders.
 struct FullProfileParams<'a> {
     cfg: &'a Config,
-    model: Arc<dyn ModelProvider>,
+    /// The session's live model; `None` for a direct call with no session
+    /// behind it (`sven tool`).
+    model: Option<Arc<dyn ModelProvider>>,
     mode_lock: Arc<Mutex<AgentMode>>,
     questions: Questions,
     todos: Arc<Mutex<Vec<TodoItem>>>,
@@ -421,6 +423,8 @@ struct FullProfileParams<'a> {
 /// controls whether GDB and context tools are included.
 fn build_profile_full(p: FullProfileParams<'_>) -> ToolRegistry {
     let mut reg = ToolRegistry::new();
+    // A direct call has no `task` to read a buffer back with.
+    let buffers_readable = p.model.is_some();
 
     // What sub-agents are told to run on: resolvable by a child process
     // loading the same config (a named provider stays named).
@@ -440,7 +444,7 @@ fn build_profile_full(p: FullProfileParams<'_>) -> ToolRegistry {
             tool_event_tx: p.tool_event_tx.clone(),
             runtime: p.runtime,
             buffer_store: Arc::clone(&p.buffer_store),
-            buffers_readable: true,
+            buffers_readable,
             include_full: p.include_gdb_context,
             expansion: p.expansion,
             consent: terminal_consent(&p.questions),
@@ -551,7 +555,7 @@ fn build_profile_subagent(
         &mut reg,
         BaseTools {
             cfg,
-            model,
+            model: Some(model),
             tool_event_tx: tool_event_tx.clone(),
             runtime,
             buffer_store,
@@ -572,7 +576,10 @@ fn build_profile_subagent(
 /// What [`register_base_tools`] registers the shared tool set from.
 struct BaseTools<'a> {
     cfg: &'a Config,
-    model: Arc<dyn ModelProvider>,
+    /// The session's live model; `None` for a direct call with no session
+    /// behind it, whose shell runs no background jobs (nothing outlives the
+    /// call) and whose `attach_file` assumes nothing of a model.
+    model: Option<Arc<dyn ModelProvider>>,
     tool_event_tx: mpsc::Sender<ToolEvent>,
     runtime: &'a AgentRuntimeContext,
     buffer_store: Arc<Mutex<OutputBufferStore>>,
@@ -637,8 +644,8 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
     // moved into the context tool below. Only in a build that decodes media.
     #[cfg(feature = "media")]
     if !confined {
-        let mut attach = AttachFileTool::new(Some(Arc::clone(&model)), cfg.tools.asr.clone())
-            .with_scope(paths.clone());
+        let mut attach =
+            AttachFileTool::new(model.clone(), cfg.tools.asr.clone()).with_scope(paths.clone());
         // A file of the conversation, named by handle, is fetched from the
         // service that keeps it into the working directory first.
         if let Some((endpoint, config)) = cfg.media_endpoint() {
@@ -666,22 +673,25 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
     // goes to the session's buffer store, where the model reads what a result
     // left out.
     // Its background commands run as jobs of the session's table (its owner's,
-    // so they outlive a rebuild of these tools), listed and stopped by `jobs`.
-    let jobs = runtime
-        .background_jobs
-        .clone()
-        .unwrap_or_else(|| Arc::new(sven_tool_api::jobs::JobTable::new()));
-    reg.register(sven_tools_exec::JobsTool::new(
-        Arc::clone(&jobs),
-        Arc::clone(&buffer_store),
-    ));
-    reg.register(
-        cfg.tools
-            .shell_tool(paths.clone())
-            .with_tmpdir(runtime.scratch_dir.clone())
-            .with_buffers(buffer_store, buffers_readable)
-            .with_jobs(jobs),
-    );
+    // so they outlive a rebuild of these tools), listed and stopped by `jobs`;
+    // a direct call runs none, since nothing outlives it.
+    let mut shell = cfg
+        .tools
+        .shell_tool(paths.clone())
+        .with_tmpdir(runtime.scratch_dir.clone())
+        .with_buffers(Arc::clone(&buffer_store), buffers_readable);
+    if model.is_some() {
+        let jobs = runtime
+            .background_jobs
+            .clone()
+            .unwrap_or_else(|| Arc::new(sven_tool_api::jobs::JobTable::new()));
+        reg.register(sven_tools_exec::JobsTool::new(
+            Arc::clone(&jobs),
+            buffer_store,
+        ));
+        shell = shell.with_jobs(jobs);
+    }
+    reg.register(shell);
 
     // ── Web ───────────────────────────────────────────────────────────────────
     reg.register(cfg.tools.web.fetch_tool());
@@ -723,20 +733,23 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
 
     // ── Context and GDB (Full profile only) ──────────────────────────────────
     if include_full && !confined {
-        // Compound context tool: open|read|grep|query|reduce
-        let context_store = Arc::new(Mutex::new(ContextStore::new()));
-        let context = ContextTool::new(
-            context_store,
-            model,
-            &cfg.tools.context,
-            cfg.agent.turn_limits(),
-            Some(tool_event_tx),
-        )
-        .with_scope(paths.clone());
-        reg.register(match expansion {
-            Some(expander) => context.with_expansion(expander),
-            None => context,
-        });
+        // Compound context tool: open|read|grep|query|reduce; its queries
+        // ask the live model.
+        if let Some(model) = model {
+            let context_store = Arc::new(Mutex::new(ContextStore::new()));
+            let context = ContextTool::new(
+                context_store,
+                model,
+                &cfg.tools.context,
+                cfg.agent.turn_limits(),
+                Some(tool_event_tx),
+            )
+            .with_scope(paths.clone());
+            reg.register(match expansion {
+                Some(expander) => context.with_expansion(expander),
+                None => context,
+            });
+        }
 
         // Compound GDB tool: start_server|connect|command|interrupt|wait_stopped|status|stop
         // GDB tools use Unix signal APIs and are only available on Unix platforms.
@@ -1131,6 +1144,7 @@ mod tests {
             "find_file",
             "grep",
             "http_request",
+            "join_videos",
             "memory",
             "read_file",
             "set_goal",
@@ -1151,8 +1165,60 @@ mod tests {
         if cfg!(all(unix, feature = "gdb")) {
             expected.push("gdb");
         }
+        if Config::default().media_tools(".".into()).is_some() {
+            expected.extend(["models", "model_schema", "run_model"]);
+        }
         expected.sort_unstable();
         assert_eq!(got, expected, "the `sven tool` set changed");
+    }
+
+    /// `sven tool` offers the agent's tools, each built as the agent's is,
+    /// except those that need a session behind them.
+    #[test]
+    fn sven_tool_offers_the_agent_tools_a_direct_call_can_run() {
+        let (tx, _rx) = mpsc::channel::<ToolEvent>(16);
+        let mut cfg = Config::default();
+        cfg.tools.media.offered = true;
+        let session = build_tool_registry(
+            &cfg,
+            Arc::new(MockProvider),
+            ToolSetProfile::Full {
+                questions: Questions::NoUser,
+                todos: Arc::new(Mutex::new(Vec::new())),
+                buffer_store: Arc::new(Mutex::new(OutputBufferStore::default())),
+            },
+            Arc::new(Mutex::new(AgentMode::Agent)),
+            tx,
+            AgentRuntimeContext::default(),
+        );
+        let mut direct: Vec<String> = session
+            .names()
+            .into_iter()
+            .filter(|name| !session.get(name).unwrap().needs_session())
+            .collect();
+        direct.sort();
+        let mut got = crate::build_cli_tool_registry(&Config::default()).names();
+        got.sort();
+        assert_eq!(got, direct);
+        for name in [
+            "system",
+            "task",
+            "set_subagent_policy",
+            "jobs",
+            "context",
+            "ask_question",
+        ] {
+            assert!(
+                session.get(name).is_some() && !got.iter().any(|n| n == name),
+                "{name}"
+            );
+        }
+        // Nothing outlives a direct call: its shell runs no background jobs.
+        let shell = crate::build_cli_tool_registry(&Config::default())
+            .get("shell")
+            .unwrap()
+            .parameters_schema();
+        assert!(shell["properties"].get("background").is_none(), "{shell}");
     }
 
     /// Every tool a machine allow-lists for a state must be one the agent is

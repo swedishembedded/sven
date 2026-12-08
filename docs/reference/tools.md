@@ -716,7 +716,10 @@ call. A tool then carries a default policy: `shell`, `write_file`, `edit_file`,
 `web_search` and `write_file` (narrow it with `--tools`). `read_lints` (linter
 diagnostics for files or directories, with `paths` and `workdir`) exists on that
 surface only. `sven tool list` and `sven tool call <TOOL>` run the built-in tools
-directly, without a model.
+directly, without a model: the tools an agent session is offered, except those
+that act on the session's own state (its mode, sub-agents, background jobs,
+loaded context, or the person answering it). Their `shell` runs no background
+commands.
 
 ## Per-phase tools in `sdlc`
 

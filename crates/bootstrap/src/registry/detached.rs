@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! The tools of a profile with no session behind them, for re-running the
-//! calls a recorded session made.
+//! Tool registries with no session behind them: for re-running the calls a
+//! recorded session made, and for `sven tool`'s direct calls.
 //!
 //! Swedish Embedded AB implements reproducible agent runs for its clients. If
 //! your team needs expertise in replaying what an agent did then you can
@@ -16,8 +16,8 @@ use sven_turn::AgentRuntimeContext;
 use sven_vocab::AgentMode;
 use tokio::sync::{mpsc, Mutex};
 
-use super::build_tool_registry;
-use crate::context::ToolSetProfile;
+use super::{build_profile_full, build_tool_registry, FullProfileParams};
+use crate::context::{Questions, ToolSetProfile};
 use crate::Config;
 
 /// How many tool events a detached registry's tools may queue; nobody reads
@@ -61,5 +61,39 @@ pub fn detached_tool_registry(
         &cfg.tools.disabled,
         cfg.tools.only.as_deref(),
     ));
+    registry
+}
+
+/// The tools `sven tool` lists and runs: a session's, as sven's own agent
+/// session of `cfg` is offered them, without the ones that need a session
+/// ([`sven_tool_api::Tool::needs_session`]). There is no live model:
+/// `attach_file` assumes nothing of one, and the shell runs no background
+/// jobs, since nothing outlives the call.
+pub fn build_cli_tool_registry(cfg: &Config) -> ToolRegistry {
+    let mut cfg = cfg.clone();
+    // sven's own sessions run other models with this machine's sign-in.
+    cfg.tools.media.offered = true;
+    let (events, _unread) = mpsc::channel(UNREAD_EVENTS);
+    let mut registry = build_profile_full(FullProfileParams {
+        cfg: &cfg,
+        model: None,
+        mode_lock: Arc::new(Mutex::new(AgentMode::Agent)),
+        questions: Questions::Unavailable,
+        todos: Arc::default(),
+        tool_event_tx: events,
+        runtime: &AgentRuntimeContext::default(),
+        buffer_store: Arc::default(),
+        include_gdb_context: true,
+        approver: None,
+        approval_mode: sven_vocab::ApprovalMode::default(),
+        expansion: None,
+        chunks: None,
+        near_match: None,
+    });
+    for name in registry.names() {
+        if registry.get(&name).is_some_and(|tool| tool.needs_session()) {
+            registry.remove(&name);
+        }
+    }
     registry
 }

@@ -64,6 +64,10 @@ impl Tool for JobsTool {
     fn name(&self) -> &str {
         "jobs"
     }
+    /// The jobs are the session's, gone when a direct call ends.
+    fn needs_session(&self) -> bool {
+        true
+    }
 
     fn summary(&self) -> &str {
         "List, show, wait for or stop this session's background commands."

@@ -239,6 +239,10 @@ impl Tool for TaskTool {
     fn name(&self) -> &str {
         "task"
     }
+    /// A sub-agent is the session's: its mode, its buffers, its approvals.
+    fn needs_session(&self) -> bool {
+        true
+    }
 
     fn summary(&self) -> &str {
         "Delegate a focused sub-task to a sub-agent and get its final answer."

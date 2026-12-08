@@ -227,6 +227,10 @@ impl Tool for SetSubagentPolicyTool {
     fn name(&self) -> &str {
         SET_SUBAGENT_POLICY_TOOL
     }
+    /// The policy it sets is the session's, for its `task` tool.
+    fn needs_session(&self) -> bool {
+        true
+    }
 
     fn summary(&self) -> &str {
         "Set which models sub-agents use and how many run at once, as the person asked."

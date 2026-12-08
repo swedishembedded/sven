@@ -255,6 +255,10 @@ impl Tool for SystemTool {
     fn name(&self) -> &str {
         "system"
     }
+    /// It switches the session's mode, model and MCP servers.
+    fn needs_session(&self) -> bool {
+        true
+    }
 
     fn summary(&self) -> &str {
         "Session controls: switch the agent mode or the model, manage MCP servers."

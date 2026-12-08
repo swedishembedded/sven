@@ -178,6 +178,9 @@ impl Tool for CompactTool {
     fn longest_run(&self) -> Option<std::time::Duration> {
         self.inner.longest_run()
     }
+    fn needs_session(&self) -> bool {
+        self.inner.needs_session()
+    }
     fn call_capability(&self, args: &Value) -> ToolCapability {
         self.inner.call_capability(args)
     }

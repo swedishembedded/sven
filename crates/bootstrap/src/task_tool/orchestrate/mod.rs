@@ -167,6 +167,10 @@ impl Tool for PlanTasksTool {
     fn name(&self) -> &str {
         "plan_tasks"
     }
+    /// Its workers are the session's sub-agents.
+    fn needs_session(&self) -> bool {
+        true
+    }
 
     fn summary(&self) -> &str {
         "Submit a task graph; independent tasks are built in parallel by isolated sub-agents."

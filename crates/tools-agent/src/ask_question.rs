@@ -81,6 +81,10 @@ impl Tool for AskQuestionTool {
     fn name(&self) -> &str {
         "ask_question"
     }
+    /// It asks the person answering the session.
+    fn needs_session(&self) -> bool {
+        true
+    }
 
     fn summary(&self) -> &str {
         "Ask the user multiple-choice questions and wait for the answers."

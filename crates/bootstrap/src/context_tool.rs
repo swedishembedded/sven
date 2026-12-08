@@ -93,6 +93,10 @@ impl Tool for ContextTool {
     fn name(&self) -> &str {
         "context"
     }
+    /// Its store is the session's and its queries ask the session's model.
+    fn needs_session(&self) -> bool {
+        true
+    }
 
     fn summary(&self) -> &str {
         "Analyse content too large for the prompt through a memory-mapped context: open, read, grep."
