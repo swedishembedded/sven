@@ -27,6 +27,8 @@ pub struct DriverMeta {
     /// can legitimately take minutes to answer (prefill of a long prompt on
     /// modest hardware), so its stall limits are far more generous.
     pub local: bool,
+    /// How sven asks the provider which models it serves.
+    pub listing: ModelListing,
     /// What the driver adds to the OpenAI-protocol requests it sends.
     /// Ignored by drivers that speak another protocol.
     pub requests: RequestExtras,
@@ -35,6 +37,20 @@ pub struct DriverMeta {
     /// `ModelProvider::sampling_controls`); a server may add to these by
     /// naming more in its model listing.
     pub sampling: SamplingControls,
+}
+
+/// How a provider is asked which models it serves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelListing {
+    /// `GET {base_url}/models` in the OpenAI shape, the key sent as a bearer
+    /// token.
+    OpenAi,
+    /// The same listing, the key sent as Anthropic's `x-api-key` with its API
+    /// version.
+    AnthropicKey,
+    /// Not listed that way: the driver reads its own listing (`list_models`)
+    /// into the catalog, or the provider has none.
+    Unlisted,
 }
 
 /// What every OpenAI-protocol server applies. The protocol has no `top_k`,
@@ -98,6 +114,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.openai.com/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -108,6 +125,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.anthropic.com"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::AnthropicKey,
         requests: RequestExtras::NONE,
         sampling: SamplingControls::of(&[
             SamplingControl::Temperature,
@@ -122,6 +140,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://generativelanguage.googleapis.com"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
         sampling: SamplingControls::ALL,
     },
@@ -132,6 +151,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: None,
         requires_api_key: true,
         local: false,
+        listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -142,6 +162,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: None,
         requires_api_key: false,
         local: false,
+        listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -152,6 +173,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.cohere.com"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
         sampling: SamplingControls::ALL,
     },
@@ -163,6 +185,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://openrouter.ai/api/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras {
             headers: &[
                 ("HTTP-Referer", "https://github.com/svenai/sven"),
@@ -180,6 +203,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: None,
         requires_api_key: false,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -190,6 +214,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.portkey.ai/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras {
             headers_from_options: &[("portkey_virtual_key", "x-portkey-virtual-key")],
             ..RequestExtras::NONE
@@ -203,6 +228,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://sdk.vercel.ai/openai"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -213,6 +239,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: None,
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -224,6 +251,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.groq.com/openai/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -234,6 +262,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.cerebras.ai/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -245,6 +274,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.together.xyz/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -255,6 +285,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.fireworks.ai/inference/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -265,6 +296,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.deepinfra.com/v1/openai"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -275,6 +307,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.studio.nebius.ai/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -285,6 +318,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.sambanova.ai/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -295,6 +329,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://router.huggingface.co/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -305,6 +340,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://integrate.api.nvidia.com/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -316,6 +352,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.perplexity.ai"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -326,6 +363,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.mistral.ai/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -336,6 +374,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.x.ai/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -347,6 +386,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.deepseek.com/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -357,6 +397,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.moonshot.cn/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -367,6 +408,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://dashscope.aliyuncs.com/compatible-mode/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -377,6 +419,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://open.bigmodel.cn/api/paas/v4"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -387,6 +430,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://api.minimax.chat/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -397,6 +441,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://qianfan.baidubce.com/v2"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -407,6 +452,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("https://sven.swedishembedded.com/v1"),
         requires_api_key: true,
         local: false,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -418,6 +464,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("http://127.0.0.1:8788/v1"),
         requires_api_key: true,
         local: true,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: SamplingControls::ALL,
     },
@@ -428,6 +475,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("http://localhost:11434/v1"),
         requires_api_key: false,
         local: true,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -438,6 +486,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("http://localhost:8000/v1"),
         requires_api_key: false,
         local: true,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -448,6 +497,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: Some("http://localhost:1234/v1"),
         requires_api_key: false,
         local: true,
+        listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
         sampling: OPENAI_SAMPLING,
     },
@@ -463,6 +513,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: None,
         requires_api_key: false,
         local: true,
+        listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
         sampling: SamplingControls::ALL,
     },
@@ -474,6 +525,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         default_base_url: None,
         requires_api_key: false,
         local: false,
+        listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
         sampling: SamplingControls::ALL,
     },

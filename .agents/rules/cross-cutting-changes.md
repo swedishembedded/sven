@@ -141,7 +141,8 @@ act across the stack, never an interpreter escape hatch.
 ## Add a model provider or driver
 
 1. `model/src/registry.rs`: the `DRIVERS` table (id, key variable, default base
-   URL, `requires_api_key`, `local`). Pure metadata; it stays in `sven-model`.
+   URL, `requires_api_key`, `local`, how its models are listed). Pure
+   metadata; it stays in `sven-model`.
 2. A driver module in `sven-model-drivers` (usually reusing `openai_compat`;
    bespoke only when the wire format differs). A server-sent event body is
    read through `model-drivers/src/sse.rs` (`data_events`, or `SseLines` for
@@ -153,9 +154,9 @@ act across the stack, never an interpreter escape hatch.
    `model-drivers/tests/it/provider_decorators.rs` catches one `Intercepted`
    misses.
 4. Nothing in `model-catalog`: models, limits and prices are what the
-   provider's endpoint serves. If its listing is not OpenAI-shaped, the driver's
-   `list_models` reads it into `ModelCatalogEntry` and records it with
-   `listing::record`.
+   provider's endpoint serves. If its listing is not OpenAI-shaped
+   (`listing: ModelListing::Unlisted`), the driver's `list_models` reads it
+   into `ModelCatalogEntry` and records it with `listing::record`.
 
 ## Change what a session looks like on a surface
 

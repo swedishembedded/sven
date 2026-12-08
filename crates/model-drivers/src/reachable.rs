@@ -19,7 +19,8 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use sven_model::{registry, ServedModel, ServedModels};
+use sven_model::registry::{self, ModelListing};
+use sven_model::{ServedModel, ServedModels};
 
 use crate::api_key::resolve_api_key;
 use crate::config::{ModelConfig, Providers};
@@ -35,10 +36,6 @@ const LOCAL_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Local servers asked even when nothing names them, by driver id.
 pub const LOCAL_DRIVERS: [&str; 4] = ["brain", "ollama", "vllm", "lmstudio"];
-
-/// Drivers whose model list is not the OpenAI-shaped `GET /models` this
-/// module reads, so they are not asked.
-const UNLISTED_DRIVERS: [&str; 6] = ["google", "aws", "cohere", "azure", "dbus", "mock"];
 
 /// One model that can be used now.
 #[derive(Clone, Debug, Serialize)]
@@ -151,7 +148,9 @@ pub async fn reachable_models(providers: &Providers, scope: Sources) -> Reachabl
 /// say what a person needs to know: it did not answer, it refused the key,
 /// or its models cannot be listed this way.
 pub(crate) async fn served_by(cfg: &ModelConfig) -> Result<ServedModels, String> {
-    if UNLISTED_DRIVERS.contains(&cfg.provider.as_str()) {
+    // A provider sven has no record of is an OpenAI-protocol server.
+    let listing = registry::get_driver(&cfg.provider).map_or(ModelListing::OpenAi, |d| d.listing);
+    if listing == ModelListing::Unlisted {
         return Err(format!(
             "{} does not list its models this way",
             cfg.provider
@@ -170,7 +169,7 @@ pub(crate) async fn served_by(cfg: &ModelConfig) -> Result<ServedModels, String>
     let url = format!("{}/models", base.trim_end_matches('/'));
     let mut req = crate::build_http_client().get(&url);
     if let Some(key) = &key {
-        req = if cfg.provider == "anthropic" {
+        req = if listing == ModelListing::AnthropicKey {
             req.header("x-api-key", key)
                 .header("anthropic-version", "2023-06-01")
         } else {

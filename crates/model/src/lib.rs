@@ -39,7 +39,7 @@ pub use manifest::{PromptManifest, PromptSections, SectionSpan, ToolDigest};
 pub use provider::{
     AdapterRef, ModelChange, ModelProvider, ResponseStream, ServedModel, ServedModels,
 };
-pub use registry::{get_driver, list_drivers, DriverMeta, RequestExtras};
+pub use registry::{get_driver, list_drivers, DriverMeta, ModelListing, RequestExtras};
 pub use reply::reply_messages;
 pub use turns::{turns, Turn, TurnCall};
 pub use types::*;
