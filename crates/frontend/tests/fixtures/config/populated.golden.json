@@ -1,0 +1,320 @@
+{
+  "config": {
+    "agent": {
+      "child_executable": "/usr/bin/sven",
+      "child_run_timeout_secs": 12,
+      "compaction_output_reserve": 0.10000000149011612,
+      "compaction_overhead_reserve": 0.10000000149011612,
+      "compaction_summary_tokens": 500,
+      "compaction_threshold": 0.5,
+      "default_mode": "plan",
+      "drop_context_blocks": [
+        "git"
+      ],
+      "first_byte_timeout_secs": 9,
+      "first_token_timeout_secs": 10,
+      "max_completion_tokens": 9000,
+      "max_run_timeout_secs": 6,
+      "max_step_timeout_secs": 5,
+      "max_thinking_tokens": 100,
+      "max_tool_rounds": 7,
+      "max_turns": 3,
+      "no_progress_timeout_secs": 11,
+      "note_repeated_results": false,
+      "orchestration": "plan",
+      "orchestration_max_fanout": 3,
+      "orchestration_max_graphs": 1,
+      "orchestration_max_parallel": 2,
+      "orchestration_max_tasks": 4,
+      "profile": "compact",
+      "stream_idle_timeout_secs": 8,
+      "system_prompt": "Be brief.",
+      "thinking_timeout_secs": 7,
+      "tool_result_token_cap": 100,
+      "transient_retries": 2,
+      "transient_retry_delay_ms": 50
+    },
+    "context": {
+      "assembly": {
+        "budget_tokens": 1000,
+        "keep_recent_rounds": 1,
+        "min_demote_tokens": 10,
+        "mode": "demote",
+        "resident_bytes": 1024
+      }
+    },
+    "cost": {
+      "cache_aware": "advise",
+      "prices": {
+        "openai/gpt-4o": {
+          "cache": {
+            "read_per_mtok": 1.25,
+            "ttl_secs": 300,
+            "write_per_mtok": 2.5
+          },
+          "input_per_mtok": 2.5,
+          "output_per_mtok": 10.0
+        }
+      },
+      "remaining_requests": 5
+    },
+    "decision": {
+      "brain": {
+        "api_key": "key",
+        "cache_entries": 8,
+        "max_concurrent_requests": 1,
+        "url": "http://127.0.0.1:4"
+      },
+      "enabled": true,
+      "features": {
+        "cache_routing": false,
+        "context_selection": false,
+        "delegation": false,
+        "model_routing": true,
+        "permission_advisory": true,
+        "skill_selection": false,
+        "tool_routing": false
+      },
+      "mode": "required",
+      "model": "decider",
+      "policy": {
+        "max_decision_input_tokens": 2000,
+        "minimum_model_quality": "any",
+        "mode": "shadow"
+      },
+      "provider": "brain",
+      "timeout_ms": 100,
+      "warn_if_unavailable": false
+    },
+    "delegation": {
+      "assumed_parent_context_tokens": 9,
+      "child_overhead_tokens": 1,
+      "context_window_tokens": 8,
+      "min_samples": 3,
+      "parallel_credit_tokens": 6,
+      "policy": "advise",
+      "replay_rounds": 5,
+      "report_tokens": 2,
+      "unknown_work_tokens": 4,
+      "write_surcharge_tokens": 7
+    },
+    "knowledge": {
+      "disclosure": "full"
+    },
+    "mcp_servers": {
+      "remote": {
+        "enabled": false,
+        "env": {
+          "TOKEN": "value"
+        },
+        "oauth": {
+          "callback_port": 5598,
+          "client_id": "id",
+          "client_metadata_url": "https://example.invalid/client.json",
+          "client_secret": "secret",
+          "redirect_uri": "http://127.0.0.1:5598/callback",
+          "scopes": [
+            "read"
+          ]
+        },
+        "timeout_secs": 9,
+        "tools": {
+          "*": "ask"
+        },
+        "transport": {
+          "headers": {
+            "X-Key": "value"
+          },
+          "type": "http",
+          "url": "http://127.0.0.1:3/mcp"
+        }
+      }
+    },
+    "model": {
+      "api_key": "sk-golden",
+      "api_key_file": "/nonexistent/sven-golden-key",
+      "aws_region": "eu-north-1",
+      "azure_api_version": "2024-02-01",
+      "azure_deployment": "dep",
+      "azure_resource": "res",
+      "base_url": "http://127.0.0.1:1/v1",
+      "cache_conversation": false,
+      "cache_images": false,
+      "cache_system_prompt": false,
+      "cache_tool_results": false,
+      "cache_tools": false,
+      "driver_options": {
+        "seed": 1
+      },
+      "enable_thinking": true,
+      "extended_cache_time": true,
+      "input_modalities": [
+        "text",
+        "image"
+      ],
+      "max_input_tokens": 100000,
+      "max_output_tokens": 8000,
+      "max_tokens": 128000,
+      "mock_responses_file": "mock.yaml",
+      "name": "gpt-4o",
+      "provider": "openai",
+      "sampling_best_effort": true,
+      "temperature": 0.5
+    },
+    "network": {
+      "allow_hosts": [
+        "example.com"
+      ],
+      "ca_bundle": "/nonexistent/ca.pem",
+      "proxy": "http://127.0.0.1:3128",
+      "resolve": {
+        "example.com": "127.0.0.1"
+      }
+    },
+    "ocr": {
+      "concurrency": 2,
+      "confirm_above_pages": 10,
+      "dpi": 150.0,
+      "isolate": true,
+      "layout": "auto",
+      "max_tokens": 1000,
+      "model": "ocr-a",
+      "models": {
+        "ocr-a": "brain/ocr",
+        "ocr-b": [
+          "brain/ocr",
+          "other/ocr"
+        ]
+      },
+      "pages_per_request": 1,
+      "prompt": "Read the page."
+    },
+    "providers": {
+      "local": {
+        "api_key": "sk-local",
+        "api_key_file": "/nonexistent/sven-golden-key",
+        "aws_region": "eu-north-1",
+        "azure_api_version": "v",
+        "azure_deployment": "dep",
+        "azure_resource": "res",
+        "base_url": "http://127.0.0.1:2/v1",
+        "driver_options": {
+          "top_k": 5
+        },
+        "input_modalities": [
+          "text"
+        ],
+        "max_tokens": 4000,
+        "mock_responses_file": "mock.yaml",
+        "models": {
+          "small": {
+            "cache_conversation": true,
+            "cache_images": true,
+            "cache_system_prompt": true,
+            "cache_tool_results": true,
+            "cache_tools": true,
+            "driver_options": {
+              "top_p": 0.9
+            },
+            "extended_cache_time": true,
+            "input_modalities": [
+              "text"
+            ],
+            "max_input_tokens": 1500,
+            "max_output_tokens": 500,
+            "max_tokens": 2000,
+            "mock_responses_file": "mock.yaml",
+            "temperature": 0.10000000149011612
+          }
+        },
+        "name": "openai",
+        "temperature": 0.20000000298023224
+      }
+    },
+    "skills": {
+      "disclosure": "full",
+      "origins": [
+        "project"
+      ]
+    },
+    "subagents": {
+      "disclosure": "full"
+    },
+    "tools": {
+      "asr": {
+        "bus_address": "unix:path=/run/brain/bus",
+        "model": "brain/asr",
+        "timeout_secs": 4
+      },
+      "auto_approve_patterns": [
+        "ls *"
+      ],
+      "context": {
+        "default_chunk_lines": 100,
+        "max_parallel": 2,
+        "sub_query_max_chars": 1000,
+        "sub_query_timeout_secs": 3
+      },
+      "deny_patterns": [
+        "rm *"
+      ],
+      "disabled": [
+        "shell"
+      ],
+      "disclosure": {
+        "mode": "deferred"
+      },
+      "gdb": {
+        "allow_host_commands": false,
+        "command_timeout_secs": 1,
+        "connect_timeout_secs": 2,
+        "gdb_path": "gdb",
+        "server_startup_wait_ms": 3
+      },
+      "lints": {
+        "python_command": "ruff",
+        "rust_command": "cargo clippy",
+        "typescript_command": "tsc"
+      },
+      "max_timeout_secs": 60,
+      "media": {
+        "dir": "media",
+        "provider": "local",
+        "timeout_secs": 5
+      },
+      "memory": {
+        "memory_file": "notes.json"
+      },
+      "only": [
+        "read_file",
+        "shell"
+      ],
+      "preload": [
+        "read_file"
+      ],
+      "timeout_secs": 30,
+      "web": {
+        "fetch_max_chars": 100,
+        "public_only": true,
+        "search": {
+          "api_key": "key",
+          "provider": "brave"
+        }
+      }
+    },
+    "tui": {
+      "ascii_borders": true,
+      "code_line_numbers": true,
+      "show_thinking": true,
+      "theme": "light",
+      "voice": {
+        "language": "sv",
+        "live_preview": false,
+        "model": "asr",
+        "provider": "local"
+      },
+      "wrap_width": 80
+    }
+  },
+  "warnings": []
+}

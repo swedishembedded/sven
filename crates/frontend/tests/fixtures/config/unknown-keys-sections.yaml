@@ -1,0 +1,56 @@
+# One misspelt key in each section and in each nested mapping, the removed
+# keys sven names with a reason, and the places nothing is looked into: every
+# warning the file earns is pinned in its golden record.
+model:
+  api_key_env: OPENAI_API_KEY
+  temprature: 0.1
+agent:
+  compaction_keep_recent: 4
+  max_turn: 1
+providers:
+  gw:
+    name: openai
+    api_key_env: TOKEN
+    driver_options: {anything: [1, 2]}
+    models:
+      m: {cache_tool: true}
+mcp_servers:
+  web:
+    transport: {type: http, url: "http://127.0.0.1:1", urll: x}
+    oauth: {client: x}
+    tools: {"*": allow}
+    env: {ANY_NAME: x}
+    timeout: 3
+decision:
+  brain: {urll: x}
+  features: {routing: true}
+  policy: {quality: x}
+  enabeld: true
+context:
+  assembly: {budget: 1}
+  assembly_mode: off
+cost:
+  cache: off
+  prices:
+    a/b: {input_per_mtok: 1, output_per_mtok: 2, output: 3}
+delegation:
+  polciy: off
+skills:
+  origin: [project]
+subagents:
+  disclosur: full
+knowledge:
+  disclosur: full
+ocr:
+  modle: x
+  models: {a: x}
+network:
+  allow_host: [x]
+tools:
+  timeout: 1
+  disclosure: {mod: full}
+  media: {timout_secs: 1}
+  context: {max_paralel: 2}
+  web: {search: {provider: brave, key: x}}
+tui:
+  voice: {pitch: 1}

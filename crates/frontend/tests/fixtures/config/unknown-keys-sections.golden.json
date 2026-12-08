@@ -1,0 +1,257 @@
+{
+  "config": {
+    "agent": {
+      "child_run_timeout_secs": 3600,
+      "compaction_output_reserve": 0.019999999552965164,
+      "compaction_overhead_reserve": 0.0,
+      "compaction_summary_tokens": 10000,
+      "compaction_threshold": 0.9800000190734863,
+      "default_mode": "agent",
+      "max_run_timeout_secs": 14400,
+      "max_step_timeout_secs": 0,
+      "max_tool_rounds": 200,
+      "note_repeated_results": true,
+      "orchestration": "off",
+      "orchestration_max_fanout": 8,
+      "orchestration_max_graphs": 3,
+      "orchestration_max_parallel": 4,
+      "orchestration_max_tasks": 24,
+      "profile": "default",
+      "system_prompt": null,
+      "tool_result_token_cap": 4000
+    },
+    "context": {
+      "assembly": {
+        "budget_tokens": 12000,
+        "keep_recent_rounds": 2,
+        "min_demote_tokens": 64,
+        "mode": "off",
+        "resident_bytes": 16777216
+      }
+    },
+    "cost": {
+      "cache_aware": "off",
+      "prices": {
+        "a/b": {
+          "input_per_mtok": 1.0,
+          "output_per_mtok": 2.0
+        }
+      },
+      "remaining_requests": null
+    },
+    "decision": {
+      "brain": {
+        "cache_entries": 256,
+        "max_concurrent_requests": 2,
+        "url": "http://127.0.0.1:8788"
+      },
+      "enabled": false,
+      "features": {
+        "cache_routing": true,
+        "context_selection": true,
+        "delegation": true,
+        "model_routing": false,
+        "permission_advisory": false,
+        "skill_selection": true,
+        "tool_routing": true
+      },
+      "mode": "auto",
+      "model": "auto",
+      "policy": {
+        "minimum_model_quality": "validated",
+        "mode": "apply"
+      },
+      "provider": "brain",
+      "timeout_ms": 500,
+      "warn_if_unavailable": true
+    },
+    "delegation": {
+      "assumed_parent_context_tokens": 8000,
+      "child_overhead_tokens": 4000,
+      "context_window_tokens": 128000,
+      "min_samples": 2,
+      "parallel_credit_tokens": 1500,
+      "policy": "off",
+      "replay_rounds": 3,
+      "report_tokens": 400,
+      "unknown_work_tokens": 6000,
+      "write_surcharge_tokens": 1000
+    },
+    "knowledge": {
+      "disclosure": "deferred"
+    },
+    "mcp_servers": {
+      "web": {
+        "enabled": true,
+        "env": {
+          "ANY_NAME": "x"
+        },
+        "oauth": {},
+        "timeout_secs": 30,
+        "tools": {
+          "*": "allow"
+        },
+        "transport": {
+          "headers": {},
+          "type": "http",
+          "url": "http://127.0.0.1:1"
+        }
+      }
+    },
+    "model": {
+      "api_key": null,
+      "api_key_file": null,
+      "aws_region": null,
+      "azure_api_version": null,
+      "azure_deployment": null,
+      "azure_resource": null,
+      "base_url": null,
+      "cache_conversation": true,
+      "cache_images": true,
+      "cache_system_prompt": true,
+      "cache_tool_results": true,
+      "cache_tools": true,
+      "driver_options": null,
+      "extended_cache_time": false,
+      "max_input_tokens": null,
+      "max_output_tokens": null,
+      "max_tokens": null,
+      "mock_responses_file": null,
+      "name": "openrouter/auto",
+      "provider": "openrouter",
+      "temperature": null
+    },
+    "network": {
+      "allow_hosts": null,
+      "ca_bundle": null,
+      "proxy": null,
+      "resolve": {}
+    },
+    "ocr": {
+      "models": {
+        "a": "x"
+      }
+    },
+    "providers": {
+      "gw": {
+        "driver_options": {
+          "anything": [
+            1,
+            2
+          ]
+        },
+        "models": {
+          "m": {}
+        },
+        "name": "openai"
+      }
+    },
+    "skills": {
+      "disclosure": "deferred"
+    },
+    "subagents": {
+      "disclosure": "deferred"
+    },
+    "tools": {
+      "asr": {
+        "model": "brain/nemotronasr",
+        "timeout_secs": 120
+      },
+      "auto_approve_patterns": [
+        "cat *",
+        "ls *",
+        "find *",
+        "rg *",
+        "grep *"
+      ],
+      "context": {
+        "default_chunk_lines": 500,
+        "max_parallel": 4,
+        "sub_query_max_chars": 120000,
+        "sub_query_timeout_secs": 120
+      },
+      "deny_patterns": [
+        "rm -rf /*",
+        "dd if=*"
+      ],
+      "disabled": [],
+      "disclosure": {
+        "mode": "deferred"
+      },
+      "gdb": {
+        "allow_host_commands": true,
+        "command_timeout_secs": 10,
+        "connect_timeout_secs": 30,
+        "gdb_path": "gdb-multiarch",
+        "server_startup_wait_ms": 500
+      },
+      "lints": {
+        "python_command": null,
+        "rust_command": null,
+        "typescript_command": null
+      },
+      "max_timeout_secs": 0,
+      "media": {
+        "dir": ".sven/media",
+        "provider": null,
+        "timeout_secs": 1800
+      },
+      "memory": {
+        "memory_file": null
+      },
+      "only": null,
+      "preload": [],
+      "timeout_secs": 0,
+      "web": {
+        "fetch_max_chars": 20000,
+        "public_only": false,
+        "search": {
+          "api_key": null,
+          "provider": "brave"
+        }
+      }
+    },
+    "tui": {
+      "ascii_borders": false,
+      "code_line_numbers": false,
+      "show_thinking": false,
+      "theme": "dark",
+      "voice": {
+        "language": null,
+        "live_preview": true,
+        "model": "qwen/qwen3-asr-0.6b",
+        "provider": null
+      },
+      "wrap_width": 0
+    }
+  },
+  "warnings": [
+    "WARN Config section `agent.compaction_keep_recent` is ignored: a compaction now summarises the whole conversation; remove the key",
+    "WARN Config section `model.api_key_env` is ignored: keys are no longer read from environment variables; name a file with `api_key_file` or store the key with `sven auth set <provider>`",
+    "WARN Config section `providers.gw.api_key_env` is ignored: keys are no longer read from environment variables; name a file with `api_key_file` or store the key with `sven auth set <provider>`",
+    "WARN Unrecognised config field `agent.max_turn` - check spelling or update sven",
+    "WARN Unrecognised config field `context.assembly.budget` - check spelling or update sven",
+    "WARN Unrecognised config field `context.assembly_mode` - check spelling or update sven",
+    "WARN Unrecognised config field `cost.cache` - check spelling or update sven",
+    "WARN Unrecognised config field `decision.brain.urll` - check spelling or update sven",
+    "WARN Unrecognised config field `decision.enabeld` - check spelling or update sven",
+    "WARN Unrecognised config field `decision.features.routing` - check spelling or update sven",
+    "WARN Unrecognised config field `decision.policy.quality` - check spelling or update sven",
+    "WARN Unrecognised config field `delegation.polciy` - check spelling or update sven",
+    "WARN Unrecognised config field `knowledge.disclosur` - check spelling or update sven",
+    "WARN Unrecognised config field `mcp_servers.web.oauth.client` - check spelling or update sven",
+    "WARN Unrecognised config field `mcp_servers.web.timeout` - check spelling or update sven",
+    "WARN Unrecognised config field `mcp_servers.web.transport.urll` - check spelling or update sven",
+    "WARN Unrecognised config field `model.temprature` - check spelling or update sven",
+    "WARN Unrecognised config field `network.allow_host` - check spelling or update sven",
+    "WARN Unrecognised config field `ocr.modle` - check spelling or update sven",
+    "WARN Unrecognised config field `providers.gw.models.m.cache_tool` - check spelling or update sven",
+    "WARN Unrecognised config field `skills.origin` - check spelling or update sven",
+    "WARN Unrecognised config field `subagents.disclosur` - check spelling or update sven",
+    "WARN Unrecognised config field `tools.disclosure.mod` - check spelling or update sven",
+    "WARN Unrecognised config field `tools.media.timout_secs` - check spelling or update sven",
+    "WARN Unrecognised config field `tools.timeout` - check spelling or update sven",
+    "WARN Unrecognised config field `tools.web.search.key` - check spelling or update sven",
+    "WARN Unrecognised config field `tui.voice.pitch` - check spelling or update sven"
+  ]
+}

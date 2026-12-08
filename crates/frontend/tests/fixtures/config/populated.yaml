@@ -1,0 +1,233 @@
+# Every key of every section set, every optional value present and every map
+# holding an entry: the file reports no unknown key, and nothing in it is left
+# at an empty default (`config_sections.rs` checks that).
+model:
+  provider: openai
+  name: gpt-4o
+  api_key_file: /nonexistent/sven-golden-key
+  api_key: sk-golden
+  base_url: http://127.0.0.1:1/v1
+  max_tokens: 128000
+  max_output_tokens: 8000
+  max_input_tokens: 100000
+  temperature: 0.5
+  azure_resource: res
+  azure_deployment: dep
+  azure_api_version: "2024-02-01"
+  aws_region: eu-north-1
+  cache_system_prompt: false
+  extended_cache_time: true
+  cache_tools: false
+  cache_conversation: false
+  cache_images: false
+  cache_tool_results: false
+  driver_options: {seed: 1}
+  enable_thinking: true
+  mock_responses_file: mock.yaml
+  input_modalities: [text, image]
+  sampling_best_effort: true
+agent:
+  default_mode: plan
+  max_tool_rounds: 7
+  max_completion_tokens: 9000
+  max_turns: 3
+  drop_context_blocks: [git]
+  compaction_threshold: 0.5
+  compaction_summary_tokens: 500
+  tool_result_token_cap: 100
+  note_repeated_results: false
+  compaction_overhead_reserve: 0.1
+  compaction_output_reserve: 0.1
+  system_prompt: Be brief.
+  profile: compact
+  max_step_timeout_secs: 5
+  max_run_timeout_secs: 6
+  max_thinking_tokens: 100
+  thinking_timeout_secs: 7
+  stream_idle_timeout_secs: 8
+  first_byte_timeout_secs: 9
+  first_token_timeout_secs: 10
+  no_progress_timeout_secs: 11
+  child_executable: /usr/bin/sven
+  transient_retries: 2
+  transient_retry_delay_ms: 50
+  child_run_timeout_secs: 12
+  orchestration: plan
+  orchestration_max_parallel: 2
+  orchestration_max_fanout: 3
+  orchestration_max_tasks: 4
+  orchestration_max_graphs: 1
+tools:
+  auto_approve_patterns: ["ls *"]
+  deny_patterns: ["rm *"]
+  disabled: [shell]
+  preload: [read_file]
+  only: [read_file, shell]
+  timeout_secs: 30
+  max_timeout_secs: 60
+  web:
+    search: {provider: brave, api_key: key}
+    fetch_max_chars: 100
+    public_only: true
+  memory:
+    memory_file: notes.json
+  lints:
+    rust_command: cargo clippy
+    typescript_command: tsc
+    python_command: ruff
+  gdb:
+    gdb_path: gdb
+    command_timeout_secs: 1
+    connect_timeout_secs: 2
+    server_startup_wait_ms: 3
+    allow_host_commands: false
+  asr:
+    model: brain/asr
+    bus_address: unix:path=/run/brain/bus
+    timeout_secs: 4
+  media:
+    provider: local
+    dir: media
+    timeout_secs: 5
+  context:
+    max_parallel: 2
+    default_chunk_lines: 100
+    sub_query_max_chars: 1000
+    sub_query_timeout_secs: 3
+  disclosure:
+    mode: deferred
+providers:
+  local:
+    name: openai
+    base_url: http://127.0.0.1:2/v1
+    api_key_file: /nonexistent/sven-golden-key
+    api_key: sk-local
+    max_tokens: 4000
+    max_output_tokens: 1000
+    max_input_tokens: 3000
+    temperature: 0.2
+    driver_options: {top_k: 5}
+    azure_resource: res
+    azure_deployment: dep
+    azure_api_version: v
+    aws_region: eu-north-1
+    mock_responses_file: mock.yaml
+    input_modalities: [text]
+    models:
+      small:
+        max_tokens: 2000
+        max_output_tokens: 500
+        max_input_tokens: 1500
+        temperature: 0.1
+        driver_options: {top_p: 0.9}
+        cache_system_prompt: true
+        extended_cache_time: true
+        cache_tools: true
+        cache_conversation: true
+        cache_images: true
+        cache_tool_results: true
+        mock_responses_file: mock.yaml
+        input_modalities: [text]
+mcp_servers:
+  remote:
+    transport:
+      type: http
+      url: http://127.0.0.1:3/mcp
+      headers: {X-Key: value}
+    enabled: false
+    env: {TOKEN: value}
+    oauth:
+      scopes: [read]
+      client_id: id
+      client_secret: secret
+      redirect_uri: http://127.0.0.1:5598/callback
+      callback_port: 5598
+      client_metadata_url: https://example.invalid/client.json
+    timeout_secs: 9
+    tools: {"*": ask}
+decision:
+  enabled: true
+  mode: required
+  provider: brain
+  model: decider
+  timeout_ms: 100
+  warn_if_unavailable: false
+  brain:
+    url: http://127.0.0.1:4
+    api_key: key
+    max_concurrent_requests: 1
+    cache_entries: 8
+  features:
+    context_selection: false
+    tool_routing: false
+    skill_selection: false
+    delegation: false
+    model_routing: true
+    cache_routing: false
+    permission_advisory: true
+  policy:
+    mode: shadow
+    max_decision_input_tokens: 2000
+    minimum_model_quality: any
+context:
+  assembly:
+    mode: demote
+    budget_tokens: 1000
+    keep_recent_rounds: 1
+    min_demote_tokens: 10
+    resident_bytes: 1024
+cost:
+  cache_aware: advise
+  remaining_requests: 5
+  prices:
+    openai/gpt-4o:
+      input_per_mtok: 2.5
+      output_per_mtok: 10
+      cache: {read_per_mtok: 1.25, write_per_mtok: 2.5, ttl_secs: 300}
+delegation:
+  policy: advise
+  child_overhead_tokens: 1
+  report_tokens: 2
+  min_samples: 3
+  unknown_work_tokens: 4
+  replay_rounds: 5
+  parallel_credit_tokens: 6
+  write_surcharge_tokens: 7
+  context_window_tokens: 8
+  assumed_parent_context_tokens: 9
+skills:
+  disclosure: full
+  origins: [project]
+subagents:
+  disclosure: full
+knowledge:
+  disclosure: full
+ocr:
+  model: ocr-a
+  models:
+    ocr-a: brain/ocr
+    ocr-b: [brain/ocr, other/ocr]
+  concurrency: 2
+  dpi: 150
+  max_tokens: 1000
+  pages_per_request: 1
+  layout: auto
+  prompt: Read the page.
+  isolate: true
+  confirm_above_pages: 10
+network:
+  allow_hosts: [example.com]
+  proxy: http://127.0.0.1:3128
+  ca_bundle: /nonexistent/ca.pem
+  resolve: {example.com: 127.0.0.1}
+tui:
+  theme: light
+  code_line_numbers: true
+  wrap_width: 80
+  ascii_borders: true
+  show_thinking: true
+  voice:
+    provider: local
+    model: asr
+    language: sv
+    live_preview: false
