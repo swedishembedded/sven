@@ -84,39 +84,42 @@ pub(super) async fn command_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sven_test_support::http::{Request, Response, Server};
 
     /// A server that sends `body` for the commands after `after=0`, then
-    /// `rest` for every later ask; what each ask's `after` was.
-    fn serve(body: &'static str, rest: &'static str) -> (String, mpsc::UnboundedReceiver<String>) {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-        let (asked, asked_rx) = mpsc::unbounded_channel::<String>();
-        tokio::spawn(async move {
+    /// `rest` for every later ask.
+    fn serve(body: &'static str, rest: &'static str) -> Server {
+        Server::start(move |request| {
+            let data = if after(request) == "0" { body } else { rest };
+            Response::new(200)
+                .header("content-type", "text/event-stream")
+                .body(format!("data: {data}\n\n"))
+        })
+    }
+
+    /// The `after` a request asked for.
+    fn after(request: &Request) -> String {
+        request
+            .path
+            .split("after=")
+            .nth(1)
+            .and_then(|rest| rest.split(['&', ' ']).next())
+            .expect("a command ask names its after")
+            .to_string()
+    }
+
+    /// The `after` of the `n`th ask, once the host has made it.
+    async fn asked(server: &Server, n: usize) -> String {
+        tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let (mut conn, _) = listener.accept().await.unwrap();
-                let mut buf = vec![0u8; 4096];
-                let n = conn.read(&mut buf).await.unwrap();
-                let request = String::from_utf8_lossy(&buf[..n]).to_string();
-                let after = request
-                    .split("after=")
-                    .nth(1)
-                    .unwrap()
-                    .split(['&', ' '])
-                    .next()
-                    .unwrap()
-                    .to_string();
-                let _ = asked.send(after.clone());
-                let data = if after == "0" { body } else { rest };
-                let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
-                let _ = conn
-                    .write_all(format!("{head}data: {data}\n\n").as_bytes())
-                    .await;
+                if let Some(request) = server.requests().get(n) {
+                    return after(request);
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
-        });
-        (base, asked_rx)
+        })
+        .await
+        .expect("the host asks again")
     }
 
     const CANCEL: &str = r#"{"seq":2,"command":{"type":"cancel_session","session_id":"00000000-0000-0000-0000-000000000000"}}"#;
@@ -127,8 +130,8 @@ mod tests {
     #[tokio::test]
     async fn a_command_that_cannot_be_read_does_not_wedge_the_command_loop() {
         let poison = r#"{"seq":1,"command":{"type":"from_the_future"}}"#;
-        let (base, mut asked_rx) = serve(poison, CANCEL);
-        let client = RemoteClient::new(&format!("{base}/api"), "token").unwrap();
+        let server = serve(poison, CANCEL);
+        let client = RemoteClient::new(&format!("{}/api", server.url()), "token").unwrap();
         let (routed, mut routed_rx) = mpsc::channel(8);
         let (uploads, mut uploads_rx) = mpsc::channel(8);
         let looping = tokio::spawn(async move { command_loop(&client, &routed, &uploads).await });
@@ -137,9 +140,9 @@ mod tests {
             .expect("the command after the unreadable one arrives")
             .unwrap();
         assert!(matches!(command, ControlCommand::CancelSession { .. }));
-        assert_eq!(asked_rx.recv().await.unwrap(), "0");
+        assert_eq!(asked(&server, 0).await, "0");
         assert_eq!(
-            asked_rx.recv().await.unwrap(),
+            asked(&server, 1).await,
             "1",
             "it resumed after the skipped command"
         );
@@ -152,8 +155,8 @@ mod tests {
     /// host that takes over.
     #[tokio::test]
     async fn a_command_is_acknowledged_only_once_the_router_has_it() {
-        let (base, _asked) = serve(CANCEL, CANCEL);
-        let client = RemoteClient::new(&format!("{base}/api"), "token").unwrap();
+        let server = serve(CANCEL, CANCEL);
+        let client = RemoteClient::new(&format!("{}/api", server.url()), "token").unwrap();
         let (routed, routed_rx) = mpsc::channel(8);
         drop(routed_rx);
         let (uploads, mut uploads_rx) = mpsc::channel(8);

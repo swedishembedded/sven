@@ -7,6 +7,7 @@ use super::*;
 
 use futures::StreamExt;
 use sven_control::remote::{EventBatch, RemoteDiscovery};
+use sven_test_support::http::{Response, Server};
 
 use super::discovery::same_origin;
 use super::environment::decode_command;
@@ -16,56 +17,26 @@ use super::environment::decode_command;
 /// is never sent a body it cannot read.
 #[tokio::test]
 async fn event_uploads_go_compressed_once_the_server_takes_them() {
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let (seen, mut encodings) = tokio::sync::mpsc::unbounded_channel::<Option<String>>();
-    tokio::spawn(async move {
-        loop {
-            let (stream, _) = listener.accept().await.unwrap();
-            let (read, mut write) = stream.into_split();
-            let mut reader = BufReader::new(read);
-            let (mut line, mut length, mut encoding) = (String::new(), 0usize, None);
-            reader.read_line(&mut line).await.unwrap();
-            loop {
-                line.clear();
-                reader.read_line(&mut line).await.unwrap();
-                if line.trim().is_empty() {
-                    break;
-                }
-                if let Some((k, v)) = line.trim().split_once(": ") {
-                    if k.eq_ignore_ascii_case("content-length") {
-                        length = v.parse().unwrap();
-                    }
-                    if k.eq_ignore_ascii_case("content-encoding") {
-                        encoding = Some(v.to_string());
-                    }
-                }
-            }
-            let mut body = vec![0u8; length];
-            reader.read_exact(&mut body).await.unwrap();
-            let status = if encoding.is_some() {
-                "415 Unsupported Media Type"
-            } else {
-                "200 OK"
-            };
-            let _ = seen.send(encoding);
-            let reply = format!(
-                "HTTP/1.1 {status}\r\nAccept-Encoding: zstd, gzip\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            );
-            let _ = write.write_all(reply.as_bytes()).await;
-        }
+    let server = Server::start(|request| {
+        let status = if request.header("content-encoding").is_some() {
+            415
+        } else {
+            200
+        };
+        Response::new(status).header("Accept-Encoding", "zstd, gzip")
     });
+    let base = server.url();
     let client = RemoteClient::new(&format!("{base}/api"), "token").unwrap();
     let batch: EventBatch =
         serde_json::from_value(serde_json::json!({ "run": Uuid::nil() })).unwrap();
     client.post_events(&batch).await.unwrap();
     client.post_events(&batch).await.unwrap();
     client.post_events(&batch).await.unwrap();
-    let mut got = Vec::new();
-    for _ in 0..4 {
-        got.push(encodings.recv().await.unwrap());
-    }
+    let got: Vec<Option<String>> = server
+        .requests()
+        .iter()
+        .map(|request| request.header("content-encoding").map(str::to_owned))
+        .collect();
     assert_eq!(
         got,
         [None, Some("gzip".to_string()), None, None],
@@ -175,30 +146,28 @@ fn only_the_servers_own_origin_is_the_servers() {
     assert!(normalize_server("  ").is_err());
 }
 
-/// A server on a loopback port that answers one request by writing
-/// `parts`, each after its delay, then holds the connection open without
-/// a word: what a dead peer behind a NAT or a stopped proxy looks like.
-async fn server_writing(parts: Vec<(Duration, &'static str)>) -> String {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let mut request = [0u8; 4096];
-        let _ = socket.read(&mut request).await;
-        for (delay, text) in parts {
-            tokio::time::sleep(delay).await;
-            if socket.write_all(text.as_bytes()).await.is_err() {
-                return;
-            }
-        }
-        std::future::pending::<()>().await;
-    });
-    format!("http://{addr}/api/workspace")
+/// A server that answers a request with an event stream's head and then
+/// `parts`, each after its delay, and then holds the connection open without
+/// a word: what a dead peer behind a NAT or a stopped proxy looks like. With
+/// no `parts` it never answers at all. Its address.
+fn server_writing(parts: Option<Vec<(Duration, &'static str)>>) -> (Server, String) {
+    let response = match parts {
+        None => Response::silent(),
+        Some(parts) => Response::new(200)
+            .header("content-type", "text/event-stream")
+            .timeline(
+                parts
+                    .into_iter()
+                    .map(|(delay, text)| (delay, text.as_bytes().to_vec()))
+                    .collect(),
+            )
+            .held_open(),
+    };
+    let server = Server::reply(response);
+    let url = format!("{}/api/workspace", server.url());
+    (server, url)
 }
 
-const SSE_HEADERS: &str =
-    "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
 const KEEPALIVE: &str = ": keep-alive\n\n";
 const NOW: Duration = Duration::ZERO;
 
@@ -213,7 +182,8 @@ fn stream_limits() -> StreamLimits {
 /// the host reconnects instead of waiting on it for good.
 #[tokio::test]
 async fn a_command_stream_that_never_opens_is_given_up_on() {
-    let client = RemoteClient::new(&server_writing(vec![]).await, "t").unwrap();
+    let (_server, url) = server_writing(None);
+    let client = RemoteClient::new(&url, "t").unwrap();
     let opened = tokio::time::timeout(
         Duration::from_secs(5),
         client.commands_within(0, stream_limits()),
@@ -227,7 +197,7 @@ async fn a_command_stream_that_never_opens_is_given_up_on() {
 /// the host's loop reconnects instead of waiting on a dead connection.
 #[tokio::test]
 async fn a_command_stream_that_goes_silent_ends() {
-    let url = server_writing(vec![(NOW, SSE_HEADERS), (NOW, KEEPALIVE)]).await;
+    let (_server, url) = server_writing(Some(vec![(NOW, KEEPALIVE)]));
     let client = RemoteClient::new(&url, "t").unwrap();
     let stream = client.commands_within(0, stream_limits()).await.unwrap();
     futures::pin_mut!(stream);
@@ -243,8 +213,7 @@ async fn a_command_stream_that_goes_silent_ends() {
 #[tokio::test]
 async fn keepalives_hold_a_quiet_command_stream_open() {
     let tick = Duration::from_millis(100);
-    let url = server_writing(vec![
-        (NOW, SSE_HEADERS),
+    let (_server, url) = server_writing(Some(vec![
         (tick, KEEPALIVE),
         (tick, KEEPALIVE),
         (tick, KEEPALIVE),
@@ -254,8 +223,7 @@ async fn keepalives_hold_a_quiet_command_stream_open() {
             tick,
             "data: {\"seq\":3,\"command\":{\"type\":\"list_slash_commands\"}}\n\n",
         ),
-    ])
-    .await;
+    ]));
     let client = RemoteClient::new(&url, "t").unwrap();
     let stream = client.commands_within(0, stream_limits()).await.unwrap();
     futures::pin_mut!(stream);
@@ -276,87 +244,51 @@ struct UploadSeen {
 /// A server that declares, stores (as a presigned PUT does: it refuses a
 /// body without a length) and completes uploads; `store_status` is what the
 /// store answers.
-async fn upload_server(
-    store_status: &'static str,
-) -> (String, std::sync::Arc<std::sync::Mutex<UploadSeen>>) {
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
+fn upload_server(store_status: u16) -> (Server, std::sync::Arc<std::sync::Mutex<UploadSeen>>) {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(UploadSeen::default()));
-    let (record, origin) = (seen.clone(), base.clone());
-    tokio::spawn(async move {
-        loop {
-            let (stream, _) = listener.accept().await.unwrap();
-            let (read, mut write) = stream.into_split();
-            let mut reader = BufReader::new(read);
-            let mut line = String::new();
-            reader.read_line(&mut line).await.unwrap();
-            let mut parts = line.split_whitespace();
-            let (method, path) = (
-                parts.next().unwrap_or("").to_string(),
-                parts.next().unwrap_or("").to_string(),
-            );
-            let (mut length, mut chunked) = (None, false);
-            loop {
-                line.clear();
-                reader.read_line(&mut line).await.unwrap();
-                if line.trim().is_empty() {
-                    break;
-                }
-                if let Some((k, v)) = line.trim().split_once(": ") {
-                    if k.eq_ignore_ascii_case("content-length") {
-                        length = Some(v.parse::<usize>().unwrap());
-                    }
-                    if k.eq_ignore_ascii_case("transfer-encoding") && v.contains("chunked") {
-                        chunked = true;
-                    }
-                }
+    let record = seen.clone();
+    let server = Server::start(move |request| {
+        let (method, path) = (request.method.as_str(), request.path.as_str());
+        record
+            .lock()
+            .unwrap()
+            .requests
+            .push(format!("{method} {path}"));
+        let chunked = request
+            .header("transfer-encoding")
+            .is_some_and(|v| v.contains("chunked"));
+        if method == "PUT" && (chunked || request.header("content-length").is_none()) {
+            return Response::json(411, "");
+        }
+        let origin = format!("http://{}", request.header("host").unwrap_or_default());
+        match (method, path) {
+            // A share of bytes the conversation already has: that file.
+            (
+                "POST",
+                "/api/conversations/00000000-0000-0000-0000-000000000000/files?origin=shared",
+            ) => Response::json(200, r#"{"file":{"uri":"mcp-file://files/f-0"}}"#),
+            ("POST", "/api/conversations/00000000-0000-0000-0000-000000000000/files") => {
+                Response::json(
+                    201,
+                    format!(
+                        r#"{{"file":{{"uri":"mcp-file://files/f-1"}},"upload":{{"url":"{origin}/store","headers":{{}}}}}}"#
+                    ),
+                )
             }
-            record
-                .lock()
-                .unwrap()
-                .requests
-                .push(format!("{method} {path}"));
-            let (status, body) = if method == "PUT" && (chunked || length.is_none()) {
-                ("411 Length Required", String::new())
-            } else {
-                let mut bytes = vec![0u8; length.unwrap_or(0)];
-                reader.read_exact(&mut bytes).await.unwrap();
-                match (method.as_str(), path.as_str()) {
-                    // A share of bytes the conversation already has: that file.
-                    (
-                        "POST",
-                        "/api/conversations/00000000-0000-0000-0000-000000000000/files?origin=shared",
-                    ) => (
-                        "200 OK",
-                        r#"{"file":{"uri":"mcp-file://files/f-0"}}"#.to_string(),
-                    ),
-                    ("POST", "/api/conversations/00000000-0000-0000-0000-000000000000/files") => (
-                        "201 Created",
-                        format!(
-                            r#"{{"file":{{"uri":"mcp-file://files/f-1"}},"upload":{{"url":"{origin}/store","headers":{{}}}}}}"#
-                        ),
-                    ),
-                    ("PUT", "/store") => {
-                        record.lock().unwrap().stored = bytes;
-                        (store_status, String::new())
-                    }
-                    _ => ("200 OK", "{}".to_string()),
-                }
-            };
-            let reply = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = write.write_all(reply.as_bytes()).await;
+            ("PUT", "/store") => {
+                record.lock().unwrap().stored = request.body.clone();
+                Response::json(store_status, "")
+            }
+            _ => Response::json(200, "{}"),
         }
     });
-    (base, seen)
+    (server, seen)
 }
 
 #[tokio::test]
 async fn a_file_is_streamed_to_the_store_with_its_length_and_completed() {
-    let (base, seen) = upload_server("200 OK").await;
+    let (server, seen) = upload_server(200);
+    let base = server.url();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("graph.json");
     let content: Vec<u8> = (0..600_000u32).map(|i| (i % 251) as u8).collect();
@@ -389,7 +321,8 @@ async fn a_file_is_streamed_to_the_store_with_its_length_and_completed() {
 
 #[tokio::test]
 async fn an_upload_the_store_refuses_is_taken_back() {
-    let (base, seen) = upload_server("403 Forbidden").await;
+    let (server, seen) = upload_server(403);
+    let base = server.url();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.txt");
     std::fs::write(&path, "x").unwrap();
@@ -425,7 +358,8 @@ async fn an_upload_the_store_refuses_is_taken_back() {
 
 #[tokio::test]
 async fn a_share_says_so_and_bytes_already_shared_are_not_sent_again() {
-    let (base, seen) = upload_server("200 OK").await;
+    let (server, seen) = upload_server(200);
+    let base = server.url();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("report.pdf");
     std::fs::write(&path, "%PDF-1.7").unwrap();

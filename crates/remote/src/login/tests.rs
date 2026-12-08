@@ -8,8 +8,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use sven_test_support::http::{Bound, Response, Server};
 
 use super::{sign_in_with, Grant, RemoteLogin, Terminal};
 use crate::device::Pacing;
@@ -44,6 +43,7 @@ pub(crate) struct Mock {
     pub(crate) bodies: Arc<Mutex<Vec<String>>>,
     /// The request head (line and headers) of every request.
     pub(crate) heads: Arc<Mutex<Vec<String>>>,
+    _server: Server,
 }
 
 pub(crate) fn json(status: u16, body: &str) -> Canned {
@@ -51,16 +51,12 @@ pub(crate) fn json(status: u16, body: &str) -> Canned {
 }
 
 /// Serves each path's queue in order; the last response repeats.
-pub(crate) async fn mock(routes: HashMap<&'static str, VecDeque<Canned>>) -> Mock {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    mock_on(listener, routes).await
+pub(crate) fn mock(routes: HashMap<&'static str, VecDeque<Canned>>) -> Mock {
+    mock_on(Bound::new(), routes)
 }
 
-pub(crate) async fn mock_on(
-    listener: TcpListener,
-    mut routes: HashMap<&'static str, VecDeque<Canned>>,
-) -> Mock {
-    let base = format!("http://{}", listener.local_addr().unwrap());
+pub(crate) fn mock_on(bound: Bound, mut routes: HashMap<&'static str, VecDeque<Canned>>) -> Mock {
+    let base = bound.url();
     routes.entry("/.well-known/sven-remote").or_insert_with(|| {
         VecDeque::from([json(
             200,
@@ -78,75 +74,39 @@ pub(crate) async fn mock_on(
             r#"{"workspace_id":"6f1b7a52-0a56-4a7e-9a39-7c1c7a2f9d10","workspace_name":"box","account":"Acme AB"}"#,
         )]),
     );
-    let routes = Arc::new(Mutex::new(routes));
+    let routes = Mutex::new(routes);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let bodies = Arc::new(Mutex::new(Vec::new()));
     let heads = Arc::new(Mutex::new(Vec::new()));
     let (seen2, bodies2, heads2) = (seen.clone(), bodies.clone(), heads.clone());
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut buf = vec![0u8; 8192];
-            let mut n = socket.read(&mut buf).await.unwrap();
-            loop {
-                let text = String::from_utf8_lossy(&buf[..n]).to_string();
-                let Some((head, body)) = text.split_once("\r\n\r\n") else {
-                    n += socket.read(&mut buf[n..]).await.unwrap();
-                    continue;
-                };
-                let length = head
-                    .lines()
-                    .find_map(|l| {
-                        l.to_ascii_lowercase()
-                            .strip_prefix("content-length: ")
-                            .and_then(|v| v.trim().parse::<usize>().ok())
-                    })
-                    .unwrap_or(0);
-                if body.len() >= length {
-                    break;
-                }
-                n += socket.read(&mut buf[n..]).await.unwrap();
+    let server = bound.serve(move |request| {
+        seen2
+            .lock()
+            .unwrap()
+            .push((request.path.clone(), std::time::Instant::now()));
+        heads2.lock().unwrap().push(request.head.clone());
+        bodies2.lock().unwrap().push(request.body_text());
+        let (status, headers, body) = {
+            let mut routes = routes.lock().unwrap();
+            match routes.get_mut(request.path.as_str()) {
+                Some(queue) if queue.len() > 1 => queue.pop_front().unwrap(),
+                Some(queue) => queue.front().cloned().unwrap(),
+                None => json(404, "{}"),
             }
-            let text = String::from_utf8_lossy(&buf[..n]).to_string();
-            let path = text
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or_default()
-                .to_string();
-            seen2
-                .lock()
-                .unwrap()
-                .push((path.clone(), std::time::Instant::now()));
-            heads2.lock().unwrap().push(
-                text.split_once("\r\n\r\n")
-                    .map(|(h, _)| h.to_string())
-                    .unwrap_or_default(),
-            );
-            bodies2.lock().unwrap().push(
-                text.split_once("\r\n\r\n")
-                    .map(|(_, b)| b.to_string())
-                    .unwrap_or_default(),
-            );
-            let (status, headers, body) = {
-                let mut routes = routes.lock().unwrap();
-                match routes.get_mut(path.as_str()) {
-                    Some(queue) if queue.len() > 1 => queue.pop_front().unwrap(),
-                    Some(queue) => queue.front().cloned().unwrap(),
-                    None => json(404, "{}"),
-                }
-            };
-            let response = format!(
-                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{headers}content-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            socket.write_all(response.as_bytes()).await.unwrap();
+        };
+        let mut response = Response::json(status, body);
+        for header in headers.split("\r\n").filter(|h| !h.is_empty()) {
+            let (name, value) = header.split_once(':').expect("a canned header has a colon");
+            response = response.header(name.trim(), value.trim());
         }
+        response
     });
     Mock {
         base,
         seen,
         bodies,
         heads,
+        _server: server,
     }
 }
 
@@ -230,8 +190,7 @@ async fn pending_then_success_stores_the_login() {
     let m = mock(routes(
         authorization(600),
         vec![error("authorization_pending"), granted()],
-    ))
-    .await;
+    ));
     let out = login(&m, None).await;
     let login = out.result.as_ref().unwrap();
     assert_eq!(login.token, TOKEN);
@@ -252,8 +211,7 @@ async fn slow_down_lengthens_the_interval() {
     let m = mock(routes(
         authorization(600),
         vec![error("slow_down"), granted()],
-    ))
-    .await;
+    ));
     let out = login(&m, None).await;
     out.result.as_ref().unwrap();
     let seen = m.seen.lock().unwrap();
@@ -271,8 +229,7 @@ async fn denial_shows_the_servers_reason() {
             400,
             r#"{"error":"access_denied","error_description":"this account already has 10 keys"}"#,
         )],
-    ))
-    .await;
+    ));
     let out = login(&m, None).await;
     let message = format!("{:#}", out.result.as_ref().unwrap_err());
     assert!(
@@ -285,11 +242,11 @@ async fn denial_shows_the_servers_reason() {
 
 #[tokio::test]
 async fn plain_denial_and_expiry_are_actionable() {
-    let denied = mock(routes(authorization(600), vec![error("access_denied")])).await;
+    let denied = mock(routes(authorization(600), vec![error("access_denied")]));
     let message = format!("{:#}", login(&denied, None).await.result.unwrap_err());
     assert!(message.contains("denied"), "{message}");
 
-    let expired = mock(routes(authorization(600), vec![error("expired_token")])).await;
+    let expired = mock(routes(authorization(600), vec![error("expired_token")]));
     let out = login(&expired, None).await;
     let message = format!("{:#}", out.result.as_ref().unwrap_err());
     assert!(message.contains("run `sven auth login` again"), "{message}");
@@ -301,8 +258,7 @@ async fn the_deadline_ends_the_wait() {
     let m = mock(routes(
         authorization(3),
         vec![error("authorization_pending")],
-    ))
-    .await;
+    ));
     let out = login(&m, None).await;
     let message = format!("{:#}", out.result.unwrap_err());
     assert!(message.contains("expired"), "{message}");
@@ -313,8 +269,7 @@ async fn ctrl_c_ends_the_wait() {
     let m = mock(routes(
         authorization(600),
         vec![error("authorization_pending")],
-    ))
-    .await;
+    ));
     let out = login(&m, Some(Duration::from_millis(100))).await;
     let message = format!("{:#}", out.result.unwrap_err());
     assert!(message.contains("cancelled"), "{message}");
@@ -323,10 +278,10 @@ async fn ctrl_c_ends_the_wait() {
 
 #[tokio::test]
 async fn a_transient_failure_is_retried_and_a_lasting_one_reported() {
-    let flaky = mock(routes(authorization(600), vec![json(503, "{}"), granted()])).await;
+    let flaky = mock(routes(authorization(600), vec![json(503, "{}"), granted()]));
     login(&flaky, None).await.result.unwrap();
 
-    let down = mock(routes(authorization(600), vec![json(503, "{}")])).await;
+    let down = mock(routes(authorization(600), vec![json(503, "{}")]));
     let out = login(&down, None).await;
     let message = format!("{:#}", out.result.as_ref().unwrap_err());
     assert!(message.contains("lost the server"), "{message}");
@@ -338,8 +293,7 @@ async fn a_rate_limited_request_says_how_long_to_wait() {
     let m = mock(routes(
         (429, "retry-after: 42\r\n", "{}".to_string()),
         vec![granted()],
-    ))
-    .await;
+    ));
     let message = format!("{:#}", login(&m, None).await.result.unwrap_err());
     assert!(message.contains("42 seconds"), "{message}");
 }
@@ -352,8 +306,7 @@ async fn a_server_without_the_device_grant_must_be_updated() {
             200,
             r#"{"protocol_version":1,"authorize_url":"x","control_url":"y","openai_base_url":"z"}"#,
         )]),
-    )]))
-    .await;
+    )]));
     let out = login_at(&old.base).await;
     let message = format!("{:#}", out.unwrap_err());
     assert!(message.contains("must be updated"), "{message}");
@@ -428,8 +381,8 @@ async fn discovery_naming_another_origin_for_the_token_is_refused() {
         "device_token_url",
     ] {
         let mut routes = HashMap::new();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
+        let bound = Bound::new();
+        let base = bound.url();
         let mut document = serde_json::json!({
             "protocol_version": 1, "authorize_url": format!("{base}/connect"),
             "device_authorization_url": format!("{base}/device"),
@@ -441,7 +394,7 @@ async fn discovery_naming_another_origin_for_the_token_is_refused() {
             "/.well-known/sven-remote",
             VecDeque::from([json(200, &document.to_string())]),
         );
-        let m = mock_on(listener, routes).await;
+        let m = mock_on(bound, routes);
         let message = format!("{:#}", login(&m, None).await.result.unwrap_err());
         assert!(message.contains("same origin"), "{field}: {message}");
         assert!(

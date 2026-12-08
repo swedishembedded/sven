@@ -927,6 +927,7 @@ mod tests {
     use super::*;
     use sven_control::HistoryRole;
     use sven_model_drivers::ModelConfig;
+    use sven_test_support::http::{Response, Server};
 
     /// A host searches through the server it signed in to, with its key:
     /// the server runs the search and bills that account.
@@ -1074,86 +1075,50 @@ mod tests {
 
     /// An MCP server over Streamable HTTP with one tool, `ping`, that lists
     /// it only after `delay`, as the connectors server does while it reads
-    /// each connected account's tools from its service. Its address.
-    async fn slow_mcp_server(delay: std::time::Duration) -> String {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-        tokio::spawn(async move {
-            while let Ok((mut socket, _)) = listener.accept().await {
-                tokio::spawn(async move {
-                    let mut buf = Vec::new();
-                    let mut chunk = [0u8; 4096];
-                    let end = loop {
-                        let n = socket.read(&mut chunk).await.unwrap_or(0);
-                        if n == 0 {
-                            return;
-                        }
-                        buf.extend_from_slice(&chunk[..n]);
-                        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                            break i + 4;
-                        }
-                    };
-                    let head = String::from_utf8_lossy(&buf[..end]).to_lowercase();
-                    let length: usize = head
-                        .lines()
-                        .filter_map(|l| l.split_once(':'))
-                        .find(|(k, _)| k.trim() == "content-length")
-                        .and_then(|(_, v)| v.trim().parse().ok())
-                        .unwrap_or(0);
-                    while buf.len() < end + length {
-                        let n = socket.read(&mut chunk).await.unwrap_or(0);
-                        if n == 0 {
-                            break;
-                        }
-                        buf.extend_from_slice(&chunk[..n]);
-                    }
-                    let request: serde_json::Value =
-                        serde_json::from_slice(&buf[end..]).unwrap_or_default();
-                    let id = request.get("id").cloned();
-                    let result = match request["method"].as_str() {
-                        Some("initialize") => Some(serde_json::json!({
-                            "protocolVersion": request["params"]["protocolVersion"],
-                            "capabilities": { "tools": {} },
-                            "serverInfo": { "name": "slow", "version": "1" },
-                        })),
-                        Some("tools/list") => {
-                            tokio::time::sleep(delay).await;
-                            Some(serde_json::json!({ "tools": [{
-                                "name": "ping",
-                                "description": "Answers pong.",
-                                "inputSchema": { "type": "object" },
-                            }] }))
-                        }
-                        _ => None,
-                    };
-                    // A request it does not serve (a newer protocol's
-                    // discovery, say) is answered as unknown, as a server of
-                    // the 2025-11-25 protocol does.
-                    let answer = |id, outcome: (&str, serde_json::Value)| {
-                        let mut body = serde_json::json!({ "jsonrpc": "2.0", "id": id });
-                        body[outcome.0] = outcome.1;
-                        body.to_string()
-                    };
-                    let reply = match (head.starts_with("post "), id, result) {
-                        (true, Some(id), result) => {
-                            let body = match result {
-                                Some(result) => answer(id, ("result", result)),
-                                None => answer(id, ("error", serde_json::json!({ "code": -32601, "message": "method not found" }))),
-                            };
-                            format!(
-                                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                                body.len()
-                            )
-                        }
-                        (true, _, _) => "HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into(),
-                        _ => "HTTP/1.1 405 Method Not Allowed\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into(),
-                    };
-                    let _ = socket.write_all(reply.as_bytes()).await;
-                });
+    /// each connected account's tools from its service. The server, and the
+    /// URL of its MCP endpoint.
+    fn slow_mcp_server(delay: std::time::Duration) -> (Server, String) {
+        let server = Server::start(move |http| {
+            let request: serde_json::Value = serde_json::from_slice(&http.body).unwrap_or_default();
+            let result = match request["method"].as_str() {
+                Some("initialize") => Some(serde_json::json!({
+                    "protocolVersion": request["params"]["protocolVersion"],
+                    "capabilities": { "tools": {} },
+                    "serverInfo": { "name": "slow", "version": "1" },
+                })),
+                Some("tools/list") => {
+                    std::thread::sleep(delay);
+                    Some(serde_json::json!({ "tools": [{
+                        "name": "ping",
+                        "description": "Answers pong.",
+                        "inputSchema": { "type": "object" },
+                    }] }))
+                }
+                _ => None,
+            };
+            // A request it does not serve (a newer protocol's discovery,
+            // say) is answered as unknown, as a server of the 2025-11-25
+            // protocol does.
+            let answer = |id, outcome: (&str, serde_json::Value)| {
+                let mut body = serde_json::json!({ "jsonrpc": "2.0", "id": id });
+                body[outcome.0] = outcome.1;
+                Response::json(200, body)
+            };
+            match (http.method == "POST", request.get("id").cloned(), result) {
+                (true, Some(id), Some(result)) => answer(id, ("result", result)),
+                (true, Some(id), None) => answer(
+                    id,
+                    (
+                        "error",
+                        serde_json::json!({ "code": -32601, "message": "method not found" }),
+                    ),
+                ),
+                (true, None, _) => Response::new(202),
+                (false, _, _) => Response::new(405),
             }
         });
-        url
+        let url = format!("{}/mcp", server.url());
+        (server, url)
     }
 
     /// A hosted session's configuration, without the confinement, signed in
@@ -1194,7 +1159,7 @@ mod tests {
     #[tokio::test]
     async fn a_session_opens_with_the_tools_of_a_server_still_listing_them() {
         let dir = tempfile::tempdir().unwrap();
-        let url = slow_mcp_server(std::time::Duration::from_secs(2)).await;
+        let (_server, url) = slow_mcp_server(std::time::Duration::from_secs(2));
         let mut actor = idle_session(dir.path(), connectors_config(&url), 15_000);
         let controller = actor.open_controller(mock_model()).await.expect("opens");
         let registry = controller.tool_registry();
@@ -1211,7 +1176,7 @@ mod tests {
     #[tokio::test]
     async fn a_server_that_lists_its_tools_after_the_session_opened_reaches_it() {
         let dir = tempfile::tempdir().unwrap();
-        let url = slow_mcp_server(std::time::Duration::from_secs(1)).await;
+        let (_server, url) = slow_mcp_server(std::time::Duration::from_secs(1));
         let mut actor = idle_session(dir.path(), connectors_config(&url), 0);
         let controller = actor.open_controller(mock_model()).await.expect("opens");
         let registry = controller.tool_registry();

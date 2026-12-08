@@ -12,6 +12,7 @@ use super::{
 };
 use crate::login::tests::{json, mock, mock_on, Mock};
 use crate::login::RemoteLogin;
+use sven_test_support::http::Bound;
 
 const CREDENTIAL: &str = "START-CREDENTIAL-MUST-STAY-SECRET";
 const TOKEN: &str = "sk-started-token";
@@ -59,7 +60,7 @@ async fn a_valid_credential_yields_an_in_memory_login_and_writes_nothing() {
     let path = dir.path().join("login.yaml");
     std::fs::write(&path, "server: unused\nstart_credential: x\n").unwrap();
 
-    let m = mock(HashMap::from([("/api/start", VecDeque::from([started()]))])).await;
+    let m = mock(HashMap::from([("/api/start", VecDeque::from([started()]))]));
     let result = exchange(&m).await;
     assert_secret_free(&result);
     let login = result.unwrap();
@@ -97,8 +98,7 @@ async fn a_refused_credential_says_so_and_is_not_retried() {
     let m = mock(HashMap::from([(
         "/api/start",
         VecDeque::from([json(401, r#"{"error":"used"}"#)]),
-    )]))
-    .await;
+    )]));
     let result = exchange(&m).await;
     assert_secret_free(&result);
     let e = result.unwrap_err();
@@ -118,8 +118,7 @@ async fn a_discovery_document_on_another_origin_is_refused_before_the_credential
             r#"{"protocol_version":1,"authorize_url":"https://evil.example/connect/sven",
             "control_url":"https://evil.example/api","openai_base_url":"https://evil.example/v1"}"#,
         )]),
-    )]))
-    .await;
+    )]));
     let result = exchange(&m).await;
     assert_secret_free(&result);
     let message = format!("{:#}", result.unwrap_err());
@@ -150,10 +149,10 @@ fn discovery_requests(mock: &Mock) -> usize {
 #[tokio::test]
 async fn a_server_that_fails_discovery_at_first_is_tried_again() {
     // A gateway mid-restart answers 503 for a moment.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
+    let bound = Bound::new();
+    let base = bound.url();
     let m = mock_on(
-        listener,
+        bound,
         HashMap::from([
             (
                 "/.well-known/sven-remote",
@@ -161,8 +160,7 @@ async fn a_server_that_fails_discovery_at_first_is_tried_again() {
             ),
             ("/api/start", VecDeque::from([started()])),
         ]),
-    )
-    .await;
+    );
     let result = exchange(&m).await;
     assert_secret_free(&result);
     assert_eq!(result.unwrap().token, TOKEN);
@@ -181,14 +179,11 @@ async fn a_server_not_reachable_at_first_is_reached_once_it_is_up() {
     let file = LoginFile::new(&base, CREDENTIAL);
     let up = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(60)).await;
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-            .await
-            .unwrap();
+        let bound = Bound::on_port(port).unwrap();
         mock_on(
-            listener,
+            bound,
             HashMap::from([("/api/start", VecDeque::from([started()]))]),
         )
-        .await
     });
     let result = exchange_start_credential_with(&file, FAST, std::future::pending()).await;
     assert_secret_free(&result);
@@ -201,8 +196,7 @@ async fn a_server_that_is_no_remote_control_server_is_not_tried_again() {
     let m = mock(HashMap::from([(
         "/.well-known/sven-remote",
         VecDeque::from([json(404, "{}")]),
-    )]))
-    .await;
+    )]));
     let result = exchange(&m).await;
     let message = format!("{:#}", result.unwrap_err());
     assert!(message.contains("not a remote-control server"), "{message}");
@@ -215,8 +209,7 @@ async fn a_transient_failure_is_retried_until_it_succeeds() {
     let m = mock(HashMap::from([(
         "/api/start",
         VecDeque::from([json(503, "{}"), json(502, "{}"), started()]),
-    )]))
-    .await;
+    )]));
     let result = exchange(&m).await;
     assert_secret_free(&result);
     assert_eq!(result.unwrap().token, TOKEN);
@@ -228,8 +221,7 @@ async fn a_lasting_failure_is_reported_after_bounded_attempts() {
     let m = mock(HashMap::from([(
         "/api/start",
         VecDeque::from([json(503, "{}")]),
-    )]))
-    .await;
+    )]));
     let result = exchange(&m).await;
     assert_secret_free(&result);
     let message = format!("{:#}", result.unwrap_err());

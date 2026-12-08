@@ -239,7 +239,7 @@ mod tests {
 
     use base64::Engine as _;
     use sha2::Digest as _;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use sven_test_support::http::{Response, Server};
 
     use super::*;
 
@@ -274,98 +274,56 @@ mod tests {
 
     /// A server holding one file, `mcp-file://files/f1`, with `digest`: it
     /// answers `files/authorizeDownload` with a GET of its own, and keeps the
-    /// `_meta` each request named.
-    async fn server(digest: String, metas: Arc<Mutex<Vec<serde_json::Value>>>) -> String {
-        server_of(CSV, digest, metas).await
+    /// `_meta` each request named. The server, and the URL of its MCP endpoint.
+    fn server(digest: String, metas: Arc<Mutex<Vec<serde_json::Value>>>) -> (Server, String) {
+        server_of(CSV, digest, metas)
     }
 
-    async fn server_of(
+    fn server_of(
         held: Held,
         digest: String,
         metas: Arc<Mutex<Vec<serde_json::Value>>>,
-    ) -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let blob = format!("{base}/blob");
-        tokio::spawn(async move {
-            while let Ok((mut socket, _)) = listener.accept().await {
-                let (blob, digest, metas) = (blob.clone(), digest.clone(), Arc::clone(&metas));
-                tokio::spawn(async move {
-                    let mut buf = Vec::new();
-                    let mut chunk = [0u8; 4096];
-                    let end = loop {
-                        let n = socket.read(&mut chunk).await.unwrap_or(0);
-                        if n == 0 {
-                            return;
-                        }
-                        buf.extend_from_slice(&chunk[..n]);
-                        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                            break i + 4;
-                        }
-                    };
-                    let head = String::from_utf8_lossy(&buf[..end]).to_lowercase();
-                    if head.starts_with("get /blob") {
-                        let reply = format!(
-                            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                            held.bytes.len()
-                        );
-                        let _ = socket.write_all(reply.as_bytes()).await;
-                        let _ = socket.write_all(held.bytes).await;
-                        return;
-                    }
-                    let length: usize = head
-                        .lines()
-                        .filter_map(|l| l.split_once(':'))
-                        .find(|(k, _)| k.trim() == "content-length")
-                        .and_then(|(_, v)| v.trim().parse().ok())
-                        .unwrap_or(0);
-                    while buf.len() < end + length {
-                        let n = socket.read(&mut chunk).await.unwrap_or(0);
-                        if n == 0 {
-                            break;
-                        }
-                        buf.extend_from_slice(&chunk[..n]);
-                    }
-                    let request: serde_json::Value =
-                        serde_json::from_slice(&buf[end..]).unwrap_or_default();
-                    let result = match request["method"].as_str().unwrap_or_default() {
-                        "initialize" => Some(serde_json::json!({
-                            "protocolVersion": "2025-11-25",
-                            "capabilities": { "tools": {} },
-                            "serverInfo": { "name": "files", "version": "1" },
-                        })),
-                        "tools/list" => Some(serde_json::json!({ "tools": [] })),
-                        "files/authorizeDownload"
-                            if request["params"]["uri"] == "mcp-file://files/f1" =>
-                        {
-                            metas
-                                .lock()
-                                .unwrap()
-                                .push(request["params"]["_meta"].clone());
-                            Some(serde_json::json!({
-                                "file": { "uri": "mcp-file://files/f1", "name": held.name, "mimeType": held.mime,
-                                          "size": held.bytes.len(), "digest": { "algorithm": "sha-256", "value": digest } },
-                                "download": { "transport": "https", "method": "GET", "url": blob },
-                            }))
-                        }
-                        _ => None,
-                    };
-                    let reply = match (request.get("id"), result) {
-                        (Some(id), Some(result)) => {
-                            let body = serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
-                            format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
-                        }
-                        (Some(id), None) => {
-                            let body = serde_json::json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32602, "message": "no such file" } }).to_string();
-                            format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
-                        }
-                        _ => "HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into(),
-                    };
-                    let _ = socket.write_all(reply.as_bytes()).await;
-                });
+    ) -> (Server, String) {
+        let server = Server::start(move |http| {
+            let blob = format!("http://{}/blob", http.header("host").unwrap_or_default());
+            if http.request_line().starts_with("GET /blob") {
+                return Response::new(200).body(held.bytes);
+            }
+            let request: serde_json::Value = serde_json::from_slice(&http.body).unwrap_or_default();
+            let result = match request["method"].as_str().unwrap_or_default() {
+                "initialize" => Some(serde_json::json!({
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": { "tools": {} },
+                    "serverInfo": { "name": "files", "version": "1" },
+                })),
+                "tools/list" => Some(serde_json::json!({ "tools": [] })),
+                "files/authorizeDownload" if request["params"]["uri"] == "mcp-file://files/f1" => {
+                    metas
+                        .lock()
+                        .unwrap()
+                        .push(request["params"]["_meta"].clone());
+                    Some(serde_json::json!({
+                        "file": { "uri": "mcp-file://files/f1", "name": held.name, "mimeType": held.mime,
+                                  "size": held.bytes.len(), "digest": { "algorithm": "sha-256", "value": digest } },
+                        "download": { "transport": "https", "method": "GET", "url": blob },
+                    }))
+                }
+                _ => None,
+            };
+            match (request.get("id"), result) {
+                (Some(id), Some(result)) => Response::json(
+                    200,
+                    serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+                ),
+                (Some(id), None) => Response::json(
+                    200,
+                    serde_json::json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32602, "message": "no such file" } }),
+                ),
+                _ => Response::new(202),
             }
         });
-        format!("{base}/mcp")
+        let url = format!("{}/mcp", server.url());
+        (server, url)
     }
 
     fn attachment(uri: &str, name: &str) -> ArtifactRef {
@@ -405,7 +363,7 @@ mod tests {
         let digest =
             base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(BYTES));
         let metas = Arc::new(Mutex::new(Vec::new()));
-        let url = server(digest, Arc::clone(&metas)).await;
+        let (_server, url) = server(digest, Arc::clone(&metas));
         let work = tempfile::tempdir().unwrap();
         let id = Uuid::new_v4();
         let mcp = manager(&url, id, work.path()).await;
@@ -440,7 +398,7 @@ mod tests {
             serde_json::json!(id.to_string())
         );
 
-        let tampered = server("A".repeat(43), Arc::new(Mutex::new(Vec::new()))).await;
+        let (_server, tampered) = server("A".repeat(43), Arc::new(Mutex::new(Vec::new())));
         let elsewhere = tempfile::tempdir().unwrap();
         let mcp = manager(&tampered, id, elsewhere.path()).await;
         let text = attach(
@@ -467,7 +425,7 @@ mod tests {
             mime: "image/png",
             bytes: PNG,
         };
-        let url = server_of(png, digest_of(PNG), Arc::new(Mutex::new(Vec::new()))).await;
+        let (_server, url) = server_of(png, digest_of(PNG), Arc::new(Mutex::new(Vec::new())));
         let image = ArtifactRef {
             uri: "mcp-file://files/f1".into(),
             name: "shot.png".into(),

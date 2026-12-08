@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use tokio::net::TcpListener;
+use sven_test_support::http::Bound;
 
 use super::{over_ssh, Terminal};
 use crate::device::Pacing;
@@ -102,9 +102,9 @@ struct Server {
     mock: Mock,
 }
 
-async fn server(document: impl FnOnce(&str) -> serde_json::Value, token: Canned) -> Server {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
+fn server(document: impl FnOnce(&str) -> serde_json::Value, token: Canned) -> Server {
+    let bound = Bound::new();
+    let base = bound.url();
     let routes = HashMap::from([
         (
             "/.well-known/sven-remote",
@@ -113,7 +113,7 @@ async fn server(document: impl FnOnce(&str) -> serde_json::Value, token: Canned)
         ("/token", VecDeque::from([token])),
     ]);
     Server {
-        mock: mock_on(listener, routes).await,
+        mock: mock_on(bound, routes),
     }
 }
 
@@ -175,7 +175,7 @@ fn query_of(url: &str) -> HashMap<String, String> {
 
 #[tokio::test]
 async fn the_browser_returns_to_the_loopback_port_and_the_code_is_redeemed_with_the_verifier() {
-    let s = server(full_document, minted()).await;
+    let s = server(full_document, minted());
     let mut terminal = Double::new(
         false,
         Browser::Returns {
@@ -227,7 +227,7 @@ async fn the_browser_returns_to_the_loopback_port_and_the_code_is_redeemed_with_
 
 #[tokio::test]
 async fn a_return_with_another_state_is_refused_and_never_exchanged() {
-    let s = server(full_document, minted()).await;
+    let s = server(full_document, minted());
     let mut terminal = Double::new(
         false,
         Browser::Returns {
@@ -243,7 +243,7 @@ async fn a_return_with_another_state_is_refused_and_never_exchanged() {
 
 #[tokio::test]
 async fn a_declined_sign_in_stops_without_exchanging_anything() {
-    let s = server(full_document, minted()).await;
+    let s = server(full_document, minted());
     let mut terminal = Double::new(false, Browser::Declines, None);
     let message = format!("{:#}", login(&s, &mut terminal).await.result.unwrap_err());
     assert!(message.contains("access denied"), "{message}");
@@ -252,7 +252,7 @@ async fn a_declined_sign_in_stops_without_exchanging_anything() {
 
 #[tokio::test]
 async fn without_a_browser_the_code_is_pasted_and_bound_to_the_code_page() {
-    let s = server(full_document, minted()).await;
+    let s = server(full_document, minted());
     let mut terminal = Double::new(true, Browser::Absent, Some("  pasted-code \n"));
     let out = login(&s, &mut terminal).await;
     out.result.unwrap();
@@ -285,7 +285,7 @@ async fn without_a_browser_the_code_is_pasted_and_bound_to_the_code_page() {
 
 #[tokio::test]
 async fn a_browser_that_will_not_open_turns_the_sign_in_into_a_pasted_code() {
-    let s = server(full_document, minted()).await;
+    let s = server(full_document, minted());
     let mut terminal = Double::new(false, Browser::Absent, Some("pasted"));
     login(&s, &mut terminal).await.result.unwrap();
     assert_eq!(terminal.opened.lock().unwrap().len(), 1);
@@ -304,8 +304,7 @@ async fn a_server_without_a_code_page_cannot_sign_in_a_headless_machine() {
             document
         },
         minted(),
-    )
-    .await;
+    );
     let mut terminal = Double::new(true, Browser::Absent, Some("x"));
     let message = format!("{:#}", login(&s, &mut terminal).await.result.unwrap_err());
     assert!(message.contains("where a browser opens"), "{message}");
@@ -326,7 +325,7 @@ async fn a_refused_code_says_why_and_is_not_retried() {
             "this code was already used",
         ),
     ] {
-        let s = server(full_document, json(400, body)).await;
+        let s = server(full_document, json(400, body));
         let mut terminal = Double::new(true, Browser::Absent, Some("c"));
         let message = format!("{:#}", login(&s, &mut terminal).await.result.unwrap_err());
         assert!(message.contains(expected), "{body}: {message}");
@@ -348,8 +347,7 @@ async fn new_endpoints_on_another_origin_are_refused_before_anything_is_sent() {
                 document
             },
             minted(),
-        )
-        .await;
+        );
         let mut terminal = Double::new(true, Browser::Absent, Some("c"));
         let message = format!("{:#}", login(&s, &mut terminal).await.result.unwrap_err());
         assert!(message.contains("same origin"), "{field}: {message}");
@@ -367,9 +365,11 @@ fn a_remote_shell_prefers_a_pasted_code() {
 }
 
 /// Waiting for a callback that never comes ends with the sign-in, not never.
-#[tokio::test(start_paused = true)]
+/// Real time: the server answers from threads of its own, which a paused
+/// clock would not wait for.
+#[tokio::test]
 async fn ctrl_c_ends_the_wait_for_the_browser() {
-    let s = server(full_document, minted()).await;
+    let s = server(full_document, minted());
     let mut terminal = Double::new(
         false,
         Browser::Returns {
@@ -385,9 +385,10 @@ async fn ctrl_c_ends_the_wait_for_the_browser() {
         |line| said.push(line.to_string()),
         &mut terminal,
         Pacing::default(),
-        tokio::time::sleep(Duration::from_secs(5)),
+        tokio::time::sleep(Duration::from_millis(300)),
         |_| Ok(()),
     )
     .await;
-    assert!(format!("{:#}", result.unwrap_err()).contains("cancelled"));
+    let err = format!("{:#}", result.unwrap_err());
+    assert!(err.contains("cancelled"), "{err}");
 }
