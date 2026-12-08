@@ -7,8 +7,6 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
-use sven_vocab::AgentMode;
-
 use sven_hsm::ToolCapability;
 
 use sven_tool_api::grep_match::{read_schema, ReadArgs};
@@ -63,10 +61,6 @@ impl Tool for BufReadTool {
 
     fn output_category(&self) -> OutputCategory {
         OutputCategory::FileContent
-    }
-
-    fn modes(&self) -> &[AgentMode] {
-        &[AgentMode::Research, AgentMode::Plan, AgentMode::Agent]
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {

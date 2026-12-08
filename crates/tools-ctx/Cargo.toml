@@ -9,7 +9,6 @@ license     = "Apache-2.0"
 sven-chunks    = { path = "../chunks" }
 sven-tool-api  = { path = "../tool-api" }
 sven-hsm       = { path = "../hsm" }
-sven-vocab     = { path = "../vocab" }
 sven-workspace = { path = "../workspace" }
 anyhow         = { workspace = true }
 async-trait    = { workspace = true }
@@ -23,4 +22,5 @@ tokio          = { workspace = true }
 tracing        = { workspace = true }
 
 [dev-dependencies]
-tempfile = { workspace = true }
+sven-vocab = { path = "../vocab" }
+tempfile   = { workspace = true }

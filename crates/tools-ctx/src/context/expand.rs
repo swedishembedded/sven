@@ -24,7 +24,6 @@ use sven_chunks::{
 use sven_hsm::ToolCapability;
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
-use sven_vocab::AgentMode;
 
 /// Reads chunks back from the session's [`ChunkStore`](sven_chunks::ChunkStore).
 #[derive(Clone)]
@@ -235,10 +234,6 @@ impl Tool for ChunkExpandTool {
 
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ReadFile
-    }
-
-    fn modes(&self) -> &[AgentMode] {
-        &[AgentMode::Research, AgentMode::Plan, AgentMode::Agent]
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {

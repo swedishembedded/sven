@@ -7,8 +7,6 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
-use sven_vocab::AgentMode;
-
 use sven_hsm::ToolCapability;
 
 use sven_tool_api::policy::ApprovalPolicy;
@@ -72,10 +70,6 @@ impl Tool for BufStatusTool {
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ReadFile
-    }
-
-    fn modes(&self) -> &[AgentMode] {
-        &[AgentMode::Research, AgentMode::Plan, AgentMode::Agent]
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {

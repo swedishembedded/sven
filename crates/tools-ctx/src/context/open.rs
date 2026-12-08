@@ -8,8 +8,6 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use tracing::debug;
 
-use sven_vocab::AgentMode;
-
 use sven_hsm::ToolCapability;
 
 use sven_tool_api::policy::ApprovalPolicy;
@@ -101,10 +99,6 @@ impl Tool for ContextOpenTool {
 
     fn output_category(&self) -> OutputCategory {
         OutputCategory::Generic
-    }
-
-    fn modes(&self) -> &[AgentMode] {
-        &[AgentMode::Research, AgentMode::Plan, AgentMode::Agent]
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {

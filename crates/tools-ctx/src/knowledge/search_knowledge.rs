@@ -5,7 +5,6 @@
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use sven_vocab::AgentMode;
 use sven_workspace::SharedKnowledge;
 
 use sven_hsm::ToolCapability;
@@ -65,10 +64,6 @@ impl Tool for SearchKnowledgeTool {
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ReadFile
-    }
-
-    fn modes(&self) -> &[AgentMode] {
-        &[AgentMode::Research, AgentMode::Plan, AgentMode::Agent]
     }
 
     fn output_category(&self) -> OutputCategory {

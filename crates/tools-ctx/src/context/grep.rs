@@ -8,8 +8,6 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use tracing::debug;
 
-use sven_vocab::AgentMode;
-
 use sven_hsm::ToolCapability;
 
 use sven_tool_api::grep_match::{grep_schema, render_matches, GrepArgs};
@@ -67,10 +65,6 @@ impl Tool for ContextGrepTool {
 
     fn output_category(&self) -> OutputCategory {
         OutputCategory::MatchList
-    }
-
-    fn modes(&self) -> &[AgentMode] {
-        &[AgentMode::Research, AgentMode::Plan, AgentMode::Agent]
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {
