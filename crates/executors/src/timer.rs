@@ -185,40 +185,64 @@ mod tests {
         assert!(rt.status().done);
     }
 
+    /// A timeout cancelled through the executor never fires, and one
+    /// scheduled after it on the same executor still does.
     #[tokio::test]
-    async fn cancel_prevents_timeout_from_firing() {
+    async fn cancel_timeout_effect_stops_only_that_timeout() {
         let clock = VirtualClock::new();
-
-        // Build two executors sharing the same sink so cancellation
-        // interacts with the same timer service.  We chain them manually
-        // below.
-        let timer_id = TimerId::new();
-        let mut svc = sven_kernel::TimerService::new(
-            Arc::new(clock.clone()),
-            // Dummy sink pointing to a dropped channel - we only care that
-            // cancel aborts the task.
-            {
-                let rt = ErasedRuntime::spawn(
-                    Box::new(Hsm::new(OneShotMachine::new())),
-                    Context::new(),
-                    PermissionPolicy::builder().build(),
-                    super::TimerExecutor::new(Arc::new(VirtualClock::new())),
-                    16,
-                );
-                let s = rt.sink();
-                rt.abort();
-                s
-            },
+        let mut exec = TimerExecutor::new(Arc::new(clock.clone()));
+        let rt = ErasedRuntime::spawn(
+            Box::new(Hsm::new(OneShotMachine::new())),
+            Context::new(),
+            PermissionPolicy::builder().build(),
+            TimerExecutor::new(Arc::new(clock.clone())),
+            16,
         );
+        let sink = rt.sink();
+        let obs = sven_hsm::ObservationSink::default();
+        let cancelled = TimerId::new();
+        exec.execute(
+            Effect::ScheduleTimeout {
+                timer_id: cancelled,
+                duration: Duration::from_secs(5),
+            },
+            &sink,
+            &obs,
+        )
+        .await;
+        exec.execute(
+            Effect::CancelTimeout {
+                timer_id: cancelled,
+            },
+            &sink,
+            &obs,
+        )
+        .await;
 
-        svc.schedule(timer_id, Duration::from_secs(5));
-        svc.cancel(timer_id);
-
-        // Advance past deadline - the event should NOT arrive because we cancelled.
         clock.advance(Duration::from_secs(10));
-        // Give the cancelled task a tick to confirm it is gone.
-        sven_rt::sleep(Duration::from_millis(10)).await;
-        // No assertion needed: if the task was not cancelled it would panic
-        // trying to send on the dropped sink, and tokio would log the error.
+        sven_rt::sleep(Duration::from_millis(20)).await;
+        assert!(!rt.status().done, "a cancelled timeout fired");
+
+        exec.execute(
+            Effect::ScheduleTimeout {
+                timer_id: TimerId::new(),
+                duration: Duration::from_secs(5),
+            },
+            &sink,
+            &obs,
+        )
+        .await;
+        clock.advance(Duration::from_secs(6));
+        sven_rt::timeout(Duration::from_secs(5), rt.wait_done())
+            .await
+            .expect("the later timeout fires");
+        let report = rt.join().await.unwrap();
+        assert_eq!(
+            report
+                .ctx
+                .fact("received_event_kind")
+                .and_then(|v| v.as_str()),
+            Some("Timeout")
+        );
     }
 }
