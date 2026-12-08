@@ -207,6 +207,10 @@ mod tests {
     #[tokio::test]
     async fn the_output_is_pinned() {
         let (store, tool) = make_tool();
+        assert_eq!(
+            tool.parameters_schema().to_string(),
+            r#"{"additionalProperties":false,"properties":{"end_line":{"description":"Last line to read (1-indexed, inclusive)","type":"integer"},"handle":{"description":"Buffer handle ID returned by `task` or `shell`","type":"string"},"start_line":{"description":"First line to read (1-indexed, inclusive)","type":"integer"}},"required":["handle","start_line","end_line"],"type":"object"}"#
+        );
         let handle = create_bytes(&store, b"alpha\r\nfn one()\n\xffbad\nmid\nfn two()\nlast").await;
         let mut got = Vec::new();
         for (start, end) in [(1, 3), (3, 6), (6, 9), (7, 8)] {
