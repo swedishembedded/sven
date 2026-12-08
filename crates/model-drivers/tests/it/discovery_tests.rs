@@ -9,12 +9,12 @@
 //! and sven follows it without any model name in the configuration.
 
 use crate::common;
+use sven_test_support::http::unused_addr;
 
 use common::{list, Server};
 use std::time::{Duration, Instant};
 use sven_model::{CompletionRequest, Message};
 use sven_model_drivers::{from_config_probed, ModelConfig};
-use tokio::net::TcpListener;
 
 #[tokio::test]
 async fn an_empty_name_resolves_to_the_single_served_model() {
@@ -107,14 +107,12 @@ async fn a_context_overflow_error_re_probes_before_it_is_returned() {
 
 #[tokio::test]
 async fn an_unreachable_server_neither_fails_nor_blocks_the_build() {
-    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let cfg = ModelConfig {
         provider: "ollama".into(),
         name: String::new(),
-        base_url: Some(format!("http://{}/v1", closed.local_addr().unwrap())),
+        base_url: Some(format!("http://{}/v1", unused_addr())),
         ..ModelConfig::default()
     };
-    drop(closed);
     let started = Instant::now();
     let provider = from_config_probed(&cfg).await.unwrap();
     assert_eq!(provider.model_name(), "");
@@ -145,9 +143,7 @@ fn cloud_choice() -> ModelConfig {
 
 #[tokio::test]
 async fn a_detected_brain_that_does_not_answer_yields_to_the_cloud_choice() {
-    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let dead_url = format!("http://{}/v1", closed.local_addr().unwrap());
-    drop(closed);
+    let dead_url = format!("http://{}/v1", unused_addr());
     let provider = from_config_probed(&detected_brain(dead_url, cloud_choice()))
         .await
         .unwrap();

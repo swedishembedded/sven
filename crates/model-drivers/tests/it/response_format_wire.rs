@@ -11,57 +11,20 @@
 //! `brain` server, which refuses the field (callers post-parse and retry, so
 //! the constraint is an optimisation, not the contract).
 
+use crate::common::{chat_reply, json_body};
 use futures::StreamExt;
 use serde_json::{json, Value};
 use sven_model::{CompletionRequest, Message, ResponseFormat};
 use sven_model_drivers::{from_config, ModelConfig};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
-
-/// Serves one request on a loopback port and returns the body it received.
-async fn serve_once() -> (u16, tokio::sync::oneshot::Receiver<Value>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(async move {
-        let (stream, _) = listener.accept().await.expect("accept");
-        let (read, mut write) = stream.into_split();
-        let mut reader = BufReader::new(read);
-        let mut line = String::new();
-        reader.read_line(&mut line).await.unwrap();
-        let mut length = 0usize;
-        loop {
-            line.clear();
-            reader.read_line(&mut line).await.unwrap();
-            if line.trim().is_empty() {
-                break;
-            }
-            if let Some((k, v)) = line.trim().split_once(": ") {
-                if k.eq_ignore_ascii_case("content-length") {
-                    length = v.parse().unwrap_or(0);
-                }
-            }
-        }
-        let mut body = vec![0u8; length];
-        reader.read_exact(&mut body).await.unwrap();
-        let _ = tx.send(serde_json::from_slice(&body).unwrap_or(Value::Null));
-        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"{}\"}}]}\n\ndata: [DONE]\n\n";
-        let reply = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
-            sse.len()
-        );
-        let _ = write.write_all(reply.as_bytes()).await;
-    });
-    (port, rx)
-}
+use sven_test_support::http::{Response, Server};
 
 async fn body_sent_by(provider: &str) -> Value {
-    let (port, rx) = serve_once().await;
+    let server = Server::reply(Response::sse(chat_reply("{}")));
     let config = ModelConfig {
         provider: provider.into(),
         name: "some-model".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let model = from_config(&config).unwrap();
@@ -78,7 +41,7 @@ async fn body_sent_by(provider: &str) -> Value {
         .await
         .unwrap();
     while stream.next().await.is_some() {}
-    rx.await.unwrap()
+    json_body(&server.requests()[0])
 }
 
 #[tokio::test]
@@ -93,59 +56,20 @@ async fn the_brain_server_is_not_sent_a_field_it_refuses() {
     assert!(body.get("response_format").is_none(), "{body}");
 }
 
-/// Serves `n` requests on a loopback port: a body that carries
-/// `response_format` is refused with the 400 a server without constrained
-/// decoding answers; any other body gets a short streamed reply. Every body
-/// received is sent back, in order.
-async fn serve_refusing_response_format(
-    n: usize,
-) -> (u16, tokio::sync::mpsc::UnboundedReceiver<Value>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    tokio::spawn(async move {
-        for _ in 0..n {
-            let (stream, _) = listener.accept().await.expect("accept");
-            let (read, mut write) = stream.into_split();
-            let mut reader = BufReader::new(read);
-            let mut line = String::new();
-            reader.read_line(&mut line).await.unwrap();
-            let mut length = 0usize;
-            loop {
-                line.clear();
-                reader.read_line(&mut line).await.unwrap();
-                if line.trim().is_empty() {
-                    break;
-                }
-                if let Some((k, v)) = line.trim().split_once(": ") {
-                    if k.eq_ignore_ascii_case("content-length") {
-                        length = v.parse().unwrap_or(0);
-                    }
-                }
-            }
-            let mut body = vec![0u8; length];
-            reader.read_exact(&mut body).await.unwrap();
-            let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-            let refused = body.get("response_format").is_some();
-            let _ = tx.send(body);
-            let reply = if refused {
-                let error = r#"{"error":{"code":"invalid_request","message":"'response_format' is not supported","param":null,"type":"invalid_request_error"}}"#;
-                format!(
-                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{error}",
-                    error.len()
-                )
-            } else {
-                let sse =
-                    "data: {\"choices\":[{\"delta\":{\"content\":\"{}\"}}]}\n\ndata: [DONE]\n\n";
-                format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
-                    sse.len()
-                )
-            };
-            let _ = write.write_all(reply.as_bytes()).await;
+/// A body that carries `response_format` is refused with the 400 a server
+/// without constrained decoding answers; any other body gets a short
+/// streamed reply.
+fn serve_refusing_response_format() -> Server {
+    Server::start(|request| {
+        if json_body(request).get("response_format").is_some() {
+            Response::json(
+                400,
+                r#"{"error":{"code":"invalid_request","message":"'response_format' is not supported","param":null,"type":"invalid_request_error"}}"#,
+            )
+        } else {
+            Response::sse(chat_reply("{}"))
         }
-    });
-    (port, rx)
+    })
 }
 
 #[tokio::test]
@@ -154,12 +78,12 @@ async fn a_server_that_refuses_response_format_is_asked_again_without_it() {
     // constrained decoding and refuse the field. The structured request then
     // goes through without it - the caller post-parses either way - and later
     // requests to that provider leave it out from the start.
-    let (port, mut bodies) = serve_refusing_response_format(3).await;
+    let server = serve_refusing_response_format();
     let config = ModelConfig {
         provider: "openai".into(),
         name: "some-model".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let model = from_config(&config).unwrap();
@@ -178,9 +102,13 @@ async fn a_server_that_refuses_response_format_is_asked_again_without_it() {
             .expect("a refused response_format is retried without it");
         while stream.next().await.is_some() {}
     }
-    let first = bodies.recv().await.unwrap();
-    let retried = bodies.recv().await.unwrap();
-    let later = bodies.recv().await.unwrap();
+    let [first, retried, later] = server
+        .requests()
+        .iter()
+        .map(json_body)
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("three requests: the refused one, its retry and the later call");
     assert!(first.get("response_format").is_some());
     assert!(retried.get("response_format").is_none());
     assert!(

@@ -11,49 +11,12 @@
 //! settings of the request and nothing of the manifest, and a recorded
 //! request keeps it.
 
+use crate::common::chat_reply;
 use futures::StreamExt;
 use sven_model::{CompletionRequest, Message, PromptManifest, PromptSections, ToolSchema};
 use sven_model_drivers::from_config;
 use sven_model_drivers::ModelConfig;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
-
-/// A loopback server that answers one chat completion and hands back the raw
-/// text of the request body it received.
-async fn serve_once() -> (u16, tokio::sync::oneshot::Receiver<String>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(async move {
-        let (stream, _) = listener.accept().await.expect("accept");
-        let (read_half, mut write_half) = stream.into_split();
-        let mut reader = BufReader::new(read_half);
-        let mut length = 0usize;
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).await.unwrap();
-            let line = line.trim();
-            if line.is_empty() {
-                break;
-            }
-            if let Some((key, value)) = line.split_once(": ") {
-                if key.eq_ignore_ascii_case("content-length") {
-                    length = value.parse().unwrap_or(0);
-                }
-            }
-        }
-        let mut body = vec![0u8; length];
-        reader.read_exact(&mut body).await.unwrap();
-        let _ = tx.send(String::from_utf8(body).unwrap());
-        let reply = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n";
-        let http = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-            reply.len()
-        );
-        let _ = write_half.write_all(http.as_bytes()).await;
-    });
-    (port, rx)
-}
+use sven_test_support::http::{Response, Server};
 
 fn request_with_manifest() -> CompletionRequest {
     let system = "You are a test.";
@@ -83,19 +46,19 @@ fn request_with_manifest() -> CompletionRequest {
 async fn the_openai_compatible_wire_body_carries_no_manifest() {
     let request = request_with_manifest();
     let manifest = request.manifest.clone().unwrap();
-    let (port, body) = serve_once().await;
+    let server = Server::reply(Response::sse(chat_reply("hi")));
     let cfg = ModelConfig {
         provider: "openai".into(),
         name: "gpt-4o-mini".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let provider = from_config(&cfg).unwrap();
     let mut stream = provider.complete(request).await.unwrap();
     while stream.next().await.is_some() {}
 
-    let body = body.await.unwrap();
+    let body = server.requests()[0].body_text();
     assert!(body.contains("You are a test."), "the system text is sent");
     assert!(body.contains("probe"), "the tool is sent");
     for leaked in [

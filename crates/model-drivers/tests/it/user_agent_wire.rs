@@ -11,29 +11,20 @@
 //! info@swedishembedded.com.
 
 use sven_model_drivers::invoke::InvocationClient;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use sven_test_support::http::{Response, Server};
 
 #[tokio::test]
 async fn a_request_names_sven_and_its_version() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}/v1", listener.local_addr().unwrap());
-    let seen = tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.expect("accept");
-        let mut buf = vec![0u8; 8192];
-        let n = stream.read(&mut buf).await.unwrap();
-        let body = br#"{"data":[]}"#;
-        let head = format!(
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-            body.len()
-        );
-        stream.write_all(head.as_bytes()).await.unwrap();
-        stream.write_all(body).await.unwrap();
-        String::from_utf8_lossy(&buf[..n]).to_lowercase()
-    });
+    let server = Server::reply(Response::json(200, r#"{"data":[]}"#));
+    let base = format!("{}/v1", server.url());
     // Only the request matters here, not what is made of the answer.
     let _ = InvocationClient::new(&base, "a-key", None).models().await;
-    let head = seen.await.unwrap();
-    let expected = format!("user-agent: sven/{}\r\n", env!("CARGO_PKG_VERSION"));
-    assert!(head.contains(&expected), "no {expected:?} in {head:?}");
+    let request = server.requests().remove(0);
+    let expected = format!("sven/{}", env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        request.header("user-agent"),
+        Some(expected.as_str()),
+        "{}",
+        request.head
+    );
 }

@@ -51,6 +51,7 @@ libc = { workspace = true }
 nix        = { version = "0.29", features = ["mman", "fs", "socket", "uio"], optional = true }
 
 [dev-dependencies]
+sven-test-support = { path = "../test-support" }
 sven-vocab = { path = "../vocab", features = ["testing"] }
 base64 = { workspace = true }
 tempfile = { workspace = true }

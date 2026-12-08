@@ -21,8 +21,9 @@ use sven_model::{CompletionRequest, Message, ModelProvider, ResponseEvent};
 use sven_model_drivers::{from_config, ModelConfig};
 use sven_vocab::{Sampled, ServedIdentity};
 
+use crate::common::{json_body, sse_body};
 use crate::dbus_provider_test::fake_server_replying;
-use crate::sampling_wire::{mock_server_once, sse_body};
+use sven_test_support::http::{Response, Server};
 
 /// What a brain server says of one decode, once: the same keys on the `brain`
 /// object of an HTTP frame and at the top of a D-Bus `Run` result.
@@ -104,12 +105,12 @@ async fn over_http() -> (Sampled, bool, Value) {
         "choices": [{"delta": {}, "finish_reason": "length"}],
     })
     .to_string();
-    let (port, req_rx) = mock_server_once(200, "text/event-stream", sse_body(&[&frame])).await;
+    let server = Server::reply(Response::sse(sse_body(&[&frame])));
     let config = ModelConfig {
         provider: "brain".into(),
         name: "m".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let mut stream = from_config(&config)
@@ -125,7 +126,7 @@ async fn over_http() -> (Sampled, bool, Value) {
     (
         sampled,
         cut_off,
-        req_rx.await.unwrap().body["policy_trace"].clone(),
+        json_body(&server.requests()[0])["policy_trace"].clone(),
     )
 }
 

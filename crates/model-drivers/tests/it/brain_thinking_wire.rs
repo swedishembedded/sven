@@ -9,12 +9,12 @@
 //! Spec: the `brain` provider sends `chat_template_kwargs.enable_thinking`
 //! when the configuration says so, and nothing when it does not.
 
+use crate::common::{chat_reply, json_body};
 use futures::StreamExt;
 use serde_json::{json, Value};
 use sven_model::{CompletionRequest, Message};
 use sven_model_drivers::{from_config, ModelConfig};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
+use sven_test_support::http::{Response, Server};
 
 /// Serves one chat completion and returns the request body it received.
 async fn body_sent_to_brain(configure: impl FnOnce(&mut ModelConfig)) -> Value {
@@ -26,43 +26,12 @@ async fn body_sent_with(
     configure: impl FnOnce(&mut ModelConfig),
     enable_thinking: Option<bool>,
 ) -> Value {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = tokio::sync::oneshot::channel::<Value>();
-    tokio::spawn(async move {
-        let (stream, _) = listener.accept().await.unwrap();
-        let (read_half, mut write_half) = stream.into_split();
-        let mut reader = BufReader::new(read_half);
-        let mut line = String::new();
-        reader.read_line(&mut line).await.unwrap();
-        let mut length = 0usize;
-        loop {
-            line.clear();
-            reader.read_line(&mut line).await.unwrap();
-            if line.trim().is_empty() {
-                break;
-            }
-            if let Some((k, v)) = line.trim().split_once(": ") {
-                if k.eq_ignore_ascii_case("content-length") {
-                    length = v.parse().unwrap_or(0);
-                }
-            }
-        }
-        let mut body = vec![0u8; length];
-        reader.read_exact(&mut body).await.unwrap();
-        let _ = tx.send(serde_json::from_slice(&body).unwrap_or(Value::Null));
-        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n";
-        let reply = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
-            sse.len()
-        );
-        let _ = write_half.write_all(reply.as_bytes()).await;
-    });
+    let server = Server::reply(Response::sse(chat_reply("hi")));
     let mut cfg = ModelConfig {
         provider: "brain".into(),
         name: "m".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     configure(&mut cfg);
@@ -75,7 +44,7 @@ async fn body_sent_with(
     };
     let mut stream = provider.complete(request).await.unwrap();
     while stream.next().await.is_some() {}
-    rx.await.unwrap()
+    json_body(&server.requests()[0])
 }
 
 #[tokio::test]

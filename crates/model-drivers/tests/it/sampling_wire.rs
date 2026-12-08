@@ -11,86 +11,13 @@
 //! and the output limit, and which `Tokens` / `Served` events it derives from
 //! the reply.
 
+use crate::common::{json_body, sse_body};
 use futures::StreamExt;
 use serde_json::Value;
 use sven_model::{CompletionRequest, Message, ResponseEvent};
 use sven_model_drivers::from_config;
 use sven_model_drivers::ModelConfig;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
-
-// ── Minimal HTTP/1.1 mock server ──────────────────────────────────────────────
-
-pub(crate) struct CapturedRequest {
-    pub(crate) body: Value,
-}
-
-/// Bind a one-shot HTTP/1.1 mock server on a random loopback port.
-/// It accepts exactly one request, captures it, and replies with the given
-/// status + body.  Returns the port number and a receiver for the captured
-/// request (fulfilled once the request has been fully read).
-pub(crate) async fn mock_server_once(
-    status: u16,
-    content_type: &'static str,
-    resp_body: impl Into<String> + Send + 'static,
-) -> (u16, tokio::sync::oneshot::Receiver<CapturedRequest>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = tokio::sync::oneshot::channel::<CapturedRequest>();
-
-    tokio::spawn(async move {
-        let resp_body: String = resp_body.into();
-        let (stream, _) = listener.accept().await.expect("accept");
-        let (read_half, mut write_half) = stream.into_split();
-        let mut reader = BufReader::new(read_half);
-
-        // Request line, then headers (only the body length matters here).
-        let mut request_line = String::new();
-        reader.read_line(&mut request_line).await.unwrap();
-        let mut content_length: usize = 0;
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).await.unwrap();
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                break;
-            }
-            if let Some((k, v)) = trimmed.split_once(": ") {
-                if k.eq_ignore_ascii_case("content-length") {
-                    content_length = v.parse().unwrap_or(0);
-                }
-            }
-        }
-
-        // Body
-        let mut body_bytes = vec![0u8; content_length];
-        reader.read_exact(&mut body_bytes).await.unwrap();
-        let body: Value = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
-
-        let _ = tx.send(CapturedRequest { body });
-
-        // Write response - Content-Length so reqwest knows when to stop
-        let http_resp = format!(
-            "HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            resp_body.len(),
-            resp_body,
-        );
-        let _ = write_half.write_all(http_resp.as_bytes()).await;
-    });
-
-    (port, rx)
-}
-
-/// Build a minimal SSE response body from a list of `data:` payloads.
-/// Appends `data: [DONE]\n\n` automatically.
-pub(crate) fn sse_body(events: &[&str]) -> String {
-    let mut s = events
-        .iter()
-        .map(|e| format!("data: {e}\n\n"))
-        .collect::<String>();
-    s.push_str("data: [DONE]\n\n");
-    s
-}
+use sven_test_support::http::{Response, Server};
 
 // ── Sampling and token-level capture (OpenAI-compatible) ──────────────────────
 
@@ -113,12 +40,12 @@ fn sampled_request() -> CompletionRequest {
 #[tokio::test]
 async fn openai_compat_sends_the_request_sampling_and_logprobs_flag() {
     let sse = sse_body(&[r#"{"choices":[{"delta":{"content":"hi"}}]}"#]);
-    let (port, req_rx) = mock_server_once(200, "text/event-stream", sse).await;
+    let server = Server::reply(Response::sse(sse));
     let cfg = ModelConfig {
         provider: "openai".into(),
         name: "gpt-4o-mini".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         temperature: Some(0.9),
         ..ModelConfig::default()
     };
@@ -126,7 +53,7 @@ async fn openai_compat_sends_the_request_sampling_and_logprobs_flag() {
     let mut stream = provider.complete(sampled_request()).await.unwrap();
     while stream.next().await.is_some() {}
 
-    let body = req_rx.await.unwrap().body;
+    let body = json_body(&server.requests()[0]);
     assert_eq!(body["temperature"].as_f64(), Some(0.25), "request wins");
     assert_eq!(body["top_p"].as_f64(), Some(0.9));
     assert_eq!(body["top_k"], 40);
@@ -141,12 +68,12 @@ async fn openai_compat_sends_the_request_sampling_and_logprobs_flag() {
 #[tokio::test]
 async fn openai_compat_omits_sampling_fields_it_was_not_given() {
     let sse = sse_body(&[r#"{"choices":[{"delta":{"content":"hi"}}]}"#]);
-    let (port, req_rx) = mock_server_once(200, "text/event-stream", sse).await;
+    let server = Server::reply(Response::sse(sse));
     let cfg = ModelConfig {
         provider: "openai".into(),
         name: "gpt-4o-mini".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let provider = from_config(&cfg).unwrap();
@@ -160,7 +87,7 @@ async fn openai_compat_omits_sampling_fields_it_was_not_given() {
         .unwrap();
     while stream.next().await.is_some() {}
 
-    let body = req_rx.await.unwrap().body;
+    let body = json_body(&server.requests()[0]);
     // Unset, the model's own default applies: no temperature either.
     for key in [
         "temperature",
@@ -180,12 +107,12 @@ async fn openai_compat_parses_the_prompt_ids_and_the_servers_account_of_the_deco
         r#"{"model":"served-7b","choices":[{"delta":{"content":"hi"}}]}"#,
         r#"{"model":"served-7b","prompt_token_ids":[5,6,7],"brain":{"seed":18446744073709551615,"adapter":{"id":"tuned","digest":"sha256:aa"},"base_digest":"sha256:bb","backend":"cuda","engine":"brain 2.0.0"},"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
     ]);
-    let (port, _req_rx) = mock_server_once(200, "text/event-stream", sse).await;
+    let server = Server::reply(Response::sse(sse));
     let cfg = ModelConfig {
         provider: "openai".into(),
         name: "gpt-4o-mini".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let provider = from_config(&cfg).unwrap();
@@ -226,12 +153,12 @@ async fn openai_compat_parses_token_ids_logprobs_and_the_served_model() {
         r#"{"model":"served-7b","choices":[{"delta":{"role":"assistant","content":"he"},"token_ids":[11,12],"logprobs":{"content":[{"token":"h","logprob":-0.5},{"token":"e","logprob":-0.25}]}}]}"#,
         r#"{"model":"served-7b","choices":[{"delta":{"content":"y"},"token_ids":[13],"logprobs":{"content":[{"token":"y","logprob":-1.0}]}}]}"#,
     ]);
-    let (port, _req_rx) = mock_server_once(200, "text/event-stream", sse).await;
+    let server = Server::reply(Response::sse(sse));
     let cfg = ModelConfig {
         provider: "openai".into(),
         name: "gpt-4o-mini".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let provider = from_config(&cfg).unwrap();
@@ -266,12 +193,12 @@ async fn openai_compat_parses_token_ids_logprobs_and_the_served_model() {
 }
 /// Everything the provider returned of one streamed call, in order.
 async fn events_of(frames: &[&str]) -> Vec<ResponseEvent> {
-    let (port, _req_rx) = mock_server_once(200, "text/event-stream", sse_body(frames)).await;
+    let server = Server::reply(Response::sse(sse_body(frames)));
     let cfg = ModelConfig {
         provider: "openai".into(),
         name: "gpt-4o-mini".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let provider = from_config(&cfg).unwrap();
@@ -327,23 +254,20 @@ async fn openai_compat_reads_a_brain_policy_trace() {
 /// nothing else of the capture; any other server gets the OpenAI shape.
 #[tokio::test]
 async fn the_capture_is_asked_of_a_brain_server_as_a_policy_trace() {
-    let (port, req_rx) = mock_server_once(
-        200,
-        "text/event-stream",
-        sse_body(&[r#"{"choices":[{"delta":{"content":"hi"}}]}"#]),
-    )
-    .await;
+    let server = Server::reply(Response::sse(sse_body(&[
+        r#"{"choices":[{"delta":{"content":"hi"}}]}"#,
+    ])));
     let cfg = ModelConfig {
         provider: "brain".into(),
         name: "m".into(),
         api_key: Some("key".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let provider = from_config(&cfg).unwrap();
     let mut stream = provider.complete(sampled_request()).await.unwrap();
     while stream.next().await.is_some() {}
-    let body = req_rx.await.unwrap().body;
+    let body = json_body(&server.requests()[0]);
     assert_eq!(body["policy_trace"], true);
     assert!(body.get("logprobs").is_none() && body.get("return_token_ids").is_none());
 }
@@ -377,12 +301,12 @@ async fn openai_compat_reads_the_policy_identity() {
 async fn openai_compat_sends_no_limit_when_the_budget_is_only_the_room_left() {
     for (is_room, expect) in [(true, None), (false, Some(9000))] {
         let sse = sse_body(&[r#"{"choices":[{"delta":{"content":"hi"}}]}"#]);
-        let (port, req_rx) = mock_server_once(200, "text/event-stream", sse).await;
+        let server = Server::reply(Response::sse(sse));
         let cfg = ModelConfig {
             provider: "openai".into(),
             name: "gpt-4o-mini".into(),
             api_key: Some("sk-test".into()),
-            base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+            base_url: Some(format!("{}/v1", server.url())),
             ..ModelConfig::default()
         };
         let provider = from_config(&cfg).unwrap();
@@ -397,7 +321,7 @@ async fn openai_compat_sends_no_limit_when_the_budget_is_only_the_room_left() {
             .await
             .unwrap();
         while stream.next().await.is_some() {}
-        let body = req_rx.await.unwrap().body;
+        let body = json_body(&server.requests()[0]);
         assert_eq!(
             body.get("max_completion_tokens").and_then(|v| v.as_u64()),
             expect,
@@ -409,20 +333,20 @@ async fn openai_compat_sends_no_limit_when_the_budget_is_only_the_room_left() {
 
 // ── Thinking budget (server-side budget forcing) ──────────────────────────────
 
-async fn body_for(base_url: impl Fn(u16) -> String, request: CompletionRequest) -> Value {
+async fn body_for(request: CompletionRequest) -> Value {
     let sse = sse_body(&[r#"{"choices":[{"delta":{"content":"hi"}}]}"#]);
-    let (port, req_rx) = mock_server_once(200, "text/event-stream", sse).await;
+    let server = Server::reply(Response::sse(sse));
     let cfg = ModelConfig {
         provider: "openai".into(),
         name: "local-model".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(base_url(port)),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let provider = from_config(&cfg).unwrap();
     let mut stream = provider.complete(request).await.unwrap();
     while stream.next().await.is_some() {}
-    req_rx.await.unwrap().body
+    json_body(&server.requests()[0])
 }
 
 #[tokio::test]
@@ -437,7 +361,7 @@ async fn a_local_server_is_asked_to_end_the_thinking_at_the_budget() {
         thinking_budget: Some(8000),
         ..Default::default()
     };
-    let body = body_for(|port| format!("http://127.0.0.1:{port}/v1"), request).await;
+    let body = body_for(request).await;
     assert_eq!(body["thinking_budget"], 8000, "{body}");
     assert_eq!(
         body["chat_template_kwargs"]["enable_thinking"], true,
@@ -452,7 +376,7 @@ async fn no_thinking_budget_is_sent_when_none_is_set() {
         stream: true,
         ..Default::default()
     };
-    let body = body_for(|port| format!("http://127.0.0.1:{port}/v1"), request).await;
+    let body = body_for(request).await;
     assert!(body.get("thinking_budget").is_none(), "{body}");
 }
 
@@ -547,12 +471,12 @@ async fn the_top_list_is_asked_of_a_brain_server_and_refused_of_any_other() {
     let sse = sse_body(&[
         r#"{"model":"m","policy_trace":{"prompt_token_ids":[1],"generation_token_ids":[21,22],"generation_log_probs":[-0.5,-0.75],"log_prob_temperature":1.0,"top_log_probs":2,"generation_top_ids":[[21,5],[22,6]],"generation_top_log_probs":[[-0.5,-1.5],[-0.75,-2.5]]},"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
     ]);
-    let (port, req_rx) = mock_server_once(200, "text/event-stream", sse).await;
+    let server = Server::reply(Response::sse(sse));
     let brain = ModelConfig {
         provider: "brain".into(),
         name: "m".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let request = CompletionRequest {
@@ -571,7 +495,7 @@ async fn the_top_list_is_asked_of_a_brain_server_and_refused_of_any_other() {
         }
     }
     assert_eq!(
-        req_rx.await.unwrap().body["policy_trace"],
+        json_body(&server.requests()[0])["policy_trace"],
         serde_json::json!({"top_log_probs": 2})
     );
     assert_eq!(
@@ -611,12 +535,12 @@ async fn brain_asked(
     request: CompletionRequest,
     frame: String,
 ) -> (Value, anyhow::Result<Vec<ResponseEvent>>) {
-    let (port, req_rx) = mock_server_once(200, "text/event-stream", sse_body(&[&frame])).await;
+    let server = Server::reply(Response::sse(sse_body(&[&frame])));
     let brain = ModelConfig {
         provider: "brain".into(),
         name: "m".into(),
         api_key: Some("sk-test".into()),
-        base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+        base_url: Some(format!("{}/v1", server.url())),
         ..ModelConfig::default()
     };
     let mut stream = from_config(&brain)
@@ -632,7 +556,10 @@ async fn brain_asked(
             _ => {}
         }
     }
-    (req_rx.await.unwrap().body["policy_trace"].clone(), events)
+    (
+        json_body(&server.requests()[0])["policy_trace"].clone(),
+        events,
+    )
 }
 
 /// With a support wanted, a brain server is asked for it in the policy trace (beside the top list when that is

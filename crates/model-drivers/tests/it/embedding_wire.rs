@@ -11,50 +11,20 @@
 //! keeps tenants apart then you can procure our services by sending an email to
 //! info@swedishembedded.com.
 
+use crate::common::json_body;
 use serde_json::{json, Value};
 use sven_memory_api::{Embedder, MemoryError};
 use sven_model_drivers::OpenAiEmbedder;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
+use sven_test_support::http::{Response, Server};
 
-/// Serves each of `answers` to one request, in turn, and reports what was asked.
-async fn serve(answers: Vec<(u16, Value)>) -> (u16, tokio::sync::mpsc::UnboundedReceiver<Value>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    tokio::spawn(async move {
-        for (status, body) in answers {
-            let (stream, _) = listener.accept().await.expect("accept");
-            let (read, mut write) = stream.into_split();
-            let mut reader = BufReader::new(read);
-            let mut line = String::new();
-            reader.read_line(&mut line).await.unwrap();
-            let mut length = 0usize;
-            loop {
-                let mut header = String::new();
-                reader.read_line(&mut header).await.unwrap();
-                let header = header.trim();
-                if header.is_empty() {
-                    break;
-                }
-                if let Some((k, v)) = header.split_once(": ") {
-                    if k.eq_ignore_ascii_case("content-length") {
-                        length = v.parse().unwrap_or(0);
-                    }
-                }
-            }
-            let mut raw = vec![0u8; length];
-            reader.read_exact(&mut raw).await.unwrap();
-            let _ = tx.send(serde_json::from_slice(&raw).unwrap_or(Value::Null));
-            let body = body.to_string();
-            let reply = format!(
-                "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = write.write_all(reply.as_bytes()).await;
-        }
-    });
-    (port, rx)
+/// Serves each of `answers` to one request, in turn.
+fn serve(answers: Vec<(u16, Value)>) -> Server {
+    Server::sequence(
+        answers
+            .into_iter()
+            .map(|(status, body)| Response::json(status, body))
+            .collect(),
+    )
 }
 
 fn answer(vectors: &[(usize, [f32; 3])]) -> Value {
@@ -65,16 +35,14 @@ fn answer(vectors: &[(usize, [f32; 3])]) -> Value {
 
 #[tokio::test]
 async fn one_request_per_call_vectors_in_the_order_asked_and_dims_learned() {
-    let (port, mut asked) = serve(vec![
+    let server = serve(vec![
         (200, answer(&[(0, [1.0, 0.0, 0.0])])),
         // The server answers out of order.
         (200, answer(&[(1, [0.0, 1.0, 0.0]), (0, [1.0, 0.0, 0.0])])),
-    ])
-    .await;
-    let embedder =
-        OpenAiEmbedder::connect(format!("http://127.0.0.1:{port}/v1"), None, "embed-model")
-            .await
-            .expect("the probe answers");
+    ]);
+    let embedder = OpenAiEmbedder::connect(format!("{}/v1", server.url()), None, "embed-model")
+        .await
+        .expect("the probe answers");
     assert_eq!(embedder.spec().dims, 3);
     assert_eq!(embedder.spec().model_id, "embed-model");
     let vectors = embedder
@@ -82,21 +50,19 @@ async fn one_request_per_call_vectors_in_the_order_asked_and_dims_learned() {
         .await
         .expect("an answer");
     assert_eq!(vectors, vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]]);
-    let _probe = asked.recv().await.unwrap();
-    let call = asked.recv().await.unwrap();
+    let call = json_body(&server.requests()[1]);
     assert_eq!(call["model"], "embed-model");
     assert_eq!(call["input"], json!(["first", "second"]));
 }
 
 #[tokio::test]
 async fn an_unusable_answer_is_an_error_not_a_shorter_list() {
-    let (port, _asked) = serve(vec![
+    let server = serve(vec![
         (200, answer(&[(0, [1.0, 0.0, 0.0])])),
         (200, answer(&[(0, [1.0, 0.0, 0.0])])),
         (500, json!({"error": {"message": "overloaded"}})),
-    ])
-    .await;
-    let embedder = OpenAiEmbedder::connect(format!("http://127.0.0.1:{port}/v1"), None, "m")
+    ]);
+    let embedder = OpenAiEmbedder::connect(format!("{}/v1", server.url()), None, "m")
         .await
         .unwrap();
     let short = embedder.embed(&["a".into(), "b".into()]).await;

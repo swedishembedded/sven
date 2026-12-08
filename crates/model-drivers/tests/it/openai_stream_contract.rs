@@ -21,6 +21,7 @@
 //! model listing and context-size discovery.
 
 use crate::common;
+use sven_test_support::http::{Response, Server};
 
 use std::time::Duration;
 
@@ -28,8 +29,6 @@ use futures::StreamExt;
 use serde_json::{json, Value};
 use sven_model::{CompletionRequest, Message, ModelProvider, ResponseEvent};
 use sven_model_drivers::{from_config, ModelConfig};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
 
 // ── Loopback server ───────────────────────────────────────────────────────────
 
@@ -52,98 +51,47 @@ struct Script {
     ending: Ending,
 }
 
-/// Serve `chat` for `POST .../chat/completions` and `models` for
-/// `GET .../models`; everything else is a 404. Returns the base URL.
-async fn serve(chat: Option<Script>, models: Option<Value>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}/v1", listener.local_addr().unwrap());
-    let chat = std::sync::Arc::new(std::sync::Mutex::new(chat));
-    tokio::spawn(async move {
-        loop {
-            let Ok((mut sock, _)) = listener.accept().await else {
-                return;
+/// Serve `chat` (once) for `POST .../chat/completions` and `models` for
+/// `GET .../models`; everything else is a 404.
+fn serve(chat: Option<Script>, models: Option<Value>) -> Server {
+    let chat = std::sync::Mutex::new(chat);
+    Server::start(move |request| {
+        let is_chat = request.method == "POST" && request.path.contains("/chat/completions");
+        if is_chat {
+            return match chat.lock().unwrap().take() {
+                Some(script) => script.into_response(),
+                None => Response::json(404, "{}"),
             };
-            let chat = std::sync::Arc::clone(&chat);
-            let models = models.clone();
-            tokio::spawn(async move {
-                let head = read_request(&mut sock).await;
-                let line = head.lines().next().unwrap_or_default().to_string();
-                if line.starts_with("POST") && line.contains("/chat/completions") {
-                    let script = chat.lock().unwrap().take();
-                    match script {
-                        Some(s) if matches!(s.ending, Ending::Whole) => {
-                            let body = String::from_utf8(s.segments.concat()).unwrap();
-                            write_plain(&mut sock, 200, &body).await;
-                        }
-                        Some(s) => write_chunked(&mut sock, s).await,
-                        None => write_plain(&mut sock, 404, "{}").await,
-                    }
-                } else if line.starts_with("GET") && line.contains("/v1/models") {
-                    match models {
-                        Some(m) => write_plain(&mut sock, 200, &m.to_string()).await,
-                        None => write_plain(&mut sock, 404, "{}").await,
-                    }
-                } else {
-                    write_plain(&mut sock, 404, "{}").await;
-                }
-            });
         }
-    });
-    base
-}
-
-/// Read one HTTP request (head and any body) and return the head.
-async fn read_request(sock: &mut tokio::net::TcpStream) -> String {
-    let mut buf = Vec::new();
-    let mut tmp = [0u8; 4096];
-    loop {
-        let n = sock.read(&mut tmp).await.unwrap_or(0);
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&tmp[..n]);
-        let text = String::from_utf8_lossy(&buf).to_string();
-        if let Some(end) = text.find("\r\n\r\n") {
-            let len = text
-                .lines()
-                .find_map(|l| {
-                    l.to_lowercase()
-                        .strip_prefix("content-length: ")
-                        .map(str::to_string)
-                })
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            if buf.len() >= end + 4 + len {
-                break;
+        match &models {
+            Some(models) if request.method == "GET" && request.path.contains("/v1/models") => {
+                Response::json(200, models)
             }
+            _ => Response::json(404, "{}"),
+        }
+    })
+}
+
+/// The `/v1` base URL of `server`.
+fn base_url(server: &Server) -> String {
+    format!("{}/v1", server.url())
+}
+
+impl Script {
+    fn into_response(self) -> Response {
+        match self.ending {
+            Ending::Whole => {
+                Response::json(200, String::from_utf8(self.segments.concat()).unwrap())
+            }
+            Ending::Complete | Ending::Abort => Response::new(200)
+                .header("Content-Type", "text/event-stream")
+                .chunked(
+                    self.segments,
+                    Duration::from_millis(5),
+                    matches!(self.ending, Ending::Complete),
+                ),
         }
     }
-    String::from_utf8_lossy(&buf).to_string()
-}
-
-async fn write_plain(sock: &mut tokio::net::TcpStream, status: u16, body: &str) {
-    let resp = format!(
-        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = sock.write_all(resp.as_bytes()).await;
-}
-
-async fn write_chunked(sock: &mut tokio::net::TcpStream, script: Script) {
-    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
-    let _ = sock.write_all(head.as_bytes()).await;
-    for seg in &script.segments {
-        let mut frame = format!("{:x}\r\n", seg.len()).into_bytes();
-        frame.extend_from_slice(seg);
-        frame.extend_from_slice(b"\r\n");
-        let _ = sock.write_all(&frame).await;
-        let _ = sock.flush().await;
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    if matches!(script.ending, Ending::Complete) {
-        let _ = sock.write_all(b"0\r\n\r\n").await;
-    }
-    let _ = sock.shutdown().await;
 }
 
 /// SSE `data:` frame for a JSON value.
@@ -198,7 +146,8 @@ async fn run(script: Script) -> Vec<anyhow::Result<ResponseEvent>> {
 
 /// Run one completion, asking for a stream or not, to the end of the answer.
 async fn run_asking(script: Script, stream: bool) -> Vec<anyhow::Result<ResponseEvent>> {
-    let base = serve(Some(script), None).await;
+    let server = serve(Some(script), None);
+    let base = base_url(&server);
     let mut stream = provider(&base)
         .complete(CompletionRequest {
             messages: vec![Message::user("go")],
@@ -678,7 +627,8 @@ fn model_list() -> Value {
 #[tokio::test]
 async fn the_served_models_are_listed() {
     common::isolate_model_cache();
-    let base = serve(None, Some(model_list())).await;
+    let server = serve(None, Some(model_list()));
+    let base = base_url(&server);
     let models = provider(&base).list_models().await.unwrap();
     let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
     assert!(
@@ -712,7 +662,8 @@ fn provider_named(name: &str, base: &str) -> Box<dyn ModelProvider> {
 #[tokio::test]
 async fn a_successful_listing_feeds_the_catalog_for_any_openai_compatible_provider() {
     common::isolate_model_cache();
-    let base = serve(None, Some(priced_list())).await;
+    let server = serve(None, Some(priced_list()));
+    let base = base_url(&server);
     let groq = provider_named("groq", &base);
     groq.list_models().await.unwrap();
 
@@ -730,10 +681,12 @@ async fn a_successful_listing_feeds_the_catalog_for_any_openai_compatible_provid
 #[tokio::test]
 async fn a_failed_listing_is_an_error_and_leaves_the_catalog_as_it_was() {
     common::isolate_model_cache();
-    let ok = serve(None, Some(priced_list())).await;
+    let ok_server = serve(None, Some(priced_list()));
+    let ok = base_url(&ok_server);
     provider_named("cerebras", &ok).list_models().await.unwrap();
 
-    let refusing = serve(None, None).await;
+    let refusing_server = serve(None, None);
+    let refusing = base_url(&refusing_server);
     let result = provider_named("cerebras", &refusing).list_models().await;
     assert!(result.is_err(), "no invented list in place of the answer");
     assert!(sven_model::catalog::lookup("cerebras", "listed-priced").is_some());
@@ -743,7 +696,8 @@ async fn a_failed_listing_is_an_error_and_leaves_the_catalog_as_it_was() {
 async fn the_context_size_is_read_from_the_models_list_by_model_id() {
     // `context_window` is what hosted OpenAI-compatible endpoints other than
     // OpenRouter report; the model asked about, not the first one, decides.
-    let base = serve(None, Some(model_list())).await;
+    let server = serve(None, Some(model_list()));
+    let base = base_url(&server);
     assert_eq!(provider(&base).probe_context_window().await, Some(4096));
 }
 
@@ -751,7 +705,8 @@ async fn the_context_size_is_read_from_the_models_list_by_model_id() {
 async fn context_length_and_max_model_len_are_still_understood() {
     for field in ["context_length", "max_model_len"] {
         let list = json!({"data": [{"id": "m", field: 2048}]});
-        let base = serve(None, Some(list)).await;
+        let server = serve(None, Some(list));
+        let base = base_url(&server);
         assert_eq!(
             provider(&base).probe_context_window().await,
             Some(2048),

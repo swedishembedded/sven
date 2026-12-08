@@ -10,10 +10,10 @@
 //! says what to change when it cannot.
 
 use crate::common;
+use sven_test_support::http::unused_addr;
 
 use common::{list, Server};
 use sven_model_drivers::{check_provider, ModelConfig, ProviderReport, Verdict};
-use tokio::net::TcpListener;
 
 fn verdict(report: &ProviderReport, name: &str) -> Verdict {
     report
@@ -38,14 +38,12 @@ async fn a_served_model_with_tools_is_ready() {
 
 #[tokio::test]
 async fn a_server_that_does_not_answer_fails_the_endpoint_check() {
-    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let cfg = ModelConfig {
         provider: "ollama".into(),
         name: "m".into(),
-        base_url: Some(format!("http://{}/v1", closed.local_addr().unwrap())),
+        base_url: Some(format!("http://{}/v1", unused_addr())),
         ..ModelConfig::default()
     };
-    drop(closed);
     let report = check_provider(&cfg).await;
     assert!(!report.ready());
     assert_eq!(verdict(&report, "endpoint"), Verdict::Fail);

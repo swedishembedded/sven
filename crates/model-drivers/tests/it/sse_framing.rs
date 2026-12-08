@@ -16,61 +16,20 @@
 //! contract: a change to how a driver frames the stream changes it.
 
 use std::time::Duration;
+use sven_test_support::http::{Response, Server};
 
 use futures::StreamExt;
 use sven_model::{CompletionRequest, Message};
 use sven_model_drivers::{from_config, ModelConfig};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
 
 /// The transport splits the body every this many bytes, so the splits land
 /// inside multi-byte characters, inside `\r\n` and inside `data:`.
 const PIECE: usize = 5;
 
-/// Serves `body` to one request, `PIECE` bytes per write, and closes the
-/// connection to end it (no `Content-Length`). Returns the base URL.
-async fn serve_in_pieces(body: &'static str) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base_url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        stream.set_nodelay(true).unwrap();
-        read_request(&mut stream).await;
-        stream
-            .write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
-            )
-            .await
-            .unwrap();
-        for piece in body.as_bytes().chunks(PIECE) {
-            stream.write_all(piece).await.unwrap();
-            stream.flush().await.unwrap();
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    });
-    base_url
-}
-
-/// Reads one request's head and its `Content-Length` body.
-async fn read_request(stream: &mut tokio::net::TcpStream) {
-    let mut seen = Vec::new();
-    let mut buf = [0u8; 4096];
-    loop {
-        let n = stream.read(&mut buf).await.unwrap();
-        assert!(n > 0, "the client closed before sending its request");
-        seen.extend_from_slice(&buf[..n]);
-        let Some(end) = seen.windows(4).position(|w| w == b"\r\n\r\n") else {
-            continue;
-        };
-        let head = String::from_utf8_lossy(&seen[..end]).to_ascii_lowercase();
-        let length: usize = head
-            .lines()
-            .find_map(|l| l.strip_prefix("content-length:"))
-            .map_or(0, |v| v.trim().parse().unwrap());
-        if seen.len() >= end + 4 + length {
-            return;
-        }
-    }
+/// Serves `body` to every request, `PIECE` bytes per write, and closes the
+/// connection to end it (no `Content-Length`).
+fn serve_in_pieces(body: &'static str) -> Server {
+    Server::reply(Response::sse(body).in_pieces(PIECE, Duration::from_millis(1)))
 }
 
 /// Every event `provider` emits for one request, as debug text.
@@ -111,7 +70,7 @@ fn config(provider: &str, model: &str, base_url: String) -> ModelConfig {
 
 #[tokio::test]
 async fn anthropic_reads_a_stream_split_anywhere() {
-    let base = serve_in_pieces(concat!(
+    let server = serve_in_pieces(concat!(
         "event: message_start\r\n",
         "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}\r\n\r\n",
         ": keep-alive\n\n",
@@ -122,52 +81,48 @@ async fn anthropic_reads_a_stream_split_anywhere() {
         "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":7}}\n\n",
         "event: message_stop\n",
         "data: {\"type\":\"message_stop\"}\n\n",
-    ))
-    .await;
-    let got = events(config("anthropic", "claude-test", base)).await;
+    ));
+    let got = events(config("anthropic", "claude-test", server.url())).await;
     assert_eq!(got, ANTHROPIC);
 }
 
 #[tokio::test]
 async fn google_reads_a_stream_split_anywhere() {
-    let base = serve_in_pieces(concat!(
+    let server = serve_in_pieces(concat!(
         ": keep-alive\n\n",
         "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"café 中 🎉\"}]}}]}\r\n\r\n",
         "data: not json\n\n",
         "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n",
         "data: {\"usageMetadata\":{\"promptTokenCount\":9,\"candidatesTokenCount\":4}}\n\n",
         "data: [DONE]\n\n",
-    ))
-    .await;
-    let got = events(config("google", "gemini-test", base)).await;
+    ));
+    let got = events(config("google", "gemini-test", server.url())).await;
     assert_eq!(got, GOOGLE);
 }
 
 #[tokio::test]
 async fn cohere_reads_a_stream_split_anywhere() {
-    let base = serve_in_pieces(concat!(
+    let server = serve_in_pieces(concat!(
         "event: content-delta\r\n",
         "data: {\"type\":\"content-delta\",\"delta\":{\"message\":{\"content\":{\"text\":\"café 中 🎉\"}}}}\r\n\r\n",
         ": keep-alive\n\n",
         "data: not json\n\n",
         "data: {\"type\":\"message-end\",\"delta\":{\"finish_reason\":\"COMPLETE\",\"usage\":{\"tokens\":{\"input_tokens\":3,\"output_tokens\":2}}}}\n\n",
         "data: [DONE]\n\n",
-    ))
-    .await;
-    let got = events(config("cohere", "command-test", base)).await;
+    ));
+    let got = events(config("cohere", "command-test", server.url())).await;
     assert_eq!(got, COHERE);
 }
 
 #[tokio::test]
 async fn openai_reads_a_stream_split_anywhere() {
-    let base = serve_in_pieces(concat!(
+    let server = serve_in_pieces(concat!(
         ": keep-alive\n\n",
         "data: {\"model\":\"served-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"café 中 🎉\"}}]}\r\n\r\n",
         "data:{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
         "data: [DONE]",
-    ))
-    .await;
-    let mut got = events(config("openai", "gpt-test", format!("{base}/v1"))).await;
+    ));
+    let mut got = events(config("openai", "gpt-test", format!("{}/v1", server.url()))).await;
     // Every chunk that completes a line but no event yields an empty
     // `TextDelta` (the stall watchdog's sign of life), so how many there are
     // depends on where the transport split the body, not on the driver.

@@ -6,8 +6,7 @@
 
 use super::*;
 use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use sven_test_support::http::{unused_addr, Response, Server};
 
 fn model(id: &str, ctx: Option<u32>) -> ServedModel {
     ServedModel {
@@ -24,47 +23,42 @@ fn adapter(id: &str, digest: &str) -> Option<AdapterRef> {
     })
 }
 
-/// Serve `body` as the answer to every request, forever, on a loopback port.
-async fn serve(body: String) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        loop {
-            let Ok((mut stream, _)) = listener.accept().await else {
-                return;
-            };
-            let body = body.clone();
-            tokio::spawn(async move {
-                let mut buf = [0u8; 4096];
-                let _ = stream.read(&mut buf).await;
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(resp.as_bytes()).await;
-            });
+/// A loopback server and the `/v1` URL a client is pointed at; the server
+/// runs for as long as this is held.
+struct Endpoint {
+    url: String,
+    _server: Server,
+}
+
+impl std::ops::Deref for Endpoint {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.url
+    }
+}
+
+impl Endpoint {
+    fn new(server: Server) -> Self {
+        Self {
+            url: format!("{}/v1", server.url()),
+            _server: server,
         }
-    });
-    url
+    }
+}
+
+/// Serve `body` as the answer to every request, forever.
+fn serve(body: String) -> Endpoint {
+    Endpoint::new(Server::reply(Response::json(200, body)))
 }
 
 /// A loopback address that accepts connections and never answers.
-async fn silent() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        let mut held = Vec::new();
-        while let Ok((stream, _)) = listener.accept().await {
-            held.push(stream);
-        }
-    });
-    url
+fn silent() -> Endpoint {
+    Endpoint::new(Server::reply(Response::silent()))
 }
 
 /// A loopback address nothing listens on.
-async fn closed() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    format!("http://{}/v1", listener.local_addr().unwrap())
+fn closed() -> String {
+    format!("http://{}/v1", unused_addr())
 }
 
 fn candidate(driver: &str, url: &str) -> (String, String, Option<String>) {
@@ -231,10 +225,10 @@ fn a_probe_is_trusted_for_the_ttl_and_stale_after() {
 #[tokio::test]
 async fn zero_config_picks_the_first_responder_in_priority_order() {
     let body = |id: &str| json!({"data": [{"id": id}]}).to_string();
-    let (second, third) = (serve(body("second")).await, serve(body("third")).await);
+    let (second, third) = (serve(body("second")), serve(body("third")));
     let found = probe_endpoints(
         vec![
-            candidate("brain", &closed().await),
+            candidate("brain", &closed()),
             candidate("ollama", &second),
             candidate("vllm", &third),
         ],
@@ -248,15 +242,15 @@ async fn zero_config_picks_the_first_responder_in_priority_order() {
 
 #[tokio::test]
 async fn zero_config_ignores_a_server_that_serves_nothing() {
-    let empty = serve(json!({"data": []}).to_string()).await;
+    let empty = serve(json!({"data": []}).to_string());
     let found = probe_endpoints(vec![candidate("ollama", &empty)], Duration::from_secs(1)).await;
     assert!(found.is_none());
 }
 
 #[tokio::test]
 async fn an_unresponsive_candidate_costs_one_timeout_not_the_wait_for_it() {
-    let hung = silent().await;
-    let live = serve(json!({"data": [{"id": "m"}]}).to_string()).await;
+    let hung = silent();
+    let live = serve(json!({"data": [{"id": "m"}]}).to_string());
     let started = Instant::now();
     let found = probe_endpoints(
         vec![candidate("brain", &hung), candidate("ollama", &live)],
@@ -270,7 +264,7 @@ async fn an_unresponsive_candidate_costs_one_timeout_not_the_wait_for_it() {
 
 #[tokio::test]
 async fn fetching_from_a_silent_server_gives_up_at_the_timeout() {
-    let hung = silent().await;
+    let hung = silent();
     let started = Instant::now();
     let got = fetch_served_models(models_request(&hung, None), Duration::from_millis(200)).await;
     assert!(got.is_none());
@@ -279,11 +273,11 @@ async fn fetching_from_a_silent_server_gives_up_at_the_timeout() {
 
 #[tokio::test]
 async fn a_configured_name_is_never_replaced() {
-    let url = serve(json!({"data": [{"id": "other"}]}).to_string()).await;
+    let url = serve(json!({"data": [{"id": "other"}]}).to_string());
     let cfg = ModelConfig {
         provider: "ollama".into(),
         name: "mine".into(),
-        base_url: Some(url),
+        base_url: Some(url.to_string()),
         ..ModelConfig::default()
     };
     assert_eq!(resolve_empty_model_name(&cfg).await.name, "mine");
@@ -294,7 +288,7 @@ async fn an_unreachable_server_leaves_the_name_empty() {
     let cfg = ModelConfig {
         provider: "ollama".into(),
         name: String::new(),
-        base_url: Some(closed().await),
+        base_url: Some(closed()),
         ..ModelConfig::default()
     };
     assert_eq!(resolve_empty_model_name(&cfg).await.name, "");
@@ -528,9 +522,8 @@ async fn a_signed_in_start_uses_the_accounts_default_model() {
         json!({"data": [{"id": "first", "context_length": 8192}, {"id": "deepseek/deepseek-v4.1-flash"}],
                "default_model": "deepseek/deepseek-v4.1-flash"})
         .to_string(),
-    )
-    .await;
-    let cfg = resolve_sven_default(&signed_in_start(url, None)).await;
+    );
+    let cfg = resolve_sven_default(&signed_in_start(url.to_string(), None)).await;
     assert_eq!(cfg.name, "deepseek/deepseek-v4.1-flash");
     assert!(cfg.detection_fallback.is_none());
 }
@@ -542,10 +535,11 @@ async fn without_a_listed_default_the_list_chooses() {
     let url = serve(
         json!({"data": [{"id": "chat", "context_length": 8192}], "default_model": "gone"})
             .to_string(),
-    )
-    .await;
+    );
     assert_eq!(
-        resolve_sven_default(&signed_in_start(url, None)).await.name,
+        resolve_sven_default(&signed_in_start(url.to_string(), None))
+            .await
+            .name,
         "chat"
     );
 }
@@ -558,7 +552,7 @@ async fn an_unreachable_server_yields_to_the_reserve() {
         name: "claude-sonnet-4-6".into(),
         ..ModelConfig::default()
     };
-    let cfg = resolve_sven_default(&signed_in_start(closed().await, Some(reserve))).await;
+    let cfg = resolve_sven_default(&signed_in_start(closed(), Some(reserve))).await;
     assert_eq!(
         (cfg.provider.as_str(), cfg.name.as_str()),
         ("anthropic", "claude-sonnet-4-6")
@@ -574,8 +568,7 @@ async fn every_openai_compatible_driver_learns_what_its_server_accepts() {
     let url = serve(
         json!({"data": [{"id": "vl", "architecture": {"input_modalities": ["text", "image"]}}]})
             .to_string(),
-    )
-    .await;
+    );
     for driver in [
         "openai",
         "vllm",
@@ -590,7 +583,7 @@ async fn every_openai_compatible_driver_learns_what_its_server_accepts() {
         let cfg = ModelConfig {
             provider: driver.into(),
             name: "vl".into(),
-            base_url: Some(url.clone()),
+            base_url: Some(url.to_string()),
             api_key: Some("k".into()),
             ..ModelConfig::default()
         };
@@ -611,7 +604,7 @@ async fn a_server_that_cannot_be_asked_leaves_the_input_modalities_unreported() 
     let cfg = ModelConfig {
         provider: "openai".into(),
         name: "vl".into(),
-        base_url: Some(closed().await),
+        base_url: Some(closed()),
         api_key: Some("k".into()),
         ..ModelConfig::default()
     };
@@ -621,10 +614,9 @@ async fn a_server_that_cannot_be_asked_leaves_the_input_modalities_unreported() 
 
     let text_only = serve(
         json!({"data": [{"id": "vl", "architecture": {"input_modalities": ["text"]}}]}).to_string(),
-    )
-    .await;
+    );
     let cfg = ModelConfig {
-        base_url: Some(text_only),
+        base_url: Some(text_only.to_string()),
         ..cfg
     };
     let client = crate::from_config_probed(&cfg).await.unwrap();
