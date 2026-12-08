@@ -320,7 +320,7 @@ async fn manual_approval_asks_about_a_memory_write_but_not_the_todo_list() {
             Arc::new(tokio::sync::Mutex::new(Vec::new())),
             event_tx,
         )),
-        Arc::new(sven_bootstrap::MemoryTool::new(
+        Arc::new(sven_tools_ctx::MemoryTool::new(
             Some(memory_file),
             sven_workspace::SharedKnowledge::empty(),
         )),

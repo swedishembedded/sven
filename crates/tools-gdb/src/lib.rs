@@ -50,6 +50,26 @@ pub use stop::GdbStopTool;
 #[cfg(all(unix, feature = "mi"))]
 pub use wait_stopped::GdbWaitStoppedTool;
 
+/// Registers this package's tool on `registry`: the compound `gdb` tool,
+/// with a debugging session of its own, configured by `config` (the
+/// `tools.gdb` section). `commands` refuses the host commands
+/// `tools.deny_patterns` refuses the shell, and `paths` resolves the files
+/// it loads, as the session's file tools resolve theirs.
+#[cfg(all(unix, feature = "mi"))]
+pub fn register(
+    registry: &mut sven_tool_registry::ToolRegistry,
+    config: &GdbConfig,
+    commands: sven_tool_registry::ToolPolicy,
+    paths: sven_tool_api::PathScope,
+) {
+    let session = std::sync::Arc::new(tokio::sync::Mutex::new(GdbSessionState::default()));
+    registry.register(
+        GdbTool::new(session, config.clone())
+            .with_command_policy(std::sync::Arc::new(commands))
+            .with_scope(paths),
+    );
+}
+
 // ─── OutputCategory contract tests ───────────────────────────────────────────
 //
 // Pins each tool's declared `OutputCategory`: the executor's truncation

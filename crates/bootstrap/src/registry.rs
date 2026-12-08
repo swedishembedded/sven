@@ -35,8 +35,6 @@ use sven_tools_ctx::{ChunkExpandTool, ChunkExpander, ContextStore};
 #[cfg(feature = "media")]
 use sven_tools_fs::AttachFileTool;
 use sven_tools_fs::{EditFileTool, FindFileTool, OutputBufferStore, ReadFileTool, WriteTool};
-#[cfg(all(unix, feature = "gdb"))]
-use sven_tools_gdb::GdbSessionState;
 use sven_tools_media::consent::SharingConsent;
 
 pub(crate) use crate::questions::register_ask_question;
@@ -49,8 +47,6 @@ use sven_turn::AgentRuntimeContext;
 use crate::context::{Questions, ToolSetProfile};
 use crate::context_tool::ContextTool;
 use crate::task_tool::{ChildApprover, TaskTool};
-#[cfg(all(unix, feature = "gdb"))]
-use crate::GdbTool;
 
 mod completion;
 mod detached;
@@ -754,14 +750,7 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
         // Compound GDB tool: start_server|connect|command|interrupt|wait_stopped|status|stop
         // GDB tools use Unix signal APIs and are only available on Unix platforms.
         #[cfg(all(unix, feature = "gdb"))]
-        {
-            let gdb_state = Arc::new(Mutex::new(GdbSessionState::default()));
-            reg.register(
-                GdbTool::new(gdb_state, cfg.tools.gdb.clone())
-                    .with_command_policy(Arc::new(cfg.tools.policy()))
-                    .with_scope(paths.clone()),
-            );
-        }
+        sven_tools_gdb::register(reg, &cfg.tools.gdb, cfg.tools.policy(), paths.clone());
     } else {
         // Suppress the unused warnings for what only those tools take.
         let _ = (tool_event_tx, expansion, model);

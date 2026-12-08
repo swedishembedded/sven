@@ -54,6 +54,24 @@ and `sven-tool-registry` the registry, and neither holds a concrete tool.
 6. Tests: a unit test, and a bats case in `tests/e2e/basic/` if it has headless
    output.
 
+## Add a tool package
+
+A new `sven-tools-*` crate whose tools a build can leave out:
+
+1. The crate, with a `register(registry, ...)` function that builds and
+   registers its tools from its own configuration section and what the
+   session lends it (paths, command policy); see `sven_tools_gdb::register`.
+2. The workspace member in `Cargo.toml` and its tier in `architecture.toml`.
+3. `bootstrap/Cargo.toml`: the optional dependency and the feature that turns
+   it on (in `default` if every build should have it); the root `Cargo.toml`
+   forwards the feature to the binary, which takes bootstrap without its
+   defaults.
+4. Its configuration section, if any, in `bootstrap/src/config/tools.rs`.
+5. One `register` call, behind the feature, in `bootstrap/src/registry.rs`:
+   every session and `sven tool` get the tools from there, and the pinned
+   tool sets in its tests name them.
+6. Its row in `.agents/skills/repo-structure/SKILL.md`.
+
 ## Change which tool definitions a request carries
 
 `ToolRegistry::offer` (`tool-registry/src/disclosure.rs`) is the one place that

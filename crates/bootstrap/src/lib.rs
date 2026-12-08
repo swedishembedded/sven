@@ -90,10 +90,5 @@ pub use ui_test_dispatch::{
     dispatch_ui_test_step, StateReporter, UiTestDevice, UiTestDispatchOverrides,
 };
 
-// Re-export compound tools for convenience.
-pub use sven_tools_ctx::MemoryTool;
-#[cfg(all(unix, feature = "gdb"))]
-pub use sven_tools_gdb::GdbTool;
-
 // Re-export OutputBufferStore so frontends can access it via sven-bootstrap.
 pub use sven_tools_fs::OutputBufferStore;
