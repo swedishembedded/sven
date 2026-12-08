@@ -76,10 +76,25 @@ pub struct Reachable {
     pub problems: Vec<SourceProblem>,
 }
 
-/// Ask every source this user can reach for its models.
-pub async fn reachable_models(providers: &Providers) -> Reachable {
+/// Which sources [`reachable_models`] asks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sources {
+    /// Every source this user can reach: the local servers running on this
+    /// host, the `providers:` entries, and every hosted provider with a
+    /// stored key or a sign-in.
+    #[default]
+    User,
+    /// The `providers:` entries alone: nothing is found on the host or in
+    /// the user's key and sign-in stores, so what is listed depends only on
+    /// the configuration given.
+    Configured,
+}
+
+/// Ask every source of `scope` for its models.
+pub async fn reachable_models(providers: &Providers, scope: Sources) -> Reachable {
+    let found_here = scope == Sources::User;
     let mut sources: Vec<(String, ModelConfig, bool)> = Vec::new();
-    for id in LOCAL_DRIVERS {
+    for id in LOCAL_DRIVERS.into_iter().filter(|_| found_here) {
         let cfg = ModelConfig {
             provider: id.to_string(),
             name: String::new(),
@@ -93,7 +108,12 @@ pub async fn reachable_models(providers: &Providers) -> Reachable {
     for alias in aliases {
         sources.push((alias.clone(), providers[alias].to_model_config(""), true));
     }
-    for id in crate::sven_service::keyed_providers() {
+    let keyed = if found_here {
+        crate::sven_service::keyed_providers()
+    } else {
+        Vec::new()
+    };
+    for id in keyed {
         if !LOCAL_DRIVERS.contains(&id.as_str()) && registry::get_driver(&id).is_some() {
             let cfg = ModelConfig {
                 provider: id.clone(),
@@ -213,4 +233,30 @@ pub(crate) fn shown(url: &str) -> String {
 /// The served model `id`, when `models` has it.
 pub(crate) fn find<'a>(models: &'a [ServedModel], id: &str) -> Option<&'a ServedModel> {
     models.iter().find(|m| m.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `Configured` asks the `providers:` entries and nothing else: the
+    /// local servers and stored keys of whoever runs it add no model and no
+    /// problem.
+    #[tokio::test]
+    async fn configured_sources_are_the_providers_entries_alone() {
+        // A port nothing listens on: the entry is asked and does not answer.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}/v1", closed.local_addr().unwrap());
+        drop(closed);
+        let providers: Providers = serde_yaml::from_str(&format!(
+            "mine:\n  name: openai\n  base_url: {base_url}\n  api_key: k\n"
+        ))
+        .unwrap();
+
+        let found = reachable_models(&providers, Sources::Configured).await;
+
+        assert!(found.models.is_empty(), "{:?}", found.models);
+        let asked: Vec<&str> = found.problems.iter().map(|p| p.source.as_str()).collect();
+        assert_eq!(asked, ["mine"]);
+    }
 }

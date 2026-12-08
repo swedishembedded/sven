@@ -21,6 +21,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use sven_document::{match_model, Candidate, MatchError};
 use sven_model::ModelProvider;
+use sven_model_drivers::reachable::Sources;
 use sven_tools_document::{NoOcrModel, OcrModel, OcrModels};
 
 use crate::config::OcrConfig;
@@ -62,6 +63,9 @@ pub struct ConfigOcrModels {
     /// The model the person prefers, as their service names it with each
     /// message; tried before `ocr.model`.
     preferred: Option<sven_tool_api::preference::PreferredModel>,
+    /// Where OCR models are discovered: by default everywhere this user can
+    /// reach, the host's local servers and stored keys included.
+    sources: Sources,
 }
 
 impl ConfigOcrModels {
@@ -69,7 +73,15 @@ impl ConfigOcrModels {
         Self {
             config,
             preferred: None,
+            sources: Sources::User,
         }
+    }
+
+    /// Discovers OCR models in `sources` only.
+    #[must_use]
+    pub fn discovering_in(mut self, sources: Sources) -> Self {
+        self.sources = sources;
+        self
     }
 
     /// Reads documents nobody named a model for with the model `preferred`
@@ -103,7 +115,9 @@ impl ConfigOcrModels {
                 alias: None,
             });
         }
-        let found = sven_model_drivers::reachable::reachable_models(&self.config.providers).await;
+        let found =
+            sven_model_drivers::reachable::reachable_models(&self.config.providers, self.sources)
+                .await;
         for m in found.models {
             if m.id.to_lowercase().contains("ocr") && !out.iter().any(|c| c.spec == m.reference) {
                 out.push(Candidate {
@@ -324,6 +338,12 @@ impl OcrModels for ConfigOcrModels {
 mod tests {
     use super::*;
 
+    /// Resolves OCR models from `config` alone: the servers and keys of the
+    /// host running the tests are never asked.
+    fn resolver(config: Config) -> ConfigOcrModels {
+        ConfigOcrModels::new(config).discovering_in(Sources::Configured)
+    }
+
     /// A session of the sven service (as `sven rc` gives one): its endpoint
     /// and key, and the conversation its calls are for.
     async fn signed_in() -> (sven_tools_media::fake::Fake, Config) {
@@ -340,7 +360,7 @@ mod tests {
     #[tokio::test]
     async fn a_session_of_the_service_reads_documents_with_a_vision_model_it_lists() {
         let (_fake, config) = signed_in().await;
-        let models = ConfigOcrModels::new(config);
+        let models = resolver(config);
         // By its id, as `models` lists it, and by a loose name.
         for wanted in ["vision/a", "vision a"] {
             let model = models
@@ -366,7 +386,7 @@ mod tests {
             fake.base_url
         ))
         .unwrap();
-        let model = ConfigOcrModels::new(config)
+        let model = resolver(config)
             .resolve(Some("or/vision/a"))
             .await
             .unwrap_or_else(|e| panic!("{e:?}"));
@@ -381,7 +401,7 @@ mod tests {
         let (_fake, mut config) = signed_in().await;
         config.ocr.model = Some("openai/tts".into());
         let preferred = sven_tool_api::preference::PreferredModel::default();
-        let models = ConfigOcrModels::new(config).preferring(preferred.clone());
+        let models = resolver(config).preferring(preferred.clone());
         preferred.set(Some("vision/a"));
         let model = models
             .resolve(None)
@@ -398,7 +418,7 @@ mod tests {
     #[tokio::test]
     async fn without_a_name_a_session_of_the_service_never_picks_an_arbitrary_vision_model() {
         let (_fake, config) = signed_in().await;
-        match ConfigOcrModels::new(config).resolve(None).await {
+        match resolver(config).resolve(None).await {
             Err(NoOcrModel::Unavailable { reason }) => {
                 assert!(reason.contains("name a model"), "{reason}");
             }

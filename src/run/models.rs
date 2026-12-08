@@ -23,7 +23,11 @@ pub(crate) async fn list_models_cmd(
             anyhow::bail!("Invalid provider: {prov}");
         }
     }
-    let mut found = sven_model_drivers::reachable::reachable_models(&config.providers).await;
+    let mut found = sven_model_drivers::reachable::reachable_models(
+        &config.providers,
+        sven_model_drivers::reachable::Sources::User,
+    )
+    .await;
     if let Some(prov) = provider_filter {
         found.models.retain(|m| m.source == prov);
         found.problems.retain(|p| p.source == prov);
