@@ -53,8 +53,10 @@ use crate::task_tool::{ChildApprover, TaskTool};
 use crate::GdbTool;
 
 mod completion;
+mod detached;
 mod documents;
 pub(crate) use completion::{complete, Completion, DeferredDisclosure};
+pub use detached::detached_tool_registry;
 
 // ── Integration tool providers ────────────────────────────────────────────────
 

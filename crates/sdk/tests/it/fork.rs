@@ -330,6 +330,57 @@ async fn a_call_the_runtime_refused_for_garbled_arguments_replays_as_that_refusa
     ));
 }
 
+/// A tool the configuration disables is one the recorded session never had:
+/// a replay does not run it either, and the fork is refused before the tool
+/// touches the fork's tree.
+#[tokio::test]
+async fn a_replay_never_runs_a_tool_the_configuration_disables() {
+    let transcript = vec![
+        Turn::User {
+            text: "write it".into(),
+        },
+        Turn::Assistant {
+            text: String::new(),
+            tool_calls: vec![sven_sdk::ToolCallRecord {
+                id: "c1".into(),
+                name: "write_file".into(),
+                arguments: r#"{"path":"out.txt","text":"x"}"#.into(),
+            }],
+        },
+        Turn::ToolResult {
+            call_id: "c1".into(),
+            text: "unknown tool: write_file".into(),
+        },
+    ];
+    let tree = tempfile::tempdir().expect("a tree");
+    base(tree.path(), "alpha");
+    let recorded = RecordedState::observed(sven_sdk::fork::transcript_digest(&transcript));
+    let mut config = sven_sdk::config::Config::default();
+    config.tools.disabled = vec!["write_file".into()];
+    let teacher = Arc::new(ScriptedMockProvider::new(vec![says("unused")]));
+    let engine = Engine::builder()
+        .config(config)
+        .model_provider(teacher as Arc<_>)
+        .toolset(Toolset::coding())
+        .project_root(tree.path())
+        .build()
+        .expect("an engine builds");
+
+    let refused = engine
+        .fork(&Fork::new(transcript, tree.path(), recorded))
+        .await;
+
+    assert!(
+        !tree.path().join("out.txt").exists(),
+        "the disabled tool ran"
+    );
+    match refused {
+        Err(ForkError::UnknownTool { tool, .. }) => assert_eq!(tool, "write_file"),
+        Err(other) => panic!("refused for another reason: {other}"),
+        Ok(_) => panic!("a call to a disabled tool was replayed"),
+    }
+}
+
 #[test]
 fn a_call_with_no_recorded_result_cannot_be_forked() {
     let mut transcript = vec![Turn::User {

@@ -23,7 +23,7 @@ use anyhow::Context as _;
 use tokio::sync::mpsc;
 
 use sven_bootstrap::Config;
-use sven_bootstrap::{build_tool_registry, RuntimeContext, ToolSetProfile};
+use sven_bootstrap::{detached_tool_registry, RuntimeContext, ToolSetProfile};
 use sven_frontend::{SessionController, SessionOptions, SessionSpec};
 use sven_machines::AgentEvent;
 use sven_model::Message;
@@ -114,33 +114,29 @@ impl KernelAgent {
     /// Build a standalone [`ToolRegistry`] for tool-call replay
     /// (`--rerun-toolcalls`). The kernel builds its own registry internally per
     /// turn; replay only needs a functional registry to re-execute the recorded
-    /// calls with fresh results, so a fresh Full-profile registry suffices.
+    /// calls with fresh results, so a fresh Full-profile registry suffices,
+    /// held to the configuration's `tools.disabled` and `tools.only` as every
+    /// session is.
     pub fn build_tool_registry(&self) -> anyhow::Result<Arc<ToolRegistry>> {
         let model = sven_model_drivers::from_config(&self.model_cfg)
             .context("failed to initialise model provider")?;
-        let model: Arc<dyn sven_model::ModelProvider> = Arc::from(model);
-        let mode_lock = Arc::new(tokio::sync::Mutex::new(AgentMode::Agent));
-        let (tool_event_tx, _tool_event_rx) = mpsc::channel::<sven_tool_api::events::ToolEvent>(64);
-        let todos = Arc::new(tokio::sync::Mutex::new(Vec::new()));
-        let buffer_store = Arc::new(tokio::sync::Mutex::new(
-            sven_tools_fs::OutputBufferStore::new(),
-        ));
         let profile = ToolSetProfile::Full {
             questions: sven_bootstrap::Questions::Unavailable,
-            todos,
-            buffer_store,
+            todos: Arc::default(),
+            buffer_store: Arc::new(tokio::sync::Mutex::new(
+                sven_tools_fs::OutputBufferStore::new(),
+            )),
         };
         let config = Config {
             model: self.model_cfg.clone(),
             ..(*self.config).clone()
         };
-        let reg = build_tool_registry(
+        let reg = detached_tool_registry(
             &config,
-            model,
-            profile,
-            mode_lock,
-            tool_event_tx,
+            Arc::from(model),
+            Some(profile),
             self.runtime_ctx.to_agent_runtime(),
+            Vec::new(),
         );
         Ok(Arc::new(reg))
     }
@@ -274,3 +270,33 @@ impl KernelAgent {
 
 /// Capacity of the channel a turn's events travel on.
 const EVENT_CAPACITY: usize = 256;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `--rerun-toolcalls` runs a recorded call only with a tool a session of
+    /// the same configuration offers.
+    #[test]
+    fn the_rerun_registry_offers_no_tool_the_configuration_disables() {
+        let mut config = Config::default();
+        config.tools.disabled = vec!["shell".into()];
+        let agent = KernelAgent::new(
+            Arc::new(config),
+            RuntimeContext::default(),
+            AgentMode::Agent,
+            ModelConfig {
+                provider: "mock".into(),
+                ..ModelConfig::default()
+            },
+        );
+
+        let registry = agent.build_tool_registry().expect("the registry builds");
+
+        assert!(
+            registry.get("shell").is_none(),
+            "a disabled tool is offered"
+        );
+        assert!(registry.get("read_file").is_some());
+    }
+}

@@ -44,7 +44,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
-use sven_bootstrap::{build_tool_registry, ToolSetProfile};
+use sven_bootstrap::{detached_tool_registry, ToolSetProfile};
 use sven_model::{Message, MessageContent, Role};
 use sven_tool_api::{PathScope, ToolCall};
 use sven_tool_registry::ToolRegistry;
@@ -691,34 +691,22 @@ impl Engine {
             path_scope: confined,
             ..AgentRuntimeContext::default()
         };
-        let (events, _) = tokio::sync::mpsc::channel(64);
-        let todos = Arc::new(tokio::sync::Mutex::new(Vec::new()));
-        let buffer = Arc::new(tokio::sync::Mutex::new(OutputBufferStore::new()));
         let profile = ToolSetProfile::for_selection(
             self.toolset().builtin(),
             AgentMode::Agent,
             Some(root),
             None,
             false,
-            todos,
-            buffer,
+            Arc::default(),
+            Arc::new(tokio::sync::Mutex::new(OutputBufferStore::new())),
         );
-        let config = self.config();
-        let mut registry = match profile {
-            Some(profile) => build_tool_registry(
-                &config,
-                self.provider().ok_or(ForkError::NoProvider)?,
-                profile,
-                Arc::new(tokio::sync::Mutex::new(AgentMode::Agent)),
-                events,
-                runtime,
-            ),
-            None => ToolRegistry::new(),
-        };
-        for tool in self.tools() {
-            registry.register_arc(tool);
-        }
-        Ok(registry)
+        Ok(detached_tool_registry(
+            &self.config(),
+            self.provider().ok_or(ForkError::NoProvider)?,
+            profile,
+            runtime,
+            self.tools(),
+        ))
     }
 }
 

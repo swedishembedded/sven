@@ -897,7 +897,8 @@ teacher.continue_with(RunOptions::new()).await?;
 ```
 
 The fork replays every recorded tool call, in order, through the tools the
-engine offers, into the fresh workspace, and compares each observation with
+engine offers (held to `tools.disabled` and `tools.only`, as its sessions
+are), into the fresh workspace, and compares each observation with
 the one the transcript recorded (after the same deterministic truncation,
 error marking and repeat note the tool executor applies). It is refused with a
 `ForkError` naming the first disagreement when a replayed observation differs
