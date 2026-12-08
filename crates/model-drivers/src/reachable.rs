@@ -259,4 +259,56 @@ mod tests {
         let asked: Vec<&str> = found.problems.iter().map(|p| p.source.as_str()).collect();
         assert_eq!(asked, ["mine"]);
     }
+
+    /// Every driver is asked for its models the OpenAI way (`GET /models`,
+    /// the key as a bearer token, Anthropic's in `x-api-key`) except those
+    /// whose listing is another shape, which are not asked at all.
+    #[tokio::test]
+    async fn each_driver_is_asked_for_its_models_as_its_api_lists_them() {
+        use std::sync::{Arc, Mutex};
+        use sven_test_support::http::{Response, Server};
+        type Headers = Vec<(String, String)>;
+        let seen: Arc<Mutex<Vec<Headers>>> = Arc::default();
+        let log = Arc::clone(&seen);
+        let server = Server::start(move |request| {
+            log.lock().unwrap().push(request.headers.clone());
+            Response::json(200, r#"{"data":[{"id":"m"}]}"#)
+        });
+        let mut unlisted = Vec::new();
+        for driver in registry::list_drivers() {
+            seen.lock().unwrap().clear();
+            let cfg = ModelConfig {
+                provider: driver.id.to_string(),
+                base_url: Some(format!("{}/v1", server.url())),
+                api_key: Some("k".into()),
+                ..ModelConfig::default()
+            };
+            match served_by(&cfg).await {
+                Ok(models) => assert_eq!(models.len(), 1, "{}", driver.id),
+                Err(e) if e.contains("does not list its models this way") => {
+                    unlisted.push(driver.id);
+                    continue;
+                }
+                Err(e) => panic!("{}: {e}", driver.id),
+            }
+            let headers = seen.lock().unwrap().pop().expect("one request");
+            let header = |name: &str| {
+                headers
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                    .map(|(_, v)| v.as_str())
+            };
+            if driver.id == "anthropic" {
+                assert_eq!(header("x-api-key"), Some("k"));
+                assert_eq!(header("anthropic-version"), Some("2023-06-01"));
+            } else {
+                assert_eq!(header("authorization"), Some("Bearer k"), "{}", driver.id);
+            }
+        }
+        unlisted.sort_unstable();
+        assert_eq!(
+            unlisted,
+            ["aws", "azure", "cohere", "dbus", "google", "mock"]
+        );
+    }
 }
