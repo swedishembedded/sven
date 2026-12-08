@@ -10,6 +10,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 ## [Unreleased]
 
 ### Fixed
+- **tools-media**: a generated clip saved to an `output` path is copied through a private temporary file that is flushed and renamed whole, and removed when the copy fails; before, a failed copy left `<output>.part` behind. The output's directory is created when missing; before, the copy failed there.
 - **model-drivers**: a video download that fails or is cut off leaves no partial file and keeps the clip already at that path; the finished clip is flushed to the disk before it replaces the old file. Before, the half-written `.part` file stayed beside it, and two downloads to one path shared it.
 - **config**: a misspelt key under `tools.context` or under a `cost.prices` entry is reported as unrecognised when the file loads, and `sven config set` refuses it, as everywhere else in the file; before, both were accepted in silence and the value dropped. The keys every section recognises are now read from the section's own type, so a key added to a section can no longer be warned about as unknown.
 - **model-drivers**: a provider wrapped by a request log or a run budget reports the sampling controls its server lists, as the bare provider does; before, both wrappers reported none, so document conversion with a request log or a budget lost them.

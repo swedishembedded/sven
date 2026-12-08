@@ -22,6 +22,7 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use sven_model_drivers::video::{VideoClient, VideoState, VideoStatus};
+use sven_roots::{AsyncAtomicFile, Durability};
 
 use super::request::{plan, request_key};
 use super::{client, shown, sidecar_path, MediaConfig, MediaEndpoint, Sidecar};
@@ -269,15 +270,65 @@ fn describe(status: &VideoStatus) -> String {
 }
 
 /// The clip also written at `output`, when asked (copied whole, then renamed
-/// into place), and the path to give for it.
+/// into place, so a copy that fails leaves no partial file), and the path to
+/// give for it.
 async fn save_as(clip: &Path, output: Option<&Path>) -> Result<PathBuf, String> {
     let Some(output) = output else {
         return Ok(clip.to_path_buf());
     };
-    let partial = output.with_extension("mp4.part");
-    tokio::fs::copy(clip, &partial)
+    copy_atomic(clip, output)
         .await
-        .and(tokio::fs::rename(&partial, output).await)
         .map_err(|e| format!("saving the video as {}: {e}", output.display()))?;
     Ok(output.to_path_buf())
+}
+
+async fn copy_atomic(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut source = tokio::fs::File::open(from).await?;
+    let mut copy = AsyncAtomicFile::create(to).await?;
+    tokio::io::copy(&mut source, &mut copy).await?;
+    copy.commit(Durability::Durable).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[tokio::test]
+    async fn a_clip_saved_as_is_copied_whole_into_a_directory_made_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("clip.mp4");
+        std::fs::write(&clip, b"video").unwrap();
+        let output = dir.path().join("out/final.mp4");
+        assert_eq!(save_as(&clip, Some(&output)).await.unwrap(), output);
+        assert_eq!(std::fs::read(&output).unwrap(), b"video");
+        assert_eq!(names(output.parent().unwrap()), ["final.mp4"]);
+    }
+
+    #[tokio::test]
+    async fn a_copy_that_fails_leaves_no_partial_file_and_the_old_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("clip.mp4");
+        std::fs::write(&clip, b"video").unwrap();
+        // A directory where the output should go: the copy cannot be published.
+        let output = dir.path().join("final.mp4");
+        std::fs::create_dir(&output).unwrap();
+        let failed = save_as(&clip, Some(&output)).await.unwrap_err();
+        assert!(failed.contains("saving the video as"), "{failed}");
+        assert_eq!(names(dir.path()), ["clip.mp4", "final.mp4"]);
+    }
+
+    #[tokio::test]
+    async fn without_an_output_the_clip_is_where_it_was() {
+        let clip = Path::new("/somewhere/clip.mp4");
+        assert_eq!(save_as(clip, None).await.unwrap(), clip);
+    }
 }
