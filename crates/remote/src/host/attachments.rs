@@ -119,6 +119,12 @@ pub(super) async fn attach(
                 let seen = if parts.is_some() {
                     image_paths.push(working_dir.join(&path));
                     "; it is also in this message as an image"
+                } else if images.is_some_and(|opts| !opts.supports_images)
+                    && file.mime_type.starts_with("image/")
+                {
+                    // Otherwise an agent asked to edit the picture runs an
+                    // image model on the prompt alone.
+                    "; your model does not see images: give this path to what reads or edits it for you, such as a model run's `inputs`"
                 } else {
                     ""
                 };
@@ -531,6 +537,14 @@ mod tests {
             attached.text
         );
         assert!(!attached.text.contains("as an image"), "{}", attached.text);
+        // Unseen, an image reaches a model that can see or edit it only if
+        // the agent hands the file on; the listing says so.
+        assert!(
+            attached.text.contains("your model does not see images")
+                && attached.text.contains("`inputs`"),
+            "{}",
+            attached.text
+        );
     }
 
     /// A session's model invocations name it, with or without an MCP server;
