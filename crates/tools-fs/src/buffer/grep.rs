@@ -221,4 +221,37 @@ mod tests {
         assert!(out.is_error);
         assert!(out.content.contains("unknown buffer handle"));
     }
+
+    async fn create_bytes(store: &Arc<Mutex<OutputBufferStore>>, bytes: &[u8]) -> String {
+        let id = create_buf(store, "").await;
+        store.lock().await.append(&id, bytes);
+        id
+    }
+
+    #[tokio::test]
+    async fn the_output_is_pinned() {
+        let (store, tool) = make_tool();
+        let handle = create_bytes(&store, b"alpha\r\nfn one()\n\xffbad\nmid\nfn two()\nlast").await;
+        let mut got = Vec::new();
+        for args in [
+            json!({"pattern": "^fn", "context_lines": 1}),
+            json!({"pattern": "^fn", "context_lines": 0, "limit": 1}),
+            json!({"pattern": "bad|last"}),
+            json!({"pattern": "absent"}),
+        ] {
+            let mut args = args;
+            args["handle"] = json!(handle);
+            let out = tool.execute(&call(args)).await;
+            got.push(format!("{}|{}", out.is_error, out.content));
+        }
+        assert_eq!(
+            got,
+            vec![
+                "false|2 match(es) for '^fn':\n\n  2 | alpha\n<buffer>:L2: fn one()\n  2 | �bad\n\n  5 | mid\n<buffer>:L5: fn two()\n  5 | last\n",
+                "false|1 match(es) for '^fn':\n\n<buffer>:L2: fn one()\n",
+                "false|2 match(es) for 'bad|last':\n\n  3 | alpha\n  3 | fn one()\n<buffer>:L3: �bad\n  3 | mid\n  3 | fn two()\n\n  6 | mid\n  6 | fn two()\n<buffer>:L6: last\n",
+                "false|(no matches for 'absent')",
+            ]
+        );
+    }
 }

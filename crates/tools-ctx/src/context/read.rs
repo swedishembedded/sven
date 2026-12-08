@@ -235,4 +235,39 @@ mod tests {
             .await;
         assert!(out.is_error);
     }
+
+    /// A handle on `bytes` and the path its output names them by.
+    async fn open_bytes(store: &Arc<Mutex<ContextStore>>, bytes: &[u8]) -> (String, String) {
+        let mut tmp = NamedTempFile::new().unwrap();
+        tmp.write_all(bytes).unwrap();
+        let path = tmp.path().display().to_string();
+        let meta = store.lock().await.open_file(tmp.path()).unwrap();
+        std::mem::forget(tmp);
+        (meta.handle_id, path)
+    }
+
+    #[tokio::test]
+    async fn the_output_is_pinned() {
+        let (store, tool) = make_tool();
+        let (handle, _) =
+            open_bytes(&store, b"alpha\r\nfn one()\n\xffbad\nmid\nfn two()\nlast").await;
+        let mut got = Vec::new();
+        for (start, end) in [(1, 3), (3, 6), (6, 9), (7, 8)] {
+            let out = tool
+                .execute(&call(
+                    json!({"handle": handle, "start_line": start, "end_line": end}),
+                ))
+                .await;
+            got.push(format!("{}|{}", out.is_error, out.content));
+        }
+        assert_eq!(
+            got,
+            vec![
+                "false|L1:alpha\nL2:fn one()\nL3:�bad",
+                "false|L3:�bad\nL4:mid\nL5:fn two()\nL6:last",
+                "false|L6:last",
+                "true|context_read failed: start_line 7 exceeds total lines 6",
+            ]
+        );
+    }
 }

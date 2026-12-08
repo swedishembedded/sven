@@ -245,4 +245,43 @@ mod tests {
         assert!(out.is_error);
         assert!(out.content.contains("unknown handle"));
     }
+
+    /// A handle on `bytes` and the path its output names them by.
+    async fn open_bytes(store: &Arc<Mutex<ContextStore>>, bytes: &[u8]) -> (String, String) {
+        let mut tmp = NamedTempFile::new().unwrap();
+        tmp.write_all(bytes).unwrap();
+        let path = tmp.path().display().to_string();
+        let meta = store.lock().await.open_file(tmp.path()).unwrap();
+        std::mem::forget(tmp);
+        (meta.handle_id, path)
+    }
+
+    #[tokio::test]
+    async fn the_output_is_pinned() {
+        let (store, tool) = make_tool();
+        let (handle, path) =
+            open_bytes(&store, b"alpha\r\nfn one()\n\xffbad\nmid\nfn two()\nlast").await;
+        let mut got = Vec::new();
+        for args in [
+            json!({"pattern": "^fn", "context_lines": 1}),
+            json!({"pattern": "^fn", "context_lines": 0, "limit": 1}),
+            json!({"pattern": "bad|last"}),
+            json!({"pattern": "absent"}),
+        ] {
+            let mut args = args;
+            args["handle"] = json!(handle);
+            let out = tool.execute(&call(args)).await;
+            got.push(format!("{}|{}", out.is_error, out.content));
+        }
+        let got: Vec<String> = got.iter().map(|o| o.replace(&path, "<path>")).collect();
+        assert_eq!(
+            got,
+            vec![
+                "false|2 match(es) for '^fn':\n\n  2 | alpha\n<path>:L2: fn one()\n  2 | �bad\n\n  5 | mid\n<path>:L5: fn two()\n  5 | last\n",
+                "false|1 match(es) for '^fn':\n\n<path>:L2: fn one()\n",
+                "false|2 match(es) for 'bad|last':\n\n  3 | alpha\n  3 | fn one()\n<path>:L3: �bad\n  3 | mid\n  3 | fn two()\n\n  6 | mid\n  6 | fn two()\n<path>:L6: last\n",
+                "false|(no matches for 'absent')",
+            ]
+        );
+    }
 }
