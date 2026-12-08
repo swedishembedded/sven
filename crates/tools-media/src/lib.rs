@@ -578,6 +578,18 @@ impl Tool for ModelSchemaTool {
             );
         };
         let voices: Vec<&String> = model.voices.iter().take(100).collect();
+        // The images a model starts from are files run_model is given in
+        // `inputs`; listed as the `input_references` range, they would read
+        // as a parameter to set in `params`.
+        let mut parameters = model.parameters.clone();
+        let references = parameters
+            .as_object_mut()
+            .and_then(|p| p.remove("input_references"));
+        let inputs = references.map(|range| {
+            let (min, max) = (range["min"].as_u64().unwrap_or(0), range["max"].as_u64().unwrap_or(0));
+            let needed = if min > 0 { "required" } else { "optional" };
+            format!("{min} to {max} images it starts from ({needed}; e.g. the picture to edit), each a handle or path in `inputs`")
+        });
         let schema = json!({
             "model": model.id,
             "name": model.name,
@@ -585,7 +597,8 @@ impl Tool for ModelSchemaTool {
             "reads": model.input,
             "makes": model.output,
             "operations": model.operations(),
-            "parameters": model.parameters,
+            "parameters": parameters,
+            "inputs": inputs,
             "voices": voices,
             "more_voices": model.voices.len().saturating_sub(voices.len()),
             "pricing": model.pricing.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect::<serde_json::Map<_, _>>(),

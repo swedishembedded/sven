@@ -152,7 +152,21 @@ async fn models_finds_a_model_by_what_it_makes_reads_and_is_called() {
     .await;
     let schema: Value = serde_json::from_str(&schema.content).unwrap();
     assert_eq!(schema["operations"], json!(["image"]));
-    assert_eq!(schema["parameters"]["input_references"]["max"], json!(14));
+    // The images it starts from are files given in `inputs`, never a
+    // parameter: the schema says so, and lists none among `params`.
+    assert!(
+        schema["parameters"].get("input_references").is_none(),
+        "{schema}"
+    );
+    assert_eq!(
+        schema["parameters"]["aspect_ratio"]["values"],
+        json!(["1:1", "16:9"])
+    );
+    let inputs = schema["inputs"].as_str().unwrap_or_default();
+    assert!(
+        inputs.contains("0 to 14") && inputs.contains("`inputs`"),
+        "{schema}"
+    );
 }
 
 #[tokio::test]

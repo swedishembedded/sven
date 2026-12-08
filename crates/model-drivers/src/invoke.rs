@@ -22,7 +22,7 @@
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// How long a listing may take.
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -181,16 +181,36 @@ fn listed(entry: &Value) -> Option<ListedModel> {
             .into_iter()
             .take(500)
             .collect(),
-        // An image model's descriptors (enums, ranges) and reference limit
-        // when the service gives them; the parameter names otherwise.
+        // An image model's descriptors (enums, ranges) when the service
+        // gives them; the parameter names otherwise.
         parameters: if entry["image_parameters"].is_object() {
-            entry["image_parameters"].clone()
+            image_parameters(&entry["image_parameters"])
         } else {
             entry["supported_parameters"].clone()
         },
         needs_data_sharing: entry["needs_data_sharing"].as_bool() == Some(true),
         commercial_use: commercial_use(&entry["commercial_use"]),
     })
+}
+
+/// The sven service's `image_parameters` (`{parameters, max_references,
+/// provider_options?, streaming?}`) as the flat descriptors by name a
+/// provider of one's own lists: its parameters, its provider options (given
+/// in `params` too), and its reference limit as the `input_references` range
+/// where only `max_references` states it. How it streams is not a parameter.
+fn image_parameters(listed: &Value) -> Value {
+    let mut flat = listed["parameters"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    if let Some(options) = listed.get("provider_options").filter(|o| o.is_object()) {
+        flat.insert("provider_options".into(), options.clone());
+    }
+    if let Some(max) = listed["max_references"].as_u64().filter(|max| *max > 0) {
+        flat.entry("input_references")
+            .or_insert_with(|| json!({ "type": "range", "min": 0, "max": max }));
+    }
+    Value::Object(flat)
 }
 
 /// What a listing's `commercial_use` says: `allowed`, `not_allowed`, or
@@ -507,8 +527,31 @@ mod tests {
         let vision = listed(&json!({ "id": "v", "architecture": { "input_modalities": ["text", "image"], "output_modalities": ["text"] } })).unwrap();
         assert_eq!(vision.operations(), ["chat"]);
         assert!(listed(&json!({ "id": "" })).is_none());
-        let served = listed(&json!({ "id": "i", "supported_parameters": ["n"], "image_parameters": { "parameters": {}, "max_references": 14 } })).unwrap();
-        assert_eq!(served.parameters["max_references"], json!(14));
+        // The sven service lists an image model's descriptors under
+        // `image_parameters`: read as flat as a provider of one's own lists
+        // them, its provider options among them, nothing of how it streams.
+        let served = listed(&json!({ "id": "i", "supported_parameters": ["n"], "image_parameters": {
+            "parameters": { "aspect_ratio": { "type": "enum", "values": ["1:1"] }, "input_references": { "type": "range", "min": 1, "max": 64 } },
+            "max_references": 64, "provider_options": { "google-vertex": {} }, "streaming": true
+        } }))
+        .unwrap();
+        assert_eq!(
+            served.parameters,
+            json!({
+                "aspect_ratio": { "type": "enum", "values": ["1:1"] },
+                "input_references": { "type": "range", "min": 1, "max": 64 },
+                "provider_options": { "google-vertex": {} }
+            })
+        );
+        // A limit stated only as `max_references` is a range of references all the same.
+        let bare = listed(
+            &json!({ "id": "i", "image_parameters": { "parameters": {}, "max_references": 3 } }),
+        )
+        .unwrap();
+        assert_eq!(
+            bare.parameters,
+            json!({ "input_references": { "type": "range", "min": 0, "max": 3 } })
+        );
     }
 
     #[test]
