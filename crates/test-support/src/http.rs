@@ -67,12 +67,12 @@ enum Body {
         pause: Duration,
         terminate: bool,
     },
-    /// Sent with no length, `size` bytes per write, `pause` apart; the end
-    /// of the connection ends the body.
-    Paced {
-        data: Vec<u8>,
-        size: usize,
-        pause: Duration,
+    /// Sent with no length, each part after its delay; the end of the
+    /// connection ends the body, unless `hold_open` keeps it open for good,
+    /// as a peer that went dead behind a NAT looks.
+    Timeline {
+        parts: Vec<(Duration, Vec<u8>)>,
+        hold_open: bool,
     },
     /// Sent with no length and never ending: `chunk` again and again until
     /// the client hangs up or `limit` bytes are out.
@@ -155,22 +155,47 @@ impl Response {
         })
     }
 
-    /// Sends the current whole body `size` bytes per write, `pause` apart,
-    /// ended by closing the connection, so a client sees it arrive torn
-    /// at arbitrary points.
+    /// Sends the current whole body `size` bytes per write, `pause` before
+    /// each, ended by closing the connection, so a client sees it arrive
+    /// torn at arbitrary points.
     ///
     /// # Panics
     /// When the body is not a whole one or `size` is zero.
     #[must_use]
     pub fn in_pieces(self, size: usize, pause: Duration) -> Self {
         assert!(size > 0, "a piece holds at least one byte");
-        let Body::Whole(data) = self.body else {
+        let Body::Whole(data) = &self.body else {
             panic!("only a whole body can be cut into pieces");
         };
-        Self {
-            body: Body::Paced { data, size, pause },
-            ..self
-        }
+        let parts = data
+            .chunks(size)
+            .map(|piece| (pause, piece.to_vec()))
+            .collect();
+        self.timeline(parts)
+    }
+
+    /// Sends the body as `parts`, each after its delay, with no length; the
+    /// connection closes after the last unless [`Response::held_open`].
+    #[must_use]
+    pub fn timeline(self, parts: Vec<(Duration, Vec<u8>)>) -> Self {
+        self.with_body(Body::Timeline {
+            parts,
+            hold_open: false,
+        })
+    }
+
+    /// After the last part of a [`Response::timeline`] the connection stays
+    /// open and silent until the server is dropped.
+    ///
+    /// # Panics
+    /// When the body is not a timeline.
+    #[must_use]
+    pub fn held_open(mut self) -> Self {
+        let Body::Timeline { hold_open, .. } = &mut self.body else {
+            panic!("only a timeline can be held open");
+        };
+        *hold_open = true;
+        self
     }
 
     fn with_body(mut self, body: Body) -> Self {
@@ -193,16 +218,48 @@ struct Shared {
     stopped: AtomicBool,
 }
 
-impl Server {
-    /// Answers every request with what `handler` returns for it.
+/// A loopback port taken but not yet served, for a test that must know its
+/// address before it can say what the server answers.
+pub struct Bound {
+    listener: TcpListener,
+    addr: SocketAddr,
+}
+
+impl Bound {
+    /// Takes a free loopback port.
     ///
     /// # Panics
-    /// When no loopback port can be bound: a fixture that failed.
-    pub fn start(handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port binds");
-        let addr = listener
-            .local_addr()
-            .expect("a bound socket has an address");
+    /// When none can be bound.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::on_port(0).expect("a loopback port binds")
+    }
+
+    /// Takes `port` (a free one when 0), for a server that comes up on an
+    /// address a client already knows.
+    ///
+    /// # Errors
+    /// The port is taken.
+    pub fn on_port(port: u16) -> io::Result<Self> {
+        let listener = TcpListener::bind(("127.0.0.1", port))?;
+        let addr = listener.local_addr()?;
+        Ok(Self { listener, addr })
+    }
+
+    #[must_use]
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// `http://127.0.0.1:<port>`, no trailing slash.
+    #[must_use]
+    pub fn url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    /// Answers every request with what `handler` returns for it.
+    pub fn serve(self, handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> Server {
+        let Self { listener, addr } = self;
         let shared = Arc::new(Shared::default());
         let handler = Arc::new(handler);
         let served = Arc::clone(&shared);
@@ -219,7 +276,23 @@ impl Server {
                 });
             }
         });
-        Self { addr, shared }
+        Server { addr, shared }
+    }
+}
+
+impl Default for Bound {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Server {
+    /// Answers every request with what `handler` returns for it.
+    ///
+    /// # Panics
+    /// When no loopback port can be bound: a fixture that failed.
+    pub fn start(handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> Self {
+        Bound::new().serve(handler)
     }
 
     /// Answers every request with `response`.
@@ -380,6 +453,12 @@ fn read_chunked_body(reader: &mut impl BufRead) -> io::Result<Vec<u8>> {
     }
 }
 
+fn hold_until_stopped(shared: &Shared) {
+    while !shared.stopped.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
@@ -400,10 +479,8 @@ fn reason(status: u16) -> &'static str {
 
 fn write_response(mut out: TcpStream, response: &Response, shared: &Shared) -> io::Result<()> {
     if let Body::Silent = response.body {
-        // Held until the server is dropped, so the client sees no answer.
-        while !shared.stopped.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        // The client sees no answer at all.
+        hold_until_stopped(shared);
         return Ok(());
     }
     let mut head = format!(
@@ -417,7 +494,7 @@ fn write_response(mut out: TcpStream, response: &Response, shared: &Shared) -> i
     match &response.body {
         Body::Whole(bytes) => head.push_str(&format!("Content-Length: {}\r\n", bytes.len())),
         Body::Chunked { .. } => head.push_str("Transfer-Encoding: chunked\r\n"),
-        Body::Paced { .. } | Body::Endless { .. } | Body::Silent => {}
+        Body::Timeline { .. } | Body::Endless { .. } | Body::Silent => {}
     }
     head.push_str("Connection: close\r\n\r\n");
     out.set_nodelay(true)?;
@@ -444,11 +521,14 @@ fn write_response(mut out: TcpStream, response: &Response, shared: &Shared) -> i
                 out.write_all(b"0\r\n\r\n")?;
             }
         }
-        Body::Paced { data, size, pause } => {
+        Body::Timeline { parts, hold_open } => {
             out.write_all(head.as_bytes())?;
-            for piece in data.chunks(*size) {
-                out.write_all(piece)?;
-                std::thread::sleep(*pause);
+            for (delay, part) in parts {
+                std::thread::sleep(*delay);
+                out.write_all(part)?;
+            }
+            if *hold_open {
+                hold_until_stopped(shared);
             }
         }
         Body::Endless { chunk, limit } => {
@@ -555,6 +635,37 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         panic!("the server never saw the client hang up");
+    }
+
+    #[test]
+    fn a_timeline_is_sent_part_by_part_and_can_be_held_open() {
+        let server = Server::reply(
+            Response::new(200)
+                .timeline(vec![
+                    (Duration::ZERO, b"one".to_vec()),
+                    (Duration::ZERO, b"two".to_vec()),
+                ])
+                .held_open(),
+        );
+        let mut stream = TcpStream::connect(server.addr()).unwrap();
+        stream.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let mut got = Vec::new();
+        let ended = stream.read_to_end(&mut got);
+        let text = String::from_utf8_lossy(&got);
+        assert!(text.ends_with("onetwo"), "{text}");
+        assert!(ended.is_err(), "the connection stayed open");
+    }
+
+    #[test]
+    fn a_bound_port_is_known_before_it_is_served() {
+        let bound = Bound::new();
+        let url = bound.url();
+        let server = bound.serve(|_| Response::new(204));
+        assert_eq!(server.url(), url);
+        assert!(fetch(&server, "GET / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 204"));
     }
 
     #[test]
