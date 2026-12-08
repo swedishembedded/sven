@@ -411,9 +411,6 @@ lines = 1066
 path = "crates/bootstrap/src/runtime_builder.rs"
 lines = 973
 [[allow.large_file]]
-path = "crates/tools-ctx/src/context/store.rs"
-lines = 885
-[[allow.large_file]]
 path = "tests/context_pipeline_test.rs"
 lines = 850
 [[allow.large_file]]

@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use memmap2::Mmap;
 
 pub use sven_tool_api::grep_match::GrepMatch;
+use sven_tool_api::grep_match::{grep_lines, read_lines};
 
 // ─── Public types ─────────────────────────────────────────────────────────────
 
@@ -329,10 +330,10 @@ impl ContextStore {
         match &handle.kind {
             ContextKind::SingleFile {
                 mmap, line_index, ..
-            } => read_lines_from(mmap, line_index, start_line, end_line),
+            } => read_lines(mmap, line_index, start_line, end_line),
             ContextKind::Results {
                 data, line_index, ..
-            } => read_lines_from(data, line_index, start_line, end_line),
+            } => read_lines(data, line_index, start_line, end_line),
             ContextKind::Directory { files, .. } => {
                 if let Some(hint) = file_hint {
                     let entry = files
@@ -341,7 +342,7 @@ impl ContextStore {
                         .ok_or_else(|| {
                             format!("no file matching '{}' in handle '{}'", hint, handle_id)
                         })?;
-                    read_lines_from(&entry.mmap, &entry.line_index, start_line, end_line)
+                    read_lines(&entry.mmap, &entry.line_index, start_line, end_line)
                 } else {
                     // No file hint: treat files as concatenated, track global line offset.
                     let mut global_line = 1usize;
@@ -359,12 +360,8 @@ impl ContextStore {
                         // Lines within this file that overlap [start_line, end_line]
                         let local_start = start_line.saturating_sub(global_line) + 1;
                         let local_end = (end_line - global_line + 1).min(file_lines);
-                        let chunk = read_lines_from(
-                            &entry.mmap,
-                            &entry.line_index,
-                            local_start,
-                            local_end,
-                        )?;
+                        let chunk =
+                            read_lines(&entry.mmap, &entry.line_index, local_start, local_end)?;
                         if !out.is_empty() {
                             out.push('\n');
                         }
@@ -413,11 +410,11 @@ impl ContextStore {
                 line_index,
                 ..
             } => {
-                grep_file(
-                    &re,
+                grep_lines(
+                    |line| re.is_match(line),
                     mmap,
                     line_index,
-                    path,
+                    Some(path),
                     context_lines,
                     limit,
                     &mut results,
@@ -426,11 +423,11 @@ impl ContextStore {
             ContextKind::Results {
                 data, line_index, ..
             } => {
-                grep_file(
-                    &re,
+                grep_lines(
+                    |line| re.is_match(line),
                     data,
                     line_index,
-                    Path::new("<results>"),
+                    Some(Path::new("<results>")),
                     context_lines,
                     limit,
                     &mut results,
@@ -451,11 +448,11 @@ impl ContextStore {
                     } else {
                         usize::MAX
                     };
-                    grep_file(
-                        &re,
+                    grep_lines(
+                        |line| re.is_match(line),
                         &entry.mmap,
                         &entry.line_index,
-                        &entry.path,
+                        Some(&entry.path),
                         context_lines,
                         remaining,
                         &mut results,
@@ -498,7 +495,7 @@ impl ContextStore {
                 for chunk_idx in 0..total_chunks {
                     let start = chunk_idx * chunk_lines + 1;
                     let end = ((chunk_idx + 1) * chunk_lines).min(total_lines);
-                    let text = read_lines_from(mmap, line_index, start, end)?;
+                    let text = read_lines(mmap, line_index, start, end)?;
                     let label = format!("{} L{}-L{}", path.display(), start, end);
                     f(chunk_idx, total_chunks, &label, &text)?;
                 }
@@ -514,7 +511,7 @@ impl ContextStore {
                 for chunk_idx in 0..total_chunks {
                     let start = chunk_idx * chunk_lines + 1;
                     let end = ((chunk_idx + 1) * chunk_lines).min(total_lines);
-                    let text = read_lines_from(data, line_index, start, end)?;
+                    let text = read_lines(data, line_index, start, end)?;
                     let label = format!("<results> L{}-L{}", start, end);
                     f(chunk_idx, total_chunks, &label, &text)?;
                 }
@@ -524,9 +521,8 @@ impl ContextStore {
                 let contents: Vec<(String, String)> = files
                     .iter()
                     .map(|entry| {
-                        let text =
-                            read_lines_from(&entry.mmap, &entry.line_index, 1, entry.line_count)
-                                .unwrap_or_default();
+                        let text = read_lines(&entry.mmap, &entry.line_index, 1, entry.line_count)
+                            .unwrap_or_default();
                         (entry.path.display().to_string(), text)
                     })
                     .collect();
@@ -572,7 +568,7 @@ impl ContextStore {
                 if n == 0 {
                     return Ok(String::new());
                 }
-                read_lines_from(mmap, line_index, 1, n)
+                read_lines(mmap, line_index, 1, n)
             }
             ContextKind::Results {
                 data, line_index, ..
@@ -581,7 +577,7 @@ impl ContextStore {
                 if n == 0 {
                     return Ok(String::new());
                 }
-                read_lines_from(data, line_index, 1, n)
+                read_lines(data, line_index, 1, n)
             }
             ContextKind::Directory { files, .. } => {
                 let mut out = String::new();
@@ -589,8 +585,7 @@ impl ContextStore {
                     if entry.line_count == 0 {
                         continue;
                     }
-                    let chunk =
-                        read_lines_from(&entry.mmap, &entry.line_index, 1, entry.line_count)?;
+                    let chunk = read_lines(&entry.mmap, &entry.line_index, 1, entry.line_count)?;
                     if !out.is_empty() {
                         out.push('\n');
                     }
@@ -629,128 +624,6 @@ pub fn build_line_index(data: &[u8]) -> Vec<usize> {
         }
     }
     idx
-}
-
-/// Extract lines `[start_line, end_line]` (1-indexed, inclusive) from a mmap
-/// using the pre-built line index.  Returns formatted `L{n}:content` lines.
-fn read_lines_from(
-    data: &[u8],
-    line_index: &[usize],
-    start_line: usize,
-    end_line: usize,
-) -> Result<String, String> {
-    if line_index.is_empty() {
-        return Ok(String::new());
-    }
-    let start = start_line.saturating_sub(1);
-    let end = end_line.min(line_index.len());
-    if start >= line_index.len() {
-        return Err(format!(
-            "start_line {} exceeds total lines {}",
-            start_line,
-            line_index.len()
-        ));
-    }
-
-    let mut out = String::new();
-    for i in start..end {
-        let byte_start = line_index[i];
-        let byte_end = if i + 1 < line_index.len() {
-            line_index[i + 1]
-        } else {
-            data.len()
-        };
-        // Strip the trailing newline so the formatted line doesn't double-newline.
-        let raw = &data[byte_start..byte_end];
-        let raw = raw.strip_suffix(b"\n").unwrap_or(raw);
-        let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
-        let text = String::from_utf8_lossy(raw);
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(&format!("L{}:{}", i + 1, text));
-    }
-    Ok(out)
-}
-
-/// Search a single file's mmap for `re` matches.  Appends up to `limit` new
-/// [`GrepMatch`] entries to `results`.
-fn grep_file(
-    re: &regex::Regex,
-    data: &[u8],
-    line_index: &[usize],
-    path: &Path,
-    context_lines: usize,
-    limit: usize,
-    results: &mut Vec<GrepMatch>,
-) {
-    let total = line_index.len();
-
-    for (i, _) in line_index.iter().enumerate() {
-        if results.len() >= limit {
-            break;
-        }
-        let byte_start = line_index[i];
-        let byte_end = if i + 1 < total {
-            line_index[i + 1]
-        } else {
-            data.len()
-        };
-        let raw = &data[byte_start..byte_end];
-        let raw = raw.strip_suffix(b"\n").unwrap_or(raw);
-        let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
-        let line_text = String::from_utf8_lossy(raw).into_owned();
-
-        if !re.is_match(&line_text) {
-            continue;
-        }
-
-        // Collect context lines before the match.
-        let ctx_before: Vec<String> = {
-            let ctx_start = i.saturating_sub(context_lines);
-            (ctx_start..i)
-                .map(|j| {
-                    let bs = line_index[j];
-                    let be = if j + 1 < total {
-                        line_index[j + 1]
-                    } else {
-                        data.len()
-                    };
-                    let r = &data[bs..be];
-                    let r = r.strip_suffix(b"\n").unwrap_or(r);
-                    let r = r.strip_suffix(b"\r").unwrap_or(r);
-                    String::from_utf8_lossy(r).into_owned()
-                })
-                .collect()
-        };
-
-        // Collect context lines after the match.
-        let ctx_after: Vec<String> = {
-            let ctx_end = (i + 1 + context_lines).min(total);
-            (i + 1..ctx_end)
-                .map(|j| {
-                    let bs = line_index[j];
-                    let be = if j + 1 < total {
-                        line_index[j + 1]
-                    } else {
-                        data.len()
-                    };
-                    let r = &data[bs..be];
-                    let r = r.strip_suffix(b"\n").unwrap_or(r);
-                    let r = r.strip_suffix(b"\r").unwrap_or(r);
-                    String::from_utf8_lossy(r).into_owned()
-                })
-                .collect()
-        };
-
-        results.push(GrepMatch {
-            file: Some(path.to_path_buf()),
-            line_number: i + 1,
-            line: line_text,
-            context_before: ctx_before,
-            context_after: ctx_after,
-        });
-    }
 }
 
 /// Simple shell-style wildcard matcher (supports `*` and `?` only).

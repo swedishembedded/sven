@@ -11,6 +11,7 @@ use sven_vocab::AgentMode;
 
 use sven_hsm::ToolCapability;
 
+use sven_tool_api::grep_match::render_matches;
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolOutput};
 
@@ -122,24 +123,7 @@ impl Tool for BufGrepTool {
 
         match store.grep(&handle, &pattern, context_lines, limit) {
             Err(e) => ToolOutput::err(&call.id, format!("buf_grep failed: {e}")),
-            Ok(matches) if matches.is_empty() => {
-                ToolOutput::ok(&call.id, format!("(no matches for '{}')", pattern))
-            }
-            Ok(matches) => {
-                let mut lines: Vec<String> = Vec::new();
-                lines.push(format!("{} match(es) for '{}':\n", matches.len(), pattern));
-                for m in &matches {
-                    for ctx in &m.context_before {
-                        lines.push(format!("  {} | {}", m.line_number, ctx));
-                    }
-                    lines.push(format!("<buffer>:L{}: {}", m.line_number, m.line));
-                    for ctx in &m.context_after {
-                        lines.push(format!("  {} | {}", m.line_number, ctx));
-                    }
-                    lines.push(String::new());
-                }
-                ToolOutput::ok(&call.id, lines.join("\n"))
-            }
+            Ok(matches) => ToolOutput::ok(&call.id, render_matches(&pattern, &matches, "<buffer>")),
         }
     }
 }

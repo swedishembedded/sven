@@ -36,6 +36,7 @@ use std::time::Instant;
 use regex::Regex;
 
 pub use sven_tool_api::grep_match::GrepMatch;
+use sven_tool_api::grep_match::{grep_lines, line_at, read_lines};
 
 // ─── Public types ─────────────────────────────────────────────────────────────
 
@@ -230,7 +231,7 @@ impl OutputBuffer {
     pub fn lines(&self, start_idx: usize, end_idx: usize) -> Vec<String> {
         let end = end_idx.min(self.line_index.len());
         (start_idx..end)
-            .map(|i| line_at(&self.data, &self.line_index, i).0)
+            .map(|i| line_at(&self.data, &self.line_index, i))
             .collect()
     }
 
@@ -402,7 +403,7 @@ impl OutputBufferStore {
             .get(handle_id)
             .ok_or_else(|| format!("unknown buffer handle '{}'", handle_id))?;
 
-        read_lines_from(&buf.data, &buf.line_index, start_line, end_line).map_err(|e| {
+        read_lines(&buf.data, &buf.line_index, start_line, end_line).map_err(|e| {
             if buf.is_truncated() {
                 format!(
                     "{e} (the buffer retained {} of {} lines; the rest was discarded at the capture quota)",
@@ -432,10 +433,11 @@ impl OutputBufferStore {
         let re = Regex::new(pattern).map_err(|e| format!("invalid regex '{}': {}", pattern, e))?;
 
         let mut results = Vec::new();
-        grep_buffer(
-            &re,
+        grep_lines(
+            |line| re.is_match(line),
             &buf.data,
             &buf.line_index,
+            None,
             context_lines,
             limit,
             &mut results,
@@ -461,37 +463,6 @@ impl OutputBufferStore {
 
 // ─── Internal line helpers ────────────────────────────────────────────────────
 
-/// Extract lines `[start_line, end_line]` (1-indexed, inclusive) and return
-/// them formatted as `L{n}:{content}\n...`.
-fn read_lines_from(
-    data: &[u8],
-    line_index: &[usize],
-    start_line: usize,
-    end_line: usize,
-) -> Result<String, String> {
-    if line_index.is_empty() {
-        return Ok(String::new());
-    }
-    let start = start_line.saturating_sub(1);
-    let end = end_line.min(line_index.len());
-    if start >= line_index.len() {
-        return Err(format!(
-            "start_line {} exceeds total lines {}",
-            start_line,
-            line_index.len()
-        ));
-    }
-    let mut out = String::new();
-    for i in start..end {
-        let (text, _) = line_at(data, line_index, i);
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(&format!("L{}:{}", i + 1, text));
-    }
-    Ok(out)
-}
-
 /// The numeric part of a `buf_XXXX` handle, for age ordering.
 fn handle_number(id: &str) -> Option<u64> {
     u64::from_str_radix(id.strip_prefix("buf_")?, 16).ok()
@@ -500,60 +471,6 @@ fn handle_number(id: &str) -> Option<u64> {
 fn decode_line(raw: &[u8]) -> String {
     let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
     String::from_utf8_lossy(raw).into_owned()
-}
-
-/// Return the text of line `idx` (0-indexed) stripped of CR/LF.
-fn line_at(data: &[u8], line_index: &[usize], idx: usize) -> (String, usize) {
-    let byte_start = line_index[idx];
-    let byte_end = if idx + 1 < line_index.len() {
-        line_index[idx + 1]
-    } else {
-        data.len()
-    };
-    let raw = &data[byte_start..byte_end];
-    let raw = raw.strip_suffix(b"\n").unwrap_or(raw);
-    (decode_line(raw), byte_end)
-}
-
-/// Regex-search a buffer; append up to `limit` new `GrepMatch` entries to
-/// `results`.
-fn grep_buffer(
-    re: &Regex,
-    data: &[u8],
-    line_index: &[usize],
-    context_lines: usize,
-    limit: usize,
-    results: &mut Vec<GrepMatch>,
-) {
-    let total = line_index.len();
-    for i in 0..total {
-        if results.len() >= limit {
-            break;
-        }
-        let (line_text, _) = line_at(data, line_index, i);
-        if !re.is_match(&line_text) {
-            continue;
-        }
-
-        let ctx_before: Vec<String> = {
-            let from = i.saturating_sub(context_lines);
-            (from..i).map(|j| line_at(data, line_index, j).0).collect()
-        };
-        let ctx_after: Vec<String> = {
-            let to = (i + 1 + context_lines).min(total);
-            (i + 1..to)
-                .map(|j| line_at(data, line_index, j).0)
-                .collect()
-        };
-
-        results.push(GrepMatch {
-            file: None,
-            line_number: i + 1,
-            line: line_text,
-            context_before: ctx_before,
-            context_after: ctx_after,
-        });
-    }
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
