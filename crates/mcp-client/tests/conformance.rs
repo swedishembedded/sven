@@ -435,22 +435,16 @@ async fn serve_with_tokens(trades: Arc<Trades>) -> (String, String) {
     (format!("{base}/mcp"), format!("{base}/token"))
 }
 
-/// A server that refuses everything with a 401 and its challenge.
-async fn serve_unauthorized() -> String {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let mut buf = [0u8; 8192];
-            let _ = socket.read(&mut buf).await;
-            let answer = "HTTP/1.1 401 Unauthorized\r\n\
-                www-authenticate: Bearer resource_metadata=\"http://127.0.0.1:1/.well-known/oauth-protected-resource\"\r\n\
-                content-length: 0\r\nconnection: close\r\n\r\n";
-            let _ = socket.write_all(answer.as_bytes()).await;
-        }
-    });
-    url
+/// A server that refuses everything with a 401 and its challenge, and the
+/// URL of its MCP endpoint.
+fn serve_unauthorized() -> (sven_test_support::http::Server, String) {
+    let server =
+        sven_test_support::http::Server::reply(sven_test_support::http::Response::new(401).header(
+            "www-authenticate",
+            "Bearer resource_metadata=\"http://127.0.0.1:1/.well-known/oauth-protected-resource\"",
+        ));
+    let url = format!("{}/mcp", server.url());
+    (server, url)
 }
 
 /// How the OAuth server of [`serve_oauth`] answers a refresh.
@@ -639,7 +633,7 @@ async fn a_sign_in_that_cannot_be_read_for_want_of_the_network_does_not_open_a_b
     // so the stored sign-in cannot be read: the server fails (and is tried
     // again later); the person is not treated as signed out and asked to
     // sign in.
-    let url = serve_unauthorized().await;
+    let (_server, url) = serve_unauthorized();
     let (mut c, path, key) = signed_in_client(&url);
     assert!(c.manager.connect("gate").await.is_err());
     let mut failed = false;
@@ -853,7 +847,7 @@ async fn a_servers_tool_policy_decides_what_is_offered_and_what_asks() {
 }
 
 async fn a_401_in_a_headless_run_asks_for_a_sign_in_and_never_waits() {
-    let url = serve_unauthorized().await;
+    let (_server, url) = serve_unauthorized();
     let mut c = client(vec![("locked", http(&url, 10))]);
     assert!(c.manager.connect("locked").await.is_err());
     let event = tokio::time::timeout(Duration::from_secs(5), async {

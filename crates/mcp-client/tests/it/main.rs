@@ -11,6 +11,7 @@
 mod account_connect;
 mod files;
 mod observers;
+mod rpc;
 mod served_skills;
 mod sign_in;
 mod slow_startup;

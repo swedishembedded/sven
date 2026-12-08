@@ -20,9 +20,11 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sven_mcp_client::{McpManager, McpServerConfig, McpTransport, TokenStore};
+use sven_test_support::http::{Response, Server};
 use sven_tool_api::{Tool, ToolCall};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
+
+use super::rpc::{rpc_body, rpc_reply};
 
 #[derive(Default)]
 struct Seen {
@@ -36,130 +38,88 @@ fn digest(bytes: &[u8]) -> String {
 }
 
 /// An MCP server over plain HTTP that also takes the uploads and serves the
-/// downloads it grants.
-async fn serve(seen: Arc<Mutex<Seen>>) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let url = format!("{base}/mcp");
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let seen = Arc::clone(&seen);
-            let base = base.clone();
-            tokio::spawn(async move {
-                let mut buf = Vec::new();
-                let mut chunk = [0u8; 8192];
-                let end = loop {
-                    let n = socket.read(&mut chunk).await.unwrap_or(0);
-                    if n == 0 {
-                        return;
+/// downloads it grants, and the URL of its MCP endpoint.
+fn serve(seen: Arc<Mutex<Seen>>) -> (Server, String) {
+    let server = Server::start(move |http| {
+        // The server's own address, as the client addressed it, is in the
+        // URLs it hands out.
+        let base = format!("http://{}", http.header("host").unwrap_or_default());
+        let path = http.path.as_str();
+        match (http.method.as_str(), path) {
+            ("PUT", p) if p.starts_with("/upload/1") => {
+                seen.lock().unwrap().stored = http.body.clone();
+                Response::new(200).header("content-type", "text/plain")
+            }
+            ("GET", p) if p.starts_with("/download/1") => {
+                let stored = seen.lock().unwrap().stored.clone();
+                Response::new(200)
+                    .header("content-type", "application/octet-stream")
+                    .body(stored)
+            }
+            ("POST", p) if p.starts_with("/mcp") => {
+                let request = rpc_body(http);
+                let method = request["method"].as_str().unwrap_or_default();
+                let result = match method {
+                    "initialize" => Some(json!({
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": { "tools": {} },
+                        "serverInfo": { "name": "files", "version": "1" },
+                    })),
+                    "tools/list" => Some(json!({ "tools": [{
+                    "name": "make_part",
+                    "description": "Makes a part from a drawing.",
+                    "inputSchema": { "type": "object", "properties": {
+                        "drawing": { "type": "string", "format": "uri", "x-mcp-file": { "transferModes": ["upload"] } },
+                        "title": { "type": "string" }
+                    }},
+                }] })),
+                    "files/authorizeUpload" => {
+                        seen.lock().unwrap().upload_params = Some(request["params"].clone());
+                        Some(json!({
+                            "file": { "uri": "mcp-file://files/1", "name": request["params"]["name"] },
+                            "upload": { "transport": "https", "method": "PUT", "url": format!("{base}/upload/1"),
+                                        "headers": { "Content-Type": request["params"]["mimeType"] } },
+                        }))
                     }
-                    buf.extend_from_slice(&chunk[..n]);
-                    if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                        break i + 4;
+                    "files/authorizeDownload" => {
+                        let state = seen.lock().unwrap();
+                        let value = if state.lie_about_digest {
+                            digest(b"other")
+                        } else {
+                            digest(&state.stored)
+                        };
+                        // As an MCP server SDK answers it: `resultType`, its
+                        // identity in `_meta` (rmcp once read that as a tool
+                        // result), and the whole file value beside the download.
+                        Some(json!({
+                            "resultType": "complete",
+                            "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "server", "version": "1" } },
+                            "file": { "uri": "mcp-file://files/1", "name": "../../part.step",
+                                      "mimeType": "application/step", "size": state.stored.len(),
+                                      "digest": { "algorithm": "sha-256", "value": value } },
+                            "download": { "transport": "https", "method": "GET", "url": format!("{base}/download/1"),
+                                          "expiresAt": "2026-11-04T20:00:00.000Z" },
+                        }))
                     }
+                    "tools/call" => Some(json!({ "content": [{
+                    "type": "text", "text": format!("made from {} for {}", request["params"]["arguments"]["drawing"], request["params"]["_meta"]["sven/session"]),
+                }] })),
+                    _ => None,
                 };
-                let head = String::from_utf8_lossy(&buf[..end]).to_string();
-                let lower = head.to_lowercase();
-                let length: usize = lower
-                    .lines()
-                    .filter_map(|l| l.split_once(':'))
-                    .find(|(k, _)| k.trim() == "content-length")
-                    .and_then(|(_, v)| v.trim().parse().ok())
-                    .unwrap_or(0);
-                while buf.len() < end + length {
-                    let n = socket.read(&mut chunk).await.unwrap_or(0);
-                    if n == 0 {
-                        break;
-                    }
-                    buf.extend_from_slice(&chunk[..n]);
-                }
-                let body = buf[end..].to_vec();
-                let ok = |content_type: &str, body: &[u8]| {
-                    let mut reply = format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                        body.len()
-                    )
-                    .into_bytes();
-                    reply.extend_from_slice(body);
-                    reply
+                let outcome = match result {
+                    Some(result) => Some(("result", result)),
+                    None => Some((
+                        "error",
+                        json!({ "code": -32601, "message": "method not found" }),
+                    )),
                 };
-                let reply = if lower.starts_with("put /upload/1") {
-                    seen.lock().unwrap().stored = body;
-                    ok("text/plain", b"")
-                } else if lower.starts_with("get /download/1") {
-                    let stored = seen.lock().unwrap().stored.clone();
-                    ok("application/octet-stream", &stored)
-                } else if lower.starts_with("post /mcp") {
-                    let request: Value = serde_json::from_slice(&body).unwrap_or_default();
-                    let method = request["method"].as_str().unwrap_or_default();
-                    let result = match method {
-                        "initialize" => Some(json!({
-                            "protocolVersion": "2025-11-25",
-                            "capabilities": { "tools": {} },
-                            "serverInfo": { "name": "files", "version": "1" },
-                        })),
-                        "tools/list" => Some(json!({ "tools": [{
-                            "name": "make_part",
-                            "description": "Makes a part from a drawing.",
-                            "inputSchema": { "type": "object", "properties": {
-                                "drawing": { "type": "string", "format": "uri", "x-mcp-file": { "transferModes": ["upload"] } },
-                                "title": { "type": "string" }
-                            }},
-                        }] })),
-                        "files/authorizeUpload" => {
-                            seen.lock().unwrap().upload_params = Some(request["params"].clone());
-                            Some(json!({
-                                "file": { "uri": "mcp-file://files/1", "name": request["params"]["name"] },
-                                "upload": { "transport": "https", "method": "PUT", "url": format!("{base}/upload/1"),
-                                            "headers": { "Content-Type": request["params"]["mimeType"] } },
-                            }))
-                        }
-                        "files/authorizeDownload" => {
-                            let state = seen.lock().unwrap();
-                            let value = if state.lie_about_digest {
-                                digest(b"other")
-                            } else {
-                                digest(&state.stored)
-                            };
-                            // As an MCP server SDK answers it: `resultType`, its
-                            // identity in `_meta` (rmcp once read that as a tool
-                            // result), and the whole file value beside the download.
-                            Some(json!({
-                                "resultType": "complete",
-                                "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "server", "version": "1" } },
-                                "file": { "uri": "mcp-file://files/1", "name": "../../part.step",
-                                          "mimeType": "application/step", "size": state.stored.len(),
-                                          "digest": { "algorithm": "sha-256", "value": value } },
-                                "download": { "transport": "https", "method": "GET", "url": format!("{base}/download/1"),
-                                              "expiresAt": "2026-11-04T20:00:00.000Z" },
-                            }))
-                        }
-                        "tools/call" => Some(json!({ "content": [{
-                            "type": "text", "text": format!("made from {} for {}", request["params"]["arguments"]["drawing"], request["params"]["_meta"]["sven/session"]),
-                        }] })),
-                        _ => None,
-                    };
-                    match (request.get("id"), result) {
-                        (Some(id), Some(result)) => ok(
-                            "application/json",
-                            json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string().as_bytes(),
-                        ),
-                        (Some(id), None) => ok(
-                            "application/json",
-                            json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "method not found" } })
-                                .to_string()
-                                .as_bytes(),
-                        ),
-                        _ => b"HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec(),
-                    }
-                } else {
-                    b"HTTP/1.1 405 Method Not Allowed\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec()
-                };
-                let _ = socket.write_all(&reply).await;
-            });
+                rpc_reply(&request, outcome)
+            }
+            _ => Response::new(405),
         }
     });
-    url
+    let url = format!("{}/mcp", server.url());
+    (server, url)
 }
 
 /// Connected to the server at `url`, with file arguments resolved in `work`
@@ -192,7 +152,7 @@ async fn manager(url: String, dir: &std::path::Path, work: &std::path::Path) -> 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_argument_uploads_the_file_and_a_fetched_file_must_match_its_digest() {
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let url = serve(Arc::clone(&seen)).await;
+    let (_server, url) = serve(Arc::clone(&seen));
     // The session works in a directory with a drawing in it, not in the
     // process's current directory.
     let work = tempfile::tempdir().unwrap();
