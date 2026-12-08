@@ -26,7 +26,9 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
-use sven_model::{CompletionRequest, ModelProvider, ResponseEvent};
+use sven_model::{CompletionRequest, ModelProvider, ResponseEvent, ResponseStream};
+
+use crate::intercept::{Intercept, Intercepted};
 
 /// One line of a request log.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,42 +211,41 @@ pub fn read_log(path: &Path) -> Result<Vec<Record>> {
 }
 
 /// A provider that records every request and response to a [`RequestLog`].
-pub struct RecordingProvider {
-    inner: Arc<dyn ModelProvider>,
-    log: Arc<RequestLog>,
-}
+pub type RecordingProvider = Intercepted<Recording>;
 
 impl RecordingProvider {
     #[must_use]
     pub fn new(inner: Arc<dyn ModelProvider>, log: Arc<RequestLog>) -> Self {
-        Self { inner, log }
+        Intercepted {
+            inner,
+            intercept: Recording { log },
+        }
     }
 }
 
-type EventStream = sven_model::ResponseStream;
+/// Appends each completion's request, and then its response, to the log.
+pub struct Recording {
+    log: Arc<RequestLog>,
+}
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-impl ModelProvider for RecordingProvider {
-    fn name(&self) -> &str {
-        self.inner.name()
-    }
-
-    fn model_name(&self) -> &str {
-        self.inner.model_name()
-    }
-
-    async fn complete(&self, req: CompletionRequest) -> Result<EventStream> {
+impl Intercept for Recording {
+    async fn complete(
+        &self,
+        inner: &dyn ModelProvider,
+        req: CompletionRequest,
+    ) -> Result<ResponseStream> {
         let seq = self.log.next_seq.fetch_add(1, Ordering::Relaxed);
         self.log.append(&Record::Request {
             seq,
-            provider: self.inner.name().to_string(),
-            model: self.inner.model_name().to_string(),
+            provider: inner.name().to_string(),
+            model: inner.model_name().to_string(),
             request: Box::new(req.clone()),
             run_budget: crate::run_budget::installed().map(|budget| budget.in_force()),
         });
         let log = Arc::clone(&self.log);
-        let stream = match self.inner.complete(req).await {
+        let stream = match inner.complete(req).await {
             Ok(s) => s,
             Err(e) => {
                 let response = Response {
@@ -269,74 +270,6 @@ impl ModelProvider for RecordingProvider {
             }
             item
         })))
-    }
-
-    async fn list_models(&self) -> Result<Vec<sven_model::ModelCatalogEntry>> {
-        self.inner.list_models().await
-    }
-
-    async fn discover(&self) -> Option<sven_model::ServedModels> {
-        self.inner.discover().await
-    }
-
-    fn take_model_change(&self) -> Option<sven_model::ModelChange> {
-        self.inner.take_model_change()
-    }
-
-    fn tool_support(&self) -> Option<bool> {
-        self.inner.tool_support()
-    }
-
-    fn supports_tool_choice_none(&self) -> bool {
-        self.inner.supports_tool_choice_none()
-    }
-
-    fn sampling_controls(&self) -> sven_model::SamplingControls {
-        self.inner.sampling_controls()
-    }
-
-    fn sampling_best_effort(&self) -> bool {
-        self.inner.sampling_best_effort()
-    }
-
-    fn endpoint_host(&self) -> Option<String> {
-        self.inner.endpoint_host()
-    }
-
-    fn is_local(&self) -> bool {
-        self.inner.is_local()
-    }
-
-    fn catalog_max_output_tokens(&self) -> Option<u32> {
-        self.inner.catalog_max_output_tokens()
-    }
-
-    fn catalog_context_window(&self) -> Option<u32> {
-        self.inner.catalog_context_window()
-    }
-
-    fn config_context_window(&self) -> Option<u32> {
-        self.inner.config_context_window()
-    }
-
-    fn config_max_output_tokens(&self) -> Option<u32> {
-        self.inner.config_max_output_tokens()
-    }
-
-    async fn probe_context_window(&self) -> Option<u32> {
-        self.inner.probe_context_window().await
-    }
-
-    fn input_modalities(&self) -> Vec<sven_model::catalog::InputModality> {
-        self.inner.input_modalities()
-    }
-
-    fn input_modalities_reported(&self) -> bool {
-        self.inner.input_modalities_reported()
-    }
-
-    fn image_limits(&self) -> sven_model::catalog::ImageLimits {
-        self.inner.image_limits()
     }
 }
 
@@ -372,7 +305,7 @@ mod tests {
         fn model_name(&self) -> &str {
             "m"
         }
-        async fn complete(&self, _req: CompletionRequest) -> Result<EventStream> {
+        async fn complete(&self, _req: CompletionRequest) -> Result<ResponseStream> {
             let events = vec![
                 Ok(ResponseEvent::TextDelta("Let me look:".into())),
                 Ok(ResponseEvent::ToolCall {

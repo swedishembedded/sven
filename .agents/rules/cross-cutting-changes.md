@@ -143,7 +143,13 @@ act across the stack, never an interpreter escape hatch.
    bespoke only when the wire format differs). A server-sent event body is
    read through `model-drivers/src/sse.rs` (`data_events`, or `SseLines` for
    a driver that tracks more than payloads); the driver only parses payloads.
-3. Nothing in `model-catalog`: models, limits and prices are what the
+3. A new `ModelProvider` method (`model/src/provider.rs`) is forwarded by the
+   two wrappers that answer for another provider: `Intercepted`
+   (`model-drivers/src/intercept.rs`, behind the request log and the run
+   budget) and `ConfigBoundedProvider` (`model-drivers/src/lib.rs`);
+   `model-drivers/tests/it/provider_decorators.rs` catches one `Intercepted`
+   misses.
+4. Nothing in `model-catalog`: models, limits and prices are what the
    provider's endpoint serves. If its listing is not OpenAI-shaped, the driver's
    `list_models` reads it into `ModelCatalogEntry` and records it with
    `listing::record`.

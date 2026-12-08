@@ -39,6 +39,8 @@ use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use sven_model::{CompletionRequest, ModelProvider, ResponseEvent, ResponseStream};
 
+use crate::intercept::{Intercept, Intercepted};
+
 /// What a run may spend. `None` is no bound.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunBudgetLimits {
@@ -449,25 +451,30 @@ pub(crate) fn wrap(provider: Box<dyn ModelProvider>) -> Box<dyn ModelProvider> {
 }
 
 /// A provider held to a [`RunBudget`]. See the module documentation.
-pub struct BudgetedProvider {
-    inner: Arc<dyn ModelProvider>,
-    budget: Arc<RunBudget>,
-}
+pub type BudgetedProvider = Intercepted<Budgeted>;
 
 impl BudgetedProvider {
     #[must_use]
     pub fn new(inner: Arc<dyn ModelProvider>, budget: Arc<RunBudget>) -> Self {
-        Self { inner, budget }
+        Intercepted {
+            inner,
+            intercept: Budgeted { budget },
+        }
     }
+}
 
-    /// The output limit `req` would be sent with: the one it carries, else
-    /// the provider's own.
-    fn wanted(&self, req: &CompletionRequest) -> Option<u64> {
-        req.max_output_tokens_override
-            .or_else(|| self.inner.config_max_output_tokens())
-            .or_else(|| self.inner.catalog_max_output_tokens())
-            .map(u64::from)
-    }
+/// Admits each completion against the budget and charges what it spent.
+pub struct Budgeted {
+    budget: Arc<RunBudget>,
+}
+
+/// The output limit `req` would be sent with: the one it carries, else the
+/// provider's own.
+fn wanted(inner: &dyn ModelProvider, req: &CompletionRequest) -> Option<u64> {
+    req.max_output_tokens_override
+        .or_else(|| inner.config_max_output_tokens())
+        .or_else(|| inner.catalog_max_output_tokens())
+        .map(u64::from)
 }
 
 /// Lowers `req`'s output limit to `allowed` when that is the tighter bound.
@@ -487,21 +494,17 @@ fn clamp(req: &mut CompletionRequest, allowed: u64) {
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-impl ModelProvider for BudgetedProvider {
-    fn name(&self) -> &str {
-        self.inner.name()
-    }
-
-    fn model_name(&self) -> &str {
-        self.inner.model_name()
-    }
-
-    async fn complete(&self, mut req: CompletionRequest) -> Result<ResponseStream> {
-        let admission = self.budget.admit(self.wanted(&req))?;
+impl Intercept for Budgeted {
+    async fn complete(
+        &self,
+        inner: &dyn ModelProvider,
+        mut req: CompletionRequest,
+    ) -> Result<ResponseStream> {
+        let admission = self.budget.admit(wanted(inner, &req))?;
         if self.budget.limits.max_completion_tokens.is_some() {
             clamp(&mut req, admission.reserved);
         }
-        let stream = match self.inner.complete(req).await {
+        let stream = match inner.complete(req).await {
             Ok(stream) => stream,
             Err(e) => {
                 self.budget.withdraw(admission);
@@ -522,74 +525,6 @@ impl ModelProvider for BudgetedProvider {
             meter.observe(&item);
             item
         })))
-    }
-
-    async fn list_models(&self) -> Result<Vec<sven_model::ModelCatalogEntry>> {
-        self.inner.list_models().await
-    }
-
-    async fn discover(&self) -> Option<sven_model::ServedModels> {
-        self.inner.discover().await
-    }
-
-    fn take_model_change(&self) -> Option<sven_model::ModelChange> {
-        self.inner.take_model_change()
-    }
-
-    fn tool_support(&self) -> Option<bool> {
-        self.inner.tool_support()
-    }
-
-    fn supports_tool_choice_none(&self) -> bool {
-        self.inner.supports_tool_choice_none()
-    }
-
-    fn sampling_controls(&self) -> sven_model::SamplingControls {
-        self.inner.sampling_controls()
-    }
-
-    fn sampling_best_effort(&self) -> bool {
-        self.inner.sampling_best_effort()
-    }
-
-    fn endpoint_host(&self) -> Option<String> {
-        self.inner.endpoint_host()
-    }
-
-    fn is_local(&self) -> bool {
-        self.inner.is_local()
-    }
-
-    fn catalog_max_output_tokens(&self) -> Option<u32> {
-        self.inner.catalog_max_output_tokens()
-    }
-
-    fn catalog_context_window(&self) -> Option<u32> {
-        self.inner.catalog_context_window()
-    }
-
-    fn config_context_window(&self) -> Option<u32> {
-        self.inner.config_context_window()
-    }
-
-    fn config_max_output_tokens(&self) -> Option<u32> {
-        self.inner.config_max_output_tokens()
-    }
-
-    async fn probe_context_window(&self) -> Option<u32> {
-        self.inner.probe_context_window().await
-    }
-
-    fn input_modalities(&self) -> Vec<sven_model::catalog::InputModality> {
-        self.inner.input_modalities()
-    }
-
-    fn input_modalities_reported(&self) -> bool {
-        self.inner.input_modalities_reported()
-    }
-
-    fn image_limits(&self) -> sven_model::catalog::ImageLimits {
-        self.inner.image_limits()
     }
 }
 

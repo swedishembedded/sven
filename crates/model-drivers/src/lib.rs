@@ -40,6 +40,7 @@ pub mod invoke;
 #[cfg(not(target_arch = "wasm32"))]
 mod embedding;
 mod google;
+pub mod intercept;
 pub mod listing;
 pub(crate) mod openai_compat;
 mod provider_check;

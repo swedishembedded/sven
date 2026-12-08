@@ -70,6 +70,9 @@ impl ModelProvider for Distinct {
     fn sampling_controls(&self) -> SamplingControls {
         SamplingControls::of(&[SamplingControl::TopK])
     }
+    fn listed_sampling_controls(&self) -> Option<SamplingControls> {
+        Some(SamplingControls::of(&[SamplingControl::Seed]))
+    }
     fn sampling_best_effort(&self) -> bool {
         true
     }
@@ -126,6 +129,10 @@ async fn description(p: &dyn ModelProvider) -> Vec<String> {
             p.supports_tool_choice_none()
         ),
         format!("sampling_controls {:?}", p.sampling_controls()),
+        format!(
+            "listed_sampling_controls {:?}",
+            p.listed_sampling_controls()
+        ),
         format!("sampling_best_effort {}", p.sampling_best_effort()),
         format!("endpoint_host {:?}", p.endpoint_host()),
         format!("is_local {}", p.is_local()),
