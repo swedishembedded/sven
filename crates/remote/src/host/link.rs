@@ -57,6 +57,8 @@ pub struct HostIdentity {
 #[derive(Clone)]
 pub struct HostLink {
     identity: HostIdentity,
+    /// The server's OpenAI-compatible endpoint and this host's key for it.
+    models: (String, String),
     commands: mpsc::Sender<ControlCommand>,
     observed: broadcast::Sender<Observed>,
     client: RemoteClient,
@@ -93,6 +95,14 @@ impl HostLink {
     #[must_use]
     pub fn server(&self) -> &RemoteClient {
         &self.client
+    }
+
+    /// The server's OpenAI-compatible endpoint and this host's key for it,
+    /// for what a front does with the server's models on the person's
+    /// behalf (dictation). The key stays in this process.
+    #[must_use]
+    pub fn model_endpoint(&self) -> (&str, &str) {
+        (&self.models.0, &self.models.1)
     }
 
     /// Stops the host, as Ctrl-C would.
@@ -133,8 +143,10 @@ pub(super) fn wire(
     let (to_uploader, upload_rx) = mpsc::channel(super::UPLOAD_QUEUE);
     tokio::spawn(super::upload::upload_loop(client.clone(), upload_rx, run));
     let (routed, routed_rx) = mpsc::channel(super::SESSION_QUEUE);
+    let models = (login.openai_base_url.clone(), login.token.clone());
     let taps = tap(
         identity,
+        models,
         client.clone(),
         routed,
         to_uploader,
@@ -166,6 +178,7 @@ impl LinkTaps {
 /// with the channels the host's own tasks now send into.
 pub(super) fn tap(
     identity: HostIdentity,
+    models: (String, String),
     client: RemoteClient,
     routed: mpsc::Sender<ControlCommand>,
     to_uploader: mpsc::Sender<Upload>,
@@ -199,6 +212,7 @@ pub(super) fn tap(
     LinkTaps {
         link: HostLink {
             identity,
+            models,
             commands: inbound.clone(),
             observed,
             client,
@@ -233,7 +247,14 @@ mod tests {
         let (routed, mut routed_rx) = mpsc::channel(8);
         let (to_uploader, mut uploaded) = mpsc::channel(8);
         let client = RemoteClient::new("http://127.0.0.1:9/api", "key").unwrap();
-        let taps = tap(identity(), client, routed, to_uploader, 8);
+        let taps = tap(
+            identity(),
+            (String::new(), String::new()),
+            client,
+            routed,
+            to_uploader,
+            8,
+        );
         let mut front = taps.link.observe();
         let session = Uuid::new_v4();
 
@@ -297,7 +318,14 @@ mod tests {
         let (routed, mut routed_rx) = mpsc::channel(8);
         let (to_uploader, mut uploaded) = mpsc::channel(8);
         let client = RemoteClient::new("http://127.0.0.1:9/api", "key").unwrap();
-        let taps = tap(identity(), client, routed, to_uploader, 8);
+        let taps = tap(
+            identity(),
+            (String::new(), String::new()),
+            client,
+            routed,
+            to_uploader,
+            8,
+        );
         let session = Uuid::new_v4();
         taps.inbound
             .send(ControlCommand::CloseSession {

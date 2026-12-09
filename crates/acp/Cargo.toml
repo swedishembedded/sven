@@ -9,6 +9,10 @@ license     = "Apache-2.0"
 name = "sven-acp"
 path = "src/bin/sven-acp.rs"
 
+[features]
+# Dictation through the host front (sven-voice's microphone and encoder).
+voice = ["sven-voice/device"]
+
 [dependencies]
 sven-http = { path = "../http" }
 sven-roots = { path = "../roots" }
@@ -21,6 +25,7 @@ sven-vocab       = { path = "../vocab" }
 sven-frontend    = { path = "../frontend" }
 sven-control     = { path = "../control" }
 sven-remote      = { path = "../remote" }
+sven-voice       = { path = "../voice", default-features = false }
 sven-session-sync = { path = "../session-sync" }
 sven-model       = { path = "../model" }
 sven-model-drivers = { path = "../model-drivers" }

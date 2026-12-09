@@ -232,7 +232,7 @@ default = ["tui", "voice", "network", "gdb", "memory", "coding", "research", "db
 tui = ["dep:sven-tui", "dep:ratatui"]
 # Voice dictation in the TUI (Ctrl+G): microphone capture and Opus encoding.
 # Needs the ALSA headers and cmake to build; a build without it keeps the TUI.
-voice = ["sven-tui?/voice"]
+voice = ["sven-tui?/voice", "sven-acp?/voice"]
 # GDB/MI debugging tools (sven-bootstrap's own `gdb` feature - see that
 # crate's Cargo.toml). Forwarded explicitly since sven-bootstrap is depended
 # on with `default-features = false` here so that a `minimal` build (which

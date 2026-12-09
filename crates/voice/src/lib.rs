@@ -22,6 +22,9 @@ pub mod session;
 #[cfg(feature = "device")]
 pub mod windower;
 
+/// The speech-to-text model asked for when the person names none.
+pub const DEFAULT_MODEL: &str = "qwen/qwen3-asr-0.6b";
+
 /// Why listening stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopReason {

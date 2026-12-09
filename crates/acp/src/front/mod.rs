@@ -52,12 +52,14 @@ mod agent;
 mod attachments;
 mod history;
 mod signin;
+mod voice;
 mod watch;
 
 pub use signin::{
     SignIn, StartHost, StoreLogin, AUTH_CODE_METHOD, AUTH_MESSAGE_METHOD, AUTH_OPEN_METHOD,
     SIGN_IN_METHOD,
 };
+pub use voice::{VOICE_CANCEL_METHOD, VOICE_EVENT_METHOD, VOICE_START_METHOD, VOICE_STOP_METHOD};
 
 use agent::{HostFront, Shared};
 use watch::{Ending, Out, Watch};
@@ -340,6 +342,7 @@ where
                 waiters: std::collections::HashMap::new(),
                 running: std::collections::HashMap::new(),
                 models: std::collections::HashMap::new(),
+                dictation: voice::Dictation::default(),
                 full_events: false,
             }));
             let (to_client, mut to_client_rx) = mpsc::unbounded_channel::<ToClient>();

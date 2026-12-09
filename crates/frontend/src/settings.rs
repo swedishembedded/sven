@@ -67,7 +67,7 @@ impl Default for VoiceConfig {
     fn default() -> Self {
         Self {
             provider: None,
-            model: "qwen/qwen3-asr-0.6b".into(),
+            model: sven_voice::DEFAULT_MODEL.into(),
             language: None,
             live_preview: true,
         }

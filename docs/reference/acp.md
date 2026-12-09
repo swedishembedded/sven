@@ -135,6 +135,17 @@ messages go with, which the server keeps as the conversation's model, as
 when the person picks it in its own interface.
 `sven/cancel_tool` stops one call, as for `sven acp serve`.
 
+Dictation runs in sven, as in the terminal UI: `sven/voice/start`
+`{model?, language?, livePreview?}` opens the microphone of the machine
+sven runs on and transcribes each phrase at the host's server with its key
+(the model defaults to the one the terminal UI uses), `sven/voice/stop`
+stops listening and still transcribes what was heard, and `sven/voice/cancel`
+drops it. What it hears comes as `sven/voice/event` `{kind}`: `level`
+`{level}`, `partial` `{seq, text}`, `final` `{seq, text}` (in order),
+`error` `{message}` (no microphone, for one) and `stopped` `{reason}`. The
+client puts the text into the person's draft; nothing is sent on its own. A
+sven built without the `voice` feature refuses `sven/voice/start`.
+
 ## IDE configuration
 
 ### VS Code (ACP extension)

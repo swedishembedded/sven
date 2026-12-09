@@ -43,6 +43,8 @@ pub(crate) struct Shared {
     /// The model the person chose for each session, sent with its next
     /// messages ([`SET_MODEL_METHOD`]).
     pub(crate) models: HashMap<Uuid, String>,
+    /// The dictation running for the client, if any.
+    pub(crate) dictation: super::voice::Dictation,
     /// The client renders sven's own events, in full
     /// ([`SVEN_EVENTS_META_KEY`]).
     pub(crate) full_events: bool,
@@ -318,6 +320,33 @@ impl agent_client_protocol::Agent for HostFront {
     }
 
     async fn ext_method(&self, args: ExtRequest) -> AcpResult<ExtResponse> {
+        let done = || {
+            serde_json::value::to_raw_value(&serde_json::json!({}))
+                .map(|raw| ExtResponse::new(raw.into()))
+                .map_err(|e| Error::internal_error().data(e.to_string()))
+        };
+        match &*args.method {
+            super::VOICE_START_METHOD => {
+                let params: super::voice::StartParams =
+                    serde_json::from_str(args.params.get()).map_err(|_| Error::invalid_params())?;
+                let host = self.host()?;
+                self.shared
+                    .borrow_mut()
+                    .dictation
+                    .start(&host, params, self.to_client.clone())
+                    .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+                return done();
+            }
+            super::VOICE_STOP_METHOD => {
+                self.shared.borrow_mut().dictation.stop();
+                return done();
+            }
+            super::VOICE_CANCEL_METHOD => {
+                self.shared.borrow_mut().dictation.cancel();
+                return done();
+            }
+            _ => {}
+        }
         if &*args.method == SET_MODEL_METHOD {
             #[derive(serde::Deserialize)]
             #[serde(rename_all = "camelCase")]

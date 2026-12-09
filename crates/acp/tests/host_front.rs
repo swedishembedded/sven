@@ -631,6 +631,21 @@ async fn a_client_signs_in_through_the_front_and_the_host_starts() {
                 .new_session(NewSessionRequest::new(std::env::temp_dir()))
                 .await
                 .map(|_| ());
+            // Dictation runs in sven, on the microphone of the machine it
+            // runs on; this one may have none, which it says.
+            #[cfg(feature = "voice")]
+            {
+                for method in [
+                    sven_acp::front::VOICE_START_METHOD,
+                    sven_acp::front::VOICE_CANCEL_METHOD,
+                ] {
+                    let raw = serde_json::value::to_raw_value(&serde_json::json!({})).unwrap();
+                    conn.ext_method(agent_client_protocol::ExtRequest::new(method, raw.into()))
+                        .await
+                        .unwrap();
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
             (methods, state, before, after)
         })
     })
@@ -665,5 +680,12 @@ async fn a_client_signs_in_through_the_front_and_the_host_starts() {
             .iter()
             .any(|(m, p)| m == "sven/status" && p["state"] == "connected"),
         "the client was told the host runs"
+    );
+    #[cfg(feature = "voice")]
+    assert!(
+        notes
+            .iter()
+            .any(|(m, p)| m == sven_acp::front::VOICE_EVENT_METHOD && p["kind"].is_string()),
+        "the dictation told the client what it heard, or that it cannot: {notes:?}"
     );
 }
