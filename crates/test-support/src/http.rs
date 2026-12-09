@@ -649,14 +649,29 @@ mod tests {
         );
         let mut stream = TcpStream::connect(server.addr()).unwrap();
         stream.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+        // Read until both parts are in, however late the server sends them;
+        // only then does a read that times out show the connection held open.
         stream
             .set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();
         let mut got = Vec::new();
-        let ended = stream.read_to_end(&mut got);
+        let mut buf = [0u8; 1024];
+        for _ in 0..200 {
+            if got.ends_with(b"onetwo") {
+                break;
+            }
+            match stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => got.extend_from_slice(&buf[..n]),
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(e) => panic!("{e}"),
+            }
+        }
         let text = String::from_utf8_lossy(&got);
         assert!(text.ends_with("onetwo"), "{text}");
-        assert!(ended.is_err(), "the connection stayed open");
+        assert!(stream.read(&mut buf).is_err(), "the connection stayed open");
     }
 
     #[test]
