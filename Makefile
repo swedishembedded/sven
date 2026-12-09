@@ -382,7 +382,7 @@ check/fmt:
 # -D warnings, through cargo_no_warnings.
 CLIPPY_LOG = $(or $(CARGO_TARGET_DIR),target)/clippy-warnings.log
 define cargo_no_warnings
-$(CARGO) $(1) $(CARGO_FLAGS) --message-format=short $(2) >$(CLIPPY_LOG) 2>&1; st=$$?; \
+$(RUSTUP_RUN) $(CARGO) $(1) $(CARGO_FLAGS) --message-format=short $(2) >$(CLIPPY_LOG) 2>&1; st=$$?; \
 cat $(CLIPPY_LOG); [ $$st -eq 0 ] || exit $$st; \
 w=$$(scripts/gates/cargo-warnings.sh $(CLIPPY_LOG)); \
 if [ -n "$$w" ]; then echo "cargo warnings:" >&2; echo "$$w" >&2; exit 1; fi
@@ -410,15 +410,16 @@ check/features:
 ##   control protocol, the model interface and its HTTP drivers, the turn
 ##   that streams a model call, and the executors that run a session.
 ##   A browser session runs this same code, so a dependency that cannot reach
-##   a browser (an OS thread, a socket, OS randomness) fails here, not later.
-##   Needs `rustup target add wasm32-unknown-unknown`. Its own target dir:
-##   the wasm build must not invalidate the native one.
+##   a browser (an OS thread, a socket, OS randomness) fails here, not later,
+##   and so does any warning. Needs `rustup target add wasm32-unknown-unknown`.
+##   Its own target dir: the wasm build must not invalidate the native one.
 WASM_PACKAGES = sven-rt sven-session-sync sven-vocab sven-hsm sven-machines sven-control sven-kernel sven-model sven-model-drivers sven-turn sven-decision sven-executors sven-wasm
+WASM_PACKAGE_ARGS = $(foreach p,$(WASM_PACKAGES),-p $(p))
 check/wasm:
 	@if ! $(RUSTUP_RUN) rustc --print sysroot | xargs -I{} test -d {}/lib/rustlib/wasm32-unknown-unknown; then \
 		echo "check/wasm: the wasm32-unknown-unknown target is not installed; run: rustup target add wasm32-unknown-unknown" >&2; exit 1; \
 	fi
-	$(RUSTUP_RUN) $(CARGO) check $(CARGO_FLAGS) $(foreach p,$(WASM_PACKAGES),-p $(p)) --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
+	@$(call cargo_no_warnings,check $(WASM_PACKAGE_ARGS) --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm,)
 
 ## check/windows - the workspace compiles for Windows with no warning at all:
 ##   clippy over every target as check/clippy, then the libraries and binaries
