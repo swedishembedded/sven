@@ -22,7 +22,7 @@ async fn client(routes: Vec<(String, Canned)>) -> (RemoteClient, crate::login::t
     for (path, canned) in routes {
         table.entry(leak(path)).or_default().push_back(canned);
     }
-    let server = mock(table).await;
+    let server = mock(table);
     let client = RemoteClient::new(&format!("{}/api", server.base), "machine-key").unwrap();
     (client, server)
 }
@@ -105,14 +105,12 @@ async fn a_file_follows_the_redirect_to_its_store_without_the_key() {
     let store = mock(HashMap::from([(
         "/store/f1",
         VecDeque::from([(200, "", "PNG".to_string())]),
-    )]))
-    .await;
+    )]));
     let location: &'static str = leak(format!("location: {}/store/f1\r\n", store.base));
     let api = mock(HashMap::from([(
         leak(format!("/api/conversations/{ID}/files/f1")),
         VecDeque::from([(302, location, String::new())]),
-    )]))
-    .await;
+    )]));
     let client = RemoteClient::new(&format!("{}/api", api.base), "machine-key").unwrap();
     let file = client.conversation_file(id, "f1").await.unwrap();
     assert_eq!(file.bytes, b"PNG");

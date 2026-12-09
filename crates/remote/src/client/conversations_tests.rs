@@ -33,7 +33,7 @@ async fn attached(run: Uuid, routes: Vec<(&'static str, Canned)>) -> (RemoteClie
     for (route, canned) in routes {
         table.entry(route).or_default().push_back(canned);
     }
-    let server = mock(table).await;
+    let server = mock(table);
     let mut client = RemoteClient::new(&format!("{}/api", server.base), "machine-key").unwrap();
     client.attach_environment("/work", run).await.unwrap();
     (client, server)
@@ -136,7 +136,7 @@ async fn a_refused_start_says_the_servers_reason() {
 
 #[tokio::test]
 async fn listing_before_the_host_attached_is_refused_without_asking() {
-    let server = mock(HashMap::new()).await;
+    let server = mock(HashMap::new());
     let client = RemoteClient::new(&format!("{}/api", server.base), "machine-key").unwrap();
     assert!(client.list_conversations(None).await.is_err());
     assert!(server
@@ -155,8 +155,7 @@ async fn a_message_names_its_request_and_answers_the_answer_it_opened() {
     let server = mock(HashMap::from([(
         route,
         VecDeque::from([json(202, &format!(r#"{{"message_id":"{answer}"}}"#))]),
-    )]))
-    .await;
+    )]));
     let client = RemoteClient::new(&format!("{}/api", server.base), "machine-key").unwrap();
     let request = Uuid::new_v4();
     let opened = client
@@ -176,8 +175,7 @@ async fn the_model_catalogue_is_relayed_as_the_server_wrote_it() {
     let server = mock(HashMap::from([(
         "/api/models",
         VecDeque::from([json(200, catalogue)]),
-    )]))
-    .await;
+    )]));
     let client = RemoteClient::new(&format!("{}/api", server.base), "machine-key").unwrap();
     assert_eq!(
         client.models().await.unwrap(),
