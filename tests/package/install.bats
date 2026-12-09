@@ -66,8 +66,11 @@ publish() {
   (cd "$GH/download/$tag" && sha256sum "$@" >checksums.txt)
 }
 
+# A scratch HOME: the install directory is not on PATH, so the script adds
+# it to the shell's startup file, which must never be the real one.
 run_install() {
-  run env PATH="$BIN:$PATH" SVEN_INSTALL_DIR="$DEST" SVEN_NO_SUDO=1 \
+  mkdir -p "$BATS_TEST_TMPDIR/home"
+  run env HOME="$BATS_TEST_TMPDIR/home" PATH="$BIN:$PATH" SVEN_INSTALL_DIR="$DEST" SVEN_NO_SUDO=1 \
     SVEN_RELEASES_API="file://$GH/releases.json" SVEN_DOWNLOAD_BASE="file://$GH/download" \
     "$@" sh "$SCRIPT"
 }
