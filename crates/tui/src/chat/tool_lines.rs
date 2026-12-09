@@ -24,11 +24,10 @@ use sven_model::MessageContent;
 use sven_tool_api::{ToolDisplay, ToolDisplayRegistry};
 
 use crate::{
-    chat::segment::ChatSegment,
+    chat::{segment::ChatSegment, tool_renderer},
     markdown::StyledLines,
     ui::{
         theme::{tool_scan, BAR_ERROR, TEXT, TEXT_DIM},
-        tool_renderer,
         width_utils::truncate_to_width,
     },
 };
@@ -153,6 +152,15 @@ impl<'a> ToolView<'a> {
     }
 }
 
+/// `950`, `12.3k`, `1.2M`.
+pub(crate) fn format_tokens(n: u64) -> String {
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_999 => format!("{:.1}k", n as f64 / 1_000.0),
+        _ => format!("{:.1}M", n as f64 / 1_000_000.0),
+    }
+}
+
 /// `0.4s`, `12s`, `3m 05s`, `1h 02m`.
 pub(crate) fn format_duration(secs: f32) -> String {
     let whole = secs as u64;
@@ -215,10 +223,7 @@ pub(crate) fn tool_row(
     spans.extend(status_spans(tool.status(ctx), tool.seconds(ctx), ctx));
     if let Some(tokens) = ctx.agent_tokens.get(tool.call_id).filter(|t| **t > 0) {
         spans.push(Span::styled(
-            format!(
-                " · {} tok",
-                crate::ui::activity_panel::format_tokens(*tokens)
-            ),
+            format!(" · {} tok", format_tokens(*tokens)),
             Style::default().fg(DURATION_GREY),
         ));
     }
@@ -388,6 +393,13 @@ pub(crate) fn run_header(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_counts_read_at_a_glance() {
+        assert_eq!(format_tokens(950), "950");
+        assert_eq!(format_tokens(12_300), "12.3k");
+        assert_eq!(format_tokens(1_250_000), "1.2M");
+    }
 
     #[test]
     fn durations_read_at_a_glance() {

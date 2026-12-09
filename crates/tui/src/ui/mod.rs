@@ -26,7 +26,6 @@ pub(crate) mod session_picker;
 pub(crate) mod status_bar;
 pub(crate) mod theme;
 pub(crate) mod toast;
-pub(crate) mod tool_renderer;
 pub(crate) mod welcome;
 pub(crate) mod which_key;
 pub(crate) mod width_utils;

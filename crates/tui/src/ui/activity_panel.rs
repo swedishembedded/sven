@@ -27,7 +27,7 @@ use super::{
     theme::{open_pane_block, spinner_char, BAR_ERROR, TEXT, TEXT_DIM},
     width_utils::truncate_to_width,
 };
-use crate::chat::tool_lines::format_duration;
+use crate::chat::tool_lines::{format_duration, format_tokens};
 
 const OK_GREEN: Color = Color::Rgb(80, 200, 120);
 const SELECTED_BG: Color = Color::Rgb(35, 45, 55);
@@ -42,15 +42,6 @@ pub struct ActivityPanel<'a> {
     pub ascii: bool,
     pub now: Instant,
     pub anim_frame: u8,
-}
-
-/// `950`, `12.3k`, `1.2M`.
-pub(crate) fn format_tokens(n: u64) -> String {
-    match n {
-        0..=999 => n.to_string(),
-        1_000..=999_999 => format!("{:.1}k", n as f64 / 1_000.0),
-        _ => format!("{:.1}M", n as f64 / 1_000_000.0),
-    }
 }
 
 impl ActivityPanel<'_> {
@@ -216,13 +207,6 @@ impl Widget for ActivityPanel<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn token_counts_read_at_a_glance() {
-        assert_eq!(format_tokens(950), "950");
-        assert_eq!(format_tokens(12_300), "12.3k");
-        assert_eq!(format_tokens(1_250_000), "1.2M");
-    }
 
     #[test]
     fn more_agents_than_rows_draw_a_scrollbar() {
