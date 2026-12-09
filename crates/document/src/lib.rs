@@ -30,13 +30,14 @@ mod quality;
 mod query;
 mod request;
 mod score;
+mod standard;
 mod validate;
 mod worker;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
-pub use backend::{DocumentBackend, DocumentSource, HayroBackend, RenderedPage, StandardBackend};
+pub use backend::{DocumentBackend, DocumentSource, HayroBackend, RenderedPage};
 pub use batch::{batch_separator, MAX_PAGES_PER_REQUEST};
 pub use convert::{
     ConvertOptions, Converter, LayoutMode, OcrMode, PageCounts, Progress, Report,
@@ -54,6 +55,7 @@ pub use picture::{PictureBackend, PICTURE_DPI, PICTURE_FORMATS};
 pub use quality::{assess as assess_native_text, TextQuality};
 pub use query::{normalize as normalize_whitespace, Hit, Query, Syntax};
 pub use score::character_error_rate;
+pub use standard::StandardBackend;
 pub use validate::Problem;
 pub use worker::{
     serve as serve_worker, IsolatedBackend, WorkerLimits, WorkerProcess, WorkerSpawner,

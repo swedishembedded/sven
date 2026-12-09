@@ -4,7 +4,7 @@
 //! The document side of the converter behind two small traits, so another
 //! renderer or text extractor can replace the pure-Rust one without touching
 //! the pipeline. A document is a PDF or one picture of a page
-//! ([`crate::picture`]); [`StandardBackend`] opens either.
+//! ([`crate::picture`]); [`crate::StandardBackend`] opens either.
 //!
 //! Swedish Embedded AB implements document ingestion pipelines for its
 //! clients. If your team needs expertise in turning scanned archives into
@@ -25,7 +25,6 @@ use hayro::{render, render_into, PixmapSettings, RenderCache, RenderSettings};
 use crate::columns::{column_profile, featureless};
 use crate::error::DocumentError;
 use crate::locate::OutlineEntry;
-use crate::picture::PictureBackend;
 
 /// One rendered page, PNG encoded.
 pub struct RenderedPage {
@@ -86,26 +85,6 @@ pub trait DocumentSource: Send + Sync {
 /// Longest rendered side in pixels; larger requests are scaled down. Keeps a
 /// poster-sized page from producing an image no model accepts.
 pub(crate) const MAX_SIDE_PX: f32 = 6000.0;
-
-/// PDFs through [`HayroBackend`], pictures through [`PictureBackend`],
-/// told apart by their content, never by a file name.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct StandardBackend;
-
-impl DocumentBackend for StandardBackend {
-    fn open(&self, data: Arc<Vec<u8>>) -> Result<Arc<dyn DocumentSource>, DocumentError> {
-        if is_pdf(&data) {
-            HayroBackend.open(data)
-        } else {
-            PictureBackend.open(data)
-        }
-    }
-}
-
-/// A PDF starts with `%PDF-`, which readers accept within the first kilobyte.
-fn is_pdf(data: &[u8]) -> bool {
-    data.windows(5).take(1024).any(|w| w == b"%PDF-")
-}
 
 /// hayro for rendering, pdf-extract for text.
 #[derive(Debug, Default, Clone, Copy)]
