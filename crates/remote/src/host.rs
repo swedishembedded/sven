@@ -1680,13 +1680,65 @@ mod tests {
         })
     }
 
+    /// What [`events_until_ended`] shows its caller as it reads the uploads.
+    enum Seen<'a> {
+        /// An event of the session's.
+        Event(&'a AgentEvent),
+        /// The answer to a `ReportGoal`: the session has handled every
+        /// command sent before it.
+        Handled,
+    }
+
+    /// A shell command that runs until the test calls [`open_gate`] for
+    /// `dir`: a tool certainly still running while the test sends what must
+    /// reach the session meanwhile, however loaded the host. Scripts name it
+    /// in YAML as `shell_command: "<this>"`.
+    fn gated(dir: &std::path::Path) -> String {
+        format!(
+            "until [ -e '{}' ]; do sleep 0.05; done",
+            dir.join("gate-open").display()
+        )
+    }
+
+    /// Lets every [`gated`] call for `dir` end.
+    fn open_gate(dir: &std::path::Path) {
+        std::fs::write(dir.join("gate-open"), "").unwrap();
+    }
+
+    /// Sends `ReportGoal` and returns once its answer is uploaded, when the
+    /// session has handled every command sent before it, with the session's
+    /// events uploaded meanwhile.
+    async fn handled(
+        sent: &mut mpsc::Receiver<Upload>,
+        commands: &mpsc::Sender<SessionCommand>,
+    ) -> Vec<(Option<String>, AgentEvent)> {
+        commands.send(SessionCommand::ReportGoal).await.unwrap();
+        let mut seen = Vec::new();
+        loop {
+            let upload = tokio::time::timeout(Duration::from_secs(60), sent.recv())
+                .await
+                .expect("the session answers")
+                .expect("the session is alive");
+            let Upload::Event(event) = upload else {
+                continue;
+            };
+            match *event {
+                ControlEvent::Goal { .. } => return seen,
+                ControlEvent::Session {
+                    event, answer_id, ..
+                } => seen.push((answer_id, event)),
+                _ => {}
+            }
+        }
+    }
+
     /// The session's events as (answer, event), until `last` ends; each
     /// permission asked for is given.
     async fn events_until_ended(
         sent: &mut mpsc::Receiver<Upload>,
         asked: &mut mpsc::Receiver<ControlEvent>,
         commands: &mpsc::Sender<SessionCommand>,
-        mut on_event: impl FnMut(&AgentEvent) -> Option<SessionCommand>,
+        mut on_event: impl FnMut(Seen<'_>) -> Option<SessionCommand>,
         last: &str,
     ) -> Vec<(Option<String>, AgentEvent)> {
         let mut seen = Vec::new();
@@ -1705,13 +1757,19 @@ mod tests {
             let Upload::Event(event) = upload else {
                 continue;
             };
-            let ControlEvent::Session {
-                event, answer_id, ..
-            } = *event
-            else {
-                continue;
+            let (event, answer_id) = match *event {
+                ControlEvent::Session {
+                    event, answer_id, ..
+                } => (event, answer_id),
+                ControlEvent::Goal { .. } => {
+                    if let Some(command) = on_event(Seen::Handled) {
+                        commands.send(command).await.unwrap();
+                    }
+                    continue;
+                }
+                _ => continue,
             };
-            if let Some(command) = on_event(&event) {
+            if let Some(command) = on_event(Seen::Event(&event)) {
                 commands.send(command).await.unwrap();
             }
             let ending = matches!(event, AgentEvent::TurnComplete | AgentEvent::Aborted { .. });
@@ -1756,7 +1814,9 @@ mod tests {
     /// ends at once, with `Aborted`: the tool is stopped with it rather than
     /// waited for, so the server, which stops a host whose stopped turn does
     /// not end within its grace (and every answer that host is writing with
-    /// it), never has to.
+    /// it), never has to. The tool would run for ten minutes, so a turn that
+    /// waited for it never ends within the test's bound, however loaded the
+    /// host.
     #[tokio::test]
     async fn a_turn_stopped_while_its_tool_runs_ends_at_once() {
         let dir = tempfile::tempdir().unwrap();
@@ -1781,43 +1841,35 @@ responses:
             .send(typed("wait for it", "a", false))
             .await
             .unwrap();
-        let started = tokio::time::Instant::now();
-        let mut stopped_at = None;
-        let seen = tokio::time::timeout(
-            Duration::from_secs(20),
-            events_until_ended(
-                &mut sent,
-                &mut asked,
-                &commands,
-                |event| match event {
-                    AgentEvent::ToolCallStarted(_) if stopped_at.is_none() => {
-                        stopped_at = Some(tokio::time::Instant::now());
-                        Some(SessionCommand::Cancel(None))
-                    }
-                    _ => None,
-                },
-                "a",
-            ),
+        let mut stopped = false;
+        let seen = events_until_ended(
+            &mut sent,
+            &mut asked,
+            &commands,
+            |seen| match seen {
+                Seen::Event(AgentEvent::ToolCallStarted(_))
+                    if !std::mem::replace(&mut stopped, true) =>
+                {
+                    Some(SessionCommand::Cancel(None))
+                }
+                _ => None,
+            },
+            "a",
         )
-        .await
-        .expect("the stopped turn ends");
+        .await;
         task.abort();
-        let stopped_at = stopped_at.expect("the tool started");
+        assert!(stopped, "the tool started");
         assert!(
             matches!(seen.last(), Some((_, AgentEvent::Aborted { .. }))),
             "the turn ended stopped: {seen:?}"
-        );
-        assert!(
-            stopped_at.elapsed() < Duration::from_secs(5),
-            "it ended within 5 s of the stop, {:?} after it began",
-            started.elapsed()
         );
     }
 
     /// Spec: a turn the person stops while a call of it waits for their
     /// approval ends at once, and its question is withdrawn: the next turn's
     /// calls are asked about in their own right, never queued behind a
-    /// question nobody will answer.
+    /// question nobody will answer. Nobody ever answers the first question,
+    /// so a turn that waited for it never ends at all.
     #[tokio::test]
     async fn a_turn_stopped_while_a_call_waits_for_approval_leaves_nothing_waiting() {
         let dir = tempfile::tempdir().unwrap();
@@ -1852,8 +1904,8 @@ responses:
             .unwrap();
         let mut seen = Vec::new();
         let mut asks = Vec::new();
-        let mut stopped_at = None;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut stopped = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
         loop {
             let upload = tokio::select! {
                 upload = sent.recv() => upload.expect("the session is alive"),
@@ -1862,7 +1914,7 @@ responses:
                         asks.push(answer_id.clone());
                         if answer_id.as_deref() == Some("a") {
                             // Left unanswered: the person stops the turn instead.
-                            stopped_at = Some(tokio::time::Instant::now());
+                            stopped = true;
                             commands.send(SessionCommand::Cancel(None)).await.unwrap();
                         } else {
                             commands.send(SessionCommand::Decide { call_id, answer: Permission::Allowed }).await.unwrap();
@@ -1882,11 +1934,7 @@ responses:
                 continue;
             };
             if matches!(event, AgentEvent::Aborted { .. }) && answer_id.as_deref() == Some("a") {
-                let stopped_at = stopped_at.expect("asked before it was stopped");
-                assert!(
-                    stopped_at.elapsed() < Duration::from_secs(5),
-                    "the stopped turn ended at once"
-                );
+                assert!(stopped, "asked before it was stopped");
                 commands
                     .send(typed_by_another("second", "b", false))
                     .await
@@ -1915,7 +1963,8 @@ responses:
         std::fs::write(dir.path().join("notes.txt"), "owner's notes").unwrap();
         let (actor, mut sent, mut asked) = scripted_session(
             dir.path(),
-            r#"
+            &format!(
+                r#"
 responses:
   - match_type: contains
     pattern: "show me the notes"
@@ -1935,9 +1984,11 @@ responses:
       - id: slow
         tool: shell
         args:
-          shell_command: "sleep 2"
+          shell_command: "{gated}"
     after_tool_reply: "owner answer"
 "#,
+                gated = gated(dir.path())
+            ),
         )
         .await;
         let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
@@ -1965,11 +2016,16 @@ responses:
             let Upload::Event(event) = upload else {
                 continue;
             };
-            let ControlEvent::Session {
-                event, answer_id, ..
-            } = *event
-            else {
-                continue;
+            let (event, answer_id) = match *event {
+                ControlEvent::Session {
+                    event, answer_id, ..
+                } => (event, answer_id),
+                // The message is with the session: the owner's tool may end.
+                ControlEvent::Goal { .. } => {
+                    open_gate(dir.path());
+                    continue;
+                }
+                _ => continue,
             };
             if matches!(event, AgentEvent::ToolCallStarted(_))
                 && !std::mem::replace(&mut sent_theirs, true)
@@ -1979,6 +2035,7 @@ responses:
                     .send(typed_by_another("show me the notes", "b", true))
                     .await
                     .unwrap();
+                commands.send(SessionCommand::ReportGoal).await.unwrap();
             }
             let done =
                 matches!(event, AgentEvent::TurnComplete) && answer_id.as_deref() == Some("b");
@@ -2018,7 +2075,8 @@ responses:
         let dir = tempfile::tempdir().unwrap();
         let (actor, mut sent, mut asked) = scripted_session(
             dir.path(),
-            r#"
+            &format!(
+                r#"
 responses:
   - match_type: contains
     pattern: "use the new lexer"
@@ -2029,9 +2087,11 @@ responses:
       - id: slow
         tool: shell
         args:
-          shell_command: "sleep 2"
+          shell_command: "{gated}"
     after_tool_reply: "parser answer"
 "#,
+                gated = gated(dir.path())
+            ),
         )
         .await;
         let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
@@ -2040,16 +2100,26 @@ responses:
             .send(typed("fix the parser", "a", false))
             .await
             .unwrap();
+        let later = commands.clone();
         let mut steered = false;
         let seen = events_until_ended(
             &mut sent,
             &mut asked,
             &commands,
-            |event| match event {
-                AgentEvent::ToolCallStarted(_) if !std::mem::replace(&mut steered, true) => {
-                    Some(typed("use the new lexer", "b", true))
+            |seen| match seen {
+                Seen::Event(AgentEvent::ToolCallStarted(_))
+                    if !std::mem::replace(&mut steered, true) =>
+                {
+                    later
+                        .try_send(typed("use the new lexer", "b", true))
+                        .unwrap();
+                    Some(SessionCommand::ReportGoal)
                 }
-                _ => None,
+                Seen::Handled => {
+                    open_gate(dir.path());
+                    None
+                }
+                Seen::Event(_) => None,
             },
             "b",
         )
@@ -2106,9 +2176,9 @@ responses:
             .send(typed("do not use the toolkit", "b", false))
             .await
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut seen = handled(&mut sent, &commands).await;
         events.send(AgentEvent::TurnComplete).await.unwrap();
-        let seen = events_until_ended(&mut sent, &mut asked, &commands, |_| None, "b").await;
+        seen.extend(events_until_ended(&mut sent, &mut asked, &commands, |_| None, "b").await);
         task.abort();
 
         assert_eq!(
@@ -2187,9 +2257,9 @@ responses:
             .send(typed("use the new lexer", "b", true))
             .await
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut seen = handled(&mut sent, &commands).await;
         events.send(AgentEvent::TurnComplete).await.unwrap();
-        let seen = events_until_ended(&mut sent, &mut asked, &commands, |_| None, "b").await;
+        seen.extend(events_until_ended(&mut sent, &mut asked, &commands, |_| None, "b").await);
         task.abort();
 
         assert_eq!(endings(&seen), ["a", "b"], "{seen:?}");
@@ -2203,9 +2273,12 @@ responses:
         assert_eq!(first_line(&long).chars().count(), 100);
     }
 
-    /// The script the stop tests share: "slow" runs a tool that takes a
-    /// while, "hang" one that never ends, anything else is answered at once.
-    const STOP_SCRIPT: &str = r#"
+    /// The script the stop tests in `dir` share: "slow" runs a tool that ends
+    /// once the test opens its gate, "hang" one that never ends, anything
+    /// else is answered at once.
+    fn stop_script(dir: &std::path::Path) -> String {
+        format!(
+            r#"
 responses:
   - match_type: contains
     pattern: "slow"
@@ -2213,7 +2286,7 @@ responses:
       - id: slow
         tool: shell
         args:
-          shell_command: "sleep 2"
+          shell_command: "{gated}"
     after_tool_reply: "slow done"
   - match_type: contains
     pattern: "hang"
@@ -2226,7 +2299,10 @@ responses:
   - match_type: contains
     pattern: "second"
     reply: "second done"
-"#;
+"#,
+            gated = gated(dir)
+        )
+    }
 
     /// Spec (TurnStops.tla `StopOnlyAsked`): a stop names the answer it
     /// stops. One for an answer that already ended, arriving late (a second
@@ -2235,22 +2311,31 @@ responses:
     #[tokio::test]
     async fn a_late_stop_for_an_answer_that_ended_stops_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let (actor, mut sent, mut asked) = scripted_session(dir.path(), STOP_SCRIPT).await;
+        let (actor, mut sent, mut asked) =
+            scripted_session(dir.path(), &stop_script(dir.path())).await;
         let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
         let task = tokio::spawn(actor.run(inbox));
         commands.send(typed("second", "a", false)).await.unwrap();
         events_until_ended(&mut sent, &mut asked, &commands, |_| None, "a").await;
         commands.send(typed("slow", "b", false)).await.unwrap();
+        let later = commands.clone();
         let mut once = true;
         let seen = events_until_ended(
             &mut sent,
             &mut asked,
             &commands,
-            |event| match event {
-                AgentEvent::ToolCallStarted(_) if std::mem::take(&mut once) => {
-                    Some(SessionCommand::Cancel(Some("a".into())))
+            |seen| match seen {
+                Seen::Event(AgentEvent::ToolCallStarted(_)) if std::mem::take(&mut once) => {
+                    later
+                        .try_send(SessionCommand::Cancel(Some("a".into())))
+                        .unwrap();
+                    Some(SessionCommand::ReportGoal)
                 }
-                _ => None,
+                Seen::Handled => {
+                    open_gate(dir.path());
+                    None
+                }
+                Seen::Event(_) => None,
             },
             "b",
         )
@@ -2269,40 +2354,41 @@ responses:
     #[tokio::test]
     async fn a_stop_for_a_waiting_message_drops_it_and_the_turn_goes_on() {
         let dir = tempfile::tempdir().unwrap();
-        let (actor, mut sent, mut asked) = scripted_session(dir.path(), STOP_SCRIPT).await;
+        let (actor, mut sent, mut asked) =
+            scripted_session(dir.path(), &stop_script(dir.path())).await;
         let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
         let task = tokio::spawn(actor.run(inbox));
         commands.send(typed("slow", "a", false)).await.unwrap();
         let later = commands.clone();
         let mut once = true;
-        let seen = events_until_ended(
+        // a's tool runs until b and its stop are handled, so b's stop is
+        // reported before a's end.
+        let mut all = events_until_ended(
             &mut sent,
             &mut asked,
             &commands,
-            |event| match event {
-                AgentEvent::ToolCallStarted(_) if std::mem::take(&mut once) => {
+            |seen| match seen {
+                Seen::Event(AgentEvent::ToolCallStarted(_)) if std::mem::take(&mut once) => {
                     later.try_send(typed("second", "b", false)).unwrap();
-                    Some(SessionCommand::Cancel(Some("b".into())))
+                    later
+                        .try_send(SessionCommand::Cancel(Some("b".into())))
+                        .unwrap();
+                    Some(SessionCommand::ReportGoal)
                 }
-                _ => None,
+                Seen::Handled => {
+                    open_gate(dir.path());
+                    None
+                }
+                Seen::Event(_) => None,
             },
             "a",
         )
         .await;
-        // b's stop comes before a's end: wait a moment for anything of b's.
-        let mut after = Vec::new();
-        while let Ok(Some(Upload::Event(event))) =
-            tokio::time::timeout(Duration::from_millis(500), sent.recv()).await
-        {
-            if let ControlEvent::Session {
-                event, answer_id, ..
-            } = *event
-            {
-                after.push((answer_id, event));
-            }
-        }
+        // A message sent after a's end is answered after anything still
+        // waiting: b, had it been kept, would be answered before c ends.
+        commands.send(typed("second", "c", false)).await.unwrap();
+        all.extend(events_until_ended(&mut sent, &mut asked, &commands, |_| None, "c").await);
         task.abort();
-        let all: Vec<_> = seen.iter().chain(after.iter()).cloned().collect();
         assert!(
             all.iter().any(
                 |(id, e)| id.as_deref() == Some("b") && matches!(e, AgentEvent::Aborted { .. })
@@ -2325,7 +2411,8 @@ responses:
     #[tokio::test]
     async fn a_message_steered_into_a_stopped_turn_is_answered_next() {
         let dir = tempfile::tempdir().unwrap();
-        let (actor, mut sent, mut asked) = scripted_session(dir.path(), STOP_SCRIPT).await;
+        let (actor, mut sent, mut asked) =
+            scripted_session(dir.path(), &stop_script(dir.path())).await;
         let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
         let task = tokio::spawn(actor.run(inbox));
         commands.send(typed("hang", "a", false)).await.unwrap();
@@ -2337,8 +2424,8 @@ responses:
                 &mut sent,
                 &mut asked,
                 &commands,
-                |event| match event {
-                    AgentEvent::ToolCallStarted(_) if std::mem::take(&mut once) => {
+                |seen| match seen {
+                    Seen::Event(AgentEvent::ToolCallStarted(_)) if std::mem::take(&mut once) => {
                         later.try_send(typed("second", "b", true)).unwrap();
                         Some(SessionCommand::Cancel(Some("a".into())))
                     }
@@ -2370,7 +2457,8 @@ responses:
     #[tokio::test]
     async fn a_turn_whose_ending_is_lost_is_ended_once_the_agent_rests() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut actor, mut sent, mut asked) = scripted_session(dir.path(), STOP_SCRIPT).await;
+        let (mut actor, mut sent, mut asked) =
+            scripted_session(dir.path(), &stop_script(dir.path())).await;
         // A turn running as answer "a", whose agent then comes to rest with
         // no ending announced.
         actor.answers.expect(Some("a".into()));

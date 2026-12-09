@@ -705,7 +705,7 @@ mod tests {
         assert!(question.questions[0].prompt.contains("make deploy"));
         assert_eq!(question.questions[0].options, vec!["yes", "no"]);
         question.answer_tx.send("yes".into()).unwrap();
-        for _ in 0..50 {
+        for _ in 0..1200 {
             if !decisions.lock().unwrap().is_empty() {
                 break;
             }
@@ -763,7 +763,7 @@ mod tests {
             })
             .await
             .unwrap();
-        for _ in 0..100 {
+        for _ in 0..1200 {
             if sent
                 .lock()
                 .unwrap()

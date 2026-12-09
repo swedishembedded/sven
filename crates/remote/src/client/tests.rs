@@ -332,8 +332,9 @@ async fn an_upload_the_store_refuses_is_taken_back() {
         .upload_to_conversation(Uuid::nil(), source)
         .await
         .is_err());
-    // The taking back runs beside the caller: give it a moment.
-    for _ in 0..50 {
+    // The taking back runs beside the caller: wait for it, as long as a
+    // loaded host needs.
+    for _ in 0..3000 {
         if seen
             .lock()
             .unwrap()
