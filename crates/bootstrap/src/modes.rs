@@ -65,7 +65,7 @@ pub(crate) fn register_mode_tools(
             None if park_questions => Questions::Parked,
             None => Questions::NoUser,
         };
-        crate::registry::register_ask_question(registry, questions);
+        crate::questions::register_ask_question(registry, questions);
     }
 }
 

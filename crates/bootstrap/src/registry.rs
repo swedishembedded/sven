@@ -37,7 +37,7 @@ use sven_tools_fs::AttachFileTool;
 use sven_tools_fs::{EditFileTool, FindFileTool, OutputBufferStore, ReadFileTool, WriteTool};
 use sven_tools_media::consent::SharingConsent;
 
-pub(crate) use crate::questions::register_ask_question;
+use crate::questions::register_ask_question;
 use crate::questions::terminal_consent;
 use sven_tools_web::GrepTool;
 use sven_vocab::AgentMode;

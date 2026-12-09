@@ -408,9 +408,9 @@ The report is assembled from the gate grid and the recovery section (gates::grid
 
 [[allow.module_cycle]]
 crate = "sven-bootstrap"
-modules = ["compact_profile", "config", "context", "document_models", "mode_policy", "model_provider", "modes", "questions", "registry", "task_tool"]
+modules = ["compact_profile", "config", "context", "mode_policy", "modes", "questions", "task_tool"]
 why = """
-The configuration types carry behaviour that names what is built from them (RunProfile::id is the compact profile's ID, RunProfile::builtin_tools returns context's BuiltinTools), and the session's tool set is built in a ring: the registry applies the mode policy and registers the task tool, modes and the mode policy read the registry, and the task tool's approver pre-approves children by that policy.
+The configuration types carry behaviour that names what is built from them (RunProfile::id is the compact profile's ID, RunProfile::builtin_tools returns context's BuiltinTools), the tool-set profile in context detects a sub-agent by the task tool's depth variable, and the task tool's approver pre-approves children by the mode policy, which reads the modes, whose registered tools take context's question routing.
 """
 
 [[allow.module_cycle]]
