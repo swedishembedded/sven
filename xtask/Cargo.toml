@@ -3,7 +3,7 @@ name = "xtask"
 version.workspace = true
 edition = "2021"
 publish = false
-description = "Workspace tooling: `cargo run -p xtask -- arch` enforces the crate-tier architecture ratchet described in architecture.toml."
+description = "Workspace tooling: `cargo run -p xtask -- arch` enforces the architecture ratchet described in architecture.toml, from crate tiers down to the module graph inside each crate."
 
 [dependencies]
 anyhow     = { workspace = true }

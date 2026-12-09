@@ -15,8 +15,19 @@
 #     you fix the underlying issue, don't leave it behind.
 #   - `[[allow.large_file]]` entries are a high-water mark: `lines` may only
 #     shrink release over release. `cargo run -p xtask -- arch --bless`
-#     regenerates this section from the live tree (note: bless rewrites the
-#     whole file and does not preserve comments outside `why`/data fields).
+#     regenerates this section from the live tree; it rewrites only that
+#     section, so it stays the last one in the file.
+#   - Inside a crate, its top-level modules form no cycle (a strongly
+#     connected set of more than one module, read from `crate::`, `super::`
+#     and `self::` paths and the root's re-exports; test code is not read),
+#     except one an [[allow.module_cycle]] lists by exactly its modules with a
+#     why. The list only shrinks: a cycle that grows past its entry fails, and
+#     so does an entry whose cycle shrank, split or is gone until it is
+#     tightened, split or deleted. A crate path the reader cannot place fails
+#     too. Break a cycle by moving the concept one side needs to the module
+#     that owns it; `cargo run -p xtask -- modules <crate>` prints the graph.
+#   - A crate with [module_tiers.<crate>] lists every module in a tier, and a
+#     module uses only modules of its own tier or a lower one.
 
 [tiers]
 # Ordered low -> high. A crate may depend only on tiers strictly below its own
@@ -386,6 +397,258 @@ cycle.
 # A dependency is "dead" here if crate `crate` declares a normal (non-dev) dep
 # on `dep` but has zero real (non-comment) `dep_ident::` references under its
 # own src/. None currently outstanding.
+
+# ── Module cycles inside a crate, each with its why. ──────────────────────
+[[allow.module_cycle]]
+crate = "sven-ablation"
+modules = ["gates", "report", "report_recovery"]
+why = """
+The report is assembled from the gate grid and the recovery section (gates::grid, report_recovery::build), and both are computed over the report's own vocabulary defined beside it (View, Comparison, GateGrid, GateStatus).
+"""
+
+[[allow.module_cycle]]
+crate = "sven-bootstrap"
+modules = ["compact_profile", "config", "context", "document_models", "mode_policy", "model_provider", "modes", "questions", "registry", "task_tool"]
+why = """
+The configuration types carry behaviour that names what is built from them (RunProfile::id is the compact profile's ID, RunProfile::builtin_tools returns context's BuiltinTools), and the session's tool set is built in a ring: the registry applies the mode policy and registers the task tool, modes and the mode policy read the registry, and the task tool's approver pre-approves children by that policy.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-document"
+modules = ["batch", "convert", "page", "request"]
+why = """
+The converter's stages call each other both ways: convert runs pages and batches, a page reads the ConvertOptions and Batching it runs under, a batch processes pages, and a request is asked with the page's PageContext.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-harness-runtime"
+modules = ["agent_loop", "approval", "budget", "command_gate", "coverage", "decoding", "delegation", "host_values", "iteration", "machine", "run", "vars"]
+why = """
+The run state in run is composed of each concern's own state (approval's HeldGate, budget's Ceiling, host_values' RunValues, iteration's IterationState) and re-exports the agent loop, while every concern reads and writes the whole run state and the machine drives them all.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-harness-spec"
+modules = ["gate_steps", "lower", "lower_body", "lower_checks", "lower_context", "lower_corrections", "lower_counts", "lower_imports", "lower_publish", "lower_system", "scratchpad", "workflow", "workflow_validate", "workflow_vars"]
+why = """
+The workflow compiler's validation and lowering passes call each other (validation lowers bodies, counts and imports to check them; lowering validates what it lowers and shares origin bookkeeping), and the workflow syntax tree re-exports the gate-step and variable syntax that is defined beside their checks.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-harness-spec"
+modules = ["bundle", "package"]
+why = """
+A package directory loads into a HarnessBundle (package::load_package), and a bundle compiles through the package rules (package::compile_package); the rules for both sources are kept in one module so they cannot drift.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-hsm"
+modules = ["audit", "context", "dispatch", "machine", "snapshot"]
+why = """
+The kernel's dispatch loop and what it carries are one unit: a Machine reacts on the Context, the Context keeps the audit trail, an audit record is built from the Hsm, Context and Machine it describes, and the Hsm dispatches, audits and snapshots the Context.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-mcp-client"
+modules = ["connection", "files"]
+why = """
+A connection declares the file transfer extension's capabilities in its handshake (files::capabilities), and the extension's transfers run over that connection; the experimental extension is kept in one module so it can change in one place.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-mcp-client"
+modules = ["bridge", "manager"]
+why = """
+The manager builds each server's tools as McpTool bridges and lists prompts as the bridge's McpPromptInfo, and each bridge calls back through the manager that owns the connection.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-model"
+modules = ["manifest", "types"]
+why = """
+A CompletionRequest carries the PromptManifest that describes it, and the manifest names the request's own Message, Role and ToolSchema types.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-sdk"
+modules = ["agent", "engine", "seat", "session"]
+why = """
+An Engine makes Agents and takes a Seat to answer them, an Agent runs its turns on its Engine's sessions, and a simulated seat plays an Agent of another Engine.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-tool-registry"
+modules = ["disclosure", "registry"]
+why = """
+disclosure is the registry's own impl block for which tool definitions a request carries, and the registry holds the disclosure state (Disclosure, HeldBack) it reads.
+"""
+
+[[allow.module_cycle]]
+crate = "sven-tui"
+modules = ["app", "chat", "keys", "markdown", "pager", "ui"]
+why = """
+The widgets in ui render the App's state types (FocusPane, Toast, InputAttachment) and the App opens ui's overlays, while chat, markdown and the pager draw with ui's theme and width helpers and keys maps onto the App's focus.
+"""
+
+# ── Module tiers inside the largest crates, low -> high. ──────────────────
+[module_tiers.sven-model-drivers]
+order = [
+    "wire",      # the wire format and request recording every driver shares
+    "accounts",  # where servers and keys are recorded: a local brain, stored credentials, the signed-in service
+    "config",    # the provider configuration, the key and endpoint it resolves to, thinking and invocation
+    "discovery", # finding, listing and checking the models a provider serves
+    "drivers",   # the provider drivers themselves
+]
+[module_tiers.sven-model-drivers.modules]
+block_turns = "wire"
+compression = "wire"
+embedding = "wire"
+intercept = "wire"
+request_log = "wire"
+run_budget = "wire"
+server_text = "wire"
+sse = "wire"
+transcription = "wire"
+brain_local = "accounts"
+credentials = "accounts"
+sven_service = "accounts"
+api_key = "config"
+config = "config"
+invoke = "config"
+thinking = "config"
+discovery = "discovery"
+listing = "discovery"
+provider_check = "discovery"
+reachable = "discovery"
+resolve = "discovery"
+anthropic = "drivers"
+aws = "drivers"
+cohere = "drivers"
+dbus = "drivers"
+google = "drivers"
+openai_compat = "drivers"
+video = "drivers"
+
+[module_tiers.sven-executors]
+order = [
+    "support",   # the stores and checks executors share
+    "executors", # one executor per effect
+    "composite", # the composite that routes every effect to its executor
+]
+[module_tiers.sven-executors.modules]
+argument_check = "support"
+chunks = "support"
+notices = "support"
+thread_store = "support"
+audit = "executors"
+internal = "executors"
+timer = "executors"
+tool = "executors"
+turn = "executors"
+user = "executors"
+verify = "executors"
+composite = "composite"
+
+[module_tiers.sven-sdk]
+order = [
+    "reexports", # the lower crates' vocabulary, re-exported under the facade
+    "records",   # values an application reads and writes: methods, transcripts, searches
+    "runs",      # what a run is given, emits and gives back
+    "agents",    # the objects: engines, agents, their sessions and seats
+    "workflows", # what is built from agents: forks, harnesses, scoped memory
+]
+[module_tiers.sven-sdk.modules]
+config = "reexports"
+drivers = "reexports"
+harness_plan = "reexports"
+http = "reexports"
+machine = "reexports"
+memory = "reexports"
+model = "reexports"
+tool = "reexports"
+workspace = "reexports"
+fork_observation = "records"
+method = "records"
+search = "records"
+transcript = "records"
+error = "runs"
+events = "runs"
+gates = "runs"
+meter = "runs"
+run = "runs"
+run_support = "runs"
+state = "runs"
+agent = "agents"
+engine = "agents"
+seat = "agents"
+session = "agents"
+fork = "workflows"
+harness = "workflows"
+memory_scope = "workflows"
+
+[module_tiers.sven-bootstrap]
+order = [
+    "parts",         # self-contained parts a session is assembled from
+    "configuration", # configuration, the tool registry, modes and the task tool
+    "wiring",        # executors, child spawning and the wiring between them
+    "assembly",      # RuntimeBuilder, the composition root
+    "surfaces",      # what drives a built runtime
+]
+[module_tiers.sven-bootstrap.modules]
+child_records = "parts"
+context_query = "parts"
+context_tool = "parts"
+document_worker = "parts"
+evidence_share = "parts"
+instruction_wiring = "parts"
+mcp_setup = "parts"
+session_handles = "parts"
+tool_discovery = "parts"
+tool_events = "parts"
+compact_profile = "configuration"
+config = "configuration"
+context = "configuration"
+document_models = "configuration"
+mode_policy = "configuration"
+model_provider = "configuration"
+modes = "configuration"
+questions = "configuration"
+registry = "configuration"
+task_tool = "configuration"
+child_spawner = "wiring"
+connectors = "wiring"
+context_wiring = "wiring"
+decision_ranker = "wiring"
+delegation_decision = "wiring"
+session_executor = "wiring"
+runtime_builder = "assembly"
+kernel_bridge = "surfaces"
+supervisor = "surfaces"
+ui_test_dispatch = "surfaces"
+
+[module_tiers.sven-tui]
+order = [
+    "state", # state, input and the agent link, drawn by nothing
+    "views", # the App and what draws it
+    "flows", # flows that drive the App: submitting input, adding an MCP server
+]
+[module_tiers.sven-tui.modules]
+agent = "state"
+commands = "state"
+input = "state"
+input_wrap = "state"
+layout = "state"
+overlay = "state"
+state = "state"
+voice = "state"
+app = "views"
+chat = "views"
+keys = "views"
+markdown = "views"
+pager = "views"
+ui = "views"
+mcp_add = "flows"
+submit = "flows"
 
 # ── File-size ratchet. `lines` is a high-water mark: it may only shrink. ───
 # Regenerate with `cargo run -p xtask -- arch --bless`.

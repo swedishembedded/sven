@@ -116,8 +116,9 @@ Name the package when you only touched one crate (`cargo test -p <package>`).
   surface renders; a new variant is added to every renderer
   (`.agents/rules/cross-cutting-changes.md`).
 - **Layering is enforced.** `architecture.toml` assigns tiers and legal
-  edges, and caps source files at 800 lines; `make check/arch` fails on a
-  violation.
+  edges between crates, forbids module cycles inside a crate (listed
+  exceptions only shrink) and caps source files at 800 lines; `make
+  check/arch` fails on a violation.
 - **SDK first.** Public surface goes in `sven-sdk`; shared frontend logic in
   `sven-frontend`, never duplicated in `sven-tui`.
 - **No new environment reads.** Settings arrive as CLI flags or config keys;

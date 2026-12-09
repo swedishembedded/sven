@@ -421,8 +421,8 @@ check/clippy:
 check/doc:
 	RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links" $(CARGO) doc --no-deps --workspace $(CARGO_FLAGS)
 
-## check/arch - enforce architecture.toml (crate tiers, dead deps, file-size ratchet,
-##   and the `minimal` cargo feature profile's forbidden-crate list)
+## check/arch - enforce architecture.toml (crate tiers, dead deps, module cycles and
+##   tiers inside crates, file-size ratchet, and the `minimal` profile's forbidden crates)
 check/arch:
 	$(CARGO) run -q -p xtask -- arch
 	$(CARGO) run -q -p xtask -- arch --profile minimal

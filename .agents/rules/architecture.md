@@ -59,6 +59,16 @@ kernel, only inserted by an SDK event stream where it lost events.
   forbidden reachability, an unused declared dependency or a source file over
   800 lines that is not in its shrinking allowlist. Run it rather than
   checking edges by hand.
+- The same hierarchy holds inside a crate. The gate reads each crate's
+  top-level module graph from its `crate::`, `super::` and `self::` paths
+  (test code is not read) and fails on a module cycle that no
+  `[[allow.module_cycle]]` lists by exactly its modules with a why; the
+  list only shrinks. Break a cycle by moving the concept one side needs to
+  the module that owns it, not by hiding it behind a re-export.
+  `[module_tiers.<crate>]` layers a crate's modules where the graph allows
+  it, and a module may then use only its own tier or a lower one.
+  `cargo run -p xtask -- modules <crate>` prints a crate's graph with the
+  line that makes each edge.
 - `cargo run -p xtask -- arch --profile minimal` asserts that the `minimal`
   build excludes the heavy crates. The root `Cargo.toml` `[features]` section
   documents each feature; every crate in the preset chain depends on the next

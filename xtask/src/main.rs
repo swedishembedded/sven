@@ -2,7 +2,8 @@
 //!
 //! `cargo run -p xtask -- arch [--bless] [--profile <name>]` enforces the
 //! crate-tier architecture ratchet described in `architecture.toml` at the
-//! workspace root. See
+//! workspace root, down to the module graph inside each crate;
+//! `cargo run -p xtask -- modules <crate>` prints that graph. See
 //! `.claude/skills/programming/rust/architecture.md` in the outer monorepo
 //! for the method this implements.
 //!
@@ -29,6 +30,9 @@
 //!     fields.
 
 mod lines;
+mod metadata;
+mod module_graph;
+mod module_rules;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -39,6 +43,8 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use lines::count_lines;
+use metadata::{cargo_metadata, Package};
+use module_rules::{ModuleCycle, ModuleTiers};
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -58,7 +64,7 @@ fn main() -> Result<()> {
             }
             let violations = run_arch(&workspace_root, profile.as_deref())?;
             if violations.is_empty() {
-                println!("architecture: OK (all internal edges, dependencies, and file sizes within the ratchet).");
+                println!("architecture: OK (all internal edges, dependencies, module graphs and file sizes within the ratchet).");
                 Ok(())
             } else {
                 for v in &violations {
@@ -67,8 +73,21 @@ fn main() -> Result<()> {
                 bail!("{} architecture violation(s)", violations.len());
             }
         }
+        Some("modules") => {
+            let krate = args
+                .get(1)
+                .context("usage: cargo run -p xtask -- modules <crate>")?;
+            let workspace_root = workspace_root()?;
+            let graphs =
+                module_rules::workspace_graphs(&workspace_root, &cargo_metadata(&workspace_root)?);
+            let graph = graphs
+                .get(krate)
+                .with_context(|| format!("{krate}: no module graph"))?;
+            print!("{}", module_rules::describe(graph));
+            Ok(())
+        }
         _ => {
-            eprintln!("usage: cargo run -p xtask -- arch [--bless] [--profile <name>]");
+            eprintln!("usage: cargo run -p xtask -- arch [--bless] [--profile <name>]\n       cargo run -p xtask -- modules <crate>");
             std::process::exit(2);
         }
     }
@@ -98,6 +117,9 @@ struct ArchConfig {
     forbidden: Vec<Pair>,
     #[serde(default)]
     allow: AllowSections,
+    /// Optional per-crate module layering, low -> high.
+    #[serde(default)]
+    module_tiers: BTreeMap<String, ModuleTiers>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -136,72 +158,14 @@ struct AllowSections {
     dead_dep: Vec<DeadDep>,
     #[serde(default)]
     large_file: Vec<LargeFile>,
+    #[serde(default)]
+    module_cycle: Vec<ModuleCycle>,
 }
 
 fn load_config(workspace_root: &Path) -> Result<ArchConfig> {
     let path = workspace_root.join("architecture.toml");
     let text = fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
     toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// cargo metadata
-// ─────────────────────────────────────────────────────────────────────────
-
-struct Package {
-    name: String,
-    manifest_dir: PathBuf,
-    /// (dep name, is_normal_dependency)
-    deps: Vec<(String, bool)>,
-}
-
-fn cargo_metadata(workspace_root: &Path) -> Result<Vec<Package>> {
-    let out = Command::new("cargo")
-        .args(["metadata", "--no-deps", "--format-version", "1"])
-        .current_dir(workspace_root)
-        .output()
-        .context("running `cargo metadata`")?;
-    if !out.status.success() {
-        bail!(
-            "cargo metadata failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
-    let v: serde_json::Value =
-        serde_json::from_slice(&out.stdout).context("parsing cargo metadata JSON")?;
-    let mut packages = Vec::new();
-    for p in v["packages"].as_array().context("packages[] missing")? {
-        let name = p["name"]
-            .as_str()
-            .context("package.name missing")?
-            .to_string();
-        let manifest_path = p["manifest_path"]
-            .as_str()
-            .context("package.manifest_path missing")?;
-        let manifest_dir = PathBuf::from(manifest_path)
-            .parent()
-            .context("manifest_path has no parent")?
-            .to_path_buf();
-        let mut deps = Vec::new();
-        for d in p["dependencies"]
-            .as_array()
-            .context("dependencies[] missing")?
-        {
-            let dep_name = d["name"]
-                .as_str()
-                .context("dependency.name missing")?
-                .to_string();
-            // kind is null for a normal dependency, "dev" or "build" otherwise.
-            let is_normal = d["kind"].is_null();
-            deps.push((dep_name, is_normal));
-        }
-        packages.push(Package {
-            name,
-            manifest_dir,
-            deps,
-        });
-    }
-    Ok(packages)
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -339,6 +303,15 @@ fn run_arch(workspace_root: &Path, profile: Option<&str>) -> Result<Vec<String>>
     }
 
     violations.extend(check_forbidden(&packages, &cfg.forbidden));
+
+    let graphs = module_rules::workspace_graphs(workspace_root, &packages);
+    let members: BTreeSet<String> = packages.iter().map(|p| p.name.clone()).collect();
+    violations.extend(module_rules::check_module_cycles(
+        &graphs,
+        &cfg.allow.module_cycle,
+        &members,
+    ));
+    violations.extend(module_rules::check_module_tiers(&graphs, &cfg.module_tiers));
 
     // File-size ratchet.
     violations.extend(check_large_files(workspace_root, &cfg.allow.large_file)?);
