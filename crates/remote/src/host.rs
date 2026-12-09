@@ -103,6 +103,27 @@ pub struct HostOptions {
     pub link: Option<tokio::sync::oneshot::Sender<HostLink>>,
 }
 
+/// The console line a host writes once it is connected. A hosted host's
+/// console is relayed into its operator's archived log, so it never names the
+/// account (an email address); a host on its owner's own machine does.
+fn connected_line(
+    hosted: bool,
+    server: &str,
+    workspace_name: &str,
+    account: &str,
+    working_dir: &std::path::Path,
+) -> String {
+    let for_account = if hosted {
+        String::new()
+    } else {
+        format!(" for {account}")
+    };
+    format!(
+        "Connected to {server} as \"{workspace_name}\"{for_account}. Sessions work in {}. Ctrl-C stops.",
+        working_dir.display()
+    )
+}
+
 /// Runs until interrupted, or until the server stops accepting the token.
 ///
 /// # Errors
@@ -133,11 +154,14 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         tracing::info!("forgot {pruned} session(s) unused for 30 days");
     }
     crate::console::say!(
-        "Connected to {} as \"{}\" for {}. Sessions work in {}. Ctrl-C stops.",
-        options.login.server,
-        who.workspace_name,
-        who.account,
-        options.working_dir.display()
+        "{}",
+        connected_line(
+            options.hosted,
+            &options.login.server,
+            &who.workspace_name,
+            &who.account,
+            &options.working_dir
+        )
     );
 
     // Every command and event passes the fronts' taps on its way.

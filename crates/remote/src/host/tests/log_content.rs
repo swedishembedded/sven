@@ -127,3 +127,32 @@ async fn a_failed_calls_error_text_never_reaches_the_logs() {
         "the log still says the call failed:\n{log}"
     );
 }
+
+#[test]
+fn a_hosted_host_s_console_header_never_names_the_account() {
+    // The server shows an account to a person, which is its email address.
+    let header = connected_line(
+        true,
+        "https://whale.example",
+        "Hosted",
+        "someone@example.com",
+        std::path::Path::new("/srv/hosted/org_1/place"),
+    );
+    assert!(
+        !header.contains('@') && !header.contains("someone"),
+        "an email address reached the hosted host's log: {header}"
+    );
+    assert!(header.contains("https://whale.example"), "{header}");
+}
+
+#[test]
+fn a_local_host_s_console_header_still_names_the_account_to_its_owner() {
+    let header = connected_line(
+        false,
+        "https://whale.example",
+        "laptop",
+        "someone@example.com",
+        std::path::Path::new("/home/me/project"),
+    );
+    assert!(header.contains("someone@example.com"), "{header}");
+}
