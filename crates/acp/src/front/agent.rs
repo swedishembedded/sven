@@ -11,12 +11,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use agent_client_protocol::{
-    AgentCapabilities, AuthenticateRequest, AuthenticateResponse, CancelNotification, ContentBlock,
-    Error, ExtNotification, ExtRequest, ExtResponse, InitializeRequest, InitializeResponse,
-    ListSessionsRequest, ListSessionsResponse, LoadSessionRequest, LoadSessionResponse,
-    NewSessionRequest, NewSessionResponse, PromptCapabilities, PromptRequest, PromptResponse,
-    Result as AcpResult, SessionCapabilities, SessionInfo, SessionListCapabilities,
-    SessionModeState, SetSessionModeRequest, SetSessionModeResponse, StopReason,
+    AgentCapabilities, AuthMethod, AuthMethodAgent, AuthenticateRequest, AuthenticateResponse,
+    CancelNotification, ContentBlock, Error, ExtNotification, ExtRequest, ExtResponse,
+    InitializeRequest, InitializeResponse, ListSessionsRequest, ListSessionsResponse,
+    LoadSessionRequest, LoadSessionResponse, NewSessionRequest, NewSessionResponse,
+    PromptCapabilities, PromptRequest, PromptResponse, Result as AcpResult, SessionCapabilities,
+    SessionInfo, SessionListCapabilities, SessionModeState, SetSessionModeRequest,
+    SetSessionModeResponse, StopReason,
 };
 use sven_bootstrap::task_tool::{CancelToolParams, CANCEL_TOOL_METHOD};
 use sven_control::remote::NewConversation;
@@ -26,6 +27,7 @@ use sven_vocab::AgentMode;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
+use super::signin::{SignIn, SIGN_IN_METHOD};
 use super::watch::{Ending, Watch};
 use super::{ToClient, MODELS_METHOD, SVEN_EVENTS_META_KEY};
 use crate::bridge::{acp_mode_id_to_sven_mode, sven_mode_to_acp_mode_id};
@@ -45,22 +47,32 @@ pub(crate) struct Shared {
 }
 
 pub(crate) struct HostFront {
-    link: HostLink,
+    /// The host, once it runs: from the start when sven is signed in,
+    /// otherwise from a successful `authenticate`.
+    link: Rc<RefCell<Option<HostLink>>>,
+    sign_in: Option<SignIn>,
     shared: Rc<RefCell<Shared>>,
     to_client: tokio::sync::mpsc::UnboundedSender<ToClient>,
 }
 
 impl HostFront {
     pub(crate) fn new(
-        link: HostLink,
+        link: Rc<RefCell<Option<HostLink>>>,
+        sign_in: Option<SignIn>,
         shared: Rc<RefCell<Shared>>,
         to_client: tokio::sync::mpsc::UnboundedSender<ToClient>,
     ) -> Self {
         Self {
             link,
+            sign_in,
             shared,
             to_client,
         }
+    }
+
+    /// The running host; a client that has not signed in is told to.
+    fn host(&self) -> AcpResult<HostLink> {
+        self.link.borrow().clone().ok_or_else(Error::auth_required)
     }
 
     fn modes(mode: AgentMode) -> SessionModeState {
@@ -77,9 +89,9 @@ impl HostFront {
     /// Posts `text` to conversation `session` as the person's message and
     /// answers the turn the server opened for it.
     async fn post(&self, session: Uuid, text: &str) -> AcpResult<Option<String>> {
+        let host = self.host()?;
         self.shared.borrow_mut().watch.posting(session);
-        let sent = self
-            .link
+        let sent = host
             .server()
             .send_to_conversation(session, text, &[], Uuid::new_v4())
             .await;
@@ -113,20 +125,22 @@ impl agent_client_protocol::Agent for HostFront {
             .load_session(true)
             .prompt_capabilities(PromptCapabilities::new().embedded_context(true))
             .session_capabilities(SessionCapabilities::new().list(SessionListCapabilities::new()));
-        let identity = self.link.identity();
         let mut meta = serde_json::Map::new();
         meta.insert(
             "sven.host".into(),
-            serde_json::json!({
-                "server": identity.server,
-                "name": identity.workspace_name,
-                "account": identity.account,
-                "environment": identity.environment_id,
-                "workingDir": identity.working_dir,
-            }),
+            super::host_status(self.link.borrow().as_ref()),
         );
+        let methods = if self.sign_in.is_some() {
+            vec![AuthMethod::Agent(
+                AuthMethodAgent::new(SIGN_IN_METHOD, "Sign in to sven")
+                    .description("Opens sven's sign-in page in the browser".to_string()),
+            )]
+        } else {
+            Vec::new()
+        };
         Ok(InitializeResponse::new(args.protocol_version)
             .agent_capabilities(caps)
+            .auth_methods(methods)
             .agent_info(
                 agent_client_protocol::Implementation::new("sven", SVEN_VERSION)
                     .title("sven".to_string()),
@@ -134,15 +148,29 @@ impl agent_client_protocol::Agent for HostFront {
             .meta(meta))
     }
 
-    async fn authenticate(&self, _args: AuthenticateRequest) -> AcpResult<AuthenticateResponse> {
-        // The host this front serves is signed in already.
+    async fn authenticate(&self, args: AuthenticateRequest) -> AcpResult<AuthenticateResponse> {
+        if self.link.borrow().is_some() {
+            return Ok(AuthenticateResponse::new());
+        }
+        let Some(sign_in) = &self.sign_in else {
+            return Err(Error::auth_required());
+        };
+        if &*args.method_id.0 != SIGN_IN_METHOD {
+            return Err(Error::invalid_params());
+        }
+        let link = sign_in
+            .run(args.meta.as_ref(), &self.to_client)
+            .await
+            .map_err(|e| Error::auth_required().data(format!("{e:#}")))?;
+        *self.link.borrow_mut() = Some(link.clone());
+        super::watch_host(link, Rc::clone(&self.shared), self.to_client.clone());
         Ok(AuthenticateResponse::new())
     }
 
     async fn new_session(&self, _args: NewSessionRequest) -> AcpResult<NewSessionResponse> {
         let id = Uuid::new_v4();
         let started = self
-            .link
+            .host()?
             .server()
             .create_conversation(&NewConversation {
                 id: Some(id),
@@ -152,7 +180,7 @@ impl agent_client_protocol::Agent for HostFront {
             .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
         let mode = AgentMode::Agent;
         self.shared.borrow_mut().watch.open(started.id);
-        self.link
+        self.host()?
             .send(ControlCommand::NewSession {
                 id: started.id,
                 mode,
@@ -167,7 +195,7 @@ impl agent_client_protocol::Agent for HostFront {
 
     async fn list_sessions(&self, args: ListSessionsRequest) -> AcpResult<ListSessionsResponse> {
         let page = self
-            .link
+            .host()?
             .server()
             .list_conversations(args.cursor.as_deref())
             .await
@@ -176,7 +204,7 @@ impl agent_client_protocol::Agent for HostFront {
             .borrow_mut()
             .watch
             .know(page.conversations.iter().map(|c| c.id));
-        let cwd = self.link.identity().working_dir.clone();
+        let cwd = self.host()?.identity().working_dir.clone();
         let sessions = page
             .conversations
             .into_iter()
@@ -201,7 +229,7 @@ impl agent_client_protocol::Agent for HostFront {
 
     async fn load_session(&self, args: LoadSessionRequest) -> AcpResult<LoadSessionResponse> {
         let session = Self::session(&args.session_id)?;
-        super::history::replay(&self.link, session, &self.to_client)
+        super::history::replay(&self.host()?, session, &self.to_client)
             .await
             .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
         self.shared.borrow_mut().watch.open(session);
@@ -240,7 +268,7 @@ impl agent_client_protocol::Agent for HostFront {
     async fn cancel(&self, args: CancelNotification) -> AcpResult<()> {
         let session = Self::session(&args.session_id)?;
         let answer = self.shared.borrow().running.get(&session).cloned();
-        self.link
+        self.host()?
             .send(ControlCommand::CancelSession {
                 session_id: session,
                 answer_id: answer,
@@ -267,7 +295,7 @@ impl agent_client_protocol::Agent for HostFront {
             return Err(Error::method_not_found());
         }
         let models = self
-            .link
+            .host()?
             .server()
             .models()
             .await
@@ -287,7 +315,7 @@ impl agent_client_protocol::Agent for HostFront {
         let Ok(session) = params.session_id.parse() else {
             return Ok(());
         };
-        self.link
+        self.host()?
             .send(ControlCommand::CancelTool {
                 session_id: session,
                 call_id: params.tool_call_id,

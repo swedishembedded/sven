@@ -274,8 +274,8 @@ pub(crate) async fn run_remote_host(
         sven_remote::console::use_stderr();
     }
     let login = match login_file {
-        Some(path) => started_login(path).await?,
-        None => signed_in()?,
+        Some(path) => Some(started_login(path).await?),
+        None => sven_remote::login::load()?,
     };
     let working_dir = match working_dir {
         Some(dir) => dir,
@@ -289,54 +289,128 @@ pub(crate) async fn run_remote_host(
     })?;
     let sessions = sven_remote::sessions::default_dir()
         .ok_or_else(|| anyhow::anyhow!("no data directory for this user to keep sessions in"))?;
-    let (link, link_rx) = if acp {
-        let (hand, link_rx) = tokio::sync::oneshot::channel();
-        (Some(hand), link_rx)
-    } else {
-        (None, tokio::sync::oneshot::channel().1)
-    };
-    let options = sven_remote::HostOptions {
+    let plan = HostPlan {
         config: Arc::new(config),
         working_dir,
-        login,
-        sessions: sven_remote::SessionStore::new(sessions),
-        hosted: false,
+        sessions,
         wide_access,
-        shared_workdir: false,
         // A container the server provisioned (`--login-file`) holds open
         // tooling and the person's work only: any of its files may be shared.
         share_reach: login_file.map_or(
             sven_remote::ShareReach::WorkingDirectory,
             sven_remote::ShareReach::provisioned,
         ),
-        link,
     };
     if !acp {
-        return sven_remote::run_host(options).await;
+        let login = login.map_or_else(signed_in, Ok)?;
+        return sven_remote::run_host(plan.options(login, None)).await;
     }
-    supervised_over_acp(options, link_rx).await
+    supervised_over_acp(plan, login, login_file.is_none()).await
 }
 
-/// Runs the host and serves its ACP front on standard input and output,
-/// until either ends; the front's end stops the host.
-async fn supervised_over_acp(
-    options: sven_remote::HostOptions,
-    link: tokio::sync::oneshot::Receiver<sven_remote::HostLink>,
-) -> anyhow::Result<()> {
-    let host = sven_remote::run_host(options);
-    tokio::pin!(host);
-    let link = tokio::select! {
-        result = &mut host => return result,
-        link = link => link.map_err(|_| anyhow::anyhow!("the host stopped before it was ready"))?,
-    };
-    let front = sven_acp::front::serve_host_front_stdio(link.clone());
-    tokio::select! {
-        result = &mut host => result,
-        result = front => {
-            link.stop();
-            // The host says goodbye to its server before the process ends.
-            let stopped = host.await;
-            result.and(stopped)
+/// What a host of this process runs with, whichever sign-in it gets.
+#[derive(Clone)]
+struct HostPlan {
+    config: Arc<Config>,
+    working_dir: PathBuf,
+    sessions: PathBuf,
+    wide_access: bool,
+    share_reach: sven_remote::ShareReach,
+}
+
+impl HostPlan {
+    fn options(
+        &self,
+        login: sven_remote::RemoteLogin,
+        link: Option<tokio::sync::oneshot::Sender<sven_remote::HostLink>>,
+    ) -> sven_remote::HostOptions {
+        sven_remote::HostOptions {
+            config: Arc::clone(&self.config),
+            working_dir: self.working_dir.clone(),
+            login,
+            sessions: sven_remote::SessionStore::new(&self.sessions),
+            hosted: false,
+            wide_access: self.wide_access,
+            shared_workdir: false,
+            share_reach: self.share_reach.clone(),
+            link,
         }
     }
+}
+
+/// A host started for the ACP front: its link, and its end.
+type Started = (
+    sven_remote::HostLink,
+    tokio::sync::oneshot::Receiver<anyhow::Result<()>>,
+);
+
+/// Starts a host with `login` and waits until it is attached.
+async fn start_host(plan: HostPlan, login: sven_remote::RemoteLogin) -> anyhow::Result<Started> {
+    let (hand, link) = tokio::sync::oneshot::channel();
+    let (ended_tx, mut ended) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let _ = ended_tx.send(sven_remote::run_host(plan.options(login, Some(hand))).await);
+    });
+    tokio::select! {
+        link = link => Ok((link?, ended)),
+        result = &mut ended => Err(result
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("the host stopped")))
+            .err()
+            .unwrap_or_else(|| anyhow::anyhow!("the host stopped before it was ready"))),
+    }
+}
+
+/// Serves the ACP front on standard input and output: with a host at once
+/// when signed in, otherwise one the client's `authenticate` signs in and
+/// starts (`can_sign_in`: not for a host given a start credential). The
+/// front's end stops the host.
+async fn supervised_over_acp(
+    plan: HostPlan,
+    login: Option<sven_remote::RemoteLogin>,
+    can_sign_in: bool,
+) -> anyhow::Result<()> {
+    let started: std::rc::Rc<std::cell::RefCell<Vec<Started>>> = std::rc::Rc::default();
+    let link = match login {
+        Some(login) => {
+            let host = start_host(plan.clone(), login).await?;
+            let link = host.0.clone();
+            started.borrow_mut().push(host);
+            Some(link)
+        }
+        None if can_sign_in => None,
+        None => return Err(signed_in().unwrap_err()),
+    };
+    let sign_in = can_sign_in.then(|| {
+        let kept = std::rc::Rc::clone(&started);
+        sven_acp::front::SignIn {
+            default_server: crate::cli::DEFAULT_SERVER.to_string(),
+            machine_name: sven_remote::login::machine_name(),
+            store: sven_acp::front::SignIn::saved(),
+            start: Box::new(move |login| {
+                let plan = plan.clone();
+                let kept = std::rc::Rc::clone(&kept);
+                Box::pin(async move {
+                    let host = start_host(plan, login).await?;
+                    let link = host.0.clone();
+                    kept.borrow_mut().push(host);
+                    Ok(link)
+                })
+            }),
+        }
+    });
+    // The front and the hosts it starts share this thread (ACP is not
+    // `Send`); the hosts themselves run on the runtime.
+    let local = tokio::task::LocalSet::new();
+    let result = local
+        .run_until(sven_acp::front::serve_host_front_stdio(link, sign_in))
+        .await;
+    let hosts = std::mem::take(&mut *started.borrow_mut());
+    for (link, ended) in hosts {
+        link.stop();
+        // Each host says goodbye to its server before the process ends.
+        if let Ok(Err(e)) = ended.await {
+            tracing::warn!("the host stopped with: {e:#}");
+        }
+    }
+    result
 }

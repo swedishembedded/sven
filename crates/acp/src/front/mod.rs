@@ -50,7 +50,13 @@ use uuid::Uuid;
 
 mod agent;
 mod history;
+mod signin;
 mod watch;
+
+pub use signin::{
+    SignIn, StartHost, StoreLogin, AUTH_CODE_METHOD, AUTH_MESSAGE_METHOD, AUTH_OPEN_METHOD,
+    SIGN_IN_METHOD,
+};
 
 use agent::{HostFront, Shared};
 use watch::{Ending, Out, Watch};
@@ -73,6 +79,8 @@ pub const SESSIONS_CHANGED_METHOD: &str = "sven/sessions_changed";
 /// Notification: the host's other news (goals, slash commands, call
 /// descriptions, background jobs), whole.
 pub const HOST_EVENT_METHOD: &str = "sven/host_event";
+/// Notification: the host's state changed (`sven.host` of `initialize`).
+pub const STATUS_METHOD: &str = "sven/status";
 /// Notification: the client fell behind and missed events; it reloads what
 /// it shows.
 pub const RESYNC_METHOD: &str = "sven/resync";
@@ -86,6 +94,69 @@ pub(crate) enum ToClient {
         call_id: String,
         request: RequestPermissionRequest,
     },
+    /// A request to the client, answered to `reply`.
+    Request {
+        method: &'static str,
+        params: serde_json::Value,
+        reply: tokio::sync::oneshot::Sender<anyhow::Result<serde_json::Value>>,
+    },
+}
+
+/// The host's state as a client sees it: signed out, or who and where.
+pub(crate) fn host_status(link: Option<&HostLink>) -> serde_json::Value {
+    match link {
+        None => serde_json::json!({ "state": "signed_out" }),
+        Some(link) => {
+            let identity = link.identity();
+            serde_json::json!({
+                "state": "connected",
+                "server": identity.server,
+                "name": identity.workspace_name,
+                "account": identity.account,
+                "environment": identity.environment_id,
+                "workingDir": identity.working_dir,
+            })
+        }
+    }
+}
+
+/// Tells the client everything the host behind `link` handles from now on.
+pub(crate) fn watch_host(
+    link: HostLink,
+    shared: Rc<RefCell<Shared>>,
+    to_client: mpsc::UnboundedSender<ToClient>,
+) {
+    let _ = to_client.send(ToClient::Ext(ext(STATUS_METHOD, &host_status(Some(&link)))));
+    let mut observed = link.observe();
+    tokio::task::spawn_local(async move {
+        loop {
+            let item = match observed.recv().await {
+                Ok(item) => item,
+                Err(RecvError::Lagged(missed)) => {
+                    let _ = to_client.send(ToClient::Ext(ext(
+                        RESYNC_METHOD,
+                        &serde_json::json!({"missed": missed}),
+                    )));
+                    continue;
+                }
+                Err(RecvError::Closed) => break,
+            };
+            let ended = ending_of(&item);
+            let outs = shared.borrow_mut().watch.observe(item);
+            for out in outs {
+                relay(&shared, &to_client, out);
+            }
+            if let Some((answer, ending)) = ended {
+                if let Some(waiter) = shared.borrow_mut().waiters.remove(&answer) {
+                    let _ = waiter.send(ending);
+                }
+            }
+        }
+        let _ = to_client.send(ToClient::Ext(ext(
+            STATUS_METHOD,
+            &serde_json::json!({ "state": "stopped" }),
+        )));
+    });
 }
 
 pub(crate) fn ext(method: &str, params: &serde_json::Value) -> ExtNotification {
@@ -207,10 +278,14 @@ fn ending_of(observed: &Observed) -> Option<(String, Ending)> {
 /// # Errors
 ///
 /// The connection fails.
-pub async fn serve_host_front_stdio(link: HostLink) -> anyhow::Result<()> {
+pub async fn serve_host_front_stdio(
+    link: Option<HostLink>,
+    sign_in: Option<SignIn>,
+) -> anyhow::Result<()> {
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
     serve_host_front(
         link,
+        sign_in,
         tokio::io::stdin().compat(),
         tokio::io::stdout().compat_write(),
     )
@@ -218,12 +293,19 @@ pub async fn serve_host_front_stdio(link: HostLink) -> anyhow::Result<()> {
 }
 
 /// Serves the ACP front of the host behind `link` over `incoming` and
-/// `outgoing` until the client disconnects. The host keeps running.
+/// `outgoing` until the client disconnects. The host keeps running. Without
+/// a host yet (sven is not signed in), the client signs in with
+/// `authenticate`, which `sign_in` runs and which starts the host.
 ///
 /// # Errors
 ///
 /// The connection fails.
-pub async fn serve_host_front<R, W>(link: HostLink, incoming: R, outgoing: W) -> anyhow::Result<()>
+pub async fn serve_host_front<R, W>(
+    link: Option<HostLink>,
+    sign_in: Option<SignIn>,
+    incoming: R,
+    outgoing: W,
+) -> anyhow::Result<()>
 where
     R: futures::AsyncRead + Unpin + 'static,
     W: futures::AsyncWrite + Unpin + 'static,
@@ -238,43 +320,20 @@ where
                 full_events: false,
             }));
             let (to_client, mut to_client_rx) = mpsc::unbounded_channel::<ToClient>();
-            let mut observed = link.observe();
-            let front = HostFront::new(link.clone(), Rc::clone(&shared), to_client.clone());
+            let host = Rc::new(RefCell::new(link.clone()));
+            let front = HostFront::new(
+                Rc::clone(&host),
+                sign_in,
+                Rc::clone(&shared),
+                to_client.clone(),
+            );
             let (conn, handle_io) =
                 AgentSideConnection::new(front, outgoing, incoming, |fut| {
                     tokio::task::spawn_local(fut);
                 });
             let conn = Rc::new(conn);
-
-            // Everything the host handles, told to the client.
-            {
-                let shared = Rc::clone(&shared);
-                let to_client = to_client.clone();
-                tokio::task::spawn_local(async move {
-                    loop {
-                        let item = match observed.recv().await {
-                            Ok(item) => item,
-                            Err(RecvError::Lagged(missed)) => {
-                                let _ = to_client.send(ToClient::Ext(ext(
-                                    RESYNC_METHOD,
-                                    &serde_json::json!({"missed": missed}),
-                                )));
-                                continue;
-                            }
-                            Err(RecvError::Closed) => break,
-                        };
-                        let ended = ending_of(&item);
-                        let outs = shared.borrow_mut().watch.observe(item);
-                        for out in outs {
-                            relay(&shared, &to_client, out);
-                        }
-                        if let Some((answer, ending)) = ended {
-                            if let Some(waiter) = shared.borrow_mut().waiters.remove(&answer) {
-                                let _ = waiter.send(ending);
-                            }
-                        }
-                    }
-                });
+            if let Some(link) = link {
+                watch_host(link, Rc::clone(&shared), to_client.clone());
             }
 
             // What goes to the client, in order; a permission question waits
@@ -290,13 +349,41 @@ where
                             ToClient::Ext(note) => {
                                 let _ = conn.ext_notification(note).await;
                             }
+                            ToClient::Request {
+                                method,
+                                params,
+                                reply,
+                            } => {
+                                let conn = Rc::clone(&conn);
+                                tokio::task::spawn_local(async move {
+                                    let raw = serde_json::value::to_raw_value(&params)
+                                        .map_err(anyhow::Error::from);
+                                    let answer = match raw {
+                                        Ok(raw) => conn
+                                            .ext_method(agent_client_protocol::ExtRequest::new(
+                                                method,
+                                                Arc::from(raw),
+                                            ))
+                                            .await
+                                            .map_err(|e| anyhow::anyhow!("{e}"))
+                                            .and_then(|r| {
+                                                serde_json::from_str(r.0.get())
+                                                    .map_err(anyhow::Error::from)
+                                            }),
+                                        Err(e) => Err(e),
+                                    };
+                                    let _ = reply.send(answer);
+                                });
+                            }
                             ToClient::Ask {
                                 session,
                                 call_id,
                                 request,
                             } => {
                                 let conn = Rc::clone(&conn);
-                                let link = link.clone();
+                                let Some(link) = host.borrow().clone() else {
+                                    continue;
+                                };
                                 tokio::task::spawn_local(async move {
                                     let approve = matches!(
                                         conn.request_permission(request).await.map(|r| r.outcome),

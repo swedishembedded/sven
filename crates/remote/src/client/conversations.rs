@@ -75,7 +75,23 @@ impl RemoteClient {
             .await?;
         match response.status().as_u16() {
             401 | 403 => return Err(TokenRefused.into()),
-            409 => return Err(superseded(response).await.into()),
+            409 => {
+                // The id is someone else's: not a question of who holds the
+                // environment, which every other 409 here is.
+                let body = response.json::<serde_json::Value>().await.ok();
+                let field = |name: &str| {
+                    body.as_ref()
+                        .and_then(|b| b.get(name)?.as_str().map(str::to_string))
+                };
+                if field("code").as_deref() == Some("id_unavailable") {
+                    anyhow::bail!("the server will not start a conversation under that id");
+                }
+                return Err(crate::client::EnvironmentTaken(
+                    field("error")
+                        .unwrap_or_else(|| "another sven rc holds this environment".into()),
+                )
+                .into());
+            }
             _ => {}
         }
         if !response.status().is_success() {

@@ -102,7 +102,33 @@ impl Server {
                 text.len()
             )
         };
+        let base = &self.base;
         let reply = match (method.as_str(), path.as_str()) {
+            ("GET", "/.well-known/sven-remote") => json(
+                "200 OK",
+                serde_json::json!({
+                    "protocol_version": 1,
+                    "authorize_url": format!("{base}/connect/sven"),
+                    "authorization_endpoint": format!("{base}/connect/sven/authorize"),
+                    "token_endpoint": format!("{base}/api/token"),
+                    "code_display_uri": format!("{base}/connect/sven/code"),
+                    "control_url": format!("{base}/api"),
+                    "openai_base_url": format!("{base}/v1"),
+                }),
+            ),
+            ("POST", "/api/token") => {
+                if body["code"] == "PASTED-CODE" {
+                    json(
+                        "200 OK",
+                        serde_json::json!({"token": "machine-key", "account": "Acme"}),
+                    )
+                } else {
+                    json(
+                        "400 Bad Request",
+                        serde_json::json!({"error": "invalid_grant"}),
+                    )
+                }
+            }
             ("GET", "/api/whoami") => json(
                 "200 OK",
                 serde_json::json!({"workspace_id": Uuid::nil(), "workspace_name": "box", "account": "Acme"}),
@@ -178,6 +204,7 @@ impl Server {
 #[derive(Clone, Default)]
 struct Recorder {
     updates: Arc<Mutex<Vec<SessionNotification>>>,
+    notes: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
 }
 
 #[async_trait::async_trait(?Send)]
@@ -194,6 +221,29 @@ impl Client for Recorder {
         args: SessionNotification,
     ) -> agent_client_protocol::Result<()> {
         self.updates.lock().unwrap().push(args);
+        Ok(())
+    }
+
+    async fn ext_method(
+        &self,
+        args: agent_client_protocol::ExtRequest,
+    ) -> agent_client_protocol::Result<agent_client_protocol::ExtResponse> {
+        assert_eq!(&*args.method, sven_acp::front::AUTH_CODE_METHOD);
+        // The person pasted the code the server's page showed.
+        let raw =
+            serde_json::value::to_raw_value(&serde_json::json!({"code": "PASTED-CODE"})).unwrap();
+        Ok(agent_client_protocol::ExtResponse::new(raw.into()))
+    }
+
+    async fn ext_notification(
+        &self,
+        args: agent_client_protocol::ExtNotification,
+    ) -> agent_client_protocol::Result<()> {
+        let params = serde_json::from_str(args.params.get()).unwrap_or_default();
+        self.notes
+            .lock()
+            .unwrap()
+            .push((args.method.to_string(), params));
         Ok(())
     }
 }
@@ -226,6 +276,34 @@ impl Recorder {
     }
 }
 
+fn mock_config() -> sven_bootstrap::Config {
+    let mut config = sven_bootstrap::Config::default();
+    config.model.provider = "mock".into();
+    config.model.name = "mock-model".into();
+    config
+}
+
+/// Starts a host for `login` in `work`, keeping sessions in `kept`.
+async fn start_host(
+    login: sven_remote::RemoteLogin,
+    work: std::path::PathBuf,
+    kept: std::path::PathBuf,
+) -> anyhow::Result<sven_remote::HostLink> {
+    let (hand, link) = tokio::sync::oneshot::channel();
+    tokio::spawn(sven_remote::run_host(sven_remote::HostOptions {
+        config: Arc::new(mock_config()),
+        working_dir: work,
+        login,
+        sessions: sven_remote::SessionStore::new(kept),
+        hosted: false,
+        wide_access: false,
+        shared_workdir: false,
+        share_reach: sven_remote::ShareReach::WorkingDirectory,
+        link: Some(hand),
+    }));
+    Ok(tokio::time::timeout(Duration::from_secs(20), link).await??)
+}
+
 async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     for _ in 0..200 {
         if done() {
@@ -241,9 +319,7 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
     let server = Server::start().await;
     let work = tempfile::tempdir().unwrap();
     let kept = tempfile::tempdir().unwrap();
-    let mut config = sven_bootstrap::Config::default();
-    config.model.provider = "mock".into();
-    config.model.name = "mock-model".into();
+    let config = mock_config();
     let login = sven_remote::RemoteLogin {
         server: server.base.clone(),
         control_url: format!("{}/api", server.base),
@@ -283,7 +359,8 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
             .unwrap();
         let (read, write) = tokio::io::split(agent_io);
         let _ = runtime.block_on(sven_acp::front::serve_host_front(
-            link,
+            Some(link),
+            None,
             read.compat(),
             write.compat_write(),
         ));
@@ -378,4 +455,126 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
     })
     .await;
     drop(client_thread);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_signs_in_through_the_front_and_the_host_starts() {
+    let server = Server::start().await;
+    let work = tempfile::tempdir().unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    let work_dir = work.path().canonicalize().unwrap();
+    let kept_dir = kept.path().to_path_buf();
+    let stored: Arc<Mutex<Vec<String>>> = Arc::default();
+    let stored_in = Arc::clone(&stored);
+    let base = server.base.clone();
+    let handle = tokio::runtime::Handle::current();
+
+    let (agent_io, client_io) = tokio::io::duplex(1 << 20);
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let sign_in = sven_acp::front::SignIn {
+            default_server: base,
+            machine_name: "box".into(),
+            store: Box::new(move |login| {
+                stored_in.lock().unwrap().push(login.token.clone());
+                Ok(())
+            }),
+            start: Box::new(move |login| {
+                let (work, kept, handle) = (work_dir.clone(), kept_dir.clone(), handle.clone());
+                Box::pin(async move {
+                    handle
+                        .spawn(start_host(login, work, kept))
+                        .await
+                        .map_err(anyhow::Error::from)?
+                })
+            }),
+        };
+        let (read, write) = tokio::io::split(agent_io);
+        let _ = runtime.block_on(sven_acp::front::serve_host_front(
+            None,
+            Some(sign_in),
+            read.compat(),
+            write.compat_write(),
+        ));
+    });
+
+    let recorder = Recorder::default();
+    let notes = Arc::clone(&recorder.notes);
+    let outcome = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let local = tokio::task::LocalSet::new();
+        local.block_on(&runtime, async move {
+            let (read, write) = tokio::io::split(client_io);
+            let (conn, io) =
+                ClientSideConnection::new(recorder, write.compat_write(), read.compat(), |f| {
+                    tokio::task::spawn_local(f);
+                });
+            tokio::task::spawn_local(io);
+            let hello = conn
+                .initialize(InitializeRequest::new(ProtocolVersion::V1))
+                .await
+                .unwrap();
+            let methods: Vec<String> = hello
+                .auth_methods
+                .iter()
+                .map(|m| m.id().0.to_string())
+                .collect();
+            let state = hello.meta.as_ref().unwrap()["sven.host"]["state"].clone();
+            let before = conn
+                .new_session(NewSessionRequest::new(std::env::temp_dir()))
+                .await
+                .map(|_| ());
+            let mut meta = serde_json::Map::new();
+            meta.insert("paste".into(), serde_json::json!(true));
+            conn.authenticate(
+                agent_client_protocol::AuthenticateRequest::new(sven_acp::front::SIGN_IN_METHOD)
+                    .meta(meta),
+            )
+            .await
+            .unwrap();
+            let after = conn
+                .new_session(NewSessionRequest::new(std::env::temp_dir()))
+                .await
+                .map(|_| ());
+            (methods, state, before, after)
+        })
+    })
+    .join()
+    .unwrap();
+    let (methods, state, before, after) = outcome;
+    assert_eq!(methods, [sven_acp::front::SIGN_IN_METHOD]);
+    assert_eq!(state, "signed_out");
+    assert_eq!(
+        before.unwrap_err().code,
+        agent_client_protocol::ErrorCode::AuthRequired,
+        "nothing runs before the person signed in"
+    );
+    after.expect("after signing in, a conversation starts at the server");
+    assert_eq!(
+        *stored.lock().unwrap(),
+        ["machine-key"],
+        "the sign-in was kept"
+    );
+    let notes = notes.lock().unwrap();
+    assert!(
+        notes
+            .iter()
+            .any(|(m, p)| m == sven_acp::front::AUTH_OPEN_METHOD
+                && p["url"]
+                    .as_str()
+                    .is_some_and(|u| u.contains("/connect/sven/authorize"))),
+        "the client was asked to open the sign-in page: {notes:?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|(m, p)| m == "sven/status" && p["state"] == "connected"),
+        "the client was told the host runs"
+    );
 }

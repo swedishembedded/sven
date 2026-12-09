@@ -45,7 +45,7 @@ pub use profile::ProfileArg;
 // shared verbatim with the standalone `sven-acp`/`sven-mcp` binaries rather
 // than duplicated here.
 pub use agent::AgentCommands;
-pub use auth::AuthCommands;
+pub use auth::{AuthCommands, DEFAULT_SERVER};
 pub use commands::Commands;
 pub use config::ConfigCommands;
 pub use decisions::{DecisionsCommands, DoctorCommands};

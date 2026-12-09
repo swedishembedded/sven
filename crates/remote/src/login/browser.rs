@@ -43,6 +43,10 @@ pub trait Terminal {
     fn prefers_paste(&self) -> bool;
     /// Tries to open `url` in a browser; whether one was started.
     fn open_browser(&self, url: &str) -> bool;
+    /// The person is to open `url` themselves and paste the code it shows
+    /// (the link is also said). A terminal does nothing more; a program the
+    /// person works in can open it on their side.
+    fn show_link(&self, _url: &str) {}
     /// One line the person types or pastes, trimmed.
     async fn read_code(&mut self) -> anyhow::Result<String>;
 }
@@ -146,6 +150,7 @@ pub(super) async fn authorize(
             say(&url);
             say("");
             say("Then paste the code it shows here and press Enter:");
+            terminal.show_link(&url);
             let code = tokio::select! {
                 () = &mut cancel => anyhow::bail!("sign-in cancelled"),
                 code = terminal.read_code() => code?,

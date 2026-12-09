@@ -98,7 +98,8 @@ server and stops.
 
 | ACP | What the host does |
 |-----|--------------------|
-| `initialize` | Advertises `loadSession` and `sessionCapabilities.list`; `_meta["sven.host"]` names the server, the host's name, account, environment and working directory |
+| `initialize` | Advertises `loadSession` and `sessionCapabilities.list`; `_meta["sven.host"]` is the host's state: `{"state": "signed_out"}`, or `connected` with the server, the host's name, account, environment and working directory. Without a sign-in it offers the auth method `sven` |
+| `authenticate` (`sven`) | Signs in as `sven auth login` does, saves the sign-in, and starts the host. The client is the person's browser and keyboard: `sven/auth/open` `{url, paste}` asks it to open the sign-in page, `sven/auth/message` `{text}` carries the sign-in's lines, and with `_meta: {"paste": true}` (a browser that cannot reach this machine, as from a container or over SSH) the page shows a code that sven asks for with the request `sven/auth/code`, answered `{code}`. `_meta.server` signs in to another server. The verifier, the code exchange and the key stay in sven. Before it, the session methods answer `auth_required` |
 | `session/new` | Starts a conversation at the server on this host's environment, with an id the host chose, and opens its session |
 | `session/list` | The conversations of this host's environment at the server, latest first, paged (`cursor`); `_meta["sven.conversation"]` carries `model`, `running`, `waitingForApproval` |
 | `session/load` | Replays the conversation as the server holds it (its shared document) as `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk` and `tool_call` updates, and reports it from then on |
@@ -106,6 +107,9 @@ server and stops.
 | `session/cancel` | Stops the turn this client started (`cancel_session` with its answer id) |
 | `session/set_mode` | Sends `/mode <mode>` as a message, as the server's interface does |
 | `session/request_permission` (to the client) | A call waiting for a decision; the answer goes to the server, so every place the conversation is open shows it. A decision made elsewhere first is announced with `sven/permission_resolved` |
+
+The host's state changes are told with `sven/status` (the same object as
+`sven.host`; `stopped` when the host ends).
 
 A turn started elsewhere in a conversation the client opened arrives as
 updates outside any prompt: first the person's message as

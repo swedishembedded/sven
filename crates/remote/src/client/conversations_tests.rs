@@ -184,3 +184,32 @@ async fn the_model_catalogue_is_relayed_as_the_server_wrote_it() {
         serde_json::from_str::<serde_json::Value>(catalogue).unwrap()
     );
 }
+
+#[tokio::test]
+async fn an_id_held_by_someone_else_is_not_mistaken_for_a_lost_environment() {
+    let run = Uuid::new_v4();
+    let route = path(format!("/api/conversations?{}", scoped(run)));
+    let (client, _server) = attached(
+        run,
+        vec![(
+            route,
+            json(
+                409,
+                r#"{"error":"that id is not available","code":"id_unavailable"}"#,
+            ),
+        )],
+    )
+    .await;
+    let e = client
+        .create_conversation(&NewConversation {
+            id: Some(Uuid::new_v4()),
+            ..NewConversation::default()
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        e.downcast_ref::<crate::client::EnvironmentTaken>()
+            .is_none(),
+        "{e:#}"
+    );
+}
