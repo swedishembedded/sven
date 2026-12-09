@@ -266,7 +266,7 @@ async fn child_result(parent: ErasedRuntime) -> Value {
     report.ctx.fact("child").cloned().unwrap_or(Value::Null)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_parent_without_shell_spawns_a_child_that_cannot_shell() {
     let observed = Arc::new(Mutex::new(Observed::default()));
     let parent = start_parent(
@@ -312,7 +312,7 @@ async fn a_parent_without_shell_spawns_a_child_that_cannot_shell() {
     assert_eq!(child_result(parent).await, json!("needs approval"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_state_without_spawn_permission_cannot_start_a_child() {
     let observed = Arc::new(Mutex::new(Observed::default()));
     let parent = ErasedRuntime::spawn_with_children(
@@ -351,7 +351,7 @@ async fn wait_cancelled(mut status: watch::Receiver<RuntimeStatus>) -> RuntimeSt
         .clone()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancelling_the_parent_cancels_a_running_child() {
     let observed = Arc::new(Mutex::new(Observed::default()));
     let parent = start_parent(
@@ -371,7 +371,7 @@ async fn cancelling_the_parent_cancels_a_running_child() {
     assert!(parent.status().done);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn shutting_the_parent_down_cancels_a_running_child() {
     let observed = Arc::new(Mutex::new(Observed::default()));
     let parent = start_parent(
@@ -388,7 +388,7 @@ async fn shutting_the_parent_down_cancels_a_running_child() {
     assert_eq!(stopped.last_error.as_deref(), Some(RUN_CANCELLED));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_child_is_stopped_at_its_deadline() {
     let observed = Arc::new(Mutex::new(Observed::default()));
     let parent = start_parent(

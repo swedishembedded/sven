@@ -28,7 +28,7 @@ sven-hsm    = { path = "../hsm", features = ["testing"] }
 async-trait = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-tokio       = { workspace = true }
+tokio       = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"

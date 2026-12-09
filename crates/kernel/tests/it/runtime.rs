@@ -308,7 +308,7 @@ async fn a_capture_is_not_served_while_dispatched_tools_are_in_flight() {
 /// checkpoint as it goes cannot use a capture: it taps the runtime and is
 /// handed the latest post-dispatch snapshot, with nothing cloned while nobody
 /// is tapping.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_snapshot_tap_shows_the_machine_mid_flight_where_a_capture_waits() {
     let rt = ErasedRuntime::spawn(
         Box::new(Hsm::new(ToolThenWait::default())),
@@ -326,7 +326,7 @@ async fn a_snapshot_tap_shows_the_machine_mid_flight_where_a_capture_waits() {
     );
 
     assert!(rt.post(Event::user_message("hi")).await);
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let busy = tap
         .wait_for(|snapshot| snapshot.as_ref().is_some_and(|s| s.state == "Busy"))
         .await

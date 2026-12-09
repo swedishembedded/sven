@@ -218,12 +218,12 @@ async fn cancelling_a_turn(inline: bool) {
     rt.abort();
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancelling_a_turn_stops_a_spawned_tool_and_not_the_next_one() {
     cancelling_a_turn(false).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancelling_a_turn_drops_work_awaited_inline() {
     cancelling_a_turn(true).await;
 }
@@ -232,7 +232,7 @@ async fn cancelling_a_turn_drops_work_awaited_inline() {
 /// machine ends the turn on that result, whose announcement must still reach
 /// the surface, since the stop that follows finds the machine at rest with
 /// nothing to end. The turn ends for the surface exactly once.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_stop_that_comes_after_the_turns_last_result_still_ends_it_once() {
     let stopped = Arc::new(AtomicUsize::new(0));
     let started = Arc::new(tokio::sync::Notify::new());
