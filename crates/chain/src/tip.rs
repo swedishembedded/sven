@@ -45,7 +45,8 @@ fn rotate_legacy(path: &Path) -> std::io::Result<()> {
 /// entry size; grown geometrically on the rare occasion that it does not.
 pub(crate) const TIP_WINDOW_BYTES: u64 = 64 * 1024;
 
-/// How far the legacy-format probe reads looking for the first complete line.
+/// How far the legacy-format probe may read looking for the first complete
+/// line; it stops at the end of that line, so this is a ceiling, not a cost.
 /// A file whose first line is longer than this is treated as **not** legacy:
 /// rotating a file aside is destructive, so an inconclusive read must never
 /// trigger it.
@@ -61,8 +62,8 @@ pub(crate) const LEGACY_PROBE_BYTES: u64 = 1024 * 1024;
 ///   line. Anything after it (a torn line from a crash or disk-full
 ///   mid-write) is truncated so the chain stays verifiable.
 ///
-/// Both probes read a **bounded** slice of the file — a prefix for the legacy
-/// check, a tail window for the tip — so an append costs time proportional to
+/// Both probes read a **bounded** slice of the file — the first line for the
+/// legacy check, a tail window for the tip — so an append costs time proportional to
 /// its own batch rather than to the history already on disk. `AuditExecutor`
 /// and other chained writers append for the whole life of a server; re-reading the
 /// entire log per append made those paths quadratic in record count and gave
@@ -127,23 +128,39 @@ enum FirstLine {
     Inconclusive,
 }
 
-/// Classifies the log's first non-blank line, reading only a bounded prefix.
+/// Classifies the log's first non-blank line, reading line by line and
+/// stopping at the first one, so a normal log costs one short line of I/O
+/// rather than the whole probe budget.
 fn probe_first_line(file: &mut std::fs::File, len: u64) -> std::io::Result<FirstLine> {
-    use std::io::{Read as _, Seek as _};
+    use std::io::{BufRead as _, Read as _, Seek as _};
 
     file.seek(std::io::SeekFrom::Start(0))?;
-    let mut buf = Vec::new();
-    file.take(LEGACY_PROBE_BYTES).read_to_end(&mut buf)?;
-    let whole_file = buf.len() as u64 >= len;
+    let whole_file = len <= LEGACY_PROBE_BYTES;
+    let mut reader = std::io::BufReader::with_capacity(4096, file.take(LEGACY_PROBE_BYTES));
+    let mut raw = Vec::new();
 
-    for segment in decode_lossless_prefix(&buf).split_inclusive('\n') {
+    loop {
+        raw.clear();
+        if reader.read_until(b'\n', &mut raw)? == 0 {
+            return Ok(if whole_file {
+                FirstLine::Blank
+            } else {
+                FirstLine::Inconclusive
+            });
+        }
+        let segment = decode_lossless_prefix(&raw);
         // An unterminated line is the real first line only if the probe read
-        // to EOF; otherwise it is just where the probe was cut off.
+        // to EOF; otherwise it is just where the probe was cut off. The same
+        // holds for a line that ends at an undecodable byte.
         if !segment.ends_with('\n') && !whole_file {
             return Ok(FirstLine::Inconclusive);
         }
         let line = segment.trim_end_matches(['\n', '\r']);
         if line.trim().is_empty() {
+            if segment.len() < raw.len() {
+                // Undecodable bytes end the readable prefix.
+                return Ok(FirstLine::Blank);
+            }
             continue;
         }
         return Ok(if serde_json::from_str::<ChainedLine>(line).is_ok() {
@@ -152,11 +169,6 @@ fn probe_first_line(file: &mut std::fs::File, len: u64) -> std::io::Result<First
             FirstLine::Legacy
         });
     }
-    Ok(if whole_file {
-        FirstLine::Blank
-    } else {
-        FirstLine::Inconclusive
-    })
 }
 
 /// Finds the tip hash and the byte offset just past the last complete,

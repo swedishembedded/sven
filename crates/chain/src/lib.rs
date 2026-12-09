@@ -700,10 +700,11 @@ mod tests {
         append_chain(&big, (0..HISTORY).map(entry).collect()).unwrap();
         let history = std::fs::metadata(&big).unwrap().len();
 
-        // An append reads the head of the log (is it of the legacy format?)
-        // and its tail (the tip), never what lies between: what each append
-        // reads, not how long it takes, tells a tip lookup from a rescan.
-        let per_append_bound = tip::LEGACY_PROBE_BYTES + 2 * tip::TIP_WINDOW_BYTES;
+        // An append reads the first line of the log (is it of the legacy
+        // format?) and its tail (the tip), never what lies between: what each
+        // append reads, not how long it takes, tells a tip lookup from a
+        // rescan. Both fit in the tip window plus one short first line.
+        let per_append_bound = 2 * tip::TIP_WINDOW_BYTES;
         assert!(
             history > 2 * per_append_bound,
             "the history outgrows the bound"
