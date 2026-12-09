@@ -1,7 +1,8 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! Command registry: central store for all registered slash commands.
+//! Command registry: central store for all registered slash commands, and
+//! the completion of what is typed against it.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -9,7 +10,8 @@ use std::sync::Arc;
 
 use sven_workspace::{AgentInfo, SkillInfo};
 
-use super::SlashCommand;
+use crate::completion::{filter_and_rank, CompletionItem};
+use crate::{CommandContext, ParsedCommand, SlashCommand};
 
 /// The built-in commands a session driven from elsewhere (`sven rc`) can
 /// carry out whole: none needs a terminal, and none changes what the
@@ -108,6 +110,54 @@ impl CommandRegistry {
     }
 }
 
+// ── Completion manager ────────────────────────────────────────────────────────
+
+/// Manages completion generation for the active input.
+pub struct CompletionManager {
+    registry: Arc<CommandRegistry>,
+}
+
+impl CompletionManager {
+    pub fn new(registry: Arc<CommandRegistry>) -> Self {
+        Self { registry }
+    }
+
+    /// Generate completions for `parsed` in `ctx`.
+    pub fn get_completions(
+        &self,
+        parsed: &ParsedCommand,
+        ctx: &CommandContext,
+    ) -> Vec<CompletionItem> {
+        match parsed {
+            ParsedCommand::NotCommand | ParsedCommand::Complete { .. } => vec![],
+
+            ParsedCommand::PartialCommand { partial } => {
+                let items: Vec<CompletionItem> = self
+                    .registry
+                    .iter()
+                    .map(|cmd| {
+                        CompletionItem::with_desc(
+                            cmd.name(),
+                            format!("/{}", cmd.name()),
+                            cmd.description(),
+                        )
+                    })
+                    .collect();
+                filter_and_rank(items, partial)
+            }
+
+            ParsedCommand::CompletingArgs {
+                command,
+                arg_index,
+                partial,
+            } => match self.registry.get(command) {
+                Some(cmd) => cmd.complete(*arg_index, partial, ctx),
+                None => vec![],
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,5 +207,36 @@ mod tests {
         for name in ["quit", "abort", "model", "context", "resume"] {
             assert!(reg.get(name).is_none(), "{name} is offered remotely");
         }
+    }
+
+    #[test]
+    fn get_completions_offers_the_active_model_marked() {
+        use sven_mcp_client::McpServers;
+        use sven_model_drivers::Providers;
+
+        let registry = Arc::new(CommandRegistry::with_builtins());
+        let manager = CompletionManager::new(registry);
+
+        let parsed = ParsedCommand::CompletingArgs {
+            command: "model".to_string(),
+            arg_index: 0,
+            partial: "".to_string(),
+        };
+        let ctx = CommandContext {
+            providers: &Providers::new(),
+            mcp_servers: &McpServers::new(),
+            current_model_provider: "openai".into(),
+            current_model_name: "gpt-4o".into(),
+        };
+        let items = manager.get_completions(&parsed, &ctx);
+        let current = items
+            .iter()
+            .find(|i| i.value == "openai/gpt-4o")
+            .expect("the active model must be offered");
+        assert!(
+            current.display.starts_with('*'),
+            "the active model must be marked: {}",
+            current.display
+        );
     }
 }

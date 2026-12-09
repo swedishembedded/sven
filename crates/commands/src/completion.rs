@@ -1,11 +1,8 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! Fuzzy completion matching and the CompletionManager.
-
-use std::sync::Arc;
-
-use super::{CommandContext, CommandRegistry, ParsedCommand};
+//! Completion items and fuzzy matching; [`crate::CompletionManager`] offers
+//! them for the registry's commands.
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -146,54 +143,6 @@ pub fn filter_and_rank(items: Vec<CompletionItem>, filter: &str) -> Vec<Completi
     scored
 }
 
-// ── Completion manager ────────────────────────────────────────────────────────
-
-/// Manages completion generation for the active input.
-pub struct CompletionManager {
-    registry: Arc<CommandRegistry>,
-}
-
-impl CompletionManager {
-    pub fn new(registry: Arc<CommandRegistry>) -> Self {
-        Self { registry }
-    }
-
-    /// Generate completions for `parsed` in `ctx`.
-    pub fn get_completions(
-        &self,
-        parsed: &ParsedCommand,
-        ctx: &CommandContext,
-    ) -> Vec<CompletionItem> {
-        match parsed {
-            ParsedCommand::NotCommand | ParsedCommand::Complete { .. } => vec![],
-
-            ParsedCommand::PartialCommand { partial } => {
-                let items: Vec<CompletionItem> = self
-                    .registry
-                    .iter()
-                    .map(|cmd| {
-                        CompletionItem::with_desc(
-                            cmd.name(),
-                            format!("/{}", cmd.name()),
-                            cmd.description(),
-                        )
-                    })
-                    .collect();
-                filter_and_rank(items, partial)
-            }
-
-            ParsedCommand::CompletingArgs {
-                command,
-                arg_index,
-                partial,
-            } => match self.registry.get(command) {
-                Some(cmd) => cmd.complete(*arg_index, partial, ctx),
-                None => vec![],
-            },
-        }
-    }
-}
-
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -272,38 +221,5 @@ mod tests {
         ];
         let result = filter_and_rank(items, "mode");
         assert_eq!(result[0].value, "mode");
-    }
-
-    #[test]
-    fn get_completions_offers_the_active_model_marked() {
-        use crate::{CommandContext, CommandRegistry, ParsedCommand};
-        use std::sync::Arc;
-        use sven_mcp_client::McpServers;
-        use sven_model_drivers::Providers;
-
-        let registry = Arc::new(CommandRegistry::with_builtins());
-        let manager = CompletionManager::new(registry);
-
-        let parsed = ParsedCommand::CompletingArgs {
-            command: "model".to_string(),
-            arg_index: 0,
-            partial: "".to_string(),
-        };
-        let ctx = CommandContext {
-            providers: &Providers::new(),
-            mcp_servers: &McpServers::new(),
-            current_model_provider: "openai".into(),
-            current_model_name: "gpt-4o".into(),
-        };
-        let items = manager.get_completions(&parsed, &ctx);
-        let current = items
-            .iter()
-            .find(|i| i.value == "openai/gpt-4o")
-            .expect("the active model must be offered");
-        assert!(
-            current.display.starts_with('*'),
-            "the active model must be marked: {}",
-            current.display
-        );
     }
 }

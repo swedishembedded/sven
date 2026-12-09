@@ -19,9 +19,9 @@ pub mod parser;
 pub mod registry;
 pub mod skill;
 
-pub use completion::{CompletionItem, CompletionManager, Light};
+pub use completion::{CompletionItem, Light};
 pub use parser::{parse, ParsedCommand};
-pub use registry::CommandRegistry;
+pub use registry::{CommandRegistry, CompletionManager};
 
 use sven_mcp_client::McpServers;
 use sven_model_drivers::Providers;
