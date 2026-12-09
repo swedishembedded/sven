@@ -198,17 +198,48 @@ workflow:
       - task: "Report what you deployed."
 "#;
 
+/// A model that answers the first request and suspends the run at the
+/// second, which it never answers: the run cannot finish that turn before
+/// it sees the suspension, however the two race.
+struct SuspendsAtSecondRequest {
+    requests: AtomicUsize,
+    stop: CancelToken,
+}
+
+#[async_trait::async_trait]
+impl sven_model::ModelProvider for SuspendsAtSecondRequest {
+    fn name(&self) -> &str {
+        "suspends-at-second"
+    }
+
+    fn model_name(&self) -> &str {
+        "suspends-at-second"
+    }
+
+    async fn complete(
+        &self,
+        _: sven_model::CompletionRequest,
+    ) -> anyhow::Result<sven_model::ResponseStream> {
+        if self.requests.fetch_add(1, Ordering::SeqCst) == 0 {
+            let done = [ResponseEvent::TextDelta("done".into()), ResponseEvent::Done];
+            return Ok(Box::pin(futures::stream::iter(done.map(Ok))));
+        }
+        self.stop.cancel();
+        Ok(Box::pin(futures::stream::pending()))
+    }
+}
+
 /// A run suspended in `deploy`'s follow-up turn, after its work turn
 /// completed: the checkpoint it leaves.
 async fn interrupted_in_deploy(document: &str) -> (sven_sdk::Harness, sven_sdk::HarnessCheckpoint) {
-    let requests = Arc::new(AtomicUsize::new(0));
     let token = CancelToken::new();
-    let stop = token.clone();
-    let engine = engine(&requests, move |n| {
-        if n == 2 {
-            stop.cancel();
-        }
-    });
+    let engine = Engine::builder()
+        .model_provider(Arc::new(SuspendsAtSecondRequest {
+            requests: AtomicUsize::new(0),
+            stop: token.clone(),
+        }) as Arc<_>)
+        .build()
+        .expect("an engine builds");
     let harness = engine.load_harness_from_str(document).expect("loads");
     let mut run = harness.start(json!({})).expect("starts");
     let _ = tokio::time::timeout(
