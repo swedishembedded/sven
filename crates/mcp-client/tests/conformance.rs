@@ -26,8 +26,9 @@ const FIXTURE: &str = "--fixture";
 
 // ── The servers ─────────────────────────────────────────────────────────────
 
-/// `initialize`-only server: six tools over three pages, one of them slow.
+/// `initialize`-only server: six tools over three pages.
 mod legacy_server {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -73,12 +74,20 @@ mod legacy_server {
             })
         }
 
+        /// Answers a call with `{"together": n}` once `n` are in flight.
         async fn call_tool(
             &self,
             request: CallToolRequestParams,
             _: RequestContext<RoleServer>,
         ) -> Result<CallToolResult, ErrorData> {
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+            let args = request.arguments.as_ref();
+            if let Some(together) = args.and_then(|a| a.get("together")?.as_u64()) {
+                IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
+                while (IN_FLIGHT.load(Ordering::SeqCst) as u64) < together {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }
             Ok(CallToolResult::success(vec![Content::text(format!(
                 "ran {}",
                 request.name
@@ -733,24 +742,20 @@ async fn a_legacy_stdio_server_is_started_again_with_initialize_and_paged_to_the
 async fn concurrent_calls_on_one_stdio_server_run_side_by_side() {
     let c = client(vec![("old", stdio("legacy", 10))]);
     c.manager.connect("old").await.unwrap();
-    let started = Instant::now();
+    // Each is answered only once all four are in flight at once.
     let calls: Vec<_> = (0..4)
         .map(|i| {
-            let manager = Arc::clone(&c.manager);
-            tokio::spawn(
-                async move { manager.call_tool("old", &format!("t{i}"), &json!({})).await },
-            )
+            let (manager, tool) = (Arc::clone(&c.manager), format!("t{i}"));
+            tokio::spawn(async move {
+                manager
+                    .call_tool("old", &tool, &json!({"together": 4}))
+                    .await
+            })
         })
         .collect();
     for call in calls {
-        call.await.unwrap().unwrap();
+        call.await.unwrap().expect("answered side by side");
     }
-    // Four 300 ms calls one after another would take 1.2 s.
-    assert!(
-        started.elapsed() < Duration::from_millis(900),
-        "{:?}",
-        started.elapsed()
-    );
 }
 
 async fn every_content_type_reaches_the_agent() {
