@@ -73,6 +73,10 @@ use watch::{Ending, Out, Watch};
 pub const SVEN_EVENTS_META_KEY: &str = "sven.events";
 /// Request: the server's model catalogue.
 pub const MODELS_METHOD: &str = "sven/models";
+/// Request: a person's answer to a question the agent asked (the `Question`
+/// session event): `{sessionId, id, answer}`. The first answer from
+/// anywhere is the one.
+pub const ANSWER_QUESTION_METHOD: &str = "sven/question/answer";
 /// Request: stop the host (it detaches from its server), for every client.
 pub const HOST_STOP_METHOD: &str = "sven/host/stop";
 /// Request: lend the host's sessions this client's tools while it is

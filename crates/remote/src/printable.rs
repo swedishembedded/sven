@@ -103,6 +103,15 @@ fn is_unsafe(c: char) -> bool {
     c.is_control() && c != '\t' && c != '\n'
 }
 
+/// The first line of `text`, cut at 100 characters.
+pub(crate) fn first_line(text: &str) -> &str {
+    let line = text.lines().next().unwrap_or_default();
+    match line.char_indices().nth(100) {
+        Some((end, _)) => &line[..end],
+        None => line,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

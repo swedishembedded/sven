@@ -238,6 +238,16 @@ pub enum ControlCommand {
     /// The session's conversation was archived or deleted: the host ends the
     /// session and forgets what it kept for it.
     CloseSession { session_id: Uuid },
+
+    /// A person's answer to question `id` the session's agent asked (the
+    /// `Question` session event). The first answer from anywhere is the
+    /// one; a later one, or one to a question no longer waiting, changes
+    /// nothing.
+    AnswerQuestion {
+        session_id: Uuid,
+        id: String,
+        answer: String,
+    },
 }
 
 // ── Agent → Operator events ───────────────────────────────────────────────────
@@ -572,6 +582,7 @@ pub fn control_command_session_id(cmd: &ControlCommand) -> Option<Uuid> {
         | ControlCommand::CancelTool { session_id, .. }
         | ControlCommand::ApproveTool { session_id, .. }
         | ControlCommand::DenyTool { session_id, .. }
+        | ControlCommand::AnswerQuestion { session_id, .. }
         | ControlCommand::Subscribe { session_id }
         | ControlCommand::Unsubscribe { session_id }
         | ControlCommand::Attach { session_id } => Some(*session_id),

@@ -120,6 +120,15 @@ impl SessionActor {
         // that lists them later (or changes them) still reaches the session:
         // nothing here shows MCP events, so nothing else would pick them up.
         options.wait_for_mcp_tools_ms = Some(self.context.mcp_tools_wait_ms);
+        // The agent's questions go to whoever has the conversation open.
+        let (asks, asked) = tokio::sync::mpsc::channel(4);
+        options.gates = sven_frontend::Gates::Modal(asks);
+        self.context.questions.serve(
+            self.id,
+            asked,
+            self.context.uploads.clone(),
+            super::questions::ANSWER_WITHIN,
+        );
         let spec = SessionSpec::for_mode(self.mode, model);
         let history = std::mem::take(&mut self.history);
         let (controller, _notices) = SessionController::open(options, spec, history).await?;

@@ -146,6 +146,15 @@ messages go with, which the server keeps as the conversation's model, as
 when the person picks it in its own interface.
 `sven/cancel_tool` stops one call, as for `sven acp serve`.
 
+An agent's question (its `ask_question` tool) is put to whoever has the
+conversation open: the host sends it as the `Question` session event (each
+question with its options, `Which board? (options: nRF52 / STM32)`), and the
+first answer from anywhere is the one: `sven/question/answer` `{sessionId,
+id, answer}` from a client, or the server's `answer_question` command. A
+`QuestionAnswer` event says what was answered. A question nobody answers
+within ten minutes gets the agent the answer it gets with nobody there, so a
+turn never waits for good.
+
 What a person does to a conversation besides writing to it goes to the
 server, done as from its own interface: `sven/conversation/update`
 `{sessionId, title?, autoApprove?}`, `sven/conversation/delete`

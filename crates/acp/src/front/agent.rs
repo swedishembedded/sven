@@ -401,6 +401,26 @@ impl agent_client_protocol::Agent for HostFront {
                 host.set_environment_tools(&params.name, lent);
                 return done();
             }
+            super::ANSWER_QUESTION_METHOD => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Params {
+                    session_id: Uuid,
+                    id: String,
+                    answer: String,
+                }
+                let params: Params = serde_json::from_str(args.params.get())
+                    .map_err(|e| Error::invalid_params().data(e.to_string()))?;
+                self.host()?
+                    .send(ControlCommand::AnswerQuestion {
+                        session_id: params.session_id,
+                        id: params.id,
+                        answer: params.answer,
+                    })
+                    .await
+                    .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+                return done();
+            }
             super::HOST_STOP_METHOD => {
                 // The host detaches from its server and ends, for every
                 // client that shares it.

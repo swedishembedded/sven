@@ -242,6 +242,15 @@ async fn route(
                 answer: Permission::Denied { reason },
             },
         ),
+        ControlCommand::AnswerQuestion {
+            session_id,
+            id,
+            answer,
+        } => {
+            // The first answer from anywhere; a later one changes nothing.
+            context.questions.answer(session_id, &id, answer);
+            return;
+        }
         ControlCommand::ListSlashCommands => {
             list_slash_commands(context);
             return;
@@ -445,6 +454,7 @@ mod tests {
             asks,
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
+            questions: Arc::default(),
         });
         (dir, context, uploaded)
     }

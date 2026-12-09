@@ -16,7 +16,7 @@
 //! A session actor that fails reports the failure as a session event and
 //! keeps serving; nothing one session does can stop another.
 
-use crate::printable::printable;
+use crate::printable::{first_line, printable};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -55,6 +55,7 @@ mod inbox;
 mod link;
 mod mentions;
 mod opening;
+mod questions;
 mod router;
 mod services;
 mod slash;
@@ -177,6 +178,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         asks,
         mcp_tools_wait_ms: MCP_TOOLS_WAIT_MS,
         environment: Arc::clone(&taps.environment),
+        questions: Arc::default(),
     });
 
     // What a session here can run, so the server can offer it as it is typed.
@@ -222,6 +224,7 @@ struct SessionContext {
     mcp_tools_wait_ms: u64,
     /// What the host's environment lends its sessions (an editor's tools).
     environment: Arc<environment::Environment>,
+    questions: Arc<questions::Questions>,
 }
 
 /// How long a session opening waits for its MCP servers to list their tools
@@ -838,14 +841,6 @@ impl SessionActor {
     }
 }
 
-fn first_line(text: &str) -> &str {
-    let line = text.lines().next().unwrap_or_default();
-    match line.char_indices().nth(100) {
-        Some((end, _)) => &line[..end],
-        None => line,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #[tokio::test]
@@ -1072,6 +1067,7 @@ mod tests {
             asks,
             mcp_tools_wait_ms,
             environment: Arc::default(),
+            questions: Arc::default(),
         });
         SessionActor::new(Uuid::new_v4(), context, Arc::default())
     }
@@ -1488,6 +1484,7 @@ mod tests {
             asks,
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
+            questions: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         actor
@@ -1538,6 +1535,7 @@ mod tests {
             asks,
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
+            questions: Arc::default(),
         });
         let id = Uuid::new_v4();
         let mut kept = Goal::new("goal-1".into(), "port the parser".into(), 20, None);
@@ -1583,6 +1581,7 @@ mod tests {
             asks,
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
+            questions: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
@@ -1689,6 +1688,7 @@ mod tests {
             asks,
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
+            questions: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
