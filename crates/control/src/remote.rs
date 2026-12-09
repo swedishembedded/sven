@@ -284,6 +284,9 @@ pub struct ConversationSummary {
     /// A tool call waits for a person's decision.
     #[serde(default)]
     pub waiting_for_approval: bool,
+    /// Its calls run without asking (when the server says).
+    #[serde(default)]
+    pub auto_approve: Option<bool>,
 }
 
 /// A page of a host's conversations.

@@ -250,6 +250,7 @@ impl agent_client_protocol::Agent for HostFront {
                         "model": c.model,
                         "running": c.running,
                         "waitingForApproval": c.waiting_for_approval,
+                        "autoApprove": c.auto_approve,
                     }),
                 );
                 SessionInfo::new(c.id.to_string(), cwd.clone())
