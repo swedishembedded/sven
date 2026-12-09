@@ -49,9 +49,10 @@ use sven_frontend::slash::{interpret, SlashAction};
 use sven_model::Message;
 use sven_vocab::AgentMode;
 
+use crate::ui::FocusPane;
 use crate::{
     agent::AgentRequest,
-    app::{App, FocusPane, ModelDirective, QueuedMessage},
+    app::{App, ModelDirective, QueuedMessage},
     chat::segment::{messages_for_resubmit, ChatSegment},
     commands::ImmediateAction,
 };
@@ -97,11 +98,10 @@ impl App {
             }
             Ok(None) => false,
             Err(e) => {
-                self.ui
-                    .push_toast(crate::app::ui_state::Toast::error(format!(
-                        "Could not keep the long message as a file in {}: {e}",
-                        pastes.display()
-                    )));
+                self.ui.push_toast(crate::ui::toast::Toast::error(format!(
+                    "Could not keep the long message as a file in {}: {e}",
+                    pastes.display()
+                )));
                 false
             }
         }
@@ -159,7 +159,7 @@ impl App {
                 }
                 // Skills are rescanned lazily; a simple toast acknowledgement is sufficient.
                 self.ui
-                    .push_toast(crate::app::ui_state::Toast::info("Skills refreshed"));
+                    .push_toast(crate::ui::toast::Toast::info("Skills refreshed"));
             }
             ImmediateAction::OpenSessionPicker => {
                 // Header-only reads (`list_sessions`'s doc comment), so this
@@ -180,7 +180,7 @@ impl App {
                 sven_turn::set_thinking_budget_override(budget);
                 if let Some(ref toast_tx) = self.toast_tx {
                     let _ = toast_tx
-                        .send(crate::app::ui_state::Toast::info(match budget {
+                        .send(crate::ui::toast::Toast::info(match budget {
                             Some(_) => "Thinking-loop watchdog override set".to_string(),
                             None => "Thinking-loop watchdog override cleared".to_string(),
                         }))
@@ -219,8 +219,8 @@ impl App {
         // The manager's own events report progress (the sign-in link, the
         // connection); this says how the request itself ended.
         tokio::spawn(async move {
-            use crate::app::ui_state::Toast;
             use crate::commands::McpAction;
+            use crate::ui::toast::Toast;
             let (done, outcome) = match action {
                 McpAction::SignIn => ("signed in", mgr.authenticate(&server).await),
                 McpAction::SignOut => ("signed out", mgr.sign_out(&server).await),
@@ -246,7 +246,7 @@ impl App {
     }
 
     fn mcp_unavailable(&mut self) {
-        self.ui.push_toast(crate::app::ui_state::Toast::error(
+        self.ui.push_toast(crate::ui::toast::Toast::error(
             "MCP servers are not available: the session has not started yet",
         ));
     }
@@ -556,7 +556,7 @@ impl App {
     /// Stops the tool call started last, of those running (Ctrl+X): it is
     /// answered as cancelled and the turn goes on, unlike an interrupt.
     pub(crate) async fn cancel_running_tool(&mut self) {
-        use crate::app::ui_state::Toast;
+        use crate::ui::toast::Toast;
         // In a sub-agent's session the call is the sub-agent's latest still
         // running, stopped through the parent's agent, which runs it.
         let sub_agent_parent = self

@@ -62,10 +62,6 @@ pub(crate) use queue_state::QueueState;
 pub(crate) use session_manager::SessionManager;
 pub(crate) use ui_state::UiState;
 
-// Re-export FocusPane at the app module level - imported from `crate::app::FocusPane`
-// throughout the codebase.
-pub use ui_state::FocusPane;
-
 // ── Public types (re-exported from sven-frontend for cross-frontend sharing) ───
 
 pub use sven_frontend::{ModelDirective, QueuedMessage};
@@ -186,7 +182,7 @@ pub struct App {
     pub(crate) question_withdrawn_tx: Option<mpsc::Sender<String>>,
     /// Sender for toast notifications from background tasks (e.g. OAuth auth).
     /// `None` before `run()` is called.
-    pub(crate) toast_tx: Option<mpsc::Sender<ui_state::Toast>>,
+    pub(crate) toast_tx: Option<mpsc::Sender<crate::ui::toast::Toast>>,
     /// Sender for a notice from a background task, shown in the pager as an
     /// immediate notice is: for text a toast's one line cannot hold (an
     /// address to open). `None` before `run()` is called.

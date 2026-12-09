@@ -7,8 +7,9 @@
 
 use ratatui::{layout::Rect, Frame};
 
+use crate::ui::FocusPane;
 use crate::{
-    app::{App, FocusPane},
+    app::App,
     markdown::StyledLines,
     ui::{
         input_cursor_screen_pos, nvim_cursor_screen_pos, open_pane_block, ChatPane, CompletionMenu,

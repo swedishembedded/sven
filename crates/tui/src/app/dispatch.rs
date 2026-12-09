@@ -10,8 +10,9 @@
 
 use sven_model::Message;
 
+use crate::ui::FocusPane;
 use crate::{
-    app::{App, FocusPane},
+    app::App,
     chat::segment::{messages_for_resubmit, ChatSegment},
     commands::{completion::CompletionItem, parse, CommandContext, ParsedCommand},
     keys::Action,

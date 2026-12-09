@@ -17,14 +17,14 @@ use std::sync::Arc;
 /// shown as a link in the pager (and the browser is opened).
 pub(crate) async fn add_mcp_server(
     mgr: &Arc<sven_mcp_client::McpManager>,
-    toast_tx: &tokio::sync::mpsc::Sender<crate::app::ui_state::Toast>,
+    toast_tx: &tokio::sync::mpsc::Sender<crate::ui::toast::Toast>,
     notice_tx: &tokio::sync::mpsc::Sender<crate::app::Notice>,
     server: &str,
     target: &[String],
     local: bool,
 ) {
-    use crate::app::ui_state::Toast;
     use crate::app::Notice;
+    use crate::ui::toast::Toast;
     use sven_bootstrap::connectors::{self, Placement};
 
     let placement = connectors::current_placement(target, true, local);

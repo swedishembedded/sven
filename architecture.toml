@@ -464,9 +464,9 @@ An Engine makes Agents and takes a Seat to answer them, an Agent runs its turns 
 
 [[allow.module_cycle]]
 crate = "sven-tui"
-modules = ["app", "chat", "keys", "markdown", "pager", "ui"]
+modules = ["chat", "markdown", "pager", "ui"]
 why = """
-The widgets in ui render the App's state types (FocusPane, Toast, InputAttachment) and the App opens ui's overlays, while chat, markdown and the pager draw with ui's theme and width helpers and keys maps onto the App's focus.
+The widgets in ui render the chat segments, markdown and pager views, while chat, markdown and the pager draw with ui's theme and width helpers.
 """
 
 # ── Module tiers inside the largest crates, low -> high. ──────────────────

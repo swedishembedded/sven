@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Toast notification stack - brief ephemeral messages in the bottom-right corner.
 
+use std::time::Instant;
+
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -11,9 +13,58 @@ use ratatui::{
     widgets::{Clear, Paragraph, Widget},
 };
 
-use crate::app::ui_state::Toast;
-
 use super::width_utils::{display_width, truncate_to_width, truncate_to_width_exact};
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
+
+/// A brief notification shown in the bottom-right corner.
+pub struct Toast {
+    pub message: String,
+    pub color: Color,
+    pub born: Instant,
+    /// How long it stays up.
+    pub lifetime: std::time::Duration,
+}
+
+#[allow(dead_code)]
+impl Toast {
+    /// How long a notice is visible before it disappears.
+    pub const LIFETIME: std::time::Duration = std::time::Duration::from_secs(3);
+    /// Errors carry detail worth reading, so they stay up longer.
+    pub const ERROR_LIFETIME: std::time::Duration = std::time::Duration::from_secs(10);
+
+    pub fn new(message: impl Into<String>, color: Color) -> Self {
+        Self {
+            message: message.into(),
+            color,
+            born: Instant::now(),
+            lifetime: Self::LIFETIME,
+        }
+    }
+
+    pub fn info(message: impl Into<String>) -> Self {
+        Self::new(message, Color::Cyan)
+    }
+
+    pub fn success(message: impl Into<String>) -> Self {
+        Self::new(message, Color::Green)
+    }
+
+    pub fn warning(message: impl Into<String>) -> Self {
+        Self::new(message, Color::Yellow)
+    }
+
+    pub fn error(message: impl Into<String>) -> Self {
+        Self {
+            lifetime: Self::ERROR_LIFETIME,
+            ..Self::new(message, Color::Red)
+        }
+    }
+
+    pub fn is_expired(&self) -> bool {
+        self.born.elapsed() > self.lifetime
+    }
+}
 
 /// Renders up to 4 toasts stacked above the bottom-right corner of `area`,
 /// each wrapped onto as many as [`MAX_LINES`] lines, so an error's reason is

@@ -12,7 +12,8 @@
 //! ever submitted.
 
 use crate::{
-    app::{ui_state::Toast, App},
+    app::App,
+    ui::toast::Toast,
     ui::VoiceStatus,
     voice::{StopReason, VoiceEvent},
 };

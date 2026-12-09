@@ -20,13 +20,15 @@
 use crossterm::event::{Event, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
+use crate::ui::FocusPane;
 use crate::{
     app::hit_test::{hit_test, HitArea},
-    app::input_state::{is_image_path, InputAttachment},
+    app::input_state::is_image_path,
     app::layout_cache::ResizeDrag,
-    app::{App, FocusPane},
+    app::App,
     input::{is_reserved_key, to_nvim_notation},
     keys::{map_key, Action},
+    ui::input_pane::InputAttachment,
 };
 
 use super::dispatch_input::prev_char_boundary;
@@ -236,20 +238,17 @@ impl App {
                     let pastes = crate::app::input_state::pastes_dir();
                     match crate::app::input_state::keep_pasted_text(&pastes, &normalised) {
                         Ok(attachment) => {
-                            self.ui
-                                .push_toast(crate::app::ui_state::Toast::info(format!(
-                                    "Pasted text attached as {} (over {} KB)",
-                                    attachment.display_name(),
-                                    sven_vocab::message::MAX_MESSAGE_BYTES / 1024
-                                )));
+                            self.ui.push_toast(crate::ui::toast::Toast::info(format!(
+                                "Pasted text attached as {} (over {} KB)",
+                                attachment.display_name(),
+                                sven_vocab::message::MAX_MESSAGE_BYTES / 1024
+                            )));
                             self.input.attachments.push(attachment);
                         }
-                        Err(e) => self
-                            .ui
-                            .push_toast(crate::app::ui_state::Toast::error(format!(
-                                "Could not keep the pasted text as a file in {}: {e}",
-                                pastes.display()
-                            ))),
+                        Err(e) => self.ui.push_toast(crate::ui::toast::Toast::error(format!(
+                            "Could not keep the pasted text as a file in {}: {e}",
+                            pastes.display()
+                        ))),
                     }
                     return false;
                 }
@@ -681,7 +680,7 @@ impl App {
             }
             PagerAction::Copy(text) => {
                 crate::app::chat_ops::osc52_copy(&text);
-                self.ui.push_toast(crate::app::ui_state::Toast::success(
+                self.ui.push_toast(crate::ui::toast::Toast::success(
                     "Copied the link to the clipboard",
                 ));
             }

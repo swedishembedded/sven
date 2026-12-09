@@ -34,7 +34,8 @@ use tokio::sync::{mpsc, Mutex};
 
 use crate::{
     agent::AgentRequest,
-    app::{chat_state::ChatState, input_state::InputAttachment, queue_state::QueueState},
+    app::{chat_state::ChatState, queue_state::QueueState},
+    ui::input_pane::InputAttachment,
 };
 
 // ── SessionEntry ──────────────────────────────────────────────────────────────

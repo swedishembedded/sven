@@ -15,7 +15,8 @@ use ratatui::{backend::TestBackend, layout::Rect, Terminal};
 use sven_machines::AgentEvent;
 use sven_vocab::SubagentUpdate;
 
-use crate::app::{App, FocusPane};
+use crate::app::App;
+use crate::ui::FocusPane;
 
 const W: u16 = 100;
 const H: u16 = 30;

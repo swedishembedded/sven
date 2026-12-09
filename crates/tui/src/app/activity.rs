@@ -19,8 +19,9 @@ use sven_session_store::{ChatStatus, SessionId};
 use sven_tool_api::events::SubagentUpdate;
 use tokio::sync::Mutex;
 
+use crate::ui::FocusPane;
 use crate::{
-    app::{chat_state::ChatState, session_manager::SessionEntry, App, FocusPane},
+    app::{chat_state::ChatState, session_manager::SessionEntry, App},
     chat::segment::ChatSegment,
 };
 

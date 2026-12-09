@@ -5,6 +5,8 @@
 //! top/bottom HR lines only (no left/right borders for clean copy-paste),
 //! attachment bullet lines, character counter, and optional vertical scrollbar.
 
+use std::path::PathBuf;
+
 use ratatui::{
     buffer::Buffer,
     layout::{Alignment, Rect},
@@ -14,13 +16,85 @@ use ratatui::{
     widgets::{Clear, Paragraph, ScrollbarState, Widget},
 };
 
-use crate::app::input_state::InputAttachment;
 use crate::input_wrap::wrap_content;
 
 use super::{
     sven_scrollbar,
     theme::{open_pane_block, open_pane_block_resizing, BAR_AGENT, BG, TEXT_DIM},
 };
+
+// ── InputAttachment ───────────────────────────────────────────────────────────
+
+/// What an attachment is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachmentKind {
+    /// An image file the person pasted the path of.
+    Image,
+    /// Text too long to send as the message's own ([`MAX_MESSAGE_BYTES`](sven_vocab::message::MAX_MESSAGE_BYTES)),
+    /// kept in a file of its own: its size in bytes.
+    Text { bytes: usize },
+}
+
+/// A file attached to the current message: an image pasted by path, or text
+/// too long for the message itself. The agent receives the path.
+#[derive(Debug, Clone)]
+pub struct InputAttachment {
+    pub path: PathBuf,
+    pub kind: AttachmentKind,
+}
+
+impl InputAttachment {
+    /// An image file.
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            kind: AttachmentKind::Image,
+        }
+    }
+
+    /// Text of `bytes` bytes, kept at `path`.
+    pub fn text(path: PathBuf, bytes: usize) -> Self {
+        Self {
+            path,
+            kind: AttachmentKind::Text { bytes },
+        }
+    }
+
+    /// Short display name (just the file name, not the full path).
+    pub fn display_name(&self) -> &str {
+        self.path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("(file)")
+    }
+
+    /// Icon/prefix character for display.
+    pub fn icon(&self, ascii: bool) -> &'static str {
+        match (self.kind, ascii) {
+            (AttachmentKind::Image, true) => "[img] ",
+            (AttachmentKind::Image, false) => "🖼  ",
+            (AttachmentKind::Text { .. }, true) => "[txt] ",
+            (AttachmentKind::Text { .. }, false) => "📄 ",
+        }
+    }
+
+    /// Text injected into the submitted message (the agent receives the path).
+    pub fn to_message_text(&self) -> String {
+        match self.kind {
+            AttachmentKind::Image => format!("[Image: {}]", self.path.display()),
+            AttachmentKind::Text { bytes } => format!(
+                "[Pasted text, {} KB, in {}: read it in full before acting on it]",
+                bytes.div_ceil(1024),
+                self.path.display()
+            ),
+        }
+    }
+
+    /// Full path as a string for display in a compact form.
+    pub fn full_path(&self) -> String {
+        self.path.display().to_string()
+    }
+}
 
 // ── InputEditMode ─────────────────────────────────────────────────────────────
 

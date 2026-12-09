@@ -302,7 +302,7 @@ impl App {
         if !text.is_empty() {
             osc52_copy(&text);
             self.ui
-                .push_toast(crate::app::ui_state::Toast::info("Selection copied"));
+                .push_toast(crate::ui::toast::Toast::info("Selection copied"));
         }
     }
 }

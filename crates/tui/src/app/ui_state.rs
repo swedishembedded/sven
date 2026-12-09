@@ -1,84 +1,17 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! UI overlay, focus state, and ephemeral notification toasts.
-
-use std::time::Instant;
-
-use ratatui::style::Color;
+//! UI overlay and modal state, the pane in focus and the toasts on screen.
 
 use sven_machines::PeerInfo;
 
+use crate::ui::{toast::Toast, FocusPane};
 use crate::{
     chat::search::SearchState,
     overlay::{completion::CompletionOverlay, confirm::ConfirmModal, question::QuestionModal},
     pager::PagerOverlay,
     ui::{session_picker::SessionPickerState, InspectorOverlay},
 };
-
-// ── FocusPane ─────────────────────────────────────────────────────────────────
-
-/// Which pane currently holds keyboard focus.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FocusPane {
-    Chat,
-    Input,
-    /// The compact queue panel shown above the input when there are pending messages.
-    Queue,
-    /// The activity panel listing the session's subagents (`Ctrl+w a`).
-    Activity,
-}
-
-// ── Toast ─────────────────────────────────────────────────────────────────────
-
-/// A brief notification shown in the bottom-right corner.
-pub struct Toast {
-    pub message: String,
-    pub color: Color,
-    pub born: Instant,
-    /// How long it stays up.
-    pub lifetime: std::time::Duration,
-}
-
-#[allow(dead_code)]
-impl Toast {
-    /// How long a notice is visible before it disappears.
-    pub const LIFETIME: std::time::Duration = std::time::Duration::from_secs(3);
-    /// Errors carry detail worth reading, so they stay up longer.
-    pub const ERROR_LIFETIME: std::time::Duration = std::time::Duration::from_secs(10);
-
-    pub fn new(message: impl Into<String>, color: Color) -> Self {
-        Self {
-            message: message.into(),
-            color,
-            born: Instant::now(),
-            lifetime: Self::LIFETIME,
-        }
-    }
-
-    pub fn info(message: impl Into<String>) -> Self {
-        Self::new(message, Color::Cyan)
-    }
-
-    pub fn success(message: impl Into<String>) -> Self {
-        Self::new(message, Color::Green)
-    }
-
-    pub fn warning(message: impl Into<String>) -> Self {
-        Self::new(message, Color::Yellow)
-    }
-
-    pub fn error(message: impl Into<String>) -> Self {
-        Self {
-            lifetime: Self::ERROR_LIFETIME,
-            ..Self::new(message, Color::Red)
-        }
-    }
-
-    pub fn is_expired(&self) -> bool {
-        self.born.elapsed() > self.lifetime
-    }
-}
 
 // ── UiState ───────────────────────────────────────────────────────────────────
 
@@ -176,7 +109,7 @@ mod tests {
 
     #[test]
     fn an_error_stays_up_long_enough_to_read_after_a_notice_has_gone() {
-        let five_seconds_ago = Instant::now() - std::time::Duration::from_secs(5);
+        let five_seconds_ago = std::time::Instant::now() - std::time::Duration::from_secs(5);
         let mut info = Toast::info("Copied");
         let mut error = Toast::error("MCP 'github': HTTP 403 ...");
         info.born = five_seconds_ago;

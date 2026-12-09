@@ -18,9 +18,10 @@ use sven_tools_agent::QuestionRequest;
 use sven_tui_nvim::NvimBridge;
 use tokio::sync::mpsc;
 
+use crate::ui::FocusPane;
 use crate::{
     agent::{kernel_session_task, AgentRequest},
-    app::{ui_state, App, FocusPane, Notice},
+    app::{App, Notice},
     chat::segment::ChatSegment,
     keys::Action,
     overlay::question::{watch_withdrawal, QuestionModal},
@@ -32,7 +33,7 @@ impl App {
         let (submit_tx, submit_rx) = mpsc::channel::<AgentRequest>(64);
         let (event_tx, event_rx) = mpsc::channel::<AgentEvent>(512);
         let (question_tx, mut question_rx) = mpsc::channel::<sven_tools_agent::QuestionRequest>(4);
-        let (toast_tx, mut toast_rx) = mpsc::channel::<ui_state::Toast>(32);
+        let (toast_tx, mut toast_rx) = mpsc::channel::<crate::ui::toast::Toast>(32);
         let (notice_tx, mut notice_rx) = mpsc::channel::<Notice>(8);
         let (withdrawn_tx, mut withdrawn_rx) = mpsc::channel::<String>(8);
         let (voice_tx, mut voice_rx) = mpsc::channel::<crate::voice::VoiceEvent>(64);
@@ -384,7 +385,7 @@ impl App {
 /// reaches the live session, held to its `tools.only` / `tools.disabled`.
 async fn mcp_event_consumer(
     mut rx: mpsc::Receiver<McpEvent>,
-    toast_tx: mpsc::Sender<ui_state::Toast>,
+    toast_tx: mpsc::Sender<crate::ui::toast::Toast>,
     notice_tx: mpsc::Sender<Notice>,
     agent_tx: mpsc::Sender<AgentRequest>,
 ) {
@@ -407,10 +408,12 @@ async fn mcp_event_consumer(
             continue;
         };
         let toast = match level {
-            NoticeLevel::Info => ui_state::Toast::info(text),
-            NoticeLevel::Success => ui_state::Toast::success(text),
-            NoticeLevel::Warning => ui_state::Toast::warning(text),
-            NoticeLevel::Error => ui_state::Toast::error(format!("{text} · /mcp for details")),
+            NoticeLevel::Info => crate::ui::toast::Toast::info(text),
+            NoticeLevel::Success => crate::ui::toast::Toast::success(text),
+            NoticeLevel::Warning => crate::ui::toast::Toast::warning(text),
+            NoticeLevel::Error => {
+                crate::ui::toast::Toast::error(format!("{text} · /mcp for details"))
+            }
         };
         let _ = toast_tx.send(toast).await;
     }

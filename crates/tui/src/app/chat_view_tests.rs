@@ -208,7 +208,7 @@ async fn consecutive_tools_are_one_collapsed_ran_n_tools_row() {
 #[tokio::test]
 async fn the_run_expands_to_its_tools_and_a_tool_expands_to_its_output() {
     let mut app = chat_with_tools(&["a", "b", "c"], |id| format!("fn {id}() {{}}")).await;
-    app.ui.focus = crate::app::FocusPane::Chat;
+    app.ui.focus = crate::ui::FocusPane::Chat;
     press(&mut app, Action::ChatHighlightDown).await; // the user's message
     press(&mut app, Action::ChatHighlightDown).await; // the run
     press(&mut app, Action::ToggleChatItem).await;
@@ -238,7 +238,7 @@ async fn an_expanded_tool_is_never_taller_than_the_chat_pane_and_opens_in_full()
             .join("\n")
     };
     let mut app = chat_with_tools(&["a"], huge).await;
-    app.ui.focus = crate::app::FocusPane::Chat;
+    app.ui.focus = crate::ui::FocusPane::Chat;
     press(&mut app, Action::ChatHighlightDown).await;
     press(&mut app, Action::ChatHighlightDown).await; // the tool
     press(&mut app, Action::ToggleChatItem).await;
@@ -260,13 +260,13 @@ async fn an_expanded_tool_is_never_taller_than_the_chat_pane_and_opens_in_full()
 #[tokio::test]
 async fn enter_edits_a_message_and_expands_anything_else() {
     let mut app = chat_with_tools(&["a", "b"], |id| format!("fn {id}() {{}}")).await;
-    app.ui.focus = crate::app::FocusPane::Chat;
+    app.ui.focus = crate::ui::FocusPane::Chat;
     press(&mut app, Action::ChatHighlightDown).await; // the user's message
     press(&mut app, Action::ActivateChatItem).await;
     assert_eq!(app.edit.message_index, Some(0), "Enter edits the message");
 
     app.edit.clear();
-    app.ui.focus = crate::app::FocusPane::Chat;
+    app.ui.focus = crate::ui::FocusPane::Chat;
     press(&mut app, Action::ChatHighlightDown).await; // the run
     press(&mut app, Action::ActivateChatItem).await;
     assert!(text_of(&app).contains("b.rs"), "Enter expands the run");

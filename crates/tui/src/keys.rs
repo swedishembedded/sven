@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::app::FocusPane;
+use crate::ui::FocusPane;
 
 /// All logical actions the TUI can perform, independent of key binding.
 #[derive(Debug, Clone, PartialEq, Eq)]

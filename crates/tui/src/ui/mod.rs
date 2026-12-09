@@ -31,6 +31,19 @@ pub(crate) mod welcome;
 pub(crate) mod which_key;
 pub(crate) mod width_utils;
 
+// ── FocusPane ─────────────────────────────────────────────────────────────────
+
+/// Which pane currently holds keyboard focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusPane {
+    Chat,
+    Input,
+    /// The compact queue panel shown above the input when there are pending messages.
+    Queue,
+    /// The activity panel listing the session's subagents (`Ctrl+w a`).
+    Activity,
+}
+
 // ── Re-exports ────────────────────────────────────────────────────────────────
 
 pub(crate) use chat_pane::{nvim_cursor_screen_pos, ChatPane};

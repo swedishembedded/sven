@@ -17,7 +17,7 @@ use super::theme::{
     ctx_bar, ctx_style, mode_style, sep, spinner_char, BAR_AGENT, BAR_THINKING, BAR_TOOL,
     BG_ELEVATED, BORDER_DIM, SE_YELLOW, TEXT_DIM,
 };
-use crate::app::ui_state::FocusPane;
+use super::FocusPane;
 
 // ── StatusBar widget ──────────────────────────────────────────────────────────
 

@@ -8,8 +8,9 @@
 
 use sven_model::{MessageContent, Role};
 
+use crate::ui::FocusPane;
 use crate::{
-    app::{App, FocusPane},
+    app::App,
     chat::{
         markdown::parse_markdown_to_messages,
         segment::{messages_for_resubmit, segment_tool_call_id, ChatSegment},
@@ -132,7 +133,7 @@ impl App {
                 if let Some(seg_idx) = self.chat.focused_segment() {
                     if self.copy_segment_to_clipboard(seg_idx) {
                         self.ui
-                            .push_toast(crate::app::ui_state::Toast::info("Copied to clipboard"));
+                            .push_toast(crate::ui::toast::Toast::info("Copied to clipboard"));
                     }
                 }
             }
@@ -140,7 +141,7 @@ impl App {
             Action::CopyAll => {
                 if self.copy_all_to_clipboard() {
                     self.ui
-                        .push_toast(crate::app::ui_state::Toast::info("Copied all to clipboard"));
+                        .push_toast(crate::ui::toast::Toast::info("Copied all to clipboard"));
                 }
             }
 

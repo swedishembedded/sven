@@ -6,8 +6,9 @@
 
 use crate::{
     agent::AgentRequest,
-    app::{ui_state::FocusPane, App, AppOptions},
+    app::{App, AppOptions},
     keys::Action,
+    ui::FocusPane,
 };
 
 #[cfg(test)]

@@ -11,12 +11,13 @@ use sven_machines::AgentEvent;
 use sven_vocab::AgentMode;
 use tokio::sync::mpsc;
 
+use crate::ui::FocusPane;
 use crate::{
     agent::AgentRequest,
     app::{
         agent_conn::AgentConn, chat_state::ChatState,
         construct::conversation_record_to_chat_segment, input_state::EditState,
-        queue_state::QueueState, session_manager::SessionEntry, ui_state::FocusPane, App,
+        queue_state::QueueState, session_manager::SessionEntry, App,
     },
     chat::segment::ChatSegment,
 };
