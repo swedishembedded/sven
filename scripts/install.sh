@@ -11,17 +11,16 @@
 #
 #   curl -fsSL https://sven.swedishembedded.com/install.sh | sh
 #
-# Installs the newest release of sven ${SVEN_MAJOR}.x: patch and minor
-# releases arrive with no change here, a new major version never does (it
-# may break what you built on this one). Moving this script to the next
-# major version is a deliberate edit of SVEN_MAJOR, made with that release.
+# Installs the newest release of sven, whatever its version: running it
+# again updates sven to the newest release (the sven editor extensions run it
+# for exactly that). SVEN_VERSION installs one release instead.
 #
 # Linux on x86_64 and aarch64 gets the static build, which runs on any
 # distribution (glibc or musl); macOS gets the universal build. The download
 # is checked against the release's published SHA-256 before it is installed.
 #
 # Environment:
-#   SVEN_VERSION      install exactly this version (e.g. 4.1.0)
+#   SVEN_VERSION      install exactly this version (e.g. 7.2.0)
 #   SVEN_INSTALL_DIR      where to install. Default: your own ~/.local/bin
 #                         (or ~/bin when only that is on PATH), with no sudo;
 #                         /usr/local/bin when run as root
@@ -30,8 +29,6 @@
 #   SVEN_NO_MODIFY_PATH=1 never add the install directory to a shell's
 #                         startup file; print the line to add instead
 set -eu
-
-SVEN_MAJOR=4
 
 REPO="swedishembedded/sven"
 RELEASES_API="${SVEN_RELEASES_API:-https://api.github.com/repos/${REPO}/releases?per_page=100}"
@@ -107,14 +104,14 @@ if [ -n "${SVEN_VERSION:-}" ]; then
 	release_complete "$TAG" ||
 		fail "sven ${TAG} publishes no ${ASSET} build (yet): https://github.com/${REPO}/releases/tag/${TAG}"
 else
-	# The vMAJOR.MINOR.PATCH releases, newest first; pre-releases (a suffix)
-	# never match. The newest complete one of the ten newest is installed.
+	# The vMAJOR.MINOR.PATCH releases, newest first by number (v10 after v9);
+	# pre-releases (a suffix) never match. The newest complete one of the ten
+	# newest is installed.
 	CANDIDATES="$(curl -fsSL "$RELEASES_API" |
-		sed -n 's/.*"tag_name": *"\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' |
-		grep "^v${SVEN_MAJOR}\." |
-		sort -t. -k1,1 -k2,2nr -k3,3nr | head -n 10)" ||
+		sed -n 's/.*"tag_name": *"v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' |
+		sort -t. -k1,1nr -k2,2nr -k3,3nr | head -n 10 | sed 's/^/v/')" ||
 		fail "could not read sven's releases from GitHub"
-	[ -n "$CANDIDATES" ] || fail "no release of sven v${SVEN_MAJOR} is published yet: https://github.com/${REPO}/releases"
+	[ -n "$CANDIDATES" ] || fail "no release of sven is published yet: https://github.com/${REPO}/releases"
 	TAG=""
 	for candidate in $CANDIDATES; do
 		if release_complete "$candidate"; then
@@ -123,7 +120,7 @@ else
 		fi
 		info "sven ${candidate} has no ${ASSET} build yet; trying the release before it"
 	done
-	[ -n "$TAG" ] || fail "no release of sven v${SVEN_MAJOR} has a ${ASSET} build yet: https://github.com/${REPO}/releases"
+	[ -n "$TAG" ] || fail "no recent release of sven has a ${ASSET} build yet: https://github.com/${REPO}/releases"
 fi
 info "Installing sven ${TAG} (${ASSET})"
 

@@ -10,15 +10,16 @@
 # The spec of scripts/install.sh (served at https://sven.swedishembedded.com/install.sh),
 # against a fake GitHub on the file system (curl reads file:// URLs) and a
 # fake `uname`, so nothing leaves the machine:
-#   - it installs the newest release of the major version it is written for,
-#     never a newer major one, never a pre-release;
+#   - it installs the newest release, whatever its major version, never a
+#     pre-release;
 #   - it picks the static Linux build for x86_64 or aarch64 and says plainly
 #     when a machine is neither;
 #   - it installs nothing whose SHA-256 differs from the release's checksums.
 
 setup() {
   SCRIPT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)/scripts/install.sh"
-  MAJOR="$(sed -n 's/^SVEN_MAJOR=\([0-9]*\)$/\1/p' "$SCRIPT")"
+  # The major version the tests' releases carry; the script has none.
+  MAJOR=7
   GH="$BATS_TEST_TMPDIR/github"
   BIN="$BATS_TEST_TMPDIR/bin"
   DEST="$BATS_TEST_TMPDIR/install"
@@ -71,17 +72,12 @@ run_install() {
     "$@" sh "$SCRIPT"
 }
 
-@test "the script names the major version it installs" {
-  [ -n "$MAJOR" ]
-}
-
-@test "installs the newest release of its major version, not a newer major or a pre-release" {
-  next=$((MAJOR + 1))
-  releases "v$next.0.0" "v$MAJOR.3.0-rc.1" "v$MAJOR.2.1" "v$MAJOR.10.0" "v$MAJOR.2.0" "v$((MAJOR - 1)).9.9"
-  publish "v$MAJOR.10.0" sven-linux-x86_64-musl
+@test "installs the newest release, whatever its major version, never a pre-release" {
+  releases "v9.3.0" "v11.0.0-rc.1" "v10.0.0" "v9.10.0" "v2.0.0"
+  publish "v10.0.0" sven-linux-x86_64-musl
   run_install
   [ "$status" -eq 0 ]
-  [ "$("$DEST/sven" --version)" = "sven $MAJOR.10.0" ]
+  [ "$("$DEST/sven" --version)" = "sven 10.0.0" ]
 }
 
 @test "skips a release whose binaries are not published yet, for the newest complete one" {
@@ -135,11 +131,11 @@ run_install() {
   [ ! -e "$DEST/sven" ]
 }
 
-@test "says so when no release of its major version exists yet" {
-  releases "v$((MAJOR - 1)).9.9"
+@test "says so when no release is published yet" {
+  releases "v1.0.0-rc.1"
   run_install
   [ "$status" -ne 0 ]
-  [[ "$output" == *"v$MAJOR"* ]]
+  [[ "$output" == *"no release"* ]]
   [ ! -e "$DEST/sven" ]
 }
 

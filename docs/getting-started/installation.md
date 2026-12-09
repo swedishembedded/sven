@@ -13,15 +13,14 @@
 
 ## Option 0 - Install script (quickest)
 
-Downloads the newest sven 4.x release for your platform from GitHub, checks it
+Downloads the newest sven release for your platform from GitHub, checks it
 against the release's published SHA-256 and that it runs, and installs it. On
 Linux (x86_64 or aarch64) it installs the static build, which runs on any
 distribution, glibc or musl; on macOS the universal build. Any other platform
 is told plainly that it is not supported.
 
-The script follows patch and minor releases by itself but never moves to a new
-major version, which may change what you built on: a new major version comes
-with a new script.
+It always installs the newest release, whatever its version, so running it
+again updates sven. Set `SVEN_VERSION` to stay on one release.
 
 ```sh
 curl -fsSL https://sven.swedishembedded.com/install.sh | sh
@@ -39,7 +38,7 @@ Environment variables:
 
 | Variable | Default | Effect |
 |----------|---------|--------|
-| `SVEN_VERSION` | newest 4.x | Install exactly this version, e.g. `4.0.0` |
+| `SVEN_VERSION` | newest release | Install exactly this version, e.g. `7.1.0` |
 | `SVEN_INSTALL_DIR` | `~/.local/bin`; `/usr/local/bin` as root | Where to put the binary; one that needs it is installed with `sudo` |
 | `SVEN_NO_SUDO` | unset | Set to `1` to never use `sudo`, even for a `SVEN_INSTALL_DIR` that needs it |
 | `SVEN_NO_MODIFY_PATH` | unset | Set to `1` to leave your shell's startup files alone; the script prints the line to add instead |
