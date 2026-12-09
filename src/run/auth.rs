@@ -5,8 +5,55 @@
 //! (`sven_model_drivers::credentials`), and sign in to a remote-control
 //! server (`sven_remote::login`).
 
+#[cfg(feature = "network")]
+use std::rc::Rc;
+
 use crate::cli::AuthCommands;
 use crate::run::secret::read_secret;
+
+/// `sven auth login --json` (see [`crate::run::auth_json`]): every outcome,
+/// a failure too, is an event; a failure also ends the process unsuccessfully.
+#[cfg(feature = "network")]
+async fn login_json(server: &str, name: &str, paste: bool) -> anyhow::Result<()> {
+    use crate::run::auth_json::{stdout, JsonTerminal};
+    let emit = stdout();
+    let say = Rc::clone(&emit);
+    let mut terminal = JsonTerminal::new(
+        paste,
+        Rc::clone(&emit),
+        tokio::io::BufReader::new(tokio::io::stdin()),
+    );
+    let cancel = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    let signed_in = sven_remote::login::sign_in_with(
+        server,
+        name,
+        move |line| say(serde_json::json!({ "event": "message", "text": line })),
+        &mut terminal,
+        sven_remote::device::Pacing::default(),
+        cancel,
+        |login| sven_remote::login::save(login).map(drop),
+    )
+    .await;
+    match signed_in {
+        Ok(login) => {
+            emit(serde_json::json!({
+                "event": "signed_in",
+                "server": login.server,
+                "name": login.workspace_name,
+                "account": login.account,
+            }));
+            Ok(())
+        }
+        Err(e) => {
+            emit(serde_json::json!({ "event": "error", "message": format!("{e:#}") }));
+            Err(e)
+        }
+    }
+}
 
 pub(crate) async fn run_auth_command(command: &AuthCommands) -> anyhow::Result<()> {
     use sven_model_drivers::credentials;
@@ -66,6 +113,19 @@ pub(crate) async fn run_auth_command(command: &AuthCommands) -> anyhow::Result<(
             server,
             name,
             no_browser,
+            json: true,
+        } => {
+            let name = name
+                .clone()
+                .unwrap_or_else(sven_remote::login::machine_name);
+            login_json(server, &name, *no_browser).await?;
+        }
+        #[cfg(feature = "network")]
+        AuthCommands::Login {
+            server,
+            name,
+            no_browser,
+            json: false,
         } => {
             let name = name
                 .clone()

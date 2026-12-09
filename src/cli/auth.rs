@@ -57,6 +57,12 @@ pub enum AuthCommands {
         /// page shows from the terminal. The default over SSH.
         #[arg(long)]
         no_browser: bool,
+        /// Speak JSON lines on standard output, for a program that signs sven
+        /// in for the person (an editor): it opens the links it is given and
+        /// writes the code the person pasted to standard input. With
+        /// --no-browser the page shows a code to paste.
+        #[arg(long)]
+        json: bool,
     },
     /// Forget the remote-control sign-in. The server keeps the connection
     /// until it is removed there.

@@ -8,6 +8,8 @@
 pub(crate) mod agent;
 pub(crate) mod agent_dispatch;
 pub(crate) mod auth;
+#[cfg(feature = "network")]
+pub(crate) mod auth_json;
 pub(crate) mod chats;
 pub(crate) mod ci;
 pub(crate) mod config;
