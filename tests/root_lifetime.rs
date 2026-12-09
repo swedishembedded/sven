@@ -78,8 +78,14 @@ fn alive(pid: i32) -> bool {
     }
 }
 
-fn gone_within(pid: i32, limit: Duration) -> bool {
-    let deadline = Instant::now() + limit;
+/// How long a process left behind may take to end. Every process these
+/// tests start would otherwise run for five minutes, so the bound tells one
+/// that is ending from one left running, however loaded the host.
+const ENDS_WITHIN: Duration = Duration::from_secs(60);
+
+/// Whether `pid` ends within [`ENDS_WITHIN`].
+fn gone_within(pid: i32) -> bool {
+    let deadline = Instant::now() + ENDS_WITHIN;
     while Instant::now() < deadline {
         if !alive(pid) {
             return true;
@@ -145,7 +151,7 @@ fn a_detached_process_ends_when_the_run_ends() {
     let daemon = pid_in(&pidfile);
     let status = child.wait().unwrap();
     assert!(status.success(), "{status:?}");
-    let gone = gone_within(daemon, Duration::from_secs(5));
+    let gone = gone_within(daemon);
     reap(daemon);
     assert!(gone, "the detached process outlived the run");
 }
@@ -167,7 +173,7 @@ fn a_new_session_started_in_the_background_ends_when_the_run_is_terminated() {
     // SAFETY: a plain signal to the process this test started.
     unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
     child.wait().unwrap();
-    let gone = gone_within(leader, Duration::from_secs(5));
+    let gone = gone_within(leader);
     reap(leader);
     assert!(gone, "the new session outlived the terminated run");
 }
@@ -185,7 +191,7 @@ fn a_running_command_ends_when_the_run_is_killed_outright() {
     let command = pid_in(&pidfile);
     child.kill().unwrap();
     child.wait().unwrap();
-    let gone = gone_within(command, Duration::from_secs(5));
+    let gone = gone_within(command);
     reap(command);
     assert!(gone, "the command outlived the killed run");
 }
@@ -204,7 +210,7 @@ fn the_agent_killed_outright_takes_its_commands_with_it() {
     // The agent itself: the process started, or the sven it keeps.
     let agent = agent_of(child.id() as i32);
     reap(agent);
-    let gone = gone_within(command, Duration::from_secs(5));
+    let gone = gone_within(command);
     reap(command);
     let status = child.wait().unwrap();
     assert!(gone, "the command outlived its killed agent");
@@ -241,7 +247,7 @@ fn a_sub_agents_command_ends_when_its_root_is_killed_outright() {
     let command = pid_in(&pidfile);
     child.kill().unwrap();
     child.wait().unwrap();
-    let gone = gone_within(command, Duration::from_secs(5));
+    let gone = gone_within(command);
     reap(command);
     assert!(gone, "the sub-agent's command outlived the killed root");
 }
