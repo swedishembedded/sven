@@ -575,6 +575,57 @@ mod tests {
         );
     }
 
+    /// The format decision looks at the first non-blank line only. Pinned
+    /// across the shapes that decision has to handle.
+    #[test]
+    fn first_line_decides_legacy_or_chained() {
+        let rotated = |dir: &std::path::Path| {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(".legacy-"))
+                .count()
+        };
+        let chained_line = |path: &Path| {
+            append_chain(path, vec![serde_json::json!({"i": 0})]).unwrap();
+            std::fs::read_to_string(path).unwrap()
+        };
+
+        // Blank lines before a legacy first line do not hide it.
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("chain.jsonl");
+        std::fs::write(&path, "\n  \nlegacy\n").unwrap();
+        append_chain(&path, vec![serde_json::json!({"i": 1})]).unwrap();
+        assert_eq!(verify_chain(&path).unwrap(), 1);
+        assert_eq!(rotated(dir.path()), 1);
+
+        // Blank lines before a chained first line do not trigger rotation.
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("chain.jsonl");
+        let first = chained_line(&path);
+        std::fs::write(&path, format!("\n\n{first}")).unwrap();
+        append_chain(&path, vec![serde_json::json!({"i": 1})]).unwrap();
+        assert_eq!(verify_chain(&path).unwrap(), 2);
+        assert_eq!(rotated(dir.path()), 0);
+
+        // An unterminated legacy file is still legacy.
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("chain.jsonl");
+        std::fs::write(&path, "legacy without newline").unwrap();
+        append_chain(&path, vec![serde_json::json!({"i": 1})]).unwrap();
+        assert_eq!(verify_chain(&path).unwrap(), 1);
+        assert_eq!(rotated(dir.path()), 1);
+
+        // A first line longer than the probe is inconclusive, never legacy:
+        // rotating a file aside is destructive.
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("chain.jsonl");
+        let long = "x".repeat(tip::LEGACY_PROBE_BYTES as usize + 1);
+        std::fs::write(&path, format!("{long}\n")).unwrap();
+        append_chain(&path, vec![serde_json::json!({"i": 1})]).unwrap();
+        assert_eq!(rotated(dir.path()), 0);
+    }
+
     /// The tip lookup reads a fixed-size tail window, so the damage it must
     /// repair can be larger than that window. It has to widen until it reaches
     /// the last good line rather than mistaking the window edge for the tip
