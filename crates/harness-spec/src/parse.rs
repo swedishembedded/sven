@@ -254,7 +254,7 @@ struct RawTask {
     #[serde(default, rename = "do")]
     body: Vec<Value>,
     #[serde(default)]
-    vars: std::collections::BTreeMap<String, crate::workflow::VarUse>,
+    vars: std::collections::BTreeMap<String, crate::vars::VarUse>,
 }
 
 /// `until:`; the comparison keys are collected and checked by

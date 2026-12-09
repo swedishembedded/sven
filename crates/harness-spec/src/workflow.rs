@@ -19,6 +19,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::steps::{CapabilityName, IOType, InputValue, IterateSource, Reconcile, StepDecoding};
+use crate::vars::{VarUse, VariableSpec};
 
 /// A whole workflow document, as written.
 #[derive(Debug, Clone, PartialEq)]
@@ -773,5 +774,3 @@ pub struct WorkItemsSpec {
     #[serde(default)]
     pub all_settled: bool,
 }
-
-pub use crate::workflow_vars::{VarUse, VariableSpec};

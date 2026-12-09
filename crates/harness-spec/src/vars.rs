@@ -53,6 +53,49 @@ pub enum VarAccess {
     Write,
 }
 
+/// A declared variable (`variables.<name>`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VariableSpec {
+    /// `string`, `number`, `boolean` or `json`.
+    #[serde(rename = "type")]
+    pub ty: IOType,
+    /// `run` (the default): kept for the whole run; `item`: cleared when
+    /// each `for_each` item (or `until` pass) begins.
+    #[serde(default)]
+    pub scope: VarScope,
+    /// For a `json` variable, the shape its value must have.
+    #[serde(default)]
+    pub schema: Option<Value>,
+    /// What the variable is for; agents see it when they list variables.
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// How long a variable's value lasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum VarScope {
+    /// The whole run.
+    #[default]
+    Run,
+    /// One item (or pass) of a loop.
+    Item,
+}
+
+/// What a task may do with a variable (`vars: {name: read | write | required}`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum VarUse {
+    /// Read it.
+    Read,
+    /// Read and set it.
+    Write,
+    /// Read and set it, and it must be set when the task's turns end: the
+    /// agent is reminded, and the run fails if it still is not.
+    Required,
+}
+
 /// The fact a variable's value is kept in.
 #[must_use]
 pub fn var_fact(name: &str) -> String {
