@@ -30,9 +30,9 @@ use crate::error::HarnessError;
 use crate::steps::{
     AgentStepSpec, AssignStepSpec, BranchStepSpec, FailStepSpec, IOType, StepDecoding, StepSpec,
 };
+use crate::steps_validate::is_identifier;
 use crate::vars::{var_fact, var_set_fact, VarAccess, VariableDecl, VAR_TOOLS};
 use crate::workflow::{TaskSpec, WorkflowSpec};
-use crate::workflow_validate::is_identifier;
 
 /// How many times an agent is reminded of one required variable.
 const REMINDERS: u32 = 2;

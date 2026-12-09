@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::error::HarnessError;
 use crate::steps::{IOType, IterateSource, MAX_GATE_TIMEOUT_SECS, RESERVED_TOOLS};
-use crate::steps_validate::is_workspace_relative;
+use crate::steps_validate::{is_identifier, is_workspace_relative};
 use crate::workflow::{ArtifactCheck, Check, GateDef, WorkflowSpec};
 
 /// The most repair attempts one task may earn. The attempts are unrolled
@@ -28,15 +28,6 @@ pub(super) const MAX_REPAIR_ATTEMPTS: u64 = 16;
 
 fn invalid(message: String) -> HarnessError {
     HarnessError::Invalid(message)
-}
-
-/// A name that may appear inside a generated step id.
-pub(super) fn is_identifier(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && name.len() <= 48
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
-        && !name.contains("__")
 }
 
 /// Splits `<gate>.<metric>`.

@@ -126,7 +126,7 @@ pub(super) fn validate(place: &str, gate: &CommandGate) -> Result<(), HarnessErr
             }
             let mut seen = BTreeSet::new();
             for step in steps {
-                if !crate::workflow_validate::is_identifier(&step.name) {
+                if !crate::steps_validate::is_identifier(&step.name) {
                     return invalid(format!(
                         "step name `{}` is lowercase letters, digits, `-` and `_` (no `__`)",
                         step.name

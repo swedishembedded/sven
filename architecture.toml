@@ -422,9 +422,9 @@ The run state in run is composed of each concern's own state (approval's HeldGat
 
 [[allow.module_cycle]]
 crate = "sven-harness-spec"
-modules = ["gate_steps", "lower", "lower_body", "lower_checks", "lower_context", "lower_corrections", "lower_counts", "lower_imports", "lower_publish", "lower_system", "scratchpad", "workflow", "workflow_validate", "workflow_vars"]
+modules = ["lower", "lower_body", "lower_checks", "lower_context", "lower_corrections", "lower_counts", "lower_imports", "lower_publish", "lower_system", "scratchpad", "workflow", "workflow_validate", "workflow_vars"]
 why = """
-The workflow compiler's validation and lowering passes call each other (validation lowers bodies, counts and imports to check them; lowering validates what it lowers and shares origin bookkeeping), and the workflow syntax tree re-exports the gate-step and variable syntax that is defined beside their checks.
+The workflow compiler's validation and lowering passes call each other (validation lowers bodies, counts and imports to check them; lowering validates what it lowers and shares origin bookkeeping), and the workflow syntax tree re-exports the variable syntax that is defined beside its lowering.
 """
 
 [[allow.module_cycle]]

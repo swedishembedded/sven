@@ -29,8 +29,8 @@ use crate::lower_checks::Builder;
 use crate::lower_context::{Context, LoopVars};
 use crate::rewrite::{output_fact, rewrite_condition, rewrite_value};
 use crate::steps::{BranchStepSpec, DelegateStepSpec, IOType, InputValue, StepSpec};
+use crate::steps_validate::is_identifier;
 use crate::workflow::{Imported, TaskSpec, WorkflowSpec};
-use crate::workflow_validate::is_identifier;
 
 fn invalid(message: String) -> HarnessError {
     HarnessError::Invalid(message)

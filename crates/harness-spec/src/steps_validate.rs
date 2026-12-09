@@ -291,6 +291,15 @@ fn validate_gate_shape(id: &str, gate: &crate::steps::GateStepSpec) -> Result<()
     Ok(())
 }
 
+/// A name that may appear inside a generated step id.
+pub(crate) fn is_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && name.len() <= 48
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+        && !name.contains("__")
+}
+
 /// `true` for a name that is a plain environment variable: `[A-Z_][A-Z0-9_]*`.
 pub(crate) fn is_env_name(name: &str) -> bool {
     let mut chars = name.chars();
