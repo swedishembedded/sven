@@ -23,10 +23,6 @@ use crate::steps::{IOType, IterateSource, MAX_GATE_TIMEOUT_SECS, RESERVED_TOOLS}
 use crate::steps_validate::{is_identifier, is_workspace_relative};
 use crate::workflow::{ArtifactCheck, Check, GateDef, WorkflowSpec};
 
-/// The most repair attempts one task may earn. The attempts are unrolled
-/// into the plan, so this bounds its size.
-pub(super) const MAX_REPAIR_ATTEMPTS: u64 = 16;
-
 fn invalid(message: String) -> HarnessError {
     HarnessError::Invalid(message)
 }

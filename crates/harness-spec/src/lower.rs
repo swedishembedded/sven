@@ -215,7 +215,7 @@ pub(super) fn lower_task(
             crate::lower_counts::parse(
                 &r.attempts,
                 r.at_most,
-                &(1..=crate::workflow_validate::MAX_REPAIR_ATTEMPTS),
+                &(1..=crate::lower_counts::MAX_REPAIR_ATTEMPTS),
                 w.inputs.as_ref(),
                 &place,
             )

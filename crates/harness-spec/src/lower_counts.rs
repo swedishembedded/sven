@@ -23,7 +23,10 @@ use crate::error::HarnessError;
 use crate::expr::Template;
 use crate::steps::{IOType, InputValue};
 use crate::workflow::{FollowUp, Repair};
-use crate::workflow_validate::MAX_REPAIR_ATTEMPTS;
+
+/// The most repair attempts one task may earn. The attempts are unrolled
+/// into the plan, so this bounds its size.
+pub(crate) const MAX_REPAIR_ATTEMPTS: u64 = 16;
 
 /// A count as the document gave it.
 #[derive(Debug, Clone, PartialEq, Eq)]
