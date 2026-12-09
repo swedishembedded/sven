@@ -19,7 +19,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::steps::IOType;
+use crate::value_type::IOType;
 
 pub use crate::names::VAR_TOOLS;
 

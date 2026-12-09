@@ -10,6 +10,15 @@
 
 use serde::{Deserialize, Serialize};
 
+/// How many items a `for_each` takes when its definition names no bound.
+pub const DEFAULT_MAX_ITEMS: u64 = 500;
+
+/// The most items a `for_each` may be bounded to.
+pub const MAX_ITEMS_LIMIT: u64 = 10_000;
+
+/// The most iterations an `until` may be bounded to.
+pub const MAX_ITERATIONS_LIMIT: u64 = 1_000;
+
 /// Where a `for_each` reads its collection from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -84,7 +93,7 @@ pub struct ForEachSpec {
 }
 
 fn default_max_items() -> u64 {
-    crate::steps::DEFAULT_MAX_ITEMS
+    DEFAULT_MAX_ITEMS
 }
 
 /// `until` of an `iterate` step.

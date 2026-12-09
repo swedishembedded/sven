@@ -52,6 +52,7 @@ mod steps;
 mod steps_validate;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod value_type;
 pub mod vars;
 mod workflow;
 mod workflow_validate;
