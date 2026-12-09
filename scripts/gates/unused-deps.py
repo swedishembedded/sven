@@ -9,8 +9,10 @@
 """No declared-but-unused normal dependency in any workspace member.
 
 Each `[dependencies]` entry of a member (any `cfg` target table included) must
-be named, by its lib name, in some `.rs` file of that member (src, tests,
-examples, benches, build.rs). Lib names come from `cargo metadata --offline`
+be named, by its lib name, in the normal code of that member: the `.rs` files
+of `src/`, less comments, string literals and test-only code (`#[cfg(test)]`
+items and modules, `tests/`). A dependency only tests name is a
+`[dev-dependencies]` entry. Lib names come from `cargo metadata --offline`
 (resolved, so a crate's lib name is known even when it differs from the
 package name), so a dependency is matched by the name it is imported under:
 `sven-foo-bar` may be `foo`.
@@ -59,15 +61,101 @@ def forwarded_features(package):
     }
 
 
+def strip_comments_and_strings(text):
+    """`text` without comments and without the contents of string literals.
+
+    A name there is prose or data, not an import. Lifetimes (`'a`) are not
+    character literals, so a quote counts as one only when it closes at once.
+    """
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        two = text[i:i + 2]
+        if two == "//":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif two == "/*":
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if text[i:i + 2] == "/*":
+                    depth, i = depth + 1, i + 2
+                elif text[i:i + 2] == "*/":
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+        elif (m := re.compile(r'b?r(#*)"').match(text, i)) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            end = text.find('"' + m.group(1), m.end())
+            i = n if end < 0 else end + 1 + len(m.group(1))
+            out.append('""')
+        elif text[i] == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+            out.append('""')
+        elif (m := re.compile(r"'(?:\\[^']*|[^\\'])'").match(text, i)):
+            i = m.end()
+            out.append("''")
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+CFG_TEST = re.compile(r"#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*")
+MOD_DECL = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*([;{])")
+
+
+def drop_test_items(text):
+    """(`text` without its `#[cfg(test)]` items, names of the test file modules)."""
+    test_modules = []
+    while (m := CFG_TEST.search(text)):
+        i = m.end()
+        mod = MOD_DECL.match(text, i)
+        if mod and mod.group(2) == ";":
+            test_modules.append(mod.group(1))
+            end = mod.end()
+        else:
+            # The item ends at its `;`, or at the brace that closes its body
+            # (a `use a::{b, c};` has braces before its `;`).
+            is_use = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?use\b").match(text, i)
+            semi = text.find(";", i)
+            brace = text.find("{", i)
+            if semi >= 0 and (is_use or brace < 0 or semi < brace):
+                end = semi + 1
+            elif brace < 0:
+                end = len(text)
+            else:
+                depth, end = 0, brace
+                while end < len(text):
+                    depth += {"{": 1, "}": -1}.get(text[end], 0)
+                    end += 1
+                    if depth == 0:
+                        break
+        text = text[:m.start()] + text[end:]
+    return text, test_modules
+
+
 def sources(package):
-    crate_dir = Path(package["manifest_path"]).parent
-    text = "".join(
-        f.read_text(errors="ignore")
-        for f in crate_dir.rglob("*.rs")
-        if "target" not in f.relative_to(crate_dir).parts
+    """The text of the member's normal code: `src/` less comments, strings and
+    test-only code (`#[cfg(test)]` items, the files of `#[cfg(test)] mod x;`
+    and `#![cfg(test)]` files). `tests/`, examples and benches are dev-only."""
+    src_dir = Path(package["manifest_path"]).parent / "src"
+    texts, test_only = {}, []
+    for f in sorted(src_dir.rglob("*.rs")):
+        text, test_modules = drop_test_items(strip_comments_and_strings(f.read_text(errors="ignore")))
+        if "#![cfg(test)]" in text:
+            test_only.append(f)
+            continue
+        texts[f] = text
+        # `mod x;` in lib.rs/main.rs/mod.rs lives beside it; elsewhere in <stem>/.
+        home = f.parent if f.name in ("lib.rs", "main.rs", "mod.rs") else f.parent / f.stem
+        for name in test_modules:
+            test_only += [home / f"{name}.rs", home / name]
+    return "\n".join(
+        text for f, text in texts.items()
+        if not any(f == t or t in f.parents for t in test_only)
     )
-    # A name that only a comment mentions is not a use.
-    return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("//"))
 
 
 def main():

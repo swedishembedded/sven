@@ -9,7 +9,7 @@
 #
 # `make check/gates/unused-deps` (scripts/gates/unused-deps.py), run on
 # synthetic `cargo metadata` output: a dependency a member never names (by lib
-# name, outside comments) is refused; one it names, one a feature forwards to,
+# name, outside comments, strings and test-only code) is refused; one it names, one a feature forwards to,
 # an allowlisted one, a dev dependency and a non-member package pass; an
 # allowlist entry whose dependency is named or gone is refused as stale.
 
@@ -94,4 +94,57 @@ run_gate() { run python3 "$GATE" --metadata "$T/meta.json" --allow "$T/allow"; }
   run_gate
   [ "$status" -eq 1 ]
   [[ "$output" == *"STALE"* ]]
+}
+
+@test "a name that only a string literal mentions is not a use" {
+  metadata null '{}'
+  printf 'fn f() { let _ = "sibling is a word"; let _ = r#"sibling"#; }\n' >"$T/m/src/lib.rs"
+  run_gate
+  [ "$status" -eq 1 ]
+}
+
+@test "a name that only a block comment mentions is not a use" {
+  metadata null '{}'
+  printf '/* sibling /* nested */ still comment */\nfn f() {}\n' >"$T/m/src/lib.rs"
+  run_gate
+  [ "$status" -eq 1 ]
+}
+
+@test "a name only an inline cfg(test) module uses is not a normal use" {
+  metadata null '{}'
+  printf 'fn f() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = sibling::x(); { } }\n}\n' >"$T/m/src/lib.rs"
+  run_gate
+  [ "$status" -eq 1 ]
+}
+
+@test "code after a cfg(test) module still counts" {
+  metadata null '{}'
+  printf '#[cfg(test)]\nmod tests { fn t() {} }\nuse sibling::x;\n' >"$T/m/src/lib.rs"
+  run_gate
+  [ "$status" -eq 0 ]
+}
+
+@test "a name only a cfg(test) file module uses is not a normal use" {
+  metadata null '{}'
+  printf 'fn f() {}\n#[cfg(test)]\nmod tests;\n' >"$T/m/src/lib.rs"
+  printf 'use sibling::x;\n' >"$T/m/src/tests.rs"
+  run_gate
+  [ "$status" -eq 1 ]
+}
+
+@test "a name only the tests directory uses is not a normal use" {
+  metadata null '{}'
+  printf 'fn f() {}\n' >"$T/m/src/lib.rs"
+  mkdir -p "$T/m/tests"
+  printf 'use sibling::x;\n' >"$T/m/tests/it.rs"
+  run_gate
+  [ "$status" -eq 1 ]
+}
+
+@test "a name used in a module file of src counts" {
+  metadata null '{}'
+  printf 'mod inner;\n' >"$T/m/src/lib.rs"
+  printf 'use sibling::x;\n' >"$T/m/src/inner.rs"
+  run_gate
+  [ "$status" -eq 0 ]
 }
