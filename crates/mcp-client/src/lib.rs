@@ -38,7 +38,7 @@ pub mod served_skills;
 // ── Public re-exports ─────────────────────────────────────────────────────────
 
 pub use auth::TokenStore;
-pub use bridge::{ForwardedTool, McpPromptArgInfo, McpPromptInfo, McpTool};
+pub use bridge::{ForwardedTool, McpTool};
 pub use callback::{
     bind_loopback, open_browser, sign_in_link, wait_showing, Redirect, CALLBACK_TIMEOUT,
 };
@@ -48,4 +48,4 @@ pub use config::{
 pub use events::{McpEvent, NoticeLevel};
 pub use exchange::{connect_account, AccountConnection, AccountConnector, TokenExchange};
 pub use health::{ServerStatus, ServerStatusSummary};
-pub use manager::McpManager;
+pub use manager::{McpManager, McpPromptArgInfo, McpPromptInfo};

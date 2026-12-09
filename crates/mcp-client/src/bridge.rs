@@ -90,6 +90,32 @@ impl McpTool {
     }
 }
 
+/// The manager's tools as sven tools, each calling back through it.
+impl McpManager {
+    /// Every tool of every connected server the configuration does not
+    /// deny, each asking or not as its policy says
+    /// ([`crate::config::tool_policy`]), in name order.
+    pub async fn tools(self: &Arc<Self>) -> Vec<McpTool> {
+        let mut tools: Vec<McpTool> = self
+            .permitted_tools()
+            .await
+            .into_iter()
+            .map(|p| {
+                McpTool::new(
+                    p.server,
+                    p.tool.name.to_string(),
+                    p.tool.description.as_deref().map(str::to_string),
+                    Value::Object((*p.tool.input_schema).clone()),
+                    Arc::clone(self),
+                    p.allowed,
+                )
+            })
+            .collect();
+        tools.sort_by(|a, b| a.name().cmp(b.name()));
+        tools
+    }
+}
+
 #[async_trait]
 impl Tool for McpTool {
     fn name(&self) -> &str {
@@ -338,26 +364,6 @@ pub fn sanitize_tool_name_part(s: &str) -> String {
             }
         })
         .collect()
-}
-
-/// An MCP prompt discovered via `prompts/list`.
-///
-/// Exposed as a slash command `/server_name/prompt_name` in the TUI.
-#[derive(Debug, Clone)]
-pub struct McpPromptInfo {
-    /// Slash command path: `server_name/prompt_name`.
-    pub slash_path: String,
-    pub server_name: String,
-    pub prompt_name: String,
-    pub description: String,
-    pub arguments: Vec<McpPromptArgInfo>,
-}
-
-#[derive(Debug, Clone)]
-pub struct McpPromptArgInfo {
-    pub name: String,
-    pub description: String,
-    pub required: bool,
 }
 
 #[cfg(test)]

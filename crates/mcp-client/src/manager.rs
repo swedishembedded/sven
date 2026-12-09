@@ -20,15 +20,12 @@ use tokio::sync::{mpsc, watch, Mutex, RwLock};
 use tracing::{debug, info, warn};
 
 use crate::auth::{self, TokenStore};
-use crate::bridge::{McpPromptArgInfo, McpPromptInfo, McpTool};
 use crate::config::{McpServerConfig, McpToolPolicy, McpTransport};
 use crate::connection::{AuthRequired, Connection, Endpoint, ListChanged};
 use crate::events::McpEvent;
 
 mod sign_in;
 use crate::health::{HealthState, ServerStatus, ServerStatusSummary};
-
-use sven_tool_api::Tool as _;
 
 // ── ServerState ───────────────────────────────────────────────────────────────
 
@@ -41,6 +38,34 @@ struct ServerState {
     /// Set while a sign-in is in progress, so a second 401 arriving before
     /// the first sign-in completes does not open the browser twice.
     auth_in_progress: bool,
+}
+
+/// A server's tool the configuration lets the model see.
+pub(crate) struct PermittedTool {
+    pub(crate) server: String,
+    pub(crate) tool: Tool,
+    /// The policy runs it without asking.
+    pub(crate) allowed: bool,
+}
+
+/// An MCP prompt discovered via `prompts/list`.
+///
+/// Exposed as a slash command `/server_name/prompt_name` in the TUI.
+#[derive(Debug, Clone)]
+pub struct McpPromptInfo {
+    /// Slash command path: `server_name/prompt_name`.
+    pub slash_path: String,
+    pub server_name: String,
+    pub prompt_name: String,
+    pub description: String,
+    pub arguments: Vec<McpPromptArgInfo>,
+}
+
+#[derive(Debug, Clone)]
+pub struct McpPromptArgInfo {
+    pub name: String,
+    pub description: String,
+    pub required: bool,
 }
 
 impl ServerState {
@@ -410,12 +435,12 @@ impl McpManager {
     // ── Tool access ───────────────────────────────────────────────────────────
 
     /// Every tool of every connected server the configuration does not
-    /// deny, each asking or not as its policy says
-    /// ([`crate::config::tool_policy`]).
-    pub async fn tools(self: &Arc<Self>) -> Vec<McpTool> {
+    /// deny, with whether its policy allows it without asking
+    /// ([`crate::config::tool_policy`]); [`Self::tools`] bridges them.
+    pub(crate) async fn permitted_tools(&self) -> Vec<PermittedTool> {
         let config = self.config.read().await;
         let servers = self.servers.read().await;
-        let mut tools = Vec::new();
+        let mut permitted = Vec::new();
         for (name, state) in servers.iter() {
             if !state.health.status.is_connected() {
                 continue;
@@ -438,18 +463,14 @@ impl McpManager {
                 if policy == McpToolPolicy::Deny {
                     continue;
                 }
-                tools.push(McpTool::new(
-                    name.clone(),
-                    t.name.to_string(),
-                    t.description.as_deref().map(str::to_string),
-                    Value::Object((*t.input_schema).clone()),
-                    Arc::clone(self),
-                    policy == McpToolPolicy::Allow,
-                ));
+                permitted.push(PermittedTool {
+                    server: name.clone(),
+                    tool: t.clone(),
+                    allowed: policy == McpToolPolicy::Allow,
+                });
             }
         }
-        tools.sort_by(|a, b| a.name().cmp(b.name()));
-        tools
+        permitted
     }
 
     pub async fn prompts(&self) -> Vec<McpPromptInfo> {

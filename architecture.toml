@@ -442,13 +442,6 @@ A connection declares the file transfer extension's capabilities in its handshak
 """
 
 [[allow.module_cycle]]
-crate = "sven-mcp-client"
-modules = ["bridge", "manager"]
-why = """
-The manager builds each server's tools as McpTool bridges and lists prompts as the bridge's McpPromptInfo, and each bridge calls back through the manager that owns the connection.
-"""
-
-[[allow.module_cycle]]
 crate = "sven-sdk"
 modules = ["agent", "engine", "seat", "session"]
 why = """
