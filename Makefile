@@ -681,10 +681,12 @@ release/major: _release/preflight $(RELEASE_TESTS)
 
 # A sub-make, so VERSION and TAG are the bumped ones. The Unreleased entries
 # become the version's section under a fresh, empty Unreleased heading; the tag
-# is made last, on the commit that holds all of it. Cargo.lock is not tracked.
+# is made last, on the commit that holds all of it. Cargo.lock takes the
+# workspace's new version and nothing else.
 _release/finalize:
 	sed -i 's/^## \[Unreleased\]$$/## [Unreleased]\n\n## [$(VERSION)] - '"$$(date -u +%F)"'/' CHANGELOG.md
-	git commit -m "chore: release $(TAG)" -- .bumpversion.cfg Cargo.toml site/package.json CHANGELOG.md
+	$(CARGO) update --workspace --offline
+	git commit -m "chore: release $(TAG)" -- .bumpversion.cfg Cargo.toml Cargo.lock site/package.json CHANGELOG.md
 	git tag -a "$(TAG)" -m "Release $(TAG)"
 
 ## site - lists the site targets; does nothing (released with sven, at sven's version; the infrastructure repository deploys it)

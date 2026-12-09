@@ -5,7 +5,6 @@
 # Rust / Cargo
 /target/
 .cargo/
-Cargo.lock
 
 # Python cache
 __pycache__
