@@ -76,7 +76,7 @@ pub(crate) async fn relay(
     let stream = match UnixStream::connect(&socket).await {
         Ok(stream) => stream,
         Err(_) => {
-            start_daemon(&socket, daemon_args)?;
+            start_daemon(&socket, folder, daemon_args)?;
             wait_for(&socket).await?
         }
     };
@@ -91,9 +91,10 @@ pub(crate) async fn relay(
     Ok(())
 }
 
-/// Starts `sven ... rc --serve-local` detached: its own process group, no
+/// Starts `sven ... rc --serve-local` detached, in `folder` (the workspace
+/// root, whatever directory the starter ran in): its own process group, no
 /// terminal, its lines in a log beside the socket.
-fn start_daemon(socket: &Path, args: Vec<std::ffi::OsString>) -> anyhow::Result<()> {
+fn start_daemon(socket: &Path, folder: &Path, args: Vec<std::ffi::OsString>) -> anyhow::Result<()> {
     use std::os::unix::process::CommandExt as _;
     let log = socket.with_extension("log");
     let log = std::fs::OpenOptions::new()
@@ -104,6 +105,7 @@ fn start_daemon(socket: &Path, args: Vec<std::ffi::OsString>) -> anyhow::Result<
     let exe = std::env::current_exe().context("this program's path")?;
     std::process::Command::new(exe)
         .args(args)
+        .current_dir(folder)
         .stdin(std::process::Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log)
