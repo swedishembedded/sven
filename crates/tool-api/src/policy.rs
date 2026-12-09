@@ -15,6 +15,9 @@
 //! tier than the trait without creating an illegal upward edge from every
 //! crate that implements `Tool`.
 
+use sven_hsm::ToolCapability;
+use sven_vocab::ToolCall;
+
 /// Per-tool approval policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApprovalPolicy {
@@ -49,20 +52,12 @@ pub trait PermissionRequester: Send + Sync {
     /// `capability` is what the call does
     /// ([`Tool::call_capability`](crate::Tool::call_capability)), so the
     /// answer never rests on the tool's name.
-    async fn request_permission(
-        &self,
-        call: &crate::ToolCall,
-        capability: crate::ToolCapability,
-    ) -> bool;
+    async fn request_permission(&self, call: &ToolCall, capability: ToolCapability) -> bool;
 
     /// The answer with what the person said about it: a denial may carry a
     /// reason the agent is told (what to do instead). By default the yes or
     /// no of [`Self::request_permission`], with no reason.
-    async fn decide(
-        &self,
-        call: &crate::ToolCall,
-        capability: crate::ToolCapability,
-    ) -> Permission {
+    async fn decide(&self, call: &ToolCall, capability: ToolCapability) -> Permission {
         if self.request_permission(call, capability).await {
             Permission::Allowed
         } else {
