@@ -13,6 +13,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - **auth**: `sven auth login --json` signs sven in for a program that does it for the person (an editor): JSON lines on standard output (`open`, `code`, `message`, `signed_in`, `error`) and the pasted code on standard input; the sign-in is the one `sven auth login` runs and is saved in the same place.
 
 ### Fixed
+- **rc**: a folder host that was not signed in when it started starts on a sign-in made since (`sven auth login`, in a terminal or by an editor) when the next client connects, instead of telling it "signed out" until it goes idle.
 - **remote**: a server that lets this computer start, list or pick models for no conversations of its own (it answers 404: older than that, or not turned on for the account) is said to plainly (`sven_remote::ConversationsUnavailable`), instead of a bare "404 Not Found".
 - **rc**: a folder host whose saved sign-in the server refuses (revoked, expired, or another server's) tells its clients they are signed out and why (`sven.host` `signed_out` with `reason`), instead of that it failed, so an editor offers to sign in again; `sven_remote::TokenRefused` is exported.
 

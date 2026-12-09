@@ -155,6 +155,46 @@ fn keep(shared: &Shared, ends: &Ends, (link, ended): Started) -> sven_remote::Ho
     link
 }
 
+/// Starts the host for `login` in the background, telling every client how
+/// it goes through `progress`. One that does not start ends this process
+/// shortly after its clients heard why, so the next client starts afresh.
+fn begin(
+    plan: &HostPlan,
+    login: sven_remote::RemoteLogin,
+    shared: &Shared,
+    ends: &Ends,
+    progress: &Arc<tokio::sync::watch::Sender<HostProgress>>,
+) {
+    progress.send_replace(HostProgress::Starting);
+    let (plan, shared, ends, progress) = (
+        plan.clone(),
+        Arc::clone(shared),
+        ends.clone(),
+        Arc::clone(progress),
+    );
+    tokio::spawn(async move {
+        match start_host(plan, login).await {
+            Ok(started) => {
+                let link = keep(&shared, &ends, started);
+                progress.send_replace(HostProgress::Started(Box::new(link)));
+            }
+            Err(e) => {
+                tracing::error!("the host did not start: {e:#}");
+                let reason = format!("{e:#}");
+                progress.send_replace(if e.downcast_ref::<sven_remote::TokenRefused>().is_some() {
+                    HostProgress::Refused(reason)
+                } else {
+                    HostProgress::Failed(reason)
+                });
+                tokio::time::sleep(FAILED_LINGER).await;
+                let (end, ended) = tokio::sync::oneshot::channel();
+                let _ = end.send(Err(e));
+                let _ = ends.send(ended);
+            }
+        }
+    });
+}
+
 /// `sven rc --serve-local`: the host of `plan`'s folder, serving the ACP
 /// front to every client that connects to its socket.
 pub(crate) async fn serve(
@@ -176,34 +216,9 @@ pub(crate) async fn serve(
     // client is answered at once (told it is connecting) and never waits on
     // the server for its hello.
     let (progress, watching) = tokio::sync::watch::channel(HostProgress::Idle);
+    let progress = Arc::new(progress);
     if let Some(login) = login {
-        progress.send_replace(HostProgress::Starting);
-        let (plan, shared, ends) = (plan.clone(), Arc::clone(&shared), ends.clone());
-        tokio::spawn(async move {
-            match start_host(plan, login).await {
-                Ok(started) => {
-                    let link = keep(&shared, &ends, started);
-                    progress.send_replace(HostProgress::Started(Box::new(link)));
-                }
-                Err(e) => {
-                    tracing::error!("the host did not start: {e:#}");
-                    let reason = format!("{e:#}");
-                    progress.send_replace(
-                        if e.downcast_ref::<sven_remote::TokenRefused>().is_some() {
-                            HostProgress::Refused(reason)
-                        } else {
-                            HostProgress::Failed(reason)
-                        },
-                    );
-                    // Its clients are told why; then this process ends, so
-                    // the next client to come starts a fresh host.
-                    tokio::time::sleep(FAILED_LINGER).await;
-                    let (end, ended) = tokio::sync::oneshot::channel();
-                    let _ = end.send(Err(e));
-                    let _ = ends.send(ended);
-                }
-            }
-        });
+        begin(&plan, login, &shared, &ends, &progress);
     }
     let clients = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let runtime = tokio::runtime::Handle::current();
@@ -214,6 +229,16 @@ pub(crate) async fn serve(
         tokio::select! {
             accepted = listener.accept() => {
                 let (stream, _) = accepted?;
+                // Not signed in when it started: a sign-in made since
+                // (`sven auth login`, here or by an editor) starts the host
+                // for this client and every other.
+                if running(&shared).is_none() && matches!(*watching.borrow(), HostProgress::Idle) {
+                    match sven_remote::login::load() {
+                        Ok(Some(login)) => begin(&plan, login, &shared, &ends, &progress),
+                        Ok(None) => {}
+                        Err(e) => tracing::warn!("the saved sign-in cannot be read: {e:#}"),
+                    }
+                }
                 serve_client(stream, &plan, &shared, &ends, &clients, &watching, runtime.clone());
             }
             Some(end) = ended_hosts.recv() => host_end = Some(end),
