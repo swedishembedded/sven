@@ -13,8 +13,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use tokio::sync::mpsc;
 
-use super::session::{Capture, VoiceSource};
-use super::windower::SAMPLE_RATE;
+use crate::session::{Capture, VoiceSource};
+use crate::windower::SAMPLE_RATE;
 
 /// Chunks the device callback may have queued before audio is dropped: about
 /// half a minute at the chunk size below, far more than the session lags.
@@ -23,7 +23,7 @@ const QUEUE_CHUNKS: usize = 512;
 const CHUNK_MS: u32 = 100;
 
 /// Captures from the system's default input device.
-pub(crate) struct DefaultMicrophone;
+pub struct DefaultMicrophone;
 
 impl VoiceSource for DefaultMicrophone {
     fn start(&mut self) -> anyhow::Result<Capture> {

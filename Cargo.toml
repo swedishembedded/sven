@@ -52,6 +52,7 @@ members = [
     "crates/commands",
     "crates/ci",
     "crates/tui",
+    "crates/voice",
     "crates/tui-nvim",
     "crates/frontend",
     "crates/mcp",

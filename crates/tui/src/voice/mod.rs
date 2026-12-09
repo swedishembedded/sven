@@ -15,13 +15,7 @@
 //! produces these events in such a build, hence the `dead_code` allowances.
 
 #[cfg(feature = "voice")]
-pub(crate) mod capture;
-#[cfg(feature = "voice")]
-pub(crate) mod ogg_opus;
-#[cfg(feature = "voice")]
-pub(crate) mod session;
-#[cfg(feature = "voice")]
-pub(crate) mod windower;
+pub(crate) use sven_voice::{capture, session};
 
 use sven_session_store::SessionId;
 use tokio::sync::mpsc;
@@ -29,33 +23,7 @@ use tokio::sync::mpsc;
 /// Cells of the level meter.
 pub(crate) const METER_CELLS: usize = 8;
 
-/// Why listening stopped.
-#[cfg_attr(not(feature = "voice"), allow(dead_code))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StopReason {
-    /// The person stopped it.
-    User,
-    /// Thirty seconds without speech.
-    Silence,
-    /// The ten-minute limit.
-    Limit,
-}
-
-/// What a listening session tells the UI.
-#[cfg_attr(not(feature = "voice"), allow(dead_code))]
-#[derive(Debug, Clone, PartialEq)]
-pub enum VoiceEvent {
-    /// RMS level of the latest stretch of audio.
-    Level(f32),
-    /// Provisional text of the open phrase `seq`.
-    Partial { seq: u64, text: String },
-    /// Final text of the closed phrase `seq`. Finals arrive in order.
-    Final { seq: u64, text: String },
-    /// Listening failed and is over: nothing follows.
-    Error(String),
-    /// Listening is over and every phrase has been answered.
-    Stopped(StopReason),
-}
+pub use sven_voice::{StopReason, VoiceEvent};
 
 /// Where a dictation is in its life.
 #[cfg_attr(not(feature = "voice"), allow(dead_code))]

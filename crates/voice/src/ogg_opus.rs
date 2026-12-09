@@ -12,7 +12,7 @@ use anyhow::{anyhow, Context};
 use ogg::writing::{PacketWriteEndInfo, PacketWriter};
 use opus::{Application, Bitrate, Channels, Encoder};
 
-use super::windower::{FRAME_SAMPLES, SAMPLE_RATE};
+use crate::windower::{FRAME_SAMPLES, SAMPLE_RATE};
 
 const BITRATE_BPS: i32 = 24_000;
 /// Opus counts granule positions in 48 kHz samples whatever the input rate.

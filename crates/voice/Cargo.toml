@@ -1,0 +1,24 @@
+[package]
+name    = "sven-voice"
+version.workspace = true
+edition = "2021"
+description = "Dictation for sven: microphone capture, phrase windowing, Ogg/Opus encoding and transcription"
+license = "Apache-2.0"
+
+[features]
+default = ["device"]
+# Microphone capture (needs the ALSA headers on Linux), Ogg/Opus encoding
+# (libopus, built with cmake) and the transcription request. Without it only
+# the event types are built, for a program that names them in every build.
+device = ["dep:cpal", "dep:opus", "dep:ogg", "dep:sven-audio", "dep:sven-model-drivers", "dep:anyhow", "dep:tokio", "dep:tracing"]
+
+[dependencies]
+sven-audio         = { path = "../sven-audio", optional = true }
+sven-model-drivers = { path = "../model-drivers", optional = true }
+anyhow   = { workspace = true, optional = true }
+tokio    = { workspace = true, optional = true }
+tracing  = { workspace = true, optional = true }
+cpal = { version = "0.16", optional = true }
+opus = { version = "0.4", optional = true }
+ogg  = { version = "0.9", optional = true }
+

@@ -19,15 +19,15 @@
 use anyhow::Context;
 use tokio::sync::{mpsc, oneshot};
 
-use super::windower::{WindowEvent, Windower};
-use super::{ogg_opus, StopReason, VoiceEvent};
+use crate::windower::{WindowEvent, Windower};
+use crate::{ogg_opus, StopReason, VoiceEvent};
 
 /// Level reports are sent every this many frames (80 ms), as the loudest of
 /// them, so the UI is not flooded at 50 per second.
 const LEVEL_EVERY_FRAMES: u8 = 4;
 
 /// Where audio comes from: 16 kHz mono f32 in chunks of any size.
-pub(crate) trait VoiceSource: Send + 'static {
+pub trait VoiceSource: Send + 'static {
     /// Opens the device and starts delivering audio.
     ///
     /// # Errors
@@ -36,14 +36,14 @@ pub(crate) trait VoiceSource: Send + 'static {
 }
 
 /// An open source. Dropping it closes the device.
-pub(crate) struct Capture {
+pub struct Capture {
     frames: mpsc::Receiver<Vec<f32>>,
     /// Whatever keeps the device open; released with the capture.
     _device: Box<dyn Send>,
 }
 
 impl Capture {
-    pub(crate) fn new(frames: mpsc::Receiver<Vec<f32>>, device: Box<dyn Send>) -> Self {
+    pub fn new(frames: mpsc::Receiver<Vec<f32>>, device: Box<dyn Send>) -> Self {
         Self {
             frames,
             _device: device,
@@ -53,7 +53,7 @@ impl Capture {
 
 /// Where and how to transcribe.
 #[derive(Debug, Clone)]
-pub(crate) struct Settings {
+pub struct Settings {
     /// OpenAI-style base URL, ending in `/v1`.
     pub base_url: String,
     pub api_key: String,
@@ -65,20 +65,20 @@ pub(crate) struct Settings {
 
 /// A running session. Dropping the handle cancels it: the microphone closes
 /// and unanswered phrases are abandoned. [`Self::stop`] ends it gracefully.
-pub(crate) struct VoiceHandle {
+pub struct VoiceHandle {
     stop: oneshot::Sender<()>,
 }
 
 impl VoiceHandle {
     /// Stops listening; phrases already heard are still transcribed and
     /// reported, then [`VoiceEvent::Stopped`] follows.
-    pub(crate) fn stop(self) {
+    pub fn stop(self) {
         let _ = self.stop.send(());
     }
 }
 
 /// Starts a session on the current tokio runtime.
-pub(crate) fn spawn(
+pub fn spawn(
     source: Box<dyn VoiceSource>,
     settings: Settings,
     events: mpsc::Sender<VoiceEvent>,

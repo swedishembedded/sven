@@ -81,6 +81,7 @@ tiers unless an edge is listed there.
 | `atif` | ATIF v1.7 trajectory model, validator and persistence; zero sven deps |
 | `sven-image` | Image loading/resizing/base64 for attachments |
 | `sven-audio` | Audio loading, WAV decoding and resampling |
+| `sven-voice` | Dictation: microphone capture, phrase windowing, Ogg/Opus encoding and transcription (`device` feature); its event types in every build |
 | `sven-tool-api` | `Tool` trait, `ToolDisplay`, approval policy, `PermissionRequester`, tool events |
 | `sven-tool-registry` | `ToolRegistry`, `ToolPolicy`, the core-tool set and deferred disclosure (`offer`) |
 | `sven-tools-fs` | File read/write/edit/find/attach tools and subprocess output buffer tools |

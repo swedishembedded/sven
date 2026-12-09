@@ -18,7 +18,7 @@
 
 use std::collections::VecDeque;
 
-use super::StopReason;
+use crate::StopReason;
 
 /// Sample rate the windower expects.
 pub const SAMPLE_RATE: usize = 16_000;
