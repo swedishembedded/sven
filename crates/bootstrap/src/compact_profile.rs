@@ -23,7 +23,6 @@
 
 use std::sync::Arc;
 
-use crate::RunProfile;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use sven_hsm::ToolCapability;
@@ -97,10 +96,7 @@ fn definition(name: &str) -> Option<Compact> {
 /// knowledge sections around it. A prompt the caller supplied
 /// (`--system-prompt-file`, `agent.system_prompt`) replaces the profile's
 /// text, and `--append-system-prompt` still follows it.
-pub(crate) fn fix_prompt(profile: RunProfile, runtime: &mut sven_turn::AgentRuntimeContext) {
-    if profile != RunProfile::Compact {
-        return;
-    }
+pub(crate) fn fix_prompt(runtime: &mut sven_turn::AgentRuntimeContext) {
     runtime.no_system = true;
     if runtime.system_prompt_override.is_none() {
         runtime.system_prompt_override = Some(SYSTEM_PROMPT.to_string());

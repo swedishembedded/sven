@@ -407,13 +407,6 @@ The report is assembled from the gate grid and the recovery section (gates::grid
 """
 
 [[allow.module_cycle]]
-crate = "sven-bootstrap"
-modules = ["compact_profile", "config"]
-why = """
-RunProfile::id answers the compact profile's ID, and the compact profile's prompt fix reads the RunProfile it applies to.
-"""
-
-[[allow.module_cycle]]
 crate = "sven-document"
 modules = ["batch", "convert", "page", "request"]
 why = """

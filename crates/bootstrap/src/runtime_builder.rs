@@ -601,7 +601,9 @@ impl RuntimeBuilder {
         runtime.no_tools = self.runtime_ctx.no_tools;
         runtime.disclosure = self.config.instruction_disclosure();
         runtime.dropped_sections = self.config.agent.dropped_sections()?;
-        crate::compact_profile::fix_prompt(profile, &mut runtime);
+        if profile == crate::RunProfile::Compact {
+            crate::compact_profile::fix_prompt(&mut runtime);
+        }
 
         let todos = Arc::new(tokio::sync::Mutex::new(Vec::<
             sven_tool_api::events::TodoItem,
