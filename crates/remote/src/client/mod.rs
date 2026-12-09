@@ -13,6 +13,7 @@ use sven_control::remote::control_endpoint;
 use uuid::Uuid;
 
 mod conversation;
+mod conversations;
 mod discovery;
 mod environment;
 mod errors;

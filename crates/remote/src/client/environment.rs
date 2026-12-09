@@ -84,6 +84,11 @@ impl RemoteClient {
     }
 
     /// `?environment=&run=` for the host's own requests, once attached.
+    /// The environment this host attached to and the run it attached with.
+    pub(crate) fn attached(&self) -> Option<(Uuid, Uuid)> {
+        self.attached
+    }
+
     pub(super) fn environment_query(&self) -> Vec<(&'static str, String)> {
         self.attached
             .map(|(environment, run)| {

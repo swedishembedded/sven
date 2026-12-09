@@ -39,7 +39,7 @@ use crate::login::RemoteLogin;
 use crate::sessions::{opening, SessionStore, CONTINUE_INTERRUPTED};
 use answers::{sleep_until, Answers};
 use commands::NoticeTurn;
-use upload::{upload_loop, Upload};
+use upload::Upload;
 
 mod activity;
 mod answers;
@@ -51,6 +51,7 @@ pub use conversation_files::ShareReach;
 mod describe;
 mod hosted;
 mod inbox;
+mod link;
 mod mentions;
 mod opening;
 mod router;
@@ -62,6 +63,7 @@ mod upload;
 
 pub use hosted::{restrict_remote_session, restrict_to_hosted, HOSTED_SYSTEM_PROMPT, HOSTED_TOOLS};
 use inbox::command_loop;
+pub use link::{HostIdentity, HostLink, Observed};
 use router::{list_slash_commands, router};
 use services::use_server_services;
 
@@ -96,6 +98,9 @@ pub struct HostOptions {
     pub shared_workdir: bool,
     /// Which files a session may share with its conversation.
     pub share_reach: ShareReach,
+    /// Where to hand the link local fronts supervise the host through, once
+    /// it is attached ([`HostLink`]).
+    pub link: Option<tokio::sync::oneshot::Sender<HostLink>>,
 }
 
 /// Runs until interrupted, or until the server stops accepting the token.
@@ -135,8 +140,9 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         options.working_dir.display()
     );
 
-    let (uploads, upload_rx) = mpsc::channel(UPLOAD_QUEUE);
-    tokio::spawn(upload_loop(client.clone(), upload_rx, run));
+    // Every command and event passes the fronts' taps on its way.
+    let (taps, routed_rx) = link::wire(&options.login, &who, &client, &options.working_dir);
+    let uploads = taps.uploads.clone();
     // Permission requests travel with the sessions' events, in order.
     let (asks, mut asks_rx) = mpsc::channel::<ControlEvent>(SESSION_QUEUE);
     let ask_uploads = uploads.clone();
@@ -175,13 +181,13 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
     // What a session here can run, so the server can offer it as it is typed.
     list_slash_commands(&context);
 
-    let (routed, routed_rx) = mpsc::channel(SESSION_QUEUE);
     tokio::spawn(router(routed_rx, Arc::clone(&context)));
+    taps.hand_to(options.link);
     println!("Waiting for conversations. To write to one, run `sven rc attach <id>`.");
 
     tokio::select! {
-        result = command_loop(&client, &routed, &uploads) => result,
-        () = crate::stop::requested() => {
+        result = command_loop(&client, &taps.inbound, &uploads) => result,
+        () = taps.stopped() => {
             println!("Stopping. Sessions in progress end here.");
             if let Err(e) = client.detach_environment().await {
                 tracing::warn!("could not tell the server this host stopped: {e:#}");

@@ -228,7 +228,7 @@ async fn send(
     }
     translator.sent(&text);
     if let Err(e) = client
-        .send_to_conversation(conversation, &text, &attachments)
+        .send_to_conversation(conversation, &text, &attachments, uuid::Uuid::new_v4())
         .await
     {
         translator.own.pop_back();
@@ -805,6 +805,12 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
+        // Each sending names itself, so a retry starts no second answer.
+        assert!(message["request_id"]
+            .as_str()
+            .is_some_and(|id| id.parse::<uuid::Uuid>().is_ok()));
+        let mut message = message;
+        message.as_object_mut().unwrap().remove("request_id");
         assert_eq!(
             message,
             serde_json::json!({"text": "What is in it?", "attachments": [uploaded]})

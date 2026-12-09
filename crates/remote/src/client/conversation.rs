@@ -10,7 +10,7 @@ use base64::Engine as _;
 use sven_control::remote::{
     conversation_approvals_endpoint, conversation_doc_endpoint,
     conversation_file_complete_endpoint, conversation_file_endpoint, conversation_files_endpoint,
-    conversation_messages_endpoint, EventBatch,
+    conversation_messages_endpoint, EventBatch, SentMessage,
 };
 use uuid::Uuid;
 
@@ -195,13 +195,19 @@ impl RemoteClient {
     /// ([`ConversationNotFound`]), it is answering already ([`Busy`]), the
     /// machine it runs on is not connected ([`Disconnected`]), or
     /// the server cannot be asked.
+    ///
+    /// `request_id` names this sending: posted again (a retry after a lost
+    /// answer) it starts no second answer. Answers the id of the answer the
+    /// server opened for the message (the `answer_id` of its turn), when the
+    /// server says it.
     pub async fn send_to_conversation(
         &self,
         id: Uuid,
         text: &str,
         attachments: &[String],
-    ) -> anyhow::Result<()> {
-        let mut body = serde_json::json!({ "text": text });
+        request_id: Uuid,
+    ) -> anyhow::Result<Option<Uuid>> {
+        let mut body = serde_json::json!({ "text": text, "request_id": request_id });
         // Named only when there are some: a server from before files takes
         // nothing but the text.
         if !attachments.is_empty() {
@@ -239,7 +245,11 @@ impl RemoteClient {
             "sending the message answered {}",
             response.status()
         );
-        Ok(())
+        Ok(response
+            .json::<SentMessage>()
+            .await
+            .ok()
+            .map(|sent| sent.message_id))
     }
 
     /// Allows (`approve`) or refuses tool call `call_id` waiting in

@@ -85,8 +85,11 @@ pub(crate) async fn attach_remote_conversation(conversation: uuid::Uuid) -> anyh
                 if text.trim().is_empty() {
                     continue;
                 }
-                match client.send_to_conversation(conversation, &text, &[]).await {
-                    Ok(()) => {}
+                match client
+                    .send_to_conversation(conversation, &text, &[], uuid::Uuid::new_v4())
+                    .await
+                {
+                    Ok(_) => {}
                     Err(e) if e.downcast_ref::<sven_remote::Busy>().is_some() => {
                         println!("({e}; send it when the answer is done)");
                     }
@@ -254,6 +257,7 @@ pub(crate) async fn run_hosted_host(start: HostedStart) -> anyhow::Result<()> {
         wide_access: false,
         shared_workdir,
         share_reach: sven_remote::ShareReach::WorkingDirectory,
+        link: None,
     })
     .await
 }
@@ -294,6 +298,7 @@ pub(crate) async fn run_remote_host(
             sven_remote::ShareReach::WorkingDirectory,
             sven_remote::ShareReach::provisioned,
         ),
+        link: None,
     })
     .await
 }

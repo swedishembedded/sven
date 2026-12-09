@@ -1,0 +1,312 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for letting every tool an
+// engineer works in drive the same running agent, for its clients. If your
+// team needs expertise in agent hosting and supervision then you can procure
+// our services by sending an email to info@swedishembedded.com.
+//! A running host's link to the fronts on this machine that supervise it:
+//! an editor, a terminal, a script. A front sees every command the host takes
+//! (from the server or from any front) and every event its sessions send,
+//! in the order the host handles them, and sends commands that the host
+//! handles exactly as the server's.
+//!
+//! The link adds nothing a session can tell apart: commands from a front go
+//! through the same router and the sessions' events still go to the server.
+//! The server stays where conversations live; a front that starts a turn
+//! posts the message to the server, which orders it with everything else.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use sven_control::{ControlCommand, ControlEvent};
+use tokio::sync::{broadcast, mpsc, Notify};
+use uuid::Uuid;
+
+use super::upload::Upload;
+use crate::client::RemoteClient;
+
+/// How many observations a front may fall behind by before it misses some
+/// and is told so ([`broadcast::error::RecvError::Lagged`]); it then reads
+/// the conversation's state from the server again.
+const OBSERVED: usize = 4096;
+
+/// Something the host handled, as a front sees it.
+#[derive(Debug, Clone)]
+pub enum Observed {
+    /// A command the host took, from the server or a front.
+    Command(ControlCommand),
+    /// An event one of its sessions sent.
+    Event(ControlEvent),
+}
+
+/// Who the host is and where it works, once attached.
+#[derive(Debug, Clone)]
+pub struct HostIdentity {
+    pub server: String,
+    pub workspace_name: String,
+    pub account: String,
+    pub environment_id: Uuid,
+    pub run: Uuid,
+    pub working_dir: PathBuf,
+}
+
+/// A front's handle on a running host. Cheap to clone; every clone is the
+/// same host.
+#[derive(Clone)]
+pub struct HostLink {
+    identity: HostIdentity,
+    commands: mpsc::Sender<ControlCommand>,
+    observed: broadcast::Sender<Observed>,
+    client: RemoteClient,
+    stop: Arc<Notify>,
+}
+
+impl HostLink {
+    #[must_use]
+    pub fn identity(&self) -> &HostIdentity {
+        &self.identity
+    }
+
+    /// Everything the host handles from now on.
+    #[must_use]
+    pub fn observe(&self) -> broadcast::Receiver<Observed> {
+        self.observed.subscribe()
+    }
+
+    /// Has the host handle `command` as it would the server's.
+    ///
+    /// # Errors
+    ///
+    /// The host has stopped.
+    pub async fn send(&self, command: ControlCommand) -> anyhow::Result<()> {
+        self.commands
+            .send(command)
+            .await
+            .map_err(|_| anyhow::anyhow!("the host has stopped"))
+    }
+
+    /// The host's own connection to its server, for what a front asks the
+    /// server on the person's behalf (their conversations, a message they
+    /// typed, a decision they made). The key stays in this process.
+    #[must_use]
+    pub fn server(&self) -> &RemoteClient {
+        &self.client
+    }
+
+    /// Stops the host, as Ctrl-C would.
+    pub fn stop(&self) {
+        self.stop.notify_one();
+    }
+}
+
+/// The host's side of the link: where its command loop and its sessions'
+/// uploads pass through, so every front sees them.
+pub(super) struct LinkTaps {
+    pub(super) link: HostLink,
+    /// Commands from the server's stream and from fronts, to the router.
+    pub(super) inbound: mpsc::Sender<ControlCommand>,
+    /// Uploads from the sessions, to the uploader.
+    pub(super) uploads: mpsc::Sender<Upload>,
+    pub(super) stop: Arc<Notify>,
+}
+
+/// Starts the uploader for the run `client` attached with, and the taps in
+/// front of it and of the router; answers the taps and what the router
+/// reads.
+pub(super) fn wire(
+    login: &crate::login::RemoteLogin,
+    who: &sven_control::remote::WhoAmI,
+    client: &RemoteClient,
+    working_dir: &std::path::Path,
+) -> (LinkTaps, mpsc::Receiver<ControlCommand>) {
+    let (environment_id, run) = client.attached().unwrap_or_default();
+    let identity = HostIdentity {
+        server: login.server.clone(),
+        workspace_name: who.workspace_name.clone(),
+        account: who.account.clone(),
+        environment_id,
+        run,
+        working_dir: working_dir.to_path_buf(),
+    };
+    let (to_uploader, upload_rx) = mpsc::channel(super::UPLOAD_QUEUE);
+    tokio::spawn(super::upload::upload_loop(client.clone(), upload_rx, run));
+    let (routed, routed_rx) = mpsc::channel(super::SESSION_QUEUE);
+    let taps = tap(
+        identity,
+        client.clone(),
+        routed,
+        to_uploader,
+        super::SESSION_QUEUE,
+    );
+    (taps, routed_rx)
+}
+
+impl LinkTaps {
+    /// Gives the link to whoever asked for it in the host's options. One that
+    /// went away before the host was ready changes nothing.
+    pub(super) fn hand_to(&self, to: Option<tokio::sync::oneshot::Sender<HostLink>>) {
+        if let Some(to) = to {
+            let _ = to.send(self.link.clone());
+        }
+    }
+
+    /// Ends when the host is to stop: Ctrl-C, or a front asked.
+    pub(super) async fn stopped(&self) {
+        tokio::select! {
+            () = crate::stop::requested() => {}
+            () = self.stop.notified() => {}
+        }
+    }
+}
+
+/// Puts the observation taps between the command loop and `routed`, and
+/// between the sessions and `to_uploader`, and answers the link fronts use
+/// with the channels the host's own tasks now send into.
+pub(super) fn tap(
+    identity: HostIdentity,
+    client: RemoteClient,
+    routed: mpsc::Sender<ControlCommand>,
+    to_uploader: mpsc::Sender<Upload>,
+    queue: usize,
+) -> LinkTaps {
+    let (observed, _) = broadcast::channel(OBSERVED);
+    let (inbound, mut inbound_rx) = mpsc::channel::<ControlCommand>(queue);
+    let seen = observed.clone();
+    tokio::spawn(async move {
+        while let Some(command) = inbound_rx.recv().await {
+            // Nobody watching is no reason to stop.
+            let _ = seen.send(Observed::Command(command.clone()));
+            if routed.send(command).await.is_err() {
+                break;
+            }
+        }
+    });
+    let (uploads, mut uploads_rx) = mpsc::channel::<Upload>(queue);
+    let seen = observed.clone();
+    tokio::spawn(async move {
+        while let Some(upload) = uploads_rx.recv().await {
+            if let Upload::Event(event) = &upload {
+                let _ = seen.send(Observed::Event(event.as_ref().clone()));
+            }
+            if to_uploader.send(upload).await.is_err() {
+                break;
+            }
+        }
+    });
+    let stop = Arc::new(Notify::new());
+    LinkTaps {
+        link: HostLink {
+            identity,
+            commands: inbound.clone(),
+            observed,
+            client,
+            stop: Arc::clone(&stop),
+        },
+        inbound,
+        uploads,
+        stop,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sven_vocab::SessionEvent;
+
+    fn identity() -> HostIdentity {
+        HostIdentity {
+            server: "http://localhost".into(),
+            workspace_name: "box".into(),
+            account: "Acme".into(),
+            environment_id: Uuid::new_v4(),
+            run: Uuid::new_v4(),
+            working_dir: PathBuf::from("/work"),
+        }
+    }
+
+    /// A front sees the server's commands and its own, in the order the
+    /// router takes them, and every session event on its way to the server.
+    #[tokio::test]
+    async fn a_front_sees_every_command_and_event_the_host_handles() {
+        let (routed, mut routed_rx) = mpsc::channel(8);
+        let (to_uploader, mut uploaded) = mpsc::channel(8);
+        let client = RemoteClient::new("http://127.0.0.1:9/api", "key").unwrap();
+        let taps = tap(identity(), client, routed, to_uploader, 8);
+        let mut front = taps.link.observe();
+        let session = Uuid::new_v4();
+
+        // From the server's stream.
+        taps.inbound
+            .send(ControlCommand::CancelSession {
+                session_id: session,
+                answer_id: None,
+            })
+            .await
+            .unwrap();
+        // From a front.
+        taps.link
+            .send(ControlCommand::CloseSession {
+                session_id: session,
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            routed_rx.recv().await,
+            Some(ControlCommand::CancelSession { .. })
+        ));
+        assert!(matches!(
+            routed_rx.recv().await,
+            Some(ControlCommand::CloseSession { .. })
+        ));
+        assert!(matches!(
+            front.recv().await.unwrap(),
+            Observed::Command(ControlCommand::CancelSession { .. })
+        ));
+        assert!(matches!(
+            front.recv().await.unwrap(),
+            Observed::Command(ControlCommand::CloseSession { .. })
+        ));
+
+        // A session's event still reaches the uploader, and the front.
+        taps.uploads
+            .send(Upload::Event(Box::new(ControlEvent::Session {
+                session_id: session,
+                event: SessionEvent::TurnComplete,
+                answer_id: Some("a1".into()),
+            })))
+            .await
+            .unwrap();
+        taps.uploads.send(Upload::Ack(3)).await.unwrap();
+        assert!(matches!(uploaded.recv().await, Some(Upload::Event(_))));
+        assert!(matches!(uploaded.recv().await, Some(Upload::Ack(3))));
+        match front.recv().await.unwrap() {
+            Observed::Event(ControlEvent::Session {
+                event: SessionEvent::TurnComplete,
+                answer_id,
+                ..
+            }) => assert_eq!(answer_id.as_deref(), Some("a1")),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// With no front attached the host works as before.
+    #[tokio::test]
+    async fn nobody_watching_changes_nothing() {
+        let (routed, mut routed_rx) = mpsc::channel(8);
+        let (to_uploader, mut uploaded) = mpsc::channel(8);
+        let client = RemoteClient::new("http://127.0.0.1:9/api", "key").unwrap();
+        let taps = tap(identity(), client, routed, to_uploader, 8);
+        let session = Uuid::new_v4();
+        taps.inbound
+            .send(ControlCommand::CloseSession {
+                session_id: session,
+            })
+            .await
+            .unwrap();
+        taps.uploads.send(Upload::Ack(1)).await.unwrap();
+        assert!(routed_rx.recv().await.is_some());
+        assert!(matches!(uploaded.recv().await, Some(Upload::Ack(1))));
+    }
+}

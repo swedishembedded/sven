@@ -103,6 +103,19 @@
 //!    `{"callId": ..., "approve": bool}` allows or refuses a tool call that
 //!    waits there, as the server's own interface does; `404` when nothing
 //!    waits for it ([`conversation_approvals_endpoint`]).
+//!    A message may carry `"request_id": <uuid>`, chosen by the sender: the
+//!    same id posted again starts no second answer. `202` answers
+//!    `{"message_id": <uuid>}`, the answer the server opened for it, which
+//!    the host's `send_input` and every event of that turn name as
+//!    `answer_id` ([`SentMessage`]).
+//! 8. **Conversations of this host.** `POST {control_url}/conversations?
+//!    environment=E&run=R` with [`NewConversation`] starts a conversation on
+//!    the host's own environment, as one started in the server's interface
+//!    and bound there would be; with an `id` the server already has for this
+//!    host it answers that one again, so a retry creates nothing twice.
+//!    `GET` of the same endpoint answers [`ConversationPage`]: the host's
+//!    conversations, latest activity first, `cursor` for the next page
+//!    ([`CONVERSATIONS_ENDPOINT`]).
 //!
 //! The server is trusted with the conversation and nothing else: it can ask
 //! a session to do work, and the session's own permission policy still
@@ -238,6 +251,57 @@ pub struct Attached {
     pub environment_id: Uuid,
 }
 
+/// The endpoint, relative to `control_url`, that lists and starts the
+/// conversations of the host's own environment.
+pub const CONVERSATIONS_ENDPOINT: &str = "conversations";
+
+/// A conversation a host starts on its own environment.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewConversation {
+    /// The id the host chose, so a retry names the same conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// One conversation of a host's environment, as the server lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationSummary {
+    pub id: Uuid,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    /// When anything last happened in it (RFC 3339).
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    /// An answer is being written.
+    #[serde(default)]
+    pub running: bool,
+    /// A tool call waits for a person's decision.
+    #[serde(default)]
+    pub waiting_for_approval: bool,
+}
+
+/// A page of a host's conversations.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationPage {
+    pub conversations: Vec<ConversationSummary>,
+    /// Where the next page starts; none on the last.
+    #[serde(default)]
+    pub next_cursor: Option<String>,
+}
+
+/// What the server answers a message added to a conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SentMessage {
+    /// The answer opened for the message: the `answer_id` of its turn.
+    pub message_id: Uuid,
+}
+
 /// The path a hosted host attaches with.
 pub const HOSTED_ENVIRONMENT: &str = "hosted";
 
@@ -295,6 +359,39 @@ mod tests {
     /// The exact JSON a server sends on the command stream. A server written
     /// in another language is held to these literals, so they are spelled out
     /// rather than produced by serializing.
+    /// The literals a server answers about a host's conversations.
+    #[test]
+    fn a_servers_conversation_list_and_sent_message_parse() {
+        let page: ConversationPage = serde_json::from_str(&format!(
+            r#"{{"conversations":[{{"id":"{SESSION}","title":"Fix CI","model":"m",
+            "updated_at":"2026-12-09T10:00:00Z","running":true,
+            "waiting_for_approval":false,"state":"ACTIVE"}}],"next_cursor":"c2"}}"#
+        ))
+        .unwrap();
+        assert_eq!(page.conversations.len(), 1);
+        let first = &page.conversations[0];
+        assert_eq!(first.id.to_string(), SESSION);
+        assert_eq!(first.title.as_deref(), Some("Fix CI"));
+        assert!(first.running);
+        assert_eq!(page.next_cursor.as_deref(), Some("c2"));
+        // A field the server leaves out is not an error.
+        let bare: ConversationPage =
+            serde_json::from_str(&format!(r#"{{"conversations":[{{"id":"{SESSION}"}}]}}"#))
+                .unwrap();
+        assert!(!bare.conversations[0].running);
+        assert_eq!(bare.next_cursor, None);
+
+        let sent: SentMessage =
+            serde_json::from_str(&format!(r#"{{"message_id":"{SESSION}"}}"#)).unwrap();
+        assert_eq!(sent.message_id.to_string(), SESSION);
+
+        // A new conversation names only what the host chose.
+        assert_eq!(
+            serde_json::to_string(&NewConversation::default()).unwrap(),
+            "{}"
+        );
+    }
+
     #[test]
     fn a_server_command_stream_parses() {
         let open: CommandEnvelope = serde_json::from_str(&format!(

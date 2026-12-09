@@ -45,6 +45,9 @@ pub use client::{
     normalize_server, Busy, ConversationNotFound, Disconnected, EnvironmentTaken, RemoteClient,
     UnreadableCommand,
 };
-pub use host::{restrict_to_hosted, run_host, HostOptions, ShareReach, HOSTED_TOOLS};
+pub use host::{
+    restrict_to_hosted, run_host, HostIdentity, HostLink, HostOptions, Observed, ShareReach,
+    HOSTED_TOOLS,
+};
 pub use login::RemoteLogin;
 pub use sessions::SessionStore;
