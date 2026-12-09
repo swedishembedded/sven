@@ -159,6 +159,7 @@ path = "src/main.rs"
 
 [dependencies]
 sven-decision    = { path = "crates/decision" }
+sven-roots       = { path = "crates/roots" }
 sven-frontend    = { path = "crates/frontend" }
 sven-config      = { path = "crates/config" }
 sven-model       = { path = "crates/model" }

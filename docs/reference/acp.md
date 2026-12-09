@@ -93,8 +93,19 @@ standard input and output is how the program that started it (an editor)
 supervises it and takes part in its conversations. The conversations live at
 the server and are open in its interface at the same time; the host answers
 every turn, whichever side wrote it. The host's own lines go to standard
-error. When the client closes the connection the host detaches from the
-server and stops.
+error.
+
+On Linux and macOS the host outlives its clients. `sven rc --acp` connects to
+the host running for the folder, through a socket in a directory only this
+user may enter (`<temp>/sven-hosts-<uid>/`, the socket `0600`), and relays
+its standard input and output to it; when there is none it starts one
+(`sven rc --serve-local`, detached, its lines in a log beside the socket)
+and connects. Every client of the folder (two editor windows, a reloaded
+window) shares that host and its conversations; each may lend it tools
+(below), withdrawn when that client goes. The host keeps working with no
+client connected, until a client sends `sven/host/stop` or its server lets it
+go; a host that was never signed in ends a few seconds after its last client.
+On Windows the host lives as long as the connection.
 
 | ACP | What the host does |
 |-----|--------------------|

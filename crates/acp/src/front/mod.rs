@@ -69,6 +69,8 @@ use watch::{Ending, Out, Watch};
 pub const SVEN_EVENTS_META_KEY: &str = "sven.events";
 /// Request: the server's model catalogue.
 pub const MODELS_METHOD: &str = "sven/models";
+/// Request: stop the host (it detaches from its server), for every client.
+pub const HOST_STOP_METHOD: &str = "sven/host/stop";
 /// Request: lend the host's sessions this client's tools while it is
 /// connected (`{name, server, preload}`; `server` absent withdraws them).
 pub const ENVIRONMENT_TOOLS_METHOD: &str = "sven/environment/tools";
@@ -309,14 +311,26 @@ pub async fn serve_host_front_stdio(
     link: Option<HostLink>,
     sign_in: Option<SignIn>,
 ) -> anyhow::Result<()> {
+    serve_host_front_io(link, sign_in, tokio::io::stdin(), tokio::io::stdout()).await
+}
+
+/// [`serve_host_front`] on a tokio stream: a local socket, a pipe.
+///
+/// # Errors
+///
+/// The connection fails.
+pub async fn serve_host_front_io<R, W>(
+    link: Option<HostLink>,
+    sign_in: Option<SignIn>,
+    incoming: R,
+    outgoing: W,
+) -> anyhow::Result<()>
+where
+    R: tokio::io::AsyncRead + Unpin + 'static,
+    W: tokio::io::AsyncWrite + Unpin + 'static,
+{
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
-    serve_host_front(
-        link,
-        sign_in,
-        tokio::io::stdin().compat(),
-        tokio::io::stdout().compat_write(),
-    )
-    .await
+    serve_host_front(link, sign_in, incoming.compat(), outgoing.compat_write()).await
 }
 
 /// Serves the ACP front of the host behind `link` over `incoming` and

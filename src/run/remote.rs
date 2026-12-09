@@ -267,8 +267,9 @@ pub(crate) async fn run_remote_host(
     working_dir: Option<PathBuf>,
     wide_access: bool,
     login_file: Option<&std::path::Path>,
-    acp: bool,
+    front: Front,
 ) -> anyhow::Result<()> {
+    let acp = front != Front::None;
     if acp {
         // Standard output carries the protocol from here on.
         sven_remote::console::use_stderr();
@@ -301,18 +302,61 @@ pub(crate) async fn run_remote_host(
             sven_remote::ShareReach::provisioned,
         ),
     };
-    if !acp {
-        let login = login.map_or_else(signed_in, Ok)?;
-        return sven_remote::run_host(plan.options(login, None)).await;
+    match front {
+        Front::None => {
+            let login = login.map_or_else(signed_in, Ok)?;
+            sven_remote::run_host(plan.options(login, None)).await
+        }
+        // The host outlives the editor that asks for it: started once,
+        // shared by every client of the folder.
+        #[cfg(unix)]
+        Front::Acp if login_file.is_none() => {
+            super::remote_local::relay(&plan.working_dir, daemon_args(&plan.working_dir)).await
+        }
+        #[cfg(unix)]
+        Front::ServeLocal => super::remote_local::serve(plan, login).await,
+        #[cfg(not(unix))]
+        Front::ServeLocal => anyhow::bail!("a shared host needs a local socket (Unix)"),
+        Front::Acp => supervised_over_acp(plan, login, login_file.is_none()).await,
     }
-    supervised_over_acp(plan, login, login_file.is_none()).await
+}
+
+/// What `sven rc` serves besides its server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Front {
+    None,
+    /// ACP on standard input and output, for the program that started it.
+    Acp,
+    /// ACP on the folder's local socket, for every client (`--serve-local`).
+    ServeLocal,
+}
+
+/// This process's arguments with `--acp` turned into `--serve-local` and
+/// the working directory named: how the folder's host is started.
+#[cfg(unix)]
+fn daemon_args(working_dir: &std::path::Path) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os()
+        .skip(1)
+        .map(|a| {
+            if a == "--acp" {
+                "--serve-local".into()
+            } else {
+                a
+            }
+        })
+        .collect();
+    if !args.iter().any(|a| a == "--working-dir") {
+        args.push("--working-dir".into());
+        args.push(working_dir.into());
+    }
+    args
 }
 
 /// What a host of this process runs with, whichever sign-in it gets.
 #[derive(Clone)]
-struct HostPlan {
+pub(crate) struct HostPlan {
     config: Arc<Config>,
-    working_dir: PathBuf,
+    pub(crate) working_dir: PathBuf,
     sessions: PathBuf,
     wide_access: bool,
     share_reach: sven_remote::ShareReach,
@@ -339,13 +383,16 @@ impl HostPlan {
 }
 
 /// A host started for the ACP front: its link, and its end.
-type Started = (
+pub(crate) type Started = (
     sven_remote::HostLink,
     tokio::sync::oneshot::Receiver<anyhow::Result<()>>,
 );
 
 /// Starts a host with `login` and waits until it is attached.
-async fn start_host(plan: HostPlan, login: sven_remote::RemoteLogin) -> anyhow::Result<Started> {
+pub(crate) async fn start_host(
+    plan: HostPlan,
+    login: sven_remote::RemoteLogin,
+) -> anyhow::Result<Started> {
     let (hand, link) = tokio::sync::oneshot::channel();
     let (ended_tx, mut ended) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
@@ -386,6 +433,7 @@ async fn supervised_over_acp(
             default_server: crate::cli::DEFAULT_SERVER.to_string(),
             machine_name: sven_remote::login::machine_name(),
             store: sven_acp::front::SignIn::saved(),
+            running: None,
             start: Box::new(move |login| {
                 let plan = plan.clone();
                 let kept = std::rc::Rc::clone(&kept);

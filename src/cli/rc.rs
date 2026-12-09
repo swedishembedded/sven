@@ -74,6 +74,12 @@ pub struct RcArgs {
     #[arg(long, conflicts_with_all = ["hosted", "sandbox", "container", "state", "egress_socket"])]
     pub acp: bool,
 
+    /// The host `--acp` starts for a folder when none runs: it serves the
+    /// Agent Client Protocol to every client on a local socket only this
+    /// user can reach, and keeps running when they go. Not for direct use.
+    #[arg(long, hide = true, conflicts_with_all = ["acp", "hosted", "sandbox", "container", "state", "egress_socket"])]
+    pub serve_local: bool,
+
     #[command(subcommand)]
     pub action: Option<RcAction>,
 }

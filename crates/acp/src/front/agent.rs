@@ -179,6 +179,11 @@ impl agent_client_protocol::Agent for HostFront {
         if &*args.method_id.0 != SIGN_IN_METHOD {
             return Err(Error::invalid_params());
         }
+        if let Some(link) = sign_in.running.as_ref().and_then(|running| running()) {
+            *self.link.borrow_mut() = Some(link.clone());
+            super::watch_host(link, Rc::clone(&self.shared), self.to_client.clone());
+            return Ok(AuthenticateResponse::new());
+        }
         let link = sign_in
             .run(args.meta.as_ref(), &self.to_client)
             .await
@@ -371,6 +376,12 @@ impl agent_client_protocol::Agent for HostFront {
                     }
                 }
                 host.set_environment_tools(&params.name, lent);
+                return done();
+            }
+            super::HOST_STOP_METHOD => {
+                // The host detaches from its server and ends, for every
+                // client that shares it.
+                self.host()?.stop();
                 return done();
             }
             super::VOICE_STOP_METHOD => {

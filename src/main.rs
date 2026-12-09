@@ -267,7 +267,13 @@ async fn run_cli(cli: Cli, hosted: Hosted) -> anyhow::Result<()> {
                     args.working_dir.clone(),
                     args.wide_access,
                     args.login_file.as_deref(),
-                    args.acp,
+                    if args.serve_local {
+                        run::remote::Front::ServeLocal
+                    } else if args.acp {
+                        run::remote::Front::Acp
+                    } else {
+                        run::remote::Front::None
+                    },
                 )
                 .await;
             }

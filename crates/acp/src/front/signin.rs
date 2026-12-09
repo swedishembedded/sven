@@ -40,6 +40,9 @@ pub struct SignIn {
     /// Where the sign-in is kept: sven's own sign-in file, as `sven auth
     /// login` keeps it ([`SignIn::saved`]).
     pub store: StoreLogin,
+    /// A host another client already signed in and started, which this one
+    /// joins instead of signing in again (a host several clients share).
+    pub running: Option<Box<dyn Fn() -> Option<HostLink>>>,
 }
 
 impl SignIn {

@@ -238,7 +238,9 @@ An editor runs the host itself with `sven rc --acp`: the same host, whose
 standard input and output speak the Agent Client Protocol to the editor. The
 editor lists the folder's conversations, starts new ones and writes to them,
 and sees every turn, also those written in the server's interface; the
-server's interface sees the editor's. Closing the editor stops the host. See
+server's interface sees the editor's. On Linux and macOS closing the editor
+does not stop the host: its conversations go on, and the next window joins
+it; the editor's Stop command ends it. See
 [ACP](../reference/acp.md#host-front-sven-rc---acp).
 
 ## What the server can reach
