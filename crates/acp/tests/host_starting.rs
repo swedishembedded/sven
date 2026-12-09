@@ -201,3 +201,51 @@ async fn a_client_whose_sign_in_the_server_refuses_is_sent_to_sign_in_again() {
     );
     assert!(!heard.started);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_is_told_the_hosts_slash_commands_before_it_opens_a_conversation() {
+    let server = Server::start().await;
+    let work = tempfile::tempdir().unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    let link = start_host(
+        login(&server),
+        work.path().canonicalize().unwrap(),
+        kept.path().to_path_buf(),
+    )
+    .await
+    .unwrap();
+    let (progress, watching) = watch::channel(HostProgress::Started(Box::new(link)));
+    let io = front(server.base.clone(), watching);
+    let recorder = Recorder::default();
+    let notes = Arc::clone(&recorder.notes);
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        tokio::task::LocalSet::new().block_on(&runtime, async move {
+            let (read, write) = tokio::io::split(io);
+            let (conn, io) =
+                ClientSideConnection::new(recorder, write.compat_write(), read.compat(), |f| {
+                    tokio::task::spawn_local(f);
+                });
+            tokio::task::spawn_local(io);
+            let mut meta = serde_json::Map::new();
+            meta.insert("sven.events".into(), serde_json::json!(true));
+            conn.initialize(InitializeRequest::new(ProtocolVersion::V1).meta(meta))
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        });
+    })
+    .join()
+    .unwrap();
+    drop(progress);
+    let notes = notes.lock().unwrap();
+    assert!(
+        notes.iter().any(|(m, p)| m == "sven/host_event"
+            && p["event"]["type"] == "slash_commands"
+            && p["event"]["commands"].is_array()),
+        "the commands came with no conversation open: {notes:?}"
+    );
+}

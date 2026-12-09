@@ -211,6 +211,11 @@ pub(crate) fn watch_host(
     let _ = to_client.send(ToClient::Ext(ext(STATUS_METHOD, &host_status(Some(&link)))));
     let mut observed = link.observe();
     tokio::task::spawn_local(async move {
+        // The host's slash commands, for the client to offer before any
+        // conversation is open (asked once subscribed, so the answer is seen).
+        let _ = link
+            .send(sven_control::ControlCommand::ListSlashCommands)
+            .await;
         loop {
             let item = match observed.recv().await {
                 Ok(item) => item,
