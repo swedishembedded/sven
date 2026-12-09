@@ -48,7 +48,8 @@ use super::permission_client::AcpTaskClient;
 use super::report::{report, ReportContext, SessionEnd, TurnTokens};
 use super::serve::{serve_args, ServeTerms};
 use super::updates::session_update_to_subagent_updates;
-use super::{ChildApprover, SUBAGENT_DEPTH_ENV};
+use super::ChildApprover;
+use crate::context::SUBAGENT_DEPTH_ENV;
 
 /// How long the subagent can be silent before we kill it (10 minutes).
 ///

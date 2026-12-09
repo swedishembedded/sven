@@ -12,6 +12,7 @@
 //! children to the same terms.
 
 use super::*;
+use crate::context::SUBAGENT_DEPTH_ENV;
 
 /// What a session gives the `task` tool beyond its configuration.
 pub(crate) struct SessionTaskParts {

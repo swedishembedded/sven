@@ -133,13 +133,6 @@ use session::{CancelGuard, SpawnArgs};
 pub(crate) use subgoals::NearMatch;
 pub use terms::{ParentTerms, TermsConfinement, TermsEndpoint};
 
-/// Environment variable set when running as a subagent (depth 0).
-///
-/// Public because it is the ONE definition of "this process is a sub-agent":
-/// `ToolSetProfile::for_session` reads it to pick the sub-agent tool set, and
-/// a second literal there would let the spawner and the spawned disagree.
-pub(crate) const SUBAGENT_DEPTH_ENV: &str = "SVEN_SUBAGENT_DEPTH";
-
 /// `_meta` key under which `sven acp serve` names, on every permission
 /// request, the capability the call exercises (`"WriteFile"`, ...), so the
 /// parent answering it knows what the call does.
@@ -208,9 +201,9 @@ pub struct TaskTool {
     /// Whether a subtask a sub-agent would not pay for is declined.
     delegation: crate::config::DelegationConfig,
     /// Whether this process is itself a sub-agent (its parent set
-    /// [`SUBAGENT_DEPTH_ENV`]); a sub-agent never spawns another. Read once
-    /// when the tool is built, so no call depends on the process environment
-    /// at the moment it runs.
+    /// [`crate::context::SUBAGENT_DEPTH_ENV`]); a sub-agent never spawns
+    /// another. Read once when the tool is built, so no call depends on the
+    /// process environment at the moment it runs.
     is_subagent: bool,
     /// Where the session runs models, and the conversation it names there:
     /// a child is handed files through it and makes its own there.

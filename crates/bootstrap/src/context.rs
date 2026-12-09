@@ -217,6 +217,13 @@ impl RuntimeContext {
     }
 }
 
+/// Environment variable `TaskTool` sets on the sub-agent it spawns (depth 0).
+///
+/// The ONE definition of "this process is a sub-agent": the spawner sets it
+/// and [`ToolSetProfile::for_session`] reads it to pick the sub-agent tool
+/// set, so a second literal could not let the two disagree.
+pub(crate) const SUBAGENT_DEPTH_ENV: &str = "SVEN_SUBAGENT_DEPTH";
+
 // ─── BuiltinTools ─────────────────────────────────────────────────────────────
 
 /// Which built-in tools a session registers. Tools a caller registers itself
@@ -369,7 +376,7 @@ impl ToolSetProfile {
         buffer_store: Arc<Mutex<OutputBufferStore>>,
     ) -> Self {
         let profile = Self::detect(
-            std::env::var(crate::task_tool::SUBAGENT_DEPTH_ENV).is_ok(),
+            std::env::var(SUBAGENT_DEPTH_ENV).is_ok(),
             agent_mode,
             project_root,
             question_tx,
