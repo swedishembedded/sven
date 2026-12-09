@@ -84,6 +84,49 @@ turn took of it. A turn that ends because the budget refused its next
 completion is no error: it stops with `max_tokens` (the token bound) or
 `max_turn_requests` (the completion bound).
 
+## Host front: `sven rc --acp`
+
+`sven acp serve` runs sessions of its own, in memory, for the one client
+that started it. `sven rc --acp` is the other way round: the process is an
+ordinary `sven rc` host, connected to its remote-control server, and ACP on
+standard input and output is how the program that started it (an editor)
+supervises it and takes part in its conversations. The conversations live at
+the server and are open in its interface at the same time; the host answers
+every turn, whichever side wrote it. The host's own lines go to standard
+error. When the client closes the connection the host detaches from the
+server and stops.
+
+| ACP | What the host does |
+|-----|--------------------|
+| `initialize` | Advertises `loadSession` and `sessionCapabilities.list`; `_meta["sven.host"]` names the server, the host's name, account, environment and working directory |
+| `session/new` | Starts a conversation at the server on this host's environment, with an id the host chose, and opens its session |
+| `session/list` | The conversations of this host's environment at the server, latest first, paged (`cursor`); `_meta["sven.conversation"]` carries `model`, `running`, `waitingForApproval` |
+| `session/load` | Replays the conversation as the server holds it (its shared document) as `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk` and `tool_call` updates, and reports it from then on |
+| `session/prompt` | Posts the text (text blocks, embedded text resources as `<file uri=...>`, resource links as `@uri`) to the server as the person's message, with a request id so a retry starts nothing twice; the server orders it with messages from anywhere else and asks the host to answer. Resolves when that turn ends: `end_turn`, or `cancelled` |
+| `session/cancel` | Stops the turn this client started (`cancel_session` with its answer id) |
+| `session/set_mode` | Sends `/mode <mode>` as a message, as the server's interface does |
+| `session/request_permission` (to the client) | A call waiting for a decision; the answer goes to the server, so every place the conversation is open shows it. A decision made elsewhere first is announced with `sven/permission_resolved` |
+
+A turn started elsewhere in a conversation the client opened arrives as
+updates outside any prompt: first the person's message as
+`user_message_chunk`, then the answer. The client's own message is never
+echoed back, also when the host takes it before the server has answered the
+post. A conversation that appears from elsewhere is announced with
+`sven/sessions_changed`; list again to see it.
+
+A client that draws sven's events itself says so in `initialize`:
+`_meta: {"sven.events": true}`. Every event of an open session then comes
+whole, as `sven/session_event` `{sessionId, answerId, event}` (the
+`SessionEvent` JSON the host uploads to its server), instead of as ACP
+updates; a turn from elsewhere starts with `sven/user_message` `{sessionId,
+text, answerId}`; the host's other news (goals, slash commands, call
+descriptions, background jobs) comes as `sven/host_event`; a loaded
+conversation's messages come whole as `sven/history` `{sessionId, messages}`
+before its updates. A client that fell behind gets `sven/resync`
+`{missed}` and reloads what it shows. The extension request `sven/models`
+answers the server's model catalogue as its own interface presents it.
+`sven/cancel_tool` stops one call, as for `sven acp serve`.
+
 ## IDE configuration
 
 ### VS Code (ACP extension)

@@ -267,7 +267,12 @@ pub(crate) async fn run_remote_host(
     working_dir: Option<PathBuf>,
     wide_access: bool,
     login_file: Option<&std::path::Path>,
+    acp: bool,
 ) -> anyhow::Result<()> {
+    if acp {
+        // Standard output carries the protocol from here on.
+        sven_remote::console::use_stderr();
+    }
     let login = match login_file {
         Some(path) => started_login(path).await?,
         None => signed_in()?,
@@ -284,7 +289,13 @@ pub(crate) async fn run_remote_host(
     })?;
     let sessions = sven_remote::sessions::default_dir()
         .ok_or_else(|| anyhow::anyhow!("no data directory for this user to keep sessions in"))?;
-    sven_remote::run_host(sven_remote::HostOptions {
+    let (link, link_rx) = if acp {
+        let (hand, link_rx) = tokio::sync::oneshot::channel();
+        (Some(hand), link_rx)
+    } else {
+        (None, tokio::sync::oneshot::channel().1)
+    };
+    let options = sven_remote::HostOptions {
         config: Arc::new(config),
         working_dir,
         login,
@@ -298,7 +309,34 @@ pub(crate) async fn run_remote_host(
             sven_remote::ShareReach::WorkingDirectory,
             sven_remote::ShareReach::provisioned,
         ),
-        link: None,
-    })
-    .await
+        link,
+    };
+    if !acp {
+        return sven_remote::run_host(options).await;
+    }
+    supervised_over_acp(options, link_rx).await
+}
+
+/// Runs the host and serves its ACP front on standard input and output,
+/// until either ends; the front's end stops the host.
+async fn supervised_over_acp(
+    options: sven_remote::HostOptions,
+    link: tokio::sync::oneshot::Receiver<sven_remote::HostLink>,
+) -> anyhow::Result<()> {
+    let host = sven_remote::run_host(options);
+    tokio::pin!(host);
+    let link = tokio::select! {
+        result = &mut host => return result,
+        link = link => link.map_err(|_| anyhow::anyhow!("the host stopped before it was ready"))?,
+    };
+    let front = sven_acp::front::serve_host_front_stdio(link.clone());
+    tokio::select! {
+        result = &mut host => result,
+        result = front => {
+            link.stop();
+            // The host says goodbye to its server before the process ends.
+            let stopped = host.await;
+            result.and(stopped)
+        }
+    }
 }

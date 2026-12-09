@@ -29,6 +29,7 @@
 pub mod approvals;
 pub mod attach;
 pub mod client;
+pub mod console;
 pub mod container;
 pub mod device;
 pub mod host;

@@ -81,7 +81,7 @@ impl SessionActor {
             self.held_notices.push_back((notice, turn));
             return;
         }
-        println!(
+        crate::console::say!(
             "[{}]   notice {}: {}",
             self.short(),
             printable(&notice.kind),

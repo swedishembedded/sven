@@ -41,6 +41,20 @@ pub fn acp_mode_id_to_sven_mode(mode_id: &SessionModeId) -> AgentMode {
     }
 }
 
+/// The modes a session offers a client.
+pub fn advertised_modes() -> Vec<agent_client_protocol::SessionMode> {
+    use agent_client_protocol::SessionMode;
+    vec![
+        SessionMode::new(SessionModeId::new("agent"), "Agent").description(
+            "Full agentic mode: reads, writes, executes tools autonomously".to_string(),
+        ),
+        SessionMode::new(SessionModeId::new("plan"), "Plan")
+            .description("Planning mode: proposes changes without writing files".to_string()),
+        SessionMode::new(SessionModeId::new("research"), "Research")
+            .description("Research mode: reads and searches, no file writes".to_string()),
+    ]
+}
+
 // ─── Event bridge ─────────────────────────────────────────────────────────────
 
 /// Map one [`AgentEvent`] to zero or one ACP [`SessionUpdate`] notifications.

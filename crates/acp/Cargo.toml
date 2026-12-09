@@ -19,6 +19,9 @@ sven-bootstrap   = { path = "../bootstrap" }
 sven-tools-exec  = { path = "../tools-exec" }
 sven-vocab       = { path = "../vocab" }
 sven-frontend    = { path = "../frontend" }
+sven-control     = { path = "../control" }
+sven-remote      = { path = "../remote" }
+sven-session-sync = { path = "../session-sync" }
 sven-model       = { path = "../model" }
 sven-model-drivers = { path = "../model-drivers" }
 anyhow           = { workspace = true }
@@ -31,11 +34,11 @@ tracing-subscriber = { workspace = true }
 uuid             = { workspace = true }
 async-trait      = { workspace = true }
 futures          = { workspace = true }
-agent-client-protocol = { version = "0.10", features = ["unstable_session_usage"] }
+agent-client-protocol = { version = "0.10.4", features = ["unstable_session_usage"] }
 tokio-util       = { version = "0.7", features = ["compat"] }
 futures-util     = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 [dev-dependencies]
-tokio  = { workspace = true }
+tokio  = { workspace = true, features = ["rt-multi-thread"] }
 tempfile = { workspace = true }
 reqwest = { workspace = true }

@@ -19,6 +19,7 @@ pub mod cli;
 pub mod isolation;
 
 mod agent;
+pub mod front;
 
 use std::sync::Arc;
 

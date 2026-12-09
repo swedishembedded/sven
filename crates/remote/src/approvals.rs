@@ -131,7 +131,7 @@ impl PermissionRequester for RemoteApprovals {
             answer_id: self.turn.get().answer_id,
         };
         let short = &self.session_id.to_string()[..8];
-        println!(
+        crate::console::say!(
             "[{short}]   {} waits for approval in the conversation",
             crate::printable::call_summary(&call.name, &call.args)
         );
@@ -146,7 +146,7 @@ impl PermissionRequester for RemoteApprovals {
             Ok(Err(_)) => "withdrawn".to_string(),
             Err(_) => format!("not answered in {}s; denied", self.timeout.as_secs()),
         };
-        println!(
+        crate::console::say!(
             "[{short}]   {} {outcome}",
             crate::printable::printable(&call.name)
         );

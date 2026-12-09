@@ -66,6 +66,14 @@ pub struct RcArgs {
     )]
     pub login_file: Option<PathBuf>,
 
+    /// Serve the Agent Client Protocol on standard input and output for the
+    /// program that started this host (an editor), which then supervises it
+    /// and takes part in its conversations; the host's own lines go to
+    /// standard error. The host stops when that program closes the
+    /// connection.
+    #[arg(long, conflicts_with_all = ["hosted", "sandbox", "container", "state", "egress_socket"])]
+    pub acp: bool,
+
     #[command(subcommand)]
     pub action: Option<RcAction>,
 }

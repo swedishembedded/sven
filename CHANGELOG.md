@@ -9,6 +9,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Added
+- **remote**, **acp**: `sven rc --acp` serves the Agent Client Protocol on standard input and output for the program that started the host, which supervises it and takes part in its conversations while they stay open in the server's interface: `session/new` starts a conversation at the server, `session/list` lists the host's, `session/load` replays one from the server's shared document, `session/prompt` posts the message to the server and resolves when its turn ends, and turns written elsewhere reach the client too. A client asking for `_meta["sven.events"]` gets sven's events whole (`sven/session_event`, `sven/user_message`, `sven/host_event`, `sven/history`); `sven/models` answers the server's model catalogue. The host's own lines go to standard error in this mode (`sven_remote::console`). `sven_remote::HostLink` lets a program running a host observe every command and event it handles and send commands through its router (`HostOptions::link`).
+- **remote**, **control**: a host lists (`GET conversations`) and starts (`POST conversations`) the conversations of its own environment, and reads the server's model catalogue (`GET models`); a message a host sends names a `request_id`, so a retried post starts no second answer, and the server's `message_id` (the turn's `answer_id`) comes back from `send_to_conversation`.
+
+### Changed
+- **acp**: `agent-client-protocol` 0.10.4 (schema 0.11.4), in which listing and loading sessions are stable.
+
 ## [7.1.0] - 2026-12-06
 
 ### Added

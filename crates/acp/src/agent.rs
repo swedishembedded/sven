@@ -29,8 +29,8 @@ use agent_client_protocol::{
     ErrorCode, InitializeRequest, InitializeResponse, NewSessionRequest, NewSessionResponse,
     PermissionOption, PermissionOptionKind, PromptCapabilities, PromptRequest, PromptResponse,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    Result as AcpResult, SelectedPermissionOutcome, SessionMode, SessionModeId, SessionModeState,
-    SessionNotification, SetSessionModeRequest, SetSessionModeResponse, StopReason, ToolCallUpdate,
+    Result as AcpResult, SelectedPermissionOutcome, SessionModeState, SessionNotification,
+    SetSessionModeRequest, SetSessionModeResponse, StopReason, ToolCallUpdate,
     ToolCallUpdateFields,
 };
 use tokio::sync::{mpsc, oneshot};
@@ -469,19 +469,6 @@ impl SvenAcpAgent {
             let _ = tokio::time::timeout(NOTIFY_ACK_TIMEOUT, ack_rx).await;
         }
     }
-
-    /// Build the list of advertised [`SessionMode`]s.
-    fn advertised_modes() -> Vec<SessionMode> {
-        vec![
-            SessionMode::new(SessionModeId::new("agent"), "Agent").description(
-                "Full agentic mode: reads, writes, executes tools autonomously".to_string(),
-            ),
-            SessionMode::new(SessionModeId::new("plan"), "Plan")
-                .description("Planning mode: proposes changes without writing files".to_string()),
-            SessionMode::new(SessionModeId::new("research"), "Research")
-                .description("Research mode: reads and searches, no file writes".to_string()),
-        ]
-    }
 }
 
 // ─── ACP Agent trait implementation ──────────────────────────────────────────
@@ -532,7 +519,7 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
 
         let mode_state = SessionModeState::new(
             sven_mode_to_acp_mode_id(initial_mode),
-            Self::advertised_modes(),
+            crate::bridge::advertised_modes(),
         );
 
         Ok(NewSessionResponse::new(session_id).modes(mode_state))
@@ -892,7 +879,7 @@ mod tests {
         agent
             .set_session_mode(SetSessionModeRequest::new(
                 id.clone(),
-                SessionModeId::new("research"),
+                agent_client_protocol::SessionModeId::new("research"),
             ))
             .await
             .expect("the mode switches");

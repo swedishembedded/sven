@@ -132,7 +132,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
     if pruned > 0 {
         tracing::info!("forgot {pruned} session(s) unused for 30 days");
     }
-    println!(
+    crate::console::say!(
         "Connected to {} as \"{}\" for {}. Sessions work in {}. Ctrl-C stops.",
         options.login.server,
         who.workspace_name,
@@ -183,12 +183,12 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
 
     tokio::spawn(router(routed_rx, Arc::clone(&context)));
     taps.hand_to(options.link);
-    println!("Waiting for conversations. To write to one, run `sven rc attach <id>`.");
+    crate::console::say!("Waiting for conversations. To write to one, run `sven rc attach <id>`.");
 
     tokio::select! {
         result = command_loop(&client, &taps.inbound, &uploads) => result,
         () = taps.stopped() => {
-            println!("Stopping. Sessions in progress end here.");
+            crate::console::say!("Stopping. Sessions in progress end here.");
             if let Err(e) = client.detach_environment().await {
                 tracing::warn!("could not tell the server this host stopped: {e:#}");
             }
@@ -498,7 +498,7 @@ impl SessionActor {
                 } else {
                     "no such call running"
                 };
-                println!("[{}]   call {}: {what}", self.short(), printable(&call_id));
+                crate::console::say!("[{}]   call {}: {what}", self.short(), printable(&call_id));
             }
             SessionCommand::ReportGoal => {
                 let goal = self.current_goal();
@@ -523,13 +523,13 @@ impl SessionActor {
                     controller.cancel().await;
                 }
                 self.context.forget_conversation(self.id);
-                println!("[{}] closed", self.short());
+                crate::console::say!("[{}] closed", self.short());
             }
         }
     }
 
     async fn answer(&mut self, text: String, attached: &[sven_vocab::ArtifactRef]) {
-        println!("[{}] > {}", self.short(), printable(first_line(&text)));
+        crate::console::say!("[{}] > {}", self.short(), printable(first_line(&text)));
         self.work_log.turn_started(Instant::now());
         // Every client keeps to this limit; a message over it never reaches the model.
         if !sven_vocab::message::fits_message(&text) {
@@ -538,7 +538,7 @@ impl SessionActor {
         // The server asking again for the answer this host was stopped in
         // the middle of: continue it, rather than start it over.
         let input = if self.unfinished.take().as_deref() == Some(text.as_str()) {
-            println!("[{}]   continuing the interrupted answer", self.short());
+            crate::console::say!("[{}]   continuing the interrupted answer", self.short());
             attachments::Attached {
                 text: CONTINUE_INTERRUPTED.to_string(),
                 ..attachments::Attached::default()
@@ -595,7 +595,7 @@ impl SessionActor {
             // turn, nor the owner's on theirs. Otherwise it waits its turn.
             let same_authority = self.turn.get().ask_every_tool == self.asking_every_tool;
             if self.steering_input && same_authority && self.steer(&input).await {
-                println!("[{}]   steering the running turn", self.short());
+                crate::console::say!("[{}]   steering the running turn", self.short());
                 self.steering.push_back(Steer {
                     answer_id: self.asking.clone(),
                     ask_every_tool: self.asking_every_tool,
@@ -607,7 +607,7 @@ impl SessionActor {
             // stopped may still be winding a long tool down): it waits, and
             // is answered as soon as the turn ends, never refused.
             let running = self.work_log.running(Instant::now());
-            println!(
+            crate::console::say!(
                 "[{}]   queued behind the running turn ({running})",
                 self.short()
             );
@@ -679,14 +679,14 @@ impl SessionActor {
 
     /// Answers a command the host carried out itself, ending the answer.
     async fn reply(&mut self, text: &str) {
-        println!("[{}]   {}", self.short(), printable(text));
+        crate::console::say!("[{}]   {}", self.short(), printable(text));
         self.end_asked(AgentEvent::TextDelta(text.to_string()))
             .await;
     }
 
     /// Reports a failure the session itself never saw, ending the answer.
     async fn fail(&mut self, message: &str) {
-        println!("[{}] ! {}", self.short(), printable(message));
+        crate::console::say!("[{}] ! {}", self.short(), printable(message));
         self.end_asked(AgentEvent::Error(message.to_string())).await;
     }
 
@@ -719,7 +719,7 @@ impl SessionActor {
                 let line =
                     self.work_log
                         .call_started(&call.id, &call.name, &call.args, Instant::now());
-                println!("[{}]   {line}", self.short());
+                crate::console::say!("[{}]   {line}", self.short());
             }
             AgentEvent::ToolCallFinished {
                 call_id,
@@ -735,11 +735,13 @@ impl SessionActor {
                     *is_error,
                     Instant::now(),
                 );
-                line.inspect(|line| println!("[{}]   {line}", self.short()));
+                line.inspect(|line| crate::console::say!("[{}]   {line}", self.short()));
             }
-            AgentEvent::Error(message) => println!("[{}] ! {}", self.short(), printable(message)),
+            AgentEvent::Error(message) => {
+                crate::console::say!("[{}] ! {}", self.short(), printable(message))
+            }
             AgentEvent::GoalUpdated(update) => {
-                println!("[{}]   goal: {}", self.short(), printable(&update.note));
+                crate::console::say!("[{}]   goal: {}", self.short(), printable(&update.note));
                 self.keep_goal(update.goal.clone());
             }
             _ => {}
@@ -766,7 +768,7 @@ impl SessionActor {
         }
         if finished {
             self.rest_since = None;
-            println!(
+            crate::console::say!(
                 "[{}] {}",
                 self.short(),
                 self.work_log.turn_ended(stopped, Instant::now())
@@ -784,7 +786,7 @@ impl SessionActor {
     /// can starts a turn on it (or holds it for the turn running), so the
     /// agent tells the person without anyone typing.
     async fn job_ended(&self, ended: sven_tool_api::jobs::JobEnded) {
-        println!(
+        crate::console::say!(
             "[{}]   background job {} ended: {}",
             self.short(),
             ended.id,

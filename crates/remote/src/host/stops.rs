@@ -65,7 +65,7 @@ impl SessionActor {
                 self.dropped(target).await;
             }
             StopOf::Nothing => {
-                println!(
+                crate::console::say!(
                     "[{}]   no answer {} to stop",
                     self.short(),
                     printable(&target)
@@ -86,7 +86,7 @@ impl SessionActor {
     /// A message the person stopped before its turn: never answered, and
     /// reported stopped.
     async fn dropped(&mut self, answer: String) {
-        println!(
+        crate::console::say!(
             "[{}]   answer {} stopped before it began",
             self.short(),
             printable(&answer)

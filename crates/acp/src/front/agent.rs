@@ -1,0 +1,333 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//! The ACP requests a host front answers. Conversations live at the host's
+//! server: the front lists and starts them there, posts the person's
+//! messages there (the server orders them with everything else and asks the
+//! host to answer), and waits for the turn the server opened to end.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use agent_client_protocol::{
+    AgentCapabilities, AuthenticateRequest, AuthenticateResponse, CancelNotification, ContentBlock,
+    Error, ExtNotification, ExtRequest, ExtResponse, InitializeRequest, InitializeResponse,
+    ListSessionsRequest, ListSessionsResponse, LoadSessionRequest, LoadSessionResponse,
+    NewSessionRequest, NewSessionResponse, PromptCapabilities, PromptRequest, PromptResponse,
+    Result as AcpResult, SessionCapabilities, SessionInfo, SessionListCapabilities,
+    SessionModeState, SetSessionModeRequest, SetSessionModeResponse, StopReason,
+};
+use sven_bootstrap::task_tool::{CancelToolParams, CANCEL_TOOL_METHOD};
+use sven_control::remote::NewConversation;
+use sven_control::ControlCommand;
+use sven_remote::HostLink;
+use sven_vocab::AgentMode;
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+use super::watch::{Ending, Watch};
+use super::{ToClient, MODELS_METHOD, SVEN_EVENTS_META_KEY};
+use crate::bridge::{acp_mode_id_to_sven_mode, sven_mode_to_acp_mode_id};
+
+const SVEN_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The state the requests share with the task that watches the host.
+pub(crate) struct Shared {
+    pub(crate) watch: Watch,
+    /// Prompts waiting for the turn their message opened, by answer id.
+    pub(crate) waiters: HashMap<String, oneshot::Sender<Ending>>,
+    /// The turn running in each session, as far as this client started it.
+    pub(crate) running: HashMap<Uuid, String>,
+    /// The client renders sven's own events, in full
+    /// ([`SVEN_EVENTS_META_KEY`]).
+    pub(crate) full_events: bool,
+}
+
+pub(crate) struct HostFront {
+    link: HostLink,
+    shared: Rc<RefCell<Shared>>,
+    to_client: tokio::sync::mpsc::UnboundedSender<ToClient>,
+}
+
+impl HostFront {
+    pub(crate) fn new(
+        link: HostLink,
+        shared: Rc<RefCell<Shared>>,
+        to_client: tokio::sync::mpsc::UnboundedSender<ToClient>,
+    ) -> Self {
+        Self {
+            link,
+            shared,
+            to_client,
+        }
+    }
+
+    fn modes(mode: AgentMode) -> SessionModeState {
+        SessionModeState::new(
+            sven_mode_to_acp_mode_id(mode),
+            crate::bridge::advertised_modes(),
+        )
+    }
+
+    fn session(id: &agent_client_protocol::SessionId) -> AcpResult<Uuid> {
+        id.0.parse().map_err(|_| Error::invalid_params())
+    }
+
+    /// Posts `text` to conversation `session` as the person's message and
+    /// answers the turn the server opened for it.
+    async fn post(&self, session: Uuid, text: &str) -> AcpResult<Option<String>> {
+        self.shared.borrow_mut().watch.posting(session);
+        let sent = self
+            .link
+            .server()
+            .send_to_conversation(session, text, &[], Uuid::new_v4())
+            .await;
+        let answer = sent.as_ref().ok().and_then(|a| a.map(|a| a.to_string()));
+        let released = self
+            .shared
+            .borrow_mut()
+            .watch
+            .posted(session, answer.as_deref());
+        for out in released {
+            super::relay(&self.shared, &self.to_client, out);
+        }
+        match sent {
+            Ok(_) => Ok(answer),
+            Err(e) => Err(Error::internal_error().data(format!("{e:#}"))),
+        }
+    }
+}
+
+#[async_trait::async_trait(?Send)]
+impl agent_client_protocol::Agent for HostFront {
+    async fn initialize(&self, args: InitializeRequest) -> AcpResult<InitializeResponse> {
+        let full = args
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.get(SVEN_EVENTS_META_KEY))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        self.shared.borrow_mut().full_events = full;
+        let caps = AgentCapabilities::new()
+            .load_session(true)
+            .prompt_capabilities(PromptCapabilities::new().embedded_context(true))
+            .session_capabilities(SessionCapabilities::new().list(SessionListCapabilities::new()));
+        let identity = self.link.identity();
+        let mut meta = serde_json::Map::new();
+        meta.insert(
+            "sven.host".into(),
+            serde_json::json!({
+                "server": identity.server,
+                "name": identity.workspace_name,
+                "account": identity.account,
+                "environment": identity.environment_id,
+                "workingDir": identity.working_dir,
+            }),
+        );
+        Ok(InitializeResponse::new(args.protocol_version)
+            .agent_capabilities(caps)
+            .agent_info(
+                agent_client_protocol::Implementation::new("sven", SVEN_VERSION)
+                    .title("sven".to_string()),
+            )
+            .meta(meta))
+    }
+
+    async fn authenticate(&self, _args: AuthenticateRequest) -> AcpResult<AuthenticateResponse> {
+        // The host this front serves is signed in already.
+        Ok(AuthenticateResponse::new())
+    }
+
+    async fn new_session(&self, _args: NewSessionRequest) -> AcpResult<NewSessionResponse> {
+        let id = Uuid::new_v4();
+        let started = self
+            .link
+            .server()
+            .create_conversation(&NewConversation {
+                id: Some(id),
+                ..NewConversation::default()
+            })
+            .await
+            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+        let mode = AgentMode::Agent;
+        self.shared.borrow_mut().watch.open(started.id);
+        self.link
+            .send(ControlCommand::NewSession {
+                id: started.id,
+                mode,
+                working_dir: None,
+                history: Vec::new(),
+                replace_history: false,
+            })
+            .await
+            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+        Ok(NewSessionResponse::new(started.id.to_string()).modes(Self::modes(mode)))
+    }
+
+    async fn list_sessions(&self, args: ListSessionsRequest) -> AcpResult<ListSessionsResponse> {
+        let page = self
+            .link
+            .server()
+            .list_conversations(args.cursor.as_deref())
+            .await
+            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+        self.shared
+            .borrow_mut()
+            .watch
+            .know(page.conversations.iter().map(|c| c.id));
+        let cwd = self.link.identity().working_dir.clone();
+        let sessions = page
+            .conversations
+            .into_iter()
+            .map(|c| {
+                let mut meta = serde_json::Map::new();
+                meta.insert(
+                    "sven.conversation".into(),
+                    serde_json::json!({
+                        "model": c.model,
+                        "running": c.running,
+                        "waitingForApproval": c.waiting_for_approval,
+                    }),
+                );
+                SessionInfo::new(c.id.to_string(), cwd.clone())
+                    .title(c.title)
+                    .updated_at(c.updated_at)
+                    .meta(meta)
+            })
+            .collect();
+        Ok(ListSessionsResponse::new(sessions).next_cursor(page.next_cursor))
+    }
+
+    async fn load_session(&self, args: LoadSessionRequest) -> AcpResult<LoadSessionResponse> {
+        let session = Self::session(&args.session_id)?;
+        super::history::replay(&self.link, session, &self.to_client)
+            .await
+            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+        self.shared.borrow_mut().watch.open(session);
+        Ok(LoadSessionResponse::new().modes(Self::modes(AgentMode::Agent)))
+    }
+
+    async fn prompt(&self, args: PromptRequest) -> AcpResult<PromptResponse> {
+        let session = Self::session(&args.session_id)?;
+        let text = prompt_text(&args.prompt);
+        let Some(answer) = self.post(session, &text).await? else {
+            // A server that does not say which answer it opened: nothing to
+            // wait for; the turn's events still arrive.
+            return Ok(PromptResponse::new(StopReason::EndTurn));
+        };
+        let (done, ended) = oneshot::channel();
+        {
+            let mut shared = self.shared.borrow_mut();
+            shared.running.insert(session, answer.clone());
+            match shared.watch.ending(&answer) {
+                Some(ending) => {
+                    let _ = done.send(ending);
+                }
+                None => {
+                    shared.waiters.insert(answer.clone(), done);
+                }
+            }
+        }
+        let ending = ended.await.unwrap_or(Ending::Cancelled);
+        self.shared.borrow_mut().running.remove(&session);
+        Ok(PromptResponse::new(match ending {
+            Ending::Complete => StopReason::EndTurn,
+            Ending::Cancelled => StopReason::Cancelled,
+        }))
+    }
+
+    async fn cancel(&self, args: CancelNotification) -> AcpResult<()> {
+        let session = Self::session(&args.session_id)?;
+        let answer = self.shared.borrow().running.get(&session).cloned();
+        self.link
+            .send(ControlCommand::CancelSession {
+                session_id: session,
+                answer_id: answer,
+            })
+            .await
+            .map_err(|e| Error::internal_error().data(format!("{e:#}")))
+    }
+
+    async fn set_session_mode(
+        &self,
+        args: SetSessionModeRequest,
+    ) -> AcpResult<SetSessionModeResponse> {
+        let session = Self::session(&args.session_id)?;
+        let mode = acp_mode_id_to_sven_mode(&args.mode_id);
+        // As the server's interface does it: the mode command, which the
+        // session runs and every place the conversation is open sees.
+        self.post(session, &format!("/mode {}", mode_word(mode)))
+            .await?;
+        Ok(SetSessionModeResponse::new())
+    }
+
+    async fn ext_method(&self, args: ExtRequest) -> AcpResult<ExtResponse> {
+        if &*args.method != MODELS_METHOD {
+            return Err(Error::method_not_found());
+        }
+        let models = self
+            .link
+            .server()
+            .models()
+            .await
+            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+        let raw = serde_json::value::to_raw_value(&models)
+            .map_err(|e| Error::internal_error().data(e.to_string()))?;
+        Ok(ExtResponse::new(raw.into()))
+    }
+
+    async fn ext_notification(&self, args: ExtNotification) -> AcpResult<()> {
+        if &*args.method != CANCEL_TOOL_METHOD {
+            return Ok(());
+        }
+        let Ok(params) = serde_json::from_str::<CancelToolParams>(args.params.get()) else {
+            return Ok(());
+        };
+        let Ok(session) = params.session_id.parse() else {
+            return Ok(());
+        };
+        self.link
+            .send(ControlCommand::CancelTool {
+                session_id: session,
+                call_id: params.tool_call_id,
+            })
+            .await
+            .map_err(|e| Error::internal_error().data(format!("{e:#}")))
+    }
+}
+
+/// The text of a prompt: its text blocks, and the text of resources it
+/// embeds, each named.
+fn prompt_text(blocks: &[ContentBlock]) -> String {
+    let mut parts = Vec::new();
+    for block in blocks {
+        match block {
+            ContentBlock::Text(t) => parts.push(t.text.clone()),
+            ContentBlock::Resource(resource) => {
+                if let agent_client_protocol::EmbeddedResourceResource::TextResourceContents(text) =
+                    &resource.resource
+                {
+                    parts.push(format!(
+                        "<file uri=\"{}\">\n{}\n</file>",
+                        text.uri, text.text
+                    ));
+                }
+            }
+            ContentBlock::ResourceLink(link) => parts.push(format!("@{}", link.uri)),
+            _ => {}
+        }
+    }
+    parts.join("\n\n")
+}
+
+/// The word `/mode` takes for `mode`.
+fn mode_word(mode: AgentMode) -> &'static str {
+    match mode {
+        AgentMode::Research => "research",
+        AgentMode::Plan => "plan",
+        AgentMode::Agent => "agent",
+        AgentMode::Chat => "chat",
+        AgentMode::Sdlc => "sdlc",
+    }
+}
