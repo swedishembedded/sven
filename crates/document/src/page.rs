@@ -8,14 +8,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
-use sven_model::ModelProvider;
-use tokio::sync::Semaphore;
 
-use crate::backend::{DocumentSource, RenderedPage};
-use crate::batch::Batching;
+use crate::backend::RenderedPage;
+use crate::context::PageContext;
 use crate::error::DocumentError;
-use crate::layout::{merge_runs, reading_order, LayoutParser, Region};
-use crate::limiter::Limiter;
+use crate::layout::{merge_runs, reading_order, Region};
 use crate::manifest::{sha256_hex, LayoutInfo, Method, PageRecord, Status};
 use crate::options::{ConvertOptions, LayoutMode, OcrMode};
 use crate::quality::plausible_share;
@@ -42,16 +39,6 @@ const AUTO_LAYOUT_COLUMNS: usize = 2;
 /// newspaper print is dense (0.13-0.23 measured), the rules of a register table
 /// or a figure page are not (0.03-0.08).
 const AUTO_LAYOUT_INK: f32 = 0.08;
-
-pub(crate) struct PageContext {
-    pub doc: Arc<dyn DocumentSource>,
-    pub providers: Vec<Arc<dyn ModelProvider>>,
-    pub limiter: Arc<Limiter>,
-    pub options: ConvertOptions,
-    pub render_slots: Semaphore,
-    pub parser: Arc<dyn LayoutParser>,
-    pub batching: Batching,
-}
 
 pub(crate) struct PageWork {
     /// 1-based.

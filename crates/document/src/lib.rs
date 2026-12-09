@@ -16,6 +16,7 @@ mod backend;
 mod batch;
 mod checkpoint;
 mod columns;
+mod context;
 mod convert;
 mod error;
 mod layout;

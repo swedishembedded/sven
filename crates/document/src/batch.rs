@@ -29,8 +29,9 @@ use std::sync::Mutex;
 use futures::future::join_all;
 use sven_model::ModelProvider;
 
+use crate::context::PageContext;
 use crate::manifest::{sha256_hex, Method, PageRecord, Status};
-use crate::page::{layout_first, new_record, process_page, PageContext, PageWork, Prepared};
+use crate::page::{layout_first, new_record, process_page, PageWork, Prepared};
 use crate::request::ask_patiently;
 use crate::validate::{check, clean};
 
@@ -100,7 +101,11 @@ pub(crate) type Pending = (PageWork, Option<String>, Option<Prepared>);
 /// The pages of `chunk` settled: those that can be read whole go to the model
 /// together when the run batches, every other page (native, blank, read by
 /// its layout, failed to render, or let down by its batch) as it always is.
-pub(crate) async fn process_chunk(ctx: &PageContext, chunk: Vec<Pending>) -> Vec<PageRecord> {
+pub(crate) async fn process_chunk(
+    ctx: &PageContext,
+    batching: &Batching,
+    chunk: Vec<Pending>,
+) -> Vec<PageRecord> {
     let at_model = chunk.iter().filter(|(_, _, p)| p.is_some()).count();
     let (mut together, alone): (Vec<Pending>, Vec<Pending>) =
         chunk.into_iter().partition(|(work, _, prepared)| {
@@ -113,9 +118,9 @@ pub(crate) async fn process_chunk(ctx: &PageContext, chunk: Vec<Pending>) -> Vec
         });
     let mut records = Vec::new();
     let mut retry = alone;
-    if ctx.batching.size > 1 && together.len() > 1 {
+    if batching.size > 1 && together.len() > 1 {
         together.sort_by_key(|(work, _, _)| work.page);
-        let (accepted, rest) = read_together(ctx, together).await;
+        let (accepted, rest) = read_together(ctx, batching, together).await;
         records = accepted;
         retry.extend(rest);
     } else {
@@ -134,22 +139,26 @@ pub(crate) async fn process_chunk(ctx: &PageContext, chunk: Vec<Pending>) -> Vec
 /// Reads `pages` in one request when the model is known or about to be
 /// learnt to keep them apart. Answers the pages accepted and those to read
 /// alone.
-async fn read_together(ctx: &PageContext, pages: Vec<Pending>) -> (Vec<PageRecord>, Vec<Pending>) {
-    let mut trust = ctx.batching.trust.lock().await;
+async fn read_together(
+    ctx: &PageContext,
+    batching: &Batching,
+    pages: Vec<Pending>,
+) -> (Vec<PageRecord>, Vec<Pending>) {
+    let mut trust = batching.trust.lock().await;
     match *trust {
         Some(false) => (Vec::new(), pages),
         Some(true) => {
             // Known to work: batches go side by side.
             drop(trust);
-            let (accepted, rest, _) = ask_together(ctx, pages).await;
+            let (accepted, rest, _) = ask_together(ctx, batching, pages).await;
             (accepted, rest)
         }
         None => {
             // The first batch keeps the lock, so the others wait for it.
-            let (accepted, rest, split) = ask_together(ctx, pages).await;
+            let (accepted, rest, split) = ask_together(ctx, batching, pages).await;
             *trust = Some(split);
             if !split {
-                ctx.batching.notes.lock().unwrap().push(
+                batching.notes.lock().unwrap().push(
                     "the model did not keep the pages of one request apart; the run read one \
                      page per request from then on"
                         .into(),
@@ -164,6 +173,7 @@ async fn read_together(ctx: &PageContext, pages: Vec<Pending>) -> (Vec<PageRecor
 /// to read alone, and whether the answer split into one part per page.
 async fn ask_together(
     ctx: &PageContext,
+    batching: &Batching,
     pages: Vec<Pending>,
 ) -> (Vec<PageRecord>, Vec<Pending>, bool) {
     let opts = &ctx.options;
@@ -208,9 +218,7 @@ async fn ask_together(
         record.text = text;
         accepted.push(record);
     }
-    ctx.batching
-        .batched
-        .fetch_add(accepted.len(), Ordering::SeqCst);
+    batching.batched.fetch_add(accepted.len(), Ordering::SeqCst);
     (accepted, rest, true)
 }
 

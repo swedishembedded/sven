@@ -14,8 +14,8 @@ use sven_model::{
 };
 
 use crate::backend::RenderedPage;
+use crate::context::PageContext;
 use crate::limiter::is_pushback;
-use crate::page::PageContext;
 
 /// Server pushbacks one request waits out before they count as failures.
 const MAX_PUSHBACKS: u32 = 8;

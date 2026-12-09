@@ -407,13 +407,6 @@ The report is assembled from the gate grid and the recovery section (gates::grid
 """
 
 [[allow.module_cycle]]
-crate = "sven-document"
-modules = ["batch", "page", "request"]
-why = """
-The converter's stages call each other both ways: a page reads the Batching it runs under, a batch processes pages, and a request is asked with the page's PageContext.
-"""
-
-[[allow.module_cycle]]
 crate = "sven-harness-spec"
 modules = ["lower", "lower_body", "lower_imports", "lower_publish", "workflow_validate", "workflow_vars"]
 why = """

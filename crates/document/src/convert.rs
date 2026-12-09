@@ -28,6 +28,7 @@ use crate::assemble::{assemble, AssembleOptions};
 use crate::backend::{DocumentBackend, DocumentSource};
 use crate::batch::{fitted_size, process_chunk, Batching};
 use crate::checkpoint::{Checkpoint, FlushOnDrop};
+use crate::context::PageContext;
 use crate::error::DocumentError;
 use crate::layout::DeepseekGrounding;
 use crate::limiter::{Limiter, LimiterStats};
@@ -36,7 +37,7 @@ use crate::manifest::{
     MANIFEST_VERSION,
 };
 use crate::options::{ConvertOptions, OcrMode};
-use crate::page::{render, PageContext, PageWork, Prepared};
+use crate::page::{render, PageWork, Prepared};
 use crate::pages::parse_selection;
 use crate::quality::{assess, TextQuality};
 
@@ -236,8 +237,8 @@ impl Converter {
             options: options.clone(),
             render_slots: Semaphore::new(options.render_workers.max(1)),
             parser: Arc::new(DeepseekGrounding),
-            batching: Batching::new(batching_size),
         });
+        let batching = Arc::new(Batching::new(batching_size));
         let done = Arc::new(Mutex::new(reused));
         // Stage one renders up to `workers` pages ahead of the model; stage
         // two keeps `workers` pages at the model. A finished render waits
@@ -264,7 +265,8 @@ impl Converter {
             .chunks(batch)
             .map(|chunk| {
                 let ctx = Arc::clone(&ctx);
-                async move { process_chunk(&ctx, chunk).await }
+                let batching = Arc::clone(&batching);
+                async move { process_chunk(&ctx, &batching, chunk).await }
             })
             .buffer_unordered((workers / batch).max(1))
             .flat_map(futures::stream::iter);
@@ -299,8 +301,8 @@ impl Converter {
         }
         write_atomic(destination, markdown.as_bytes())?;
         let mut report = summarise(destination, &pages, output_sha, reused, started, stats);
-        report.pages_batched = ctx.batching.pages_batched();
-        report.notes = ctx.batching.notes();
+        report.pages_batched = batching.pages_batched();
+        report.notes = batching.notes();
         Ok(report)
     }
 }
