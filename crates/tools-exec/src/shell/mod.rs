@@ -18,7 +18,7 @@ mod tool;
 #[cfg(test)]
 mod bounded_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use jobs_tool::JobsTool;
 pub use tool::{

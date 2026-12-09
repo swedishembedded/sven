@@ -241,11 +241,15 @@ async fn a_program_that_cannot_start_is_reported_as_an_error_without_a_status() 
         .is_some_and(|e| e.contains("/nonexistent/program")));
 }
 
+/// The program's descendant would run for five minutes: a gate that waited
+/// for it, or left it running, is told apart from one that kills the group
+/// at its deadline however slowly a loaded host runs the program.
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_program_out_of_time_is_killed_with_everything_it_started() {
     let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("survivor");
-    let script = format!("(sleep 3; touch {}) & wait", marker.display());
+    let pid_file = dir.path().join("descendant.pid");
+    let script = format!("sleep 300 & echo $! > {}; wait", pid_file.display());
     let started = Instant::now();
     let (_, r) = run(
         &tool(&dir),
@@ -255,11 +259,21 @@ async fn a_program_out_of_time_is_killed_with_everything_it_started() {
     assert_eq!(r["timed_out"], true);
     assert_eq!(r["exit_code"], Value::Null);
     assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "returned at the deadline"
+        started.elapsed() < Duration::from_secs(60),
+        "returned at the deadline, not when the descendant would have ended"
     );
-    tokio::time::sleep(Duration::from_secs(4)).await;
-    assert!(!marker.exists(), "the descendant was killed with the group");
+    let pid: u32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    for _ in 0..600 {
+        if crate::shell::tests::process_is_gone(pid) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the descendant {pid} outlived the program's deadline");
 }
 
 #[tokio::test]

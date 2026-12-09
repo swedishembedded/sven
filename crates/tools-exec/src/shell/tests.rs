@@ -8,7 +8,7 @@ use super::ShellTool;
 /// Whether process `pid` is gone; an exited but unreaped process counts (its
 /// parent, or init when the parent died, reaps it).
 #[cfg(target_os = "linux")]
-pub(super) fn process_is_gone(pid: u32) -> bool {
+pub(crate) fn process_is_gone(pid: u32) -> bool {
     match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
         Err(_) => true,
         Ok(stat) => stat
