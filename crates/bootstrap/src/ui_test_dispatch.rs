@@ -38,7 +38,8 @@ use sven_machines::machines::ui_test::{ask_user_binding, ERROR_FACT, RESULTS_FAC
 use sven_tool_registry::{Tool, ToolRegistry};
 use sven_tools_android::adb::{self, DeviceLister, RealDeviceLister, SerialPick};
 
-use crate::runtime_builder::{RuntimeBuilder, ToolExecutorFactory};
+use crate::runtime_builder::RuntimeBuilder;
+use crate::session_executor::ToolExecutorFactory;
 use crate::session_handles::HumanGateResponder;
 
 /// The device the dispatching host resolved and leased for this step, or

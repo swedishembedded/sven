@@ -29,8 +29,25 @@ use sven_vocab::ApprovalMode;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::child_spawner::SdlcChildSpawner;
-use crate::runtime_builder::ToolExecutorFactory;
 use crate::Config;
+
+/// Builds the executor installed in the composite's **tool slot** (`CallTool`),
+/// given the `TurnExecutor`'s shared conversation store and `call_id → thread`
+/// registry.
+///
+/// Installing a custom tool executor this way - instead of
+/// [`RuntimeBuilder::with_effect_executor`](crate::RuntimeBuilder::with_effect_executor) - keeps every other default
+/// executor (turn/user/timer/audit) wired; only tool dispatch is
+/// replaced. A deployment can pass a factory that shares the store with its
+/// own executor so tool results append to the right thread. See
+/// [`RuntimeBuilder::with_tool_executor_override`](crate::RuntimeBuilder::with_tool_executor_override).
+pub type ToolExecutorFactory = Box<
+    dyn FnOnce(
+            Arc<Mutex<ThreadStore>>,
+            Arc<Mutex<HashMap<ToolCallId, (String, String)>>>,
+        ) -> Box<dyn EffectExecutor>
+        + Send,
+>;
 
 /// The channels and policy through which a session reaches its person: the
 /// session's own user executor and every child it spawns share them.

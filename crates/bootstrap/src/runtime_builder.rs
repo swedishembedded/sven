@@ -38,26 +38,8 @@ use tokio::sync::mpsc;
 
 use crate::context::{BuiltinTools, RuntimeContext, ToolSetProfile};
 use crate::registry::{build_tool_registry_with_integrations, IntegrationProviders};
-use crate::session_executor::{self, ExecutorParts, UserGates};
+use crate::session_executor::{self, ExecutorParts, ToolExecutorFactory, UserGates};
 use crate::{context_wiring::ContextWiring, instruction_wiring::InstructionWiring};
-
-/// Builds the executor installed in the composite's **tool slot** (`CallTool`),
-/// given the `TurnExecutor`'s shared conversation store and `call_id → thread`
-/// registry.
-///
-/// Installing a custom tool executor this way - instead of
-/// [`RuntimeBuilder::with_effect_executor`] - keeps every other default
-/// executor (turn/user/timer/audit) wired; only tool dispatch is
-/// replaced. A deployment can pass a factory that shares the store with its
-/// own executor so tool results append to the right thread. See
-/// [`RuntimeBuilder::with_tool_executor_override`].
-pub type ToolExecutorFactory = Box<
-    dyn FnOnce(
-            Arc<std::sync::Mutex<ThreadStore>>,
-            Arc<std::sync::Mutex<std::collections::HashMap<ToolCallId, (String, String)>>>,
-        ) -> Box<dyn EffectExecutor>
-        + Send,
->;
 
 pub use crate::session_handles::{KernelChannels, RuntimeHandle, SessionBundle};
 

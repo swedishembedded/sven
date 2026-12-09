@@ -73,9 +73,8 @@ pub use registry::{
     build_cli_tool_registry, build_tool_registry, build_tool_registry_with_integrations,
     detached_tool_registry, IntegrationProviders,
 };
-pub use runtime_builder::{
-    KernelChannels, RuntimeBuilder, RuntimeHandle, SessionBundle, ToolExecutorFactory,
-};
+pub use runtime_builder::{KernelChannels, RuntimeBuilder, RuntimeHandle, SessionBundle};
+pub use session_executor::ToolExecutorFactory;
 pub use supervisor::{SessionId, SessionSupervisor};
 pub use sven_kernel::{BarrierWait, DispatchBarrier};
 pub use sven_mcp_client::McpManager;
