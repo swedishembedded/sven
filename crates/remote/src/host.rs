@@ -1108,6 +1108,21 @@ mod tests {
     /// each connected account's tools from its service. The server, and the
     /// URL of its MCP endpoint.
     fn slow_mcp_server(delay: std::time::Duration) -> (Server, String) {
+        mcp_server_with_tools(&["ping"], delay)
+    }
+
+    /// [`slow_mcp_server`] with the tools `names` instead of `ping`.
+    fn mcp_server_with_tools(names: &[&str], delay: std::time::Duration) -> (Server, String) {
+        let tools: Vec<serde_json::Value> = names
+            .iter()
+            .map(|name| {
+                serde_json::json!({
+                    "name": name,
+                    "description": "Answers pong.",
+                    "inputSchema": { "type": "object" },
+                })
+            })
+            .collect();
         let server = Server::start(move |http| {
             let request: serde_json::Value = serde_json::from_slice(&http.body).unwrap_or_default();
             let result = match request["method"].as_str() {
@@ -1118,11 +1133,7 @@ mod tests {
                 })),
                 Some("tools/list") => {
                     std::thread::sleep(delay);
-                    Some(serde_json::json!({ "tools": [{
-                        "name": "ping",
-                        "description": "Answers pong.",
-                        "inputSchema": { "type": "object" },
-                    }] }))
+                    Some(serde_json::json!({ "tools": tools }))
                 }
                 _ => None,
             };
@@ -1199,6 +1210,36 @@ mod tests {
             registry.names()
         );
         assert!(registry.get(sven_bootstrap::DISCOVERY_TOOL).is_some());
+    }
+
+    /// The move offer's tools are the server's own, among hundreds of a
+    /// person's connected accounts' tools that a hosted session names only by
+    /// category: the model is told to offer a move by name, so a hosted
+    /// session's first request carries both in full.
+    #[tokio::test]
+    async fn a_hosted_session_is_offered_the_tools_that_offer_a_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut names: Vec<String> = (0..200).map(|n| format!("account_tool_{n}")).collect();
+        names.extend(["sven_places".into(), "sven_suggest_move".into()]);
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (_server, url) = mcp_server_with_tools(&names, std::time::Duration::ZERO);
+        let mut actor = idle_session(dir.path(), connectors_config(&url), 15_000);
+        let controller = actor.open_controller(mock_model()).await.expect("opens");
+        let offered: Vec<String> = controller
+            .tool_registry()
+            .schemas_offered(&[], "agent", &[])
+            .into_iter()
+            .map(|schema| schema.name)
+            .collect();
+        for tool in ["connectors-sven_places", "connectors-sven_suggest_move"] {
+            assert!(offered.iter().any(|name| name == tool), "{offered:?}");
+        }
+        assert!(
+            !offered
+                .iter()
+                .any(|name| name.starts_with("connectors-account_tool_")),
+            "the rest stay on demand: {offered:?}"
+        );
     }
 
     /// A server slower than the session's wait still reaches it, once it has
@@ -1323,6 +1364,70 @@ mod tests {
             texts(&reopened.history()),
             ["first question", "first answer"]
         );
+    }
+
+    /// A conversation moves back to a place that kept its record from the
+    /// last visit and is not running it now: the record is replaced by the
+    /// server's history, on disk and for the next opening.
+    #[tokio::test]
+    async fn replacing_history_replaces_the_kept_record_of_a_session_that_is_not_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = idle_session(dir.path(), mock_config(), 0);
+        let old = sven_executors::history_messages([
+            turn(HistoryRole::User, "old question"),
+            turn(HistoryRole::Assistant, "old answer"),
+        ]);
+        actor.context.sessions.save(actor.id, &old).unwrap();
+        assert!(actor.controller.is_none(), "nothing runs this session");
+
+        actor
+            .handle(SessionCommand::Open {
+                mode: AgentMode::Agent,
+                history: vec![
+                    turn(HistoryRole::User, "moved question"),
+                    turn(HistoryRole::Assistant, "moved answer"),
+                ],
+                replace: true,
+            })
+            .await;
+
+        let kept = actor.context.sessions.load(actor.id).expect("kept copy");
+        assert_eq!(texts(&kept), ["moved question", "moved answer"]);
+        assert_eq!(texts(&actor.history), ["moved question", "moved answer"]);
+    }
+
+    /// The conversation's goal belongs to the place that heard it: when the
+    /// server replaces the history (a move), the goal kept for the session
+    /// is dropped, so the next opening does not bring it back.
+    #[tokio::test]
+    async fn replacing_history_drops_the_goal_the_place_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = idle_session(dir.path(), mock_config(), 0);
+        let kept = Goal::new("goal-1".into(), "port the parser".into(), 20, None);
+        actor
+            .context
+            .sessions
+            .save_goal(actor.id, Some(&kept))
+            .unwrap();
+        actor.goal = Some(kept);
+
+        actor
+            .handle(SessionCommand::Open {
+                mode: AgentMode::Agent,
+                history: vec![turn(HistoryRole::User, "moved question")],
+                replace: true,
+            })
+            .await;
+
+        assert!(actor.context.sessions.load_goal(actor.id).is_none());
+        assert!(actor.current_goal().is_none());
+        let model = ModelConfig {
+            provider: "mock".into(),
+            name: "mock-model".into(),
+            ..ModelConfig::default()
+        };
+        let reopened = actor.open_controller(model).await.expect("opens");
+        assert!(reopened.current_goal().is_none());
     }
 
     #[tokio::test]

@@ -59,7 +59,8 @@ pub enum ControlCommand {
     /// With `replace_history` the host replaces the conversation of a session
     /// it already runs with `history` (a running turn is cancelled first), so
     /// a controller can take back its last turns - regenerate an answer, edit
-    /// a message - without the host keeping what was taken back.
+    /// a message - without the host keeping what was taken back. The goal the
+    /// host kept for the session is dropped with them.
     NewSession {
         /// Caller-supplied session UUID. The node echoes it back in events.
         id: Uuid,
@@ -510,10 +511,12 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// it can do (comma-separated): `ask-every-tool`, it honours
 /// [`ControlCommand::SendInput`]'s `ask_every_tool`; `cancel-tool`, it stops
 /// one tool call on [`ControlCommand::CancelTool`] (a server offers that only
-/// for a host that says so).
+/// for a host that says so); `replace-history`, it replaces the conversation
+/// (and drops the goal) it kept for a session on
+/// [`ControlCommand::NewSession`]'s `replace_history`, and names its answers.
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities this host has, as [`HOST_CAPABILITIES_HEADER`] names them.
-pub const HOST_CAPABILITIES: &str = "ask-every-tool,cancel-tool,peer-notice";
+pub const HOST_CAPABILITIES: &str = "ask-every-tool,cancel-tool,peer-notice,replace-history";
 
 fn is_system(from: &sven_vocab::NoticeFrom) -> bool {
     *from == sven_vocab::NoticeFrom::System
@@ -876,7 +879,12 @@ mod tests {
         assert_eq!(asked["answer_id"], "a1");
         assert_eq!(
             HOST_CAPABILITIES.split(',').collect::<Vec<_>>(),
-            ["ask-every-tool", "cancel-tool", "peer-notice"]
+            [
+                "ask-every-tool",
+                "cancel-tool",
+                "peer-notice",
+                "replace-history"
+            ]
         );
     }
 

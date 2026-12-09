@@ -23,7 +23,7 @@ impl SessionActor {
     /// session the host never ran). A turn still running is cancelled and the
     /// live session let go; the next input opens a new one on `history`. The
     /// kept copy is replaced too, so a restart does not bring the old turns
-    /// back. Events the cancelled turn had not delivered yet are dropped: they
+    /// back, and so is its goal. Events the cancelled turn had not delivered yet are dropped: they
     /// would otherwise end the answer started next.
     pub(super) async fn replace_conversation(&mut self, mode: AgentMode, history: Vec<Message>) {
         if let Some(controller) = self.controller.take() {
@@ -46,6 +46,10 @@ impl SessionActor {
         self.mode = mode;
         self.unfinished = None;
         self.history = history;
+        // The goal belongs to the place that heard it: a conversation that
+        // arrives here with a new history does not bring its goal along, and
+        // one kept from an earlier visit must not come back with it.
+        self.keep_goal(None);
         if self.closed {
             return;
         }

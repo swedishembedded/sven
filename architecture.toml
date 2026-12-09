@@ -635,3 +635,6 @@ lines = 1022
 [[allow.large_file]]
 path = "crates/machines/src/machines/loop_core.rs"
 lines = 844
+[[allow.large_file]]
+path = "crates/remote/src/host.rs"
+lines = 811

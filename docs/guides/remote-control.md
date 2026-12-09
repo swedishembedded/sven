@@ -231,6 +231,24 @@ told it was interrupted and may or may not have taken effect. Retrying the
 answer at the server continues it from where it stopped instead of starting
 over.
 
+### Moving a conversation
+
+A server can move a conversation from one place to another (hosted, a computer
+running `sven rc`, a cloud environment), at the person's word or after the
+agent offered it. The new place's host is sent the conversation with
+`new_session` and `replace_history`, and says `replace-history` among its
+capabilities (`x-sven-capabilities`) when it replaces what it kept for the
+session; a server moves a conversation only to a host that says so.
+
+What comes along: the conversation's last turns as text (tool calls and
+results, sub-agents and anything beyond the bounds the server sends are not
+in it, only what the agent wrote about them), the model, and the
+conversation's files, which the server attaches to the first turn. What stays
+behind: anything only on the old place's disk, and the goal. The host drops
+the goal it kept for the session when it replaces the history, so a
+conversation that returns to a place it was once at does not bring back the
+goal it left there. The new place reads the whole conversation again, so the
+first answer there can take longer and cost more.
 
 ### From an editor
 

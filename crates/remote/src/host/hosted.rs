@@ -50,7 +50,9 @@ pub const HOSTED_SYSTEM_PROMPT: &str = "You are sven, a helpful assistant. Answe
      pages; say which sources you used. You can run other models (image, speech, vision, music) \
      with `models`, `model_schema` and `run_model`; what they make is shown in the conversation, \
      and you pass a file on to the next model by its handle. You have no access to the person's \
-     computer or files beyond those of this conversation.";
+     computer or files beyond those of this conversation. When the task needs a computer, offer \
+     to move the conversation there with `sven_suggest_move` (`sven_places` lists the person's \
+     places); the person decides.";
 
 /// What a session works with. On a person's computer: the project it runs in,
 /// whose root, git state and context file the built-in prompt describes, with
@@ -234,6 +236,15 @@ mod tests {
     /// what each request carries alone, even where a configuration says Full.
     /// A hosted host's skill tool never names where anything is on the
     /// server, whatever its configuration file says.
+    /// The agent offers a move in one sentence of its prompt: when the task
+    /// needs a computer, it says so with `sven_suggest_move`, and the person
+    /// decides.
+    #[test]
+    fn the_hosted_prompt_names_the_offer_to_move_the_conversation() {
+        assert!(HOSTED_SYSTEM_PROMPT.contains("sven_suggest_move"));
+        assert!(HOSTED_SYSTEM_PROMPT.contains("sven_places"));
+    }
+
     #[test]
     fn a_hosted_host_hides_where_its_skills_are() {
         let mut config: Config = serde_yaml::from_str("tools: {}\n").unwrap();
