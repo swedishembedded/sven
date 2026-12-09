@@ -5856,7 +5856,6 @@ dependencies = [
  "sven-vocab",
  "tempfile",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -5954,7 +5953,6 @@ dependencies = [
  "sven-vocab",
  "tempfile",
  "tokio",
- "tracing",
 ]
 
 [[package]]
