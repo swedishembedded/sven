@@ -49,7 +49,7 @@ pub(crate) const TIP_WINDOW_BYTES: u64 = 64 * 1024;
 /// A file whose first line is longer than this is treated as **not** legacy:
 /// rotating a file aside is destructive, so an inconclusive read must never
 /// trigger it.
-const LEGACY_PROBE_BYTES: u64 = 1024 * 1024;
+pub(crate) const LEGACY_PROBE_BYTES: u64 = 1024 * 1024;
 
 /// Determines the hash the next appended line must chain from, repairing the
 /// file tail if needed. **Must be called with the log's advisory lock held.**

@@ -622,48 +622,52 @@ mod tests {
     /// paths degrade quadratically in the number of records and the resident
     /// memory of a single append grows without bound.
     ///
-    /// The assertion is relative (big-file appends vs. empty-file appends) so
-    /// it calibrates itself to the host instead of pinning a wall-clock
-    /// budget, with a floor so timer noise on a fast machine cannot make it
-    /// flaky.
+    /// The assertion is on the bytes an append reads, which no load on the
+    /// host changes: its head and tail windows, where a rescan reads the
+    /// whole history every time.
     #[test]
+    #[cfg(target_os = "linux")]
     fn appending_does_not_rescan_existing_history() {
-        use std::time::{Duration, Instant};
-
         const APPENDS: usize = 100;
         const HISTORY: usize = 4_000;
+
+        /// The bytes this thread has read through system calls so far.
+        fn read_so_far() -> u64 {
+            let io = std::fs::read_to_string("/proc/thread-self/io").unwrap();
+            io.lines()
+                .find_map(|line| line.strip_prefix("rchar: "))
+                .and_then(|n| n.trim().parse().ok())
+                .expect("the kernel counts the thread's reads")
+        }
 
         // ~1 KiB per entry, so HISTORY entries make a multi-megabyte file.
         let payload = "x".repeat(1024);
         let entry = |i: usize| serde_json::json!({ "i": i, "payload": payload });
 
         let dir = tempfile::TempDir::new().unwrap();
-
-        // Baseline: appends against a chain that stays near-empty.
-        let small = dir.path().join("small.jsonl");
-        let started = Instant::now();
-        for i in 0..APPENDS {
-            append_chain(&small, vec![entry(i)]).unwrap();
-        }
-        let small_elapsed = started.elapsed();
-
-        // Same appends against a chain with a long history in front of them.
         let big = dir.path().join("big.jsonl");
         append_chain(&big, (0..HISTORY).map(entry).collect()).unwrap();
-        let started = Instant::now();
+        let history = std::fs::metadata(&big).unwrap().len();
+
+        // An append reads the head of the log (is it of the legacy format?)
+        // and its tail (the tip), never what lies between: what each append
+        // reads, not how long it takes, tells a tip lookup from a rescan.
+        let per_append_bound = tip::LEGACY_PROBE_BYTES + 2 * tip::TIP_WINDOW_BYTES;
+        assert!(
+            history > 2 * per_append_bound,
+            "the history outgrows the bound"
+        );
+        let before = read_so_far();
         for i in 0..APPENDS {
             append_chain(&big, vec![entry(i)]).unwrap();
         }
-        let big_elapsed = started.elapsed();
+        let per_append = (read_so_far() - before) / APPENDS as u64;
 
         assert_eq!(verify_chain(&big).unwrap(), HISTORY + APPENDS);
-
-        let budget = std::cmp::max(small_elapsed * 8, Duration::from_millis(400));
         assert!(
-            big_elapsed <= budget,
-            "appending behind {HISTORY} records took {big_elapsed:?}, but the same \
-             {APPENDS} appends on an empty chain took {small_elapsed:?} (budget \
-             {budget:?}) — the tip lookup is rescanning the whole log"
+            per_append < per_append_bound,
+            "an append behind {HISTORY} records ({history} bytes) read {per_append} \
+             bytes: the tip lookup is rescanning the whole log"
         );
     }
 }
