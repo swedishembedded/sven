@@ -12,7 +12,22 @@ use sven_tool_api::tool::{Tool, ToolCall, ToolDisplay, ToolOutput};
 
 use crate::provenance::{attach_web_provenance, now_unix};
 
-use crate::config::SvenEndpoint;
+/// A sven service's API: the base URL its OpenAI-compatible routes live
+/// under (`https://host/v1`) and the key that authenticates them.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SvenEndpoint {
+    pub base_url: String,
+    pub api_key: String,
+}
+
+impl std::fmt::Debug for SvenEndpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SvenEndpoint")
+            .field("base_url", &self.base_url)
+            .field("api_key", &"<redacted>")
+            .finish()
+    }
+}
 
 /// Where a search goes.
 #[derive(Debug, Clone, PartialEq, Eq)]

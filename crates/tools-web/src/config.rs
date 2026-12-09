@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::web_fetch::DEFAULT_MAX_CHARS;
-use crate::web_search::SearchBackend;
+use crate::web_search::{SearchBackend, SvenEndpoint};
 use crate::{HttpRequestTool, WebFetchTool, WebSearchTool};
 
 /// Which service `web_search` asks.
@@ -28,23 +28,6 @@ pub enum SearchProvider {
     Sven,
     /// Brave Search, with `api_key` or `BRAVE_API_KEY`.
     Brave,
-}
-
-/// A sven service's API: the base URL its OpenAI-compatible routes live
-/// under (`https://host/v1`) and the key that authenticates them.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SvenEndpoint {
-    pub base_url: String,
-    pub api_key: String,
-}
-
-impl std::fmt::Debug for SvenEndpoint {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SvenEndpoint")
-            .field("base_url", &self.base_url)
-            .field("api_key", &"<redacted>")
-            .finish()
-    }
 }
 
 /// The `tools.web.search` section.

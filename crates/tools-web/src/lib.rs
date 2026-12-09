@@ -19,12 +19,12 @@ pub mod read_lints;
 pub mod web_fetch;
 pub mod web_search;
 
-pub use config::{LintsConfig, SearchProvider, SvenEndpoint, WebConfig, WebSearchConfig};
+pub use config::{LintsConfig, SearchProvider, WebConfig, WebSearchConfig};
 pub use grep::GrepTool;
 pub use http_request::HttpRequestTool;
 pub use read_lints::ReadLintsTool;
 pub use web_fetch::WebFetchTool;
-pub use web_search::{SearchBackend, WebSearchTool};
+pub use web_search::{SearchBackend, SvenEndpoint, WebSearchTool};
 
 // ─── OutputCategory contract tests ───────────────────────────────────────────
 //
