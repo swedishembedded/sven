@@ -109,7 +109,6 @@ pub async fn relay(_listener: TcpListener, socket: &Path) -> anyhow::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
     fn a_container_host_has_the_hosted_tools_a_shell_and_files_and_the_proxy_decides_the_network() {
@@ -128,8 +127,10 @@ mod tests {
         assert!(!config.tools.web.public_only);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn the_relay_passes_a_connection_through_to_the_socket() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("egress.sock");
         let server = tokio::net::UnixListener::bind(&socket).unwrap();

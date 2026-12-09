@@ -27,7 +27,7 @@ pub(crate) use models::parse_models_response;
 use probe::derive_server_root;
 #[cfg(test)]
 use request::build_openai_messages;
-#[cfg(feature = "dbus")]
+#[cfg(all(target_os = "linux", feature = "dbus"))]
 pub(crate) use request::messages_text;
 pub(crate) use request::{build_openai_messages_with, function_tool};
 use stream::{decode_events, decode_whole};

@@ -184,6 +184,7 @@ mod tests {
     /// binary in the workspace while reaching nothing else. Its kit (Node,
     /// `rea-agents`, Ghidra, a JDK and an ELF `target`, all pinned) is
     /// fetched by `make test/harness/toolkit`, which runs this.
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     #[ignore = "needs the pinned REA kit: make test/harness/toolkit"]
     async fn a_confined_toolkit_decompiles_a_binary_in_the_workspace() {

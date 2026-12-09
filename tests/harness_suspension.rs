@@ -15,6 +15,9 @@
 //! repositories under verifiable control then you can procure our services
 //! by sending an email to info@swedishembedded.com.
 
+// Every spec here stops a run with a Unix signal.
+#![cfg(unix)]
+
 mod harness_support;
 
 use std::path::{Path, PathBuf};
@@ -27,7 +30,6 @@ fn coding_resume() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/harness/coding-resume")
 }
 
-#[cfg(unix)]
 #[test]
 fn a_terminated_coding_run_leaves_a_checkpoint_that_resume_completes() {
     use std::process::Stdio;
@@ -82,7 +84,6 @@ fn a_terminated_coding_run_leaves_a_checkpoint_that_resume_completes() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn tool_calls_are_reported_while_the_next_model_turn_is_still_running() {
     use std::io::{BufRead, BufReader};
@@ -134,7 +135,6 @@ const SWEEP_INPUT: &str = r#"{"modules": [{"name": "a"}, {"name": "b"}]}"#;
 /// A run that is killed without a chance to react (SIGKILL, an OOM kill)
 /// leaves the checkpoint of its last completed item, and resuming it does
 /// not work on that item again.
-#[cfg(unix)]
 #[test]
 fn a_killed_sweep_resumes_at_the_item_it_was_on() {
     use std::process::Stdio;
@@ -216,7 +216,6 @@ fn a_killed_sweep_resumes_at_the_item_it_was_on() {
 
 /// A run killed in the middle of a sweep has already written the trace
 /// records so far and the conversations of the items it finished.
-#[cfg(unix)]
 #[test]
 fn a_killed_sweep_leaves_its_trace_and_the_finished_items_conversations() {
     use std::process::Stdio;
@@ -274,7 +273,6 @@ fn a_killed_sweep_leaves_its_trace_and_the_finished_items_conversations() {
 
 /// A step is reported when it begins, not when it ends: with the model
 /// stalled on its first turn, the step's start is already on stderr.
-#[cfg(unix)]
 #[test]
 fn a_step_is_reported_as_started_while_its_model_turn_is_still_running() {
     use std::io::{BufRead, BufReader};

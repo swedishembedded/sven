@@ -11,8 +11,11 @@
 
 pub mod http;
 
+#[cfg(unix)]
 use std::io::Write as _;
+#[cfg(unix)]
 use std::path::Path;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 
 /// Writes `content` to `path` as an executable (mode 0755) that a test can

@@ -19,7 +19,7 @@ mod harness_support;
 
 use harness_support::cli::{code, fixtures, run, sample, stderr, stdout_json, sven};
 use harness_support::{report, serve, setup, write, Turn};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 #[test]
 fn validate_reports_valid_and_invalid_with_exit_codes() {
@@ -275,7 +275,7 @@ fn a_deadline_suspends_with_exit_3_and_writes_a_checkpoint_that_resume_completes
     assert_eq!(code(&out), 0, "{}", stderr(&out));
     let report = report(&out);
     assert_eq!(report["status"], "completed");
-    assert_eq!(report["output"], json!({"status": "written"}));
+    assert_eq!(report["output"], serde_json::json!({"status": "written"}));
 }
 
 #[cfg(unix)]
