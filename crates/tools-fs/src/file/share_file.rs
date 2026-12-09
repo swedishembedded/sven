@@ -273,7 +273,9 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    /// On tokio's paused clock the 40 ms reminders come strictly before the
+    /// 150 ms share ends, however loaded the host.
+    #[tokio::test(start_paused = true)]
     async fn a_long_share_says_it_is_still_at_work() {
         let work = tempfile::tempdir().unwrap();
         std::fs::write(work.path().join("build.tar.gz"), "x").unwrap();
