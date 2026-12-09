@@ -23,6 +23,7 @@ mod limiter;
 mod locate;
 mod manifest;
 mod names;
+mod options;
 mod page;
 mod pages;
 mod picture;
@@ -39,10 +40,7 @@ pub mod testing;
 
 pub use backend::{DocumentBackend, DocumentSource, HayroBackend, RenderedPage};
 pub use batch::{batch_separator, MAX_PAGES_PER_REQUEST};
-pub use convert::{
-    ConvertOptions, Converter, LayoutMode, OcrMode, PageCounts, Progress, Report,
-    DEFAULT_LAYOUT_PROMPT, DEFAULT_PROMPT,
-};
+pub use convert::{Converter, PageCounts, Progress, Report};
 pub use error::DocumentError;
 pub use layout::{
     column_count, merge_runs, reading_order, DeepseekGrounding, LayoutParser, Region,
@@ -50,6 +48,7 @@ pub use layout::{
 pub use locate::{find as find_text, outline, outline_matches, OutlineEntry, PageHit};
 pub use manifest::{manifest_path, LayoutInfo, Manifest, Method, PageRecord, Status};
 pub use names::{match_model, Candidate, MatchError};
+pub use options::{ConvertOptions, LayoutMode, OcrMode, DEFAULT_LAYOUT_PROMPT, DEFAULT_PROMPT};
 pub use pages::parse_selection;
 pub use picture::{PictureBackend, PICTURE_DPI, PICTURE_FORMATS};
 pub use quality::{assess as assess_native_text, TextQuality};

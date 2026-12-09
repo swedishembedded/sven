@@ -408,9 +408,9 @@ The report is assembled from the gate grid and the recovery section (gates::grid
 
 [[allow.module_cycle]]
 crate = "sven-document"
-modules = ["batch", "convert", "page", "request"]
+modules = ["batch", "page", "request"]
 why = """
-The converter's stages call each other both ways: convert runs pages and batches, a page reads the ConvertOptions and Batching it runs under, a batch processes pages, and a request is asked with the page's PageContext.
+The converter's stages call each other both ways: a page reads the Batching it runs under, a batch processes pages, and a request is asked with the page's PageContext.
 """
 
 [[allow.module_cycle]]

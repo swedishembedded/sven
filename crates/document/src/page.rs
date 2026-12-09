@@ -13,11 +13,11 @@ use tokio::sync::Semaphore;
 
 use crate::backend::{DocumentSource, RenderedPage};
 use crate::batch::Batching;
-use crate::convert::{ConvertOptions, LayoutMode, OcrMode};
 use crate::error::DocumentError;
 use crate::layout::{merge_runs, reading_order, LayoutParser, Region};
 use crate::limiter::Limiter;
 use crate::manifest::{sha256_hex, LayoutInfo, Method, PageRecord, Status};
+use crate::options::{ConvertOptions, LayoutMode, OcrMode};
 use crate::quality::plausible_share;
 use crate::request::ask_patiently;
 use crate::validate::{check, clean, Problem};
