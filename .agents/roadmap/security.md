@@ -23,3 +23,7 @@ the session's configured model only.
   (today: run it in a container with only the project mounted).
 - `start_server` without `--wide-access` refuses only model-spelled commands;
   a discovered server command comes from project files.
+- TLS has no post-quantum key exchange: `ring`, the one provider sven links
+  (`sven-http`), offers none, and rustls deprecates it for that. aws-lc-rs
+  offers X25519MLKEM768 but builds AWS-LC from C on every release target;
+  switching needs its musl, Windows and macOS builds proven first.

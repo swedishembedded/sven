@@ -27,7 +27,14 @@ pub fn ensure_crypto_provider() {
     {
         static INSTALL: std::sync::Once = std::sync::Once::new();
         INSTALL.call_once(|| {
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            // rustls 0.23.48 deprecates `ring`'s provider for lacking a
+            // post-quantum key exchange, with no undeprecated way to build
+            // it. The other provider, aws-lc-rs, compiles AWS-LC from C for
+            // every target sven ships (musl, Windows, macOS), so the switch
+            // is its own decision, recorded in .agents/roadmap/security.md.
+            #[expect(deprecated, reason = "ring is sven's one TLS provider")]
+            let provider = rustls::crypto::ring::default_provider();
+            let _ = provider.install_default();
         });
     }
 }

@@ -117,7 +117,7 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 async-trait  = "0.1.92"
 futures      = "0.3"
 reqwest      = { version = "0.13", features = ["json", "stream", "rustls-no-provider", "gzip", "query", "form"], default-features = false }
-rustls       = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls       = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 html2text    = "0.12"
 clap         = { version = "4", features = ["derive", "env", "string"] }
 clap_complete = "4"
