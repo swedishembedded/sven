@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.3.0] - 2026-12-09
+
 ### Added
 - **auth**: `sven auth login --json` signs sven in for a program that does it for the person (an editor): JSON lines on standard output (`open`, `code`, `message`, `signed_in`, `error`) and the pasted code on standard input; the sign-in is the one `sven auth login` runs and is saved in the same place.
 
