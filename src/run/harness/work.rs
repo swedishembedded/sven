@@ -399,7 +399,7 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
             api_key: Some(client.login.token.clone()),
             ..sven_model_drivers::ModelConfig::default()
         };
-        Ok(Arc::from(sven_model_drivers::from_config(&config)?))
+        sven_bootstrap::model_provider::unprobed(&config)
     };
     // The package's tools are found by the run's commands through the tools'
     // own configuration; this process's environment is not touched.

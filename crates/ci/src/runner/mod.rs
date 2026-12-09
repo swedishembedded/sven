@@ -489,7 +489,7 @@ impl CiRunner {
         // fails fast with the same error the legacy runner surfaced before
         // constructing the agent. The kernel session (re)builds the provider
         // from `model_cfg` per turn.
-        let _ = sven_model_drivers::from_config(&model_cfg)
+        sven_bootstrap::model_provider::unprobed(&model_cfg)
             .context("failed to initialise model provider")?;
 
         write_stderr(&format!(
@@ -861,11 +861,10 @@ impl CiRunner {
                 frontmatter.models.as_ref(),
             );
             if let Some(model_str) = &effective_model_str {
-                let step_model_cfg = self.config.resolve_model(model_str);
                 // Validate the override builds before switching; on failure keep
                 // the current model (mirrors the legacy runner's warn-and-continue).
-                match sven_model_drivers::from_config(&step_model_cfg) {
-                    Ok(_) => {
+                match sven_bootstrap::model_provider::for_spec(&self.config, model_str) {
+                    Ok((step_model_cfg, _)) => {
                         agent.set_model_config(step_model_cfg);
                     }
                     Err(e) => {
@@ -926,6 +925,7 @@ impl CiRunner {
                 // modalities are what decide native vs. transcribed audio.
                 let model = agent
                     .model()
+                    .await
                     .context("failed to initialise model provider for --attach")?;
                 Some(
                     build_attachment_parts(&step_content, &paths, &model, &self.config.tools.asr)

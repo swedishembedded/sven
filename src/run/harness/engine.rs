@@ -286,12 +286,12 @@ impl Assembly {
             // Probed: the server's own context window is learned up front, so
             // a conversation is summarised before it outgrows the window
             // rather than trimmed when the server refuses it.
-            let client = sven_sdk::drivers::from_config_probed(model)
+            let client = sven_bootstrap::model_provider::probed(model)
                 .await
                 .map_err(|e| usage(format!("cannot build the model client: {e:#}")))?;
             // The client holds the key; the engine's configuration does not.
             model.api_key = None;
-            builder = builder.model_provider(Arc::from(client));
+            builder = builder.model_provider(client);
         } else {
             // No agent step exists to ask it; without one the run would
             // build a model from the default configuration, and fail for
@@ -303,7 +303,7 @@ impl Assembly {
             role_config.provider = role.provider;
             role_config.name = role.model;
             role_config.api_key = role.api_key;
-            let client = sven_sdk::drivers::from_config_probed(&role_config)
+            let client = sven_bootstrap::model_provider::probed(&role_config)
                 .await
                 .map_err(|e| {
                     usage(format!(
@@ -311,7 +311,7 @@ impl Assembly {
                         role.role
                     ))
                 })?;
-            builder = builder.model_role(role.role, Arc::from(client));
+            builder = builder.model_role(role.role, client);
         }
         if let Some(endpoint) = self.media {
             builder = builder

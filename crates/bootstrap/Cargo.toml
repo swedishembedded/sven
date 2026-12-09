@@ -99,6 +99,7 @@ serde_yaml = { workspace = true }
 sven-tools-media = { path = "../tools-media", features = ["fake-server"] }
 tempfile = { workspace = true }
 sven-model-mock = { path = "../model-mock" }
+sven-test-support = { path = "../test-support" }
 # tests/memory_import.rs writes a database in the previous store's format and
 # reads the result back; it is built only with the `memory` feature.
 rusqlite = { workspace = true }

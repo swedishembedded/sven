@@ -377,16 +377,16 @@ impl SessionController {
     ///
     /// # Errors
     /// When the configured model's provider cannot be built.
-    pub fn side_model(&self) -> anyhow::Result<Box<dyn sven_model::ModelProvider>> {
+    pub fn side_model(&self) -> anyhow::Result<Arc<dyn sven_model::ModelProvider>> {
         if let Some(provider) = self
             .options
             .provider_factory
             .as_ref()
             .and_then(|factory| factory(&self.spec.model, self.spec.permissions))
         {
-            return Ok(provider);
+            return Ok(Arc::from(provider));
         }
-        sven_model_drivers::from_config(&self.spec.model)
+        sven_bootstrap::model_provider::unprobed(&self.spec.model)
     }
 
     /// Replaces the session with one running `spec`, carrying the

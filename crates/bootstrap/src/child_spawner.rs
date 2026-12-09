@@ -222,16 +222,10 @@ impl SdlcChildSpawner {
         let turn_abort_slot = Arc::new(tokio::sync::Mutex::new(None));
 
         let resolver_config = Arc::clone(&self.config);
-        // Deliberately `from_config`, not `from_config_probed`: `ModelResolver`
-        // (`sven_turn::stream_turn::ModelResolver`) is a synchronous `Fn`,
-        // called synchronously from `TurnExecutor::resolve_model`, and
-        // `from_config_probed` needs an `.await`. The primary session model IS
-        // probed (`runtime_builder.rs::build`); only a per-state/per-child
-        // model override (this path) is not.
+        // `ModelResolver` is a synchronous `Fn` called inside a running turn,
+        // so a per-state or per-child model is built unprobed.
         let model_resolver: sven_turn::ModelResolver = Arc::new(move |model_str: &str| {
-            let model_cfg = resolver_config.resolve_model(model_str);
-            let provider = sven_model_drivers::from_config(&model_cfg)?;
-            Ok(Arc::from(provider) as Arc<dyn sven_model::ModelProvider>)
+            Ok(crate::model_provider::for_spec(&resolver_config, model_str)?.1)
         });
 
         let turn_executor = TurnExecutor::new(

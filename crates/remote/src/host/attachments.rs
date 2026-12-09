@@ -187,7 +187,7 @@ impl SessionActor {
         let mcp = mcp.expect("opened above");
         // What the model takes, as its server lists it: an image goes to a
         // model that sees images, and stays a file for one that does not.
-        let opts = match sven_model_drivers::from_config_probed(&model).await {
+        let opts = match sven_bootstrap::model_provider::probed(&model).await {
             Ok(provider) => Some(AttachOptions::for_model(&*provider)),
             Err(e) => {
                 tracing::warn!(

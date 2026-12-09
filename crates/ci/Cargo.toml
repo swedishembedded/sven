@@ -28,5 +28,6 @@ futures        = { workspace = true }
 
 [dev-dependencies]
 sven-session-store   = { path = "../session-store" }
+sven-test-support    = { path = "../test-support" }
 async-trait  = { workspace = true }
 tempfile     = { workspace = true }

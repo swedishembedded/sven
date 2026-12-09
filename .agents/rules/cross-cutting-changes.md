@@ -171,7 +171,12 @@ act across the stack, never an interpreter escape hatch.
    budget) and `ConfigBoundedProvider` (`model-drivers/src/lib.rs`);
    `model-drivers/tests/it/provider_decorators.rs` catches one `Intercepted`
    misses.
-4. Nothing in `model-catalog`: models, limits and prices are what the
+4. A provider built from a configuration comes from
+   `bootstrap/src/model_provider.rs`: `probed` for what runs or judges the
+   session's model, `unprobed` only where nothing can wait for a server. No
+   other crate calls `from_config`/`from_config_probed` (the SDK's
+   `drivers` re-export is for embedders).
+5. Nothing in `model-catalog`: models, limits and prices are what the
    provider's endpoint serves. If its listing is not OpenAI-shaped
    (`listing: ModelListing::Unlisted`), the driver's `list_models` reads it
    into `ModelCatalogEntry` and records it with `listing::record`.

@@ -118,7 +118,7 @@ impl KernelAgent {
     /// held to the configuration's `tools.disabled` and `tools.only` as every
     /// session is.
     pub fn build_tool_registry(&self) -> anyhow::Result<Arc<ToolRegistry>> {
-        let model = sven_model_drivers::from_config(&self.model_cfg)
+        let model = sven_bootstrap::model_provider::unprobed(&self.model_cfg)
             .context("failed to initialise model provider")?;
         let profile = ToolSetProfile::Full {
             questions: sven_bootstrap::Questions::Unavailable,
@@ -133,7 +133,7 @@ impl KernelAgent {
         };
         let reg = detached_tool_registry(
             &config,
-            Arc::from(model),
+            model,
             Some(profile),
             self.runtime_ctx.to_agent_runtime(),
             Vec::new(),
@@ -236,15 +236,13 @@ impl KernelAgent {
         Ok(())
     }
 
-    /// Build an [`sven_model::ModelProvider`] for the agent's *current*
-    /// model config, for callers that need to inspect its modality support
-    /// (`--attach`'s native-vs-transcribed decision) before submitting a
-    /// turn. Mirrors the construction [`Self::build_tool_registry`] already
-    /// does for the same config.
-    pub fn model(&self) -> anyhow::Result<Arc<dyn sven_model::ModelProvider>> {
-        let model = sven_model_drivers::from_config(&self.model_cfg)
-            .context("failed to initialise model provider")?;
-        Ok(Arc::from(model))
+    /// The provider of the agent's *current* model config, built as the
+    /// session's own is (probed), for callers that inspect what it takes
+    /// (`--attach`'s native-vs-transcribed decision) before submitting a turn.
+    pub async fn model(&self) -> anyhow::Result<Arc<dyn sven_model::ModelProvider>> {
+        sven_bootstrap::model_provider::probed(&self.model_cfg)
+            .await
+            .context("failed to initialise model provider")
     }
 
     /// Drain one turn's event stream into `tx`, growing `history` via
@@ -274,6 +272,34 @@ const EVENT_CAPACITY: usize = 256;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--attach` decides with the model the session runs: a local server
+    /// configured without a model name is asked which one it serves, as the
+    /// session's own provider is.
+    #[tokio::test]
+    async fn the_attach_model_is_the_one_the_session_runs() {
+        use sven_test_support::http::{Response, Server};
+        let server = Server::start(|request| {
+            if request.path.starts_with("/v1/models") {
+                Response::json(200, r#"{"object":"list","data":[{"id":"served"}]}"#)
+            } else {
+                Response::json(404, "{}")
+            }
+        });
+        let agent = KernelAgent::new(
+            Arc::new(Config::default()),
+            RuntimeContext::default(),
+            AgentMode::Agent,
+            ModelConfig {
+                provider: "ollama".into(),
+                name: String::new(),
+                base_url: Some(format!("{}/v1", server.url())),
+                ..ModelConfig::default()
+            },
+        );
+        let model = agent.model().await.expect("the model builds");
+        assert_eq!(model.model_name(), "served");
+    }
 
     /// `--rerun-toolcalls` runs a recorded call only with a tool a session of
     /// the same configuration offers.

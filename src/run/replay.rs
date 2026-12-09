@@ -242,7 +242,7 @@ pub(crate) async fn run_replay_command(
     if list_only {
         return list(file);
     }
-    let model = sven_model_drivers::from_config_probed(&config.model)
+    let model = sven_bootstrap::model_provider::probed(&config.model)
         .await
         .context("building the model to replay against")?;
     replay(file, options, model.as_ref()).await

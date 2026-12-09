@@ -247,13 +247,12 @@ impl ConfigOcrModels {
             session: self.config.tools.media.session.clone(),
             ..sven_model_drivers::ModelConfig::default()
         };
-        let provider: Arc<dyn ModelProvider> = Arc::from(
-            sven_model_drivers::from_config_probed(&cfg)
+        let provider =
+            crate::model_provider::probed(&cfg)
                 .await
                 .map_err(|e| NoOcrModel::Unavailable {
                     reason: format!("model '{id}' cannot be set up: {e}"),
-                })?,
-        );
+                })?;
         if !provider.supports_images() {
             return Err(NoOcrModel::Unavailable {
                 reason: format!("model '{id}' does not read images"),
@@ -278,13 +277,12 @@ impl ConfigOcrModels {
             let cfg = self.config.resolve_model(spec);
             // What the model reads is its listing's to say (OpenRouter's
             // `input_modalities`), read when nothing else has said it.
-            let provider: Arc<dyn ModelProvider> = Arc::from(
-                sven_model_drivers::from_config_probed(&cfg)
+            let provider =
+                crate::model_provider::probed(&cfg)
                     .await
                     .map_err(|e| NoOcrModel::Unavailable {
                         reason: format!("model '{spec}' cannot be set up: {e}"),
-                    })?,
-            );
+                    })?;
             if !provider.supports_images() {
                 return Err(NoOcrModel::Unavailable {
                     reason: format!(

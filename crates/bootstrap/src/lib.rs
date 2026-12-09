@@ -40,7 +40,7 @@ mod instruction_wiring;
 pub mod kernel_bridge;
 mod mcp_setup;
 mod mode_policy;
-mod model_provider;
+pub mod model_provider;
 pub mod modes;
 mod questions;
 pub mod registry;
