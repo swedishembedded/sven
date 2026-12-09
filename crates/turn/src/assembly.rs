@@ -35,9 +35,7 @@
 //! asked for each candidate and may choose among the forms the policy allows.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
 
-use regex::Regex;
 use sven_chunks::{
     allowed_visibilities, content_digest, indicates_failure, render, tokens_of, ChunkDraft,
     ChunkId, ChunkKind, Focus, Lifetime, Provenance, RenderRequest, Sensitivity, Visibility,
@@ -46,6 +44,7 @@ use sven_model::{Message, MessageContent, Role, ToolResultContent};
 
 use crate::assembly_focus::window_focuses;
 use crate::assembly_supersede::replaced_results;
+pub use crate::evidence_kind::{classify, path_argument};
 use crate::ledger::canonical_json;
 
 /// Tokens of conversation a request may carry before results are demoted.
@@ -499,59 +498,4 @@ pub fn evidence(tool: &str, arguments: &str, turn: u32, kind: ChunkKind, raw: St
         },
         raw,
     }
-}
-
-/// Tools whose results are always sent as they are: what they return is
-/// what the model works from (a skill's instructions, a tool's definition,
-/// its own plan or a person's answer), and an expansion is never demoted.
-const NEVER_DEMOTED: &[&str] = &[
-    sven_chunks::EXPAND_TOOL_NAME,
-    "skill",
-    "tools",
-    "todo",
-    "ask_question",
-];
-
-/// What kind of evidence a tool's result is, or `None` when the result has no
-/// representation and is always sent as it is. A tool not named here (an MCP
-/// server's, a toolkit's) is [`ChunkKind::ToolOutput`]: its results can be as
-/// large as any command's, and are demoted the same way.
-#[must_use]
-pub fn classify(tool: &str, arguments: &str) -> Option<ChunkKind> {
-    if NEVER_DEMOTED.contains(&tool) {
-        return None;
-    }
-    match tool {
-        "read_file" => Some(ChunkKind::File),
-        "shell" => Some(if is_test_command(arguments) {
-            ChunkKind::TestResult
-        } else {
-            ChunkKind::CommandOutput
-        }),
-        "grep" | "find_file" | "web_fetch" | "web_search" | "read_lints" => {
-            Some(ChunkKind::CommandOutput)
-        }
-        "task" => Some(ChunkKind::SubagentFinding),
-        _ => Some(ChunkKind::ToolOutput),
-    }
-}
-
-fn is_test_command(arguments: &str) -> bool {
-    static TEST: OnceLock<Regex> = OnceLock::new();
-    let re = TEST.get_or_init(|| {
-        Regex::new(r"\b(cargo (test|nextest)|pytest|go test|npm (run )?test|bats|ctest|make (test|check))\b")
-            .expect("test command pattern is valid")
-    });
-    argument(arguments, "command").is_some_and(|c| re.is_match(&c))
-}
-
-/// The file a call names in its `path` (or `file_path`) argument.
-#[must_use]
-pub fn path_argument(arguments: &str) -> Option<String> {
-    argument(arguments, "path").or_else(|| argument(arguments, "file_path"))
-}
-
-fn argument(arguments: &str, key: &str) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_str(arguments).ok()?;
-    value.get(key)?.as_str().map(str::to_string)
 }

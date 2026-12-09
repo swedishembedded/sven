@@ -32,7 +32,8 @@ use sven_chunks::{
 };
 use sven_model::{Message, MessageContent, Role, ToolResultContent};
 
-use crate::assembly::{classify, evidence, path_argument, Evidence};
+use crate::assembly::{evidence, Evidence};
+use crate::evidence_kind::{classify, path_argument};
 
 /// Starts the recap message; also how an earlier recap is recognised.
 pub const RECAP_MARKER: &str = "[sven: session record]";

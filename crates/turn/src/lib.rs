@@ -19,6 +19,7 @@ mod assembly_focus;
 mod assembly_supersede;
 mod clock;
 mod compact;
+mod evidence_kind;
 mod fork;
 pub mod instruction_index;
 pub mod instructions;

@@ -26,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 use sven_chunks::{indicates_failure, ChunkId, ChunkKind};
 use sven_model::{Message, MessageContent, ToolResultContent};
 
-use crate::assembly::{classify, path_argument};
+use crate::evidence_kind::{classify, path_argument};
 
 /// Tools that change the file named by their `path` argument.
 const EDITING_TOOLS: [&str; 3] = ["write_file", "edit_file", "delete_file"];
