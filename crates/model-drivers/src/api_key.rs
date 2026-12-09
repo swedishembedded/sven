@@ -10,7 +10,8 @@
 //! A stored key is sent only to its provider's own endpoint. Configuration
 //! is also read from the working directory, so a `base_url` may come from a
 //! repository the user merely cloned; a key stored for OpenAI must never
-//! follow it to someone else's server. Another endpoint names its own key.
+//! follow it to someone else's server. Another endpoint names its own key,
+//! which is why the endpoint a config resolves to is decided here too.
 
 use crate::config::ModelConfig;
 use sven_model::registry;
@@ -33,10 +34,28 @@ pub fn provider_key(entry: &crate::config::ProviderEntry) -> Option<String> {
 /// driver's default. The URL [`provider_key`]'s key is meant for.
 #[must_use]
 pub fn provider_base_url(entry: &crate::config::ProviderEntry) -> Option<String> {
-    crate::discovery::effective_base_url(&ModelConfig {
+    effective_base_url(&ModelConfig {
         provider: entry.name.clone(),
         base_url: entry.base_url.clone(),
         ..ModelConfig::default()
+    })
+}
+
+/// The base URL a config resolves to: its own, else for `brain` the server
+/// running here (its connection record) and for `sven` the server signed in
+/// to, else the driver's default.
+pub(crate) fn effective_base_url(cfg: &ModelConfig) -> Option<String> {
+    cfg.base_url.clone().or_else(|| {
+        let running = match cfg.provider.as_str() {
+            "brain" => crate::brain_local::find(None).map(|b| b.base_url),
+            crate::sven_service::PROVIDER => crate::sven_service::signed_in().map(|s| s.base_url),
+            _ => None,
+        };
+        running.or_else(|| {
+            registry::get_driver(&cfg.provider)
+                .and_then(|m| m.default_base_url)
+                .map(str::to_string)
+        })
     })
 }
 

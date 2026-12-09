@@ -15,8 +15,8 @@
 
 use serde::Serialize;
 
+use crate::api_key::effective_base_url;
 use crate::config::ModelConfig;
-use crate::discovery::effective_base_url;
 use crate::reachable::{find, served_by, shown};
 
 /// How a check came out.

@@ -22,11 +22,9 @@ use serde::Serialize;
 use sven_model::registry::{self, ModelListing};
 use sven_model::{ServedModel, ServedModels};
 
-use crate::api_key::resolve_api_key;
+use crate::api_key::{effective_base_url, resolve_api_key};
 use crate::config::{ModelConfig, Providers};
-use crate::discovery::{
-    effective_base_url, fetch_served_models, is_local_endpoint, parse_served_models,
-};
+use crate::discovery::{fetch_served_models, is_local_endpoint, parse_served_models};
 
 /// How long a hosted provider may take to list its models.
 const HOSTED_TIMEOUT: Duration = Duration::from_secs(15);

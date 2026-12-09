@@ -24,9 +24,9 @@ use std::time::Duration;
 use sven_rt::Instant;
 
 use serde_json::Value;
-use sven_model::{registry, AdapterRef, ModelChange, ModelProvider, ServedModel, ServedModels};
+use sven_model::{AdapterRef, ModelChange, ModelProvider, ServedModel, ServedModels};
 
-use crate::api_key::resolve_api_key;
+use crate::api_key::{effective_base_url, resolve_api_key};
 use crate::{build_http_client, ModelConfig};
 
 /// Upper bound for one discovery request against a configured server.
@@ -180,24 +180,6 @@ pub(crate) fn is_local_endpoint(url: &str) -> bool {
         Ok(IpAddr::V6(ip)) => ip.is_loopback(),
         Err(_) => false,
     }
-}
-
-/// The base URL a config resolves to: its own, else for `brain` the server
-/// running here (its connection record) and for `sven` the server signed in
-/// to, else the driver's default.
-pub(crate) fn effective_base_url(cfg: &ModelConfig) -> Option<String> {
-    cfg.base_url.clone().or_else(|| {
-        let running = match cfg.provider.as_str() {
-            "brain" => crate::brain_local::find(None).map(|b| b.base_url),
-            crate::sven_service::PROVIDER => crate::sven_service::signed_in().map(|s| s.base_url),
-            _ => None,
-        };
-        running.or_else(|| {
-            registry::get_driver(&cfg.provider)
-                .and_then(|m| m.default_base_url)
-                .map(str::to_string)
-        })
-    })
 }
 
 // ── Change detection ──────────────────────────────────────────────────────────

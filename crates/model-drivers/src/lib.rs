@@ -413,7 +413,7 @@ fn build_inner(cfg: &ModelConfig) -> anyhow::Result<BuiltProvider> {
     // comes from the connection record it publishes.
     let with_brain;
     let cfg = match (cfg.provider.as_str(), &cfg.base_url) {
-        ("brain", None) => match discovery::effective_base_url(cfg) {
+        ("brain", None) => match api_key::effective_base_url(cfg) {
             Some(url) => {
                 with_brain = ModelConfig {
                     base_url: Some(url),
@@ -543,7 +543,7 @@ fn build_inner(cfg: &ModelConfig) -> anyhow::Result<BuiltProvider> {
                     known.join(", ")
                 )
             })?;
-            let base_url = discovery::effective_base_url(cfg).ok_or_else(|| {
+            let base_url = api_key::effective_base_url(cfg).ok_or_else(|| {
                 anyhow::anyhow!("the {other} provider requires base_url in config")
             })?;
             Box::new(OpenAICompatProvider::for_driver(
@@ -633,8 +633,7 @@ pub async fn from_config_probed(cfg: &ModelConfig) -> anyhow::Result<Box<dyn Mod
     let (inner, config_context_window, max_output_tokens) = build_inner(cfg)?;
     let inner: Arc<dyn ModelProvider> = Arc::from(inner);
     listing::settle_for_start(&inner, cfg).await;
-    let local =
-        discovery::effective_base_url(cfg).is_some_and(|u| discovery::is_local_endpoint(&u));
+    let local = api_key::effective_base_url(cfg).is_some_and(|u| discovery::is_local_endpoint(&u));
     let live = discovery::LiveState::new(&cfg.name, local);
     live.refresh(&*inner).await;
     Ok(run_budget::wrap(request_log::wrap(Box::new(

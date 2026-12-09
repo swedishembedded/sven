@@ -21,9 +21,10 @@ use sven_model::catalog::{self, ModelCatalogEntry};
 use sven_model::ModelProvider;
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::api_key::resolve_api_key;
+use crate::api_key::effective_base_url;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::discovery::{effective_base_url, is_local_endpoint};
+use crate::api_key::resolve_api_key;
+use crate::discovery::is_local_endpoint;
 use crate::ModelConfig;
 
 /// How long an endpoint may take to list its models.
