@@ -74,7 +74,7 @@ pub enum AcpCommands {
         disable_tools: Vec<String>,
 
         #[command(flatten)]
-        isolation: crate::isolation::IsolationFlags,
+        isolation: sven_frontend::isolation::IsolationFlags,
 
         /// Ignores `tools.preload`: the sessions of a delegated child start
         /// with only the core tools loaded, as the model that delegated to it

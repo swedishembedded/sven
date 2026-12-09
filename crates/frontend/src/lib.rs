@@ -42,6 +42,7 @@ pub mod agent;
 pub mod context_usage;
 pub mod controller;
 pub mod goal;
+pub mod isolation;
 pub mod markdown;
 pub mod projection;
 pub mod queue;

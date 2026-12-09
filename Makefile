@@ -386,13 +386,17 @@ endef
 ##   minimal assemblies (sven-bootstrap and sven-sdk without default features)
 ##   and the crates with feature-gated transports and media. The workspace
 ##   build unifies every feature on, so nothing else would ever compile them.
-##   One package per run: features unify across the packages of a run.
+##   Then the `sven` binary's `minimal` profile (the portable headless build
+##   CI cross-compiles). One package per run: features unify across the
+##   packages of a run.
 FEATURE_OFF_PACKAGES = sven-model-drivers sven-tools-fs sven-tools-gdb sven-bootstrap sven-sdk sven-tui
 check/features:
 	@for p in $(FEATURE_OFF_PACKAGES); do \
 		echo "clippy -p $$p --no-default-features"; \
 		$(call clippy_no_warnings,-p $$p --no-default-features) || exit 1; \
 	done
+	@echo "clippy -p sven --no-default-features --features minimal"
+	@$(call clippy_no_warnings,-p sven --no-default-features --features minimal)
 
 ## check/wasm - the browser-portable core builds for wasm32-unknown-unknown: the
 ##   event vocabulary, the HSM kernel and its runtime, the machines, the

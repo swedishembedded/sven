@@ -15,7 +15,6 @@ voice = ["sven-voice/device"]
 
 [dependencies]
 sven-http = { path = "../http" }
-sven-roots = { path = "../roots" }
 sven-machines        = { path = "../machines" }
 sven-tool-api    = { path = "../tool-api" }
 sven-hsm         = { path = "../hsm" }
@@ -47,4 +46,3 @@ tokio-util       = { version = "0.7", features = ["compat"] }
 [dev-dependencies]
 tokio  = { workspace = true, features = ["rt-multi-thread"] }
 tempfile = { workspace = true }
-reqwest = { workspace = true }

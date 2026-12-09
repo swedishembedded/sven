@@ -106,7 +106,7 @@ pub(super) fn serve_args(
 }
 
 /// The flags of `sven acp serve` that carry a state root and an egress
-/// policy to a child (`sven-acp`'s `IsolationFlags` reads them back). The
+/// policy to a child (`sven-frontend`'s `IsolationFlags` reads them back). The
 /// proxy is not among them: it goes on the child's stdin ([`confinement_proxy`]).
 pub fn confinement_flags(
     state_root: Option<&Path>,

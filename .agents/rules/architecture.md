@@ -74,7 +74,8 @@ kernel, only inserted by an SDK event stream where it lost events.
   documents each feature; every crate in the preset chain depends on the next
   without default features and forwards the feature explicitly, and
   `make check/features` / `make test/features` build and test the
-  feature-off configurations.
+  feature-off configurations; `check/features` also lints the `sven` binary's
+  `minimal` profile, whose code a default build never compiles.
 
 ## Frontends
 

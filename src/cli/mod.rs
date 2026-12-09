@@ -23,14 +23,13 @@ mod document;
 mod harness;
 mod index;
 mod media;
+mod orchestration;
 mod output_format;
 mod questions;
 #[cfg(feature = "network")]
 mod rc;
 #[cfg(feature = "network")]
 pub use rc::RcAction;
-#[cfg(feature = "network")]
-mod orchestration;
 mod profile;
 mod replay;
 mod task;
@@ -125,7 +124,7 @@ pub struct Cli {
     pub disclosure: DisclosureFlags,
 
     #[command(flatten)]
-    pub isolation: sven_acp::isolation::IsolationFlags,
+    pub isolation: sven_frontend::isolation::IsolationFlags,
 
     /// A tool to remove from the session: never offered to the model, never
     /// run (adds to `tools.disabled`). Repeatable. `--disable-tool shell`

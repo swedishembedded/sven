@@ -35,7 +35,6 @@ use run::pipeline::{run_map_command, run_reduce_command, run_tee_command};
 use run::remote::attached_agent;
 #[cfg(feature = "network")]
 use run::remote::{attach_remote_conversation, run_remote_host, show_remote_conversation};
-#[cfg(feature = "network")]
 use run::tool::run_tool_command;
 #[cfg(feature = "tui")]
 use run::tui::run_tui;

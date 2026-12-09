@@ -35,7 +35,6 @@ mod replay_sample;
 pub(crate) mod secret;
 mod startup_failure;
 pub(crate) mod task;
-#[cfg(feature = "network")]
 pub(crate) mod tool;
 #[cfg(feature = "tui")]
 pub(crate) mod tui;
