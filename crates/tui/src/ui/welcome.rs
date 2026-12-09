@@ -10,7 +10,7 @@ use ratatui::{
     widgets::{Clear, Paragraph, Widget},
 };
 
-use super::theme::{BAR_AGENT, BAR_TOOL, SEPARATOR, TEXT, TEXT_DIM};
+use crate::theme::{BAR_AGENT, BAR_TOOL, SEPARATOR, TEXT, TEXT_DIM};
 
 /// Welcome screen rendered when chat is empty and agent is idle.
 pub struct WelcomeScreen<'a> {

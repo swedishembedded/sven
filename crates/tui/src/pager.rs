@@ -11,8 +11,8 @@ use ratatui::{
 };
 
 use crate::markdown::StyledLines;
-use crate::ui::theme::BG_ELEVATED;
-use crate::ui::width_utils::display_width;
+use crate::theme::BG_ELEVATED;
+use crate::width_utils::display_width;
 
 /// What the pager wants the app to do after handling a key.
 pub enum PagerAction {

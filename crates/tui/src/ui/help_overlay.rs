@@ -11,11 +11,9 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Widget},
 };
 
-use super::width_utils::{display_width, fit_to_width, truncate_to_width_exact};
-use super::{
-    centered_popup,
-    theme::{border_type, BAR_AGENT, BAR_TOOL, BG_ELEVATED, BORDER_FOCUS, TEXT, TEXT_DIM},
-};
+use super::centered_popup;
+use crate::theme::{border_type, BAR_AGENT, BAR_TOOL, BG_ELEVATED, BORDER_FOCUS, TEXT, TEXT_DIM};
+use crate::width_utils::{display_width, fit_to_width, truncate_to_width_exact};
 
 /// All key binding entries, grouped into sections.  Each tuple is `(key, description, is_header)`.
 const BINDINGS: &[(&str, &str, bool)] = &[

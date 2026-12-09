@@ -13,11 +13,11 @@ use ratatui::{
 };
 use sven_vocab::AgentMode;
 
-use super::theme::{
+use super::FocusPane;
+use crate::theme::{
     ctx_bar, ctx_style, mode_style, sep, spinner_char, BAR_AGENT, BAR_THINKING, BAR_TOOL,
     BG_ELEVATED, BORDER_DIM, SE_YELLOW, TEXT_DIM,
 };
-use super::FocusPane;
 
 // ── StatusBar widget ──────────────────────────────────────────────────────────
 

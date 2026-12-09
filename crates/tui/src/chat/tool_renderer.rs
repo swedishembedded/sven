@@ -14,8 +14,8 @@ use ratatui::{
 };
 use sven_tool_api::ToolDisplay;
 
-use crate::ui::theme::{BAR_TOOL, TEXT, TEXT_DIM};
-use crate::ui::width_utils::truncate_to_width;
+use crate::theme::{BAR_TOOL, TEXT, TEXT_DIM};
+use crate::width_utils::truncate_to_width;
 
 // ── Category colours ──────────────────────────────────────────────────────────
 

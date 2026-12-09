@@ -13,7 +13,7 @@ use ratatui::{
     widgets::{Clear, Paragraph, Widget},
 };
 
-use super::width_utils::{display_width, truncate_to_width, truncate_to_width_exact};
+use crate::width_utils::{display_width, truncate_to_width, truncate_to_width_exact};
 
 // ── Toast ─────────────────────────────────────────────────────────────────────
 

@@ -26,10 +26,8 @@ use sven_tool_api::{ToolDisplay, ToolDisplayRegistry};
 use crate::{
     chat::{segment::ChatSegment, tool_renderer},
     markdown::StyledLines,
-    ui::{
-        theme::{tool_scan, BAR_ERROR, TEXT, TEXT_DIM},
-        width_utils::truncate_to_width,
-    },
+    theme::{tool_scan, BAR_ERROR, TEXT, TEXT_DIM},
+    width_utils::truncate_to_width,
 };
 
 const OK_GREEN: Color = Color::Rgb(80, 200, 120);

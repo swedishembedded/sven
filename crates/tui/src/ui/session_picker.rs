@@ -17,8 +17,8 @@ use ratatui::{
 
 use sven_session_store::UnifiedSessionEntry;
 
-use super::theme::{BAR_AGENT, TEXT, TEXT_DIM};
-use super::width_utils::{display_width, truncate_to_width_exact};
+use crate::theme::{BAR_AGENT, TEXT, TEXT_DIM};
+use crate::width_utils::{display_width, truncate_to_width_exact};
 
 // ── SessionPickerState ───────────────────────────────────────────────────────
 

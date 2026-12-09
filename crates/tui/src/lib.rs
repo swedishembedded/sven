@@ -15,8 +15,10 @@ mod overlay;
 mod pager;
 mod state;
 mod submit;
+mod theme;
 mod ui;
 mod voice;
+mod width_utils;
 
 pub use app::{AgentTask, App, AppOptions, ModelDirective, QueuedMessage};
 pub use chat::segment::ChatSegment;

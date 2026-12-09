@@ -20,7 +20,7 @@ use ratatui::{
 use sven_frontend::{ContextCategory, ContextUsage};
 
 use crate::markdown::StyledLines;
-use crate::ui::theme::{BAR_AGENT, BAR_ERROR, BAR_THINKING, BAR_TOOL, BAR_USER, TEXT, TEXT_DIM};
+use crate::theme::{BAR_AGENT, BAR_ERROR, BAR_THINKING, BAR_TOOL, BAR_USER, TEXT, TEXT_DIM};
 
 const GRID_SIDE: usize = 10;
 /// Width of the legend's label column.
@@ -85,7 +85,7 @@ fn percent(tokens: u32, window: u32) -> String {
 fn framed(mut spans: Vec<Span<'static>>, ascii: bool) -> Line<'static> {
     let used: usize = spans
         .iter()
-        .map(|s| crate::ui::width_utils::display_width(&s.content))
+        .map(|s| crate::width_utils::display_width(&s.content))
         .sum();
     spans.push(Span::raw(" ".repeat(INNER_WIDTH.saturating_sub(used))));
     let edge = Span::styled(if ascii { "|" } else { "│" }, Style::default().fg(TEXT_DIM));

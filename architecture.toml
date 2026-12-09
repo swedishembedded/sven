@@ -455,13 +455,6 @@ why = """
 An Engine makes Agents and takes a Seat to answer them, an Agent runs its turns on its Engine's sessions, and a simulated seat plays an Agent of another Engine.
 """
 
-[[allow.module_cycle]]
-crate = "sven-tui"
-modules = ["chat", "markdown", "pager", "ui"]
-why = """
-The widgets in ui render the chat segments, markdown and pager views, while chat, markdown and the pager draw with ui's theme and width helpers.
-"""
-
 # ── Module tiers inside the largest crates, low -> high. ──────────────────
 [module_tiers.sven-model-drivers]
 order = [
@@ -618,7 +611,9 @@ chat = "views"
 keys = "views"
 markdown = "views"
 pager = "views"
+theme = "views"
 ui = "views"
+width_utils = "views"
 mcp_add = "flows"
 submit = "flows"
 

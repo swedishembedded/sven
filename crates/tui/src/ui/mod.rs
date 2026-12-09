@@ -24,11 +24,9 @@ pub(crate) mod queue_panel;
 pub(crate) mod search_bar;
 pub(crate) mod session_picker;
 pub(crate) mod status_bar;
-pub(crate) mod theme;
 pub(crate) mod toast;
 pub(crate) mod welcome;
 pub(crate) mod which_key;
-pub(crate) mod width_utils;
 
 // ── FocusPane ─────────────────────────────────────────────────────────────────
 
@@ -55,17 +53,9 @@ pub(crate) use queue_panel::{QueueItem, QueuePanel};
 pub(crate) use search_bar::SearchBar;
 pub(crate) use session_picker::{SessionPickerOverlay, SessionPickerState};
 pub(crate) use status_bar::StatusBar;
-pub(crate) use theme::open_pane_block;
-#[allow(unused)]
-pub(crate) use theme::pane_block;
 pub(crate) use toast::ToastStack;
 pub(crate) use welcome::WelcomeScreen;
 pub(crate) use which_key::WhichKeyOverlay;
-#[allow(unused_imports)]
-pub(crate) use width_utils::{
-    char_width, col_to_byte_offset, display_width, fit_to_width, truncate_to_width,
-    truncate_to_width_exact,
-};
 
 // ── Shared render helpers ─────────────────────────────────────────────────────
 

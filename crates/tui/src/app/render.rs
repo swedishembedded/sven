@@ -7,12 +7,13 @@
 
 use ratatui::{layout::Rect, Frame};
 
+use crate::theme::open_pane_block;
 use crate::ui::FocusPane;
 use crate::{
     app::App,
     markdown::StyledLines,
     ui::{
-        input_cursor_screen_pos, nvim_cursor_screen_pos, open_pane_block, ChatPane, CompletionMenu,
+        input_cursor_screen_pos, nvim_cursor_screen_pos, ChatPane, CompletionMenu,
         ConfirmModalView, HelpOverlay, InputEditMode, InputPane, QuestionModalView, QueueItem,
         QueuePanel, SearchBar, StatusBar, ToastStack, WelcomeScreen, WhichKeyOverlay,
     },
@@ -145,7 +146,7 @@ impl App {
 
         if show_welcome {
             let mode_label = self.session.mode.to_string();
-            let mode_style = crate::ui::theme::mode_style(self.session.mode);
+            let mode_style = crate::theme::mode_style(self.session.mode);
             frame.render_widget(
                 WelcomeScreen {
                     model_name: &self.session.model_display,

@@ -10,7 +10,7 @@ use crate::{
     app::App,
     chat::markdown::{apply_role_style, SYM_THINK},
     markdown::{render_markdown, StyledLines},
-    ui::theme::{BAR_AGENT, BAR_THINKING},
+    theme::{BAR_AGENT, BAR_THINKING},
 };
 
 impl App {
@@ -36,7 +36,7 @@ impl App {
         if self.chat.streaming_is_thinking {
             // Scanning dot (side to side), the same as in-progress tool calls,
             // then the thought itself, dimmed and streamed in full.
-            let dot = crate::ui::theme::tool_scan(anim_frame, ascii);
+            let dot = crate::theme::tool_scan(anim_frame, ascii);
             let header = format!("{sep}{SYM_THINK} **Thinking**  {dot}\n");
             let thinking_style = Some(Style::default().fg(BAR_THINKING));
             let mut lines = apply_role_style(
@@ -58,7 +58,7 @@ impl App {
             lines
         } else {
             // Blinking ▌ cursor shows the stream is live.
-            let cursor = crate::ui::theme::stream_cursor(anim_frame, ascii);
+            let cursor = crate::theme::stream_cursor(anim_frame, ascii);
             let text = format!("{sep}**Agent:** {}{}", self.chat.streaming_buffer, cursor);
             let lines = render_markdown(&text, render_width, ascii);
             apply_role_style(lines, Some(Style::default().fg(BAR_AGENT)), false)

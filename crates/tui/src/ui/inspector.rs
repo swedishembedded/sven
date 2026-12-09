@@ -37,7 +37,7 @@ use sven_frontend::ContextUsage;
 use crate::markdown::{render_markdown, StyledLines};
 use crate::pager::PagerOverlay;
 use crate::ui::context_panel::context_panel_lines;
-use crate::ui::width_utils::truncate_to_width_exact;
+use crate::width_utils::truncate_to_width_exact;
 
 // ── InspectorKind ─────────────────────────────────────────────────────────────
 

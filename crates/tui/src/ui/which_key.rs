@@ -12,7 +12,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Widget},
 };
 
-use super::theme::border_type;
+use crate::theme::border_type;
 
 /// Floating which-key popup.
 pub struct WhichKeyOverlay {

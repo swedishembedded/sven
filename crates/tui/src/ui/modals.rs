@@ -11,8 +11,9 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Widget},
 };
 
-use super::width_utils::{display_width, truncate_to_width_exact};
-use super::{centered_popup, theme::border_type};
+use super::centered_popup;
+use crate::theme::border_type;
+use crate::width_utils::{display_width, truncate_to_width_exact};
 
 // ── ConfirmModal widget ───────────────────────────────────────────────────────
 

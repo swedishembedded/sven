@@ -13,8 +13,8 @@ use ratatui::{
 };
 use sven_vocab::AgentMode;
 
-use super::theme::pane_block;
-use super::width_utils::{display_width, truncate_to_width};
+use crate::theme::pane_block;
+use crate::width_utils::{display_width, truncate_to_width};
 
 /// A single item in the queue panel.
 pub struct QueueItem<'a> {

@@ -18,8 +18,8 @@ use unicode_width::UnicodeWidthStr;
 use crate::commands::Light;
 use crate::overlay::completion::CompletionOverlay;
 
-use super::theme::border_type;
-use super::width_utils::truncate_to_width_exact;
+use crate::theme::border_type;
+use crate::width_utils::truncate_to_width_exact;
 
 // ── CompletionMenu widget ─────────────────────────────────────────────────────
 

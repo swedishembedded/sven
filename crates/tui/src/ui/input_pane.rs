@@ -18,10 +18,8 @@ use ratatui::{
 
 use crate::input_wrap::wrap_content;
 
-use super::{
-    sven_scrollbar,
-    theme::{open_pane_block, open_pane_block_resizing, BAR_AGENT, BG, TEXT_DIM},
-};
+use super::sven_scrollbar;
+use crate::theme::{open_pane_block, open_pane_block_resizing, BAR_AGENT, BG, TEXT_DIM};
 
 // ── InputAttachment ───────────────────────────────────────────────────────────
 

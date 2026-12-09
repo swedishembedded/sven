@@ -14,8 +14,8 @@ use sven_tool_api::TodoItem;
 
 use crate::chat::segment::ChatSegment;
 use crate::markdown::StyledLines;
-use crate::ui::theme::{BAR_AGENT, BAR_COMPACT, BAR_ERROR, BAR_THINKING, BAR_TOOL, BAR_USER};
-use crate::ui::width_utils::truncate_to_width;
+use crate::theme::{BAR_AGENT, BAR_COMPACT, BAR_ERROR, BAR_THINKING, BAR_TOOL, BAR_USER};
+use crate::width_utils::truncate_to_width;
 
 // ── Symbols ────────────────────────────────────────────────────────────────────
 

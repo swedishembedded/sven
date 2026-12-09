@@ -6,7 +6,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use sven_frontend::markdown::{parse_markdown_blocks, MarkdownBlock};
 
-use crate::ui::theme::{md_blockquote, md_bullet, md_rule_char};
+use crate::theme::{md_blockquote, md_bullet, md_rule_char};
 
 /// A styled line ready for Ratatui rendering.
 pub type StyledLines = Vec<Line<'static>>;

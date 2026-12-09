@@ -13,7 +13,7 @@ use crate::{
         markdown::{format_conversation, parse_markdown_to_messages},
         segment::ChatSegment,
     },
-    ui::width_utils::{col_to_byte_offset, display_width},
+    width_utils::{col_to_byte_offset, display_width},
 };
 
 impl App {

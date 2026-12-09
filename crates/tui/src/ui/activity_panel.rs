@@ -23,11 +23,9 @@ use ratatui::{
 };
 use sven_frontend::{SubagentActivity, SubagentState};
 
-use super::{
-    theme::{open_pane_block, spinner_char, BAR_ERROR, TEXT, TEXT_DIM},
-    width_utils::truncate_to_width,
-};
 use crate::chat::tool_lines::{format_duration, format_tokens};
+use crate::theme::{open_pane_block, spinner_char, BAR_ERROR, TEXT, TEXT_DIM};
+use crate::width_utils::truncate_to_width;
 
 const OK_GREEN: Color = Color::Rgb(80, 200, 120);
 const SELECTED_BG: Color = Color::Rgb(35, 45, 55);
@@ -120,7 +118,7 @@ impl ActivityPanel<'_> {
         }
         let task_width = (width * 2 / 5).max(12);
         let task = truncate_to_width(&agent.description, task_width);
-        let pad = task_width.saturating_sub(crate::ui::width_utils::display_width(&task));
+        let pad = task_width.saturating_sub(crate::width_utils::display_width(&task));
         Line::from(vec![
             Span::raw(" "),
             self.status(agent),

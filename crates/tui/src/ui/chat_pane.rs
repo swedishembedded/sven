@@ -19,8 +19,8 @@ use ratatui::{
 use crate::markdown::StyledLines;
 use crate::pager::{highlight_match_in_line, tint_match_line};
 
-use super::theme::{open_pane_block, BG};
-use super::width_utils::truncate_to_width_exact;
+use crate::theme::{open_pane_block, BG};
+use crate::width_utils::truncate_to_width_exact;
 
 // ── ChatPane widget ───────────────────────────────────────────────────────────
 
