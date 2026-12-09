@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+#
+# The one Rust toolchain that builds, checks and releases sven, locally and in
+# every CI and release job (rustup reads this file and installs what it lists
+# on first use). The weekly update workflow moves it to the newest stable;
+# docs/contributing/index.md says how to move it by hand.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+# Every target a make check or a release builds: the browser core
+# (check/wasm), the Windows cross-check (check/windows), the static Linux
+# builds, the aarch64 glibc build and both halves of the macOS universal one.
+targets = [
+    "wasm32-unknown-unknown",
+    "x86_64-pc-windows-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
