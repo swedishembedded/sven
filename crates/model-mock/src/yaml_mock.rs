@@ -45,7 +45,9 @@ use tracing::debug;
 
 use sven_model::{CompletionRequest, ResponseEvent, ResponseStream, Role};
 
-use crate::recovery::RecoverRule;
+mod recovery;
+
+pub use recovery::{RecoverCall, RecoverRule};
 
 // ─── YAML schema ─────────────────────────────────────────────────────────────
 

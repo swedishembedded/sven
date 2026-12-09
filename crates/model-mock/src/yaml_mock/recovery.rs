@@ -25,7 +25,7 @@ use regex::Regex;
 use serde::Deserialize;
 use sven_model::{CompletionRequest, MessageContent};
 
-use crate::yaml_mock::ToolCallDef;
+use super::ToolCallDef;
 
 /// The call that fetches what a reference names. `{1}` in a string argument
 /// stands for the first group of the reference.
