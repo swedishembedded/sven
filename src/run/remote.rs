@@ -434,6 +434,7 @@ async fn supervised_over_acp(
             machine_name: sven_remote::login::machine_name(),
             store: sven_acp::front::SignIn::saved(),
             running: None,
+            progress: None,
             start: Box::new(move |login| {
                 let plan = plan.clone();
                 let kept = std::rc::Rc::clone(&kept);

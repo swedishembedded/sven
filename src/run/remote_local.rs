@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use sha2::{Digest as _, Sha256};
+use sven_acp::front::HostProgress;
 use tokio::net::{UnixListener, UnixStream};
 
 use super::remote::{start_host, HostPlan, Started};
@@ -33,6 +34,8 @@ use super::remote::{start_host, HostPlan, Started};
 const IDLE_UNSIGNED: Duration = Duration::from_secs(5);
 /// How long `sven rc --acp` waits for the host it started to listen.
 const STARTUP: Duration = Duration::from_secs(30);
+/// How long a host that did not start stays, so its clients hear why.
+const FAILED_LINGER: Duration = Duration::from_secs(2);
 
 /// The socket of the host of `folder`: in a directory only this user may
 /// enter, named by the folder's path, so every client of one folder finds
@@ -169,8 +172,31 @@ pub(crate) async fn serve(
 
     let shared: Shared = Arc::default();
     let (ends, mut ended_hosts) = tokio::sync::mpsc::unbounded_channel();
+    // Signed in: the host connects to its server in the background, so a
+    // client is answered at once (told it is connecting) and never waits on
+    // the server for its hello.
+    let (progress, watching) = tokio::sync::watch::channel(HostProgress::Idle);
     if let Some(login) = login {
-        keep(&shared, &ends, start_host(plan.clone(), login).await?);
+        progress.send_replace(HostProgress::Starting);
+        let (plan, shared, ends) = (plan.clone(), Arc::clone(&shared), ends.clone());
+        tokio::spawn(async move {
+            match start_host(plan, login).await {
+                Ok(started) => {
+                    let link = keep(&shared, &ends, started);
+                    progress.send_replace(HostProgress::Started(Box::new(link)));
+                }
+                Err(e) => {
+                    tracing::error!("the host did not start: {e:#}");
+                    progress.send_replace(HostProgress::Failed(format!("{e:#}")));
+                    // Its clients are told why; then this process ends, so
+                    // the next client to come starts a fresh host.
+                    tokio::time::sleep(FAILED_LINGER).await;
+                    let (end, ended) = tokio::sync::oneshot::channel();
+                    let _ = end.send(Err(e));
+                    let _ = ends.send(ended);
+                }
+            }
+        });
     }
     let clients = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let runtime = tokio::runtime::Handle::current();
@@ -181,7 +207,7 @@ pub(crate) async fn serve(
         tokio::select! {
             accepted = listener.accept() => {
                 let (stream, _) = accepted?;
-                serve_client(stream, &plan, &shared, &ends, &clients, runtime.clone());
+                serve_client(stream, &plan, &shared, &ends, &clients, &watching, runtime.clone());
             }
             Some(end) = ended_hosts.recv() => host_end = Some(end),
             // The host ended (stopped by a client, or let go by its server):
@@ -190,7 +216,8 @@ pub(crate) async fn serve(
                 break result.unwrap_or(Ok(()));
             }
             _ = check.tick() => {
-                let busy = clients.load(std::sync::atomic::Ordering::Acquire) > 0;
+                let busy = clients.load(std::sync::atomic::Ordering::Acquire) > 0
+                    || matches!(*watching.borrow(), HostProgress::Starting);
                 if busy || running(&shared).is_some() {
                     idle_since = tokio::time::Instant::now();
                 } else if idle_since.elapsed() >= IDLE_UNSIGNED {
@@ -212,13 +239,15 @@ fn serve_client(
     shared: &Shared,
     ends: &Ends,
     clients: &Arc<std::sync::atomic::AtomicUsize>,
+    progress: &tokio::sync::watch::Receiver<HostProgress>,
     runtime: tokio::runtime::Handle,
 ) {
-    let (plan, shared, ends, clients) = (
+    let (plan, shared, ends, clients, progress) = (
         plan.clone(),
         Arc::clone(shared),
         ends.clone(),
         Arc::clone(clients),
+        progress.clone(),
     );
     clients.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     std::thread::spawn(move || {
@@ -233,6 +262,7 @@ fn serve_client(
                 machine_name: sven_remote::login::machine_name(),
                 store: sven_acp::front::SignIn::saved(),
                 running: Some(Box::new(move || running(&joined))),
+                progress: Some(progress),
                 start: Box::new(move |login| {
                     let (plan, shared, ends, runtime) = (
                         plan.clone(),

@@ -147,10 +147,17 @@ impl agent_client_protocol::Agent for HostFront {
             .prompt_capabilities(PromptCapabilities::new().embedded_context(true))
             .session_capabilities(SessionCapabilities::new().list(SessionListCapabilities::new()));
         let mut meta = serde_json::Map::new();
-        meta.insert(
-            "sven.host".into(),
-            super::host_status(self.link.borrow().as_ref()),
-        );
+        let state = match self.link.borrow().as_ref() {
+            Some(link) => super::host_status(Some(link)),
+            None => super::pending_status(
+                self.sign_in
+                    .as_ref()
+                    .and_then(|s| s.progress.as_ref())
+                    .map(|p| p.borrow().clone())
+                    .as_ref(),
+            ),
+        };
+        meta.insert("sven.host".into(), state);
         let methods = if self.sign_in.is_some() {
             vec![AuthMethod::Agent(
                 AuthMethodAgent::new(SIGN_IN_METHOD, "Sign in to sven")

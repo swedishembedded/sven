@@ -9,6 +9,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Fixed
+- **rc**: a signed-in folder host (`sven rc --serve-local`) connected to its server before it answered any client, so an editor waited on the server and gave up when it was slow or unreachable. It now connects in the background: a client is answered at once (state `connecting`), joins the host once it runs, or is told why it did not start (`failed`, with the reason); `sven_acp::front::HostProgress`, `SignIn::progress`.
+
 ## [7.2.0] - 2026-12-09
 
 ### Added

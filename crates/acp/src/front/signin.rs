@@ -30,6 +30,22 @@ pub type StartHost = Box<dyn Fn(RemoteLogin) -> LocalBoxFuture<'static, anyhow::
 /// Keeps a fresh sign-in where the next start finds it.
 pub type StoreLogin = Box<dyn Fn(&RemoteLogin) -> anyhow::Result<()>>;
 
+/// Where a host several clients share is in starting, for a client that
+/// joins before it runs: sven is signed in and the host is connecting to its
+/// server, which may take a while (or fail) and must not keep the client
+/// waiting for its hello.
+#[derive(Clone)]
+pub enum HostProgress {
+    /// No host is starting: a client signs in to start one.
+    Idle,
+    /// The host is connecting to its server.
+    Starting,
+    /// The host runs; a client that joined while it started uses it.
+    Started(Box<HostLink>),
+    /// The host did not start, for this reason.
+    Failed(String),
+}
+
 /// How the front signs in when sven is not signed in yet.
 pub struct SignIn {
     /// The server signed in to when the client names none.
@@ -43,6 +59,9 @@ pub struct SignIn {
     /// A host another client already signed in and started, which this one
     /// joins instead of signing in again (a host several clients share).
     pub running: Option<Box<dyn Fn() -> Option<HostLink>>>,
+    /// How a shared host started with a saved sign-in is getting on, for a
+    /// client that joins before it runs.
+    pub progress: Option<tokio::sync::watch::Receiver<HostProgress>>,
 }
 
 impl SignIn {

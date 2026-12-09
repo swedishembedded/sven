@@ -217,6 +217,7 @@ async fn a_client_signs_in_through_the_front_and_the_host_starts() {
             default_server: base,
             machine_name: "box".into(),
             running: None,
+            progress: None,
             store: Box::new(move |login| {
                 stored_in.lock().unwrap().push(login.token.clone());
                 Ok(())

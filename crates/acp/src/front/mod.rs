@@ -60,8 +60,8 @@ pub use manage::{
     COST_METHOD, DELETE_METHOD, EDIT_METHOD, FILE_METHOD, REGENERATE_METHOD, UPDATE_METHOD,
 };
 pub use signin::{
-    SignIn, StartHost, StoreLogin, AUTH_CODE_METHOD, AUTH_MESSAGE_METHOD, AUTH_OPEN_METHOD,
-    SIGN_IN_METHOD,
+    HostProgress, SignIn, StartHost, StoreLogin, AUTH_CODE_METHOD, AUTH_MESSAGE_METHOD,
+    AUTH_OPEN_METHOD, SIGN_IN_METHOD,
 };
 pub use voice::{VOICE_CANCEL_METHOD, VOICE_EVENT_METHOD, VOICE_START_METHOD, VOICE_STOP_METHOD};
 
@@ -122,6 +122,55 @@ pub(crate) enum ToClient {
         params: serde_json::Value,
         reply: tokio::sync::oneshot::Sender<anyhow::Result<serde_json::Value>>,
     },
+}
+
+/// The state a client without a host is told: a shared host connecting to
+/// its server, one that did not start (and why), or signed out.
+pub(crate) fn pending_status(progress: Option<&HostProgress>) -> serde_json::Value {
+    match progress {
+        Some(HostProgress::Starting) => serde_json::json!({ "state": "connecting" }),
+        Some(HostProgress::Failed(message)) => {
+            serde_json::json!({ "state": "failed", "message": message })
+        }
+        Some(HostProgress::Started(link)) => host_status(Some(link.as_ref())),
+        Some(HostProgress::Idle) | None => host_status(None),
+    }
+}
+
+/// Follows a shared host that is still starting for a client without one:
+/// the client joins it once it runs, or is told why it did not start.
+fn follow_start(
+    mut progress: tokio::sync::watch::Receiver<HostProgress>,
+    host: Rc<RefCell<Option<HostLink>>>,
+    shared: Rc<RefCell<Shared>>,
+    to_client: mpsc::UnboundedSender<ToClient>,
+) {
+    tokio::task::spawn_local(async move {
+        loop {
+            let now = progress.borrow_and_update().clone();
+            match now {
+                HostProgress::Started(link) => {
+                    // A client that signed in meanwhile has its host already.
+                    if host.borrow().is_none() {
+                        *host.borrow_mut() = Some((*link).clone());
+                        watch_host(*link, shared, to_client);
+                    }
+                    return;
+                }
+                HostProgress::Failed(message) => {
+                    let _ = to_client.send(ToClient::Ext(ext(
+                        STATUS_METHOD,
+                        &serde_json::json!({ "state": "failed", "message": message }),
+                    )));
+                    return;
+                }
+                HostProgress::Idle | HostProgress::Starting => {}
+            }
+            if progress.changed().await.is_err() {
+                return;
+            }
+        }
+    });
 }
 
 /// The host's state as a client sees it: signed out, or who and where.
@@ -373,6 +422,7 @@ where
             }));
             let (to_client, mut to_client_rx) = mpsc::unbounded_channel::<ToClient>();
             let host = Rc::new(RefCell::new(link.clone()));
+            let starting = sign_in.as_ref().and_then(|s| s.progress.clone());
             let front = HostFront::new(
                 Rc::clone(&host),
                 sign_in,
@@ -386,6 +436,8 @@ where
             let conn = Rc::new(conn);
             if let Some(link) = link {
                 watch_host(link, Rc::clone(&shared), to_client.clone());
+            } else if let Some(progress) = starting {
+                follow_start(progress, Rc::clone(&host), Rc::clone(&shared), to_client.clone());
             }
 
             // What goes to the client, in order; a permission question waits
