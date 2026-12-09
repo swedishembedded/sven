@@ -1,6 +1,6 @@
 //! Kernel error type.
 
-use crate::permissions::ToolCapability;
+use crate::capability::ToolCapability;
 
 /// Errors raised by the kernel. The first two variants are the safety-critical
 /// ones: they are produced by the permission choke point

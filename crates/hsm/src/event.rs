@@ -22,9 +22,9 @@ use serde_json::Value;
 use sven_vocab::verify::VerifierVerdict;
 use sven_vocab::Notice;
 
+use crate::capability::ToolCapability;
 use crate::effect::EffectKind;
 use crate::ids::{ApprovalId, QuestionId, TimerId, ToolCallId};
-use crate::permissions::ToolCapability;
 
 /// A single tool call proposed by the LLM in a `LlmTurnComplete` event.
 ///

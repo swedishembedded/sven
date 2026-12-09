@@ -52,6 +52,7 @@
 #![warn(missing_docs)]
 
 pub mod audit;
+pub mod capability;
 pub mod context;
 pub mod contract;
 pub mod dispatch;

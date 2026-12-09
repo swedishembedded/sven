@@ -15,8 +15,8 @@ use serde_json::Value;
 
 use sven_vocab::verify::VerifierSpec;
 
+use crate::capability::ToolCapability;
 use crate::ids::{ApprovalId, MachineId, QuestionId, TimerId, ToolCallId};
-use crate::permissions::ToolCapability;
 
 /// A tool call held for a human's approval: what will run if it is given.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

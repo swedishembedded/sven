@@ -8,13 +8,13 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::capability::ToolCapability;
 use crate::context::{Context, Principal};
 use crate::dispatch::Hsm;
 use crate::effect::{Effect, EffectKind};
 use crate::event::{Event, EventKind};
 use crate::ids::ToolCallId;
 use crate::machine::Machine;
-use crate::permissions::ToolCapability;
 
 /// What a dispatch ultimately did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

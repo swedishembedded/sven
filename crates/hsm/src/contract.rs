@@ -26,7 +26,8 @@ use std::time::Duration;
 
 use crate::Instant;
 
-use crate::permissions::{PermissionPolicy, ToolCapability};
+use crate::capability::ToolCapability;
+use crate::permissions::PermissionPolicy;
 
 /// The capability set and budgets a child agent run inherits from its parent.
 ///

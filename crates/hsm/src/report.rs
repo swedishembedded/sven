@@ -140,10 +140,10 @@ impl AuditTrailHandle {
 
 #[cfg(test)]
 mod tests {
+    use crate::capability::ToolCapability;
     use crate::context::Principal;
     use crate::event::EventKind;
     use crate::ids::ToolCallId;
-    use crate::permissions::ToolCapability;
 
     use super::*;
 

@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::audit::{AuditRecord, ToolAuditRecord};
+use crate::capability::ToolCapability;
 use crate::effect::Effect;
 use crate::ids::{ApprovalId, QuestionId, ToolCallId};
-use crate::permissions::ToolCapability;
 
 /// The identity on whose behalf a session runs.
 ///
