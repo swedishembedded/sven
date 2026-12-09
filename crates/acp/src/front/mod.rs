@@ -94,6 +94,9 @@ pub(crate) enum ToClient {
         call_id: String,
         request: RequestPermissionRequest,
     },
+    /// Answered once everything queued before it has been written, so a
+    /// response sent after it never overtakes the events it concludes.
+    Flush(tokio::sync::oneshot::Sender<()>),
     /// A request to the client, answered to `reply`.
     Request {
         method: &'static str,
@@ -348,6 +351,9 @@ where
                             }
                             ToClient::Ext(note) => {
                                 let _ = conn.ext_notification(note).await;
+                            }
+                            ToClient::Flush(done) => {
+                                let _ = done.send(());
                             }
                             ToClient::Request {
                                 method,

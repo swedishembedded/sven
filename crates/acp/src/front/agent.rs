@@ -259,6 +259,11 @@ impl agent_client_protocol::Agent for HostFront {
         }
         let ending = ended.await.unwrap_or(Ending::Cancelled);
         self.shared.borrow_mut().running.remove(&session);
+        // The turn's events reach the client before its end does.
+        let (flushed, written) = oneshot::channel();
+        if self.to_client.send(ToClient::Flush(flushed)).is_ok() {
+            let _ = written.await;
+        }
         Ok(PromptResponse::new(match ending {
             Ending::Complete => StopReason::EndTurn,
             Ending::Cancelled => StopReason::Cancelled,

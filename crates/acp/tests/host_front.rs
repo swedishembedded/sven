@@ -67,6 +67,22 @@ impl Server {
         let _ = self.commands.send(CommandEnvelope { seq, command });
     }
 
+    /// Opens `session` on the host and names its model, as the service does
+    /// before every input.
+    fn open(&self, session: Uuid) {
+        self.send(ControlCommand::NewSession {
+            id: session,
+            mode: sven_vocab::AgentMode::Agent,
+            working_dir: None,
+            history: Vec::new(),
+            replace_history: false,
+        });
+        self.send(ControlCommand::SetModel {
+            session_id: session,
+            model: "mock-model".into(),
+        });
+    }
+
     async fn answer(&self, stream: tokio::net::TcpStream) {
         let (read, mut write) = stream.into_split();
         let mut reader = BufReader::new(read);
@@ -179,9 +195,27 @@ impl Server {
                     }
                 }
             }
+            ("POST", "/v1/chat/completions") => {
+                // The model: one short answer, streamed as OpenAI streams it.
+                let mut frames = String::new();
+                for word in ["Hello", " from", " the", " model."] {
+                    let chunk = serde_json::json!({"id": "c", "object": "chat.completion.chunk",
+                        "choices": [{"index": 0, "delta": {"content": word}}]});
+                    frames.push_str(&format!("data: {chunk}\n\n"));
+                }
+                let last = serde_json::json!({"id": "c", "object": "chat.completion.chunk",
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14}});
+                frames.push_str(&format!("data: {last}\n\ndata: [DONE]\n\n"));
+                format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{frames}"
+                )
+            }
             ("POST", p) if p.ends_with("/messages") => {
                 let session: Uuid = p.split('/').nth(3).unwrap().parse().unwrap();
                 let answer = Uuid::new_v4();
+                // As the service asks a host to answer a message.
+                self.open(session);
                 self.send(ControlCommand::SendInput {
                     session_id: session,
                     text: body["text"].as_str().unwrap_or_default().into(),
@@ -257,6 +291,22 @@ impl Recorder {
             .filter(|n| &*n.session_id.0 == session)
             .filter_map(|n| match &n.update {
                 SessionUpdate::UserMessageChunk(chunk) => match &chunk.content {
+                    ContentBlock::Text(t) => Some(t.text.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn agent_text(&self, session: &str) -> String {
+        self.updates
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|n| &*n.session_id.0 == session)
+            .filter_map(|n| match &n.update {
+                SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
                     ContentBlock::Text(t) => Some(t.text.clone()),
                     _ => None,
                 },
@@ -417,7 +467,11 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
         [id],
         "the conversation was started at the server, with the editor's id"
     );
-    assert!(observed.agent_chunks(&session) > 0, "the answer streamed");
+    assert_eq!(
+        observed.agent_text(&session),
+        "Hello from the model.",
+        "the answer streamed, all of it before the prompt ended"
+    );
     assert!(
         observed.user_texts(&session).is_empty(),
         "the editor's own message is not echoed back to it"
@@ -425,6 +479,7 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
 
     // Someone writes in the server's interface: the editor sees the
     // message and the answer.
+    web.open(id);
     web.send(ControlCommand::SendInput {
         session_id: id,
         text: "and from the phone".into(),
