@@ -227,11 +227,23 @@ async fn cancelling_leaves_a_consistent_manifest_and_no_output() {
         delay: Duration::from_secs(if seen.gray == 120 { 3600 } else { 0 }),
         ..Reply::text(page_of(seen.gray))
     }));
+    // Told of each page as it settles, in the step that keeps it: the run
+    // is stopped once page 2 is kept, however long that takes.
+    let (settled, mut kept) = tokio::sync::watch::channel(false);
+    let conv = conv.with_progress(Arc::new(move |_, _, record| {
+        if record.page == 2 {
+            settled.send_replace(true);
+        }
+    }));
     let opts = options();
-    let run = conv.convert(&src, &out, &opts);
-    assert!(tokio::time::timeout(Duration::from_millis(1500), run)
-        .await
-        .is_err());
+    let mut run = Box::pin(conv.convert(&src, &out, &opts));
+    tokio::select! {
+        _ = &mut run => panic!("the run ended with page 4 unanswered"),
+        page_2 = tokio::time::timeout(Duration::from_secs(60), kept.wait_for(|kept| *kept)) => {
+            page_2.expect("page 2 settles while page 4 waits").unwrap();
+        }
+    }
+    drop(run);
     assert!(!out.exists(), "no output is published for a cancelled run");
     let m: Manifest = serde_json::from_slice(&std::fs::read(manifest_path(&out)).unwrap()).unwrap();
     assert!(m
