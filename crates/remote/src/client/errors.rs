@@ -21,6 +21,25 @@ impl std::fmt::Display for TokenRefused {
 
 impl std::error::Error for TokenRefused {}
 
+/// The server lets this computer start, list and pick models for no
+/// conversations of its own (it answers as if those routes did not exist):
+/// the server predates them, or they are not turned on for the person.
+/// Conversations started in the server's own interface still reach the host.
+#[derive(Debug)]
+pub struct ConversationsUnavailable;
+
+impl std::fmt::Display for ConversationsUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "the server does not let this computer start or list its own conversations: \
+             the server is older than that, or it is not turned on for your account. \
+             Conversations started in the server's web interface still reach it.",
+        )
+    }
+}
+
+impl std::error::Error for ConversationsUnavailable {}
+
 /// Another live `sven rc` holds the environment of this directory, or took
 /// it over from this one, which must stop; the reason is the server's.
 #[derive(Debug)]

@@ -213,3 +213,36 @@ async fn an_id_held_by_someone_else_is_not_mistaken_for_a_lost_environment() {
         "{e:#}"
     );
 }
+
+#[tokio::test]
+async fn a_server_that_lets_this_computer_start_no_conversations_says_so() {
+    let run = Uuid::new_v4();
+    let route = path(format!("/api/conversations?{}", scoped(run)));
+    let not_found = || json(404, r#"{"error":"not found"}"#);
+    let (client, _server) = attached(
+        run,
+        vec![
+            (route, not_found()),
+            (route, not_found()),
+            ("/api/models", not_found()),
+        ],
+    )
+    .await;
+    let listed = client.list_conversations(None).await.unwrap_err();
+    let started = client
+        .create_conversation(&NewConversation::default())
+        .await
+        .unwrap_err();
+    let models = client.models().await.unwrap_err();
+    for e in [listed, started, models] {
+        assert!(
+            e.downcast_ref::<crate::client::ConversationsUnavailable>()
+                .is_some(),
+            "{e:#}"
+        );
+        assert!(
+            e.to_string().contains("not turned on for your account"),
+            "{e:#}"
+        );
+    }
+}

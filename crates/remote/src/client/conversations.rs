@@ -9,7 +9,7 @@ use sven_control::remote::{
     ConversationPage, ConversationSummary, NewConversation, CONVERSATIONS_ENDPOINT,
 };
 
-use super::errors::{superseded, TokenRefused};
+use super::errors::{superseded, ConversationsUnavailable, TokenRefused};
 use super::{RemoteClient, REQUEST_TIMEOUT};
 
 /// The endpoint, relative to `control_url`, of the models a person of this
@@ -58,6 +58,7 @@ impl RemoteClient {
         let response = request.send().await?;
         match response.status().as_u16() {
             401 | 403 => return Err(TokenRefused.into()),
+            404 => return Err(ConversationsUnavailable.into()),
             409 => return Err(superseded(response).await.into()),
             _ => {}
         }
@@ -92,6 +93,7 @@ impl RemoteClient {
             .await?;
         match response.status().as_u16() {
             401 | 403 => return Err(TokenRefused.into()),
+            404 => return Err(ConversationsUnavailable.into()),
             409 => {
                 // The id is someone else's: not a question of who holds the
                 // environment, which every other 409 here is.
@@ -143,6 +145,7 @@ impl RemoteClient {
             .await?;
         match response.status().as_u16() {
             401 | 403 => return Err(TokenRefused.into()),
+            404 => return Err(ConversationsUnavailable.into()),
             _ => {}
         }
         anyhow::ensure!(

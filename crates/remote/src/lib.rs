@@ -43,8 +43,8 @@ mod stop;
 pub mod transcript;
 
 pub use client::{
-    normalize_server, Busy, ConversationNotFound, Disconnected, EnvironmentTaken, RemoteClient,
-    TokenRefused, UnreadableCommand,
+    normalize_server, Busy, ConversationNotFound, ConversationsUnavailable, Disconnected,
+    EnvironmentTaken, RemoteClient, TokenRefused, UnreadableCommand,
 };
 pub use host::{
     restrict_to_hosted, run_host, EnvironmentTools, HostIdentity, HostLink, HostOptions, Observed,
