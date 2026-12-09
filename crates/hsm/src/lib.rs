@@ -73,11 +73,9 @@ pub mod testing;
 // ---- Curated public API re-exports ----
 
 pub use audit::{
-    AuditOutcome, AuditRecord, ToolAuditOutcome, ToolAuditRecord, TOOL_RESULT_AUDIT_CAP,
+    AuditOutcome, AuditRecord, Principal, ToolAuditOutcome, ToolAuditRecord, TOOL_RESULT_AUDIT_CAP,
 };
-pub use context::{
-    Context, PendingApproval, PendingQuestion, PermissionState, Principal, SafetyState,
-};
+pub use context::{Context, PendingApproval, PendingQuestion, PermissionState, SafetyState};
 pub use contract::ChildRunContract;
 pub use dispatch::{replay, DispatchOutcome, Hsm};
 pub use effect::{Effect, EffectKind, GatedCall};

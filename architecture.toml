@@ -435,13 +435,6 @@ A package directory loads into a HarnessBundle (package::load_package), and a bu
 """
 
 [[allow.module_cycle]]
-crate = "sven-hsm"
-modules = ["audit", "context"]
-why = """
-The Context keeps the audit trail of AuditRecords, and a record is stamped with the Context's Principal.
-"""
-
-[[allow.module_cycle]]
 crate = "sven-mcp-client"
 modules = ["connection", "files"]
 why = """

@@ -10,10 +10,44 @@
 use serde::{Deserialize, Serialize};
 
 use crate::capability::ToolCapability;
-use crate::context::Principal;
 use crate::effect::{Effect, EffectKind};
 use crate::event::EventKind;
 use crate::ids::ToolCallId;
+
+/// The identity on whose behalf a session runs.
+///
+/// In a multi-tenant deployment every session is owned by a tenant and
+/// driven by an actor (a human user, a service account, an API key, ...).
+/// The kernel treats the principal as opaque data: it is stamped into every
+/// [`AuditRecord`] for attribution but never interpreted by transition logic.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Principal {
+    /// The tenant (organisation / account) that owns the session.
+    pub tenant_id: String,
+    /// The concrete actor within the tenant (user, service account, ...).
+    pub actor_id: String,
+    /// Role labels used by authorisation layers above the kernel.
+    pub roles: Vec<String>,
+}
+
+impl Principal {
+    /// Creates a principal with no roles.
+    #[must_use]
+    pub fn new(tenant_id: impl Into<String>, actor_id: impl Into<String>) -> Self {
+        Self {
+            tenant_id: tenant_id.into(),
+            actor_id: actor_id.into(),
+            roles: Vec::new(),
+        }
+    }
+
+    /// Adds a role label (builder-style).
+    #[must_use]
+    pub fn with_role(mut self, role: impl Into<String>) -> Self {
+        self.roles.push(role.into());
+        self
+    }
+}
 
 /// What a dispatch ultimately did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

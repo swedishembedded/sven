@@ -12,45 +12,10 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::audit::{AuditRecord, ToolAuditRecord};
+use crate::audit::{AuditRecord, Principal, ToolAuditRecord};
 use crate::capability::ToolCapability;
 use crate::effect::Effect;
 use crate::ids::{ApprovalId, QuestionId, ToolCallId};
-
-/// The identity on whose behalf a session runs.
-///
-/// In a multi-tenant deployment every session is owned by a tenant and
-/// driven by an actor (a human user, a service account, an API key, ...).
-/// The kernel treats the principal as opaque data: it is stamped into every
-/// [`AuditRecord`] for attribution but never interpreted by transition logic.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Principal {
-    /// The tenant (organisation / account) that owns the session.
-    pub tenant_id: String,
-    /// The concrete actor within the tenant (user, service account, ...).
-    pub actor_id: String,
-    /// Role labels used by authorisation layers above the kernel.
-    pub roles: Vec<String>,
-}
-
-impl Principal {
-    /// Creates a principal with no roles.
-    #[must_use]
-    pub fn new(tenant_id: impl Into<String>, actor_id: impl Into<String>) -> Self {
-        Self {
-            tenant_id: tenant_id.into(),
-            actor_id: actor_id.into(),
-            roles: Vec::new(),
-        }
-    }
-
-    /// Adds a role label (builder-style).
-    #[must_use]
-    pub fn with_role(mut self, role: impl Into<String>) -> Self {
-        self.roles.push(role.into());
-        self
-    }
-}
 
 /// A pending request for human approval, recorded while the machine waits.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
