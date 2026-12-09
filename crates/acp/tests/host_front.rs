@@ -490,6 +490,17 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
         "Hello from the model.",
         "the answer streamed, all of it before the prompt ended"
     );
+    assert!(
+        observed
+            .updates
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|n| n.session_id.0.as_ref() == session
+                && matches!(&n.update, SessionUpdate::AvailableCommandsUpdate(u)
+                if u.available_commands.iter().any(|c| c.name == "compact"))),
+        "the slash commands the host runs are offered to the editor"
+    );
     assert_eq!(
         *server.models.lock().unwrap(),
         [Some("picked-model".to_string())],

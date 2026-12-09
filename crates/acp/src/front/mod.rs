@@ -36,10 +36,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use agent_client_protocol::{
-    AgentSideConnection, Client, ContentBlock, ContentChunk, ExtNotification, PermissionOption,
-    PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
-    SelectedPermissionOutcome, SessionNotification, SessionUpdate, ToolCallUpdate,
-    ToolCallUpdateFields,
+    AgentSideConnection, AvailableCommand, AvailableCommandsUpdate, Client, ContentBlock,
+    ContentChunk, ExtNotification, PermissionOption, PermissionOptionKind,
+    RequestPermissionOutcome, RequestPermissionRequest, SelectedPermissionOutcome,
+    SessionNotification, SessionUpdate, ToolCallUpdate, ToolCallUpdateFields,
 };
 use sven_control::ControlEvent;
 use sven_remote::{HostLink, Observed};
@@ -49,6 +49,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 mod agent;
+mod attachments;
 mod history;
 mod signin;
 mod watch;
@@ -230,6 +231,21 @@ pub(crate) fn relay(
         Out::SessionsChanged => ToClient::Ext(ext(SESSIONS_CHANGED_METHOD, &serde_json::json!({}))),
         Out::Other { session, event } => {
             if !full {
+                // A client of plain ACP learns the commands it may offer.
+                if let ControlEvent::SlashCommands { commands } = &event {
+                    let offered: Vec<_> = commands
+                        .iter()
+                        .map(|c| AvailableCommand::new(c.name.clone(), c.description.clone()))
+                        .collect();
+                    for open in shared.borrow().watch.open_sessions() {
+                        let _ = to_client.send(ToClient::Update(SessionNotification::new(
+                            open.to_string(),
+                            SessionUpdate::AvailableCommandsUpdate(AvailableCommandsUpdate::new(
+                                offered.clone(),
+                            )),
+                        )));
+                    }
+                }
                 return;
             }
             ToClient::Ext(ext(

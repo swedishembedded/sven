@@ -12,12 +12,11 @@ use std::rc::Rc;
 
 use agent_client_protocol::{
     AgentCapabilities, AuthMethod, AuthMethodAgent, AuthenticateRequest, AuthenticateResponse,
-    CancelNotification, ContentBlock, Error, ExtNotification, ExtRequest, ExtResponse,
-    InitializeRequest, InitializeResponse, ListSessionsRequest, ListSessionsResponse,
-    LoadSessionRequest, LoadSessionResponse, NewSessionRequest, NewSessionResponse,
-    PromptCapabilities, PromptRequest, PromptResponse, Result as AcpResult, SessionCapabilities,
-    SessionInfo, SessionListCapabilities, SessionModeState, SetSessionModeRequest,
-    SetSessionModeResponse, StopReason,
+    CancelNotification, Error, ExtNotification, ExtRequest, ExtResponse, InitializeRequest,
+    InitializeResponse, ListSessionsRequest, ListSessionsResponse, LoadSessionRequest,
+    LoadSessionResponse, NewSessionRequest, NewSessionResponse, PromptCapabilities, PromptRequest,
+    PromptResponse, Result as AcpResult, SessionCapabilities, SessionInfo, SessionListCapabilities,
+    SessionModeState, SetSessionModeRequest, SetSessionModeResponse, StopReason,
 };
 use sven_bootstrap::task_tool::{CancelToolParams, CANCEL_TOOL_METHOD};
 use sven_control::remote::NewConversation;
@@ -89,15 +88,28 @@ impl HostFront {
         id.0.parse().map_err(|_| Error::invalid_params())
     }
 
+    /// Asks the host for the slash commands its sessions run, which it
+    /// announced once when it attached, before this client was there.
+    async fn announce_commands(&self) {
+        if let Ok(host) = self.host() {
+            let _ = host.send(ControlCommand::ListSlashCommands).await;
+        }
+    }
+
     /// Posts `text` to conversation `session` as the person's message and
     /// answers the turn the server opened for it.
-    async fn post(&self, session: Uuid, text: &str) -> AcpResult<Option<String>> {
+    async fn post(
+        &self,
+        session: Uuid,
+        text: &str,
+        attachments: &[String],
+    ) -> AcpResult<Option<String>> {
         let host = self.host()?;
         let model = self.shared.borrow().models.get(&session).cloned();
         self.shared.borrow_mut().watch.posting(session);
         let sent = host
             .server()
-            .send_with_model(session, text, &[], Uuid::new_v4(), model.as_deref())
+            .send_with_model(session, text, attachments, Uuid::new_v4(), model.as_deref())
             .await;
         let answer = sent.as_ref().ok().and_then(|a| a.map(|a| a.to_string()));
         let released = self
@@ -194,6 +206,7 @@ impl agent_client_protocol::Agent for HostFront {
             })
             .await
             .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+        self.announce_commands().await;
         Ok(NewSessionResponse::new(started.id.to_string()).modes(Self::modes(mode)))
     }
 
@@ -237,13 +250,18 @@ impl agent_client_protocol::Agent for HostFront {
             .await
             .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
         self.shared.borrow_mut().watch.open(session);
+        self.announce_commands().await;
         Ok(LoadSessionResponse::new().modes(Self::modes(AgentMode::Agent)))
     }
 
     async fn prompt(&self, args: PromptRequest) -> AcpResult<PromptResponse> {
         let session = Self::session(&args.session_id)?;
-        let text = prompt_text(&args.prompt);
-        let Some(answer) = self.post(session, &text).await? else {
+        let prompt = super::attachments::split(&args.prompt)
+            .map_err(|e| Error::invalid_params().data(format!("{e:#}")))?;
+        let attached = super::attachments::upload(self.host()?.server(), session, &prompt)
+            .await
+            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+        let Some(answer) = self.post(session, &prompt.text, &attached).await? else {
             // A server that does not say which answer it opened: nothing to
             // wait for; the turn's events still arrive.
             return Ok(PromptResponse::new(StopReason::EndTurn));
@@ -294,7 +312,7 @@ impl agent_client_protocol::Agent for HostFront {
         let mode = acp_mode_id_to_sven_mode(&args.mode_id);
         // As the server's interface does it: the mode command, which the
         // session runs and every place the conversation is open sees.
-        self.post(session, &format!("/mode {}", mode_word(mode)))
+        self.post(session, &format!("/mode {}", mode_word(mode)), &[])
             .await?;
         Ok(SetSessionModeResponse::new())
     }
@@ -352,30 +370,6 @@ impl agent_client_protocol::Agent for HostFront {
             .await
             .map_err(|e| Error::internal_error().data(format!("{e:#}")))
     }
-}
-
-/// The text of a prompt: its text blocks, and the text of resources it
-/// embeds, each named.
-fn prompt_text(blocks: &[ContentBlock]) -> String {
-    let mut parts = Vec::new();
-    for block in blocks {
-        match block {
-            ContentBlock::Text(t) => parts.push(t.text.clone()),
-            ContentBlock::Resource(resource) => {
-                if let agent_client_protocol::EmbeddedResourceResource::TextResourceContents(text) =
-                    &resource.resource
-                {
-                    parts.push(format!(
-                        "<file uri=\"{}\">\n{}\n</file>",
-                        text.uri, text.text
-                    ));
-                }
-            }
-            ContentBlock::ResourceLink(link) => parts.push(format!("@{}", link.uri)),
-            _ => {}
-        }
-    }
-    parts.join("\n\n")
 }
 
 /// The word `/mode` takes for `mode`.

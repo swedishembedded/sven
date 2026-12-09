@@ -102,6 +102,11 @@ impl Watch {
         self.known.insert(session);
     }
 
+    /// The sessions the client opened.
+    pub(crate) fn open_sessions(&self) -> Vec<Uuid> {
+        self.open.iter().copied().collect()
+    }
+
     /// Sessions the client already knows of (listed), so their appearance is
     /// no news.
     pub(crate) fn know(&mut self, sessions: impl IntoIterator<Item = Uuid>) {
