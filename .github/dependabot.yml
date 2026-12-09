@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+#
+# The actions the workflows use, pinned by commit, are moved forward here.
+# Cargo dependencies and the Rust toolchain are not: the weekly
+# .github/workflows/update.yml moves them, so there is one update stream each.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    # The workflows, and the composite action other repositories call.
+    directories: ["/", "/.github/actions/*"]
+    schedule:
+      interval: weekly

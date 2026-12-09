@@ -6,6 +6,14 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The weekly dependency update (update.yml) runs these same jobs on the
+  # branch it pushed.
+  workflow_call:
+    inputs:
+      ref:
+        description: The branch, tag or commit to check out; the triggering one when empty.
+        type: string
+        default: ""
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,6 +29,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.ref }}
 
       # The toolchain, components and targets rust-toolchain.toml pins
       # (check/wasm and check/windows need the wasm32 and Windows targets).
@@ -48,6 +58,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.ref }}
 
       # The toolchain, components and targets rust-toolchain.toml pins.
       - name: Install the pinned Rust toolchain
@@ -71,6 +83,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.ref }}
 
       # The toolchain, components and targets rust-toolchain.toml pins.
       - name: Install the pinned Rust toolchain
@@ -101,6 +115,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.ref }}
 
       # The toolchain, components and targets rust-toolchain.toml pins.
       - name: Install the pinned Rust toolchain
@@ -122,6 +138,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.ref }}
 
       # The toolchain, components and targets rust-toolchain.toml pins.
       - name: Install the pinned Rust toolchain
@@ -149,6 +167,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.ref }}
       # The toolchain, components and targets rust-toolchain.toml pins.
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
@@ -164,6 +184,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.ref }}
       # The toolchain, components and targets rust-toolchain.toml pins.
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
