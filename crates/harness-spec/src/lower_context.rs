@@ -14,11 +14,11 @@ use std::collections::BTreeSet;
 
 use crate::error::HarnessError;
 use crate::gate_command::GateCommand;
+use crate::gate_steps::split_metric;
 use crate::lower_checks::{CommandRun, Kind, Resolved};
 use crate::rewrite::{rewrite_text, Scope};
 use crate::steps::DEFAULT_GATE_TIMEOUT_SECS;
 use crate::workflow::{Check, CommandGate, GateDef, TaskSpec, WorkflowSpec};
-use crate::workflow_validate::split_metric;
 
 pub(super) struct Context<'a> {
     pub(super) w: &'a WorkflowSpec,

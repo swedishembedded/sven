@@ -214,6 +214,12 @@ pub struct MetricDecl {
     pub ty: MetricType,
 }
 
+/// Splits a metric reference `<gate>.<metric>` into the gate and the metric
+/// it declares.
+pub(crate) fn split_metric(reference: &str) -> Option<(&str, &str)> {
+    reference.split_once('.')
+}
+
 /// The only metric type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]

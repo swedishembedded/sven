@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use crate::error::HarnessError;
+use crate::gate_steps::split_metric;
 use crate::steps::{IOType, IterateSource, MAX_GATE_TIMEOUT_SECS, RESERVED_TOOLS};
 use crate::steps_validate::{is_identifier, is_workspace_relative};
 use crate::workflow::{ArtifactCheck, Check, GateDef, WorkflowSpec};
@@ -28,11 +29,6 @@ pub(super) const MAX_REPAIR_ATTEMPTS: u64 = 16;
 
 fn invalid(message: String) -> HarnessError {
     HarnessError::Invalid(message)
-}
-
-/// Splits `<gate>.<metric>`.
-pub(super) fn split_metric(reference: &str) -> Option<(&str, &str)> {
-    reference.split_once('.')
 }
 
 /// Validates `w` in full.
