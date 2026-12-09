@@ -360,7 +360,7 @@ test/formal/lean:
 # Every gate below is reachable from HERE, not only from an installed git
 # hook -- a check that lives only in `make hooks/install` enforces nothing on a
 # fresh clone that never ran it.
-check: check/fmt check/gates check/arch check/features check/wasm check/clippy check/doc
+check: check/fmt check/gates check/arch check/features check/wasm check/windows check/clippy check/doc
 
 ## check/fmt - rustfmt shape, checked not applied (`make fmt` fixes it)
 # First, because it is the cheapest thing that can fail and the least
@@ -370,17 +370,20 @@ check: check/fmt check/gates check/arch check/features check/wasm check/clippy c
 check/fmt:
 	$(CARGO) fmt --all -- --check
 
+# cargo_no_warnings(<cargo command and args>, <args after them>): run cargo,
+# then fail if the log holds any warning at all. Manifest lints are warnings
+# that -D warnings does not promote, so the log is the only place they show;
+# scripts/gates/cargo-warnings.sh counts both shapes.
 # clippy_no_warnings(<cargo selection args>): clippy over all targets with
-# -D warnings, then fail if the log holds any warning at all. Manifest lints are
-# warnings that -D warnings does not promote, so the log is the only place they
-# show; scripts/gates/cargo-warnings.sh counts both shapes.
+# -D warnings, through cargo_no_warnings.
 CLIPPY_LOG = $(or $(CARGO_TARGET_DIR),target)/clippy-warnings.log
-define clippy_no_warnings
-$(CARGO) clippy $(1) --all-targets --message-format=short -- -D warnings >$(CLIPPY_LOG) 2>&1; st=$$?; \
+define cargo_no_warnings
+$(CARGO) $(1) --message-format=short $(2) >$(CLIPPY_LOG) 2>&1; st=$$?; \
 cat $(CLIPPY_LOG); [ $$st -eq 0 ] || exit $$st; \
 w=$$(scripts/gates/cargo-warnings.sh $(CLIPPY_LOG)); \
 if [ -n "$$w" ]; then echo "cargo warnings:" >&2; echo "$$w" >&2; exit 1; fi
 endef
+clippy_no_warnings = $(call cargo_no_warnings,clippy $(1) --all-targets,-- -D warnings)
 
 ## check/features - the feature-off configurations build and lint clean: the
 ##   minimal assemblies (sven-bootstrap and sven-sdk without default features)
@@ -412,6 +415,30 @@ check/wasm:
 		echo "check/wasm: the wasm32-unknown-unknown target is not installed; run: rustup target add wasm32-unknown-unknown" >&2; exit 1; \
 	fi
 	$(RUSTUP_RUN) $(CARGO) check $(foreach p,$(WASM_PACKAGES),-p $(p)) --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
+
+## check/windows - the workspace compiles for Windows with no warning at all:
+##   clippy over every target as check/clippy, then the libraries and binaries
+##   alone, as a Windows `cargo check` builds them. Code, imports and
+##   dependencies that only Unix or Linux uses fail here rather than on a
+##   Windows runner: cargo's `unused dependency` lint, like the compiler,
+##   judges one target platform, and check/gates/unused-deps sees no cfg.
+##   Cross-checked for x86_64-pc-windows-gnu; needs `rustup target add
+##   x86_64-pc-windows-gnu` and the MinGW-w64 C compiler
+##   (x86_64-w64-mingw32-gcc; Debian/Ubuntu: gcc-mingw-w64-x86-64) for the C
+##   that ring, SQLite and Opus build. Its own target dir.
+WINDOWS_TARGET = x86_64-pc-windows-gnu
+WINDOWS_TARGET_ARGS = --target $(WINDOWS_TARGET) --target-dir $(or $(CARGO_TARGET_DIR),target)/windows
+check/windows:
+	@if ! $(RUSTUP_RUN) rustc --print sysroot | xargs -I{} test -d {}/lib/rustlib/$(WINDOWS_TARGET); then \
+		echo "check/windows: the $(WINDOWS_TARGET) target is not installed; run: rustup target add $(WINDOWS_TARGET)" >&2; exit 1; \
+	fi
+	@if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then \
+		echo "check/windows: x86_64-w64-mingw32-gcc is not installed; install MinGW-w64 (Debian/Ubuntu: apt install gcc-mingw-w64-x86-64)" >&2; exit 1; \
+	fi
+	@echo "clippy --workspace --target $(WINDOWS_TARGET)"
+	@$(call clippy_no_warnings,--workspace $(WINDOWS_TARGET_ARGS) $(CARGO_FLAGS))
+	@echo "check --workspace --target $(WINDOWS_TARGET)"
+	@$(call cargo_no_warnings,check --workspace $(WINDOWS_TARGET_ARGS) $(CARGO_FLAGS),)
 
 ## check/clippy - lint the workspace, warnings are errors (compiler, clippy and
 ##   cargo's manifest lints such as `unused dependency`, which -D warnings does not
@@ -807,7 +834,7 @@ generate/roadmap/index:
         generate \
         generate/config generate/config/golden generate/roadmap generate/roadmap/index \
         test/crate $(TEST_CRATE_TARGETS) test/formal test/formal/tla test/formal/lean test/wasm test/wasm/browser build/wasm \
-        check check/fmt check/features check/wasm check/clippy check/doc check/arch \
+        check check/fmt check/features check/wasm check/windows check/clippy check/doc check/arch \
         check/gates $(GATE_TARGETS) \
         fmt clean help \
         package package/dist package/deb package/deb/debug package/deb/release package/deb/publish \

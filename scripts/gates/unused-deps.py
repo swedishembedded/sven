@@ -23,9 +23,14 @@ without being named in source goes in scripts/gates/unused-deps.allow as
 `crate<TAB>dependency<TAB>reason`. The list only shrinks: an entry whose
 dependency is gone or is now named fails the gate.
 
-The scan is textual and compiles nothing. A candidate it reports is removed
-(or moved to `[dev-dependencies]` when only tests use it) and confirmed with
-`cargo check -p <crate> --all-targets`.
+The scan is textual and compiles nothing, and sees no `cfg`: a dependency
+declared for every platform but named only in code one platform compiles
+(`#[cfg(unix)]`, `#[cfg(target_os = "linux")]`) passes here. Cargo's own
+`unused dependency` lint, which judges one platform per build, catches that in
+`make check/clippy` (the host) and `make check/windows`.
+
+A candidate it reports is removed (or moved to `[dev-dependencies]` when only
+tests use it) and confirmed with `cargo check -p <crate> --all-targets`.
 
 Usage: scripts/gates/check-unused-deps.sh
 (or directly: scripts/gates/unused-deps.py [--metadata FILE] [--allow FILE])

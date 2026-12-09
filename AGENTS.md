@@ -94,7 +94,7 @@ exception is README.md, whose opening introduces sven's sibling projects.
 | `make build` / `make build/release` | Debug / release build of every binary |
 | `make test` | Workspace unit and integration tests, then `test/features`, `test/gates`, `test/package` |
 | `make test/crate/<package>` | One package's tests (`make test/crate` lists them) |
-| `make check` | `check/fmt`, `check/gates`, `check/arch`, `check/features`, `check/clippy` (`-D warnings`), `check/doc` |
+| `make check` | `check/fmt`, `check/gates`, `check/arch`, `check/features`, `check/wasm`, `check/windows`, `check/clippy` (`-D warnings`), `check/doc` |
 | `make check/gates` | Every text gate (well under a second); `make check/gates/<gate>` runs one |
 | `make test/e2e/basic` | Bats end-to-end suite on the mock model (needs `bats-core`) |
 | `make test/harness` | Every harness suite, scripted models only |

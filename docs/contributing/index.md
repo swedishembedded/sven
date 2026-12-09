@@ -18,6 +18,11 @@ make check            # rustfmt, text gates, architecture ratchet, clippy -D war
 make help             # every target, as a tree
 ```
 
+`make check` also builds for the browser (`check/wasm`) and for Windows
+(`check/windows`), so it needs those targets and a MinGW-w64 C compiler:
+`rustup target add wasm32-unknown-unknown x86_64-pc-windows-gnu` and, on
+Debian or Ubuntu, `apt install gcc-mingw-w64-x86-64`.
+
 Run `make <TAB>` to descend the target tree one level at a time. Name the
 package when you only touched one crate (`cargo test -p sven-config`).
 
