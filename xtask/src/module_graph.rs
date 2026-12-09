@@ -349,6 +349,31 @@ fn use_leaves(t: &[Token], top_level: bool) -> Vec<Leaf> {
     out
 }
 
+/// The leaves of the module's own `pub use` items: what a glob over it
+/// imports. A private `use` binds a name only inside the module, so a glob
+/// in the root never reaches it.
+fn reexported_leaves(t: &[Token]) -> Vec<Leaf> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    for i in 0..t.len() {
+        match t[i].tok {
+            Tok::Punct(b'{') => depth += 1,
+            Tok::Punct(b'}') => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if depth == 0 && ident(t, i) == Some("pub") {
+            let mut k = i + 1;
+            if punct(t, k, b'(') {
+                k = matching(t, k) + 1;
+            }
+            if ident(t, k) == Some("use") {
+                out.extend(use_tree(t, k + 1, &[]).0);
+            }
+        }
+    }
+    out
+}
+
 /// The name a use leaf binds: its alias, or its last segment (`x::{self}` binds `x`).
 fn bound_name(leaf: &Leaf) -> Option<String> {
     if let Some(alias) = &leaf.alias {
@@ -412,7 +437,7 @@ pub fn graph(root_file: &Path, read: &dyn Fn(&Path) -> Option<String>) -> Module
     for m in modules.iter().filter(|m| m.path.len() == 1) {
         let set = declared.entry(m.path[0].as_str()).or_default();
         set.extend(item_names(&m.tokens));
-        set.extend(use_leaves(&m.tokens, false).iter().filter_map(bound_name));
+        set.extend(reexported_leaves(&m.tokens).iter().filter_map(bound_name));
     }
 
     // The top-level module a crate path lands in: `Some("")` for the root.
@@ -570,6 +595,32 @@ mod tests {
         ]);
         assert_eq!(g.errors, Vec::<String>::new());
         assert_eq!(edges(&g), vec![edge("a", "b", "src/a.rs:1")]);
+    }
+
+    #[test]
+    fn a_private_import_is_not_what_a_glob_reexports() {
+        // `request` imports `Message` privately; only `types` hands it to the
+        // root's globs, so `crate::Message` names `types` whichever glob is first.
+        let g = parse(&[
+            (
+                "src/lib.rs",
+                "mod a;\nmod request;\nmod types;\npub use request::*;\npub use types::*;\n",
+            ),
+            ("src/a.rs", "use crate::Message;\n"),
+            (
+                "src/request.rs",
+                "use crate::Message;\npub struct Request(pub Message);\n",
+            ),
+            ("src/types.rs", "pub struct Message;\n"),
+        ]);
+        assert_eq!(g.errors, Vec::<String>::new());
+        assert_eq!(
+            edges(&g),
+            vec![
+                edge("a", "types", "src/a.rs:1"),
+                edge("request", "types", "src/request.rs:1")
+            ]
+        );
     }
 
     #[test]
