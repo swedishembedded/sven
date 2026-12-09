@@ -20,7 +20,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - **acp**, **voice**: dictation through the host front (`sven/voice/start`, `stop`, `cancel`, events as `sven/voice/event`), on the microphone of the machine sven runs on, transcribed at the host's server.
 
 ### Changed
-- **install.sh**: the install script installs the newest release of sven, whatever its major version (it stayed on 4.x after 5.0.0), comparing versions by number, so running it again updates sven; `SVEN_VERSION` still installs one release.
+- **install.sh**: the install script installs the newest release of sven, whatever its major version (it stayed on 4.x after 5.0.0), comparing versions by number, so running it again updates sven; `SVEN_VERSION` still installs one release. When GitHub cannot be read it says so, instead of that no release is published.
 - **voice**: dictation (microphone capture, phrase windowing, Ogg/Opus encoding, transcription) moved from `sven-tui` into the new crate `sven-voice`, used by the terminal UI and the host front alike; no change in behaviour.
 - **acp**: `agent-client-protocol` 0.10.4 (schema 0.11.4), in which listing and loading sessions are stable.
 

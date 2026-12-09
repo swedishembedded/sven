@@ -107,10 +107,10 @@ else
 	# The vMAJOR.MINOR.PATCH releases, newest first by number (v10 after v9);
 	# pre-releases (a suffix) never match. The newest complete one of the ten
 	# newest is installed.
-	CANDIDATES="$(curl -fsSL "$RELEASES_API" |
-		sed -n 's/.*"tag_name": *"v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' |
-		sort -t. -k1,1nr -k2,2nr -k3,3nr | head -n 10 | sed 's/^/v/')" ||
-		fail "could not read sven's releases from GitHub"
+	curl -fsSL "$RELEASES_API" -o "$TMP/releases.json" ||
+		fail "could not read sven's releases from GitHub; check the connection, or set SVEN_VERSION"
+	CANDIDATES="$(sed -n 's/.*"tag_name": *"v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' "$TMP/releases.json" |
+		sort -t. -k1,1nr -k2,2nr -k3,3nr | head -n 10 | sed 's/^/v/')"
 	[ -n "$CANDIDATES" ] || fail "no release of sven is published yet: https://github.com/${REPO}/releases"
 	TAG=""
 	for candidate in $CANDIDATES; do

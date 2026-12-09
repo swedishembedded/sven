@@ -131,6 +131,13 @@ run_install() {
   [ ! -e "$DEST/sven" ]
 }
 
+@test "says it could not read the releases when GitHub cannot be reached, not that there are none" {
+  run_install SVEN_RELEASES_API="file://$GH/missing.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read sven's releases"* ]]
+  [ ! -e "$DEST/sven" ]
+}
+
 @test "says so when no release is published yet" {
   releases "v1.0.0-rc.1"
   run_install
