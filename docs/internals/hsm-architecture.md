@@ -203,9 +203,9 @@ payload-free `EffectKind`s emitted, an optional rationale, and an `AuditOutcome`
 are recorded for forensics but never executed.
 
 Because the dispatch engine is pure (it returns effects rather than performing
-them), `replay(factory, events)` deterministically reconstructs any machine's
-state from the recorded input events. Lifecycle signals in the log are skipped
-(the engine regenerates them). This enables post-mortem debugging and
+them), `replay(factory, events)` (`hsm/src/dispatch.rs`) deterministically
+reconstructs any machine's state from the recorded input events. Lifecycle
+signals in the log are skipped (the engine regenerates them). This enables post-mortem debugging and
 regression tests that assert on whole session traces without a real LLM or
 network.
 

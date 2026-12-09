@@ -34,11 +34,11 @@
 //! | [`context`] | extended state ([`Context`]) - "what is known" |
 //! | [`status`] | [`Reaction`] - what a handler returns |
 //! | [`machine`] | the [`Machine`] trait user state machines implement |
-//! | [`dispatch`] | the generic HSM engine ([`Hsm`]) - Super walk + LCA + entry/exit + Init |
+//! | [`dispatch`] | the generic HSM engine ([`Hsm`]) - Super walk + LCA + entry/exit + Init, and event-sourcing [`replay`] |
 //! | [`submachine`] | hierarchical composition ([`Submachine`], [`ErasedMachine`]) |
 //! | [`permissions`] | [`PermissionPolicy`] + [`validate_effects_are_allowed`] choke point |
 //! | [`contract`] | [`ChildRunContract`] - what a child run inherits and may never widen |
-//! | [`audit`] | [`AuditRecord`] + event-sourcing [`replay`] |
+//! | [`audit`] | [`AuditRecord`], the dispatch log [`replay`] rebuilds from |
 //! | [`observation`] | the outward broadcast plane ([`ObservationSink`], [`UiEvent`]) |
 //! | [`error`] | [`MachineError`] |
 //!
@@ -73,13 +73,13 @@ pub mod testing;
 // ---- Curated public API re-exports ----
 
 pub use audit::{
-    replay, AuditOutcome, AuditRecord, ToolAuditOutcome, ToolAuditRecord, TOOL_RESULT_AUDIT_CAP,
+    AuditOutcome, AuditRecord, ToolAuditOutcome, ToolAuditRecord, TOOL_RESULT_AUDIT_CAP,
 };
 pub use context::{
     Context, PendingApproval, PendingQuestion, PermissionState, Principal, SafetyState,
 };
 pub use contract::ChildRunContract;
-pub use dispatch::{DispatchOutcome, Hsm};
+pub use dispatch::{replay, DispatchOutcome, Hsm};
 pub use effect::{Effect, EffectKind, GatedCall};
 pub use error::{MachineError, Result};
 pub use event::{

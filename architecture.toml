@@ -436,9 +436,9 @@ A package directory loads into a HarnessBundle (package::load_package), and a bu
 
 [[allow.module_cycle]]
 crate = "sven-hsm"
-modules = ["audit", "context", "dispatch", "machine", "snapshot"]
+modules = ["audit", "context"]
 why = """
-The kernel's dispatch loop and what it carries are one unit: a Machine reacts on the Context, the Context keeps the audit trail, an audit record is built from the Hsm, Context and Machine it describes, and the Hsm dispatches, audits and snapshots the Context.
+The Context keeps the audit trail of AuditRecords, and a record is stamped with the Context's Principal.
 """
 
 [[allow.module_cycle]]
