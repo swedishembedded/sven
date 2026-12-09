@@ -10,6 +10,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 ## [Unreleased]
 
 ### Fixed
+- **memory-sqlite**: a store waits up to 60 seconds for another writer's lock, and every transaction that writes takes that lock when it begins; before, the wait was 5 seconds, and ingesting, deleting a source and storing embeddings began as reads and failed with `database is locked` at once when another session committed in between, so sessions starting together on a busy disk could fail to open the store.
 - **ci**: `--attach` decides whether an image or audio file goes to the model natively with the model the session runs, asked of its server as the session asks it; before, a local server configured without a model name was judged as a model with no name, not as the model it serves. Every provider sven builds from a configuration now comes from `sven_bootstrap::model_provider`.
 - **tools-media**: a generated clip saved to an `output` path is copied through a private temporary file that is flushed and renamed whole, and removed when the copy fails; before, a failed copy left `<output>.part` behind. The output's directory is created when missing; before, the copy failed there.
 - **model-drivers**: a video download that fails or is cut off leaves no partial file and keeps the clip already at that path; the finished clip is flushed to the disk before it replaces the old file. Before, the half-written `.part` file stayed beside it, and two downloads to one path shared it.

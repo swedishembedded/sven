@@ -42,6 +42,22 @@ pub(crate) fn storage(error: rusqlite::Error) -> MemoryError {
     MemoryError::Storage(error.to_string())
 }
 
+/// How long a connection waits for another writer's lock before failing. It
+/// covers a commit that is slow because the disk is busy, as under many
+/// sessions starting together.
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Begins a transaction that will write. It takes the write lock up front, so
+/// waiting for another writer goes through the busy timeout: a deferred
+/// transaction that reads first and writes later is refused at once when the
+/// other writer committed in between, whatever the timeout is.
+pub(crate) fn write_transaction(
+    conn: &mut Connection,
+) -> Result<rusqlite::Transaction<'_>, MemoryError> {
+    conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(storage)
+}
+
 /// How many times switching a fresh database to write-ahead logging is
 /// retried while another connection is switching it too.
 const WAL_ATTEMPTS: u32 = 100;
@@ -142,8 +158,7 @@ impl SqliteMemory {
     fn prepare(mut conn: Connection, durable: bool) -> Result<Self, MemoryError> {
         conn.pragma_update(None, "foreign_keys", true)
             .map_err(storage)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(storage)?;
+        conn.busy_timeout(BUSY_TIMEOUT).map_err(storage)?;
         if durable {
             enable_wal(&conn)?;
             conn.pragma_update(None, "synchronous", "NORMAL")

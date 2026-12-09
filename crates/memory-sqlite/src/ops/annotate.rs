@@ -16,7 +16,7 @@ use sven_memory_api::{
 
 use crate::{
     rows::{collect_rows, from_json},
-    storage,
+    storage, write_transaction,
 };
 
 /// Longest annotation body, in bytes.
@@ -102,9 +102,7 @@ pub(crate) fn append_annotation(
 
     // One immediate transaction covers the head check and the insert, so two
     // processes cannot both append against the same head.
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(storage)?;
+    let tx = write_transaction(conn)?;
     let head = head_of(&tx, space, &annotation.target)?;
     if head != annotation.expected_revision {
         return Err(MemoryError::Conflict { current: head });

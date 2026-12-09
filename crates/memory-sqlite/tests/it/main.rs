@@ -8,5 +8,6 @@
 //! others run beside it.
 
 mod adapter;
+mod busy;
 mod conformance;
 mod legacy_import;

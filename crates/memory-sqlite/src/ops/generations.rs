@@ -11,7 +11,7 @@ use sven_memory_api::{
 
 use crate::{
     rows::{enum_name, from_json},
-    storage,
+    storage, write_transaction,
 };
 
 fn state_from(name: &str) -> Result<GenerationState, MemoryError> {
@@ -134,7 +134,7 @@ pub(crate) fn put_embeddings(
         }
     }
 
-    let tx = conn.transaction().map_err(storage)?;
+    let tx = write_transaction(conn)?;
     for (unit, vector) in vectors {
         let row: Option<i64> = tx
             .query_row(

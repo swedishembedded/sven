@@ -18,7 +18,7 @@ use sven_memory_api::{
 use crate::{
     ops::annotate::head_of,
     rows::{collect_rows, from_json},
-    storage,
+    storage, write_transaction,
 };
 
 fn state_name(state: UnitState) -> Result<String, MemoryError> {
@@ -154,9 +154,7 @@ pub(crate) fn append_unit_evidence(
 ) -> Result<UnitEvidence, MemoryError> {
     ctx.require(space, Permission::RecordEvidence)?;
     evidence.validate()?;
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(storage)?;
+    let tx = write_transaction(conn)?;
     head_of(&tx, space, &evidence.target)?;
     let (state, revision) = current(&tx, space, &evidence.target)?;
     let resulting_revision = revision + 1;
@@ -209,9 +207,7 @@ pub(crate) fn set_unit_state(
     change: &StateChange,
 ) -> Result<UnitLifecycle, MemoryError> {
     ctx.require(space, Permission::Curate)?;
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(storage)?;
+    let tx = write_transaction(conn)?;
     head_of(&tx, space, &change.target)?;
     let lifecycle = lifecycle_of(&tx, space, &change.target)?;
     if lifecycle.revision != change.expected_revision {

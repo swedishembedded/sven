@@ -9,14 +9,14 @@ use sven_memory_api::{
     SpaceId, UnitId,
 };
 
-use crate::{rows::enum_name, storage};
+use crate::{rows::enum_name, storage, write_transaction};
 
 pub(crate) fn ingest(
     conn: &mut Connection,
     ctx: &AccessContext,
     request: &IngestRequest,
 ) -> Result<IngestOutcome, MemoryError> {
-    let tx = conn.transaction().map_err(storage)?;
+    let tx = write_transaction(conn)?;
     let outcome = ingest_in(&tx, ctx, request)?;
     tx.commit().map_err(storage)?;
     Ok(outcome)
@@ -195,7 +195,7 @@ pub(crate) fn delete_source(
     source: &SourceId,
 ) -> Result<bool, MemoryError> {
     ctx.require(space, Permission::Delete)?;
-    let tx = conn.transaction().map_err(storage)?;
+    let tx = write_transaction(conn)?;
     let row: Option<i64> = tx
         .query_row(
             "SELECT id FROM mem_sources WHERE space_id = ?1 AND source_id = ?2",

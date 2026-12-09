@@ -9,10 +9,10 @@
 //! shares no name with them. A database written by a newer build is refused
 //! rather than read with the wrong idea of its layout.
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 use sven_memory_api::MemoryError;
 
-use crate::storage;
+use crate::{storage, write_transaction};
 
 /// One entry per schema version, applied in order. Appending an entry is the
 /// only way to change the schema; an applied entry is never edited.
@@ -120,9 +120,7 @@ fn user_version(conn: &Connection) -> Result<i64, MemoryError> {
 pub(crate) fn migrate(conn: &mut Connection) -> Result<(), MemoryError> {
     for (index, sql) in MIGRATIONS.iter().enumerate() {
         let target = index as i64 + 1;
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(storage)?;
+        let tx = write_transaction(conn)?;
         let current = user_version(&tx)?;
         if current > SCHEMA_VERSION {
             return Err(MemoryError::Unavailable(format!(

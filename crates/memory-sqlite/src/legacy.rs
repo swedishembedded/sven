@@ -23,13 +23,13 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction};
 use sven_memory_api::{
     sha256_hex, AccessContext, IngestRequest, MemoryError, Note, Origin, Permission, Provenance,
     SourceId, SpaceId, TrainingUse,
 };
 
-use crate::{ops, storage, SqliteMemory};
+use crate::{ops, storage, write_transaction, SqliteMemory};
 
 /// The identity recorded for the import.
 const IMPORTER: &str = "legacy-import";
@@ -120,9 +120,7 @@ impl LegacyRow {
 }
 
 fn import(conn: &mut Connection, personal: &SpaceId) -> Result<LegacyImport, MemoryError> {
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(storage)?;
+    let tx = write_transaction(conn)?;
     if !has_table(&tx, "memories")? {
         return Ok(LegacyImport::default());
     }

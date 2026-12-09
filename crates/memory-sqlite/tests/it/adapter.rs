@@ -19,14 +19,14 @@ use sven_memory_api::{
 };
 use sven_memory_sqlite::{SqliteMemory, SCHEMA_VERSION};
 
-fn owner() -> AccessContext {
+pub(crate) fn owner() -> AccessContext {
     AccessContext::new("tester").writing(
         SpaceId::new("s"),
         &[Permission::Ingest, Permission::Annotate, Permission::Delete],
     )
 }
 
-fn request(source: &str, text: &str) -> IngestRequest {
+pub(crate) fn request(source: &str, text: &str) -> IngestRequest {
     IngestRequest {
         space: SpaceId::new("s"),
         source_id: SourceId::new(source),
