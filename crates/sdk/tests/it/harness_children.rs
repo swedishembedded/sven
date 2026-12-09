@@ -214,7 +214,7 @@ async fn cancelling_a_run_stops_its_children() {
     };
 
     // The child is inside its blocking call before the cancel.
-    for _ in 0..500 {
+    for _ in 0..6000 {
         if started.load(Ordering::SeqCst) == 1 {
             break;
         }
@@ -265,13 +265,22 @@ async fn a_run_waiting_on_a_slow_child_is_stopped_by_its_bound_not_reported_stal
 
 const BLOCKING_TOP_LEVEL: &str = BLOCKER;
 
-/// Runs the top-level blocking harness under `options`, waits for its tool
-/// call to be in flight, optionally fires `cancel`, and returns once the
-/// run ended; the caller then checks the call was dropped.
-async fn end_a_blocked_run(
-    options: impl FnOnce(&CancelToken) -> RunOptions,
-    cancel_when_blocked: bool,
-) -> (RunConclusion, Arc<AtomicUsize>) {
+/// How a test ends a run whose tool call is in flight.
+enum End {
+    Cancel,
+    /// The run's deadline, [`BLOCKED_RUN_DEADLINE`], passes.
+    Deadline,
+}
+
+/// The deadline of a run [`End::Deadline`] ends: far longer than a loaded
+/// host takes to reach the run's tool call, so it passes only once the test
+/// moves the clock past it, while the call is in flight.
+const BLOCKED_RUN_DEADLINE: Duration = Duration::from_secs(600);
+
+/// Runs the top-level blocking harness, waits for its tool call to be in
+/// flight, ends the run as `end` says, and returns once the run ended; the
+/// caller then checks the call was dropped.
+async fn end_a_blocked_run(end: End) -> (RunConclusion, Arc<AtomicUsize>) {
     let started = Arc::new(AtomicUsize::new(0));
     let dropped = Arc::new(AtomicUsize::new(0));
     let engine = builder()
@@ -285,11 +294,14 @@ async fn end_a_blocked_run(
         .load_harness_from_str(BLOCKING_TOP_LEVEL)
         .expect("loads");
     let token = CancelToken::new();
-    let bounds = options(&token);
+    let bounds = match end {
+        End::Cancel => RunOptions::new().cancel(token.clone()),
+        End::Deadline => RunOptions::new().deadline(BLOCKED_RUN_DEADLINE),
+    };
     let mut run = harness.start(json!({})).expect("starts");
     let worker = tokio::spawn(async move { run.execute(bounds).await });
 
-    for _ in 0..500 {
+    for _ in 0..6000 {
         if started.load(Ordering::SeqCst) == 1 {
             break;
         }
@@ -300,8 +312,13 @@ async fn end_a_blocked_run(
         1,
         "the tool call is in flight"
     );
-    if cancel_when_blocked {
-        token.cancel();
+    match end {
+        End::Cancel => token.cancel(),
+        End::Deadline => {
+            tokio::time::pause();
+            tokio::time::advance(BLOCKED_RUN_DEADLINE).await;
+            tokio::time::resume();
+        }
     }
     let outcome = tokio::time::timeout(Duration::from_secs(10), worker)
         .await
@@ -323,19 +340,14 @@ async fn assert_call_dropped(dropped: &AtomicUsize) {
 
 #[tokio::test]
 async fn cancelling_a_run_stops_its_own_tool_call() {
-    let (conclusion, dropped) =
-        end_a_blocked_run(|t| RunOptions::new().cancel(t.clone()), true).await;
+    let (conclusion, dropped) = end_a_blocked_run(End::Cancel).await;
     assert_eq!(conclusion, RunConclusion::Cancelled);
     assert_call_dropped(&dropped).await;
 }
 
 #[tokio::test]
 async fn a_deadline_stops_the_tool_call_it_suspended() {
-    let (conclusion, dropped) = end_a_blocked_run(
-        |_| RunOptions::new().deadline(Duration::from_millis(300)),
-        false,
-    )
-    .await;
+    let (conclusion, dropped) = end_a_blocked_run(End::Deadline).await;
     assert_eq!(conclusion, RunConclusion::Timeout);
     assert_call_dropped(&dropped).await;
 }
