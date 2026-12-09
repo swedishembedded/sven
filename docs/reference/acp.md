@@ -146,6 +146,17 @@ messages go with, which the server keeps as the conversation's model, as
 when the person picks it in its own interface.
 `sven/cancel_tool` stops one call, as for `sven acp serve`.
 
+What a person does to a conversation besides writing to it goes to the
+server, done as from its own interface: `sven/conversation/update`
+`{sessionId, title?, autoApprove?}`, `sven/conversation/delete`
+`{sessionId}`, `sven/conversation/regenerate` `{sessionId}` and
+`sven/conversation/edit` `{sessionId, messageId, text}` (each answering the
+new turn's `{answerId}`; its events follow, its message is not echoed back),
+`sven/conversation/cost` `{sessionId}` (`{chargedMicroUsd}`, a decimal
+string), and `sven/files/read` `{sessionId, fileId}` (`{mediaType, data}`,
+base64, at most 25 MiB). `session/list` searches titles with `_meta:
+{"sven.q": "..."}`.
+
 A client lends the host's sessions its own tools while it is connected:
 `sven/environment/tools` `{name, server, preload}` adds `server` (an
 `mcp_servers` entry, such as an editor's loopback MCP server with its bearer

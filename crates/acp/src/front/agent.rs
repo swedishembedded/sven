@@ -221,10 +221,17 @@ impl agent_client_protocol::Agent for HostFront {
     }
 
     async fn list_sessions(&self, args: ListSessionsRequest) -> AcpResult<ListSessionsResponse> {
+        // The person's search, as the server's own list searches.
+        let query = args
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.get("sven.q"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
         let page = self
             .host()?
             .server()
-            .list_conversations(args.cursor.as_deref())
+            .search_conversations(args.cursor.as_deref(), query.as_deref())
             .await
             .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
         self.shared
@@ -333,6 +340,22 @@ impl agent_client_protocol::Agent for HostFront {
                 .map(|raw| ExtResponse::new(raw.into()))
                 .map_err(|e| Error::internal_error().data(e.to_string()))
         };
+        if let Ok(host) = self.host() {
+            if let Some(result) = super::manage::handle(
+                &args.method,
+                args.params.get(),
+                &host,
+                &self.shared,
+                &self.to_client,
+            )
+            .await
+            {
+                let value = result.map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+                let raw = serde_json::value::to_raw_value(&value)
+                    .map_err(|e| Error::internal_error().data(e.to_string()))?;
+                return Ok(ExtResponse::new(raw.into()));
+            }
+        }
         match &*args.method {
             super::VOICE_START_METHOD => {
                 let params: super::voice::StartParams =

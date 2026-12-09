@@ -17,6 +17,7 @@ mod conversations;
 mod discovery;
 mod environment;
 mod errors;
+mod manage;
 mod upload;
 
 pub use discovery::{discover, normalize_server};
@@ -24,6 +25,7 @@ pub(crate) use discovery::{discover_once, ensure_on_server, http, Discovery};
 pub use errors::{
     Busy, ConversationNotFound, Disconnected, EnvironmentTaken, TokenRefused, UnreadableCommand,
 };
+pub use manage::{ConversationFile, MAX_FILE_BYTES};
 pub use upload::UploadSource;
 
 /// How long a request that is not the command stream may take.

@@ -28,6 +28,20 @@ impl RemoteClient {
         &self,
         cursor: Option<&str>,
     ) -> anyhow::Result<ConversationPage> {
+        self.search_conversations(cursor, None).await
+    }
+
+    /// [`Self::list_conversations`], only those whose title contains `query`
+    /// (the server's own search, case-insensitive).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::list_conversations`].
+    pub async fn search_conversations(
+        &self,
+        cursor: Option<&str>,
+        query: Option<&str>,
+    ) -> anyhow::Result<ConversationPage> {
         anyhow::ensure!(self.attached.is_some(), "the host is not attached yet");
         let mut request = self
             .http
@@ -37,6 +51,9 @@ impl RemoteClient {
             .timeout(REQUEST_TIMEOUT);
         if let Some(cursor) = cursor {
             request = request.query(&[("cursor", cursor)]);
+        }
+        if let Some(query) = query.filter(|q| !q.trim().is_empty()) {
+            request = request.query(&[("q", query)]);
         }
         let response = request.send().await?;
         match response.status().as_u16() {
