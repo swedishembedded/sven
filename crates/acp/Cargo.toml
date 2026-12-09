@@ -30,7 +30,6 @@ sven-voice       = { path = "../voice", default-features = false }
 sven-session-sync = { path = "../session-sync" }
 sven-model       = { path = "../model" }
 sven-model-drivers = { path = "../model-drivers" }
-sven-roots       = { path = "../roots" }
 anyhow           = { workspace = true }
 base64           = { workspace = true }
 clap             = { workspace = true }
