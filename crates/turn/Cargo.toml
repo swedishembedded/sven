@@ -11,7 +11,6 @@ sven-workspace = { path = "../workspace" }
 sven-vocab  = { path = "../vocab" }
 sven-chunks = { path = "../chunks" }
 anyhow      = { workspace = true }
-async-trait = { workspace = true }
 futures     = { workspace = true }
 regex       = { workspace = true }
 schemars    = { workspace = true }
@@ -29,6 +28,7 @@ tokio       = { version = "1", default-features = false, features = ["sync", "ma
 sven-rt     = { path = "../rt" }
 
 [dev-dependencies]
+async-trait = { workspace = true }
 sven-test-support = { path = "../test-support" }
 # Paused time, so the idle-timeout test does not wait in real time.
 tokio       = { workspace = true, features = ["test-util"] }

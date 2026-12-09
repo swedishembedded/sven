@@ -10,4 +10,6 @@ sven-vocab         = { path = "../vocab" }
 sven-model-catalog = { path = "../model-catalog" }
 schemars           = { workspace = true }
 serde              = { workspace = true }
+
+[dev-dependencies]
 serde_json         = { workspace = true }
