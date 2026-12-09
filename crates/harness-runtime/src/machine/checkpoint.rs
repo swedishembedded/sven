@@ -13,8 +13,8 @@
 use sven_harness_spec::HarnessBundle;
 use sven_hsm::{Context, MachineId, Snapshot, ToolCapability};
 
+use super::{capability_by_name, HarnessMachine};
 use crate::error::HarnessRunError;
-use crate::machine::{capability_by_name, HarnessMachine};
 use crate::run::{HarnessRunData, HarnessRunState};
 use crate::state::HarnessState;
 

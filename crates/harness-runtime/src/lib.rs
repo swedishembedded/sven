@@ -24,32 +24,20 @@
 //! workflow languages then you can procure our services by sending an email
 //! to info@swedishembedded.com.
 
-mod agent_loop;
-mod answer_repair;
-mod approval;
-mod checkpoint;
-mod command_gate;
-mod coverage;
 mod decoding;
-mod delegation;
 mod error;
 mod events;
-mod exec;
-mod iteration;
 mod machine;
-mod publish;
 mod registry;
 mod run;
 mod sourced;
 mod state;
 mod vars;
 
-pub use command_gate::{plan_reads_trajectory, INTERRUPTED_OPERATION};
 pub use decoding::harness_thread;
-pub use delegation::child_result;
 pub use error::HarnessRunError;
 pub use events::harness_event;
-pub use machine::HarnessMachine;
+pub use machine::{child_result, plan_reads_trajectory, HarnessMachine, INTERRUPTED_OPERATION};
 pub use registry::HarnessRegistry;
 pub use run::agent_loop::AgentLoop;
 pub use run::approval::{HeldCall, HeldGate};

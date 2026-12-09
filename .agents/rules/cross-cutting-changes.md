@@ -143,7 +143,9 @@ act across the stack, never an interpreter escape hatch.
 2. Static validation in `harness-spec/src/steps_validate.rs`: references, the
    capability it exercises (`required_capability`), the limits it needs; plan
    form in `plan.rs`.
-3. Runtime behaviour in `harness-runtime/src/exec.rs` or a new module beside it.
+3. Runtime behaviour in `harness-runtime/src/machine/exec.rs` or a new module
+   beside it; state it keeps across a checkpoint in the run state
+   (`harness-runtime/src/run.rs` or a child module of it).
 4. Authorization: the capability in the plan's permission policy, and for
    child-starting primitives the depth and contract rules
    (`bootstrap/src/child_spawner.rs`).

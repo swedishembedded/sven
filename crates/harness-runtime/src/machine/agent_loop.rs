@@ -19,9 +19,9 @@ use sven_harness_spec::{Template, RESERVED_TOOLS};
 use sven_hsm::{Context, Effect, ProposedToolCall, Reaction, ToolCallId};
 use sven_vocab::{AnsweredCall, TurnRequest};
 
-use crate::command_gate::TurnTrouble;
+use super::command_gate::TurnTrouble;
+use super::HarnessMachine;
 use crate::decoding::{system_text, TurnShape};
-use crate::machine::HarnessMachine;
 use crate::run::agent_loop::AgentLoop;
 use crate::run::approval::HeldCall;
 use crate::run::{HarnessRunState, Inflight, TraceRecord, Waiting};

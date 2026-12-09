@@ -414,13 +414,6 @@ The converter's stages call each other both ways: convert runs pages and batches
 """
 
 [[allow.module_cycle]]
-crate = "sven-harness-runtime"
-modules = ["command_gate", "delegation", "machine"]
-why = """
-HarnessMachine is one type whose handlers are split by concern: command_gate and delegation implement its gate, retry and delegate handlers, and the machine's dispatch hands a failed turn to command_gate's retry (TurnTrouble) and a finished child to delegation (take_back).
-"""
-
-[[allow.module_cycle]]
 crate = "sven-harness-spec"
 modules = ["lower", "lower_body", "lower_imports", "lower_publish", "workflow_validate", "workflow_vars"]
 why = """

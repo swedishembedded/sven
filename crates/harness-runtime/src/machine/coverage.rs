@@ -20,8 +20,8 @@ use serde_json::{json, Map, Value};
 use sven_harness_spec::{PlanIteration, PlanPrimitive, PlanStep, Template, DIGEST_TOOL};
 use sven_hsm::{Context, Effect, Reaction, ToolCapability};
 
-use crate::command_gate::INTERRUPTED_OPERATION;
-use crate::machine::HarnessMachine;
+use super::command_gate::INTERRUPTED_OPERATION;
+use super::HarnessMachine;
 use crate::run::iteration::{DigestOp, DigestPurpose, ItemStatus, WorkItem};
 use crate::run::{HarnessRunState, Inflight, TraceRecord, Waiting};
 use crate::state::HarnessState;

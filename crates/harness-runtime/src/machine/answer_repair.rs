@@ -18,8 +18,8 @@ use serde_json::Value;
 use sven_harness_spec::{PlanPrimitive, Template, DEFAULT_ANSWER_REPAIRS, ITEM_FAILED_FACT};
 use sven_hsm::{Context, Reaction};
 
+use super::HarnessMachine;
 use crate::decoding::{conversation_thread, resolve_decoding, TurnShape};
-use crate::machine::HarnessMachine;
 use crate::run::{HarnessRunState, TraceRecord};
 use crate::state::HarnessState;
 

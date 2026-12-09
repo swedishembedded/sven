@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use sven_harness_spec::{PlanPrimitive, PlanStep, Template, GATE_TOOL};
 use sven_hsm::{Context, Effect, Reaction, ToolCapability};
 
-use crate::machine::HarnessMachine;
+use super::HarnessMachine;
 use crate::run::host_values::{RUN_FACT, TRAJECTORY_FILE};
 use crate::run::{HarnessRunState, Inflight, TraceRecord, Waiting};
 use crate::state::HarnessState;

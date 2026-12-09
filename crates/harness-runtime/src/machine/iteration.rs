@@ -24,8 +24,8 @@ use serde_json::{json, Value};
 use sven_harness_spec::{IterateSource, PlanIteration, PlanPrimitive, PlanStep, SNAPSHOT_TOOL};
 use sven_hsm::{Context, Effect, Reaction, ToolCapability};
 
-use crate::command_gate::INTERRUPTED_OPERATION;
-use crate::machine::HarnessMachine;
+use super::command_gate::INTERRUPTED_OPERATION;
+use super::HarnessMachine;
 use crate::run::iteration::{freeze, ItemStatus, IterationState};
 use crate::run::{HarnessRunState, Inflight, TraceRecord, Waiting};
 use crate::state::HarnessState;
@@ -310,7 +310,7 @@ impl HarnessMachine {
             );
         };
         let digest = self.run.plan().digest.clone();
-        let covers = !crate::coverage::covers_of(step).is_empty();
+        let covers = !super::coverage::covers_of(step).is_empty();
         let Some(state) = run.iterations.get_mut(&step.id) else {
             return self.fail_now(run, "internal", "iteration state vanished", ctx);
         };

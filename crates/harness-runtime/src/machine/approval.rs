@@ -29,9 +29,9 @@ use sven_hsm::{Context, Effect, Event, GatedCall, Reaction, ToolCapability};
 
 use sven_vocab::AnsweredCall;
 
-use crate::command_gate::{gate_args, GATE_CAPABILITY};
-use crate::iteration::snapshot_args;
-use crate::machine::HarnessMachine;
+use super::command_gate::{gate_args, GATE_CAPABILITY};
+use super::iteration::snapshot_args;
+use super::HarnessMachine;
 use crate::run::approval::{HeldCall, HeldGate};
 use crate::run::{HarnessRunState, Waiting};
 use crate::state::HarnessState;

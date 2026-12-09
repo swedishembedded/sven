@@ -27,6 +27,14 @@
 //!   the next tick advances. A failed side effect fails the run.
 //! * A terminal state absorbs everything.
 //!
+//! # Where the handlers live
+//!
+//! The machine is one type whose handlers are split by concern into this
+//! module's children (executing a step, the agent loop, gates and retries,
+//! approvals, loops and their coverage, delegation, publishing, answer
+//! repair, checkpoints). They change the run state through the types `run`
+//! owns; nothing outside this module reaches the machine's internals.
+//!
 //! Swedish Embedded AB implements programmable, data-defined agent harnesses
 //! for its clients. If your team needs expertise in declarative agent
 //! workflow languages then you can procure our services by sending an email
@@ -41,17 +49,31 @@ use sven_hsm::{
 use sven_vocab::verify::VerifierVerdict;
 use sven_vocab::TurnRequest;
 
-use crate::command_gate::TurnTrouble;
 use crate::decoding::{system_text, TurnShape};
 use crate::run::host_values::plan_reads_scratchpad;
 use crate::run::{step_call_id, HarnessRunData, HarnessRunState, Inflight, TraceRecord, Waiting};
 use crate::state::{superstate_of, HarnessState};
+use command_gate::TurnTrouble;
+
+mod agent_loop;
+mod answer_repair;
+mod approval;
+mod checkpoint;
+mod command_gate;
+mod coverage;
+mod delegation;
+mod exec;
+mod iteration;
+mod publish;
+
+pub use command_gate::{plan_reads_trajectory, INTERRUPTED_OPERATION};
+pub use delegation::child_result;
 
 /// The machine's internal advance signal: the kernel's executor re-enters
 /// it as `InternalEvent::Custom`, and the handler executes the step the
 /// walk points at. This is how a pure chain advances without an external
 /// tick.
-pub(super) const ADVANCE_SIGNAL: &str = "harness.advance";
+const ADVANCE_SIGNAL: &str = "harness.advance";
 
 /// Runs one harness plan through the HSM kernel.
 ///
@@ -60,17 +82,17 @@ pub(super) const ADVANCE_SIGNAL: &str = "harness.advance";
 /// and the terminal outcome). Every durable bit of run state lives in the
 /// [`Context`] under [`RUN_STATE_FACT`](crate::RUN_STATE_FACT).
 pub struct HarnessMachine {
-    pub(super) id: MachineId,
-    pub(super) run: HarnessRunData,
+    id: MachineId,
+    run: HarnessRunData,
     /// The leaf this machine's transitions moved the walk to. Snapshot
     /// labels come from here; a restored machine takes its leaf from the
     /// snapshot instead.
-    pub(super) leaf: HarnessState,
+    leaf: HarnessState,
     /// The effect of the step the walk most recently parked on - what
     /// [`HarnessMachine::step_effect`] answers.
-    pub(super) step_effect_cache: Option<Effect>,
+    step_effect_cache: Option<Effect>,
     /// The outcome, once a terminal step executed.
-    pub(super) outcome_cache: Option<Value>,
+    outcome_cache: Option<Value>,
 }
 
 impl HarnessMachine {
@@ -130,12 +152,12 @@ impl HarnessMachine {
 
     // ── run-state and effect helpers ────────────────────────────────────
 
-    pub(super) fn run_state(&self, ctx: &Context) -> HarnessRunState {
+    fn run_state(&self, ctx: &Context) -> HarnessRunState {
         HarnessRunState::load(ctx)
     }
 
     /// `true` when `step` is a `gate` step.
-    pub(super) fn is_gate_step(&self, step: &str) -> bool {
+    fn is_gate_step(&self, step: &str) -> bool {
         matches!(
             self.plan().step(step).map(|s| &s.primitive),
             Some(PlanPrimitive::Gate { .. })
@@ -143,14 +165,14 @@ impl HarnessMachine {
     }
 
     /// Records the leaf this machine transitioned to.
-    pub(super) fn set_leaf(&mut self, leaf: HarnessState) {
+    fn set_leaf(&mut self, leaf: HarnessState) {
         self.leaf = leaf;
     }
 
     /// The value a completed predict step stores. A step without a schema
     /// stores the raw text; a step that named a schema must return a JSON
     /// document (bare, or in one code fence), otherwise the parser's reason.
-    pub(super) fn answer_value(&self, step_id: &str, text: &str) -> Result<Value, String> {
+    fn answer_value(&self, step_id: &str, text: &str) -> Result<Value, String> {
         if !self.has_schema(step_id) {
             return Ok(Value::String(text.to_string()));
         }
@@ -162,7 +184,7 @@ impl HarnessMachine {
     }
 
     /// Whether the predict step `step_id` names a schema.
-    pub(super) fn has_schema(&self, step_id: &str) -> bool {
+    fn has_schema(&self, step_id: &str) -> bool {
         matches!(
             self.plan().step(step_id).map(|s| &s.primitive),
             Some(PlanPrimitive::Predict {
@@ -173,7 +195,7 @@ impl HarnessMachine {
     }
 
     /// The deterministic call id of `step`.
-    pub(super) fn call_id_for(&self, step: &PlanStep) -> ToolCallId {
+    fn call_id_for(&self, step: &PlanStep) -> ToolCallId {
         step_call_id(&self.plan().name, &step.id)
     }
 
@@ -181,7 +203,7 @@ impl HarnessMachine {
     /// all-tools fallback, no tool rounds - a constrained turn. When the
     /// step names a declared schema, the turn carries it as the response
     /// format.
-    pub(super) fn turn_effect(
+    fn turn_effect(
         &self,
         state: &HarnessRunState,
         prompt: &Template,
@@ -198,7 +220,7 @@ impl HarnessMachine {
     }
 
     /// [`Self::turn_effect`] for an instruction already written out.
-    pub(super) fn turn_effect_text(
+    fn turn_effect_text(
         &self,
         state: &HarnessRunState,
         instruction: String,
@@ -241,7 +263,7 @@ impl HarnessMachine {
 
     /// Parks the run on `step`: records what is in flight so the
     /// completion events can be matched.
-    pub(super) fn park(&mut self, state: &mut HarnessRunState, step: &PlanStep, waiting: Waiting) {
+    fn park(&mut self, state: &mut HarnessRunState, step: &PlanStep, waiting: Waiting) {
         let call_id = matches!(waiting, Waiting::Tool).then(|| self.call_id_for(step));
         state.awaiting = Some(waiting);
         state.inflight = Some(Inflight {
@@ -251,7 +273,7 @@ impl HarnessMachine {
     }
 
     /// Remembers the effect a parked step emitted, for `step_effect`.
-    pub(super) fn cache_effect(&mut self, effect: Effect) {
+    fn cache_effect(&mut self, effect: Effect) {
         self.step_effect_cache = Some(effect);
     }
 
@@ -601,7 +623,7 @@ impl HarnessMachine {
                 }
                 // A version 2 child answers with an envelope; its usage is
                 // charged to this run and the value it carries is the result.
-                let (result, reported_ok) = crate::delegation::take_back(&mut run, result);
+                let (result, reported_ok) = delegation::take_back(&mut run, result);
                 let result = &result;
                 run.trace.push(TraceRecord::ChildCompleted {
                     step: child.step.clone(),
@@ -637,7 +659,7 @@ impl HarnessMachine {
 }
 
 /// A verdict's stored form: the word a template can address.
-pub(super) fn verdict_text(verdict: &VerifierVerdict) -> String {
+fn verdict_text(verdict: &VerifierVerdict) -> String {
     match verdict {
         VerifierVerdict::Passed => "passed".to_string(),
         VerifierVerdict::Failed { reason } => format!("failed: {reason}"),
@@ -648,7 +670,7 @@ pub(super) fn verdict_text(verdict: &VerifierVerdict) -> String {
 
 /// A primitive in words - the same word a `StepStarted` trace record and
 /// its event carry.
-pub(super) fn primitive_word(primitive: &PlanPrimitive) -> &'static str {
+fn primitive_word(primitive: &PlanPrimitive) -> &'static str {
     match primitive {
         PlanPrimitive::Predict { .. } => "predict",
         PlanPrimitive::Agent { .. } => "agent",
@@ -665,7 +687,7 @@ pub(super) fn primitive_word(primitive: &PlanPrimitive) -> &'static str {
 }
 
 /// A verifier's kind in words - the identity a `Verified` record carries.
-pub(super) fn verifier_word(spec: &sven_vocab::verify::VerifierSpec) -> &'static str {
+fn verifier_word(spec: &sven_vocab::verify::VerifierSpec) -> &'static str {
     use sven_vocab::verify::VerifierSpec;
     match spec {
         VerifierSpec::FileExists { .. } => "file_exists",
@@ -681,7 +703,7 @@ pub(super) fn verifier_word(spec: &sven_vocab::verify::VerifierSpec) -> &'static
 }
 
 /// A primitive's `then` successor, if it has one.
-pub(super) fn then_of(primitive: &PlanPrimitive) -> String {
+fn then_of(primitive: &PlanPrimitive) -> String {
     match primitive {
         PlanPrimitive::Predict { then, .. }
         | PlanPrimitive::Agent { then, .. }
@@ -698,7 +720,7 @@ pub(super) fn then_of(primitive: &PlanPrimitive) -> String {
 }
 
 /// Where a primitive stores its result, if it stores one.
-pub(super) fn store_as_of(primitive: &PlanPrimitive) -> Option<String> {
+fn store_as_of(primitive: &PlanPrimitive) -> Option<String> {
     match primitive {
         PlanPrimitive::Predict { store_as, .. }
         | PlanPrimitive::Agent { store_as, .. }
@@ -709,7 +731,7 @@ pub(super) fn store_as_of(primitive: &PlanPrimitive) -> Option<String> {
 }
 
 /// A plan capability name's kernel bucket; unknown names grant nothing.
-pub(super) fn capability_by_name(name: &str) -> Option<ToolCapability> {
+fn capability_by_name(name: &str) -> Option<ToolCapability> {
     match name {
         "ReadFile" => Some(ToolCapability::ReadFile),
         "WriteFile" => Some(ToolCapability::WriteFile),

@@ -21,8 +21,8 @@ use sven_harness_spec::{PlanPrimitive, PlanStep, DIGEST_TOOL};
 use sven_hsm::{Context, Effect, Reaction, ToolCapability};
 use sven_vocab::PublishedFile;
 
-use crate::command_gate::INTERRUPTED_OPERATION;
-use crate::machine::HarnessMachine;
+use super::command_gate::INTERRUPTED_OPERATION;
+use super::HarnessMachine;
 use crate::run::{HarnessRunState, Inflight, TraceRecord, Waiting};
 use crate::state::HarnessState;
 

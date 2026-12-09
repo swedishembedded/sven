@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use sven_harness_spec::{PlanPrimitive, PlanStep};
 use sven_hsm::{Context, Effect, Reaction};
 
-use crate::machine::HarnessMachine;
+use super::HarnessMachine;
 use crate::run::{child_machine_id, ChildRun, HarnessRunState, TraceRecord, Waiting, OUTCOME_FACT};
 use crate::state::HarnessState;
 
