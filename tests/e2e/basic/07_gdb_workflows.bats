@@ -136,7 +136,7 @@ setup() {
 
 @test "07.30 hardware: full gdb session lifecycle via cargo test" {
     require_jlink
-    run cargo test -p sven-tools-gdb \
+    run cargo test --locked -p sven-tools-gdb \
         hardware_jlink_at32_full_lifecycle \
         --no-fail-fast -- --ignored --nocapture 2>&1
     [ "${status}" -eq 0 ]

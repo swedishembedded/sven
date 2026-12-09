@@ -26,7 +26,11 @@ NPROC := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 ifndef JOBS
 JOBS := $(shell n=$$(( $(NPROC) * 4 / 5 )); [ $$n -ge 1 ] && echo $$n || echo 1)
 endif
-CARGO_FLAGS ?= --jobs $(JOBS)
+# --locked: a build uses the committed Cargo.lock as it is and fails when it
+# is stale, instead of resolving newer dependencies than CI tested.
+# `make LOCKED=` lets cargo update the lock (after editing a manifest).
+LOCKED ?= --locked
+CARGO_FLAGS ?= $(LOCKED) --jobs $(JOBS)
 # Every cargo call, and every script run from here, builds with JOBS jobs,
 # and test binaries run as many tests at once.
 export CARGO_BUILD_JOBS ?= $(JOBS)
@@ -108,7 +112,7 @@ build/profiling:
 ##   wasm-bindgen-cli matching the locked wasm-bindgen; RUSTUP_RUN as for
 ##   check/wasm.
 build/wasm:
-	$(RUSTUP_RUN) $(CARGO) build -p sven-wasm --release --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
+	$(RUSTUP_RUN) $(CARGO) build $(CARGO_FLAGS) -p sven-wasm --release --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
 	@for flavour in web nodejs; do \
 		dir=target/wasm-pkg/$$( [ $$flavour = nodejs ] && echo node || echo web ); \
 		rm -rf $$dir && wasm-bindgen target/wasm/wasm32-unknown-unknown/release/sven_wasm.wasm \
@@ -223,9 +227,9 @@ test/package:
 ##   matching the locked wasm-bindgen; RUSTUP_RUN as for check/wasm.
 test/wasm:
 	CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
-		$(RUSTUP_RUN) $(CARGO) test -p sven-kernel --test portable --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
+		$(RUSTUP_RUN) $(CARGO) test $(CARGO_FLAGS) -p sven-kernel --test portable --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
 	CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
-		$(RUSTUP_RUN) $(CARGO) test -p sven-executors --test portable_session --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
+		$(RUSTUP_RUN) $(CARGO) test $(CARGO_FLAGS) -p sven-executors --test portable_session --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
 	$(MAKE) --no-print-directory build/wasm
 	SVEN_WASM_PKG=target/wasm-pkg/node node --test crates/wasm/tests/session.mjs crates/wasm/tests/conversation-doc.mjs
 
@@ -272,7 +276,7 @@ $(E2E_TEST_TARGETS): test/e2e/%: build
 ##   brain's device name (default cpu, which takes minutes: name a GPU for the short run).
 ##   Exit 3 means a prerequisite is missing and nothing was tested, never a pass.
 test/e2e/capture:
-	$(CARGO) build -p sven-sdk --example capture_run
+	$(CARGO) build $(CARGO_FLAGS) -p sven-sdk --example capture_run
 	scripts/e2e/capture.sh "$(BRAIN_BIN)" "$${CARGO_TARGET_DIR:-target}/debug/examples/capture_run" "$(MODELS_DIR)" "$(or $(DEVICE),cpu)"
 
 ## test/e2e/basic/deferred - the basic suite with every invocation run under --tool-disclosure deferred (requires bats-core)
@@ -291,7 +295,7 @@ test/e2e/basic/demote: build
 # stay light on a shared machine. Each suite's cargo invocation differs, so
 # they are written out rather than generated.
 HARNESS_JOBS ?= 4
-HARNESS_TEST = $(CARGO) test --jobs $(HARNESS_JOBS)
+HARNESS_TEST = $(CARGO) test $(LOCKED) --jobs $(HARNESS_JOBS)
 HARNESS_TARGETS := test/harness/spec test/harness/runtime \
                    test/harness/sdk test/harness/cli
 
@@ -378,7 +382,7 @@ check/fmt:
 # -D warnings, through cargo_no_warnings.
 CLIPPY_LOG = $(or $(CARGO_TARGET_DIR),target)/clippy-warnings.log
 define cargo_no_warnings
-$(CARGO) $(1) --message-format=short $(2) >$(CLIPPY_LOG) 2>&1; st=$$?; \
+$(CARGO) $(1) $(CARGO_FLAGS) --message-format=short $(2) >$(CLIPPY_LOG) 2>&1; st=$$?; \
 cat $(CLIPPY_LOG); [ $$st -eq 0 ] || exit $$st; \
 w=$$(scripts/gates/cargo-warnings.sh $(CLIPPY_LOG)); \
 if [ -n "$$w" ]; then echo "cargo warnings:" >&2; echo "$$w" >&2; exit 1; fi
@@ -414,7 +418,7 @@ check/wasm:
 	@if ! $(RUSTUP_RUN) rustc --print sysroot | xargs -I{} test -d {}/lib/rustlib/wasm32-unknown-unknown; then \
 		echo "check/wasm: the wasm32-unknown-unknown target is not installed; run: rustup target add wasm32-unknown-unknown" >&2; exit 1; \
 	fi
-	$(RUSTUP_RUN) $(CARGO) check $(foreach p,$(WASM_PACKAGES),-p $(p)) --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
+	$(RUSTUP_RUN) $(CARGO) check $(CARGO_FLAGS) $(foreach p,$(WASM_PACKAGES),-p $(p)) --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
 
 ## check/windows - the workspace compiles for Windows with no warning at all:
 ##   clippy over every target as check/clippy, then the libraries and binaries
@@ -436,15 +440,15 @@ check/windows:
 		echo "check/windows: x86_64-w64-mingw32-gcc is not installed; install MinGW-w64 (Debian/Ubuntu: apt install gcc-mingw-w64-x86-64)" >&2; exit 1; \
 	fi
 	@echo "clippy --workspace --target $(WINDOWS_TARGET)"
-	@$(call clippy_no_warnings,--workspace $(WINDOWS_TARGET_ARGS) $(CARGO_FLAGS))
+	@$(call clippy_no_warnings,--workspace $(WINDOWS_TARGET_ARGS))
 	@echo "check --workspace --target $(WINDOWS_TARGET)"
-	@$(call cargo_no_warnings,check --workspace $(WINDOWS_TARGET_ARGS) $(CARGO_FLAGS),)
+	@$(call cargo_no_warnings,check --workspace $(WINDOWS_TARGET_ARGS),)
 
 ## check/clippy - lint the workspace, warnings are errors (compiler, clippy and
 ##   cargo's manifest lints such as `unused dependency`, which -D warnings does not
 ##   turn into errors and which carry no file:line prefix)
 check/clippy:
-	@$(call clippy_no_warnings,--workspace $(CARGO_FLAGS))
+	@$(call clippy_no_warnings,--workspace)
 
 ## check/doc - rustdoc builds for the workspace with every intra-doc link
 ##   resolving (rustdoc stops documenting a crate at its first broken link, so
@@ -455,8 +459,8 @@ check/doc:
 ## check/arch - enforce architecture.toml (crate tiers, dead deps, module cycles and
 ##   tiers inside crates, file-size ratchet, and the `minimal` profile's forbidden crates)
 check/arch:
-	$(CARGO) run -q -p xtask -- arch
-	$(CARGO) run -q -p xtask -- arch --profile minimal
+	$(CARGO) run $(CARGO_FLAGS) -q -p xtask -- arch
+	$(CARGO) run $(CARGO_FLAGS) -q -p xtask -- arch --profile minimal
 
 # Text gates: scripts/gates/check-<gate>.sh is the target check/gates/<gate>.
 # A gate that needs flags would be an explicit override of its generated rule.
@@ -754,7 +758,7 @@ $(SAMPLE_NAME_TARGETS):
 
 ## samples/<category>/<name>/build - build one sample, e.g. samples/study/svf/build
 $(SAMPLE_BUILD_TARGETS): samples/%/build:
-	$(CARGO) build $(SAMPLE_CARGO_FLAGS) -p $(call sample_pkg,$*)
+	$(CARGO) build $(CARGO_FLAGS) $(SAMPLE_CARGO_FLAGS) -p $(call sample_pkg,$*)
 
 ## samples/<category>/<name>/run - run a built sample; ARGS="..." is passed through
 $(SAMPLE_RUN_TARGETS): samples/%/run:
@@ -818,7 +822,7 @@ generate/config:
 ## generate/config/golden - rewrite the golden records of the configuration fixtures (review the diff)
 ##   The frontend's config_golden test (test/crate/sven-frontend) only checks them.
 generate/config/golden:
-	$(CARGO) test --jobs $(HARNESS_JOBS) -p sven-frontend --test config_golden -- --bless
+	$(CARGO) test $(LOCKED) --jobs $(HARNESS_JOBS) -p sven-frontend --test config_golden -- --bless
 
 ## generate/roadmap - lists the roadmap generators; rewrites nothing
 generate/roadmap:
