@@ -25,6 +25,7 @@ sven-vocab       = { path = "../vocab" }
 sven-frontend    = { path = "../frontend" }
 sven-control     = { path = "../control" }
 sven-remote      = { path = "../remote" }
+sven-mcp-client  = { path = "../mcp-client" }
 sven-voice       = { path = "../voice", default-features = false }
 sven-session-sync = { path = "../session-sync" }
 sven-model       = { path = "../model" }

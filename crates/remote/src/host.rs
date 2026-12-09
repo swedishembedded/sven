@@ -49,6 +49,7 @@ mod conversation;
 mod conversation_files;
 pub use conversation_files::ShareReach;
 mod describe;
+mod environment;
 mod hosted;
 mod inbox;
 mod link;
@@ -63,7 +64,7 @@ mod upload;
 
 pub use hosted::{restrict_remote_session, restrict_to_hosted, HOSTED_SYSTEM_PROMPT, HOSTED_TOOLS};
 use inbox::command_loop;
-pub use link::{HostIdentity, HostLink, Observed};
+pub use link::{EnvironmentTools, HostIdentity, HostLink, Observed};
 use router::{list_slash_commands, router};
 use services::use_server_services;
 
@@ -98,8 +99,7 @@ pub struct HostOptions {
     pub shared_workdir: bool,
     /// Which files a session may share with its conversation.
     pub share_reach: ShareReach,
-    /// Where to hand the link local fronts supervise the host through, once
-    /// it is attached ([`HostLink`]).
+    /// Takes the link local fronts supervise the host through ([`HostLink`]).
     pub link: Option<tokio::sync::oneshot::Sender<HostLink>>,
 }
 
@@ -176,6 +176,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         sessions: options.sessions,
         asks,
         mcp_tools_wait_ms: MCP_TOOLS_WAIT_MS,
+        environment: Arc::clone(&taps.environment),
     });
 
     // What a session here can run, so the server can offer it as it is typed.
@@ -219,21 +220,8 @@ struct SessionContext {
     asks: mpsc::Sender<ControlEvent>,
     /// How long a session opening waits for its MCP servers' tools.
     mcp_tools_wait_ms: u64,
-}
-
-impl SessionContext {
-    /// Everything this host keeps for a closed conversation goes with it:
-    /// its kept session, its files (where the working directory is shared)
-    /// and its scratch directory. A paused one keeps them all.
-    fn forget_conversation(&self, id: Uuid) {
-        if let Err(e) = self.sessions.forget(id) {
-            tracing::warn!("session {id}: could not forget it: {e:#}");
-        }
-        hosted::forget_conversation_files(&self.working_dir, self.shared_workdir, id);
-        if let Some(cache) = sven_roots::cache_dir() {
-            hosted::forget_scratch(&cache, id);
-        }
-    }
+    /// What the host's environment lends its sessions (an editor's tools).
+    environment: Arc<environment::Environment>,
 }
 
 /// How long a session opening waits for its MCP servers to list their tools
@@ -1083,6 +1071,7 @@ mod tests {
             sessions: SessionStore::new(dir.join("kept")),
             asks,
             mcp_tools_wait_ms,
+            environment: Arc::default(),
         });
         SessionActor::new(Uuid::new_v4(), context, Arc::default())
     }
@@ -1498,6 +1487,7 @@ mod tests {
             sessions: SessionStore::new(dir.path().join("kept")),
             asks,
             mcp_tools_wait_ms: 0,
+            environment: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         actor
@@ -1547,6 +1537,7 @@ mod tests {
             sessions: SessionStore::new(dir.path().join("kept")),
             asks,
             mcp_tools_wait_ms: 0,
+            environment: Arc::default(),
         });
         let id = Uuid::new_v4();
         let mut kept = Goal::new("goal-1".into(), "port the parser".into(), 20, None);
@@ -1591,6 +1582,7 @@ mod tests {
             sessions: SessionStore::new(dir.path().join("kept")),
             asks,
             mcp_tools_wait_ms: 0,
+            environment: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
@@ -1696,6 +1688,7 @@ mod tests {
             sessions: SessionStore::new(dir.join("kept")),
             asks,
             mcp_tools_wait_ms: 0,
+            environment: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {

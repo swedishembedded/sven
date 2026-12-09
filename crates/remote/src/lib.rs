@@ -47,8 +47,8 @@ pub use client::{
     UnreadableCommand,
 };
 pub use host::{
-    restrict_to_hosted, run_host, HostIdentity, HostLink, HostOptions, Observed, ShareReach,
-    HOSTED_TOOLS,
+    restrict_to_hosted, run_host, EnvironmentTools, HostIdentity, HostLink, HostOptions, Observed,
+    ShareReach, HOSTED_TOOLS,
 };
 pub use login::RemoteLogin;
 pub use sessions::SessionStore;

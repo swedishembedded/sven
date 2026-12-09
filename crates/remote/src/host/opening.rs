@@ -60,8 +60,10 @@ impl SessionActor {
         model: ModelConfig,
     ) -> anyhow::Result<SessionController> {
         let dir = self.conversation_dir()?;
+        // The host's configuration, with what its environment lends now.
+        let config = self.context.environment.merged(&self.context.config);
         let mut runtime = session_runtime(
-            &self.context.config,
+            &config,
             &dir,
             self.context.hosted,
             self.context.shared_workdir,
@@ -101,7 +103,7 @@ impl SessionActor {
         // runs it.
         runtime.background_jobs = Some(Arc::clone(&self.jobs));
         let mut options = SessionOptions::new(
-            attachments::for_session(&self.context.config, self.id, &dir),
+            attachments::for_session(&config, self.id, &dir),
             runtime,
             self.events_tx.clone(),
         );

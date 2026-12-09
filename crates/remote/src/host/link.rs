@@ -24,6 +24,7 @@ use sven_control::{ControlCommand, ControlEvent};
 use tokio::sync::{broadcast, mpsc, Notify};
 use uuid::Uuid;
 
+pub use super::environment::EnvironmentTools;
 use super::upload::Upload;
 use crate::client::RemoteClient;
 
@@ -57,6 +58,7 @@ pub struct HostIdentity {
 #[derive(Clone)]
 pub struct HostLink {
     identity: HostIdentity,
+    environment: Arc<super::environment::Environment>,
     /// The server's OpenAI-compatible endpoint and this host's key for it.
     models: (String, String),
     commands: mpsc::Sender<ControlCommand>,
@@ -105,6 +107,18 @@ impl HostLink {
         (&self.models.0, &self.models.1)
     }
 
+    /// Lends the host's sessions an environment's tools under `name` (its
+    /// tools are `<name>-<tool>`), or withdraws them (`None`). Sessions that
+    /// are idle open again with the change; one whose turn runs keeps what
+    /// it had until it is idle.
+    pub fn set_environment_tools(
+        &self,
+        name: &str,
+        tools: Option<super::environment::EnvironmentTools>,
+    ) {
+        self.environment.set(name, tools);
+    }
+
     /// Stops the host, as Ctrl-C would.
     pub fn stop(&self) {
         self.stop.notify_one();
@@ -120,6 +134,7 @@ pub(super) struct LinkTaps {
     /// Uploads from the sessions, to the uploader.
     pub(super) uploads: mpsc::Sender<Upload>,
     pub(super) stop: Arc<Notify>,
+    pub(super) environment: Arc<super::environment::Environment>,
 }
 
 /// Starts the uploader for the run `client` attached with, and the taps in
@@ -209,9 +224,11 @@ pub(super) fn tap(
         }
     });
     let stop = Arc::new(Notify::new());
+    let environment = Arc::new(super::environment::Environment::default());
     LinkTaps {
         link: HostLink {
             identity,
+            environment: Arc::clone(&environment),
             models,
             commands: inbound.clone(),
             observed,
@@ -221,6 +238,7 @@ pub(super) fn tap(
         inbound,
         uploads,
         stop,
+        environment,
     }
 }
 

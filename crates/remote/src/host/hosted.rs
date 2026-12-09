@@ -209,6 +209,21 @@ pub fn restrict_to_hosted(config: &mut Config) {
     config.ocr.isolate = Some(true);
 }
 
+impl super::SessionContext {
+    /// Everything this host keeps for a closed conversation goes with it:
+    /// its kept session, its files (where the working directory is shared)
+    /// and its scratch directory. A paused one keeps them all.
+    pub(super) fn forget_conversation(&self, id: uuid::Uuid) {
+        if let Err(e) = self.sessions.forget(id) {
+            tracing::warn!("session {id}: could not forget it: {e:#}");
+        }
+        forget_conversation_files(&self.working_dir, self.shared_workdir, id);
+        if let Some(cache) = sven_roots::cache_dir() {
+            forget_scratch(&cache, id);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

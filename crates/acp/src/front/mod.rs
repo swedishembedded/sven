@@ -69,6 +69,9 @@ use watch::{Ending, Out, Watch};
 pub const SVEN_EVENTS_META_KEY: &str = "sven.events";
 /// Request: the server's model catalogue.
 pub const MODELS_METHOD: &str = "sven/models";
+/// Request: lend the host's sessions this client's tools while it is
+/// connected (`{name, server, preload}`; `server` absent withdraws them).
+pub const ENVIRONMENT_TOOLS_METHOD: &str = "sven/environment/tools";
 /// Request: answer a session's next messages with this model
 /// (`{sessionId, model}`); the server keeps it as the conversation's model.
 pub const SET_MODEL_METHOD: &str = "sven/set_model";
@@ -343,6 +346,7 @@ where
                 running: std::collections::HashMap::new(),
                 models: std::collections::HashMap::new(),
                 dictation: voice::Dictation::default(),
+                lent: Vec::new(),
                 full_events: false,
             }));
             let (to_client, mut to_client_rx) = mpsc::unbounded_channel::<ToClient>();
@@ -366,6 +370,7 @@ where
             // for its answer apart, and the answer goes to the server.
             {
                 let conn = Rc::clone(&conn);
+                let host = Rc::clone(&host);
                 tokio::task::spawn_local(async move {
                     while let Some(message) = to_client_rx.recv().await {
                         match message {
@@ -436,9 +441,17 @@ where
                 });
             }
 
-            handle_io
+            let ended = handle_io
                 .await
-                .map_err(|e| anyhow::anyhow!("ACP I/O error: {e}"))
+                .map_err(|e| anyhow::anyhow!("ACP I/O error: {e}"));
+            // The client is gone, and the tools it lent with it.
+            let lent = std::mem::take(&mut shared.borrow_mut().lent);
+            if let Some(link) = host.borrow().clone() {
+                for name in lent {
+                    link.set_environment_tools(&name, None);
+                }
+            }
+            ended
         })
         .await
 }

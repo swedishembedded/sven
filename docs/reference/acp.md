@@ -135,6 +135,16 @@ messages go with, which the server keeps as the conversation's model, as
 when the person picks it in its own interface.
 `sven/cancel_tool` stops one call, as for `sven acp serve`.
 
+A client lends the host's sessions its own tools while it is connected:
+`sven/environment/tools` `{name, server, preload}` adds `server` (an
+`mcp_servers` entry, such as an editor's loopback MCP server with its bearer
+token) under `name`, its tools being `<name>-<tool>`, and offers the tools
+`preload` names in full from the first request; without `server` it
+withdraws them, and they are withdrawn when the client disconnects. A session
+opened afterwards has them; every idle session is let go when they change, so
+its next message opens it with the tools there are now; a turn that runs
+keeps what it had. A server the configuration names under the same name wins.
+
 Dictation runs in sven, as in the terminal UI: `sven/voice/start`
 `{model?, language?, livePreview?}` opens the microphone of the machine
 sven runs on and transcribes each phrase at the host's server with its key

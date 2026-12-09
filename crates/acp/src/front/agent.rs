@@ -45,6 +45,9 @@ pub(crate) struct Shared {
     pub(crate) models: HashMap<Uuid, String>,
     /// The dictation running for the client, if any.
     pub(crate) dictation: super::voice::Dictation,
+    /// The environment tools this client lent the host, withdrawn when it
+    /// goes ([`super::ENVIRONMENT_TOOLS_METHOD`]).
+    pub(crate) lent: Vec<String>,
     /// The client renders sven's own events, in full
     /// ([`SVEN_EVENTS_META_KEY`]).
     pub(crate) full_events: bool,
@@ -335,6 +338,39 @@ impl agent_client_protocol::Agent for HostFront {
                     .dictation
                     .start(&host, params, self.to_client.clone())
                     .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+                return done();
+            }
+            super::ENVIRONMENT_TOOLS_METHOD => {
+                #[derive(serde::Deserialize)]
+                struct Params {
+                    name: String,
+                    server: Option<sven_mcp_client::McpServerConfig>,
+                    #[serde(default)]
+                    preload: Vec<String>,
+                }
+                let params: Params = serde_json::from_str(args.params.get())
+                    .map_err(|e| Error::invalid_params().data(e.to_string()))?;
+                let valid = !params.name.is_empty()
+                    && params
+                        .name
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_');
+                if !valid {
+                    return Err(Error::invalid_params().data("a name of letters, digits and _"));
+                }
+                let host = self.host()?;
+                let lent = params.server.map(|server| sven_remote::EnvironmentTools {
+                    server,
+                    preload: params.preload,
+                });
+                {
+                    let mut shared = self.shared.borrow_mut();
+                    shared.lent.retain(|n| *n != params.name);
+                    if lent.is_some() {
+                        shared.lent.push(params.name.clone());
+                    }
+                }
+                host.set_environment_tools(&params.name, lent);
                 return done();
             }
             super::VOICE_STOP_METHOD => {

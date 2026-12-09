@@ -41,6 +41,9 @@ pub(super) async fn router(mut rx: mpsc::Receiver<ControlCommand>, context: Arc<
                 None => break,
             },
             _ = check.tick() => release_idle(&mut sessions, Instant::now()),
+            // The environment's tools changed: every idle session opens again
+            // with the tools there are now.
+            () = context.environment.changed.notified() => release_idle_now(&mut sessions),
         }
     }
 }
@@ -111,6 +114,19 @@ fn release_idle(sessions: &mut HashMap<Uuid, Mailbox>, now: Instant) {
                 .idle_for(now)
                 .is_some_and(|idle| idle >= RELEASE_AFTER)
         })
+        .map(|(id, _)| *id)
+        .collect();
+    for id in idle {
+        release(sessions, id);
+    }
+}
+
+/// Releases every session whose turn is not running, at once.
+fn release_idle_now(sessions: &mut HashMap<Uuid, Mailbox>) {
+    let now = Instant::now();
+    let idle: Vec<Uuid> = sessions
+        .iter()
+        .filter(|(_, actor)| actor.activity.idle_for(now).is_some())
         .map(|(id, _)| *id)
         .collect();
     for id in idle {
@@ -428,6 +444,7 @@ mod tests {
             sessions: SessionStore::new(dir.path().join("kept")),
             asks,
             mcp_tools_wait_ms: 0,
+            environment: Arc::default(),
         });
         (dir, context, uploaded)
     }
