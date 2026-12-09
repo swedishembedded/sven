@@ -470,13 +470,6 @@ An Engine makes Agents and takes a Seat to answer them, an Agent runs its turns 
 """
 
 [[allow.module_cycle]]
-crate = "sven-tool-registry"
-modules = ["disclosure", "registry"]
-why = """
-disclosure is the registry's own impl block for which tool definitions a request carries, and the registry holds the disclosure state (Disclosure, HeldBack) it reads.
-"""
-
-[[allow.module_cycle]]
 crate = "sven-tui"
 modules = ["app", "chat", "keys", "markdown", "pager", "ui"]
 why = """

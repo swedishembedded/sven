@@ -1,6 +1,8 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
+pub mod disclosure;
+
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
@@ -76,11 +78,11 @@ impl SharedToolDisplays {
 pub struct ToolRegistry {
     pub(crate) tools: Arc<RwLock<HashMap<String, Arc<dyn Tool>>>>,
     /// How much of each tool's definition a model request carries; see
-    /// [`crate::Disclosure`].
-    pub(crate) disclosure: crate::Disclosure,
+    /// [`disclosure::Disclosure`].
+    pub(crate) disclosure: disclosure::Disclosure,
     /// Calls the model made to tools it had not loaded; see
     /// [`ToolRegistry::hold_back`].
-    pub(crate) held_back: std::sync::Mutex<crate::disclosure::HeldBack>,
+    pub(crate) held_back: std::sync::Mutex<disclosure::HeldBack>,
     /// Deferred tools offered in full from the first request; see
     /// [`ToolRegistry::set_preload`]. Shared with the [`crate::ToolCatalog`].
     pub(crate) preloaded: Arc<RwLock<Vec<String>>>,
@@ -106,7 +108,7 @@ impl ToolRegistry {
     pub fn new() -> Self {
         Self {
             tools: Arc::new(RwLock::new(HashMap::new())),
-            disclosure: crate::Disclosure::default(),
+            disclosure: disclosure::Disclosure::default(),
             held_back: std::sync::Mutex::default(),
             preloaded: Arc::default(),
             refused: std::sync::Mutex::default(),
@@ -335,7 +337,7 @@ impl ToolRegistry {
         // The intent is for the person following the call, not for the tool
         // (`sven_vocab::intent`): a tool with no parameter of that name never
         // sees it.
-        if !crate::disclosure::takes_own_intent(tool.as_ref())
+        if !disclosure::takes_own_intent(tool.as_ref())
             && call.args.get(sven_vocab::intent::INTENT).is_some()
         {
             let call = ToolCall {
@@ -395,7 +397,7 @@ impl ToolRegistry {
             if !predicate(t) {
                 continue;
             }
-            let schema = crate::disclosure::schema_of(t.as_ref(), t.is_mcp());
+            let schema = disclosure::schema_of(t.as_ref(), t.is_mcp());
             if t.is_mcp() {
                 mcp.push(schema);
             } else {

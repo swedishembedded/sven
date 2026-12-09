@@ -48,8 +48,8 @@ use sven_tool_api::mentions::MAX_TOOLS_PER_PREFIX;
 use sven_tool_api::{Tool, ToolCall};
 use sven_vocab::{AgentMode, ToolSchema};
 
+use super::ToolRegistry;
 use crate::descriptor::ToolDescriptor;
-use crate::ToolRegistry;
 
 /// The name of the tool that searches and loads the tools not yet offered.
 pub const DISCOVERY_TOOL: &str = "tools";

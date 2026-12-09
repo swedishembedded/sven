@@ -74,7 +74,7 @@ A new `sven-tools-*` crate whose tools a build can leave out:
 
 ## Change which tool definitions a request carries
 
-`ToolRegistry::offer` (`tool-registry/src/disclosure.rs`) is the one place that
+`ToolRegistry::offer` (`tool-registry/src/registry/disclosure.rs`) is the one place that
 decides: the machine's named tools, else the mode's core tools followed by the
 session's loaded tools in load order (deferred disclosure), else every tool of
 the mode (`full`). The loaded set is `Context::active_tools`, grown by
