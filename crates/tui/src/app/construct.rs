@@ -172,7 +172,7 @@ impl App {
             shared_tools,
             shared_tool_displays,
             mcp_manager: None,
-            mcp_prompt_commands: std::collections::HashMap::new(),
+            mcp_prompt_commands: crate::commands::CommandRegistry::empty(),
             needs_terminal_recover: false,
             buffer_store,
             chat,

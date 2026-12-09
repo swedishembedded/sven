@@ -9,6 +9,9 @@ use crate::{CommandContext, CommandResult, CompletionItem, SlashCommand};
 
 pub struct ModeCommand;
 
+/// How `/mode` is used, for a surface that says so when it is used wrongly.
+pub const USAGE: &str = "Use /mode with one of: agent, plan, research, chat, sdlc.";
+
 /// All supported mode names with their descriptions.
 static MODES: &[(&str, &str)] = &[
     (
@@ -50,6 +53,7 @@ impl SlashCommand for ModeCommand {
     }
 
     fn execute(&self, args: Vec<String>) -> CommandResult {
+        // Every mode named here is in `USAGE`.
         let mode_str = args.into_iter().next().unwrap_or_default();
         let mode = match mode_str.as_str() {
             "research" => Some(AgentMode::Research),

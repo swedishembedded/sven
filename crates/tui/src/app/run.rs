@@ -104,8 +104,7 @@ impl App {
             if let Ok((mgr, mcp_event_rx)) = mcp_rx.await {
                 let prompt_commands = crate::commands::mcp::discover_mcp_prompts(&mgr).await;
                 for cmd in prompt_commands {
-                    let cmd: Arc<dyn crate::commands::SlashCommand> = Arc::new(cmd);
-                    self.mcp_prompt_commands.insert(cmd.name().to_string(), cmd);
+                    self.mcp_prompt_commands.register(Arc::new(cmd));
                 }
                 self.mcp_manager = Some(Arc::clone(&mgr));
                 // Spawn a background task to forward MCP events as TUI toasts.

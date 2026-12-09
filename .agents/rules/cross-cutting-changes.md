@@ -192,6 +192,18 @@ the events:
 3. ACP: `acp/src/agent.rs`: the `session/update` mapping and ACP's permission
    requests.
 
+## Add a slash command
+
+1. The command in `commands/src/builtin/` (or a project's `.sven/commands/`),
+   registered in `commands/src/registry.rs`; add its name to `REMOTE_BUILTINS`
+   if a remote session runs it.
+2. `frontend/src/slash.rs` (`interpret`) is the one reading of what it asks
+   for (`SlashAction`); never read a `CommandResult` on a surface.
+3. A new `ImmediateAction`: the terminal's `act` (`tui/src/submit.rs`) matches
+   every action, so the compiler names it; the remote host
+   (`remote/src/host/slash.rs`) answers an action it has no arm for with
+   "cannot be run here".
+
 ## Add a `SessionEvent` variant
 
 1. The variant in `vocab/src/lib.rs`; its payload type goes to wherever it

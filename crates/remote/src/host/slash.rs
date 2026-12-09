@@ -11,16 +11,18 @@
 use std::path::Path;
 
 use sven_control::SlashCommandInfo;
-use sven_frontend::commands::{try_dispatch, CommandRegistry, ImmediateAction};
+use sven_frontend::commands::{builtin::mode, CommandRegistry, ImmediateAction};
+use sven_frontend::slash::{Slash, SlashAction};
 use sven_vocab::goal::GoalCommand;
 use sven_vocab::AgentMode;
 
-/// What a line typed at a session means.
+/// What a line typed at a session means to this host.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Typed {
     /// An ordinary message, sent as it is.
     Message(String),
-    /// A command that stands for a message: send this instead.
+    /// A command that stands for a message: send this instead. A model the
+    /// command names (a subagent's) is not switched to here.
     Expanded(String),
     /// `/mode <mode>`: the session's mode from the next turn.
     Mode(AgentMode),
@@ -32,43 +34,32 @@ pub(super) enum Typed {
     Goal(GoalCommand),
     /// `/goal` alone: say how the goal stands.
     ShowGoal,
-    /// A command used wrongly: say this back, send nothing.
+    /// A command used wrongly, or one that does not run here: say this back,
+    /// send nothing.
     Usage(String),
 }
 
 pub(super) fn interpret(text: &str, project_root: &Path) -> Typed {
-    if !text.starts_with('/') {
-        return Typed::Message(text.to_string());
-    }
     let registry = CommandRegistry::for_remote(Some(project_root));
-    let Some((name, result)) = try_dispatch(text, &registry) else {
+    let Some(Slash { name, action }) = sven_frontend::slash::interpret(text, &[&registry]) else {
         return Typed::Message(text.to_string());
     };
-    if let Some(mode) = result.mode_override {
-        return Typed::Mode(mode);
+    match action {
+        SlashAction::Send { text, .. } => Typed::Expanded(text),
+        SlashAction::Switch {
+            model: None,
+            mode: Some(mode),
+        } => Typed::Mode(mode),
+        SlashAction::Act(ImmediateAction::ClearChat | ImmediateAction::NewConversation) => {
+            Typed::Clear
+        }
+        SlashAction::Act(ImmediateAction::Compact) => Typed::Compact,
+        SlashAction::Act(ImmediateAction::Goal(command)) => Typed::Goal(command),
+        SlashAction::Act(ImmediateAction::ShowGoal) => Typed::ShowGoal,
+        SlashAction::Act(ImmediateAction::Notice { text }) => Typed::Usage(text),
+        SlashAction::Nothing if name == "mode" => Typed::Usage(mode::USAGE.to_string()),
+        _ => Typed::Usage(format!("/{name} cannot be run here.")),
     }
-    if matches!(
-        result.immediate_action,
-        Some(ImmediateAction::ClearChat | ImmediateAction::NewConversation)
-    ) {
-        return Typed::Clear;
-    }
-    match result.immediate_action {
-        Some(ImmediateAction::Compact) => return Typed::Compact,
-        Some(ImmediateAction::Goal(command)) => return Typed::Goal(command),
-        Some(ImmediateAction::ShowGoal) => return Typed::ShowGoal,
-        Some(ImmediateAction::Notice { text }) if name == "goal" => return Typed::Usage(text),
-        _ => {}
-    }
-    if let Some(message) = result.message_to_send {
-        return Typed::Expanded(message);
-    }
-    if name == "mode" {
-        return Typed::Usage(
-            "Use /mode with one of: agent, plan, research, chat, sdlc.".to_string(),
-        );
-    }
-    Typed::Usage(format!("/{name} cannot be run here."))
 }
 
 /// The commands a session here offers, by name.
@@ -151,6 +142,68 @@ mod tests {
             Typed::Usage(_)
         ));
         assert!(available(project.path()).iter().any(|c| c.name == "goal"));
+    }
+
+    /// What the host does with `line`, in words.
+    fn outcome(line: &str, project_root: &Path) -> String {
+        match interpret(line, project_root) {
+            Typed::Message(text) => format!("send {text:?}"),
+            Typed::Expanded(text) => format!("send {text:?}"),
+            Typed::Mode(mode) => format!("mode {mode}"),
+            Typed::Clear => "clear".to_string(),
+            Typed::Compact => "compact".to_string(),
+            Typed::Goal(command) => format!("goal {command:?}"),
+            Typed::ShowGoal => "show goal".to_string(),
+            Typed::Usage(text) => format!("reply {text:?}"),
+        }
+    }
+
+    /// Every kind of line a remote session reads, and what the host does
+    /// with it. A subagent's own model is not switched to remotely: its
+    /// text is sent on the session's model.
+    #[test]
+    fn what_the_host_does_with_each_kind_of_line() {
+        let project = project_with_command();
+        let agents = project.path().join(".sven/agents");
+        std::fs::create_dir_all(&agents).unwrap();
+        std::fs::write(
+            agents.join("auditor.md"),
+            "---\ndescription: Audits\nmodel: fast\n---\nAudit the code.\n",
+        )
+        .unwrap();
+        let golden = [
+            ("hello", r#"send "hello""#),
+            ("/etc/hosts?", r#"send "/etc/hosts?""#),
+            ("/quit", r#"send "/quit""#),
+            ("/model gpt-4o", r#"send "/model gpt-4o""#),
+            ("/new", r#"send "/new""#),
+            (
+                "/review-pr 42",
+                r#"send "Review the pull request carefully.\n\nTask: 42""#,
+            ),
+            ("/auditor now", r#"send "Audit the code.\n\nTask: now""#),
+            ("/mode plan", "mode plan"),
+            (
+                "/mode",
+                r#"reply "Use /mode with one of: agent, plan, research, chat, sdlc.""#,
+            ),
+            (
+                "/mode bogus",
+                r#"reply "Use /mode with one of: agent, plan, research, chat, sdlc.""#,
+            ),
+            ("/clear", "clear"),
+            ("/compact", "compact"),
+            (
+                "/goal ship it",
+                r#"goal Set { objective: "ship it", max_turns: None, check: None }"#,
+            ),
+            ("/goal pause", "goal Pause"),
+            ("/goal", "show goal"),
+        ];
+        for (line, expected) in golden {
+            assert_eq!(outcome(line, project.path()), expected, "{line}");
+        }
+        assert!(outcome("/goal check", project.path()).starts_with("reply "));
     }
 
     #[test]

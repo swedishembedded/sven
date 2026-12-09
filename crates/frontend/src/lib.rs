@@ -16,6 +16,8 @@
 //!   interactive UI's own `tui:` section included
 //! - `AgentRequest` / `kernel_session_task` - the background task that drives
 //!   a controller session for the TUI and forwards its `AgentEvent` stream
+//! - [`slash`] - the one reading of what a typed slash command asks for,
+//!   shared by the terminal and the remote host
 //! - `ChatSegment` - the display-layer chat data model
 //! - `ModelDirective`, `QueuedMessage` - shared config types
 //!
@@ -45,6 +47,7 @@ pub mod projection;
 pub mod queue;
 pub mod segment;
 pub mod settings;
+pub mod slash;
 pub mod tool_view;
 pub mod types;
 

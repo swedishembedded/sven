@@ -13,8 +13,9 @@
 //!   Takes the trimmed input buffer and calls `App::submit_user_input()`.
 //!
 //! **Step 2** - `App::submit_user_input()`
-//!   Dispatches slash commands via `dispatch_command()` (staging model/mode overrides
-//!   into `SessionState`) or falls through to the plain-text path.
+//!   Reads slash commands through `sven_frontend::slash::interpret` (staging
+//!   model/mode overrides into `SessionState`) or falls through to the
+//!   plain-text path.
 //!   For `Action::SubmitBufferToAgent`, slash commands are handled by
 //!   `App::submit_nvim_command()` (immediate apply, no staging).
 //!
@@ -44,13 +45,15 @@
 use std::sync::Arc;
 
 use sven_frontend::commands::builtin::model::unavailable_model;
+use sven_frontend::slash::{interpret, SlashAction};
 use sven_model::Message;
+use sven_vocab::AgentMode;
 
 use crate::{
     agent::AgentRequest,
     app::{App, FocusPane, ModelDirective, QueuedMessage},
     chat::segment::{messages_for_resubmit, ChatSegment},
-    commands::{dispatch_command, CommandContext, ImmediateAction},
+    commands::ImmediateAction,
 };
 
 impl App {
@@ -104,290 +107,216 @@ impl App {
         }
     }
 
-    /// Process user input text: dispatch slash commands or send as a message.
+    /// Process user input text: carry out a slash command, or send it as a
+    /// message. A line that names no command is dropped.
     pub(crate) async fn submit_user_input(&mut self, text: &str) -> bool {
-        if text.starts_with('/') {
-            let ctx = CommandContext {
-                providers: &self.config.providers,
-                mcp_servers: &self.config.mcp_servers,
-                current_model_provider: self.session.model_cfg.provider.clone(),
-                current_model_name: self.session.model_cfg.name.clone(),
-            };
-            // Try main registry first; fall back to MCP-prompt commands.
-            let dispatch_result =
-                dispatch_command(text, &self.command_registry, &ctx).or_else(|| {
-                    use crate::commands::parser::{parse, tokenise, ParsedCommand};
-                    let parsed = parse(text);
-                    let (cmd_name, cmd_args) = match &parsed {
-                        ParsedCommand::Complete { command, args } => {
-                            (command.clone(), args.clone())
-                        }
-                        ParsedCommand::PartialCommand { partial } => (partial.clone(), vec![]),
-                        ParsedCommand::CompletingArgs { command, .. } => {
-                            let all = tokenise(&text[1..]);
-                            (command.clone(), all.into_iter().skip(1).collect())
-                        }
-                        ParsedCommand::NotCommand => return None,
-                    };
-                    let cmd = self.mcp_prompt_commands.get(&cmd_name)?;
-                    Some((cmd_name, cmd.execute(cmd_args)))
-                });
-            match dispatch_result {
-                Some((_name, result)) => {
-                    if matches!(result.immediate_action, Some(ImmediateAction::Quit)) {
-                        return true;
-                    }
-
-                    if matches!(result.immediate_action, Some(ImmediateAction::Abort)) {
-                        self.queue.abort_pending = true;
-                        self.send_abort_signal().await;
-                        return false;
-                    }
-
-                    if matches!(result.immediate_action, Some(ImmediateAction::ClearChat)) {
-                        self.chat.set_segments(Vec::new());
-                        self.chat.tool_args.clear();
-                        self.save_history_async();
-                        self.rerender_chat().await;
-                        return false;
-                    }
-
-                    if matches!(result.immediate_action, Some(ImmediateAction::Compact)) {
-                        self.compact_conversation().await;
-                        return false;
-                    }
-
-                    if matches!(
-                        result.immediate_action,
-                        Some(ImmediateAction::NewConversation)
-                    ) {
-                        self.new_session().await;
-                        return false;
-                    }
-
-                    if matches!(
-                        result.immediate_action,
-                        Some(ImmediateAction::RefreshSkills)
-                    ) {
-                        // Re-apply MCP config diff so changed/added/removed servers
-                        // are updated without disrupting unchanged connections.
-                        if let Some(ref mgr) = self.mcp_manager {
-                            let new_mcp_cfg = self.config.mcp_servers.clone();
-                            let mgr = Arc::clone(mgr);
-                            tokio::spawn(async move {
-                                mgr.update_config(new_mcp_cfg).await;
-                            });
-                        }
-                        // Skills are rescanned lazily; a simple toast acknowledgement is sufficient.
-                        self.ui
-                            .push_toast(crate::app::ui_state::Toast::info("Skills refreshed"));
-                        return false;
-                    }
-
-                    if matches!(
-                        result.immediate_action,
-                        Some(ImmediateAction::OpenSessionPicker)
-                    ) {
-                        // Header-only reads (`list_sessions`'s doc comment), so this
-                        // stays synchronous unlike e.g. the MCP-status fetch below.
-                        self.ui.session_picker_entries =
-                            sven_session_store::list_all_sessions(Some(200)).unwrap_or_default();
-                        self.ui.session_picker_state = crate::ui::SessionPickerState::default();
-                        self.ui.show_help = false;
-                        self.ui.show_session_picker = true;
-                        return false;
-                    }
-
-                    if let Some(ImmediateAction::Goal(ref command)) = result.immediate_action {
-                        self.goal_command(command.clone()).await;
-                        return false;
-                    }
-
-                    if matches!(result.immediate_action, Some(ImmediateAction::ShowGoal)) {
-                        self.show_goal();
-                        return false;
-                    }
-
-                    if let Some(ImmediateAction::Notice { ref text }) = result.immediate_action {
-                        self.show_notice(text);
-                        return false;
-                    }
-
-                    if let Some(ImmediateAction::SetThinkingBudget(budget)) =
-                        result.immediate_action
-                    {
-                        // Process-wide and immediate - no session rebuild
-                        // needed (unlike `/model`): the very next turn on
-                        // any session/subagent in this process observes it.
-                        sven_turn::set_thinking_budget_override(budget);
-                        if let Some(ref toast_tx) = self.toast_tx {
-                            let _ = toast_tx
-                                .send(crate::app::ui_state::Toast::info(match budget {
-                                    Some(_) => "Thinking-loop watchdog override set".to_string(),
-                                    None => "Thinking-loop watchdog override cleared".to_string(),
-                                }))
-                                .await;
-                        }
-                        return false;
-                    }
-
-                    if let Some(ImmediateAction::Mcp { ref server, action }) =
-                        result.immediate_action
-                    {
-                        match (&self.mcp_manager, &self.toast_tx) {
-                            (Some(mgr), Some(toast_tx)) => {
-                                let (mgr, toast_tx) = (Arc::clone(mgr), toast_tx.clone());
-                                let server = server.clone();
-                                // The manager's own events report progress (the
-                                // sign-in link, the connection); this says how
-                                // the request itself ended.
-                                tokio::spawn(async move {
-                                    use crate::app::ui_state::Toast;
-                                    use crate::commands::McpAction;
-                                    let (done, outcome) = match action {
-                                        McpAction::SignIn => {
-                                            ("signed in", mgr.authenticate(&server).await)
-                                        }
-                                        McpAction::SignOut => {
-                                            ("signed out", mgr.sign_out(&server).await)
-                                        }
-                                        McpAction::Enable => {
-                                            ("enabled", mgr.set_enabled(&server, true).await)
-                                        }
-                                        McpAction::Disable => {
-                                            ("disabled", mgr.set_enabled(&server, false).await)
-                                        }
-                                        McpAction::Remove => {
-                                            let removed = sven_mcp_client::config_edit::remove(
-                                                sven_config::scope::Scope::User,
-                                                &server,
-                                            );
-                                            if removed.is_ok() {
-                                                mgr.remove_server(&server).await;
-                                            }
-                                            ("removed", removed.map(|_| ()))
-                                        }
-                                    };
-                                    let toast = match outcome {
-                                        Ok(()) => {
-                                            Toast::success(format!("MCP server '{server}' {done}"))
-                                        }
-                                        Err(e) => {
-                                            Toast::error(format!("MCP server '{server}': {e:#}"))
-                                        }
-                                    };
-                                    let _ = toast_tx.send(toast).await;
-                                });
-                            }
-                            _ => self.ui.push_toast(crate::app::ui_state::Toast::error(
-                                "MCP servers are not available: the session has not started yet",
-                            )),
-                        }
-                        return false;
-                    }
-
-                    if let Some(ImmediateAction::McpAdd {
-                        ref server,
-                        ref target,
-                        local,
-                    }) = result.immediate_action
-                    {
-                        match (&self.mcp_manager, &self.toast_tx, &self.notice_tx) {
-                            (Some(mgr), Some(toast_tx), Some(notice_tx)) => {
-                                let (mgr, toast_tx, notice_tx) =
-                                    (Arc::clone(mgr), toast_tx.clone(), notice_tx.clone());
-                                let (server, target) = (server.clone(), target.clone());
-                                tokio::spawn(async move {
-                                    crate::mcp_add::add_mcp_server(
-                                        &mgr, &toast_tx, &notice_tx, &server, &target, local,
-                                    )
-                                    .await;
-                                });
-                            }
-                            _ => self.ui.push_toast(crate::app::ui_state::Toast::error(
-                                "MCP servers are not available: the session has not started yet",
-                            )),
-                        }
-                        return false;
-                    }
-
-                    if let Some(ImmediateAction::OpenInspector { ref kind }) =
-                        result.immediate_action
-                    {
-                        use crate::ui::{InspectorKind, InspectorOverlay};
-                        let ascii = self.ascii();
-                        let skills = self.shared_skills.get();
-                        let agents = self.shared_agents.get();
-                        let buffer_store = std::sync::Arc::clone(&self.buffer_store);
-                        let project_root = sven_workspace::find_project_root().ok();
-                        let inspector = match kind {
-                            InspectorKind::Skills => InspectorOverlay::for_skills(&skills, ascii),
-                            InspectorKind::Subagents => {
-                                InspectorOverlay::for_subagents(&agents, ascii)
-                            }
-                            InspectorKind::Peers => {
-                                InspectorOverlay::for_peers(&agents, Some(buffer_store), ascii)
-                            }
-                            InspectorKind::Context => {
-                                let registered = self.shared_tools.get();
-                                let usage = sven_frontend::ContextUsage::compute(
-                                    &sven_frontend::ContextInputs {
-                                        model: &self.session.model_display,
-                                        window: u32::try_from(self.agent.max_tokens)
-                                            .unwrap_or(u32::MAX),
-                                        budget: self.agent.context_budget,
-                                        breakdown: self.agent.last_breakdown.as_ref(),
-                                        registered_tools: &registered,
-                                        skill_count: skills.len(),
-                                    },
-                                );
-                                InspectorOverlay::for_context(
-                                    &usage,
-                                    project_root.as_deref(),
-                                    Some(buffer_store),
-                                    ascii,
-                                )
-                            }
-                            InspectorKind::Tools => {
-                                let tools = self.shared_tools.get().to_vec();
-                                InspectorOverlay::for_tools(&tools, ascii)
-                            }
-                            InspectorKind::Mcp => {
-                                let statuses = if let Some(ref mgr) = self.mcp_manager {
-                                    mgr.server_statuses().await
-                                } else {
-                                    vec![]
-                                };
-                                InspectorOverlay::for_mcp(&statuses, ascii)
-                            }
-                        };
-                        self.ui.inspector = Some(inspector);
-                        return false;
-                    }
-
-                    if let Some(model_str) = result.model_override {
-                        let resolved = self.config.resolve_model(&model_str);
-                        match unavailable_model(&resolved) {
-                            Some(why) => self.agent.notice = Some(format!("error: {why}")),
-                            None => self.session.stage_model(resolved),
-                        }
-                    }
-                    if let Some(mode) = result.mode_override {
-                        self.session.stage_mode(mode);
-                    }
-
-                    match result.message_to_send {
-                        None => return false,
-                        Some(msg) => {
-                            return self.enqueue_or_send_text(&msg).await;
-                        }
-                    }
-                }
-                None => return false,
-            }
+        if !text.starts_with('/') {
+            return self.enqueue_or_send_text(text).await;
         }
+        let registries = [&self.command_registry, &self.mcp_prompt_commands];
+        let Some(slash) = interpret(text, &registries) else {
+            return false;
+        };
+        match slash.action {
+            SlashAction::Act(action) => self.act(action).await,
+            SlashAction::Send { text, model, mode } => {
+                self.stage(model, mode);
+                self.enqueue_or_send_text(&text).await
+            }
+            SlashAction::Switch { model, mode } => {
+                self.stage(model, mode);
+                false
+            }
+            SlashAction::Nothing => false,
+        }
+    }
 
-        self.enqueue_or_send_text(text).await
+    /// Carries out what a command asked of the terminal; `true` to quit.
+    async fn act(&mut self, action: ImmediateAction) -> bool {
+        match action {
+            ImmediateAction::Quit => return true,
+            ImmediateAction::Abort => {
+                self.queue.abort_pending = true;
+                self.send_abort_signal().await;
+            }
+            ImmediateAction::ClearChat => {
+                self.chat.set_segments(Vec::new());
+                self.chat.tool_args.clear();
+                self.save_history_async();
+                self.rerender_chat().await;
+            }
+            ImmediateAction::Compact => self.compact_conversation().await,
+            ImmediateAction::NewConversation => self.new_session().await,
+            ImmediateAction::RefreshSkills => {
+                // Re-apply MCP config diff so changed/added/removed servers
+                // are updated without disrupting unchanged connections.
+                if let Some(ref mgr) = self.mcp_manager {
+                    let new_mcp_cfg = self.config.mcp_servers.clone();
+                    let mgr = Arc::clone(mgr);
+                    tokio::spawn(async move {
+                        mgr.update_config(new_mcp_cfg).await;
+                    });
+                }
+                // Skills are rescanned lazily; a simple toast acknowledgement is sufficient.
+                self.ui
+                    .push_toast(crate::app::ui_state::Toast::info("Skills refreshed"));
+            }
+            ImmediateAction::OpenSessionPicker => {
+                // Header-only reads (`list_sessions`'s doc comment), so this
+                // stays synchronous unlike e.g. the MCP-status fetch below.
+                self.ui.session_picker_entries =
+                    sven_session_store::list_all_sessions(Some(200)).unwrap_or_default();
+                self.ui.session_picker_state = crate::ui::SessionPickerState::default();
+                self.ui.show_help = false;
+                self.ui.show_session_picker = true;
+            }
+            ImmediateAction::Goal(command) => self.goal_command(command).await,
+            ImmediateAction::ShowGoal => self.show_goal(),
+            ImmediateAction::Notice { text } => self.show_notice(&text),
+            ImmediateAction::SetThinkingBudget(budget) => {
+                // Process-wide and immediate - no session rebuild
+                // needed (unlike `/model`): the very next turn on
+                // any session/subagent in this process observes it.
+                sven_turn::set_thinking_budget_override(budget);
+                if let Some(ref toast_tx) = self.toast_tx {
+                    let _ = toast_tx
+                        .send(crate::app::ui_state::Toast::info(match budget {
+                            Some(_) => "Thinking-loop watchdog override set".to_string(),
+                            None => "Thinking-loop watchdog override cleared".to_string(),
+                        }))
+                        .await;
+                }
+            }
+            ImmediateAction::Mcp { server, action } => self.mcp_action(server, action),
+            ImmediateAction::McpAdd {
+                server,
+                target,
+                local,
+            } => match (&self.mcp_manager, &self.toast_tx, &self.notice_tx) {
+                (Some(mgr), Some(toast_tx), Some(notice_tx)) => {
+                    let (mgr, toast_tx, notice_tx) =
+                        (Arc::clone(mgr), toast_tx.clone(), notice_tx.clone());
+                    tokio::spawn(async move {
+                        crate::mcp_add::add_mcp_server(
+                            &mgr, &toast_tx, &notice_tx, &server, &target, local,
+                        )
+                        .await;
+                    });
+                }
+                _ => self.mcp_unavailable(),
+            },
+            ImmediateAction::OpenInspector { kind } => self.open_inspector(kind).await,
+        }
+        false
+    }
+
+    /// `/mcp auth|logout|enable|disable|remove <server>`.
+    fn mcp_action(&mut self, server: String, action: crate::commands::McpAction) {
+        let (Some(mgr), Some(toast_tx)) = (&self.mcp_manager, &self.toast_tx) else {
+            return self.mcp_unavailable();
+        };
+        let (mgr, toast_tx) = (Arc::clone(mgr), toast_tx.clone());
+        // The manager's own events report progress (the sign-in link, the
+        // connection); this says how the request itself ended.
+        tokio::spawn(async move {
+            use crate::app::ui_state::Toast;
+            use crate::commands::McpAction;
+            let (done, outcome) = match action {
+                McpAction::SignIn => ("signed in", mgr.authenticate(&server).await),
+                McpAction::SignOut => ("signed out", mgr.sign_out(&server).await),
+                McpAction::Enable => ("enabled", mgr.set_enabled(&server, true).await),
+                McpAction::Disable => ("disabled", mgr.set_enabled(&server, false).await),
+                McpAction::Remove => {
+                    let removed = sven_mcp_client::config_edit::remove(
+                        sven_config::scope::Scope::User,
+                        &server,
+                    );
+                    if removed.is_ok() {
+                        mgr.remove_server(&server).await;
+                    }
+                    ("removed", removed.map(|_| ()))
+                }
+            };
+            let toast = match outcome {
+                Ok(()) => Toast::success(format!("MCP server '{server}' {done}")),
+                Err(e) => Toast::error(format!("MCP server '{server}': {e:#}")),
+            };
+            let _ = toast_tx.send(toast).await;
+        });
+    }
+
+    fn mcp_unavailable(&mut self) {
+        self.ui.push_toast(crate::app::ui_state::Toast::error(
+            "MCP servers are not available: the session has not started yet",
+        ));
+    }
+
+    /// `/skills`, `/subagents`, `/peers`, `/context`, `/tools`, `/mcp`.
+    async fn open_inspector(&mut self, kind: crate::ui::InspectorKind) {
+        use crate::ui::{InspectorKind, InspectorOverlay};
+        let ascii = self.ascii();
+        let skills = self.shared_skills.get();
+        let agents = self.shared_agents.get();
+        let buffer_store = std::sync::Arc::clone(&self.buffer_store);
+        let project_root = sven_workspace::find_project_root().ok();
+        let inspector = match kind {
+            InspectorKind::Skills => InspectorOverlay::for_skills(&skills, ascii),
+            InspectorKind::Subagents => InspectorOverlay::for_subagents(&agents, ascii),
+            InspectorKind::Peers => InspectorOverlay::for_peers(&agents, Some(buffer_store), ascii),
+            InspectorKind::Context => {
+                let registered = self.shared_tools.get();
+                let usage = sven_frontend::ContextUsage::compute(&sven_frontend::ContextInputs {
+                    model: &self.session.model_display,
+                    window: u32::try_from(self.agent.max_tokens).unwrap_or(u32::MAX),
+                    budget: self.agent.context_budget,
+                    breakdown: self.agent.last_breakdown.as_ref(),
+                    registered_tools: &registered,
+                    skill_count: skills.len(),
+                });
+                InspectorOverlay::for_context(
+                    &usage,
+                    project_root.as_deref(),
+                    Some(buffer_store),
+                    ascii,
+                )
+            }
+            InspectorKind::Tools => {
+                let tools = self.shared_tools.get().to_vec();
+                InspectorOverlay::for_tools(&tools, ascii)
+            }
+            InspectorKind::Mcp => {
+                let statuses = if let Some(ref mgr) = self.mcp_manager {
+                    mgr.server_statuses().await
+                } else {
+                    vec![]
+                };
+                InspectorOverlay::for_mcp(&statuses, ascii)
+            }
+        };
+        self.ui.inspector = Some(inspector);
+    }
+
+    /// `model` (resolved against the configuration) and `mode` for the next
+    /// message; a model that cannot be used is said, not staged.
+    fn stage(&mut self, model: Option<String>, mode: Option<AgentMode>) {
+        if let Some(model) = model.and_then(|spec| self.usable_model(&spec)) {
+            self.session.stage_model(model);
+        }
+        if let Some(mode) = mode {
+            self.session.stage_mode(mode);
+        }
+    }
+
+    /// The model `spec` names, or `None` with the reason in the notice.
+    fn usable_model(&mut self, spec: &str) -> Option<sven_model_drivers::ModelConfig> {
+        let resolved = self.config.resolve_model(spec);
+        match unavailable_model(&resolved) {
+            Some(why) => {
+                self.agent.notice = Some(format!("error: {why}"));
+                None
+            }
+            None => Some(resolved),
+        }
     }
 
     /// Consume staged overrides and either enqueue or send `text` to the agent.
@@ -415,28 +344,23 @@ impl App {
         false
     }
 
-    /// Handle a slash command from the Neovim buffer (apply immediately, no staging).
+    /// Handle a slash command from the Neovim buffer: a model or mode applies
+    /// at once (no staging), `/quit` quits, and nothing else is carried out.
     pub(crate) async fn submit_nvim_command(&mut self, text: &str) -> bool {
-        let ctx = CommandContext {
-            providers: &self.config.providers,
-            mcp_servers: &self.config.mcp_servers,
-            current_model_provider: self.session.model_cfg.provider.clone(),
-            current_model_name: self.session.model_cfg.name.clone(),
+        let Some(slash) = interpret(text, &[&self.command_registry]) else {
+            return false;
         };
-        if let Some((_name, result)) = dispatch_command(text, &self.command_registry, &ctx) {
-            if matches!(result.immediate_action, Some(ImmediateAction::Quit)) {
-                return true;
-            }
-            if let Some(model_str) = result.model_override {
-                let resolved = self.config.resolve_model(&model_str);
-                match unavailable_model(&resolved) {
-                    Some(why) => self.agent.notice = Some(format!("error: {why}")),
-                    None => self.session.apply_model(resolved),
+        match slash.action {
+            SlashAction::Act(ImmediateAction::Quit) => return true,
+            SlashAction::Send { model, mode, .. } | SlashAction::Switch { model, mode } => {
+                if let Some(model) = model.and_then(|spec| self.usable_model(&spec)) {
+                    self.session.apply_model(model);
+                }
+                if let Some(mode) = mode {
+                    self.session.apply_mode(mode);
                 }
             }
-            if let Some(mode) = result.mode_override {
-                self.session.apply_mode(mode);
-            }
+            SlashAction::Act(_) | SlashAction::Nothing => {}
         }
         false
     }
@@ -1411,6 +1335,186 @@ mod submit_integration_tests {
         app.dispatch_action(Action::SessionPickerClose).await;
         assert!(!app.ui.show_session_picker);
     }
+
+    /// What submitting `line` to a fresh terminal session does, in words:
+    /// whether it quits, what reaches the agent, and what the person sees.
+    async fn effects_of(line: &str) -> String {
+        let (mut app, mut rx) = App::for_testing();
+        app.chat
+            .push_segment(crate::chat::segment::ChatSegment::Message(
+                sven_model::Message::user("earlier"),
+            ));
+        let session = app.sessions.active_id.clone();
+        let mut effects = Vec::new();
+        if app.submit_user_input(line).await {
+            effects.push("quit".to_string());
+        }
+        while let Ok(request) = rx.try_recv() {
+            effects.push(match request {
+                AgentRequest::GenerateTitle { .. } => continue,
+                AgentRequest::Resubmit {
+                    new_user_content,
+                    model_override,
+                    mode_override,
+                    ..
+                } => format!(
+                    "send {new_user_content:?} model {:?} mode {mode_override:?}",
+                    model_override.map(|c| format!("{}/{}", c.provider, c.name))
+                ),
+                AgentRequest::Goal { command, .. } => format!("goal {command:?}"),
+                other => {
+                    let debug = format!("{other:?}");
+                    let name = debug.split([' ', '(', '{']).next().unwrap_or_default();
+                    format!("request {name}")
+                }
+            });
+        }
+        if let Some(notice) = &app.agent.notice {
+            effects.push(format!("notice {notice:?}"));
+        }
+        if let Some(pager) = &app.ui.pager {
+            let lines = pager.cloned_lines();
+            let first = lines.first().map(ToString::to_string).unwrap_or_default();
+            effects.push(format!("pager {first:?}"));
+        }
+        if app.ui.inspector.is_some() {
+            effects.push("inspector".to_string());
+        }
+        if app.ui.show_session_picker {
+            effects.push("session picker".to_string());
+        }
+        for toast in &app.ui.toasts {
+            effects.push(format!("toast {:?}", toast.message));
+        }
+        if let Some(model) = &app.session.staged_model {
+            effects.push(format!("next model {}/{}", model.provider, model.name));
+        }
+        if let Some(mode) = app.session.staged_mode {
+            effects.push(format!("next mode {mode}"));
+        }
+        if app.queue.abort_pending {
+            effects.push("abort pending".to_string());
+        }
+        if app.sessions.active_id != session {
+            effects.push("new session".to_string());
+        }
+        effects.push(format!("chat {:?}", user_texts(&app)));
+        effects.join("; ")
+    }
+
+    /// Every built-in command, and lines that are not one, as the terminal
+    /// carries them out. `/think-limit <n>` is left out: it sets a
+    /// process-wide override other tests would observe.
+    #[tokio::test]
+    async fn what_the_terminal_does_with_each_kind_of_line() {
+        let mut actual = Vec::new();
+        for (line, _) in GOLDEN {
+            actual.push(format!("{line} => {}", effects_of(line).await));
+        }
+        let expected: Vec<String> = GOLDEN
+            .iter()
+            .map(|(line, effects)| format!("{line} => {effects}"))
+            .collect();
+        assert_eq!(actual, expected);
+    }
+
+    /// A command in the Neovim buffer applies a model or mode at once and
+    /// quits on `/quit`; nothing else it asks for is carried out there.
+    #[tokio::test]
+    async fn a_command_in_the_buffer_applies_at_once() {
+        let mut applied = Vec::new();
+        for line in [
+            "/quit",
+            "/model openai/gpt-4o",
+            "/mode plan",
+            "/clear",
+            "/goal x",
+        ] {
+            let (mut app, mut rx) = App::for_testing();
+            let quit = app.submit_nvim_command(line).await;
+            applied.push(format!(
+                "{line} => quit {quit} model {} mode {} sent {}",
+                app.session.model_display,
+                app.session.mode,
+                rx.try_recv().is_ok()
+            ));
+        }
+        let (app, _rx) = App::for_testing();
+        let start = app.session.model_display.clone();
+        assert_eq!(
+            applied,
+            [
+                format!("/quit => quit true model {start} mode agent sent false"),
+                "/model openai/gpt-4o => quit false model openai/gpt-4o mode agent sent false"
+                    .to_string(),
+                format!("/mode plan => quit false model {start} mode plan sent false"),
+                format!("/clear => quit false model {start} mode agent sent false"),
+                format!("/goal x => quit false model {start} mode agent sent false"),
+            ]
+        );
+    }
+
+    const GOLDEN: &[(&str, &str)] = &[
+        (
+            "hello",
+            r#"send "hello" model None mode None; chat ["earlier", "hello"]"#,
+        ),
+        ("/doesnotexist foo", r#"chat ["earlier"]"#),
+        ("/quit", r#"quit; chat ["earlier"]"#),
+        ("/abort", r#"abort pending; chat ["earlier"]"#),
+        ("/clear", "chat []"),
+        ("/compact", r#"request Compact; chat ["earlier"]"#),
+        ("/new", "new session; chat []"),
+        ("/refresh", r#"toast "Skills refreshed"; chat ["earlier"]"#),
+        ("/resume", r#"session picker; chat ["earlier"]"#),
+        (
+            "/goal ship it",
+            r#"goal Set { objective: "ship it", max_turns: None, check: None }; chat ["earlier", "/goal ship it"]"#,
+        ),
+        (
+            "/goal",
+            r#"pager "No goal is set. Set one using /goal command"; chat ["earlier"]"#,
+        ),
+        (
+            "/goal check",
+            r#"pager "/goal check needs a command, or off."; chat ["earlier"]"#,
+        ),
+        (
+            "/think-limit",
+            r#"pager "Thinking-loop watchdog: no live override"; chat ["earlier"]"#,
+        ),
+        ("/think-limit off", r#"chat ["earlier"]"#),
+        ("/mcp", r#"inspector; chat ["earlier"]"#),
+        (
+            "/mcp auth docs",
+            r#"toast "MCP servers are not available: the session has not started yet"; chat ["earlier"]"#,
+        ),
+        (
+            "/mcp add docs https://mcp.example.com/mcp",
+            r#"toast "MCP servers are not available: the session has not started yet"; chat ["earlier"]"#,
+        ),
+        ("/skills", r#"inspector; chat ["earlier"]"#),
+        ("/subagents", r#"inspector; chat ["earlier"]"#),
+        ("/peers", r#"inspector; chat ["earlier"]"#),
+        ("/context", r#"inspector; chat ["earlier"]"#),
+        ("/tools", r#"inspector; chat ["earlier"]"#),
+        ("/mode plan", r#"next mode plan; chat ["earlier"]"#),
+        ("/mode", r#"chat ["earlier"]"#),
+        ("/mode bogus", r#"chat ["earlier"]"#),
+        (
+            "/model openai/gpt-4o",
+            r#"next model openai/gpt-4o; chat ["earlier"]"#,
+        ),
+        ("/model", r#"chat ["earlier"]"#),
+        (
+            "/provider openai",
+            r#"next model openai/openrouter/auto; chat ["earlier"]"#,
+        ),
+        (
+            "/architect design it",
+            r#"send "design it" model None mode None; chat ["earlier", "design it"]"#,
+        ),
+    ];
 
     fn unified_entry(id: &str) -> sven_session_store::UnifiedSessionEntry {
         sven_session_store::UnifiedSessionEntry {

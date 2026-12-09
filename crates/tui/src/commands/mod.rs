@@ -5,8 +5,7 @@
 
 pub use sven_frontend::commands::completion;
 pub use sven_frontend::commands::mcp;
-pub use sven_frontend::commands::parser;
 pub use sven_frontend::commands::{
-    dispatch_command, parse, CommandContext, CommandRegistry, CompletionItem, CompletionManager,
-    ImmediateAction, Light, McpAction, ParsedCommand, SlashCommand,
+    parse, CommandContext, CommandRegistry, CompletionItem, CompletionManager, ImmediateAction,
+    Light, McpAction, ParsedCommand,
 };

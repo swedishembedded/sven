@@ -149,9 +149,8 @@ pub struct App {
     /// MCP prompt slash commands, keyed by command name.
     ///
     /// Populated after the McpManager connects and prompts are discovered.
-    /// Checked alongside `command_registry` during slash command dispatch.
-    pub(crate) mcp_prompt_commands:
-        std::collections::HashMap<String, Arc<dyn crate::commands::SlashCommand>>,
+    /// Checked after `command_registry` when a slash command is read.
+    pub(crate) mcp_prompt_commands: crate::commands::CommandRegistry,
     /// Tool display registry - set by the runtime builder after the registry is built.
     /// Used for chat view (collapsed summary, display name) when present.
     pub(crate) shared_tool_displays: sven_tool_registry::SharedToolDisplays,

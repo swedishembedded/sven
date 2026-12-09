@@ -166,35 +166,27 @@ pub trait SlashCommand: Send + Sync {
 
 // ── Dispatch helper ───────────────────────────────────────────────────────────
 
-/// Dispatch `input` as a slash command against `registry`.
-pub fn dispatch_command(
-    input: &str,
-    registry: &CommandRegistry,
-    _ctx: &CommandContext,
-) -> Option<(String, CommandResult)> {
-    try_dispatch(input, registry)
+/// The command name and arguments `input` invokes; `None` when it is no
+/// slash command. Whether any registry holds that name is the caller's to
+/// find out.
+#[must_use]
+pub fn invocation(input: &str) -> Option<(String, Vec<String>)> {
+    match parse(input) {
+        ParsedCommand::Complete { command, args } => Some((command, args)),
+        ParsedCommand::PartialCommand { partial } => Some((partial, vec![])),
+        ParsedCommand::CompletingArgs { command, .. } => {
+            let args = parser::tokenise(&input[1..]).into_iter().skip(1).collect();
+            Some((command, args))
+        }
+        ParsedCommand::NotCommand => None,
+    }
 }
 
-/// Dispatch without a context argument.
+/// Dispatch `input` as a slash command against `registry`.
 pub fn try_dispatch(input: &str, registry: &CommandRegistry) -> Option<(String, CommandResult)> {
-    let parsed = parse(input);
-    if matches!(parsed, ParsedCommand::NotCommand) {
-        return None;
-    }
-
-    let (cmd_name, cmd_args): (String, Vec<String>) = match &parsed {
-        ParsedCommand::Complete { command, args } => (command.clone(), args.clone()),
-        ParsedCommand::PartialCommand { partial } => (partial.clone(), vec![]),
-        ParsedCommand::CompletingArgs { command, .. } => {
-            let all_tokens = parser::tokenise(&input[1..]);
-            let args = all_tokens.into_iter().skip(1).collect();
-            (command.clone(), args)
-        }
-        ParsedCommand::NotCommand => return None,
-    };
-
-    let cmd = registry.get(&cmd_name)?;
-    Some((cmd_name, cmd.execute(cmd_args)))
+    let (name, args) = invocation(input)?;
+    let command = registry.get(&name)?;
+    Some((name, command.execute(args)))
 }
 
 // ── Dispatch integration tests ────────────────────────────────────────────────
