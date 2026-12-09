@@ -23,6 +23,16 @@ use sven_workspace::{CiContext, GitContext, SharedAgents, SharedKnowledge, Share
 
 // ─── RuntimeContext ───────────────────────────────────────────────────────────
 
+/// A sentence of the system prompt that depends on a tool: see
+/// [`RuntimeContext::tool_prompt_notes`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolPromptNote {
+    /// The registered name of the tool the note is about.
+    pub tool: String,
+    /// The sentence, appended to the prompt when the session has `tool`.
+    pub note: String,
+}
+
 /// Environment-detected context for an agent session.
 ///
 /// This is separate from [`crate::AgentConfig`] (which holds only
@@ -44,6 +54,10 @@ pub struct RuntimeContext {
     pub append_system_prompt: Option<String>,
     /// Full system prompt override (from `--system-prompt-file`).
     pub system_prompt_override: Option<String>,
+    /// Sentences added to the system prompt when the session has the tool
+    /// they name, decided once its MCP servers' tools are known, so a prompt
+    /// never tells the model to call a tool the session does not have.
+    pub tool_prompt_notes: Vec<ToolPromptNote>,
     /// Suppress Sven's built-in identity/guidelines/context prompt
     /// (from `--no-system`). See [`sven_turn::AgentRuntimeContext::build_system_message`].
     pub no_system: bool,
@@ -159,6 +173,7 @@ impl RuntimeContext {
             project_context_file,
             append_system_prompt: None,
             system_prompt_override: None,
+            tool_prompt_notes: Vec::new(),
             no_system: false,
             no_tools: false,
             time_budget: None,

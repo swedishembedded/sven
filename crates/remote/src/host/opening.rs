@@ -16,7 +16,7 @@ use sven_model_drivers::ModelConfig;
 use sven_vocab::goal::GoalCommand;
 
 use super::conversation_files::ConversationUpload;
-use super::hosted::session_runtime;
+use super::hosted::{connectors_tool, session_runtime, MOVE_OFFER_TOOLS};
 use super::{attachments, SessionActor};
 use crate::approvals::{RemoteApprovals, APPROVAL_TIMEOUT};
 use sven_tool_api::files::ConversationFiles;
@@ -133,7 +133,9 @@ impl SessionActor {
         let history = std::mem::take(&mut self.history);
         let (controller, _notices) = SessionController::open(options, spec, history).await?;
         controller.follow_mcp_tools();
-        pin_move_offer_tools(&controller, &self.context.config.tools.preload);
+        if self.context.hosted {
+            pin_move_offer_tools(&controller, &self.context.config.tools.preload);
+        }
         // A goal kept from before the session was let go (a restart, a
         // replaced conversation) comes back; an active one comes back paused.
         if let Some(goal) = self.goal.clone() {
@@ -148,22 +150,21 @@ impl SessionActor {
     }
 }
 
-/// The server's tools that offer the person a move of the conversation to
-/// another place (`sven_places`, `sven_suggest_move`). The hosted prompt
-/// names the offer, and these two are among hundreds of connector tools a
-/// deferred session lists by category only, so they are offered in full from
-/// the first request instead of left for the model to find.
-const MOVE_OFFER_TOOLS: [&str; 2] = ["sven_places", "sven_suggest_move"];
-
-/// Has `controller`'s session start with the configured `preload` and the
-/// move offer's tools loaded. A tool the server does not offer (the offer is
-/// off) is skipped without a word, as the server decides what it serves.
+/// Has a hosted `controller`'s session start with the configured `preload`
+/// and the move offer's tools loaded, when the server serves them: the same
+/// condition that puts the offer in the prompt (`hosted::session_runtime`), so
+/// the two agree. They are among hundreds of connector tools a deferred
+/// session lists by category only, so they are offered in full from the first
+/// request instead of left for the model to find.
 fn pin_move_offer_tools(controller: &SessionController, preload: &[String]) {
+    let registry = controller.tool_registry();
+    if registry
+        .get(&connectors_tool(MOVE_OFFER_TOOLS[1]))
+        .is_none()
+    {
+        return;
+    }
     let mut names = preload.to_vec();
-    names.extend(
-        MOVE_OFFER_TOOLS
-            .iter()
-            .map(|tool| format!("{}-{tool}", sven_bootstrap::connectors::SERVER)),
-    );
-    controller.tool_registry().set_preload(&names);
+    names.extend(MOVE_OFFER_TOOLS.iter().map(|tool| connectors_tool(tool)));
+    registry.set_preload(&names);
 }

@@ -1212,25 +1212,43 @@ mod tests {
         assert!(registry.get(sven_bootstrap::DISCOVERY_TOOL).is_some());
     }
 
-    /// The move offer's tools are the server's own, among hundreds of a
-    /// person's connected accounts' tools that a hosted session names only by
-    /// category: the model is told to offer a move by name, so a hosted
-    /// session's first request carries both in full.
-    #[tokio::test]
-    async fn a_hosted_session_is_offered_the_tools_that_offer_a_move() {
+    /// A hosted session whose server serves the tools `served` after
+    /// `connectors`, opened: the tools its first request offers and the text
+    /// of its system prompt.
+    async fn hosted_session_serving(served: &[&str]) -> (Vec<String>, String) {
         let dir = tempfile::tempdir().unwrap();
         let mut names: Vec<String> = (0..200).map(|n| format!("account_tool_{n}")).collect();
-        names.extend(["sven_places".into(), "sven_suggest_move".into()]);
+        names.extend(served.iter().map(|name| (*name).to_string()));
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let (_server, url) = mcp_server_with_tools(&names, std::time::Duration::ZERO);
         let mut actor = idle_session(dir.path(), connectors_config(&url), 15_000);
+        Arc::get_mut(&mut actor.context)
+            .expect("the actor's context")
+            .hosted = true;
         let controller = actor.open_controller(mock_model()).await.expect("opens");
-        let offered: Vec<String> = controller
+        let offered = controller
             .tool_registry()
             .schemas_offered(&[], "agent", &[])
             .into_iter()
             .map(|schema| schema.name)
             .collect();
+        let prompt = controller
+            .history()
+            .iter()
+            .filter(|m| m.role == sven_model::Role::System)
+            .filter_map(|m| m.as_text().map(str::to_string))
+            .collect::<Vec<_>>()
+            .join("\n");
+        (offered, prompt)
+    }
+
+    /// The move offer's tools are the server's own, among hundreds of a
+    /// person's connected accounts' tools that a hosted session names only by
+    /// category: when the server offers them, the prompt tells the model to
+    /// offer a move by name and the first request carries both in full.
+    #[tokio::test]
+    async fn a_hosted_session_with_the_move_tools_is_told_and_offered_them() {
+        let (offered, prompt) = hosted_session_serving(&["sven_places", "sven_suggest_move"]).await;
         for tool in ["connectors-sven_places", "connectors-sven_suggest_move"] {
             assert!(offered.iter().any(|name| name == tool), "{offered:?}");
         }
@@ -1239,6 +1257,21 @@ mod tests {
                 .iter()
                 .any(|name| name.starts_with("connectors-account_tool_")),
             "the rest stay on demand: {offered:?}"
+        );
+        assert!(prompt.contains("sven_suggest_move"), "{prompt}");
+    }
+
+    /// With the offer off the server does not serve the tools: nothing in the
+    /// prompt or the request names them, so the model is never told to call
+    /// a tool it does not have.
+    #[tokio::test]
+    async fn a_hosted_session_without_the_move_tools_hears_nothing_of_them() {
+        let (offered, prompt) = hosted_session_serving(&[]).await;
+        assert!(!prompt.contains("sven_suggest_move"), "{prompt}");
+        assert!(!prompt.contains("sven_places"), "{prompt}");
+        assert!(
+            !offered.iter().any(|name| name.contains("sven_")),
+            "{offered:?}"
         );
     }
 

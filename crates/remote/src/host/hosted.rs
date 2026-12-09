@@ -50,9 +50,22 @@ pub const HOSTED_SYSTEM_PROMPT: &str = "You are sven, a helpful assistant. Answe
      pages; say which sources you used. You can run other models (image, speech, vision, music) \
      with `models`, `model_schema` and `run_model`; what they make is shown in the conversation, \
      and you pass a file on to the next model by its handle. You have no access to the person's \
-     computer or files beyond those of this conversation. When the task needs a computer, offer \
-     to move the conversation there with `sven_suggest_move` (`sven_places` lists the person's \
-     places); the person decides.";
+     computer or files beyond those of this conversation.";
+
+/// The server's tool that offers the person a move of the conversation to
+/// another place, and the one that lists the places.
+pub(super) const MOVE_OFFER_TOOLS: [&str; 2] = ["sven_places", "sven_suggest_move"];
+
+/// What a hosted session is told of the offer to move the conversation, only
+/// when its server serves `sven_suggest_move` (the offer is off for most
+/// people): the prompt must never name a tool the session does not have.
+const MOVE_OFFER_NOTE: &str = "When the task needs a computer, offer to move the conversation \
+     there with `sven_suggest_move` (`sven_places` lists the person's places); the person decides.";
+
+/// The registered name of a tool of the connectors server.
+pub(super) fn connectors_tool(tool: &str) -> String {
+    format!("{}-{tool}", sven_bootstrap::connectors::SERVER)
+}
 
 /// What a session works with. On a person's computer: the project it runs in,
 /// whose root, git state and context file the built-in prompt describes, with
@@ -85,6 +98,12 @@ pub(super) fn session_runtime(
     }
     if hosted {
         runtime.no_system = true;
+        runtime
+            .tool_prompt_notes
+            .push(sven_bootstrap::ToolPromptNote {
+                tool: connectors_tool("sven_suggest_move"),
+                note: MOVE_OFFER_NOTE.to_string(),
+            });
         runtime.system_prompt_override = Some(
             config
                 .agent
@@ -240,9 +259,14 @@ mod tests {
     /// needs a computer, it says so with `sven_suggest_move`, and the person
     /// decides.
     #[test]
-    fn the_hosted_prompt_names_the_offer_to_move_the_conversation() {
-        assert!(HOSTED_SYSTEM_PROMPT.contains("sven_suggest_move"));
-        assert!(HOSTED_SYSTEM_PROMPT.contains("sven_places"));
+    fn the_hosted_prompt_names_the_offer_only_through_a_note_tied_to_its_tool() {
+        let runtime = session_runtime(&Config::default(), Path::new("/w"), true, false).unwrap();
+        assert!(!HOSTED_SYSTEM_PROMPT.contains("sven_suggest_move"));
+        assert_eq!(
+            runtime.tool_prompt_notes.first().map(|n| n.tool.as_str()),
+            Some("connectors-sven_suggest_move")
+        );
+        assert!(runtime.tool_prompt_notes[0].note.contains("sven_places"));
     }
 
     #[test]

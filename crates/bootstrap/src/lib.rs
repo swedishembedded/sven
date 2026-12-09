@@ -58,7 +58,7 @@ pub use config::{
     AgentConfig, AssemblyConfig, AssemblyMode, Config, ContextSettings, DisclosureConfig,
     ListingConfig, Orchestration, RunProfile, ToolsConfig,
 };
-pub use context::{BuiltinTools, Questions, RuntimeContext, ToolSetProfile};
+pub use context::{BuiltinTools, Questions, RuntimeContext, ToolPromptNote, ToolSetProfile};
 pub use context_query::{
     build_context_query_tools, ContextConfig, ContextQueryTool, ContextReduceTool,
     ModelSubQueryRunner,

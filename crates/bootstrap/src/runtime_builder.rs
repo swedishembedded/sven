@@ -757,6 +757,15 @@ impl RuntimeBuilder {
         let seed_thread = sven_machines::mode::primary_thread(&self.mode);
         if let Ok(mut store) = conv_store.lock() {
             let mode = self.agent_mode.unwrap_or(AgentMode::Agent);
+            for note in &self.runtime_ctx.tool_prompt_notes {
+                if tool_registry.get(&note.tool).is_some() {
+                    let appended = runtime.append_system_prompt.get_or_insert_with(String::new);
+                    if !appended.is_empty() {
+                        appended.push_str("\n\n");
+                    }
+                    appended.push_str(&note.note);
+                }
+            }
             if let Some(system_prompt) = runtime.build_system_prompt(mode) {
                 store.append_system_prompt(seed_thread, system_prompt);
             }
