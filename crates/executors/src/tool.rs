@@ -1480,7 +1480,7 @@ mod watchdog_tests {
     /// The machine only advances when the spawned task emits a result, and the
     /// task's `JoinHandle` is dropped. A tool that never returns therefore used
     /// to leave the `call_id` pending forever with nothing reported.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_hanging_tool_reports_tool_failed() {
         let mut registry = ToolRegistry::new();
         registry.register(HangingTool);
@@ -1524,7 +1524,7 @@ mod watchdog_tests {
 
     /// A tool that says it runs long (a document of many pages) is given
     /// that long; one that says nothing keeps the watchdog's.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_tool_that_declares_a_longer_run_is_not_cut_off_by_the_watchdog() {
         let mut registry = ToolRegistry::new();
         registry.register(LongRunningTool);
@@ -1602,7 +1602,7 @@ mod watchdog_tests {
     /// A call a tool runs on someone's behalf (a sub-agent's) is stopped by
     /// its id like the tool's own: the tool hears of it and its own call goes
     /// on; once it ended, the id is not there to stop.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_call_a_tool_runs_for_it_is_stopped_by_its_id() {
         let mut registry = ToolRegistry::new();
         registry.register(DelegatingTool);
@@ -1626,7 +1626,7 @@ mod watchdog_tests {
     }
 
     /// A cancelled run leaves no tool working on its behalf.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn cancelling_the_run_stops_its_tool_calls() {
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut registry = ToolRegistry::new();
@@ -1658,7 +1658,7 @@ mod watchdog_tests {
     /// One call cancelled by its id (the person's X on it) ends at once: the
     /// tool stops, the call is answered as cancelled for the model to read,
     /// and the run is not cancelled.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn one_cancelled_call_ends_at_once_and_the_run_goes_on() {
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut registry = ToolRegistry::new();

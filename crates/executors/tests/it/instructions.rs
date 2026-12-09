@@ -167,17 +167,17 @@ async fn read(path: &str) -> Vec<String> {
         .active_instructions
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn reading_a_file_an_instruction_covers_activates_it() {
     assert_eq!(read("/proj/src/auth/login.rs").await, ["skill:auth"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn reading_an_unrelated_file_activates_nothing() {
     assert!(read("/proj/src/billing/x.rs").await.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_read_activates_nothing() {
     assert!(read("/proj/missing.rs").await.is_empty());
 }
@@ -256,7 +256,7 @@ fn user_texts(sent: &sven_model::CompletionRequest) -> Vec<String> {
 /// An instruction a task activates is announced once, as a note appended to
 /// the conversation: the system prompt stays as it was, so the request still
 /// extends the one before it.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_task_that_names_a_covered_file_is_announced_in_its_own_request() {
     let sent = request_for("fix the bug in src/auth/login.rs").await;
     let system = sent
@@ -276,7 +276,7 @@ async fn a_task_that_names_a_covered_file_is_announced_in_its_own_request() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_task_that_names_nothing_covered_sends_no_announcement() {
     let sent = request_for("say hello").await;
     assert!(!user_texts(&sent)

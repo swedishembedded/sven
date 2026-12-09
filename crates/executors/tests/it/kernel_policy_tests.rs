@@ -127,7 +127,7 @@ fn turn_executor(
 /// An unknown tool name causes `ToolFailed` to be emitted by `ToolExecutor`.
 /// This is the "tool not found" path — equivalent to a forbidden call where
 /// no matching tool exists in the registry.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn unknown_tool_emits_tool_failed() {
     let registry = Arc::new(ToolRegistry::new());
     let call_id = ToolCallId::new();
@@ -165,7 +165,7 @@ async fn unknown_tool_emits_tool_failed() {
 /// A `ToolExecutor` configured with a non-matching capability allow-list
 /// emits `ToolFailed` immediately, before reaching the registry.
 /// This exercises the second-line defence-in-depth capability check.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn restricted_capability_emits_tool_failed_before_registry() {
     let registry = Arc::new(ToolRegistry::new());
     let call_id = ToolCallId::new();
@@ -204,7 +204,7 @@ async fn restricted_capability_emits_tool_failed_before_registry() {
 /// Three independent `CallTool` effects each produce their own `ToolFailed`
 /// result (since no tools are registered).  This verifies that the fan-in is
 /// correct: every call gets exactly one result and the call_ids match.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn parallel_call_tool_effects_fan_in_correctly() {
     let registry = Arc::new(ToolRegistry::new());
     let call_ids: Vec<ToolCallId> = (0..3).map(|_| ToolCallId::new()).collect();
@@ -249,7 +249,7 @@ async fn parallel_call_tool_effects_fan_in_correctly() {
 /// A multi-round chat via `ReactiveAgentMachine` + `TurnExecutor` with a mock
 /// provider completes both turns and the machine returns to `Idle` each time.
 /// This verifies that the `Generating → RunningTools/Idle` loop repeats.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn multi_round_chat_completes_twice_via_kernel() {
     use sven_executors::CompositeExecutorBuilder;
     use sven_hsm::submachine::ErasedMachine;

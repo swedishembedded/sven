@@ -108,7 +108,7 @@ impl sven_model::ModelProvider for TruncatingProvider {
 /// A reply the output budget cut is not an empty one: the model is asked to
 /// continue a few times, and only a run of such replies with no tool call
 /// fails the run - loudly, naming the output limit.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn replies_cut_by_the_output_budget_are_continued_then_fail_with_the_cause() {
     let provider = Arc::new(TruncatingProvider {
         calls: std::sync::atomic::AtomicU32::new(0),
@@ -146,7 +146,7 @@ async fn replies_cut_by_the_output_budget_are_continued_then_fail_with_the_cause
 /// again - but `TurnComplete` must NOT appear after that first attempt, and
 /// after `EMPTY_TURN_FAILURE_THRESHOLD` consecutive empty turns the executor
 /// must emit `UiEvent::Error` before `UiEvent::TurnComplete`.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn empty_provider_fails_loudly_instead_of_silent_success() {
     let (rt, events) = silent_provider_run(Arc::new(EmptyProvider)).await;
     assert_loud_empty_turn_failure(&events);
@@ -155,7 +155,7 @@ async fn empty_provider_fails_loudly_instead_of_silent_success() {
 
 /// Same contract for a provider that streams whitespace: whitespace is not
 /// content, so the identical loud-failure path applies.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn whitespace_only_provider_fails_loudly_instead_of_silent_success() {
     let (rt, events) = silent_provider_run(Arc::new(WhitespaceProvider)).await;
     assert_loud_empty_turn_failure(&events);
@@ -207,7 +207,8 @@ async fn silent_provider_run(
     assert!(sent, "UserMessage must be accepted by the kernel sink");
 
     // Collect every observation up to and including the terminal
-    // TurnComplete, with a generous bound (the nudge path re-enters the
+    // TurnComplete, with a bound the paused clock reaches only once nothing
+    // is left to run (the nudge path re-enters the
     // kernel for a second LLM call before the run actually ends).
     let mut events: Vec<UiEvent> = Vec::new();
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_secs(3);

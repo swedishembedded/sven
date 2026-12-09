@@ -118,7 +118,7 @@ async fn run_keeping_store(
     (events, sizes, store)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_overflow_rejection_is_retried_once_with_a_shrunk_request() {
     let (events, sizes) = run(1).await;
     assert_eq!(sizes.len(), 2, "one rejected request, one retry: {sizes:?}");
@@ -141,7 +141,7 @@ async fn an_overflow_rejection_is_retried_once_with_a_shrunk_request() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_second_overflow_is_a_failure_not_another_retry() {
     let (events, sizes) = run(5).await;
     assert_eq!(sizes.len(), 2, "exactly one retry: {sizes:?}");
@@ -153,7 +153,7 @@ async fn a_second_overflow_is_a_failure_not_another_retry() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_trimmed_history_becomes_the_threads_so_the_next_request_fits() {
     use sven_machines::machines::reactive_agent::CHAT_THREAD;
     let (_, sizes, store) = run_keeping_store(1).await;
@@ -213,7 +213,7 @@ impl sven_model::ModelProvider for CapacityServer {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_response_budget_the_server_says_overshoots_is_lowered_without_dropping_history() {
     let outputs = Arc::new(Mutex::new(Vec::new()));
     let messages = Arc::new(Mutex::new(Vec::new()));

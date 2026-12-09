@@ -144,7 +144,7 @@ async fn ask(rt: &ErasedRuntime, seen: &Mutex<Vec<sven_model::CompletionRequest>
     panic!("the model was not asked");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_mention_appends_to_the_loaded_tools_and_a_later_load_follows_it() {
     let (rt, mentioned, seen, _registry) = session(&["web_fetch"]).await;
     ask(&rt, &seen, "hello").await;
@@ -189,7 +189,7 @@ async fn a_mention_appends_to_the_loaded_tools_and_a_later_load_follows_it() {
     rt.abort();
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_mentioned_tools_belong_to_the_state_a_snapshot_restores() {
     let (rt, mentioned, seen, _registry) = session(&[]).await;
     mentioned.add(["connectors-notes_main__"]);
@@ -208,7 +208,7 @@ async fn the_mentioned_tools_belong_to_the_state_a_snapshot_restores() {
     assert_eq!(kept.active_tools, snapshot.context.active_tools);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_mention_loads_the_tools_there_are_then_and_not_those_a_server_adds_later() {
     let (rt, mentioned, seen, registry) = session(&[]).await;
     mentioned.add(["connectors-notes_main__"]);

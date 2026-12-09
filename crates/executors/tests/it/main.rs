@@ -6,6 +6,12 @@
 //! multiplied build time and disk for nothing. A test here must not change
 //! process-wide state (the current directory, environment variables): the
 //! others run beside it.
+//!
+//! A test whose pass would otherwise turn on how fast the runtime runs (a
+//! short bounded wait, a pause to let it settle) runs on tokio's paused clock
+//! (`start_paused`): time moves only once every task waits, so such a wait
+//! ends when the runtime has nothing left to do, never because a loaded host
+//! ran it slowly.
 
 mod cache_gate;
 mod compact_on_demand;

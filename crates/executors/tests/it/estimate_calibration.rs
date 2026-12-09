@@ -88,7 +88,7 @@ fn compacted(events: &[UiEvent]) -> bool {
         .any(|e| matches!(e, UiEvent::ContextCompacted { .. }))
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn compaction_fires_on_the_server_count_when_the_estimate_is_far_below_it() {
     let requests = Arc::new(Mutex::new(0));
     // About 1000 estimated tokens of history: 31% of the usable budget.

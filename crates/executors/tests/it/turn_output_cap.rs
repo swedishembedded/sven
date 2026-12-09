@@ -43,7 +43,7 @@ impl sven_model::ModelProvider for UnknownModel {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_output_cap_applies_when_the_context_window_is_unknown() {
     let last = Arc::new(Mutex::new(None));
     let turn = TurnExecutor::new(
@@ -115,7 +115,7 @@ impl sven_model::ModelProvider for SmallWindow {
 /// request is (its estimate raised by half), leaves nothing of the window for
 /// the response is never sent asking for zero output tokens: every server
 /// refuses that, so the turn fails saying the prompt leaves no room.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_request_with_no_room_left_for_a_response_is_never_sent() {
     let last = Arc::new(Mutex::new(None));
     let turn = TurnExecutor::new(
@@ -189,7 +189,7 @@ async fn first_request(
 /// that bound as the room, not as a limit: the room is sven's estimate, and a
 /// server that ends a reply at its own context knows it exactly. A limit
 /// someone set stays a limit.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_budget_bound_only_by_the_window_is_marked_as_the_room() {
     let last = Arc::new(Mutex::new(None));
     let window = || {
@@ -260,7 +260,7 @@ impl sven_model::ModelProvider for Thinker {
 /// conversation, not by reasoning the conversation stores and never sends:
 /// a live run was refused at an estimated 1 069 531 tokens when the server's
 /// last count was 89 315.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn reasoning_that_is_never_sent_does_not_fill_the_context() {
     let calls = Arc::new(Mutex::new(0));
     let turn = TurnExecutor::new(

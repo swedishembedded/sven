@@ -121,7 +121,7 @@ async fn thread_after_a_compaction(fails: bool) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_summary_compaction_puts_the_goal_and_the_todo_list_back_verbatim() {
     let thread = thread_after_a_compaction(false).await;
     assert!(
@@ -136,7 +136,7 @@ async fn a_summary_compaction_puts_the_goal_and_the_todo_list_back_verbatim() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_emergency_compaction_does_too() {
     let thread = thread_after_a_compaction(true).await;
     assert!(

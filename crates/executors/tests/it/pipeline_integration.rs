@@ -129,7 +129,7 @@ impl sven_model::ModelProvider for RecordingCappedProvider {
 // CompositeExecutor + ReactiveAgentMachine full-kernel integration test
 // ─────────────────────────────────────────────────────────────────────────────
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn reactive_agent_machine_routes_user_message_to_text_delta_on_obs_sink() {
     use sven_executors::CompositeExecutorBuilder;
     use sven_hsm::{dispatch::Hsm, submachine::ErasedMachine};
@@ -178,7 +178,8 @@ async fn reactive_agent_machine_routes_user_message_to_text_delta_on_obs_sink() 
         .await;
     assert!(sent, "UserMessage must be accepted by the kernel sink");
 
-    // Collect observations with a bounded wait (500 ms is enough for in-process mock).
+    // Collect observations until the turn ends; on the paused clock the bound
+    // passes only once nothing is left to run.
     let mut events: Vec<UiEvent> = Vec::new();
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(500);
     loop {
@@ -259,7 +260,7 @@ impl sven_model::ModelProvider for HangingProvider {
 /// already treats as terminal on its own). This machine ends its own turns,
 /// so the cut-off text comes as the reply's `TextComplete` and the machine
 /// ends the turn with exactly one `Aborted`.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancelling_mid_stream_preserves_partial_text_and_reports_aborted() {
     use sven_executors::CompositeExecutorBuilder;
     use sven_hsm::{dispatch::Hsm, submachine::ErasedMachine};
@@ -326,7 +327,9 @@ async fn cancelling_mid_stream_preserves_partial_text_and_reports_aborted() {
     let sender = cancel_handle.lock().await.take();
     drop(sender);
 
-    // Everything the stop sends, a second end included, arrives in this window.
+    // Everything the stop sends, a second end included, arrives before the
+    // paused clock reaches the end of this window: it moves only once the
+    // runtime has nothing left to run.
     let mut events: Vec<UiEvent> = Vec::new();
     let window = tokio::time::Instant::now() + tokio::time::Duration::from_millis(500);
     while let Ok(Ok(ev)) = tokio::time::timeout_at(window, rt_obs_rx.recv()).await {
@@ -366,7 +369,7 @@ async fn cancelling_mid_stream_preserves_partial_text_and_reports_aborted() {
 /// panics if reached) — the request never leaves the process, exactly what
 /// stops sven from building a request the server would reject after already
 /// paying the connection/admission cost.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn oversized_prompt_fails_before_any_network_call() {
     use sven_executors::CompositeExecutorBuilder;
     use sven_hsm::{dispatch::Hsm, submachine::ErasedMachine};
@@ -460,7 +463,7 @@ async fn oversized_prompt_fails_before_any_network_call() {
 /// output-token request down from the full 1024 (there's no room for that
 /// much output alongside the prompt) rather than sending the raw configured
 /// cap unchanged or leaving it unset.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn tiny_prompt_fits_a_small_window_with_a_full_size_output_cap() {
     use sven_executors::CompositeExecutorBuilder;
     use sven_hsm::{dispatch::Hsm, submachine::ErasedMachine};
@@ -598,7 +601,7 @@ impl sven_model::ModelProvider for CountingProvider {
 /// shrinks, a ContextCompacted observation fires, and — critically — the
 /// user's actual pending message still gets a real answer afterwards (this
 /// is not just "the turn got rejected", compaction must let it proceed).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn long_thread_triggers_compaction_before_the_next_turn() {
     use sven_executors::{CompactionConfig, CompositeExecutorBuilder};
     use sven_hsm::{dispatch::Hsm, submachine::ErasedMachine};
@@ -786,7 +789,7 @@ impl sven_model::ModelProvider for AlwaysErrorsProvider {
 /// still ends in a (loud) failure here, since `AlwaysErrorsProvider` also
 /// fails the real turn that follows - but the fallback compaction itself
 /// must complete and be observable.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn compaction_falls_back_to_emergency_when_the_summarization_call_fails() {
     use sven_executors::{CompactionConfig, CompositeExecutorBuilder};
     use sven_hsm::{dispatch::Hsm, submachine::ErasedMachine};
@@ -943,7 +946,7 @@ impl sven_model::ModelProvider for UsageReportingProvider {
 /// reflect the model's actual known capacity - none of this came from
 /// `stream_turn` itself (it always reported 0/unset before TurnExecutor
 /// started filling these in).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn token_usage_reports_cumulative_cache_totals_and_model_capacity() {
     use sven_executors::CompositeExecutorBuilder;
     use sven_hsm::{dispatch::Hsm, submachine::ErasedMachine};

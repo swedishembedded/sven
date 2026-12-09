@@ -129,7 +129,7 @@ async fn until_ended(rx: &mut tokio::sync::broadcast::Receiver<UiEvent>) -> Vec<
     events
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_watchdog_abort_is_an_error_naming_the_cause_and_the_setting() {
     let h = harness(
         Reasoner {
@@ -156,7 +156,7 @@ async fn a_watchdog_abort_is_an_error_naming_the_cause_and_the_setting() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_user_cancel_is_not_an_error() {
     let h = harness(
         Reasoner {
@@ -188,7 +188,7 @@ async fn a_user_cancel_is_not_an_error() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_thinking_cap_does_not_abort_a_summarisation_call() {
     let store = Arc::new(Mutex::new(ThreadStore::new()));
     {
@@ -269,7 +269,7 @@ async fn assistant_messages_after_a_cut(reason: Option<&str>) -> Vec<sven_model:
 
 /// A reply cut off by a stop from outside or by a person files nothing: the
 /// history holds only replies the model finished, never a stand-in for one.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_cut_reply_files_no_assistant_message() {
     for reason in [Some("repetition stop: same call 3 times"), None] {
         let filed = assistant_messages_after_a_cut(reason).await;
@@ -277,7 +277,7 @@ async fn a_cut_reply_files_no_assistant_message() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_turn_still_running_at_its_deadline_is_cut_off_and_says_so() {
     let limits = sven_turn::TurnLimits::default().with_turn_decoding(&sven_vocab::TurnDecoding {
         deadline: Some(1),
@@ -394,7 +394,7 @@ fn tool_call_looper(loops: usize, store: Arc<Mutex<ThreadStore>>) -> Harness {
     harness_with_limits(model, store, None, limits)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_tool_call_loop_is_asked_again_once_with_its_own_note() {
     use sven_machines::machines::reactive_agent::CHAT_THREAD;
     let store = Arc::new(Mutex::new(ThreadStore::new()));
@@ -431,7 +431,7 @@ async fn a_tool_call_loop_is_asked_again_once_with_its_own_note() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_tool_call_loop_on_the_retry_too_is_an_error_an_examiner_can_read() {
     let h = tool_call_looper(2, Arc::new(Mutex::new(ThreadStore::new())));
     let mut rx = h.rt.subscribe_observations();
@@ -457,7 +457,7 @@ fn looper(loops: usize, store: Arc<Mutex<ThreadStore>>) -> Harness {
     harness_with_limits(model, store, None, limits)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_reasoning_loop_is_asked_again_once_and_the_turn_goes_on() {
     use sven_machines::machines::reactive_agent::CHAT_THREAD;
     let store = Arc::new(Mutex::new(ThreadStore::new()));
@@ -494,7 +494,7 @@ async fn a_reasoning_loop_is_asked_again_once_and_the_turn_goes_on() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_reasoning_loop_on_the_retry_too_is_an_error() {
     let h = looper(2, Arc::new(Mutex::new(ThreadStore::new())));
     let mut rx = h.rt.subscribe_observations();
