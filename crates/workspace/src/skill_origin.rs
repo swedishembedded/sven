@@ -12,8 +12,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::SharedSkills;
-
 /// The configuration directories searched at every directory of the walk,
 /// lowest precedence first: at one directory `.sven/` wins.
 pub(crate) const CONFIG_DIRS: [&str; 5] = [".agents", ".claude", ".codex", ".cursor", ".sven"];
@@ -85,16 +83,4 @@ pub(crate) fn origin_of_dir(dir: &Path, base: &Path, home: Option<&Path>) -> Ski
     } else {
         SkillOrigin::Ancestor
     }
-}
-
-/// Keeps in `skills` only those found in one of the `allowed` kinds of place:
-/// how a host's choice of origins is applied, whoever applies it.
-pub fn retain_skill_origins(skills: &SharedSkills, allowed: &[SkillOrigin]) {
-    let kept: Vec<_> = skills
-        .get()
-        .iter()
-        .filter(|skill| allowed.contains(&skill.origin))
-        .cloned()
-        .collect();
-    skills.set(kept);
 }

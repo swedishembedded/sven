@@ -87,44 +87,16 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+use crate::activation::Activation;
 use crate::shared::Shared;
-pub use crate::skill_frontmatter::{parse_skill_file, parse_skill_frontmatter, ParsedSkill};
+pub use crate::skill_frontmatter::{
+    parse_skill_file, parse_skill_frontmatter, ParsedSkill, SvenSkillMeta,
+};
 use crate::skill_origin::{origin_of_dir, walk_base, SkillOrigin, CONFIG_DIRS};
 
 // ── Public types ──────────────────────────────────────────────────────────────
-
-/// Sven-specific metadata block parsed from the `sven:` key in frontmatter.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct SvenSkillMeta {
-    /// Always include this skill's metadata in the system prompt, regardless
-    /// of token budget or availability checks.
-    #[serde(default)]
-    pub always: bool,
-
-    /// Names of binaries that must exist (`which <bin>`) for this skill to be
-    /// included.  If any binary is absent the skill is silently skipped.
-    #[serde(default)]
-    pub requires_bins: Vec<String>,
-
-    /// Names of environment variables that must be set for this skill to be
-    /// included.  If any variable is unset the skill is silently skipped.
-    #[serde(default)]
-    pub requires_env: Vec<String>,
-
-    /// When `true` the skill is excluded from the model's `<available_skills>`
-    /// list and the `skill` tool's listings (still loadable by exact command),
-    /// for skills that should only be invoked explicitly by the user.
-    #[serde(default)]
-    pub user_invocable_only: bool,
-
-    /// When the skill applies to a session. Absent means always. Unknown keys
-    /// and an empty block are rejected: the skill is not loaded.
-    #[serde(default)]
-    pub activation: Option<crate::Activation>,
-}
 
 /// A fully parsed and validated skill.
 #[derive(Debug, Clone)]
@@ -153,6 +125,21 @@ pub struct SkillInfo {
     pub origin: SkillOrigin,
 }
 
+impl SkillInfo {
+    /// The skill's stable identity across listings, activation sets and
+    /// snapshots: `skill:` followed by its command.
+    #[must_use]
+    pub fn id(&self) -> String {
+        format!("skill:{}", self.command)
+    }
+
+    /// The skill's activation block, when it declares one.
+    #[must_use]
+    pub fn activation(&self) -> Option<&Activation> {
+        self.sven_meta.as_ref().and_then(|m| m.activation.as_ref())
+    }
+}
+
 /// A shared, live-refreshable collection of discovered skills.
 ///
 /// Both the TUI command registry and the running agent hold a clone of the same
@@ -169,6 +156,18 @@ impl Shared<SkillInfo> {
     pub fn refresh(&self, project_root: Option<&Path>) {
         self.set(discover_skills(project_root));
     }
+}
+
+/// Keeps in `skills` only those found in one of the `allowed` kinds of place:
+/// how a host's choice of origins is applied, whoever applies it.
+pub fn retain_skill_origins(skills: &SharedSkills, allowed: &[SkillOrigin]) {
+    let kept: Vec<_> = skills
+        .get()
+        .iter()
+        .filter(|skill| allowed.contains(&skill.origin))
+        .cloned()
+        .collect();
+    skills.set(kept);
 }
 
 // ── Requirements checking ─────────────────────────────────────────────────────

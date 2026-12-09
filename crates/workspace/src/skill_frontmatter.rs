@@ -3,9 +3,39 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Parsing of a `SKILL.md` file into its frontmatter fields and body.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use crate::skills::SvenSkillMeta;
+use crate::activation::Activation;
+
+/// Sven-specific metadata block parsed from the `sven:` key in frontmatter.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SvenSkillMeta {
+    /// Always include this skill's metadata in the system prompt, regardless
+    /// of token budget or availability checks.
+    #[serde(default)]
+    pub always: bool,
+
+    /// Names of binaries that must exist (`which <bin>`) for this skill to be
+    /// included.  If any binary is absent the skill is silently skipped.
+    #[serde(default)]
+    pub requires_bins: Vec<String>,
+
+    /// Names of environment variables that must be set for this skill to be
+    /// included.  If any variable is unset the skill is silently skipped.
+    #[serde(default)]
+    pub requires_env: Vec<String>,
+
+    /// When `true` the skill is excluded from the model's `<available_skills>`
+    /// list and the `skill` tool's listings (still loadable by exact command),
+    /// for skills that should only be invoked explicitly by the user.
+    #[serde(default)]
+    pub user_invocable_only: bool,
+
+    /// When the skill applies to a session. Absent means always. Unknown keys
+    /// and an empty block are rejected: the skill is not loaded.
+    #[serde(default)]
+    pub activation: Option<Activation>,
+}
 
 #[derive(Debug, Deserialize)]
 struct RawFrontmatter {
