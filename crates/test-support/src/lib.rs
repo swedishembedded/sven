@@ -48,6 +48,26 @@ pub fn write_executable(path: &Path, content: &str) {
     assert!(status.success(), "writing {} failed", path.display());
 }
 
+/// Makes `config` the user configuration directory of a `sven` run with
+/// `HOME=home` and `XDG_CONFIG_HOME=config`, so a test's `sven/config.yaml`
+/// there is read on every Unix. Linux follows `XDG_CONFIG_HOME`; macOS reads
+/// `~/Library/Application Support` whatever it says, so that becomes a link to
+/// `config`. Both directories exist already.
+///
+/// # Panics
+///
+/// When the link cannot be made: a test fixture that failed.
+pub fn link_user_config_dir(home: &std::path::Path, config: &std::path::Path) {
+    #[cfg(target_os = "macos")]
+    {
+        std::fs::create_dir_all(home.join("Library")).expect("~/Library is made");
+        std::os::unix::fs::symlink(config, home.join("Library/Application Support"))
+            .expect("~/Library/Application Support links to the configuration directory");
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (home, config);
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

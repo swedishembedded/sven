@@ -34,10 +34,11 @@ struct Run {
 impl Run {
     fn new(fake: &Fake) -> Self {
         let home = tempfile::tempdir().unwrap();
-        // XDG_CONFIG_HOME is the home directory itself in this run.
-        std::fs::create_dir(home.path().join("sven")).unwrap();
+        let config = home.path().join("config");
+        std::fs::create_dir_all(config.join("sven")).unwrap();
+        sven_test_support::link_user_config_dir(home.path(), &config);
         std::fs::write(
-            home.path().join("sven/config.yaml"),
+            config.join("sven/config.yaml"),
             format!(
                 "tools:\n  media:\n    provider: video\nproviders:\n  video:\n    base_url: {}\n    api_key: k\n",
                 fake.base_url
@@ -70,7 +71,7 @@ impl Run {
         run(Command::new(env!("CARGO_BIN_EXE_sven"))
             .current_dir(self.home.path())
             .env("HOME", self.home.path())
-            .env("XDG_CONFIG_HOME", self.home.path())
+            .env("XDG_CONFIG_HOME", self.home.path().join("config"))
             .env("TMPDIR", self.home.path())
             .env("PATH", path)
             .env_remove("SVEN_MODEL")
