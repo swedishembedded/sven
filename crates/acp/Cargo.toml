@@ -14,6 +14,7 @@ path = "src/bin/sven-acp.rs"
 voice = ["sven-voice/device"]
 
 [dependencies]
+sven-roots = { path = "../roots" }
 sven-http = { path = "../http" }
 sven-machines        = { path = "../machines" }
 sven-tool-api    = { path = "../tool-api" }
