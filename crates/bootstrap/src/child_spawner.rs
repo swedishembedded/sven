@@ -355,10 +355,7 @@ impl SdlcChildSpawner {
             cancel: run.cancel,
         };
 
-        let mut ctx = Context::new();
-        if let Some(rounds) = contract.max_tool_rounds {
-            ctx.set_fact(MAX_TOOL_ROUNDS_FACT, rounds);
-        }
+        let mut ctx = child_context(&contract);
         ctx.set_fact(TaskMachine::HUMAN_GATE_FACT, self.gates.is_some());
 
         let (executor, store) = self.executor(&contract, &run, false);
@@ -370,15 +367,14 @@ impl SdlcChildSpawner {
             None,
             run,
         );
-
-        let machine_id = machine.as_uuid().to_string();
-        let records = self.records.clone();
-        let model = self.default_model.model_name().to_string();
-        // Spawn-and-forget: harvest the child's result on its own task so the
-        // parent loop is never blocked and siblings run concurrently.
-        tokio::spawn(async move {
-            rt.wait_done().await;
-            let result = match rt.join().await {
+        let record = json!({"task": task});
+        self.report_when_done(
+            rt,
+            machine,
+            store,
+            record,
+            parent,
+            move |ended| match ended {
                 Ok(report) => report
                     .ctx
                     .fact(TaskMachine::RESULT_FACT)
@@ -387,22 +383,8 @@ impl SdlcChildSpawner {
                 Err(e) => {
                     json!({"task": task, "summary": format!("task run failed: {e}"), "ok": false})
                 }
-            };
-            if let Some(records) = records {
-                records.push(record_child(
-                    &store,
-                    &machine_id,
-                    &json!({"task": task}),
-                    &model,
-                ));
-            }
-            let _ = parent
-                .emit(Event::Internal(InternalEvent::SubmachineCompleted {
-                    machine: machine_id,
-                    result,
-                }))
-                .await;
-        });
+            },
+        );
     }
 
     /// A harness child runs a registered harness document as an isolated
@@ -447,41 +429,58 @@ impl SdlcChildSpawner {
             contract: contract.clone(),
             cancel: run.cancel,
         };
-        let mut ctx = Context::new();
-        if let Some(rounds) = contract.max_tool_rounds {
-            ctx.set_fact(MAX_TOOL_ROUNDS_FACT, rounds);
-        }
-
         let (executor, store) = self.executor(&contract, &run, true);
         let rt = ErasedRuntime::spawn_child_run(
             Box::new(Hsm::new(sven_harness_runtime::HarnessMachine::new(data)))
                 as Box<dyn ErasedMachine>,
-            ctx,
+            child_context(&contract),
             executor,
             64,
             Some(Arc::new(self.clone()) as Arc<dyn ChildSpawner>),
             run,
         );
-
-        let machine_id = machine.as_uuid().to_string();
-        let records = self.records.clone();
-        let model = self.default_model.model_name().to_string();
-        let descriptor = descriptor.clone();
-        // Spawn-and-forget, the same concurrency contract as a task child.
-        tokio::spawn(async move {
-            // The child contract's start signal: a harness run begins on a
-            // message, exactly as a top-level run's caller kicks it.
-            let _ = rt.sink().emit(Event::user_message("start")).await;
-            rt.wait_done().await;
-            let result = match rt.join().await {
+        // The child contract's start signal: a harness run begins on a
+        // message, exactly as a top-level run's caller kicks it.
+        let _ = rt.sink().emit(Event::user_message("start")).await;
+        self.report_when_done(
+            rt,
+            machine,
+            store,
+            descriptor.clone(),
+            parent,
+            |ended| match ended {
                 Ok(report) => sven_harness_runtime::child_result(
                     report.state_label == "Completed",
                     &report.ctx,
                 ),
                 Err(e) => json!({"ok": false, "error": format!("harness run failed: {e}")}),
-            };
+            },
+        );
+    }
+
+    /// Harvests a child on its own task, so the parent loop is never blocked
+    /// and siblings run concurrently: once the child's run ends, keeps its
+    /// record (started with `record`) when the parent's export wants one,
+    /// and reports to the parent what `result` makes of how the run ended.
+    fn report_when_done(
+        &self,
+        rt: ErasedRuntime,
+        machine: MachineId,
+        store: Arc<std::sync::Mutex<ThreadStore>>,
+        record: Value,
+        parent: EventSink,
+        result: impl FnOnce(Result<sven_hsm::ErasedReport, tokio::task::JoinError>) -> Value
+            + Send
+            + 'static,
+    ) {
+        let machine_id = machine.as_uuid().to_string();
+        let records = self.records.clone();
+        let model = self.default_model.model_name().to_string();
+        tokio::spawn(async move {
+            rt.wait_done().await;
+            let result = result(rt.join().await);
             if let Some(records) = records {
-                records.push(record_child(&store, &machine_id, &descriptor, &model));
+                records.push(record_child(&store, &machine_id, &record, &model));
             }
             let _ = parent
                 .emit(Event::Internal(InternalEvent::SubmachineCompleted {
@@ -491,6 +490,15 @@ impl SdlcChildSpawner {
                 .await;
         });
     }
+}
+
+/// A child's own context: its contract's tool-round cap, when it has one.
+fn child_context(contract: &ChildRunContract) -> Context {
+    let mut ctx = Context::new();
+    if let Some(rounds) = contract.max_tool_rounds {
+        ctx.set_fact(MAX_TOOL_ROUNDS_FACT, rounds);
+    }
+    ctx
 }
 
 #[cfg(test)]
@@ -606,6 +614,26 @@ mod tests {
         }
     }
 
+    /// A parent whose machine keeps the one child result it is sent.
+    fn collecting_parent() -> ErasedRuntime {
+        ErasedRuntime::spawn(
+            Box::new(Hsm::new(Collector(MachineId::new()))) as Box<dyn ErasedMachine>,
+            Context::new(),
+            PermissionPolicy::builder().build(),
+            sven_executors::CompositeExecutorBuilder::default().build(),
+            8,
+        )
+    }
+
+    /// The result the child of `parent` reported, once the parent ended.
+    async fn reported(parent: ErasedRuntime) -> Value {
+        tokio::time::timeout(Duration::from_secs(10), parent.wait_done())
+            .await
+            .expect("the child reports to its parent");
+        let report = parent.join().await.unwrap();
+        report.ctx.fact("child").cloned().unwrap()
+    }
+
     fn decision(decision: Value) -> Vec<ResponseEvent> {
         vec![
             ResponseEvent::TextDelta(decision.to_string()),
@@ -622,28 +650,17 @@ mod tests {
         let last_request = Arc::clone(&model.last_request);
         let (questions, mut asked) = mpsc::channel(4);
         let (approvals, _approvals_rx) = mpsc::channel(4);
-        let spawner =
-            spawner(model, Config::default()).with_gates(questions, approvals, ApprovalMode::Auto);
+        let records = ChildRecords::default();
+        let spawner = spawner(model, Config::default())
+            .with_gates(questions, approvals, ApprovalMode::Auto)
+            .with_records(records.clone());
 
-        let parent = ErasedRuntime::spawn(
-            Box::new(Hsm::new(Collector(MachineId::new()))) as Box<dyn ErasedMachine>,
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            sven_executors::CompositeExecutorBuilder::default().build(),
-            8,
-        );
-        let run = ChildRun {
-            contract: ChildRunContract::inherit(
-                &SdlcMachine::permission_policy(),
-                &SdlcState::Execution,
-            ),
-            cancel: parent.cancel_scope().child(),
-        };
+        let parent = collecting_parent();
         spawner
             .spawn_child(
                 MachineId::new(),
                 json!({"task": "store users"}),
-                run,
+                child_run(&parent),
                 parent.sink(),
             )
             .await;
@@ -659,17 +676,17 @@ mod tests {
         );
         question.reply_tx.send("Postgres".into()).unwrap();
 
-        tokio::time::timeout(Duration::from_secs(10), parent.wait_done())
-            .await
-            .expect("the child reports to its parent");
-        let report = parent.join().await.unwrap();
-        let result = report.ctx.fact("child").cloned().unwrap();
+        let result = reported(parent).await;
         assert_eq!(result["ok"], json!(true), "{result}");
         let sent = format!("{:?}", last_request.lock().unwrap());
         assert!(
             sent.contains("Postgres"),
             "the answer reached the child's model"
         );
+        let kept = records.finished();
+        assert_eq!(kept.len(), 1, "the finished child is recorded");
+        assert_eq!(kept[0].descriptor, json!({"task": "store users"}));
+        assert!(!kept[0].trajectories.is_empty());
     }
     #[tokio::test]
     async fn a_cancelled_child_withdraws_its_pending_question() {
@@ -680,21 +697,9 @@ mod tests {
         let (approvals, _approvals_rx) = mpsc::channel(4);
         let spawner =
             spawner(model, Config::default()).with_gates(questions, approvals, ApprovalMode::Auto);
-        let parent = ErasedRuntime::spawn(
-            Box::new(Hsm::new(Collector(MachineId::new()))) as Box<dyn ErasedMachine>,
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            sven_executors::CompositeExecutorBuilder::default().build(),
-            8,
-        );
-        let cancel = parent.cancel_scope().child();
-        let run = ChildRun {
-            contract: ChildRunContract::inherit(
-                &SdlcMachine::permission_policy(),
-                &SdlcState::Execution,
-            ),
-            cancel: cancel.clone(),
-        };
+        let parent = collecting_parent();
+        let run = child_run(&parent);
+        let cancel = run.cancel.clone();
         spawner
             .spawn_child(MachineId::new(), json!({"task": "t"}), run, parent.sink())
             .await;
@@ -708,17 +713,7 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), question.reply_tx.closed())
             .await
             .expect("the question is withdrawn with the child");
-        tokio::time::timeout(Duration::from_secs(10), parent.wait_done())
-            .await
-            .expect("the child still reports to its parent");
-        let result = parent
-            .join()
-            .await
-            .unwrap()
-            .ctx
-            .fact("child")
-            .cloned()
-            .unwrap();
+        let result = reported(parent).await;
         assert_eq!(result["ok"], json!(false), "{result}");
     }
 
@@ -777,13 +772,7 @@ mod tests {
         .with_gates(questions, approvals, approval);
         let parent_policy =
             crate::mode_policy::with_approval(SdlcMachine::permission_policy(), approval);
-        let parent = ErasedRuntime::spawn(
-            Box::new(Hsm::new(Collector(MachineId::new()))) as Box<dyn ErasedMachine>,
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            sven_executors::CompositeExecutorBuilder::default().build(),
-            8,
-        );
+        let parent = collecting_parent();
         let run = ChildRun {
             contract: ChildRunContract::inherit(&parent_policy, &SdlcState::Execution),
             cancel: parent.cancel_scope().child(),
@@ -869,6 +858,7 @@ outputs:
     /// answer, or the child never reports to its parent.
     #[tokio::test]
     async fn a_harness_child_runs_the_registered_plan_and_reports_its_outcome() {
+        let records = ChildRecords::default();
         let spawner = spawner(
             ScriptedMockProvider::new(vec![vec![
                 ResponseEvent::TextDelta("deep".into()),
@@ -876,14 +866,9 @@ outputs:
             ]]),
             Config::default(),
         )
-        .with_harnesses(harness_registry());
-        let parent = ErasedRuntime::spawn(
-            Box::new(Hsm::new(Collector(MachineId::new()))) as Box<dyn ErasedMachine>,
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            sven_executors::CompositeExecutorBuilder::default().build(),
-            8,
-        );
+        .with_harnesses(harness_registry())
+        .with_records(records.clone());
+        let parent = collecting_parent();
         spawner
             .spawn_child(
                 MachineId::new(),
@@ -892,41 +877,39 @@ outputs:
                 parent.sink(),
             )
             .await;
-        tokio::time::timeout(Duration::from_secs(10), parent.wait_done())
-            .await
-            .expect("the harness child finishes its own run");
-        let report = parent.join().await.unwrap();
-        let result = report.ctx.fact("child").cloned().unwrap();
+        let result = reported(parent).await;
         assert_eq!(result["ok"], json!(true), "{result}");
         assert_eq!(result["value"], json!({"thought": "deep"}), "{result}");
+        let kept = records.finished();
+        assert_eq!(kept.len(), 1, "the finished child is recorded");
+        assert_eq!(
+            kept[0].descriptor,
+            json!({"harness": "thinker", "input": {}})
+        );
+    }
+
+    /// What a harness-capable spawner's child started with `descriptor`
+    /// reports.
+    async fn harness_child_result(descriptor: Value) -> Value {
+        let spawner = spawner(ScriptedMockProvider::new(vec![]), Config::default())
+            .with_harnesses(harness_registry());
+        let parent = collecting_parent();
+        spawner
+            .spawn_child(
+                MachineId::new(),
+                descriptor,
+                child_run(&parent),
+                parent.sink(),
+            )
+            .await;
+        reported(parent).await
     }
 
     /// A child nobody can resolve reports, never hangs: an unknown harness
     /// name completes at once with an error result.
     #[tokio::test]
     async fn an_unknown_harness_name_completes_with_an_error_result() {
-        let spawner = spawner(ScriptedMockProvider::new(vec![]), Config::default())
-            .with_harnesses(harness_registry());
-        let parent = ErasedRuntime::spawn(
-            Box::new(Hsm::new(Collector(MachineId::new()))) as Box<dyn ErasedMachine>,
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            sven_executors::CompositeExecutorBuilder::default().build(),
-            8,
-        );
-        spawner
-            .spawn_child(
-                MachineId::new(),
-                json!({"harness": "ghost", "input": {}}),
-                child_run(&parent),
-                parent.sink(),
-            )
-            .await;
-        tokio::time::timeout(Duration::from_secs(2), parent.wait_done())
-            .await
-            .expect("the child reports at once, it does not hang");
-        let report = parent.join().await.unwrap();
-        let result = report.ctx.fact("child").cloned().unwrap();
+        let result = harness_child_result(json!({"harness": "ghost", "input": {}})).await;
         assert_eq!(result["ok"], json!(false), "{result}");
         assert!(result["error"].as_str().unwrap().contains("ghost"));
     }
@@ -934,28 +917,7 @@ outputs:
     /// A descriptor nobody can interpret reports, never hangs.
     #[tokio::test]
     async fn an_uninterpretable_descriptor_completes_with_an_error_result() {
-        let spawner = spawner(ScriptedMockProvider::new(vec![]), Config::default())
-            .with_harnesses(harness_registry());
-        let parent = ErasedRuntime::spawn(
-            Box::new(Hsm::new(Collector(MachineId::new()))) as Box<dyn ErasedMachine>,
-            Context::new(),
-            PermissionPolicy::builder().build(),
-            sven_executors::CompositeExecutorBuilder::default().build(),
-            8,
-        );
-        spawner
-            .spawn_child(
-                MachineId::new(),
-                json!({}),
-                child_run(&parent),
-                parent.sink(),
-            )
-            .await;
-        tokio::time::timeout(Duration::from_secs(2), parent.wait_done())
-            .await
-            .expect("the child reports at once, it does not hang");
-        let report = parent.join().await.unwrap();
-        let result = report.ctx.fact("child").cloned().unwrap();
+        let result = harness_child_result(json!({})).await;
         assert_eq!(result["ok"], json!(false), "{result}");
     }
 }

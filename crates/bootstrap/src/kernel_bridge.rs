@@ -605,29 +605,77 @@ mod tests {
         let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
     }
 
+    /// A question bridge between a kernel's gates and a frontend: the
+    /// kernel's ends of the gates, and what the frontend is asked.
+    struct Bridge {
+        questions: mpsc::Sender<UserQuestion>,
+        approvals: mpsc::Sender<ApprovalRequest>,
+        frontend: mpsc::Receiver<QuestionRequest>,
+    }
+
+    impl Bridge {
+        fn spawn() -> Self {
+            let (questions, question_rx) = mpsc::channel(4);
+            let (approvals, approval_rx) = mpsc::channel(4);
+            let (ui_tx, frontend) = mpsc::channel(4);
+            spawn_question_bridge(
+                KernelChannels {
+                    question_rx,
+                    approval_rx,
+                },
+                ui_tx,
+            );
+            Self {
+                questions,
+                approvals,
+                frontend,
+            }
+        }
+
+        /// The kernel asks `prompt`; returns where its answer arrives.
+        async fn ask(&self, prompt: &str) -> oneshot::Receiver<String> {
+            let (reply_tx, reply_rx) = oneshot::channel();
+            self.questions
+                .send(UserQuestion {
+                    prompt: prompt.into(),
+                    reply_tx,
+                })
+                .await
+                .unwrap();
+            reply_rx
+        }
+
+        /// The kernel asks to approve `description`, a call of `capability`;
+        /// returns where its decision arrives.
+        async fn approval(
+            &self,
+            capability: ToolCapability,
+            description: &str,
+            call: Option<sven_hsm::GatedCall>,
+        ) -> oneshot::Receiver<bool> {
+            let (reply_tx, reply_rx) = oneshot::channel();
+            self.approvals
+                .send(ApprovalRequest {
+                    approval_id: ApprovalId::new(),
+                    capability,
+                    description: description.into(),
+                    call,
+                    reply_tx,
+                })
+                .await
+                .unwrap();
+            reply_rx
+        }
+    }
+
     /// A kernel `AskUser` request is relayed to the `QuestionRequest` channel
     /// and the answer flows back to the kernel side.
     #[tokio::test]
     async fn question_bridge_relays_ask_user() {
-        let (kq_tx, question_rx) = mpsc::channel::<UserQuestion>(4);
-        let (_ka_tx, approval_rx) = mpsc::channel::<ApprovalRequest>(4);
-        let channels = KernelChannels {
-            question_rx,
-            approval_rx,
-        };
-        let (ui_tx, mut ui_rx) = mpsc::channel::<QuestionRequest>(4);
-        let _task = spawn_question_bridge(channels, ui_tx);
+        let mut bridge = Bridge::spawn();
+        let reply_rx = bridge.ask("Which file?").await;
 
-        let (reply_tx, reply_rx) = oneshot::channel::<String>();
-        kq_tx
-            .send(UserQuestion {
-                prompt: "Which file?".into(),
-                reply_tx,
-            })
-            .await
-            .unwrap();
-
-        let req = tokio::time::timeout(Duration::from_secs(2), ui_rx.recv())
+        let req = tokio::time::timeout(Duration::from_secs(2), bridge.frontend.recv())
             .await
             .expect("bridge should forward a QuestionRequest")
             .expect("channel open");
@@ -647,24 +695,9 @@ mod tests {
     /// to answer: the kernel gets the no-user answer, not an empty one.
     #[tokio::test]
     async fn a_question_the_frontend_drops_gets_the_no_user_answer() {
-        let (kq_tx, question_rx) = mpsc::channel::<UserQuestion>(4);
-        let (_ka_tx, approval_rx) = mpsc::channel::<ApprovalRequest>(4);
-        let channels = KernelChannels {
-            question_rx,
-            approval_rx,
-        };
-        let (ui_tx, mut ui_rx) = mpsc::channel::<QuestionRequest>(4);
-        let _task = spawn_question_bridge(channels, ui_tx);
-
-        let (reply_tx, reply_rx) = oneshot::channel::<String>();
-        kq_tx
-            .send(UserQuestion {
-                prompt: "Which file?".into(),
-                reply_tx,
-            })
-            .await
-            .unwrap();
-        drop(ui_rx.recv().await.expect("the question is shown"));
+        let mut bridge = Bridge::spawn();
+        let reply_rx = bridge.ask("Which file?").await;
+        drop(bridge.frontend.recv().await.expect("the question is shown"));
 
         let answer = tokio::time::timeout(Duration::from_secs(2), reply_rx)
             .await
@@ -678,41 +711,18 @@ mod tests {
     /// carries on with the next one.
     #[tokio::test]
     async fn question_bridge_withdraws_what_the_kernel_withdraws() {
-        let (kq_tx, question_rx) = mpsc::channel::<UserQuestion>(4);
-        let (ka_tx, approval_rx) = mpsc::channel::<ApprovalRequest>(4);
-        let channels = KernelChannels {
-            question_rx,
-            approval_rx,
-        };
-        let (ui_tx, mut ui_rx) = mpsc::channel::<QuestionRequest>(4);
-        let _task = spawn_question_bridge(channels, ui_tx);
-
-        let (reply_tx, reply_rx) = oneshot::channel::<String>();
-        kq_tx
-            .send(UserQuestion {
-                prompt: "Which file?".into(),
-                reply_tx,
-            })
-            .await
-            .unwrap();
-        let mut req = ui_rx.recv().await.expect("forwarded");
+        let mut bridge = Bridge::spawn();
+        let reply_rx = bridge.ask("Which file?").await;
+        let mut req = bridge.frontend.recv().await.expect("forwarded");
         drop(reply_rx);
         tokio::time::timeout(Duration::from_secs(2), req.answer_tx.closed())
             .await
             .expect("the frontend's question is withdrawn");
 
-        let (reply_tx, reply_rx) = oneshot::channel::<bool>();
-        ka_tx
-            .send(ApprovalRequest {
-                approval_id: ApprovalId::new(),
-                capability: ToolCapability::ExecuteShell,
-                description: "ls".into(),
-                call: None,
-                reply_tx,
-            })
-            .await
-            .unwrap();
-        let mut req = tokio::time::timeout(Duration::from_secs(2), ui_rx.recv())
+        let reply_rx = bridge
+            .approval(ToolCapability::ExecuteShell, "ls", None)
+            .await;
+        let mut req = tokio::time::timeout(Duration::from_secs(2), bridge.frontend.recv())
             .await
             .expect("the next gate is still forwarded")
             .expect("forwarded");
@@ -726,14 +736,7 @@ mod tests {
     /// path, or its arguments.
     #[tokio::test]
     async fn an_approval_prompt_shows_the_gated_call() {
-        let (_kq_tx, question_rx) = mpsc::channel::<UserQuestion>(4);
-        let (ka_tx, approval_rx) = mpsc::channel::<ApprovalRequest>(4);
-        let channels = KernelChannels {
-            question_rx,
-            approval_rx,
-        };
-        let (ui_tx, mut ui_rx) = mpsc::channel::<QuestionRequest>(4);
-        let _task = spawn_question_bridge(channels, ui_tx);
+        let mut bridge = Bridge::spawn();
         for (name, args, shown) in [
             (
                 "shell",
@@ -751,21 +754,17 @@ mod tests {
                 "\"title\":\"Bug\"",
             ),
         ] {
-            let (reply_tx, _reply_rx) = oneshot::channel::<bool>();
-            ka_tx
-                .send(ApprovalRequest {
-                    approval_id: ApprovalId::new(),
-                    capability: ToolCapability::ExecuteShell,
-                    description: "a sub-agent wants to run it".into(),
-                    call: Some(sven_hsm::GatedCall {
+            let _reply_rx = bridge
+                .approval(
+                    ToolCapability::ExecuteShell,
+                    "a sub-agent wants to run it",
+                    Some(sven_hsm::GatedCall {
                         name: name.into(),
                         args,
                     }),
-                    reply_tx,
-                })
-                .await
-                .unwrap();
-            let req = ui_rx.recv().await.expect("forwarded");
+                )
+                .await;
+            let req = bridge.frontend.recv().await.expect("forwarded");
             let prompt = &req.questions[0].prompt;
             assert!(prompt.contains(name) && prompt.contains(shown), "{prompt}");
             req.answer_tx.send("no".into()).unwrap();
@@ -776,28 +775,12 @@ mod tests {
     /// approves and the boolean flows back to the kernel.
     #[tokio::test]
     async fn question_bridge_relays_approval() {
-        let (_kq_tx, question_rx) = mpsc::channel::<UserQuestion>(4);
-        let (ka_tx, approval_rx) = mpsc::channel::<ApprovalRequest>(4);
-        let channels = KernelChannels {
-            question_rx,
-            approval_rx,
-        };
-        let (ui_tx, mut ui_rx) = mpsc::channel::<QuestionRequest>(4);
-        let _task = spawn_question_bridge(channels, ui_tx);
+        let mut bridge = Bridge::spawn();
+        let reply_rx = bridge
+            .approval(ToolCapability::WriteFile, "write to src/main.rs", None)
+            .await;
 
-        let (reply_tx, reply_rx) = oneshot::channel::<bool>();
-        ka_tx
-            .send(ApprovalRequest {
-                approval_id: ApprovalId::new(),
-                capability: ToolCapability::WriteFile,
-                description: "write to src/main.rs".into(),
-                call: None,
-                reply_tx,
-            })
-            .await
-            .unwrap();
-
-        let req = tokio::time::timeout(Duration::from_secs(2), ui_rx.recv())
+        let req = tokio::time::timeout(Duration::from_secs(2), bridge.frontend.recv())
             .await
             .expect("bridge should forward an approval QuestionRequest")
             .expect("channel open");
