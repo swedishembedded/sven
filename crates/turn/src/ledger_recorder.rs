@@ -125,11 +125,13 @@ mod tests {
         assert!(b.wall_ms.is_some());
     }
 
-    #[test]
-    fn time_to_first_token_is_the_first_content_and_not_later_than_the_whole_response() {
+    /// On tokio's paused clock, which the recorder reads, the first token
+    /// comes at 0 ms and a later one at 20 ms, however loaded the host.
+    #[tokio::test(start_paused = true)]
+    async fn time_to_first_token_is_the_first_content_and_not_later_than_the_whole_response() {
         let mut recorder = LedgerRecorder::start(&request(vec![Message::user("hi")]));
         recorder.note_first_token();
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        tokio::time::advance(std::time::Duration::from_millis(20)).await;
         recorder.note_first_token();
         let SessionEvent::TokenUsage {
             breakdown: Some(b), ..
