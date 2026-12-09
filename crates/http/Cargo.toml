@@ -19,5 +19,7 @@ sven-test-support = { path = "../test-support" }
 tempfile = { workspace = true }
 tokio    = { workspace = true }
 rcgen    = "0.14"
-tokio-rustls = "0.26"
+# ring, as the client links: its default (aws-lc-rs) would build a second
+# crypto library into every test build of the workspace.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 rustls   = { workspace = true }
