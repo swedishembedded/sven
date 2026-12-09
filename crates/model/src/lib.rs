@@ -29,6 +29,7 @@ mod provider;
 pub mod registry;
 pub mod repeat;
 mod reply;
+mod request;
 pub mod sanitize;
 pub mod time_notice;
 mod turns;
@@ -41,5 +42,6 @@ pub use provider::{
 };
 pub use registry::{get_driver, list_drivers, DriverMeta, ModelListing, RequestExtras};
 pub use reply::reply_messages;
+pub use request::*;
 pub use turns::{turns, Turn, TurnCall};
 pub use types::*;

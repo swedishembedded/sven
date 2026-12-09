@@ -463,13 +463,6 @@ The manager builds each server's tools as McpTool bridges and lists prompts as t
 """
 
 [[allow.module_cycle]]
-crate = "sven-model"
-modules = ["manifest", "types"]
-why = """
-A CompletionRequest carries the PromptManifest that describes it, and the manifest names the request's own Message, Role and ToolSchema types.
-"""
-
-[[allow.module_cycle]]
 crate = "sven-sdk"
 modules = ["agent", "engine", "seat", "session"]
 why = """
