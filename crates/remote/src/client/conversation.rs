@@ -207,7 +207,29 @@ impl RemoteClient {
         attachments: &[String],
         request_id: Uuid,
     ) -> anyhow::Result<Option<Uuid>> {
+        self.send_with_model(id, text, attachments, request_id, None)
+            .await
+    }
+
+    /// [`Self::send_to_conversation`], answered by `model`: the server makes
+    /// it the conversation's model from this turn on, as when the person
+    /// picks it in its own interface.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::send_to_conversation`].
+    pub async fn send_with_model(
+        &self,
+        id: Uuid,
+        text: &str,
+        attachments: &[String],
+        request_id: Uuid,
+        model: Option<&str>,
+    ) -> anyhow::Result<Option<Uuid>> {
         let mut body = serde_json::json!({ "text": text, "request_id": request_id });
+        if let Some(model) = model {
+            body["model"] = serde_json::json!(model);
+        }
         // Named only when there are some: a server from before files takes
         // nothing but the text.
         if !attachments.is_empty() {

@@ -66,6 +66,9 @@ use watch::{Ending, Out, Watch};
 pub const SVEN_EVENTS_META_KEY: &str = "sven.events";
 /// Request: the server's model catalogue.
 pub const MODELS_METHOD: &str = "sven/models";
+/// Request: answer a session's next messages with this model
+/// (`{sessionId, model}`); the server keeps it as the conversation's model.
+pub const SET_MODEL_METHOD: &str = "sven/set_model";
 /// Notification: one of a session's events, whole.
 pub const SESSION_EVENT_METHOD: &str = "sven/session_event";
 /// Notification: a loaded conversation's messages, whole.
@@ -320,6 +323,7 @@ where
                 watch: Watch::default(),
                 waiters: std::collections::HashMap::new(),
                 running: std::collections::HashMap::new(),
+                models: std::collections::HashMap::new(),
                 full_events: false,
             }));
             let (to_client, mut to_client_rx) = mpsc::unbounded_channel::<ToClient>();

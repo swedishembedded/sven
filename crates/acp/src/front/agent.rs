@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use super::signin::{SignIn, SIGN_IN_METHOD};
 use super::watch::{Ending, Watch};
-use super::{ToClient, MODELS_METHOD, SVEN_EVENTS_META_KEY};
+use super::{ToClient, MODELS_METHOD, SET_MODEL_METHOD, SVEN_EVENTS_META_KEY};
 use crate::bridge::{acp_mode_id_to_sven_mode, sven_mode_to_acp_mode_id};
 
 const SVEN_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -41,6 +41,9 @@ pub(crate) struct Shared {
     pub(crate) waiters: HashMap<String, oneshot::Sender<Ending>>,
     /// The turn running in each session, as far as this client started it.
     pub(crate) running: HashMap<Uuid, String>,
+    /// The model the person chose for each session, sent with its next
+    /// messages ([`SET_MODEL_METHOD`]).
+    pub(crate) models: HashMap<Uuid, String>,
     /// The client renders sven's own events, in full
     /// ([`SVEN_EVENTS_META_KEY`]).
     pub(crate) full_events: bool,
@@ -90,10 +93,11 @@ impl HostFront {
     /// answers the turn the server opened for it.
     async fn post(&self, session: Uuid, text: &str) -> AcpResult<Option<String>> {
         let host = self.host()?;
+        let model = self.shared.borrow().models.get(&session).cloned();
         self.shared.borrow_mut().watch.posting(session);
         let sent = host
             .server()
-            .send_to_conversation(session, text, &[], Uuid::new_v4())
+            .send_with_model(session, text, &[], Uuid::new_v4(), model.as_deref())
             .await;
         let answer = sent.as_ref().ok().and_then(|a| a.map(|a| a.to_string()));
         let released = self
@@ -296,6 +300,26 @@ impl agent_client_protocol::Agent for HostFront {
     }
 
     async fn ext_method(&self, args: ExtRequest) -> AcpResult<ExtResponse> {
+        if &*args.method == SET_MODEL_METHOD {
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Params {
+                session_id: Uuid,
+                model: String,
+            }
+            let params: Params =
+                serde_json::from_str(args.params.get()).map_err(|_| Error::invalid_params())?;
+            if params.model.is_empty() || params.model.len() > 200 {
+                return Err(Error::invalid_params());
+            }
+            self.shared
+                .borrow_mut()
+                .models
+                .insert(params.session_id, params.model);
+            let raw = serde_json::value::to_raw_value(&serde_json::json!({}))
+                .map_err(|e| Error::internal_error().data(e.to_string()))?;
+            return Ok(ExtResponse::new(raw.into()));
+        }
         if &*args.method != MODELS_METHOD {
             return Err(Error::method_not_found());
         }

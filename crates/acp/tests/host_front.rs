@@ -33,6 +33,8 @@ struct Server {
     seq: Arc<Mutex<u64>>,
     started: Arc<Mutex<Vec<Uuid>>>,
     events: Arc<Mutex<Vec<serde_json::Value>>>,
+    /// The model each posted message named, if any.
+    models: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 impl Server {
@@ -44,6 +46,7 @@ impl Server {
             seq: Arc::default(),
             started: Arc::default(),
             events: Arc::default(),
+            models: Arc::default(),
         };
         let serving = server.clone();
         tokio::spawn(async move {
@@ -214,6 +217,10 @@ impl Server {
             ("POST", p) if p.ends_with("/messages") => {
                 let session: Uuid = p.split('/').nth(3).unwrap().parse().unwrap();
                 let answer = Uuid::new_v4();
+                self.models
+                    .lock()
+                    .unwrap()
+                    .push(body["model"].as_str().map(str::to_string));
                 // As the service asks a host to answer a message.
                 self.open(session);
                 self.send(ControlCommand::SendInput {
@@ -440,6 +447,17 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
                 .await
                 .unwrap()
                 .session_id;
+            // The person picks a model in the editor's picker.
+            let raw = serde_json::value::to_raw_value(
+                &serde_json::json!({"sessionId": session.0, "model": "picked-model"}),
+            )
+            .unwrap();
+            conn.ext_method(agent_client_protocol::ExtRequest::new(
+                sven_acp::front::SET_MODEL_METHOD,
+                raw.into(),
+            ))
+            .await
+            .unwrap();
             let answered = conn
                 .prompt(PromptRequest::new(
                     session.clone(),
@@ -471,6 +489,11 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
         observed.agent_text(&session),
         "Hello from the model.",
         "the answer streamed, all of it before the prompt ended"
+    );
+    assert_eq!(
+        *server.models.lock().unwrap(),
+        [Some("picked-model".to_string())],
+        "the message named the model the person picked"
     );
     assert!(
         observed.user_texts(&session).is_empty(),

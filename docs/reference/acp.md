@@ -128,7 +128,10 @@ descriptions, background jobs) comes as `sven/host_event`; a loaded
 conversation's messages come whole as `sven/history` `{sessionId, messages}`
 before its updates. A client that fell behind gets `sven/resync`
 `{missed}` and reloads what it shows. The extension request `sven/models`
-answers the server's model catalogue as its own interface presents it.
+answers the server's model catalogue as its own interface presents it;
+`sven/set_model` `{sessionId, model}` names the model the session's next
+messages go with, which the server keeps as the conversation's model, as
+when the person picks it in its own interface.
 `sven/cancel_tool` stops one call, as for `sven acp serve`.
 
 ## IDE configuration
