@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 use sven_harness_spec::{HarnessPlan, Template};
 use sven_hsm::Snapshot;
 
-use crate::run::{HarnessRunData, HarnessRunState};
+use super::{HarnessRunData, HarnessRunState};
 
 /// The fact the host-provided values of the run live under (`run.*`).
 pub(crate) const RUN_FACT: &str = "run";

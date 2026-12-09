@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sven_harness_spec::HarnessPlan;
 
-use crate::run::HarnessRunState;
+use super::HarnessRunState;
 
 /// What a parent run had left of its budgets when it started a child.
 /// `None` is no limit from the parent.

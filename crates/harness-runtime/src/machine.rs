@@ -43,7 +43,7 @@ use sven_vocab::TurnRequest;
 
 use crate::command_gate::TurnTrouble;
 use crate::decoding::{system_text, TurnShape};
-use crate::host_values::plan_reads_scratchpad;
+use crate::run::host_values::plan_reads_scratchpad;
 use crate::run::{step_call_id, HarnessRunData, HarnessRunState, Inflight, TraceRecord, Waiting};
 use crate::state::{superstate_of, HarnessState};
 

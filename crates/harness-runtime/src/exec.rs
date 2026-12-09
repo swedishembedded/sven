@@ -19,7 +19,8 @@ use crate::decoding::{resolve_decoding, TurnShape};
 
 use crate::decoding::conversation_thread;
 use crate::machine::{primitive_word, store_as_of, then_of, HarnessMachine};
-use crate::run::{AgentLoop, HarnessRunState, TraceRecord, Waiting, OUTCOME_FACT};
+use crate::run::agent_loop::AgentLoop;
+use crate::run::{HarnessRunState, TraceRecord, Waiting, OUTCOME_FACT};
 use crate::state::HarnessState;
 
 impl HarnessMachine {

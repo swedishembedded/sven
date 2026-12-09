@@ -415,9 +415,9 @@ The converter's stages call each other both ways: convert runs pages and batches
 
 [[allow.module_cycle]]
 crate = "sven-harness-runtime"
-modules = ["agent_loop", "approval", "budget", "command_gate", "coverage", "decoding", "delegation", "host_values", "iteration", "machine", "run", "vars"]
+modules = ["command_gate", "delegation", "machine"]
 why = """
-The run state in run is composed of each concern's own state (approval's HeldGate, budget's Ceiling, host_values' RunValues, iteration's IterationState) and re-exports the agent loop, while every concern reads and writes the whole run state and the machine drives them all.
+HarnessMachine is one type whose handlers are split by concern: command_gate and delegation implement its gate, retry and delegate handlers, and the machine's dispatch hands a failed turn to command_gate's retry (TurnTrouble) and a finished child to delegation (take_back).
 """
 
 [[allow.module_cycle]]

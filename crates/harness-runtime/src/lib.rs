@@ -27,7 +27,6 @@
 mod agent_loop;
 mod answer_repair;
 mod approval;
-mod budget;
 mod checkpoint;
 mod command_gate;
 mod coverage;
@@ -36,7 +35,6 @@ mod delegation;
 mod error;
 mod events;
 mod exec;
-mod host_values;
 mod iteration;
 mod machine;
 mod publish;
@@ -46,20 +44,21 @@ mod sourced;
 mod state;
 mod vars;
 
-pub use approval::{HeldCall, HeldGate};
-pub use budget::Ceiling;
 pub use command_gate::{plan_reads_trajectory, INTERRUPTED_OPERATION};
 pub use decoding::harness_thread;
 pub use delegation::child_result;
 pub use error::HarnessRunError;
 pub use events::harness_event;
-pub use host_values::{apply_to_snapshot, plan_reads_scratchpad, RunValues};
-pub use iteration::{ItemStatus, IterationState, WorkItem};
 pub use machine::HarnessMachine;
 pub use registry::HarnessRegistry;
+pub use run::agent_loop::AgentLoop;
+pub use run::approval::{HeldCall, HeldGate};
+pub use run::budget::Ceiling;
+pub use run::host_values::{apply_to_snapshot, plan_reads_scratchpad, RunValues};
+pub use run::iteration::{ItemStatus, IterationState, WorkItem};
 pub use run::{
-    step_call_id, AgentLoop, ChildRun, Counts, HarnessRunData, HarnessRunState, Inflight,
-    StepRecord, TraceRecord, Waiting, OUTCOME_FACT, RUN_STATE_FACT,
+    step_call_id, ChildRun, Counts, HarnessRunData, HarnessRunState, Inflight, StepRecord,
+    TraceRecord, Waiting, OUTCOME_FACT, RUN_STATE_FACT,
 };
 pub use sourced::{sourced_trace, Source, SourceTracker, SourcedRecord};
 pub use state::HarnessState;

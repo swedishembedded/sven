@@ -12,6 +12,11 @@
 //! restore-able like any other kernel machine — the machine struct itself
 //! holds no run state.
 //!
+//! Each part of the state with rules of its own is a child module: the agent
+//! loop, the calls held for approval, the budgets, the values the host
+//! provides and the progress of each loop. The machine's handlers drive
+//! them; nothing here depends on the machine.
+//!
 //! Path resolution follows the harness language's grammar: `steps.<id>.value`
 //! is a step's stored result, `steps.<id>.<more>` indexes into it,
 //! `facts.<name>` and `inputs.<name>` read the run's own namespaces.
@@ -22,11 +27,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sven_harness_spec::{Expr, HarnessBundle, HarnessPlan, Path, Template};
 use sven_hsm::{Context, MachineId, ToolCallId};
-
-use crate::approval::HeldGate;
 use uuid::Uuid;
 
 use crate::error::HarnessRunError;
+
+pub(crate) mod agent_loop;
+pub(crate) mod approval;
+pub(crate) mod budget;
+pub(crate) mod host_values;
+pub(crate) mod iteration;
+
+use agent_loop::AgentLoop;
+use approval::HeldGate;
+use budget::Ceiling;
+use host_values::RunValues;
+use iteration::IterationState;
 
 /// The context fact under which a harness run's whole state is serialized.
 pub const RUN_STATE_FACT: &str = "harness.run";
@@ -84,9 +99,9 @@ pub struct HarnessRunData {
     /// Where this run sits in a delegation chain (a top-level run is 1).
     delegate_depth: u64,
     /// What the parent had left when it started this run.
-    ceiling: crate::budget::Ceiling,
+    ceiling: Ceiling,
     /// What the host provides the run: its scratchpad, its trajectory file.
-    pub(crate) host: crate::host_values::RunValues,
+    pub(crate) host: RunValues,
 }
 
 impl HarnessRunData {
@@ -103,8 +118,8 @@ impl HarnessRunData {
             inputs,
             bundle_digest: None,
             delegate_depth: 1,
-            ceiling: crate::budget::Ceiling::default(),
-            host: crate::host_values::RunValues::default(),
+            ceiling: Ceiling::default(),
+            host: RunValues::default(),
         })
     }
 
@@ -129,8 +144,8 @@ impl HarnessRunData {
             inputs,
             bundle_digest: None,
             delegate_depth: 1,
-            ceiling: crate::budget::Ceiling::default(),
-            host: crate::host_values::RunValues::default(),
+            ceiling: Ceiling::default(),
+            host: RunValues::default(),
         }
     }
 
@@ -148,8 +163,8 @@ impl HarnessRunData {
             inputs,
             bundle_digest: Some(compiled.digest),
             delegate_depth: 1,
-            ceiling: crate::budget::Ceiling::default(),
-            host: crate::host_values::RunValues::default(),
+            ceiling: Ceiling::default(),
+            host: RunValues::default(),
         })
     }
 
@@ -166,14 +181,14 @@ impl HarnessRunData {
     /// hands a delegated child what its parent still had, so a run's limits
     /// hold across the whole tree it starts.
     #[must_use]
-    pub fn with_ceiling(mut self, ceiling: crate::budget::Ceiling) -> Self {
+    pub fn with_ceiling(mut self, ceiling: Ceiling) -> Self {
         self.ceiling = ceiling;
         self
     }
 
     /// What the parent had left when it started this run.
     #[must_use]
-    pub fn ceiling(&self) -> crate::budget::Ceiling {
+    pub fn ceiling(&self) -> Ceiling {
         self.ceiling
     }
 
@@ -222,8 +237,6 @@ pub enum Waiting {
     /// A delegated child run.
     Child,
 }
-
-pub use crate::agent_loop::AgentLoop;
 
 /// The delegated child run currently in flight: the machine id the
 /// `InstantiateSubmachine` effect carried (the correlation key for its
@@ -468,20 +481,20 @@ pub struct HarnessRunState {
     pub reconcile_pending: bool,
     /// The progress of each `iterate` step that has begun, by step id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub iterations: BTreeMap<String, crate::iteration::IterationState>,
+    pub iterations: BTreeMap<String, IterationState>,
     /// The delegated child in flight, when a delegate step is waiting.
     pub child: Option<ChildRun>,
     /// This run's delegation depth (a top-level run is at 1; a delegated
     /// child starts at its parent's depth + 1).
     pub delegate_depth: u64,
     /// How often the turn being asked has been asked again.
-    #[serde(default, skip_serializing_if = "crate::budget::is_zero")]
+    #[serde(default, skip_serializing_if = "budget::is_zero")]
     pub turn_retries: u32,
     /// How many repair turns the schema'd answer being asked for has had.
-    #[serde(default, skip_serializing_if = "crate::budget::is_zero")]
+    #[serde(default, skip_serializing_if = "budget::is_zero")]
     pub answer_repairs: u32,
     /// The pause before the next ask, in milliseconds.
-    #[serde(default, skip_serializing_if = "crate::budget::is_zero_ms")]
+    #[serde(default, skip_serializing_if = "budget::is_zero_ms")]
     pub retry_delay_ms: u64,
     /// The turn in flight was cut off at the output-token limit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -492,8 +505,8 @@ pub struct HarnessRunState {
     pub watchdog: Option<String>,
     /// What the parent run had left when it started this one: the child's own
     /// budgets can only be tighter.
-    #[serde(default, skip_serializing_if = "crate::budget::Ceiling::is_open")]
-    pub ceiling: crate::budget::Ceiling,
+    #[serde(default, skip_serializing_if = "Ceiling::is_open")]
+    pub ceiling: Ceiling,
     /// The compiled plan's content digest, recorded when the run starts.
     /// A checkpoint carries it, and resuming refuses a document whose
     /// digest no longer matches — an edited harness cannot silently replace
@@ -543,7 +556,7 @@ impl HarnessRunState {
             // A top-level run is the whole delegation chain's depth 1;
             // delegated children reseed with their inherited depth.
             delegate_depth: 1,
-            ceiling: crate::budget::Ceiling::default(),
+            ceiling: Ceiling::default(),
             ..Self::default()
         };
     }

@@ -16,38 +16,15 @@
 //! still valid after the code under it changed then you can procure our
 //! services by sending an email to info@swedishembedded.com.
 
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sven_harness_spec::{PlanIteration, PlanPrimitive, PlanStep, Template, DIGEST_TOOL};
 use sven_hsm::{Context, Effect, Reaction, ToolCapability};
 
 use crate::command_gate::INTERRUPTED_OPERATION;
-use crate::iteration::ItemStatus;
 use crate::machine::HarnessMachine;
+use crate::run::iteration::{DigestOp, DigestPurpose, ItemStatus, WorkItem};
 use crate::run::{HarnessRunState, Inflight, TraceRecord, Waiting};
 use crate::state::HarnessState;
-
-/// Why the loop is digesting files.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DigestPurpose {
-    /// The item whose body just ended is being recorded.
-    Complete,
-    /// The completed items are being checked against what they recorded.
-    Revalidate,
-}
-
-/// A digest call in flight, kept in the loop's state so that it can be asked
-/// again after an interruption and shown to whoever must approve it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DigestOp {
-    /// Why the digests are wanted.
-    pub purpose: DigestPurpose,
-    /// The items asked about, by position.
-    pub items: Vec<usize>,
-    /// The tool's arguments.
-    pub args: Value,
-}
 
 /// The `covers` of a `for_each` step, empty for any other.
 pub(crate) fn covers_of(step: &PlanStep) -> &[Template] {
@@ -251,7 +228,7 @@ impl HarnessMachine {
 }
 
 /// The run facts an item's templates read.
-fn item_facts(index: usize, item: &crate::iteration::WorkItem) -> Value {
+fn item_facts(index: usize, item: &WorkItem) -> Value {
     json!({ "item": item.value, "item_id": item.id, "item_index": index })
 }
 

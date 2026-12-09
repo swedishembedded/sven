@@ -13,84 +13,22 @@
 //! workflow languages then you can procure our services by sending an email
 //! to info@swedishembedded.com.
 
-use std::collections::BTreeMap;
-
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::Digest;
 use sven_harness_spec::{Template, RESERVED_TOOLS};
 use sven_hsm::{Context, Effect, ProposedToolCall, Reaction, ToolCallId};
 use sven_vocab::{AnsweredCall, TurnRequest};
 
-use crate::approval::HeldCall;
 use crate::command_gate::TurnTrouble;
 use crate::decoding::{system_text, TurnShape};
 use crate::machine::HarnessMachine;
+use crate::run::agent_loop::AgentLoop;
+use crate::run::approval::HeldCall;
 use crate::run::{HarnessRunState, Inflight, TraceRecord, Waiting};
 use crate::state::HarnessState;
 
 /// The agent-mode tool set an agent step without a tool list is offered.
 const AGENT_MODE: &str = "agent";
-
-/// The agent step's in-flight model↔tool loop.
-///
-/// Mirrors the machines' `LoopState` in miniature: a harness agent step has
-/// a fixed tool allowlist, no all-tools fallback, and no schema demand —
-/// the plan's agent primitive is exactly this loop and nothing else.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct AgentLoop {
-    /// The agent step's id.
-    pub step: String,
-    /// The thread the loop runs in (`harness.<plan name>`).
-    pub thread: String,
-    /// The step's tool allowlist.
-    pub tools: Vec<String>,
-    /// Calls proposed by the last turn, not yet settled.
-    pub pending: Vec<ToolCallId>,
-    /// Model turns spent in this loop so far.
-    pub rounds: u64,
-    /// `true` when the step declared no tool list: the session's agent-mode
-    /// tools are open to it and `tools` is empty. `false` when `tools` is
-    /// an explicit allowlist, which is also enforced on proposed calls.
-    #[serde(default)]
-    pub open: bool,
-    /// Proposed calls the machine answered itself (call id to the result
-    /// text): refusals, and the variable tools it serves. Drained into the
-    /// next turn, which appends them to the conversation.
-    #[serde(default)]
-    pub answered: BTreeMap<String, String>,
-    /// The variables the step was granted, which the machine's variable
-    /// tools serve.
-    #[serde(default)]
-    pub grants: BTreeMap<String, sven_harness_spec::vars::VarAccess>,
-    /// The calls the last turn proposed and the step admitted (call id to
-    /// call): what a call the permission gate holds for approval is run as
-    /// once it is approved.
-    #[serde(default)]
-    pub calls: BTreeMap<String, HeldCall>,
-    /// The model role that answers the loop's turns.
-    #[serde(default)]
-    pub role: Option<String>,
-    /// Where the loop records how it ended.
-    #[serde(default)]
-    pub stop_as: Option<String>,
-    /// The fact holding the calls the step may still make.
-    #[serde(default)]
-    pub pool: Option<String>,
-    /// The repeated answers that end the loop.
-    #[serde(default)]
-    pub max_repeats: Option<u32>,
-    /// How many times each (call, answer) pair has been seen this loop.
-    #[serde(default)]
-    pub repeats: BTreeMap<String, u32>,
-    /// Why the loop ends once the calls in flight settle (`tool_cap`,
-    /// `repetition`).
-    #[serde(default)]
-    pub ending: Option<String>,
-    /// The decoding settings of the step's turns.
-    #[serde(default)]
-    pub decoding: sven_vocab::TurnDecoding,
-}
 
 impl HarnessMachine {
     /// The agent step's first turn: its prompt and the files attached to it,
