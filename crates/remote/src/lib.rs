@@ -44,7 +44,7 @@ pub mod transcript;
 
 pub use client::{
     normalize_server, Busy, ConversationNotFound, Disconnected, EnvironmentTaken, RemoteClient,
-    UnreadableCommand,
+    TokenRefused, UnreadableCommand,
 };
 pub use host::{
     restrict_to_hosted, run_host, EnvironmentTools, HostIdentity, HostLink, HostOptions, Observed,

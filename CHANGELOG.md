@@ -12,6 +12,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 ### Added
 - **auth**: `sven auth login --json` signs sven in for a program that does it for the person (an editor): JSON lines on standard output (`open`, `code`, `message`, `signed_in`, `error`) and the pasted code on standard input; the sign-in is the one `sven auth login` runs and is saved in the same place.
 
+### Fixed
+- **rc**: a folder host whose saved sign-in the server refuses (revoked, expired, or another server's) tells its clients they are signed out and why (`sven.host` `signed_out` with `reason`), instead of that it failed, so an editor offers to sign in again; `sven_remote::TokenRefused` is exported.
+
 ## [7.2.1] - 2026-12-09
 
 ### Fixed

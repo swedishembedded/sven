@@ -133,8 +133,14 @@ pub(crate) fn pending_status(progress: Option<&HostProgress>) -> serde_json::Val
             serde_json::json!({ "state": "failed", "message": message })
         }
         Some(HostProgress::Started(link)) => host_status(Some(link.as_ref())),
+        Some(HostProgress::Refused(reason)) => refused_status(reason),
         Some(HostProgress::Idle) | None => host_status(None),
     }
+}
+
+/// Signed out, because the server refused the saved sign-in.
+fn refused_status(reason: &str) -> serde_json::Value {
+    serde_json::json!({ "state": "signed_out", "reason": reason })
 }
 
 /// Follows a shared host that is still starting for a client without one:
@@ -155,6 +161,11 @@ fn follow_start(
                         *host.borrow_mut() = Some((*link).clone());
                         watch_host(*link, shared, to_client);
                     }
+                    return;
+                }
+                HostProgress::Refused(reason) => {
+                    let _ =
+                        to_client.send(ToClient::Ext(ext(STATUS_METHOD, &refused_status(&reason))));
                     return;
                 }
                 HostProgress::Failed(message) => {

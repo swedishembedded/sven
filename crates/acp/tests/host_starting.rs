@@ -180,3 +180,24 @@ async fn a_client_is_told_why_the_host_did_not_start() {
     );
     assert!(!heard.started, "nothing runs without a host");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_whose_sign_in_the_server_refuses_is_sent_to_sign_in_again() {
+    let server = Server::start().await;
+    let (progress, watching) = watch::channel(HostProgress::Starting);
+    let (hello_done, said_hello) = mpsc::channel();
+    let heard = client(front(server.base.clone(), watching), hello_done);
+
+    said_hello.recv_timeout(Duration::from_secs(10)).unwrap();
+    progress.send_replace(HostProgress::Refused(
+        "the server does not accept this host's token".into(),
+    ));
+
+    let heard = heard.join().unwrap();
+    assert_eq!(heard.statuses[0]["state"], "signed_out");
+    assert_eq!(
+        heard.statuses[0]["reason"],
+        "the server does not accept this host's token"
+    );
+    assert!(!heard.started);
+}

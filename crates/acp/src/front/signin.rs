@@ -44,6 +44,9 @@ pub enum HostProgress {
     Started(Box<HostLink>),
     /// The host did not start, for this reason.
     Failed(String),
+    /// The server refused the saved sign-in (revoked, expired, or another
+    /// server's): the person signs in again, for this reason.
+    Refused(String),
 }
 
 /// How the front signs in when sven is not signed in yet.

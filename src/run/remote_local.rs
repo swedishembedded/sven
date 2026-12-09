@@ -187,7 +187,14 @@ pub(crate) async fn serve(
                 }
                 Err(e) => {
                     tracing::error!("the host did not start: {e:#}");
-                    progress.send_replace(HostProgress::Failed(format!("{e:#}")));
+                    let reason = format!("{e:#}");
+                    progress.send_replace(
+                        if e.downcast_ref::<sven_remote::TokenRefused>().is_some() {
+                            HostProgress::Refused(reason)
+                        } else {
+                            HostProgress::Failed(reason)
+                        },
+                    );
                     // Its clients are told why; then this process ends, so
                     // the next client to come starts a fresh host.
                     tokio::time::sleep(FAILED_LINGER).await;
