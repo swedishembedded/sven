@@ -177,7 +177,6 @@ jobs:
 
       - name: Build .deb package (arm64)
         run: |
-          VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
           bash scripts/build-deb.sh \
             --out-dir target/debian \
             --arch arm64 \
