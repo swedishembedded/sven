@@ -26,14 +26,6 @@ chrono      = { workspace = true }
 sven-roots = { path = "../roots" }
 serde_yaml  = { workspace = true }
 
-# ── D-Bus transport (optional) ────────────────────────────────────────────────
-# brain's `com.swedishembedded.Brain1` interface: the `dbus` model provider and
-# the generic action client. Images and audio travel as raw tensors, so the
-# transport decodes them itself (sven-image, sven-audio).
-zbus       = { version = "5", default-features = false, features = ["tokio"], optional = true }
-sven-image = { path = "../image", optional = true }
-sven-audio = { path = "../sven-audio", optional = true }
-
 # memfd_create and fcntl seals (the blob wire format) exist on Linux only.
 # Who owns a local server's connection record, and whether its process lives.
 # Semantic memory's embedder is native only (its index is SQLite).
@@ -47,8 +39,15 @@ sven-memory-api = { path = "../memory-api" }
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+# ── D-Bus transport (optional, Linux only) ───────────────────────────────────
+# brain's `com.swedishembedded.Brain1` interface: the `dbus` model provider and
+# the generic action client. Images and audio travel as raw tensors, so the
+# transport decodes them itself (sven-image, sven-audio).
 [target.'cfg(target_os = "linux")'.dependencies]
 nix        = { version = "0.29", features = ["mman", "fs", "socket", "uio"], optional = true }
+zbus       = { version = "5", default-features = false, features = ["tokio"], optional = true }
+sven-image = { path = "../image", optional = true }
+sven-audio = { path = "../sven-audio", optional = true }
 
 [dev-dependencies]
 sven-test-support = { path = "../test-support" }
@@ -56,6 +55,8 @@ sven-vocab = { path = "../vocab", features = ["testing"] }
 base64 = { workspace = true }
 tempfile = { workspace = true }
 serde_yaml = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
 # `p2p` lets the D-Bus provider test serve a fake Brain1.Manager over a plain
 # UnixStream pair, with no dbus-daemon and no well-known name involved.
 zbus = { version = "5", default-features = false, features = ["tokio", "p2p"] }

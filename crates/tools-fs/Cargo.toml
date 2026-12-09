@@ -14,8 +14,6 @@ sven-model    = { path = "../model" }
 # `media`: image and audio decoding.
 sven-image    = { path = "../image", optional = true }
 sven-audio    = { path = "../sven-audio", optional = true }
-# `asr`: speech-to-text dials brain's generic action surface over D-Bus.
-sven-model-drivers = { path = "../model-drivers", optional = true }
 anyhow        = { workspace = true }
 async-trait   = { workspace = true }
 regex         = { workspace = true }
@@ -29,6 +27,11 @@ tokio         = { workspace = true }
 tracing       = { workspace = true }
 walkdir       = { workspace = true }
 
+# `asr`: speech-to-text dials brain's generic action surface over D-Bus, which
+# only Linux has.
+[target.'cfg(target_os = "linux")'.dependencies]
+sven-model-drivers = { path = "../model-drivers", optional = true }
+
 [features]
 default = ["media"]
 # Images and audio: `read_file` returns an image as a data URL, and the
@@ -40,10 +43,13 @@ asr = ["media", "dep:sven-model-drivers", "sven-model-drivers/dbus"]
 
 [dev-dependencies]
 tempfile      = { workspace = true }
-libc = { workspace = true }
 serde_yaml = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 sven-model-mock = { path = "../model-mock" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The race-free path specs swap a directory with renameat2.
+libc = { workspace = true }
 # A fake `Brain1.Manager` served over a plain `UnixStream` pair, so the
 # transcription path is exercised with no bus daemon, no server and no
 # checkpoint. `p2p` is what makes a connection with no well-known name legal.

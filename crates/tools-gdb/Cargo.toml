@@ -6,31 +6,32 @@ description = "GDB/MI debugging tools (connect, start-server, command, interrupt
 license     = "Apache-2.0"
 
 [dependencies]
+anyhow        = { workspace = true }
+schemars      = { workspace = true }
+serde         = { workspace = true }
+serde_json    = { workspace = true }
+regex         = { workspace = true }
+
+# The GDB/MI client and the tools on it: what the `mi` feature adds, on Unix
+# only. Without it the crate holds only the `tools.gdb` configuration section,
+# so a build that leaves the tools out still reads a configuration file that
+# names the section.
+[target.'cfg(unix)'.dependencies]
+gdbmi = { version = "0.0.2", optional = true }
 sven-tool-api = { path = "../tool-api", optional = true }
 sven-tool-registry = { path = "../tool-registry", optional = true }
 sven-hsm      = { path = "../hsm", optional = true }
 sven-vocab    = { path = "../vocab", optional = true }
-anyhow        = { workspace = true }
 async-trait   = { workspace = true, optional = true }
-schemars      = { workspace = true }
-serde         = { workspace = true }
-serde_json    = { workspace = true }
-tokio         = { workspace = true }
 tracing       = { workspace = true, optional = true }
-regex         = { workspace = true }
+tokio         = { workspace = true, optional = true }
 libc          = { workspace = true, optional = true }
-
-# The GDB/MI client: what the `mi` feature adds. Without it the crate holds
-# only the `tools.gdb` configuration section, so a build that leaves the tools
-# out still reads a configuration file that names the section.
-[target.'cfg(unix)'.dependencies]
-gdbmi = { version = "0.0.2", optional = true }
 
 [features]
 default = ["mi"]
 # The GDB tools themselves (Unix only -- GDB signal APIs are not available on
 # Windows, where enabling this feature adds nothing).
-mi = ["dep:gdbmi", "dep:sven-tool-registry", "dep:sven-tool-api", "dep:sven-hsm", "dep:sven-vocab", "dep:async-trait", "dep:tracing", "dep:libc"]
+mi = ["dep:gdbmi", "dep:sven-tool-registry", "dep:sven-tool-api", "dep:sven-hsm", "dep:sven-vocab", "dep:async-trait", "dep:tracing", "dep:tokio", "dep:libc"]
 
 [[test]]
 name = "gdb_integration"
@@ -38,5 +39,6 @@ required-features = ["mi"]
 
 [dev-dependencies]
 sven-test-support = { path = "../test-support" }
+tokio      = { workspace = true }
 serde_yaml = { workspace = true }
 tempfile = { workspace = true }
