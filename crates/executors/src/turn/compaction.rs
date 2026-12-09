@@ -662,7 +662,13 @@ impl TurnExecutor {
                 ),
                 Err(e) => {
                     let error = format!("{e:#}");
-                    tracing::warn!(?thinking, %error, request_tokens = request_estimate, output, "compaction: the notes request failed");
+                    tracing::warn!(
+                        ?thinking,
+                        error_bytes = error.len(),
+                        request_tokens = request_estimate,
+                        output,
+                        "compaction: the notes request failed"
+                    );
                     // Where the server says how many tokens it counted, the
                     // fork was too large and asking again as it is cannot help.
                     if let Some(needed) = super::overflow::needed_tokens(&error) {

@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use tracing::debug;
 
 use sven_vocab::AgentMode;
 
@@ -135,8 +134,6 @@ impl Tool for WriteTool {
             .get("append")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-
-        debug!(path = %path, append = should_append, "write tool");
 
         // Missing parent directories are made and the file opened by the
         // scope, beneath the root, in one race-free step.

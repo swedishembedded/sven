@@ -53,6 +53,7 @@ tokio = { workspace = true, features = ["test-util"] }
 # media tools, so the tests that pin it do not depend on what else is built.
 sven-bootstrap = { path = "../bootstrap", default-features = false, features = ["document", "media"] }
 tempfile = { workspace = true }
+tracing-subscriber = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4"

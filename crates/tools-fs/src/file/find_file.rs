@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use tracing::debug;
 use walkdir::WalkDir;
 
 use sven_hsm::ToolCapability;
@@ -287,8 +286,6 @@ impl Tool for FindFileTool {
             .get("timeout_secs")
             .and_then(|v| v.as_u64())
             .unwrap_or(10);
-
-        debug!(pattern = %raw_pattern, root = %root, "find_file tool");
 
         let pattern = raw_pattern.clone();
         let root_path = match self.scope.resolve_for(call, &root) {

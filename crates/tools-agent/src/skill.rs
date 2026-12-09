@@ -29,7 +29,6 @@
 use async_trait::async_trait;
 use regex::Regex;
 use serde_json::{json, Value};
-use tracing::debug;
 
 use std::sync::Arc;
 
@@ -236,8 +235,6 @@ impl SkillTool {
             None => return ToolOutput::err(&call.id, "missing 'name' parameter for action=load"),
         };
 
-        debug!(skill = %command, "skill tool load");
-
         let current_skills = self.skills.get();
 
         let skill = match current_skills.iter().find(|s| s.command == command) {
@@ -387,7 +384,6 @@ impl SkillTool {
         let Some(query) = query else {
             return ToolOutput::err(&call.id, "missing 'query' parameter for action=search");
         };
-        debug!(query, "skill tool search");
         let skills = self.skills.get();
         ToolOutput::ok(
             &call.id,
@@ -401,8 +397,6 @@ impl SkillTool {
             .get("regex")
             .and_then(|v| v.as_str())
             .unwrap_or("");
-
-        debug!(regex = %regex_str, "skill tool list");
 
         let compiled_re = if regex_str.is_empty() {
             None

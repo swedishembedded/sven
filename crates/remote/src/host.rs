@@ -16,7 +16,6 @@
 //! A session actor that fails reports the failure as a session event and
 //! keeps serving; nothing one session does can stop another.
 
-use crate::printable::{first_line, printable};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -489,7 +488,11 @@ impl SessionActor {
                 } else {
                     "no such call running"
                 };
-                crate::console::say!("[{}]   call {}: {what}", self.short(), printable(&call_id));
+                crate::console::say!(
+                    "[{}]   call {}: {what}",
+                    self.short(),
+                    crate::printable::call_id(&call_id)
+                );
             }
             SessionCommand::ReportGoal => {
                 let goal = self.current_goal();
@@ -520,7 +523,7 @@ impl SessionActor {
     }
 
     async fn answer(&mut self, text: String, attached: &[sven_vocab::ArtifactRef]) {
-        crate::console::say!("[{}] > {}", self.short(), printable(first_line(&text)));
+        self.say_sized("message", text.len());
         self.work_log.turn_started(Instant::now());
         // Every client keeps to this limit; a message over it never reaches the model.
         if !sven_vocab::message::fits_message(&text) {
@@ -670,14 +673,14 @@ impl SessionActor {
 
     /// Answers a command the host carried out itself, ending the answer.
     async fn reply(&mut self, text: &str) {
-        crate::console::say!("[{}]   {}", self.short(), printable(text));
+        self.say_sized("answered by the host", text.len());
         self.end_asked(AgentEvent::TextDelta(text.to_string()))
             .await;
     }
 
     /// Reports a failure the session itself never saw, ending the answer.
     async fn fail(&mut self, message: &str) {
-        crate::console::say!("[{}] ! {}", self.short(), printable(message));
+        self.say_sized("failed", message.len());
         self.end_asked(AgentEvent::Error(message.to_string())).await;
     }
 
@@ -707,9 +710,12 @@ impl SessionActor {
                 return;
             }
             AgentEvent::ToolCallStarted(call) => {
-                let line =
-                    self.work_log
-                        .call_started(&call.id, &call.name, &call.args, Instant::now());
+                let line = self.work_log.call_started(
+                    &call.id,
+                    &call.name,
+                    call.args.to_string().len(),
+                    Instant::now(),
+                );
                 crate::console::say!("[{}]   {line}", self.short());
             }
             AgentEvent::ToolCallFinished {
@@ -722,17 +728,17 @@ impl SessionActor {
                 let line = self.work_log.call_finished(
                     call_id,
                     tool_name,
-                    output,
+                    output.len(),
                     *is_error,
                     Instant::now(),
                 );
-                line.inspect(|line| crate::console::say!("[{}]   {line}", self.short()));
+                crate::console::say!("[{}]   {line}", self.short());
             }
             AgentEvent::Error(message) => {
-                crate::console::say!("[{}] ! {}", self.short(), printable(message))
+                self.say_sized("error", message.len());
             }
             AgentEvent::GoalUpdated(update) => {
-                crate::console::say!("[{}]   goal: {}", self.short(), printable(&update.note));
+                self.say_sized("goal updated", update.note.len());
                 self.keep_goal(update.goal.clone());
             }
             _ => {}
@@ -2266,13 +2272,6 @@ responses:
         assert_eq!(text_of(&seen, "b"), "lexer answer");
     }
 
-    #[test]
-    fn a_long_prompt_prints_as_its_first_line_cut_at_a_character() {
-        assert_eq!(first_line("list files\nthen more"), "list files");
-        let long = "é".repeat(150);
-        assert_eq!(first_line(&long).chars().count(), 100);
-    }
-
     /// The script the stop tests in `dir` share: "slow" runs a tool that ends
     /// once the test opens its gate, "hang" one that never ends, anything
     /// else is answered at once.
@@ -2489,4 +2488,6 @@ responses:
         );
         assert!(text_of(&seen, "b").contains("second done"), "{seen:?}");
     }
+
+    mod log_content;
 }

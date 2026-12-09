@@ -5,7 +5,6 @@ use std::sync::OnceLock;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use tracing::debug;
 
 use sven_hsm::ToolCapability;
 
@@ -135,8 +134,6 @@ impl Tool for GrepTool {
         let limit = opt_u64(call, "limit").unwrap_or(100) as usize;
         let output_mode = opt_str(call, "output_mode").unwrap_or("content");
         let context_lines = opt_u64(call, "context_lines").unwrap_or(0) as usize;
-
-        debug!(pattern = %pattern, path = %path, output_mode = %output_mode, whole_project, "grep tool");
 
         // Confined, the search runs from the root on the path relative to it,
         // so matches are reported the way the agent names files.

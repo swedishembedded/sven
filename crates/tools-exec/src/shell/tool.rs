@@ -15,7 +15,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::sync::Mutex;
-use tracing::debug;
 
 use sven_hsm::ToolCapability;
 
@@ -481,8 +480,6 @@ impl Tool for ShellTool {
             None => self.scope.root().map(std::path::Path::to_path_buf),
         };
         let timeout_secs = self.limit_for(call.args.get("timeout_secs").and_then(Value::as_u64));
-
-        debug!(cmd = %command, "executing shell tool");
 
         let handle = self.buffers.lock().await.create_with_quota(
             BufferSource::Shell {

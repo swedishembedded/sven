@@ -132,8 +132,9 @@ impl PermissionRequester for RemoteApprovals {
         };
         let short = &self.session_id.to_string()[..8];
         crate::console::say!(
-            "[{short}]   {} waits for approval in the conversation",
-            crate::printable::call_summary(&call.name, &call.args)
+            "[{short}]   {} call {} waits for approval in the conversation",
+            crate::printable::printable(&call.name),
+            crate::printable::call_id(&call.id)
         );
         if self.ask.send(request).await.is_err() {
             self.pending.forget(&call.id);
@@ -147,8 +148,9 @@ impl PermissionRequester for RemoteApprovals {
             Err(_) => format!("not answered in {}s; denied", self.timeout.as_secs()),
         };
         crate::console::say!(
-            "[{short}]   {} {outcome}",
-            crate::printable::printable(&call.name)
+            "[{short}]   {} call {} {outcome}",
+            crate::printable::printable(&call.name),
+            crate::printable::call_id(&call.id)
         );
         match answered {
             Ok(Ok(answer)) => {

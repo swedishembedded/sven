@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use tracing::debug;
 
 use sven_hsm::ToolCapability;
 
@@ -115,8 +114,6 @@ impl Tool for WebSearchTool {
             .and_then(|v| v.as_u64())
             .unwrap_or(5)
             .min(10) as usize;
-
-        debug!(query = %query, count, "web_search tool");
 
         match &self.backend {
             SearchBackend::Unavailable(reason) => ToolOutput::err(&call.id, reason.clone()),

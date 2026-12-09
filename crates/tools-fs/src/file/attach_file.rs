@@ -21,7 +21,6 @@ use crate::AsrConfig;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use sven_model::ModelProvider;
-use tracing::debug;
 
 use super::attachment::{self, AttachOptions, SUPPORTED_AUDIO_EXTS, SUPPORTED_IMAGE_EXTS};
 use sven_tool_api::{ApprovalPolicy, PathScope, Tool, ToolCall, ToolOutput};
@@ -244,8 +243,6 @@ impl Tool for AttachFileTool {
                 ),
             );
         }
-
-        debug!(path = %path_str, force_transcribe, "attach_file tool");
 
         let opts = self.options(force_transcribe);
         match attachment::load_attachment(path, &opts, &self.model_label()).await {

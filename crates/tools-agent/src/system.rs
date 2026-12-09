@@ -165,7 +165,6 @@ impl SystemTool {
         // Write to the nearest writable config file.
         match write_mcp_server_to_config(&name, &cfg) {
             Ok(path) => {
-                debug!(server = %name, path = %path.display(), "MCP server added to config");
                 let _ = self
                     .event_tx
                     .send(ToolEvent::McpServerAdded(name.clone()))
@@ -190,7 +189,6 @@ impl SystemTool {
 
         match remove_mcp_server_from_config(&name) {
             Ok(path) => {
-                debug!(server = %name, path = %path.display(), "MCP server removed from config");
                 let _ = self
                     .event_tx
                     .send(ToolEvent::McpServerRemoved(name.clone()))
@@ -209,8 +207,6 @@ impl SystemTool {
             Some(q) => q.to_string(),
             None => return ToolOutput::err(&call.id, "missing 'model' for action=switch_model"),
         };
-
-        debug!(query = %query, "system tool switch_model");
 
         let best = self
             .model_catalog

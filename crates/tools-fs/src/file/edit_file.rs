@@ -5,7 +5,6 @@
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use similar::{ChangeTag, TextDiff};
-use tracing::debug;
 
 use sven_vocab::AgentMode;
 
@@ -593,8 +592,6 @@ impl Tool for EditFileTool {
             Some(s) => s.to_string(),
             None => return ToolOutput::err(&call.id, "Missing required parameter: diff"),
         };
-
-        debug!(path = %path, "edit_file tool");
 
         let hunks = match parse_hunks(&diff_str) {
             Ok(h) => h,

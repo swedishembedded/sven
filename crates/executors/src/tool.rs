@@ -470,7 +470,7 @@ impl EffectExecutor for ToolExecutor {
                     Ok(Err(join_err)) => {
                         tracing::error!(
                             tool = %name,
-                            error = %join_err,
+                            panicked = join_err.is_panic(),
                             "tool task did not return a result"
                         );
                         ToolOutput::err(

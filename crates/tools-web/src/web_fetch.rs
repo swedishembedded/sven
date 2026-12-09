@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use tracing::debug;
 
 use sven_hsm::ToolCapability;
 
@@ -98,8 +97,6 @@ impl Tool for WebFetchTool {
             call.args.get("max_chars").and_then(|v| v.as_u64()),
             self.default_max_chars,
         );
-
-        debug!(url = %url, "web_fetch tool");
 
         match fetch_url(&url, max_chars, self.public_only).await {
             // Provenance names exactly what was fetched: this tool never

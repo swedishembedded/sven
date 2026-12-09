@@ -33,6 +33,13 @@ pub(super) enum NoticeTurn {
 }
 
 impl SessionActor {
+    /// A log line that says what happened and how many bytes of text it
+    /// concerned, never the text: a host's lines are relayed into its
+    /// operator's log.
+    pub(super) fn say_sized(&self, what: &str, bytes: usize) {
+        crate::console::say!("[{}]   {what}, {bytes} bytes", self.short());
+    }
+
     /// `/compact`: the session summarises its conversation now. The answer
     /// is the kernel's own: `ContextCompacted` with the summary, or a warning
     /// when there is nothing to summarise, then `TurnComplete`. What the
@@ -82,10 +89,10 @@ impl SessionActor {
             return;
         }
         crate::console::say!(
-            "[{}]   notice {}: {}",
+            "[{}]   notice {}, {} bytes",
             self.short(),
             printable(&notice.kind),
-            printable(notice.text.lines().next().unwrap_or_default())
+            notice.text.len()
         );
         let starts = matches!(turn, NoticeTurn::Now { .. });
         if let Err(e) = self.deliver_notice(notice, turn).await {

@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use tracing::debug;
 
 use sven_hsm::ToolCapability;
 
@@ -75,8 +74,6 @@ impl Tool for ReadLintsTool {
                     .collect()
             })
             .unwrap_or_default();
-
-        debug!(workdir = %workdir, "read_lints tool");
 
         let project_type = detect_project_type(&workdir).await;
         let mut results: Vec<String> = Vec::new();

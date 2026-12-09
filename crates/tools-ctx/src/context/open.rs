@@ -6,7 +6,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
-use tracing::debug;
 
 use sven_hsm::ToolCapability;
 
@@ -116,8 +115,6 @@ impl Tool for ContextOpenTool {
             .get("recursive")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
-
-        debug!(path = %path_str, "context_open tool");
 
         let path = match self.scope.resolve_for(call, &path_str) {
             Ok(path) => path,

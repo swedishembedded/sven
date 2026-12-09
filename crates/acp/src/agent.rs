@@ -702,7 +702,7 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
             match budget.and_then(|b| b.exhausted()) {
                 Some(exhausted) => stop_reason = Some(budget_stop_reason(exhausted.bound)),
                 None => {
-                    warn!(session = %session_id, error = %msg, "ACP prompt: kernel reported error");
+                    warn!(session = %session_id, error_bytes = msg.len(), "ACP prompt: kernel reported error");
                     return Err(Error::new(i32::from(ErrorCode::InternalError), msg));
                 }
             }

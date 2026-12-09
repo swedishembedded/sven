@@ -567,7 +567,7 @@ impl Tool for TaskTool {
 
         debug!(
             handle = %handle_id,
-            prompt = %prompt,
+            prompt_bytes = prompt.len(),
             mode = %requested_mode,
             acp_mode = %acp_mode,
             "task: spawning ACP sub-agent"

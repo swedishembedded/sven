@@ -192,7 +192,7 @@ impl sven_model::ModelProvider for YamlMockProvider {
             .unwrap_or("[no user message]")
             .to_string();
 
-        debug!(call_num, has_tool_results, last_user = %last_user_text, "yaml mock complete()");
+        debug!(call_num, has_tool_results, "yaml mock complete()");
 
         if let Some(path) = &self.config.request_log {
             append_request_log(path, call_num, &req)?;

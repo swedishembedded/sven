@@ -17,6 +17,8 @@ pub fn use_stderr() {
 
 #[doc(hidden)]
 pub fn line(args: std::fmt::Arguments<'_>) {
+    #[cfg(test)]
+    captured::keep(&args.to_string());
     if TO_STDERR.load(Ordering::Relaxed) {
         let _ = writeln!(std::io::stderr().lock(), "{args}");
     } else {
@@ -31,3 +33,27 @@ macro_rules! say {
     };
 }
 pub(crate) use say;
+
+/// What the tests of this crate's lines read back: every line written in
+/// this process, standard error or standard output.
+#[cfg(test)]
+pub(crate) mod captured {
+    use std::sync::Mutex;
+
+    static LINES: Mutex<String> = Mutex::new(String::new());
+
+    pub(super) fn keep(line: &str) {
+        let mut lines = LINES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        lines.push_str(line);
+        lines.push('\n');
+    }
+
+    pub(crate) fn all() -> String {
+        LINES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}

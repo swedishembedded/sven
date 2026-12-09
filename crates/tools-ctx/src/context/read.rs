@@ -6,7 +6,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
-use tracing::debug;
 
 use sven_hsm::ToolCapability;
 
@@ -79,8 +78,6 @@ impl Tool for ContextReadTool {
             Err(out) => return out,
         };
         let file_hint = opt_str(call, "file").map(str::to_string);
-
-        debug!(handle = %handle, start_line, end_line, "context_read tool");
 
         if start_line == 0 {
             return ToolOutput::err(&call.id, "start_line must be >= 1 (1-indexed)");

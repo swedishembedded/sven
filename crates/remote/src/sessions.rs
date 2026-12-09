@@ -59,7 +59,9 @@ impl SessionStore {
         let path = self.goal_file(session);
         let text = std::fs::read_to_string(&path).ok()?;
         serde_json::from_str(&text)
-            .map_err(|e| tracing::warn!("{} is not a kept goal ({e})", path.display()))
+            .map_err(|e| {
+                tracing::warn!("{} is not a kept goal ({})", path.display(), shape(&e));
+            })
             .ok()
     }
 
@@ -95,8 +97,9 @@ impl SessionStore {
             Ok(messages) => Some(messages),
             Err(e) => {
                 tracing::warn!(
-                    "{} is not a kept session ({e}); continuing from the server's history",
-                    path.display()
+                    "{} is not a kept session ({}); continuing from the server's history",
+                    path.display(),
+                    shape(&e)
                 );
                 None
             }
@@ -256,6 +259,17 @@ pub fn reopen(mut history: Vec<Message>) -> Reopened {
         history,
         unfinished,
     }
+}
+
+/// Where and how a kept file failed to parse, never the parser's wording:
+/// that quotes the value it met, which is the person's own text.
+fn shape(e: &serde_json::Error) -> String {
+    format!(
+        "{:?} at line {} column {}",
+        e.classify(),
+        e.line(),
+        e.column()
+    )
 }
 
 #[cfg(test)]

@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use tracing::debug;
 
 use sven_hsm::ToolCapability;
 
@@ -109,8 +108,6 @@ impl Tool for ReadFileTool {
         };
         let offset = opt_u64(call, "offset").unwrap_or(1) as usize;
         let limit = opt_u64(call, "limit").unwrap_or(DEFAULT_LINE_LIMIT as u64) as usize;
-
-        debug!(path = %path, offset, limit, "read_file tool");
 
         // Opened once, here: every later use is of this descriptor, never of
         // the name again (see `PathScope::open`).

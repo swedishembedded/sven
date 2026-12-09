@@ -7,22 +7,19 @@
 // sending an email to info@swedishembedded.com.
 
 //! What a session's host prints about its work, one line each: enough to
-//! tell from the log alone what a turn did and why it ended. A call is
-//! named with the arguments that say what it was asked (the model, the path,
-//! the command), a failed call with how long it ran and its reason, a slow
-//! call with how long it took, and a turn with how long it ran and how it
-//! ended; a message held behind a turn says what that turn is doing.
+//! tell from the log alone what a turn did and why it ended. A hosted host's
+//! lines are relayed into its operator's log, so they never carry what the
+//! person or the model said: a call is named by its tool, its id (which
+//! finds it in the stored conversation), how long it ran, whether it ended
+//! well, and the sizes of what it was given and answered; a turn by how long
+//! it ran and how it ended; a message held behind a turn says what that turn
+//! is doing. The text itself, and an error's wording (which can echo it),
+//! stay in the stored conversation.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crate::printable::{call_summary, printable};
-
-/// A call that took at least this long is logged when it finishes well too.
-const SLOW_CALL: Duration = Duration::from_secs(5);
-
-/// The longest reason a failed call's line carries.
-const REASON_CHARS: usize = 200;
+use crate::printable::{call_id, printable};
 
 /// The turn of a session and the calls running in it.
 #[derive(Debug, Default)]
@@ -38,44 +35,45 @@ impl Activity {
         self.calls.clear();
     }
 
-    /// The line for a call starting: its name and what it was asked.
+    /// The line for a call starting: its tool, its id and the size of its
+    /// arguments, never the arguments.
     pub(super) fn call_started(
         &mut self,
         id: &str,
         name: &str,
-        args: &serde_json::Value,
+        args_bytes: usize,
         now: Instant,
     ) -> String {
         self.calls.insert(id.to_string(), (name.to_string(), now));
-        call_summary(name, args)
+        format!(
+            "{} call {} started, {args_bytes} bytes of arguments",
+            printable(name),
+            call_id(id)
+        )
     }
 
-    /// The line for a call finishing, if it says something: a failure, with
-    /// how long it ran and its reason, or a slow success.
+    /// The line for a call finishing: its tool, its id, whether it ended
+    /// `ok` or in `error`, how long it ran and the size of its result,
+    /// never the result or the error's wording.
     pub(super) fn call_finished(
         &mut self,
         id: &str,
         name: &str,
-        output: &str,
+        output_bytes: usize,
         is_error: bool,
         now: Instant,
-    ) -> Option<String> {
+    ) -> String {
         let took = self
             .calls
             .remove(id)
-            .map(|(_, at)| now.saturating_duration_since(at));
-        let after = took
-            .map(|d| format!(" after {}", duration(d)))
+            .map(|(_, at)| format!(" after {}", duration(now.saturating_duration_since(at))))
             .unwrap_or_default();
-        if is_error {
-            return Some(format!(
-                "{} failed{after}: {}",
-                printable(name),
-                reason(output)
-            ));
-        }
-        took.filter(|d| *d >= SLOW_CALL)
-            .map(|d| format!("{} finished in {}", printable(name), duration(d)))
+        let outcome = if is_error { "error" } else { "ok" };
+        format!(
+            "{} call {} {outcome}{took}, {output_bytes} bytes of result",
+            printable(name),
+            call_id(id)
+        )
     }
 
     /// The line for the turn ending: how it ended and how long it ran.
@@ -120,21 +118,6 @@ impl Activity {
     }
 }
 
-/// The first line of a failure, bounded.
-fn reason(output: &str) -> String {
-    let line = output
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or("no reason given");
-    let line = printable(line).into_owned();
-    if line.chars().count() <= REASON_CHARS {
-        return line;
-    }
-    let cut: String = line.chars().take(REASON_CHARS).collect();
-    format!("{cut}…")
-}
-
 /// A duration as a person reads it in a log: 850ms, 12s, 4m09s, 1h02m.
 fn duration(d: Duration) -> String {
     let secs = d.as_secs();
@@ -151,53 +134,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_turn_says_what_it_asked_why_a_call_failed_and_how_it_ended() {
+    fn a_turn_says_what_each_call_did_and_how_it_ended() {
         let start = Instant::now();
         let mut log = Activity::default();
         log.turn_started(start);
-        let args = serde_json::json!({
-            "model": "google/veo-3.1-fast",
-            "operation": "video",
-            "prompt": "a car falls from the sky and breaks apart over his head, and he says his line",
-            "params": {"duration": 8},
-        });
-        let line = log.call_started("c1", "run_model", &args, start);
-        assert!(line.starts_with("run_model {"), "{line}");
-        assert!(
-            line.contains("model: google/veo-3.1-fast") && line.contains("operation: video"),
-            "{line}"
-        );
+        let line = log.call_started("c1", "run_model", 120, start);
+        assert_eq!(line, "run_model call c1 started, 120 bytes of arguments");
 
         let held = log.running(start + Duration::from_secs(192));
         assert_eq!(held, "running 3m12s, in run_model for 3m12s");
 
-        let failed = log
-            .call_finished(
+        assert_eq!(
+            log.call_finished(
                 "c1",
                 "run_model",
-                "HTTP 422 invalid_request: the model takes at most 8 seconds of audio\nmore",
+                71,
                 true,
-                start + Duration::from_secs(249),
-            )
-            .unwrap();
-        assert_eq!(failed, "run_model failed after 4m09s: HTTP 422 invalid_request: the model takes at most 8 seconds of audio");
-
-        log.call_started(
-            "c2",
-            "read_file",
-            &serde_json::json!({"path": "src/main.rs"}),
-            start,
+                start + Duration::from_secs(249)
+            ),
+            "run_model call c1 error after 4m09s, 71 bytes of result"
         );
+        log.call_started("c2", "read_file", 20, start);
         assert_eq!(
             log.call_finished(
                 "c2",
                 "read_file",
-                "fn main",
+                7,
                 false,
                 start + Duration::from_millis(300)
             ),
-            None,
-            "a quick success says nothing"
+            "read_file call c2 ok after 300ms, 7 bytes of result"
         );
 
         assert_eq!(
@@ -212,9 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_reason_is_cut_and_durations_read_as_a_person_reads_them() {
-        assert!(reason(&"x".repeat(500)).ends_with('…'));
-        assert_eq!(reason(""), "no reason given");
+    fn durations_read_as_a_person_reads_them() {
         assert_eq!(duration(Duration::from_millis(850)), "850ms");
         assert_eq!(duration(Duration::from_secs(3720)), "1h02m");
     }

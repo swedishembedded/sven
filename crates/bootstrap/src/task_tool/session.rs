@@ -310,7 +310,7 @@ where
                         }),
                     ),
                     Ok(Err(e)) => {
-                        warn!("ACP prompt failed: {e}");
+                        warn!(error_bytes = e.to_string().len(), "ACP prompt failed");
                         SessionEnd::PromptFailed(e.to_string())
                     }
                     Err(e) => SessionEnd::PromptFailed(e.to_string()),
