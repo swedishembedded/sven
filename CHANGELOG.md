@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.6.0] - 2026-12-10
+
 ### Added
 - **voice**: every build of sven has voice input, the static Linux build (the one `install.sh` installs on Linux) included: where sven has no audio library of its own, or it cannot open the microphone, it records through the system's recorder, PulseAudio's or PipeWire's `parec`, else ALSA's `arecord`, and says what to install when there is none. The static build used to answer "this sven was built without voice input". Features: `voice` (dictation, capture through the recorder), `voice-native` (also the system's audio library, cpal; in the default features); `sven-voice`'s `native`.
 
