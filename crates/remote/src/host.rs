@@ -648,7 +648,7 @@ impl SessionActor {
     fn note_mentions(&mut self, text: &mut String) {
         let named = std::mem::take(&mut self.mention_named);
         let skills = self.skills.as_ref().map(|list| list()).unwrap_or_default();
-        if let Some(note) = mentions::note(&named, &skills) {
+        if let Some(note) = mentions::note(&named, &skills, text) {
             if !text.is_empty() {
                 text.push_str("\n\n");
             }

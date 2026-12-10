@@ -71,7 +71,13 @@ pub(crate) fn complete(registry: &mut ToolRegistry, completion: Completion<'_>) 
         registry.register_arc(tool);
     }
     if let Some(deferred) = completion.deferred.filter(|_| !compact) {
-        crate::tool_discovery::enable(registry, deferred.mode, deferred.ranker, deferred.index);
+        crate::tool_discovery::enable(
+            registry,
+            deferred.mode,
+            deferred.ranker,
+            deferred.index,
+            Some(completion.skills.clone()),
+        );
     }
     if let (Some(ranker), true) = (completion.skill_ranker, registry.get("skill").is_some()) {
         registry.register(

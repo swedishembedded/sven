@@ -237,6 +237,41 @@ pub fn mentioned_tool_prefixes(offered: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The order to present `entries` (name, description) in for a person's
+/// `request`: the indices of those that answer it best first, ranked as
+/// tool search ranks, then the rest in the order given. Only a name's own
+/// part (after the last `__`) is ranked, so an app prefix every entry shares
+/// matches none of them better.
+#[must_use]
+pub fn order_by_request(entries: &[(String, String)], request: &str) -> Vec<usize> {
+    let descriptors: Vec<sven_tool_registry::ToolDescriptor> = entries
+        .iter()
+        .map(|(name, description)| sven_tool_registry::ToolDescriptor {
+            name: name
+                .rsplit("__")
+                .next()
+                .unwrap_or(name)
+                .replace(['-', '_'], " "),
+            summary: description.clone(),
+            capability: sven_hsm::ToolCapability::ReadFile,
+            mcp: false,
+            description: String::new(),
+            parameter_descriptions: Vec::new(),
+        })
+        .collect();
+    let mut order: Vec<usize> = Vec::with_capacity(entries.len());
+    for ranked in sven_tool_registry::Bm25Ranker.rank_now(request, &descriptors) {
+        for (i, d) in descriptors.iter().enumerate() {
+            if d.name == ranked.name && !order.contains(&i) {
+                order.push(i);
+            }
+        }
+    }
+    let rest: Vec<usize> = (0..entries.len()).filter(|i| !order.contains(i)).collect();
+    order.extend(rest);
+    order
+}
+
 /// The services and accounts behind the `connectors` server's tools, from
 /// the tool names (`connectors-<service>_<account>__<tool>`): what a list
 /// of the account's servers shows.

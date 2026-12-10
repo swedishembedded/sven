@@ -144,15 +144,20 @@ as `notes_main__`; one that does not end in `__` is not a whole account's
 and is ignored). At that turn the tools of the `connectors` server that
 start with a prefix are loaded into the session, once, as if the person had
 loaded them, so the agent calls them without a `tools` search: after the ones
-it loaded itself, at most 40 for each prefix and 32 prefixes in a message; the
-ones nobody named stay deferred, a later message that names none takes
+it loaded itself, 32 prefixes in a message at most. An app is loaded whole
+while its definitions (name, description and parameter schema as sent) fit
+96 KiB; an app beyond that is filled with the tools that best match the
+person's message first, then by name, and the rest stay one `tools` search
+away. The ones nobody named stay deferred, a later message that names none takes
 nothing away, and a tool the server adds under the prefix afterwards is
 loaded only when a message names the app again. For that
 turn only, the message the model reads ends with a short note naming the apps
-and, for each, the name and description of the session's skills whose
-directory starts with its prefix (at most 8 apps and 5 skills each, one plain
-bounded line apiece, the service's words kept as data); the person's own text
-is not changed. An older host ignores the field.
+and, for each, the session's skills whose directory starts with its prefix,
+best match for the person's message first (at most 8 apps and 3 skills each,
+the rest counted, one plain bounded line apiece with the exact
+`skill(action="load", name=…)` call, the service's words kept as data). The
+note also says that a plain lookup needs no skill: the agent calls the app's
+tools directly. The person's own text is not changed. An older host ignores the field.
 
 A shell command the agent runs in the background (`shell` with `background`,
 [Tools](../reference/tools.md#shell)) leaves the conversation free while it

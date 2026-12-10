@@ -77,7 +77,7 @@ fn registry(disclosure: Disclosure) -> ToolRegistry {
         "write_file",
         "web_fetch",
         "task",
-        "skill",
+        "search_docs",
     ] {
         reg.register(stub(name));
     }
@@ -149,7 +149,7 @@ fn full_disclosure_is_the_legacy_listing_exactly() {
 #[test]
 fn loading_adds_the_schema_after_the_core_tools_in_load_order() {
     let reg = registry(Disclosure::Deferred);
-    let active: Vec<String> = ["web_fetch", "files-search", "skill"]
+    let active: Vec<String> = ["web_fetch", "files-search", "search_docs"]
         .map(String::from)
         .into();
 
@@ -163,7 +163,7 @@ fn loading_adds_the_schema_after_the_core_tools_in_load_order() {
             "write_file",
             "web_fetch",
             "files-search",
-            "skill"
+            "search_docs"
         ],
         "core first and stable, then loaded tools exactly as they were loaded"
     );
@@ -180,7 +180,10 @@ fn loading_adds_the_schema_after_the_core_tools_in_load_order() {
 fn what_is_not_loaded_is_withheld_and_what_is_loaded_is_not() {
     let reg = registry(Disclosure::Deferred);
     let offered = reg.offer(&offer(&["task".to_string()]));
-    assert_eq!(offered.withheld, ["files-search", "skill", "web_fetch"]);
+    assert_eq!(
+        offered.withheld,
+        ["files-search", "search_docs", "web_fetch"]
+    );
 }
 
 #[test]
@@ -306,14 +309,14 @@ fn preloaded_tools_follow_the_core_tools_in_the_order_named_and_stay_put() {
         "core in name order, then the preloaded in config order; a core name is a no-op"
     );
 
-    let later = strings(&["skill", "web_fetch"]);
+    let later = strings(&["search_docs", "web_fetch"]);
     let after = reg.offer(&offer(&later)).schemas;
     assert_eq!(
         &names(&after)[..names(&first).len()],
         names(&first),
         "the list the provider cached stays a prefix"
     );
-    assert_eq!(names(&after)[first.len()..], ["skill"]);
+    assert_eq!(names(&after)[first.len()..], ["search_docs"]);
 }
 
 #[test]
@@ -329,7 +332,7 @@ fn a_preloaded_tool_is_not_withheld_nor_listed_as_deferred() {
         .map(|d| d.name)
         .collect();
     assert!(!listed.contains(&"task".to_string()), "{listed:?}");
-    assert!(listed.contains(&"skill".to_string()), "{listed:?}");
+    assert!(listed.contains(&"search_docs".to_string()), "{listed:?}");
 }
 
 #[test]
@@ -370,9 +373,25 @@ fn said(prefixes: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn the_skill_tool_is_offered_from_the_first_request_without_a_load() {
+    // The skill list in the prompt and the note on a named app both say to
+    // load a skill: the tool that does it is in the list before anything is
+    // loaded.
+    let mut reg = registry(Disclosure::Deferred);
+    reg.register(stub("skill"));
+    let offered = reg.offer(&offer(&[]));
+    assert!(
+        names(&offered.schemas).contains(&"skill"),
+        "{:?}",
+        names(&offered.schemas)
+    );
+    assert!(!offered.withheld.iter().any(|n| n == "skill"));
+}
+
+#[test]
 fn a_mention_names_the_tools_to_load_and_offers_nothing_itself() {
     let reg = registry_with_accounts();
-    assert!(reg.mention_activations(&[], "agent").is_empty());
+    assert!(reg.mention_activations(&[], "agent", "").is_empty());
     let before = names(&reg.offer(&offer(&[])).schemas)
         .into_iter()
         .map(str::to_string)
@@ -381,7 +400,8 @@ fn a_mention_names_the_tools_to_load_and_offers_nothing_itself() {
     assert_eq!(
         reg.mention_activations(
             &said(&["connectors-notes_main__", "connectors-github_work__"]),
-            "agent"
+            "agent",
+            "",
         ),
         [
             "connectors-notes_main__get_note",
@@ -402,35 +422,91 @@ fn a_mention_loads_nothing_where_every_tool_is_offered_or_the_prefix_names_nothi
     let mut full = registry(Disclosure::Full);
     full.register(mcp_stub("connectors-notes_main__get_note"));
     assert!(full
-        .mention_activations(&said(&["connectors-notes_main__"]), "agent")
+        .mention_activations(&said(&["connectors-notes_main__"]), "agent", "")
         .is_empty());
 
     let reg = registry_with_accounts();
     assert!(reg
-        .mention_activations(&said(&["connectors-notes_main__"]), "")
+        .mention_activations(&said(&["connectors-notes_main__"]), "", "")
         .is_empty());
     assert_eq!(
-        reg.mention_activations(&said(&["connectors-nobody_main__", "web"]), "agent"),
+        reg.mention_activations(&said(&["connectors-nobody_main__", "web"]), "agent", ""),
         ["web_fetch"],
         "a prefix names the tools it starts, core tools never"
     );
 }
 
-#[test]
-fn a_prefix_loads_a_bounded_number_and_the_rest_stay_searchable() {
-    let mut reg = registry_with_accounts();
-    for n in 0..60 {
+/// Registers `count` tools of the `big_main` account, named `tool<n>`.
+fn register_many(reg: &mut ToolRegistry, count: usize) {
+    for n in 0..count {
         let name: &'static str =
-            Box::leak(format!("connectors-big_main__tool{n:02}").into_boxed_str());
+            Box::leak(format!("connectors-big_main__tool{n:03}").into_boxed_str());
         reg.register(mcp_stub(name));
     }
-    let loaded = reg.mention_activations(&said(&["connectors-big_main__"]), "agent");
-    assert_eq!(loaded.len(), sven_tool_registry::MAX_TOOLS_PER_PREFIX);
+}
+
+/// The bytes of the definitions `names` would add to a request.
+fn definition_bytes(reg: &ToolRegistry, names: &[String]) -> usize {
+    reg.schemas_for_names(names)
+        .iter()
+        .map(|s| s.name.len() + s.description.len() + s.parameters.to_string().len())
+        .sum()
+}
+
+#[test]
+fn a_mentioned_app_whose_definitions_fit_the_budget_is_loaded_whole() {
+    // An app with more tools than any count cap would take (an iris-sized
+    // server serves about seventy): every one is loaded, so the tools its
+    // workflows start with are never the ones left out.
+    let mut reg = registry_with_accounts();
+    register_many(&mut reg, 80);
+    reg.register(mcp_stub("connectors-big_main__search_opportunities"));
+    let loaded = reg.mention_activations(
+        &said(&["connectors-big_main__"]),
+        "agent",
+        "@big list open jobs in stockholm",
+    );
+    assert_eq!(loaded.len(), 81, "{loaded:?}");
+    assert!(definition_bytes(&reg, &loaded) <= sven_tool_registry::MENTION_BUDGET_BYTES);
+    let mut sorted = loaded.clone();
+    sorted.sort();
+    assert_eq!(loaded, sorted, "within the budget the order is by name");
+}
+
+#[test]
+fn an_app_over_the_budget_loads_what_the_request_asks_for_first_and_the_rest_stay_searchable() {
+    let mut reg = registry_with_accounts();
+    register_many(&mut reg, 900);
+    reg.register(mcp_stub("connectors-big_main__search_opportunities"));
+    reg.register(mcp_stub("connectors-big_main__search_places"));
+    let request = "@big list open opportunities in a places search";
+    let loaded = reg.mention_activations(&said(&["connectors-big_main__"]), "agent", request);
+
+    assert!(loaded.len() < 902, "the budget bounds a very large app");
+    assert!(definition_bytes(&reg, &loaded) <= sven_tool_registry::MENTION_BUDGET_BYTES);
+    for wanted in [
+        "connectors-big_main__search_opportunities",
+        "connectors-big_main__search_places",
+    ] {
+        assert!(
+            loaded.iter().any(|n| n == wanted),
+            "{wanted} not in {loaded:?}"
+        );
+    }
+    assert_eq!(
+        loaded,
+        reg.mention_activations(&said(&["connectors-big_main__"]), "agent", request),
+        "the same mention of the same tools loads the same list in the same order"
+    );
     let listed: Vec<_> = reg
         .catalog()
         .deferred_descriptors(AgentMode::Agent)
         .into_iter()
         .map(|d| d.name)
         .collect();
-    assert!(listed.contains(&"connectors-big_main__tool59".to_string()));
+    let left = listed
+        .iter()
+        .find(|n| n.starts_with("connectors-big_main__") && !loaded.contains(n))
+        .expect("something is left out");
+    assert!(listed.contains(left), "what is left out stays searchable");
 }

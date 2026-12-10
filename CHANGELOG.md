@@ -9,6 +9,15 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Changed
+- **tool-registry**: `skill` is a core tool, offered in full from a session's first request under deferred disclosure; before, the prompt's skill list and the note on a mentioned app told the model to load a skill with a tool it had to find first.
+- **tool-registry**, **executors**: a mentioned app is loaded whole while its tool definitions fit 96 KiB (`MENTION_BUDGET_BYTES`, replacing `MAX_TOOLS_PER_PREFIX`); an app beyond that is filled best match for the person's message first. Before, the first 40 tools by name were loaded, so an app with more (iris serves about 70) lost every `search_*` tool its workflows start with. `ToolRegistry::mention_activations` takes the person's message.
+- **remote**: the note on a mentioned app lists its skills best match for the person's message first (3, the rest counted), each with the exact `skill(action="load", name=…)` call, and says a plain lookup needs no skill.
+
+### Fixed
+- **bootstrap**, **tools-agent**: `tools load` of a skill's name answers the call that loads the skill instead of "not a tool; did you mean <some tool>", `tools search` names the skills that match, and `skill load` of a tool's name points at `tools`; a skill loads by its command with or without the server or account prefix when only one fits, and an unknown name is answered with the nearest three skills, not every skill there is.
+- **bootstrap**: `tools load` of a tool already in the list says "Already in your tool list" instead of "Loaded" again, and `tools search` and `list` no longer show loaded tools as still to load.
+
 ## [7.4.1] - 2026-12-10
 
 ### Fixed

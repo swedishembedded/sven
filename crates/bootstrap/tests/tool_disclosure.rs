@@ -131,21 +131,14 @@ async fn the_index_tells_the_model_to_prefer_a_built_in_tool_over_installing_one
 async fn the_discovery_index_names_every_deferred_tool_once() {
     let registry = registry(Disclosure::Deferred).await;
     let index = index_listing(&registry, AgentMode::Agent).expect("an index");
-    for name in [
-        "task",
-        "web_fetch",
-        "web_search",
-        "skill",
-        "system",
-        "memory",
-    ] {
+    for name in ["task", "web_fetch", "web_search", "system", "memory"] {
         assert_eq!(
             index.matches(&format!("- {name}: ")).count(),
             1,
             "{name} in {index}"
         );
     }
-    for core in ["shell", "read_file", "grep"] {
+    for core in ["shell", "read_file", "grep", "skill"] {
         assert!(!index.contains(&format!("- {core}: ")), "{core} is core");
     }
     assert!(index.contains("action=load"));
@@ -174,7 +167,6 @@ async fn paraphrased_requests_find_the_tool_they_are_about() {
         ("save a note by key", "memory"),
         ("ask the user a multiple choice question", "ask_question"),
         ("attach an image to the conversation", "attach_file"),
-        ("load a skill", "skill"),
     ] {
         if registry.get(wanted).is_none() {
             continue;

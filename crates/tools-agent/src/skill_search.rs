@@ -56,6 +56,30 @@ fn shorten(text: &str) -> String {
     format!("{}...", cut.trim_end())
 }
 
+/// The most skills an unknown name is answered with.
+const NEAREST: usize = 3;
+
+/// The commands of the few skills nearest to `name`, a name that is no
+/// skill's: ranked by the words in it, so the answer stays short however
+/// many skills there are; every skill when nothing is alike and there are
+/// at most [`MAX_RESULTS`].
+pub(crate) fn nearest(skills: &[SkillInfo], name: &str) -> Vec<String> {
+    let candidates = discoverable(skills);
+    let descriptors: Vec<ToolDescriptor> = candidates.iter().map(|s| descriptor(s)).collect();
+    let words = name.replace(['_', '-', '/'], " ");
+    let ranked: Vec<String> = sven_tool_registry::Bm25Ranker
+        .rank_now(&words, &descriptors)
+        .into_iter()
+        .take(NEAREST)
+        .map(|r| r.name)
+        .collect();
+    if ranked.is_empty() && candidates.len() <= MAX_RESULTS {
+        // Nothing alike, but few enough to name them all.
+        return candidates.iter().map(|s| s.command.clone()).collect();
+    }
+    ranked
+}
+
 /// The best [`MAX_RESULTS`] skills for `query`, as the tool's result text.
 pub(crate) async fn search(ranker: &dyn ToolRanker, skills: &[SkillInfo], query: &str) -> String {
     let candidates = discoverable(skills);

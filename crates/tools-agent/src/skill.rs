@@ -236,27 +236,10 @@ impl SkillTool {
         };
 
         let current_skills = self.skills.get();
-
-        let skill = match current_skills.iter().find(|s| s.command == command) {
-            Some(s) => s,
-            None => {
-                let available = current_skills
-                    .iter()
-                    .map(|s| s.command.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                return ToolOutput::err(
-                    &call.id,
-                    format!(
-                        "skill \"{command}\" not found. Available skills: {}",
-                        if available.is_empty() {
-                            "(none)"
-                        } else {
-                            &available
-                        }
-                    ),
-                );
-            }
+        let Some(skill) = sven_workspace::resolve_skill_command(&current_skills, &command)
+            .and_then(|resolved| current_skills.iter().find(|s| s.command == resolved))
+        else {
+            return ToolOutput::err(&call.id, not_a_skill(&current_skills, &command));
         };
 
         let mut bundled_files = bundled_files_of(skill);
@@ -337,8 +320,10 @@ impl SkillTool {
             return ToolOutput::err(&call.id, "action=read needs 'name' and 'path'");
         };
         let current_skills = self.skills.get();
-        let Some(skill) = current_skills.iter().find(|s| s.command == command) else {
-            return ToolOutput::err(&call.id, format!("skill \"{command}\" not found"));
+        let Some(skill) = sven_workspace::resolve_skill_command(&current_skills, command)
+            .and_then(|resolved| current_skills.iter().find(|s| s.command == resolved))
+        else {
+            return ToolOutput::err(&call.id, not_a_skill(&current_skills, command));
         };
         let wanted = wanted.trim_start_matches("./");
         if !bundled_files_of(skill).iter().any(|file| file == wanted) {
@@ -507,6 +492,27 @@ fn collect_files_recursive(
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
+
+/// The answer to a `name` that is no skill's: the nearest few skills, and
+/// where a tool's name goes instead, since tools and skills share prefixes.
+fn not_a_skill(skills: &[sven_workspace::SkillInfo], name: &str) -> String {
+    let nearest = crate::skill_search::nearest(skills, name);
+    let nearest = if nearest.is_empty() {
+        format!(
+            "There are {} skills; action=\"search\" finds one.",
+            skills.len()
+        )
+    } else {
+        format!(
+            "Nearest skills: {}. action=\"search\" finds others.",
+            nearest.join(", ")
+        )
+    };
+    format!(
+        "\"{name}\" is not a skill. {nearest} If it is a tool, load it with \
+         tools(action=\"load\", names=[\"{name}\"]) and then call it."
+    )
+}
 
 #[cfg(test)]
 mod tests {
@@ -710,7 +716,7 @@ mod tests {
         let tool = make_tool(vec![make_skill("git-workflow", "Git helper.", "body")]);
         let out = tool.execute(&load_call("nonexistent")).await;
         assert!(out.is_error);
-        assert!(out.content.contains("not found"));
+        assert!(out.content.contains("is not a skill"));
         assert!(out.content.contains("git-workflow"));
     }
 

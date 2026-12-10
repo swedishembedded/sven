@@ -239,3 +239,74 @@ async fn a_mention_loads_the_tools_there_are_then_and_not_those_a_server_adds_la
     assert_eq!(third[first.len()..], ["connectors-notes_main__delete_note"]);
     rt.abort();
 }
+
+/// Regression for a hosted conversation in which "@app list open jobs in
+/// stockholm" reached a model whose list held the app's first forty tools by
+/// name and no search tool, and no skill tool though the note said to load a
+/// skill: the first request after a mention carries every tool of an app of
+/// realistic size and the skill tool, so the model can search in one step.
+#[tokio::test(start_paused = true)]
+async fn the_first_request_after_naming_a_large_app_can_search_it_and_load_its_skills() {
+    let mut registry = ToolRegistry::new();
+    for name in [DISCOVERY_TOOL, "shell", "skill"] {
+        registry.register(Named(name, false));
+    }
+    let mut app_tools: Vec<&'static str> = (0..66)
+        .map(|n| &*Box::leak(format!("connectors-jobs_main__a_report{n:02}").into_boxed_str()))
+        .collect();
+    app_tools.extend([
+        "connectors-jobs_main__search_opportunities",
+        "connectors-jobs_main__search_places",
+        "connectors-jobs_main__search_skills",
+    ]);
+    for name in &app_tools {
+        registry.register(Named(name, true));
+    }
+    registry.set_disclosure(Disclosure::Deferred);
+    let mentioned = MentionedTools::default();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let turn = TurnExecutor::new(
+        Arc::new(Recorder(Arc::clone(&seen))),
+        None,
+        Arc::new(registry),
+        Arc::new(Mutex::new(ThreadStore::new())),
+        Arc::new(Mutex::new(std::collections::HashMap::new())),
+        Arc::new(tokio::sync::Mutex::new(None)),
+    )
+    .with_mentions(Some(mentioned.clone()));
+    let rt = ErasedRuntime::spawn(
+        Box::new(Hsm::new(ReactiveAgentMachine::new())) as Box<dyn ErasedMachine>,
+        Context::new(),
+        PermissionPolicy::builder().build(),
+        CompositeExecutorBuilder::default().with_turn(turn).build(),
+        64,
+    );
+
+    mentioned.add(["connectors-jobs_main__"]);
+    ask(
+        &rt,
+        &seen,
+        "@jobs list open jobs in stockholm related to ai",
+    )
+    .await;
+    let offered = names(seen.lock().unwrap().last().unwrap());
+    for wanted in [
+        "skill",
+        "connectors-jobs_main__search_opportunities",
+        "connectors-jobs_main__search_places",
+    ] {
+        assert!(
+            offered.iter().any(|n| n == wanted),
+            "{wanted} missing from {offered:?}"
+        );
+    }
+    assert_eq!(
+        offered
+            .iter()
+            .filter(|n| n.starts_with("connectors-jobs_main__"))
+            .count(),
+        app_tools.len(),
+        "the whole app"
+    );
+    rt.abort();
+}

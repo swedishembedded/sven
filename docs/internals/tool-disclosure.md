@@ -45,9 +45,19 @@ indexed.
 ## What the model sees
 
 **Core tools**, always in full, in name order: `edit_file`, `grep`,
-`read_file`, `shell`, `todo`, `write_file`, and `tools`.
+`read_file`, `shell`, `skill`, `todo`, `write_file`, and `tools`.
 `sven_tool_registry::CORE_TOOLS` is the list. An MCP tool is never core,
-whatever its name.
+whatever its name. `skill` is core because the prompt's skill list and the
+note on a mentioned app tell the model to load a skill: what the model is
+told to do is doable with a tool it sees from its first step.
+
+`tools` and `skill` send a model that confuses them to the other: `tools
+load` (and `help`) of a skill's name answers the `skill(action="load", …)`
+call that loads it, `tools search` adds the skills that match, and `skill
+load` of a tool's name answers the `tools(action="load", …)` call. Either
+accepts a skill's name with or without the server and account prefix when
+only one skill fits. `tools load` of a tool already in the list says so
+instead of "Loaded", and `search` and `list` show only what is still to load.
 
 **The index**, part of the `tools` tool's own description, fixed once when the
 session's registry is complete (after the name policy and the preloads), for

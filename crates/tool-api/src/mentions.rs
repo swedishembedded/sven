@@ -21,9 +21,12 @@ pub const MAX_MENTIONED_PREFIXES: usize = 32;
 /// The longest prefix kept; a tool's name is bounded well below it.
 pub const MAX_PREFIX_BYTES: usize = 128;
 
-/// How many tools of one prefix are offered in full: an account that
-/// serves hundreds leaves the rest to a search, as any other deferred tool.
-pub const MAX_TOOLS_PER_PREFIX: usize = 40;
+/// How many bytes of tool definitions (name, description, parameter schema)
+/// one mentioned app may add to a request. An app within it is loaded whole;
+/// one beyond it is loaded best match first and leaves the rest to a search,
+/// so a server with hundreds of tools cannot fill the context. Sized for a
+/// full-featured app: iris bounds its whole catalogue at 64,000 characters.
+pub const MENTION_BUDGET_BYTES: usize = 96 * 1024;
 
 /// The prefixes of the tool names a person mentioned, held until the turn
 /// executor takes them ([`Self::take`]). Clones share one queue.

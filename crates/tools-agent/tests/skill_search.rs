@@ -178,3 +178,54 @@ async fn every_skill_still_loads_by_its_exact_command() {
     // is what search must not disturb.
     assert!(!out.content.contains("not found"), "{}", out.content);
 }
+
+/// An app's skills, named as a connected service serves them.
+fn app_skills() -> Vec<SkillInfo> {
+    vec![
+        skill("notes_main__file-note", "File a note in the notebook."),
+        skill("notes_main__find-notes", "Find notes by topic."),
+    ]
+}
+
+#[tokio::test]
+async fn an_app_skill_loads_by_any_name_a_model_writes_for_it() {
+    for written in [
+        "notes_main__file-note",
+        "connectors-notes_main__file-note",
+        "file-note",
+    ] {
+        let out = tool(app_skills())
+            .execute(&call(json!({"action": "load", "name": written})))
+            .await;
+        assert!(
+            !out.content.contains("not found"),
+            "{written}: {}",
+            out.content
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_skill_name_points_at_the_nearest_skills_and_at_tool_loading() {
+    let many: Vec<SkillInfo> = (0..40)
+        .map(|n| skill(&format!("filler-{n:02}"), "Unrelated."))
+        .chain(app_skills())
+        .collect();
+    let out = tool(many)
+        .execute(&call(
+            json!({"action": "load", "name": "connectors-notes_main__get_note"}),
+        ))
+        .await;
+    assert!(out.is_error, "{}", out.content);
+    assert!(out.content.contains("not a skill"), "{}", out.content);
+    assert!(
+        out.content.contains("tools") && out.content.contains("action=\"load\""),
+        "a tool name is sent to the tool loader: {}",
+        out.content
+    );
+    assert!(
+        !out.content.contains("filler-39"),
+        "the answer is bounded, not every skill: {}",
+        out.content
+    );
+}

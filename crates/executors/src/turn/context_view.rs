@@ -64,9 +64,17 @@ impl TurnExecutor {
             .map(MentionedTools::take)
             .unwrap_or_default();
         if !self.no_tools && req.tools.is_empty() {
+            // The person's message ranks an app's tools when it has more
+            // than a request can carry: the newest user text there is.
+            let request = history
+                .iter()
+                .rev()
+                .filter(|m| m.role == sven_model::Role::User)
+                .find_map(Message::as_text)
+                .unwrap_or_default();
             for name in self
                 .tools
-                .mention_activations(&prefixes, &req.all_tools_mode)
+                .mention_activations(&prefixes, &req.all_tools_mode, request)
             {
                 if !active.contains(&name) {
                     active.push(name.clone());
@@ -74,6 +82,7 @@ impl TurnExecutor {
                 }
             }
         }
+        self.tools.note_loaded(&active);
         let with_mentions = (active.clone(), activate.clone());
         if demotes && !active.iter().any(|n| n == EXPAND_TOOL_NAME) {
             active.push(EXPAND_TOOL_NAME.to_string());

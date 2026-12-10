@@ -39,6 +39,7 @@ use sven_tool_registry::{
     DISCOVERY_TOOL,
 };
 use sven_vocab::AgentMode;
+use sven_workspace::SharedSkills;
 
 /// Matches returned by `search` unless the model asks for another number.
 const DEFAULT_SEARCH_RESULTS: usize = 8;
@@ -73,6 +74,9 @@ pub struct ToolDiscoveryTool {
     mode: Arc<Mutex<AgentMode>>,
     ranker: Arc<dyn ToolRanker>,
     index: DiscoveryIndex,
+    /// The skills the `skill` tool serves, so a skill's name given here is
+    /// answered with the call that loads it.
+    skills: Option<SharedSkills>,
 }
 
 impl ToolDiscoveryTool {
@@ -85,7 +89,51 @@ impl ToolDiscoveryTool {
             mode,
             ranker: Arc::new(Bm25Ranker),
             index: DiscoveryIndex::default(),
+            skills: None,
         }
+    }
+
+    /// Knows `skills`, the ones the `skill` tool serves.
+    #[must_use]
+    pub fn with_skills(mut self, skills: SharedSkills) -> Self {
+        self.skills = Some(skills);
+        self
+    }
+
+    /// The command of the skill `name` means, when the session can load
+    /// skills and one is meant.
+    fn skill_named(&self, name: &str) -> Option<String> {
+        self.catalog.get("skill")?;
+        let skills = self.skills.as_ref()?.get();
+        sven_workspace::resolve_skill_command(&skills, name)
+    }
+
+    /// The skills that match `query`, as one line with the call that loads
+    /// them; `None` when the session has no skill tool or nothing matches.
+    fn matching_skills(&self, query: &str) -> Option<String> {
+        self.catalog.get("skill")?;
+        let skills = self.skills.as_ref()?.get();
+        // A skill the user reserves for explicit invocation is not offered.
+        let descriptors: Vec<ToolDescriptor> = skills
+            .iter()
+            .filter(|s| !s.sven_meta.as_ref().is_some_and(|m| m.user_invocable_only))
+            .map(|s| ToolDescriptor {
+                name: s.command.clone(),
+                summary: s.description.clone(),
+                capability: sven_hsm::ToolCapability::ReadFile,
+                mcp: false,
+                description: String::new(),
+                parameter_descriptions: Vec::new(),
+            })
+            .collect();
+        let ranked = Bm25Ranker.rank_now(query, &descriptors);
+        let names: Vec<&str> = ranked.iter().take(3).map(|r| r.name.as_str()).collect();
+        let first = names.first()?;
+        Some(format!(
+            "Skills that match (instructions, not tools): {}. Load one with \
+             skill(action=\"load\", name=\"{first}\").",
+            names.join(", ")
+        ))
     }
 
     /// Describes itself with `index` once [`fix_index`] has set it.
@@ -105,7 +153,7 @@ impl ToolDiscoveryTool {
     /// The unloaded tools of the current mode, optionally of one category.
     async fn candidates(&self, category: Option<&str>) -> Vec<ToolDescriptor> {
         let mode = *self.mode.lock().await;
-        let mut tools = self.catalog.deferred_descriptors(mode);
+        let mut tools = self.catalog.unloaded_descriptors(mode);
         if let Some(category) = category {
             tools.retain(|t| t.category() == category);
         }
@@ -125,17 +173,20 @@ impl ToolDiscoveryTool {
             .clamp(1, MAX_SEARCH_RESULTS);
         let pool = self.candidates(category).await;
         let ranked = self.ranker.rank(query, &pool).await;
-        if ranked.is_empty() {
-            return ToolOutput::ok(
-                &call.id,
-                format!(
-                    "No tool matches {query:?} among {} that are not loaded. Try other words, or \
-                     page through all of them with action=list.",
-                    pool.len()
-                ),
-            );
+        let mut out = if ranked.is_empty() {
+            format!(
+                "No tool matches {query:?} among {} that are not loaded. Try other words, or \
+                 page through all of them with action=list.",
+                pool.len()
+            )
+        } else {
+            present_matches(query, &pool, &ranked, limit)
+        };
+        if let Some(skills) = self.matching_skills(query) {
+            out.push('\n');
+            out.push_str(&skills);
         }
-        ToolOutput::ok(&call.id, present_matches(query, &pool, &ranked, limit))
+        ToolOutput::ok(&call.id, out)
     }
 
     async fn list(&self, call: &ToolCall) -> ToolOutput {
@@ -176,36 +227,40 @@ impl ToolDiscoveryTool {
             Err(why) => return ToolOutput::err(&call.id, why),
         };
         let mode = *self.mode.lock().await;
-        let pool = self.catalog.deferred_descriptors(mode);
+        let pool = self.catalog.unloaded_descriptors(mode);
         let loadable: Vec<String> = self.activated_tools(&call.args);
 
+        let mut fresh = Vec::new();
         let mut unknown = Vec::new();
-        let mut not_loadable = Vec::new();
+        let mut offered = Vec::new();
         for name in &names {
-            if loadable.contains(name) {
-                continue;
-            }
-            match self.catalog.describe(name) {
-                Some(_) => not_loadable.push(name.clone()),
-                None => unknown.push(self.unknown(name, &pool)),
+            if self.catalog.is_offered(name) {
+                offered.push(name.clone());
+            } else if loadable.contains(name) {
+                fresh.push(name.clone());
+            } else if self.catalog.describe(name).is_some() {
+                offered.push(name.clone());
+            } else {
+                unknown.push(self.unknown(name, &pool));
             }
         }
 
-        if loadable.is_empty() {
-            return ToolOutput::err(
-                &call.id,
-                format!(
-                    "Nothing loaded. {}",
-                    problems(&unknown, &not_loadable).unwrap_or_default()
-                ),
-            );
+        let problems = problems(&unknown, &offered);
+        if fresh.is_empty() {
+            // Nothing new; only an error when nothing named is usable.
+            let text = problems.unwrap_or_default();
+            return if unknown.is_empty() {
+                ToolOutput::ok(&call.id, format!("{text} Call them directly."))
+            } else {
+                ToolOutput::err(&call.id, format!("Nothing loaded. {text}"))
+            };
         }
         let mut out = format!(
             "Loaded: {}. Their definitions are in your tool list from your next step; call \
              them directly, like any other tool.",
-            loadable.join(", ")
+            fresh.join(", ")
         );
-        if let Some(problems) = problems(&unknown, &not_loadable) {
+        if let Some(problems) = problems {
             out.push(' ');
             out.push_str(&problems);
         }
@@ -213,7 +268,14 @@ impl ToolDiscoveryTool {
     }
 
     /// `name` is not a tool: say so, and name the nearest one if there is one.
+    /// A skill's name is answered with the call that loads the skill.
     fn unknown(&self, name: &str, pool: &[ToolDescriptor]) -> String {
+        if let Some(command) = self.skill_named(name) {
+            return format!(
+                "{name} (a skill, not a tool: load it with skill(action=\"load\", \
+                 name=\"{command}\"))"
+            );
+        }
         match Bm25Ranker.rank_now(name, pool).first() {
             Some(nearest) => format!("{name} (not a tool; did you mean {}?)", nearest.name),
             None => format!("{name} (not a tool)"),
@@ -232,7 +294,13 @@ impl ToolDiscoveryTool {
                     "{}\n{}\nparameters: {}\n\n",
                     def.name, def.description, def.parameters
                 )),
-                None => out.push_str(&format!("{name}: not a tool\n\n")),
+                None => match self.skill_named(name) {
+                    Some(command) => out.push_str(&format!(
+                        "{name}: a skill, not a tool: load it with skill(action=\"load\", \
+                         name=\"{command}\")\n\n"
+                    )),
+                    None => out.push_str(&format!("{name}: not a tool\n\n")),
+                },
             }
         }
         if names.len() > MAX_HELP {
@@ -394,16 +462,21 @@ fn problems(unknown: &[String], not_loadable: &[String]) -> Option<String> {
 /// in `search` and `list`.
 ///
 /// `ranker` replaces [`Bm25Ranker`] for `search` when given; `index` is the
-/// description [`fix_index`] sets once the registry is complete.
+/// description [`fix_index`] sets once the registry is complete; `skills`
+/// are the ones the `skill` tool serves, so their names are redirected there.
 pub fn enable(
     registry: &mut ToolRegistry,
     mode: Arc<Mutex<AgentMode>>,
     ranker: Option<Arc<dyn ToolRanker>>,
     index: DiscoveryIndex,
+    skills: Option<SharedSkills>,
 ) {
     let mut tool = ToolDiscoveryTool::new(registry, mode).with_index(index);
     if let Some(ranker) = ranker {
         tool = tool.with_ranker(ranker);
+    }
+    if let Some(skills) = skills {
+        tool = tool.with_skills(skills);
     }
     registry.register(tool);
     registry.set_disclosure(Disclosure::Deferred);
@@ -507,6 +580,10 @@ pub fn fix_index(index: &DiscoveryIndex, registry: &ToolRegistry, mode: AgentMod
             .set(format!("{DESCRIPTION}\n\n{}", listing.trim_end()));
     }
 }
+
+#[cfg(test)]
+#[path = "tool_discovery_tests.rs"]
+mod discovery_tests;
 
 #[cfg(test)]
 mod preload_tests {

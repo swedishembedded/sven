@@ -44,7 +44,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sven_hsm::ToolCallId;
-use sven_tool_api::mentions::MAX_TOOLS_PER_PREFIX;
+use sven_tool_api::mentions::MENTION_BUDGET_BYTES;
 use sven_tool_api::{Tool, ToolCall};
 use sven_vocab::{AgentMode, ToolSchema};
 
@@ -63,12 +63,18 @@ pub const DISCOVERY_TOOL: &str = "tools";
 /// called 7 times against 280 file searches through `shell` and `grep`, while
 /// its definition cost every request about 230 tokens.
 ///
+/// `skill` is core because the system prompt's skill list and the note on an
+/// app a person names both tell the model to load a skill: what a model is
+/// told to do must be doable with a tool it can see from its first step, not
+/// after a search for the tool that does it.
+///
 /// An MCP tool is never core, whatever its name.
 pub const CORE_TOOLS: &[&str] = &[
     "edit_file",
     "grep",
     "read_file",
     "shell",
+    "skill",
     DISCOVERY_TOOL,
     "todo",
     "write_file",
@@ -236,12 +242,23 @@ impl ToolRegistry {
 
     /// The deferred tools that start with one of the `prefixes` a person
     /// mentioned and that `all_tools_mode` offers, in the order of the
-    /// prefixes and by name within each, at most [`MAX_TOOLS_PER_PREFIX`] of
-    /// each: what the executor loads into the session, once, as the tools
+    /// prefixes: what the executor loads into the session, once, as the tools
     /// there are when the person mentions them. Empty when every tool is
     /// offered anyway.
+    ///
+    /// An app is loaded whole, by name, while its definitions fit
+    /// [`MENTION_BUDGET_BYTES`]: a count cap would drop whichever tools sort
+    /// last, which for an app with many tools are as likely as not the ones
+    /// its workflows start with. An app over the budget is filled best first
+    /// by how well each tool answers `request` (the person's message), then
+    /// by name; what does not fit stays one tool search away.
     #[must_use]
-    pub fn mention_activations(&self, prefixes: &[String], all_tools_mode: &str) -> Vec<String> {
+    pub fn mention_activations(
+        &self,
+        prefixes: &[String],
+        all_tools_mode: &str,
+        request: &str,
+    ) -> Vec<String> {
         if prefixes.is_empty()
             || all_tools_mode.is_empty()
             || self.disclosure == Disclosure::Full
@@ -250,14 +267,24 @@ impl ToolRegistry {
             return Vec::new();
         }
         let mode = AgentMode::from_name(all_tools_mode).unwrap_or(AgentMode::Agent);
-        let in_mode = tools_in_mode(&self.tools, mode);
-        let mut deferred: Vec<&str> = in_mode
-            .iter()
+        let mut deferred: Vec<Arc<dyn Tool>> = tools_in_mode(&self.tools, mode)
+            .into_iter()
             .filter(|t| !is_core(t.as_ref()))
-            .map(|t| t.name())
             .collect();
-        deferred.sort_unstable();
-        mentioned_names(deferred.into_iter(), prefixes)
+        deferred.sort_unstable_by(|a, b| a.name().cmp(b.name()));
+        let mut chosen = Vec::new();
+        for prefix in prefixes {
+            let of_prefix: Vec<&Arc<dyn Tool>> = deferred
+                .iter()
+                .filter(|t| t.name().starts_with(prefix.as_str()))
+                .collect();
+            for name in within_budget(&of_prefix, request) {
+                if !chosen.contains(&name) {
+                    chosen.push(name);
+                }
+            }
+        }
+        chosen
     }
 
     /// The tools, and the definitions, one model request carries.
@@ -337,6 +364,19 @@ impl ToolRegistry {
         ToolCatalog {
             tools: Arc::downgrade(&self.tools),
             preloaded: Arc::clone(&self.preloaded),
+            loaded: Arc::clone(&self.loaded),
+        }
+    }
+
+    /// Notes the tools the session has loaded as its next request is
+    /// planned (`active`), so browsing can tell them from those still to
+    /// load. Derived state for wording only: it never decides what a request
+    /// carries or what a load activates; the kernel's record does.
+    pub fn note_loaded(&self, active: &[String]) {
+        if let Ok(mut loaded) = self.loaded.write() {
+            if loaded.as_slice() != active {
+                *loaded = active.to_vec();
+            }
         }
     }
 
@@ -377,24 +417,45 @@ impl ToolRegistry {
     }
 }
 
-/// The tools, of `names` in name order, a person mentioned: those starting
-/// with one of `prefixes`, in the order the prefixes were named, at most
-/// [`MAX_TOOLS_PER_PREFIX`] of each (an account that serves more leaves the
-/// rest to a search).
-fn mentioned_names<'a>(
-    names: impl Iterator<Item = &'a str> + Clone,
-    prefixes: &[String],
-) -> Vec<String> {
-    prefixes
+/// The bytes one tool's definition adds to a request: its name, its
+/// description and its parameter schema, as [`schema_of`] sends them.
+fn definition_bytes(tool: &dyn Tool) -> usize {
+    let schema = schema_of(tool, tool.is_mcp());
+    schema.name.len() + schema.description.len() + schema.parameters.to_string().len()
+}
+
+/// The names of `tools` (one app's, in name order) to load for a mention:
+/// all of them, in name order, while their definitions fit
+/// [`MENTION_BUDGET_BYTES`]; otherwise the ones that answer `request` best
+/// first, then the rest by name, each while it still fits.
+fn within_budget(tools: &[&Arc<dyn Tool>], request: &str) -> Vec<String> {
+    let sizes: Vec<usize> = tools.iter().map(|t| definition_bytes(t.as_ref())).collect();
+    if sizes.iter().sum::<usize>() <= MENTION_BUDGET_BYTES {
+        return tools.iter().map(|t| t.name().to_string()).collect();
+    }
+    let descriptors: Vec<ToolDescriptor> = tools
         .iter()
-        .flat_map(|prefix| {
-            names
-                .clone()
-                .filter(|name| name.starts_with(prefix.as_str()))
-                .take(MAX_TOOLS_PER_PREFIX)
-        })
-        .map(str::to_owned)
-        .collect()
+        .map(|t| ToolDescriptor::of(t.as_ref()))
+        .collect();
+    let ranked = crate::Bm25Ranker.rank_now(request, &descriptors);
+    let mut order: Vec<usize> = ranked
+        .iter()
+        .filter_map(|r| descriptors.iter().position(|d| d.name == r.name))
+        .collect();
+    for i in 0..tools.len() {
+        if !order.contains(&i) {
+            order.push(i);
+        }
+    }
+    let mut spent = 0;
+    let mut chosen = Vec::new();
+    for i in order {
+        if spent + sizes[i] <= MENTION_BUDGET_BYTES {
+            spent += sizes[i];
+            chosen.push(tools[i].name().to_string());
+        }
+    }
+    chosen
 }
 
 fn tools_in_mode(tools: &ToolTable, mode: AgentMode) -> Vec<Arc<dyn Tool>> {
@@ -421,6 +482,7 @@ fn tools_in_mode(tools: &ToolTable, mode: AgentMode) -> Vec<Arc<dyn Tool>> {
 pub struct ToolCatalog {
     tools: Weak<ToolTable>,
     preloaded: Arc<RwLock<Vec<String>>>,
+    loaded: Arc<RwLock<Vec<String>>>,
 }
 
 impl ToolCatalog {
@@ -462,6 +524,30 @@ impl ToolCatalog {
     #[must_use]
     pub fn is_deferred(&self, name: &str) -> bool {
         self.get(name).is_some_and(|t| !is_core(t.as_ref()))
+    }
+
+    /// Whether `name` is in the session's tool list already: core,
+    /// preloaded, or loaded as of the last planned request
+    /// ([`ToolRegistry::note_loaded`]).
+    #[must_use]
+    pub fn is_offered(&self, name: &str) -> bool {
+        let Some(tool) = self.get(name) else {
+            return false;
+        };
+        let listed = |held: &RwLock<Vec<String>>| {
+            held.read()
+                .is_ok_and(|names| names.iter().any(|n| n == name))
+        };
+        is_core(tool.as_ref()) || listed(&self.preloaded) || listed(&self.loaded)
+    }
+
+    /// [`Self::deferred_descriptors`] without the tools the session has
+    /// loaded: what is really still to load.
+    #[must_use]
+    pub fn unloaded_descriptors(&self, mode: AgentMode) -> Vec<ToolDescriptor> {
+        let mut descriptors = self.deferred_descriptors(mode);
+        descriptors.retain(|d| !self.is_offered(&d.name));
+        descriptors
     }
 
     /// The full definition of the registered tool `name`.

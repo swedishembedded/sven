@@ -1,0 +1,186 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for getting AI agents to the
+// right tool in one step for its clients. If your team needs expertise in
+// agent tool discovery then you can procure our services by sending an email
+// to info@swedishembedded.com.
+//! Spec: the discovery tool never sends a model in a circle. A skill's name
+//! given to it is answered with the call that loads the skill, a tool already
+//! in the list is said to be there, and browsing shows only what is still to
+//! load.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use tokio::sync::Mutex;
+
+use sven_hsm::ToolCapability;
+use sven_tool_api::{ApprovalPolicy, Tool, ToolCall, ToolOutput};
+use sven_tool_registry::{ToolRegistry, DISCOVERY_TOOL};
+use sven_vocab::AgentMode;
+use sven_workspace::{SharedSkills, SkillInfo};
+
+use super::{enable, DiscoveryIndex};
+
+struct Named(&'static str, bool);
+
+#[async_trait]
+impl Tool for Named {
+    fn name(&self) -> &str {
+        self.0
+    }
+    fn description(&self) -> &str {
+        "Searches notes by topic."
+    }
+    fn parameters_schema(&self) -> Value {
+        json!({"type": "object"})
+    }
+    fn default_policy(&self) -> ApprovalPolicy {
+        ApprovalPolicy::Auto
+    }
+    fn is_mcp(&self) -> bool {
+        self.1
+    }
+    fn kernel_capability(&self) -> ToolCapability {
+        ToolCapability::ReadFile
+    }
+    async fn execute(&self, call: &ToolCall) -> ToolOutput {
+        ToolOutput::ok(&call.id, "ran")
+    }
+}
+
+fn skill(command: &str, description: &str) -> SkillInfo {
+    SkillInfo {
+        command: command.to_string(),
+        name: command.to_string(),
+        description: description.to_string(),
+        version: None,
+        skill_md_path: std::path::PathBuf::new(),
+        skill_dir: std::path::PathBuf::new(),
+        content: String::new(),
+        sven_meta: None,
+        origin: sven_workspace::SkillOrigin::Project,
+    }
+}
+
+/// A session with an app's tools and skills, and the skill tool.
+fn session() -> ToolRegistry {
+    let mut registry = ToolRegistry::new();
+    registry.register(Named("skill", false));
+    registry.register(Named("connectors-notes_main__search_notes", true));
+    registry.register(Named("connectors-notes_main__get_note", true));
+    let skills = SharedSkills::new(vec![skill(
+        "notes_main__find-notes",
+        "Find notes about a topic and summarise them.",
+    )]);
+    enable(
+        &mut registry,
+        Arc::new(Mutex::new(AgentMode::Agent)),
+        None,
+        DiscoveryIndex::default(),
+        Some(skills),
+    );
+    registry
+}
+
+async fn discover(registry: &ToolRegistry, args: Value) -> ToolOutput {
+    registry
+        .get(DISCOVERY_TOOL)
+        .expect("the discovery tool")
+        .execute(&ToolCall {
+            id: "t".into(),
+            name: DISCOVERY_TOOL.into(),
+            args,
+        })
+        .await
+}
+
+#[tokio::test]
+async fn loading_a_skill_by_any_of_its_names_answers_the_call_that_loads_it() {
+    let registry = session();
+    for written in [
+        "notes_main__find-notes",
+        "connectors-notes_main__find-notes",
+        "find-notes",
+    ] {
+        let out = discover(&registry, json!({"action": "load", "names": [written]})).await;
+        assert!(
+            out.content
+                .contains(r#"skill(action="load", name="notes_main__find-notes")"#),
+            "{written}: {}",
+            out.content
+        );
+        assert!(!out.content.contains("did you mean"), "{}", out.content);
+        assert!(registry
+            .activations(&ToolCall {
+                id: "t".into(),
+                name: DISCOVERY_TOOL.into(),
+                args: json!({"action": "load", "names": [written]}),
+            })
+            .is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_tool_already_in_the_list_is_said_to_be_there_and_is_not_offered_again() {
+    let registry = session();
+    let loaded = "connectors-notes_main__search_notes";
+    registry.note_loaded(&[loaded.to_string()]);
+
+    let out = discover(&registry, json!({"action": "load", "names": [loaded]})).await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(
+        out.content.contains("Already in your tool list"),
+        "{}",
+        out.content
+    );
+    assert!(!out.content.starts_with("Loaded"), "{}", out.content);
+
+    let core = discover(&registry, json!({"action": "load", "names": ["skill"]})).await;
+    assert!(
+        core.content.contains("Already in your tool list"),
+        "{}",
+        core.content
+    );
+
+    let found = discover(
+        &registry,
+        json!({"action": "search", "query": "search notes"}),
+    )
+    .await;
+    assert!(
+        !found.content.contains(&format!("- {loaded}")),
+        "{}",
+        found.content
+    );
+    let listed = discover(&registry, json!({"action": "list"})).await;
+    assert!(!listed.content.contains(loaded), "{}", listed.content);
+    assert!(
+        listed.content.contains("connectors-notes_main__get_note"),
+        "{}",
+        listed.content
+    );
+}
+
+#[tokio::test]
+async fn a_search_names_the_skills_that_match_with_the_call_that_loads_them() {
+    let registry = session();
+    let out = discover(
+        &registry,
+        json!({"action": "search", "query": "find notes topic"}),
+    )
+    .await;
+    assert!(
+        out.content.contains("notes_main__find-notes"),
+        "{}",
+        out.content
+    );
+    assert!(
+        out.content.contains(r#"skill(action="load""#),
+        "{}",
+        out.content
+    );
+}

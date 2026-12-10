@@ -86,6 +86,9 @@ pub struct ToolRegistry {
     /// Deferred tools offered in full from the first request; see
     /// [`ToolRegistry::set_preload`]. Shared with the [`crate::ToolCatalog`].
     pub(crate) preloaded: Arc<RwLock<Vec<String>>>,
+    /// The tools the session had loaded when its last request was planned;
+    /// see [`ToolRegistry::note_loaded`]. Shared with the [`crate::ToolCatalog`].
+    pub(crate) loaded: Arc<RwLock<Vec<String>>>,
     /// Calls whose arguments the model garbled beyond repair, with the reason
     /// each is not run; see [`ToolRegistry::refuse_unparsed`].
     refused: std::sync::Mutex<crate::refusal::Refused>,
@@ -111,6 +114,7 @@ impl ToolRegistry {
             disclosure: disclosure::Disclosure::default(),
             held_back: std::sync::Mutex::default(),
             preloaded: Arc::default(),
+            loaded: Arc::default(),
             refused: std::sync::Mutex::default(),
             display_registry: Arc::new(RwLock::new(ToolDisplayRegistry::new())),
             permission_requester: None,

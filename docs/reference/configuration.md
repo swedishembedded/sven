@@ -1092,7 +1092,7 @@ tools:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `mode` | `deferred` | `full` sends the definition of every tool the mode offers with every request. `deferred` sends the definitions of the core tools (`read_file`, `write_file`, `edit_file`, `grep`, `shell`, `todo`) and of the tools the model has loaded, plus the `tools` tool; every other tool - including every MCP tool - is listed by a one-line summary in the `tools` tool's description until the model loads it. |
+| `mode` | `deferred` | `full` sends the definition of every tool the mode offers with every request. `deferred` sends the definitions of the core tools (`read_file`, `write_file`, `edit_file`, `grep`, `shell`, `skill`, `todo`) and of the tools the model has loaded, plus the `tools` tool; every other tool - including every MCP tool - is listed by a one-line summary in the `tools` tool's description until the model loads it. |
 
 ```yaml
 tools:
