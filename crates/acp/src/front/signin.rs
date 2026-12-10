@@ -107,7 +107,7 @@ impl SignIn {
                 )));
             },
             &mut terminal,
-            sven_remote::device::Pacing::default(),
+            sven_remote::login::SignInOptions::sven(),
             std::future::pending::<()>(),
             |login| (self.store)(login),
         )

@@ -19,10 +19,12 @@ use uuid::Uuid;
 use crate::device::{self, Pacing};
 
 mod browser;
+mod machine;
 mod masked_input;
 mod pkce;
 
 pub use browser::{StdTerminal, Terminal};
+pub use machine::{identity_in, MachineIdentity};
 
 /// A signed-in host: where its server is and the token that proves it.
 /// `Debug` shows everything but the token.
@@ -235,11 +237,39 @@ pub async fn sign_in(
         name,
         say,
         &mut StdTerminal::new(no_browser),
-        Pacing::default(),
+        SignInOptions::sven(),
         cancel,
         |login| save(login).map(drop),
     )
     .await
+}
+
+/// How a sign-in paces its polling, and which machine it says it is.
+#[derive(Debug, Clone)]
+pub struct SignInOptions {
+    pub pacing: Pacing,
+    pub machine: MachineIdentity,
+}
+
+impl Default for SignInOptions {
+    /// The device grant's own pacing; no machine is named.
+    fn default() -> Self {
+        Self {
+            pacing: Pacing::default(),
+            machine: MachineIdentity::None,
+        }
+    }
+}
+
+impl SignInOptions {
+    /// sven's own: its machine id kept in its state directory.
+    #[must_use]
+    pub fn sven() -> Self {
+        Self {
+            machine: MachineIdentity::sven(),
+            ..Self::default()
+        }
+    }
 }
 
 /// [`sign_in`] with its terminal, clock, interruption and storage supplied.
@@ -252,7 +282,7 @@ pub async fn sign_in_with(
     name: &str,
     mut say: impl FnMut(&str),
     terminal: &mut dyn Terminal,
-    pacing: Pacing,
+    options: SignInOptions,
     cancel: impl std::future::Future<Output = ()>,
     store: impl FnOnce(&RemoteLogin) -> anyhow::Result<()>,
 ) -> anyhow::Result<RemoteLogin> {
@@ -275,6 +305,13 @@ pub async fn sign_in_with(
                     authorization_endpoint: endpoints.authorization_endpoint,
                     token_endpoint: endpoints.token_endpoint,
                     code_display_uri: endpoints.code_display_uri,
+                    // Only to a server that takes it: an older one refuses
+                    // a redemption with a field it does not know.
+                    machine: if found.machine_identity {
+                        options.machine.for_server(&server)
+                    } else {
+                        None
+                    },
                 },
                 name,
                 &mut say,
@@ -296,7 +333,15 @@ pub async fn sign_in_with(
                 ],
                 "your sign-in",
             )?;
-            device_sign_in(&http, request_url, token_url, name, &mut say, pacing, cancel).await?
+            device_sign_in(
+                &http,
+                request_url,
+                token_url,
+                name,
+                &mut say,
+                options.pacing,
+                cancel,
+            ).await?
         }
         Grant::None => anyhow::bail!(
             "{server} offers no sign-in this sven can use; the server must be updated before `sven auth login` can connect to it"

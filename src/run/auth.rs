@@ -33,7 +33,7 @@ async fn login_json(server: &str, name: &str, paste: bool) -> anyhow::Result<()>
         name,
         move |line| say(serde_json::json!({ "event": "message", "text": line })),
         &mut terminal,
-        sven_remote::device::Pacing::default(),
+        sven_remote::login::SignInOptions::sven(),
         cancel,
         |login| sven_remote::login::save(login).map(drop),
     )

@@ -93,6 +93,9 @@ pub(super) struct CodeGrant<'a> {
     pub authorization_endpoint: &'a str,
     pub token_endpoint: &'a str,
     pub code_display_uri: Option<&'a str>,
+    /// Which machine this is, for a server that keeps its computer across
+    /// sign-ins; sent with the redemption only.
+    pub machine: Option<String>,
 }
 
 /// Where the code comes from.
@@ -159,7 +162,14 @@ pub(super) async fn authorize(
             (code, redirect_uri)
         }
     };
-    let exchange = exchange_code(http, grant.token_endpoint, &code, &pkce, &redirect_uri);
+    let exchange = exchange_code(
+        http,
+        grant.token_endpoint,
+        &code,
+        &pkce,
+        &redirect_uri,
+        grant.machine.as_deref(),
+    );
     tokio::select! {
         () = &mut cancel => anyhow::bail!("sign-in cancelled"),
         granted = exchange => granted,
@@ -223,17 +233,24 @@ async fn exchange_code(
     code: &str,
     pkce: &Pkce,
     redirect_uri: &str,
+    machine: Option<&str>,
 ) -> anyhow::Result<Granted> {
     let response = http
         .post(token_endpoint)
         .timeout(REQUEST_TIMEOUT)
-        .json(&serde_json::json!({
-            "grant_type": "authorization_code",
-            "code": code,
-            "code_verifier": pkce.verifier(),
-            "redirect_uri": redirect_uri,
-            "client_id": "sven",
-        }))
+        .json(&{
+            let mut body = serde_json::json!({
+                "grant_type": "authorization_code",
+                "code": code,
+                "code_verifier": pkce.verifier(),
+                "redirect_uri": redirect_uri,
+                "client_id": "sven",
+            });
+            if let Some(machine) = machine {
+                body["machine"] = serde_json::Value::String(machine.to_string());
+            }
+            body
+        })
         .send()
         .await
         .map_err(|e| anyhow::anyhow!("could not reach the server to finish the sign-in: {e}"))?;

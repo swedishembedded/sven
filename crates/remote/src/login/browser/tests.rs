@@ -13,10 +13,9 @@ use async_trait::async_trait;
 use sven_test_support::http::Bound;
 
 use super::{over_ssh, Terminal};
-use crate::device::Pacing;
 use crate::login::pkce::challenge_of;
 use crate::login::tests::{json, mock_on, Canned, Mock};
-use crate::login::{sign_in_with, RemoteLogin};
+use crate::login::{identity_in, sign_in_with, MachineIdentity, RemoteLogin, SignInOptions};
 
 const TOKEN: &str = "sk-minted-token";
 
@@ -146,7 +145,7 @@ async fn login(server: &Server, terminal: &mut Double) -> Outcome {
         "build box",
         |line| said.push(line.to_string()),
         terminal,
-        Pacing::default(),
+        SignInOptions::default(),
         std::future::pending(),
         |_| Ok(()),
     )
@@ -384,11 +383,92 @@ async fn ctrl_c_ends_the_wait_for_the_browser() {
         "box",
         |line| said.push(line.to_string()),
         &mut terminal,
-        Pacing::default(),
+        SignInOptions::default(),
         tokio::time::sleep(Duration::from_millis(300)),
         |_| Ok(()),
     )
     .await;
     let err = format!("{:#}", result.unwrap_err());
     assert!(err.contains("cancelled"), "{err}");
+}
+
+/// The one sign-in, signing in with the machine's id kept in `machine`.
+async fn login_as(
+    server: &Server,
+    terminal: &mut Double,
+    machine: &MachineIdentity,
+) -> anyhow::Result<RemoteLogin> {
+    sign_in_with(
+        &server.mock.base,
+        "build box",
+        |_| {},
+        terminal,
+        SignInOptions {
+            machine: machine.clone(),
+            ..SignInOptions::default()
+        },
+        std::future::pending(),
+        |_| Ok(()),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_server_that_keeps_a_machines_computer_is_told_which_machine_with_the_code_only() {
+    let kept = tempfile::tempdir().unwrap();
+    let machine = MachineIdentity::KeptIn(kept.path().to_path_buf());
+    let s = server(
+        |base| {
+            let mut document = full_document(base);
+            document["machine_identity"] = serde_json::Value::Bool(true);
+            document
+        },
+        minted(),
+    );
+    let mut terminal = Double::new(
+        false,
+        Browser::Returns {
+            code: "one-time",
+            states: vec![None],
+        },
+        None,
+    );
+    login_as(&s, &mut terminal, &machine).await.unwrap();
+    let sent = &token_requests(&s)[0];
+    let expected = identity_in(kept.path(), &s.mock.base).unwrap();
+    assert_eq!(
+        sent["machine"],
+        expected.as_str(),
+        "the redemption names this machine"
+    );
+    let opened = terminal.opened.lock().unwrap().clone();
+    assert!(
+        !opened[0].contains(&expected),
+        "never in the link the browser opens"
+    );
+}
+
+#[tokio::test]
+async fn a_server_that_does_not_say_so_is_sent_no_machine() {
+    let kept = tempfile::tempdir().unwrap();
+    let s = server(full_document, minted());
+    let mut terminal = Double::new(
+        false,
+        Browser::Returns {
+            code: "one-time",
+            states: vec![None],
+        },
+        None,
+    );
+    login_as(
+        &s,
+        &mut terminal,
+        &MachineIdentity::KeptIn(kept.path().to_path_buf()),
+    )
+    .await
+    .unwrap();
+    assert!(
+        token_requests(&s)[0].get("machine").is_none(),
+        "an older server refuses fields it does not know"
+    );
 }

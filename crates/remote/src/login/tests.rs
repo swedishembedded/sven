@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use sven_test_support::http::{Bound, Response, Server};
 
-use super::{sign_in_with, Grant, RemoteLogin, Terminal};
+use super::{sign_in_with, Grant, RemoteLogin, SignInOptions, Terminal};
 use crate::device::Pacing;
 use uuid::Uuid;
 
@@ -155,7 +155,10 @@ async fn login(mock: &Mock, expires_in_cancel: Option<Duration>) -> Outcome {
         "box",
         |line| said.push(line.to_string()),
         &mut NoTerminal,
-        FAST,
+        SignInOptions {
+            pacing: FAST,
+            ..SignInOptions::default()
+        },
         cancel,
         |login| {
             stored.push(login.clone());
@@ -318,7 +321,10 @@ async fn login_at(base: &str) -> anyhow::Result<RemoteLogin> {
         "box",
         |_| {},
         &mut NoTerminal,
-        FAST,
+        SignInOptions {
+            pacing: FAST,
+            ..SignInOptions::default()
+        },
         std::future::pending(),
         |_| Ok(()),
     )

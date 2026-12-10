@@ -163,6 +163,10 @@ pub struct RemoteDiscovery {
     /// host's loopback port (a remote or headless machine).
     #[serde(default)]
     pub code_display_uri: Option<String>,
+    /// The token endpoint takes `machine`, which machine this is, so the
+    /// same machine signing in again is the same computer at the server.
+    #[serde(default)]
+    pub machine_identity: bool,
     /// The base of `whoami`, `commands` and `events`.
     pub control_url: String,
     /// The OpenAI-compatible API (ending in `/v1`) the host's sessions call
