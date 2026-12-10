@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.5.0] - 2026-12-10
+
 ### Changed
 - **tool-registry**: `skill` is a core tool, offered in full from a session's first request under deferred disclosure; before, the prompt's skill list and the note on a mentioned app told the model to load a skill with a tool it had to find first.
 - **tool-registry**, **executors**: a mentioned app is loaded whole while its tool definitions fit 96 KiB (`MENTION_BUDGET_BYTES`, replacing `MAX_TOOLS_PER_PREFIX`); an app beyond that is filled best match for the person's message first. Before, the first 40 tools by name were loaded, so an app with more (iris serves about 70) lost every `search_*` tool its workflows start with. `ToolRegistry::mention_activations` takes the person's message.
