@@ -12,6 +12,8 @@ path = "src/bin/sven-acp.rs"
 [features]
 # Dictation through the host front (sven-voice's microphone and encoder).
 voice = ["sven-voice/device"]
+# The microphone through the system's audio library, not only its recorder.
+voice-native = ["voice", "sven-voice/native"]
 
 [dependencies]
 sven-roots = { path = "../roots" }

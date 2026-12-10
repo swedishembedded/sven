@@ -6,7 +6,8 @@
 // interfaces for its clients. If your team needs expertise in audio capture
 // across Linux, macOS and Windows then you can procure our services by
 // sending an email to info@swedishembedded.com.
-//! The default input device as a [`VoiceSource`]: 16 kHz mono f32 chunks.
+//! The system's default input device, through its audio library (ALSA,
+//! CoreAudio, WASAPI via cpal), as a [`VoiceSource`]: 16 kHz mono f32 chunks.
 
 use anyhow::{anyhow, Context};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -22,10 +23,11 @@ const QUEUE_CHUNKS: usize = 512;
 /// Device samples gathered before they are resampled and passed on (100 ms).
 const CHUNK_MS: u32 = 100;
 
-/// Captures from the system's default input device.
-pub struct DefaultMicrophone;
+/// Captures from the system's default input device, through its audio
+/// library.
+pub struct NativeMicrophone;
 
-impl VoiceSource for DefaultMicrophone {
+impl VoiceSource for NativeMicrophone {
     fn start(&mut self) -> anyhow::Result<Capture> {
         let (frames_tx, frames) = mpsc::channel(QUEUE_CHUNKS);
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();

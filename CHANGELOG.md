@@ -9,6 +9,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Added
+- **voice**: every build of sven has voice input, the static Linux build (the one `install.sh` installs on Linux) included: where sven has no audio library of its own, or it cannot open the microphone, it records through the system's recorder, PulseAudio's or PipeWire's `parec`, else ALSA's `arecord`, and says what to install when there is none. The static build used to answer "this sven was built without voice input". Features: `voice` (dictation, capture through the recorder), `voice-native` (also the system's audio library, cpal; in the default features); `sven-voice`'s `native`.
+
 ### Changed
 - **remote**: a refusal from the server reaches the person with the server's own sentence. Every client call reads `{error, code}` from a non-success body into `ServerRefused { status, code, message }`, whose text is the server's sentence verbatim; `TokenRefused` (now with `server_said`), `ConversationNotFound`, `Busy`, `Disconnected` and `EnvironmentTaken` keep their meaning and carry the sentence. A 403 that carries a `code` (a feature that is off for the account) is no longer read as a refused token; a bare 403 still is. `ConversationsUnavailable` is now only a bare 404 with no `code` (a server older than the connected-computer conversations) and says so, not "older, or not turned on". **BREAKING** for code that builds `TokenRefused` by hand (it has a field now).
 - **acp**: a refusal by the server in the host front (a feature off for the account, a conversation that is not this computer's, a busy conversation, a refused token) is no longer "Internal error". Its sentence is the error's `message`, under code `-32010` (`SERVER_REFUSED_CODE`) with `data: {code, status?}`; a refused token is ACP's `auth_required` with the same sentence. Only unexpected failures stay internal errors.

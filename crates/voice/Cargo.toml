@@ -10,7 +10,11 @@ default = ["device"]
 # Microphone capture (needs the ALSA headers on Linux), Ogg/Opus encoding
 # (libopus, built with cmake) and the transcription request. Without it only
 # the event types are built, for a program that names them in every build.
-device = ["dep:cpal", "dep:opus", "dep:ogg", "dep:sven-audio", "dep:sven-model-drivers", "dep:anyhow", "dep:tokio", "dep:tracing"]
+device = ["dep:opus", "dep:ogg", "dep:sven-model-drivers", "dep:anyhow", "dep:tokio", "dep:tracing"]
+# The microphone through the system's audio library (cpal: ALSA headers on
+# Linux). Without it, capture goes through the system's recorder (parec,
+# arecord) on Unix, which a static build can use.
+native = ["device", "dep:cpal", "dep:sven-audio"]
 
 [dependencies]
 sven-audio         = { path = "../sven-audio", optional = true }
@@ -22,3 +26,5 @@ cpal = { version = "0.16", optional = true }
 opus = { version = "0.4", optional = true }
 ogg  = { version = "0.9", optional = true }
 
+[dev-dependencies]
+tempfile = { workspace = true }

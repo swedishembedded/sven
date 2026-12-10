@@ -122,9 +122,11 @@ jobs:
         run: cargo install cross --git https://github.com/cross-rs/cross --rev a9301e91f72bba3850460512685f6b16062015ff --locked
 
       - name: Build static release binary (cross)
-        # Static: everything but voice input, whose ALSA cannot be linked
-        # statically. The packaged and macOS builds have it.
-        run: cross build --locked --release --target ${{ matrix.target }} -p sven --no-default-features --features tui,network,gdb,memory,coding,research,dbus,android
+        # Static: every feature, voice input included; it reaches the
+        # microphone through the system's recorder (parec, arecord), as a
+        # static binary cannot load the sound server's ALSA plugins
+        # (`voice` without `voice-native`).
+        run: cross build --locked --release --target ${{ matrix.target }} -p sven --no-default-features --features tui,voice,network,gdb,memory,coding,research,dbus,android
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         if: matrix.arch != 'x86_64'

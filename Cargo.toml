@@ -227,13 +227,17 @@ ratatui     = { workspace = true, optional = true }
 chrono      = { workspace = true }
 
 [features]
-default = ["tui", "voice", "network", "gdb", "memory", "coding", "research", "dbus", "android"]
+default = ["tui", "voice-native", "network", "gdb", "memory", "coding", "research", "dbus", "android"]
 # Interactive terminal UI (the default when `sven` is run with no subcommand
 # and a TTY is attached). Pulls in ratatui + sven-tui-nvim (nvim-rs).
 tui = ["dep:sven-tui", "dep:ratatui"]
-# Voice dictation in the TUI (Ctrl+G): microphone capture and Opus encoding.
-# Needs the ALSA headers and cmake to build; a build without it keeps the TUI.
+# Voice dictation (the TUI's Ctrl+G, an editor's microphone): capture through
+# the system's recorder (parec, arecord), Opus encoding (cmake builds libopus)
+# and transcription. Every release build has it.
 voice = ["sven-tui?/voice", "sven-acp?/voice"]
+# Voice input through the system's audio library (ALSA headers on Linux) as
+# well as its recorder; a static build has `voice` alone.
+voice-native = ["voice", "sven-tui?/voice-native", "sven-acp?/voice-native"]
 # GDB/MI debugging tools (sven-bootstrap's own `gdb` feature - see that
 # crate's Cargo.toml). Forwarded explicitly since sven-bootstrap is depended
 # on with `default-features = false` here so that a `minimal` build (which

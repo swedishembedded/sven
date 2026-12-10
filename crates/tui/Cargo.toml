@@ -9,6 +9,8 @@ default = ["voice"]
 # headers on Linux), Ogg/Opus encoding (libopus, built with cmake) and the
 # transcription request. Without it Ctrl+G only says the build has none.
 voice = ["sven-voice/device"]
+# The microphone through the system's audio library, not only its recorder.
+voice-native = ["voice", "sven-voice/native"]
 
 [dependencies]
 sven-vocab     = { path = "../vocab" }

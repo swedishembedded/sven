@@ -6059,6 +6059,7 @@ dependencies = [
  "opus",
  "sven-audio",
  "sven-model-drivers",
+ "tempfile",
  "tokio",
  "tracing",
 ]

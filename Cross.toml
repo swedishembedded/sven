@@ -3,8 +3,9 @@
 # The pre-build step installs `perl` and `pkg-config`, which the default cross
 # image does not have, for native build scripts. The workspace links no
 # OpenSSL: TLS goes through rustls. The glibc build has voice input, so it
-# also gets the target's ALSA headers and cmake (for the bundled libopus);
-# the static musl builds leave voice input out.
+# also gets the target's ALSA headers and cmake (for the bundled libopus).
+# The static musl builds have voice input too, through the system's recorder
+# rather than ALSA, so they need cmake for libopus and no ALSA headers.
 
 [target.aarch64-unknown-linux-gnu]
 pre-build = [
@@ -14,10 +15,10 @@ pre-build = [
 
 [target.x86_64-unknown-linux-musl]
 pre-build = [
-    "apt-get update && apt-get install -y --no-install-recommends perl pkg-config",
+    "apt-get update && apt-get install -y --no-install-recommends perl pkg-config cmake",
 ]
 
 [target.aarch64-unknown-linux-musl]
 pre-build = [
-    "apt-get update && apt-get install -y --no-install-recommends perl pkg-config",
+    "apt-get update && apt-get install -y --no-install-recommends perl pkg-config cmake",
 ]

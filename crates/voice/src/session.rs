@@ -49,6 +49,12 @@ impl Capture {
             _device: device,
         }
     }
+
+    /// The next chunk of audio, for a test of a source.
+    #[cfg(test)]
+    pub(crate) async fn next(&mut self) -> Option<Vec<f32>> {
+        self.frames.recv().await
+    }
 }
 
 /// Where and how to transcribe.
