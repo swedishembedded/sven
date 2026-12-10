@@ -77,13 +77,13 @@ load helpers
     done
 }
 
-@test "20.08 --tool-disclosure deferred charges the core tools and the tools tool, not the rest" {
+@test "20.08 --tool-disclosure deferred charges the core tools (skill among them) and the tools tool, not the rest" {
     run_split_output bash -c 'echo "ping" | "$BIN" --headless --model mock --token-ledger --tool-disclosure deferred'
     ledger="$(grep '^\[sven:ledger\] ' <<<"${STDERR_OUT}")"
-    for tool in read_file write_file edit_file shell grep todo tools; do
+    for tool in read_file write_file edit_file shell grep skill todo tools; do
         [[ "${ledger}" =~ \"${tool}\":[1-9][0-9]* ]]
     done
-    for tool in find_file task system web_fetch web_search skill memory; do
+    for tool in find_file task system web_fetch web_search memory; do
         [[ ! "${ledger}" =~ \"tool_schemas\":\{[^\}]*\"${tool}\": ]]
     done
     # What is not loaded is described once, in the tools tool's own definition,
