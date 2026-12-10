@@ -170,7 +170,7 @@ runs:
 
     - name: Upload artifacts
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: sven-artifacts-${{ github.run_id }}
         path: ${{ inputs.artifacts-dir }}/${{ github.run_id }}/
