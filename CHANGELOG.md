@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.4.1] - 2026-12-10
+
 ### Fixed
 - **tests**: the end-to-end goal test (`25.03`) reads what the model was sent from the mock model's request log, since sven's logs no longer carry prompt text (7.4.0); it read the mock's debug line, which no longer holds the prompt, and failed the 7.4.0 release check.
 
