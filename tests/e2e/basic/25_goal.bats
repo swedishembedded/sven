@@ -32,11 +32,23 @@ load helpers
 
 @test "25.03 --goal-turns takes the whole prompt verbatim as the objective" {
     task=$'Fix "the" parser:\n\n  keep   spaces\n/goalpost stays text'
-    run bash -c 'printf "%s\n" "$1" | "$BIN" --headless --model mock --goal-turns 4 -vv 2>&1' _ "${task}"
+    # What the model was sent is read from the mock's request log: the
+    # tracing output carries no prompt text.
+    requests="${BATS_TEST_TMPDIR}/requests.jsonl"
+    mock="${BATS_TEST_TMPDIR}/mock_responses.yaml"
+    { printf 'request_log: %s\n' "${requests}"; cat "${MOCK_RESPONSES}"; } >"${mock}"
+    run env SVEN_MOCK_RESPONSES="${mock}" bash -c 'printf "%s\n" "$1" | "$BIN" --headless --model mock --goal-turns 4 2>&1' _ "${task}"
     [ "${status}" -eq 5 ]
     assert_output_contains "[sven:goal] Goal set (4 turns)."
-    assert_output_contains "<goal>"$'\n'"${task}"$'\n'"</goal>"
     assert_output_contains "Goal blocked"
+    # A goal turn tells the model the objective exactly as given.
+    run python3 -c '
+import json, sys
+wanted = "<goal>\n" + sys.argv[2] + "\n</goal>"
+sent = [m["text"] for line in open(sys.argv[1]) for m in json.loads(line)["messages"]]
+sys.exit(0 if any(wanted in text for text in sent) else 1)
+' "${requests}" "${task}"
+    [ "${status}" -eq 0 ]
 }
 
 @test "25.04 --goal-check decides the --goal-turns goal" {
