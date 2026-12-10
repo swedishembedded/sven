@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.4.0] - 2026-12-10
+
 ### Added
 - **control**, **remote**: a host says `replace-history` among its capabilities (`x-sven-capabilities`), so a server that moves a conversation to it can tell a host that replaces its kept record of a session, and names its answers, from an older one without inferring it from `ask-every-tool`.
 - **remote**, **bootstrap**: a hosted session's prompt tells the agent to offer a move of the conversation (`sven_suggest_move`, with `sven_places`) when the task needs a computer, and the two tools are offered in full from the session's first request (the model otherwise finds them among hundreds of connector tools listed by category only), both only when the server serves `sven_suggest_move`, which it does while its move offers are on. A session's prompt can carry sentences tied to a tool (`RuntimeContext::tool_prompt_notes`), added once its servers' tools are known. The remote-control guide says what a move carries.
