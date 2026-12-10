@@ -17,6 +17,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 ### Fixed
 - **bootstrap**, **tools-agent**: `tools load` of a skill's name answers the call that loads the skill instead of "not a tool; did you mean <some tool>", `tools search` names the skills that match, and `skill load` of a tool's name points at `tools`; a skill loads by its command with or without the server or account prefix when only one fits, and an unknown name is answered with the nearest three skills, not every skill there is.
 - **bootstrap**: `tools load` of a tool already in the list says "Already in your tool list" instead of "Loaded" again, and `tools search` and `list` no longer show loaded tools as still to load.
+- **cli**, **rt**, **tools-fs**: `make check` passes again: a build without the `network` feature compiles (`DEFAULT_SERVER` was re-exported unconditionally), the browser build compiles (`JoinError::is_panic` exists there too), and the Windows check no longer finds an unused `tracing` (only Linux transcription logs).
 
 ## [7.4.1] - 2026-12-10
 

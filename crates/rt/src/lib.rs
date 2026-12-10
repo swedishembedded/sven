@@ -130,6 +130,16 @@ impl std::fmt::Display for JoinError {
 #[cfg(target_arch = "wasm32")]
 impl std::error::Error for JoinError {}
 
+#[cfg(target_arch = "wasm32")]
+impl JoinError {
+    /// Whether the task panicked: never, here, where a task's result fails
+    /// to come only because it was aborted. Matches tokio's `JoinError`.
+    #[must_use]
+    pub fn is_panic(&self) -> bool {
+        false
+    }
+}
+
 /// A started task: await it for its result, or abort it.
 pub struct JoinHandle<T> {
     #[cfg(not(target_arch = "wasm32"))]

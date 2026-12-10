@@ -24,13 +24,14 @@ sha2          = { workspace = true }
 similar       = { workspace = true }
 thiserror     = { workspace = true }
 tokio         = { workspace = true }
-tracing       = { workspace = true }
 walkdir       = { workspace = true }
 
 # `asr`: speech-to-text dials brain's generic action surface over D-Bus, which
 # only Linux has.
 [target.'cfg(target_os = "linux")'.dependencies]
 sven-model-drivers = { path = "../model-drivers", optional = true }
+# Only the transcription path logs.
+tracing            = { workspace = true, optional = true }
 
 [features]
 default = ["media"]
@@ -39,7 +40,7 @@ default = ["media"]
 media = ["dep:sven-image", "dep:sven-audio"]
 # Transcribing audio for a model that cannot take it, over brain's D-Bus action
 # surface (Linux only). Without it such audio is refused with the reason.
-asr = ["media", "dep:sven-model-drivers", "sven-model-drivers/dbus"]
+asr = ["media", "dep:sven-model-drivers", "sven-model-drivers/dbus", "dep:tracing"]
 
 [dev-dependencies]
 tempfile      = { workspace = true }
