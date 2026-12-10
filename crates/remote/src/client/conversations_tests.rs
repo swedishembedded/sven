@@ -238,9 +238,124 @@ async fn a_server_that_lets_this_computer_start_no_conversations_says_so() {
                 .is_some(),
             "{e:#}"
         );
-        assert!(
-            e.to_string().contains("not turned on for your account"),
-            "{e:#}"
-        );
+        assert!(e.to_string().contains("older than sven"), "{e:#}");
+        assert!(!e.to_string().contains("not turned on"), "{e:#}");
     }
+}
+
+const FEATURE_OFF: &str = "Starting and listing conversations from your computer is not turned on for your account on this server. An administrator turns it on under Admin → Features → Agent work (Computers start their own conversations).";
+
+fn feature_off() -> Canned {
+    json(
+        403,
+        &format!(
+            r#"{{"error":"{FEATURE_OFF}","code":"feature_off","feature":"machine-conversations"}}"#
+        ),
+    )
+}
+
+#[tokio::test]
+async fn a_feature_that_is_off_is_the_servers_reason_not_a_refused_token() {
+    let run = Uuid::new_v4();
+    let route = path(format!("/api/conversations?{}", scoped(run)));
+    let (client, _server) = attached(
+        run,
+        vec![
+            (route, feature_off()),
+            (route, feature_off()),
+            ("/api/models", feature_off()),
+        ],
+    )
+    .await;
+    let listed = client.list_conversations(None).await.unwrap_err();
+    let started = client
+        .create_conversation(&NewConversation::default())
+        .await
+        .unwrap_err();
+    let models = client.models().await.unwrap_err();
+    for e in [listed, started, models] {
+        let refused = e
+            .downcast_ref::<crate::client::ServerRefused>()
+            .unwrap_or_else(|| panic!("not a ServerRefused: {e:#}"));
+        assert_eq!(refused.status, 403);
+        assert_eq!(refused.code.as_deref(), Some("feature_off"));
+        assert_eq!(e.to_string(), FEATURE_OFF);
+        assert!(e.downcast_ref::<crate::client::TokenRefused>().is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_bare_403_is_still_a_refused_token_and_a_401_carries_the_servers_sentence() {
+    let run = Uuid::new_v4();
+    let route = path(format!("/api/conversations?{}", scoped(run)));
+    let (client, _server) = attached(
+        run,
+        vec![
+            (route, json(403, r#"{"error":"forbidden"}"#)),
+            (
+                route,
+                json(
+                    401,
+                    r#"{"error":"not a connected machine's key","code":"not_a_machine_key"}"#,
+                ),
+            ),
+        ],
+    )
+    .await;
+    let bare = client.list_conversations(None).await.unwrap_err();
+    assert!(bare.downcast_ref::<crate::client::TokenRefused>().is_some());
+    let keyed = client.list_conversations(None).await.unwrap_err();
+    let refused = keyed.downcast_ref::<crate::client::TokenRefused>().unwrap();
+    assert_eq!(
+        refused.server_said.as_deref(),
+        Some("not a connected machine's key")
+    );
+    assert!(keyed.to_string().contains("sven auth login"), "{keyed}");
+    assert!(
+        keyed.to_string().contains("not a connected machine's key"),
+        "{keyed}"
+    );
+}
+
+#[tokio::test]
+async fn a_404_that_carries_a_code_is_the_servers_reason_not_an_older_server() {
+    let run = Uuid::new_v4();
+    let route = path(format!("/api/conversations?{}", scoped(run)));
+    let (client, _server) = attached(
+        run,
+        vec![(
+            route,
+            json(404, r#"{"error":"not found","code":"not_found"}"#),
+        )],
+    )
+    .await;
+    let e = client.list_conversations(None).await.unwrap_err();
+    let refused = e.downcast_ref::<crate::client::ServerRefused>().unwrap();
+    assert_eq!(
+        (refused.status, refused.code.as_deref()),
+        (404, Some("not_found"))
+    );
+    assert!(e
+        .downcast_ref::<crate::client::ConversationsUnavailable>()
+        .is_none());
+}
+
+#[tokio::test]
+async fn a_replaced_run_is_the_servers_sentence() {
+    let run = Uuid::new_v4();
+    let route = path(format!("/api/conversations?{}", scoped(run)));
+    let (client, _server) = attached(
+        run,
+        vec![(
+            route,
+            json(
+                409,
+                r#"{"error":"another sven rc took over this environment","code":"environment_superseded"}"#,
+            ),
+        )],
+    )
+    .await;
+    let e = client.list_conversations(None).await.unwrap_err();
+    let taken = e.downcast_ref::<crate::client::EnvironmentTaken>().unwrap();
+    assert_eq!(taken.0, "another sven rc took over this environment");
 }

@@ -14,7 +14,7 @@ use sven_control::remote::{
 };
 use uuid::Uuid;
 
-use super::errors::{superseded, Busy, ConversationNotFound, Disconnected, TokenRefused};
+use super::errors::{refusal_error, Subject};
 use super::upload::{complete_timeout, upload_timeout, UploadSource};
 use super::{RemoteClient, REQUEST_TIMEOUT};
 
@@ -39,16 +39,14 @@ impl RemoteClient {
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await?;
-        match response.status().as_u16() {
-            401 | 403 => return Err(TokenRefused.into()),
-            404 => return Err(ConversationNotFound(id).into()),
-            _ => {}
+        if !response.status().is_success() {
+            return Err(refusal_error(
+                response,
+                Subject::Conversation(id),
+                "the conversation's document",
+            )
+            .await);
         }
-        anyhow::ensure!(
-            response.status().is_success(),
-            "the conversation's document answered {}",
-            response.status()
-        );
         Ok(response.bytes().await?.to_vec())
     }
 
@@ -243,30 +241,11 @@ impl RemoteClient {
             .json(&body)
             .send()
             .await?;
-        match response.status().as_u16() {
-            401 | 403 => return Err(TokenRefused.into()),
-            404 => return Err(ConversationNotFound(id).into()),
-            409 => {
-                let body = response.json::<serde_json::Value>().await.ok();
-                let field = |name: &str| {
-                    body.as_ref()
-                        .and_then(|body| body.get(name)?.as_str().map(str::to_string))
-                };
-                if field("code").as_deref() == Some("environment_disconnected") {
-                    let reason =
-                        field("error").unwrap_or_else(|| "the machine is not connected".into());
-                    return Err(Disconnected(reason).into());
-                }
-                let reason = field("error").unwrap_or_else(|| "the conversation is busy".into());
-                return Err(Busy(reason).into());
-            }
-            _ => {}
+        if !response.status().is_success() {
+            return Err(
+                refusal_error(response, Subject::Conversation(id), "sending the message").await,
+            );
         }
-        anyhow::ensure!(
-            response.status().is_success(),
-            "sending the message answered {}",
-            response.status()
-        );
         Ok(response
             .json::<SentMessage>()
             .await
@@ -295,12 +274,15 @@ impl RemoteClient {
             .json(&serde_json::json!({ "callId": call_id, "approve": approve }))
             .send()
             .await?;
-        match response.status().as_u16() {
-            401 | 403 => Err(TokenRefused.into()),
-            404 => Ok(false),
-            _ if response.status().is_success() => Ok(true),
-            _ => anyhow::bail!("deciding the call answered {}", response.status()),
+        if response.status().as_u16() == 404 {
+            return Ok(false);
         }
+        if !response.status().is_success() {
+            return Err(
+                refusal_error(response, Subject::Conversation(id), "deciding the call").await,
+            );
+        }
+        Ok(true)
     }
 
     /// Uploads `batch`.
@@ -318,14 +300,9 @@ impl RemoteClient {
         } else if !compressed && sven_model_drivers::compression::takes_gzip(response.headers()) {
             self.compress_events.store(true, Relaxed);
         }
-        if response.status().as_u16() == 409 {
-            return Err(superseded(response).await.into());
+        if !response.status().is_success() {
+            return Err(refusal_error(response, Subject::Environment, "the event upload").await);
         }
-        anyhow::ensure!(
-            response.status().is_success(),
-            "the event upload answered {}",
-            response.status()
-        );
         Ok(())
     }
 
@@ -353,27 +330,16 @@ impl RemoteClient {
     }
 }
 
-/// `response`, unless the server refused: the token ([`TokenRefused`]), the
-/// conversation ([`ConversationNotFound`]), or `doing` for its own reason.
+/// `response`, unless the server refused it: see [`refusal_error`].
 async fn refused_unless_ok(
     response: reqwest::Response,
     id: Uuid,
     doing: &str,
 ) -> anyhow::Result<reqwest::Response> {
-    match response.status().as_u16() {
-        200..=299 => Ok(response),
-        401 | 403 => Err(TokenRefused.into()),
-        404 => Err(ConversationNotFound(id).into()),
-        status => {
-            let reason = response
-                .json::<serde_json::Value>()
-                .await
-                .ok()
-                .and_then(|body| body.get("error")?.as_str().map(str::to_string))
-                .unwrap_or_else(|| format!("the server answered {status}"));
-            Err(anyhow::anyhow!("{doing}: {reason}"))
-        }
+    if response.status().is_success() {
+        return Ok(response);
     }
+    Err(refusal_error(response, Subject::Conversation(id), doing).await)
 }
 
 /// A declared upload that, dropped before [`Abandoned::done`] (an error, or

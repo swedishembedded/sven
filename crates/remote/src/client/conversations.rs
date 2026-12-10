@@ -9,7 +9,7 @@ use sven_control::remote::{
     ConversationPage, ConversationSummary, NewConversation, CONVERSATIONS_ENDPOINT,
 };
 
-use super::errors::{superseded, ConversationsUnavailable, TokenRefused};
+use super::errors::{refusal_error, Subject};
 use super::{RemoteClient, REQUEST_TIMEOUT};
 
 /// The endpoint, relative to `control_url`, of the models a person of this
@@ -56,17 +56,14 @@ impl RemoteClient {
             request = request.query(&[("q", query)]);
         }
         let response = request.send().await?;
-        match response.status().as_u16() {
-            401 | 403 => return Err(TokenRefused.into()),
-            404 => return Err(ConversationsUnavailable.into()),
-            409 => return Err(superseded(response).await.into()),
-            _ => {}
+        if !response.status().is_success() {
+            return Err(refusal_error(
+                response,
+                Subject::Conversations,
+                "listing the conversations",
+            )
+            .await);
         }
-        anyhow::ensure!(
-            response.status().is_success(),
-            "listing the conversations answered {}",
-            response.status()
-        );
         Ok(response.json().await?)
     }
 
@@ -91,39 +88,13 @@ impl RemoteClient {
             .json(new)
             .send()
             .await?;
-        match response.status().as_u16() {
-            401 | 403 => return Err(TokenRefused.into()),
-            404 => return Err(ConversationsUnavailable.into()),
-            409 => {
-                // The id is someone else's: not a question of who holds the
-                // environment, which every other 409 here is.
-                let body = response.json::<serde_json::Value>().await.ok();
-                let field = |name: &str| {
-                    body.as_ref()
-                        .and_then(|b| b.get(name)?.as_str().map(str::to_string))
-                };
-                if field("code").as_deref() == Some("id_unavailable") {
-                    anyhow::bail!("the server will not start a conversation under that id");
-                }
-                return Err(crate::client::EnvironmentTaken(
-                    field("error")
-                        .unwrap_or_else(|| "another sven rc holds this environment".into()),
-                )
-                .into());
-            }
-            _ => {}
-        }
         if !response.status().is_success() {
-            let status = response.status();
-            let reason = response
-                .json::<serde_json::Value>()
-                .await
-                .ok()
-                .and_then(|body| body.get("error")?.as_str().map(str::to_string));
-            anyhow::bail!(
-                "the server did not start the conversation ({status}){}",
-                reason.map(|r| format!(": {r}")).unwrap_or_default()
-            );
+            return Err(refusal_error(
+                response,
+                Subject::Conversations,
+                "starting the conversation",
+            )
+            .await);
         }
         Ok(response.json().await?)
     }
@@ -143,16 +114,9 @@ impl RemoteClient {
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await?;
-        match response.status().as_u16() {
-            401 | 403 => return Err(TokenRefused.into()),
-            404 => return Err(ConversationsUnavailable.into()),
-            _ => {}
+        if !response.status().is_success() {
+            return Err(refusal_error(response, Subject::Conversations, "the model list").await);
         }
-        anyhow::ensure!(
-            response.status().is_success(),
-            "the model list answered {}",
-            response.status()
-        );
         Ok(response.json().await?)
     }
 }

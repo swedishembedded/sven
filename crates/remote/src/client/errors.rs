@@ -8,32 +8,52 @@ use uuid::Uuid;
 
 /// The server no longer accepts the host's token: revoked, or never valid.
 /// Retrying cannot help; the person signs in again.
-#[derive(Debug)]
-pub struct TokenRefused;
+#[derive(Debug, Default)]
+pub struct TokenRefused {
+    /// The server's own sentence, when it sent one.
+    pub server_said: Option<String>,
+}
 
 impl std::fmt::Display for TokenRefused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(
-            "the server does not accept this host's token; sign in again with `sven auth login`",
-        )
+        f.write_str("the server does not accept this host's token")?;
+        if let Some(said) = &self.server_said {
+            write!(f, " ({})", said.trim_end_matches('.'))?;
+        }
+        f.write_str("; sign in again with `sven auth login`")
     }
 }
 
 impl std::error::Error for TokenRefused {}
 
-/// The server lets this computer start, list and pick models for no
-/// conversations of its own (it answers as if those routes did not exist):
-/// the server predates them, or they are not turned on for the person.
-/// Conversations started in the server's own interface still reach the host.
+/// The server refused a request and said why: its own sentence for the
+/// person, and the stable `code` it may have sent with it. Shown as it is;
+/// the client never rewords or guesses a server's reason.
+#[derive(Debug)]
+pub struct ServerRefused {
+    pub status: u16,
+    pub code: Option<String>,
+    pub message: String,
+}
+
+impl std::fmt::Display for ServerRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ServerRefused {}
+
+/// The server has no routes for this computer's own conversations at all: it
+/// answered a bare 404 with no `code`, as a server older than those routes
+/// does. (A server that has them says why it refuses, as [`ServerRefused`].)
 #[derive(Debug)]
 pub struct ConversationsUnavailable;
 
 impl std::fmt::Display for ConversationsUnavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(
-            "the server does not let this computer start or list its own conversations: \
-             the server is older than that, or it is not turned on for your account. \
-             Conversations started in the server's web interface still reach it.",
+            "this server is older than sven's connected-computer conversations; update the server",
         )
     }
 }
@@ -52,19 +72,6 @@ impl std::fmt::Display for EnvironmentTaken {
 }
 
 impl std::error::Error for EnvironmentTaken {}
-
-/// The server's reason for a 409 on a host's request: another run holds, or
-/// took over, the environment.
-pub(super) async fn superseded(response: reqwest::Response) -> EnvironmentTaken {
-    EnvironmentTaken(
-        response
-            .json::<serde_json::Value>()
-            .await
-            .ok()
-            .and_then(|body| body.get("error")?.as_str().map(str::to_string))
-            .unwrap_or_else(|| "another sven rc holds this environment".into()),
-    )
-}
 
 /// The server knows no conversation by this id that runs on this host.
 #[derive(Debug)]
@@ -121,3 +128,106 @@ impl std::fmt::Display for UnreadableCommand {
 }
 
 impl std::error::Error for UnreadableCommand {}
+
+/// What the request a refused response answers was about, which decides what
+/// a 404 and a 409 mean.
+#[derive(Clone, Copy)]
+pub(super) enum Subject {
+    /// This host's environment and its own routes (attach, events, commands).
+    Environment,
+    /// The collection of the host's conversations: list, start, models.
+    Conversations,
+    /// One conversation of this host.
+    Conversation(Uuid),
+}
+
+/// What a non-success response said: the `{error, code}` of whale's contract.
+struct Refusal {
+    status: u16,
+    code: Option<String>,
+    error: Option<String>,
+}
+
+impl Refusal {
+    async fn read(response: reqwest::Response) -> Self {
+        let status = response.status().as_u16();
+        let body = response.json::<serde_json::Value>().await.ok();
+        let field = |name: &str| {
+            body.as_ref()
+                .and_then(|body| body.get(name)?.as_str().map(str::to_string))
+        };
+        Self {
+            status,
+            code: field("code"),
+            error: field("error"),
+        }
+    }
+
+    fn is(&self, code: &str) -> bool {
+        self.code.as_deref() == Some(code)
+    }
+
+    fn taken(self) -> EnvironmentTaken {
+        EnvironmentTaken(
+            self.error
+                .unwrap_or_else(|| "another sven rc holds this environment".into()),
+        )
+    }
+}
+
+/// The typed error for a non-success `response`, read once: what the caller
+/// tells apart ([`TokenRefused`], [`ConversationNotFound`], [`Busy`],
+/// [`Disconnected`], [`EnvironmentTaken`], [`ConversationsUnavailable`]) with
+/// the server's sentence where it sent one, and [`ServerRefused`] for every
+/// other refusal. `doing` names the call for the sentence of a refusal that
+/// came with no body of its own.
+///
+/// A 403 that carries a `code` is a refusal with a reason (a feature that is
+/// off), not a revoked token; only a bare 403 is read as the token's.
+pub(super) async fn refusal_error(
+    response: reqwest::Response,
+    subject: Subject,
+    doing: &str,
+) -> anyhow::Error {
+    let refusal = Refusal::read(response).await;
+    match (refusal.status, subject) {
+        (401, _) => token_refused(refusal),
+        (403, _) if refusal.code.is_none() => token_refused(refusal),
+        (409, _) if refusal.is("environment_superseded") => refusal.taken().into(),
+        (409, Subject::Environment) => refusal.taken().into(),
+        (409, Subject::Conversations) if !refusal.is("id_unavailable") => refusal.taken().into(),
+        (409, Subject::Conversation(_)) if refusal.is("environment_disconnected") => Disconnected(
+            refusal
+                .error
+                .unwrap_or_else(|| "the machine is not connected".into()),
+        )
+        .into(),
+        (409, Subject::Conversation(_)) => Busy(
+            refusal
+                .error
+                .unwrap_or_else(|| "the conversation is busy".into()),
+        )
+        .into(),
+        (404, Subject::Conversation(id))
+            if refusal.code.is_none() || refusal.is("conversation_not_found") =>
+        {
+            ConversationNotFound(id).into()
+        }
+        (404, Subject::Conversations) if refusal.code.is_none() => ConversationsUnavailable.into(),
+        _ => ServerRefused {
+            message: refusal
+                .error
+                .unwrap_or_else(|| format!("{doing} answered {}", refusal.status)),
+            status: refusal.status,
+            code: refusal.code,
+        }
+        .into(),
+    }
+}
+
+fn token_refused(refusal: Refusal) -> anyhow::Error {
+    TokenRefused {
+        server_said: refusal.error,
+    }
+    .into()
+}

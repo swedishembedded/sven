@@ -11,7 +11,7 @@ use futures::{Stream, StreamExt};
 use sven_control::remote::{AttachRequest, Attached, CommandEnvelope, WhoAmI};
 use uuid::Uuid;
 
-use super::errors::{superseded, TokenRefused, UnreadableCommand};
+use super::errors::{refusal_error, Subject, UnreadableCommand};
 use super::{RemoteClient, StreamLimits, COMMAND_STREAM, REQUEST_TIMEOUT};
 use crate::sse::SseDecoder;
 
@@ -41,16 +41,11 @@ impl RemoteClient {
             })
             .send()
             .await?;
-        match response.status().as_u16() {
-            401 | 403 => return Err(TokenRefused.into()),
-            409 => return Err(superseded(response).await.into()),
-            _ => {}
+        if !response.status().is_success() {
+            return Err(
+                refusal_error(response, Subject::Environment, "attaching the environment").await,
+            );
         }
-        anyhow::ensure!(
-            response.status().is_success(),
-            "attaching the environment answered {}",
-            response.status()
-        );
         let attached: Attached = response.json().await?;
         self.attached = Some((attached.environment_id, run));
         Ok(attached.environment_id)
@@ -75,11 +70,11 @@ impl RemoteClient {
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await?;
-        anyhow::ensure!(
-            response.status().is_success(),
-            "detaching the environment answered {}",
-            response.status()
-        );
+        if !response.status().is_success() {
+            return Err(
+                refusal_error(response, Subject::Environment, "detaching the environment").await,
+            );
+        }
         Ok(())
     }
 
@@ -113,14 +108,9 @@ impl RemoteClient {
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await?;
-        if matches!(response.status().as_u16(), 401 | 403) {
-            return Err(TokenRefused.into());
+        if !response.status().is_success() {
+            return Err(refusal_error(response, Subject::Environment, "whoami").await);
         }
-        anyhow::ensure!(
-            response.status().is_success(),
-            "whoami answered {}",
-            response.status()
-        );
         Ok(response.json().await?)
     }
 
@@ -160,16 +150,9 @@ impl RemoteClient {
                     limits.open.as_secs_f32()
                 )
             })??;
-        match response.status().as_u16() {
-            401 | 403 => return Err(TokenRefused.into()),
-            409 => return Err(superseded(response).await.into()),
-            _ => {}
+        if !response.status().is_success() {
+            return Err(refusal_error(response, Subject::Environment, "the command stream").await);
         }
-        anyhow::ensure!(
-            response.status().is_success(),
-            "the command stream answered {}",
-            response.status()
-        );
         let mut decoder = SseDecoder::default();
         Ok(
             idle_bounded(response.bytes_stream(), limits.idle).flat_map(move |chunk| {

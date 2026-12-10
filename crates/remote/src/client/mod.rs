@@ -24,7 +24,7 @@ pub use discovery::{discover, normalize_server};
 pub(crate) use discovery::{discover_once, ensure_on_server, http, Discovery};
 pub use errors::{
     Busy, ConversationNotFound, ConversationsUnavailable, Disconnected, EnvironmentTaken,
-    TokenRefused, UnreadableCommand,
+    ServerRefused, TokenRefused, UnreadableCommand,
 };
 pub use manage::{ConversationFile, MAX_FILE_BYTES};
 pub use upload::UploadSource;

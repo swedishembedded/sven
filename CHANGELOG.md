@@ -9,6 +9,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Changed
+- **remote**: a refusal from the server reaches the person with the server's own sentence. Every client call reads `{error, code}` from a non-success body into `ServerRefused { status, code, message }`, whose text is the server's sentence verbatim; `TokenRefused` (now with `server_said`), `ConversationNotFound`, `Busy`, `Disconnected` and `EnvironmentTaken` keep their meaning and carry the sentence. A 403 that carries a `code` (a feature that is off for the account) is no longer read as a refused token; a bare 403 still is. `ConversationsUnavailable` is now only a bare 404 with no `code` (a server older than the connected-computer conversations) and says so, not "older, or not turned on". **BREAKING** for code that builds `TokenRefused` by hand (it has a field now).
+
 ## [7.5.0] - 2026-12-10
 
 ### Changed

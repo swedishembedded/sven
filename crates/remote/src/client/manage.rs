@@ -10,7 +10,7 @@
 use sven_control::remote::SentMessage;
 use uuid::Uuid;
 
-use super::errors::{Busy, ConversationNotFound, TokenRefused};
+use super::errors::{refusal_error, Subject};
 use super::{RemoteClient, REQUEST_TIMEOUT};
 
 /// The largest file a front fetches through the host.
@@ -34,21 +34,10 @@ impl RemoteClient {
         response: reqwest::Response,
         what: &str,
     ) -> anyhow::Result<reqwest::Response> {
-        match response.status().as_u16() {
-            401 | 403 => Err(TokenRefused.into()),
-            404 => Err(ConversationNotFound(id).into()),
-            409 => {
-                let reason = response
-                    .json::<serde_json::Value>()
-                    .await
-                    .ok()
-                    .and_then(|b| b.get("error")?.as_str().map(str::to_string))
-                    .unwrap_or_else(|| "the conversation is busy".into());
-                Err(Busy(reason).into())
-            }
-            _ if response.status().is_success() => Ok(response),
-            status => anyhow::bail!("{what} answered {status}"),
+        if !response.status().is_success() {
+            return Err(refusal_error(response, Subject::Conversation(id), what).await);
         }
+        Ok(response)
     }
 
     /// Renames conversation `id`, and/or lets its calls run without asking
