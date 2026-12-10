@@ -315,8 +315,18 @@ pub(crate) async fn run_remote_host(
         }
         #[cfg(unix)]
         Front::ServeLocal => super::remote_local::serve(plan, login).await,
+        #[cfg(unix)]
+        Front::Endpoint => {
+            println!(
+                "{}",
+                super::remote_local::endpoint(&plan.working_dir)?.display()
+            );
+            Ok(())
+        }
         #[cfg(not(unix))]
-        Front::ServeLocal => anyhow::bail!("a shared host needs a local socket (Unix)"),
+        Front::ServeLocal | Front::Endpoint => {
+            anyhow::bail!("a shared host needs a local socket (Unix)")
+        }
         Front::Acp => supervised_over_acp(plan, login, login_file.is_none()).await,
     }
 }
@@ -329,6 +339,8 @@ pub(crate) enum Front {
     Acp,
     /// ACP on the folder's local socket, for every client (`--serve-local`).
     ServeLocal,
+    /// Only the path of that socket, printed (`--endpoint`).
+    Endpoint,
 }
 
 /// This process's arguments with `--acp` turned into `--serve-local` and

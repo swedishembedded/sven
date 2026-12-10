@@ -9,6 +9,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Fixed
+- **rc**: a folder's host (`sven rc --serve-local`) ends by itself once no client has been connected for 30 seconds and none of its conversations is answering (running, or waiting for a decision on a call), and on SIGTERM, SIGHUP or SIGINT; either way it lets its server know, so the next host for the folder attaches at once instead of being refused for 45 seconds. A signed-in host used to run until stopped by hand. `--serve-local` started by `--acp` belongs to that session and ends with it (`sven_tools_exec::lineage`); an editor that wants the host to outlive its own processes starts `sven rc --serve-local` itself, as a session of its own, and finds its socket with the new (hidden) `sven rc --endpoint`.
+
 ### Added
 - **control**, **remote**: a host says `replace-history` among its capabilities (`x-sven-capabilities`), so a server that moves a conversation to it can tell a host that replaces its kept record of a session, and names its answers, from an older one without inferring it from `ask-every-tool`.
 - **remote**, **bootstrap**: a hosted session's prompt tells the agent to offer a move of the conversation (`sven_suggest_move`, with `sven_places`) when the task needs a computer, and the two tools are offered in full from the session's first request (the model otherwise finds them among hundreds of connector tools listed by category only), both only when the server serves `sven_suggest_move`, which it does while its move offers are on. A session's prompt can carry sentences tied to a tool (`RuntimeContext::tool_prompt_notes`), added once its servers' tools are known. The remote-control guide says what a move carries.

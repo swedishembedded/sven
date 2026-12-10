@@ -13,9 +13,18 @@
 //! user can reach, and relays its standard input and output to it. When
 //! there is none it starts one (`sven rc --serve-local`), detached, and then
 //! connects. That host serves any number of clients at once (two editor
-//! windows, a terminal) and keeps running when they go, until a client stops
-//! it (`sven/host/stop`) or its server lets it go; one never signed in ends
-//! a few seconds after its last client goes.
+//! windows, a terminal). Started this way it belongs to the session that
+//! started it, as everything a sven starts does (`sven_tools_exec::lineage`),
+//! and ends with it. An editor that wants the folder's host to outlive its
+//! own processes (VS Code ends an extension host with every process under
+//! it) starts `sven rc --serve-local` itself, as a session of its own, before
+//! it connects; a window that reloads then joins the same host again, an
+//! answer in flight included. A host ends by itself once no client has
+//! been connected for a while and nothing is answering, a client stops it
+//! (`sven/host/stop`), it is told to (SIGTERM, SIGHUP, SIGINT), or its server
+//! lets it go; it lets its server know as it goes, so the next host for the
+//! folder attaches at once. One never signed in ends a few seconds after its
+//! last client goes.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -32,6 +41,10 @@ use super::remote::{start_host, HostPlan, Started};
 /// How long a host that never signed in outlives its last client: a moment,
 /// for a client that reconnects at once (a reloading window).
 const IDLE_UNSIGNED: Duration = Duration::from_secs(5);
+/// How long a running host outlives its last client when nothing is being
+/// answered: long enough for a window that reloads, or an editor that
+/// restarts its extensions, to come back to it.
+const LAST_CLIENT_GRACE: Duration = Duration::from_secs(30);
 /// How long `sven rc --acp` waits for the host it started to listen.
 const STARTUP: Duration = Duration::from_secs(30);
 /// How long a host that did not start stays, so its clients hear why.
@@ -96,7 +109,8 @@ pub(crate) async fn relay(
 
 /// Starts `sven ... rc --serve-local` detached, in `folder` (the workspace
 /// root, whatever directory the starter ran in): its own process group, no
-/// terminal, its lines in a log beside the socket.
+/// terminal, its lines in a log beside the socket. It stays this session's,
+/// and ends with it (see the module's notes).
 fn start_daemon(socket: &Path, folder: &Path, args: Vec<std::ffi::OsString>) -> anyhow::Result<()> {
     use std::os::unix::process::CommandExt as _;
     let log = socket.with_extension("log");
@@ -146,12 +160,55 @@ fn running(shared: &Shared) -> Option<sven_remote::HostLink> {
         .clone()
 }
 
-/// Keeps a started host: its link for the clients, its end for the loop.
-fn keep(shared: &Shared, ends: &Ends, (link, ended): Started) -> sven_remote::HostLink {
-    *shared
+/// The conversations of the host that are answering (running, or waiting
+/// for a decision on a call): the host does not end under them.
+type Answering = Arc<Mutex<std::collections::HashSet<uuid::Uuid>>>;
+
+/// What the process keeps of its host, shared by its loop and its clients.
+#[derive(Clone, Default)]
+struct Hosting {
+    /// The host, once one runs.
+    shared: Shared,
+    /// Which of its conversations are answering.
+    answering: Answering,
+}
+
+/// Keeps a started host: its link for the clients, its end for the loop,
+/// and which of its conversations are answering.
+fn keep(hosting: &Hosting, ends: &Ends, (link, ended): Started) -> sven_remote::HostLink {
+    *hosting
+        .shared
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(link.clone());
     let _ = ends.send(ended);
+    let mut observed = link.observe();
+    let answering = Arc::clone(&hosting.answering);
+    tokio::spawn(async move {
+        use tokio::sync::broadcast::error::RecvError;
+        loop {
+            match observed.recv().await {
+                Ok(sven_remote::Observed::Event(sven_control::ControlEvent::SessionState {
+                    session_id,
+                    state,
+                })) => {
+                    let mut answering = answering
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    match state {
+                        sven_control::SessionState::Running
+                        | sven_control::SessionState::AwaitingApproval => {
+                            answering.insert(session_id);
+                        }
+                        _ => {
+                            answering.remove(&session_id);
+                        }
+                    }
+                }
+                Ok(_) | Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => break,
+            }
+        }
+    });
     link
 }
 
@@ -161,21 +218,21 @@ fn keep(shared: &Shared, ends: &Ends, (link, ended): Started) -> sven_remote::Ho
 fn begin(
     plan: &HostPlan,
     login: sven_remote::RemoteLogin,
-    shared: &Shared,
+    hosting: &Hosting,
     ends: &Ends,
     progress: &Arc<tokio::sync::watch::Sender<HostProgress>>,
 ) {
     progress.send_replace(HostProgress::Starting);
-    let (plan, shared, ends, progress) = (
+    let (plan, hosting, ends, progress) = (
         plan.clone(),
-        Arc::clone(shared),
+        hosting.clone(),
         ends.clone(),
         Arc::clone(progress),
     );
     tokio::spawn(async move {
         match start_host(plan, login).await {
             Ok(started) => {
-                let link = keep(&shared, &ends, started);
+                let link = keep(&hosting, &ends, started);
                 progress.send_replace(HostProgress::Started(Box::new(link)));
             }
             Err(e) => {
@@ -210,7 +267,7 @@ pub(crate) async fn serve(
     let listener = UnixListener::bind(&socket).with_context(|| socket.display().to_string())?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
 
-    let shared: Shared = Arc::default();
+    let hosting = Hosting::default();
     let (ends, mut ended_hosts) = tokio::sync::mpsc::unbounded_channel();
     // Signed in: the host connects to its server in the background, so a
     // client is answered at once (told it is connecting) and never waits on
@@ -218,28 +275,46 @@ pub(crate) async fn serve(
     let (progress, watching) = tokio::sync::watch::channel(HostProgress::Idle);
     let progress = Arc::new(progress);
     if let Some(login) = login {
-        begin(&plan, login, &shared, &ends, &progress);
+        begin(&plan, login, &hosting, &ends, &progress);
     }
     let clients = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let runtime = tokio::runtime::Handle::current();
     let mut host_end: Option<tokio::sync::oneshot::Receiver<anyhow::Result<()>>> = None;
     let mut idle_since = tokio::time::Instant::now();
     let mut check = tokio::time::interval(Duration::from_secs(1));
+    // Told to stop: the host lets its server know, then this process ends.
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut hangup = signal(SignalKind::hangup())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut stopping = false;
     let result = loop {
         tokio::select! {
+            _ = terminate.recv() => match running(&hosting.shared) {
+                Some(link) => { link.stop(); stopping = true; }
+                None => break Ok(()),
+            },
+            _ = hangup.recv() => match running(&hosting.shared) {
+                Some(link) => { link.stop(); stopping = true; }
+                None => break Ok(()),
+            },
+            _ = interrupt.recv() => match running(&hosting.shared) {
+                Some(link) => { link.stop(); stopping = true; }
+                None => break Ok(()),
+            },
             accepted = listener.accept() => {
                 let (stream, _) = accepted?;
                 // Not signed in when it started: a sign-in made since
                 // (`sven auth login`, here or by an editor) starts the host
                 // for this client and every other.
-                if running(&shared).is_none() && matches!(*watching.borrow(), HostProgress::Idle) {
+                if running(&hosting.shared).is_none() && matches!(*watching.borrow(), HostProgress::Idle) {
                     match sven_remote::login::load() {
-                        Ok(Some(login)) => begin(&plan, login, &shared, &ends, &progress),
+                        Ok(Some(login)) => begin(&plan, login, &hosting, &ends, &progress),
                         Ok(None) => {}
                         Err(e) => tracing::warn!("the saved sign-in cannot be read: {e:#}"),
                     }
                 }
-                serve_client(stream, &plan, &shared, &ends, &clients, &watching, runtime.clone());
+                serve_client(stream, &plan, &hosting, &ends, &clients, &watching, runtime.clone());
             }
             Some(end) = ended_hosts.recv() => host_end = Some(end),
             // The host ended (stopped by a client, or let go by its server):
@@ -249,11 +324,20 @@ pub(crate) async fn serve(
             }
             _ = check.tick() => {
                 let busy = clients.load(std::sync::atomic::Ordering::Acquire) > 0
-                    || matches!(*watching.borrow(), HostProgress::Starting);
-                if busy || running(&shared).is_some() {
-                    idle_since = tokio::time::Instant::now();
-                } else if idle_since.elapsed() >= IDLE_UNSIGNED {
-                    break Ok(());
+                    || matches!(*watching.borrow(), HostProgress::Starting)
+                    || !hosting.answering.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty();
+                match running(&hosting.shared) {
+                    _ if busy => idle_since = tokio::time::Instant::now(),
+                    // No client for a while and nothing answering: the host
+                    // goes (letting its server know), and so does this process.
+                    Some(link) if !stopping && idle_since.elapsed() >= LAST_CLIENT_GRACE => {
+                        tracing::info!("no client for {} s and nothing answering: stopping", LAST_CLIENT_GRACE.as_secs());
+                        link.stop();
+                        stopping = true;
+                    }
+                    Some(_) => {}
+                    None if idle_since.elapsed() >= IDLE_UNSIGNED => break Ok(()),
+                    None => {}
                 }
             }
         }
@@ -268,15 +352,15 @@ pub(crate) async fn serve(
 fn serve_client(
     stream: UnixStream,
     plan: &HostPlan,
-    shared: &Shared,
+    hosting: &Hosting,
     ends: &Ends,
     clients: &Arc<std::sync::atomic::AtomicUsize>,
     progress: &tokio::sync::watch::Receiver<HostProgress>,
     runtime: tokio::runtime::Handle,
 ) {
-    let (plan, shared, ends, clients, progress) = (
+    let (plan, hosting, ends, clients, progress) = (
         plan.clone(),
-        Arc::clone(shared),
+        hosting.clone(),
         ends.clone(),
         Arc::clone(clients),
         progress.clone(),
@@ -287,8 +371,8 @@ fn serve_client(
             .enable_all()
             .build();
         if let Ok(local) = local {
-            let link = running(&shared);
-            let joined = Arc::clone(&shared);
+            let link = running(&hosting.shared);
+            let joined = Arc::clone(&hosting.shared);
             let sign_in = sven_acp::front::SignIn {
                 default_server: crate::cli::DEFAULT_SERVER.to_string(),
                 machine_name: sven_remote::login::machine_name(),
@@ -296,18 +380,18 @@ fn serve_client(
                 running: Some(Box::new(move || running(&joined))),
                 progress: Some(progress),
                 start: Box::new(move |login| {
-                    let (plan, shared, ends, runtime) = (
-                        plan.clone(),
-                        Arc::clone(&shared),
-                        ends.clone(),
-                        runtime.clone(),
-                    );
+                    let (plan, hosting, ends, runtime) =
+                        (plan.clone(), hosting.clone(), ends.clone(), runtime.clone());
                     Box::pin(async move {
-                        if let Some(link) = running(&shared) {
+                        if let Some(link) = running(&hosting.shared) {
                             return Ok(link);
                         }
                         let host = runtime.spawn(start_host(plan, login)).await??;
-                        Ok(keep(&shared, &ends, host))
+                        // Kept on the process's runtime: this client's ends
+                        // with it, and what watches the host must not.
+                        Ok(runtime
+                            .spawn(async move { keep(&hosting, &ends, host) })
+                            .await?)
                     })
                 }),
             };

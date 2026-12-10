@@ -74,11 +74,19 @@ pub struct RcArgs {
     #[arg(long, conflicts_with_all = ["hosted", "sandbox", "container", "state", "egress_socket"])]
     pub acp: bool,
 
-    /// The host `--acp` starts for a folder when none runs: it serves the
-    /// Agent Client Protocol to every client on a local socket only this
-    /// user can reach, and keeps running when they go. Not for direct use.
+    /// The host of a folder: it serves the Agent Client Protocol to every
+    /// client on a local socket only this user can reach, and keeps running
+    /// while they come and go. `--acp` starts one for its session when none
+    /// runs; an editor starts it itself, as a session of its own, so it
+    /// outlives the editor's processes. Not for direct use.
     #[arg(long, hide = true, conflicts_with_all = ["acp", "hosted", "sandbox", "container", "state", "egress_socket"])]
     pub serve_local: bool,
+
+    /// Print the path of the local socket the folder's host listens on, and
+    /// exit: for an editor that starts that host itself and waits until it
+    /// listens before connecting with `--acp`. Not for direct use.
+    #[arg(long, hide = true, conflicts_with_all = ["acp", "serve_local", "hosted", "sandbox", "container", "state", "egress_socket"])]
+    pub endpoint: bool,
 
     #[command(subcommand)]
     pub action: Option<RcAction>,
