@@ -34,14 +34,9 @@ lists which dependencies are legal; `make check/arch` fails on an illegal edge.
 Every build uses the committed `Cargo.lock` and the Rust release
 `rust-toolchain.toml` names, locally, in CI and for a release; make, CI and
 release builds pass `--locked`, so a lock that no longer matches the manifests
-fails the build instead of being re-resolved. Nothing moves on its own:
+fails the build instead of being re-resolved. Nothing moves on its own, and
+no bot proposes updates; a person moves them:
 
-- Weekly, `.github/workflows/update.yml` runs `cargo update`, moves the
-  toolchain to the newest stable, runs CI's jobs on the result and opens a
-  pull request (`automation/update-dependencies`); review and merge it like
-  any change. It can also be started by hand from the Actions tab. Opening
-  the pull request needs the repository setting that allows GitHub Actions
-  to create pull requests.
 - By hand: `cargo update` (or `cargo update -p <crate>` for one), set
   `channel` in `rust-toolchain.toml` for a new Rust, run `make check` and
   `make test`, and commit `Cargo.lock` and the toolchain file with the fixes
