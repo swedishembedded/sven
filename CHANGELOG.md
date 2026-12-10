@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.7.0] - 2026-12-10
+
 ### Added
 - **auth**: signing in again from the same machine is the same computer at a server that keeps it (discovery `machine_identity`), so its folders and conversations stay, in an editor too. sven keeps a random id of its own in its state directory (`machine-id`, this user's alone) and sends the server, with the code redemption only (never in the link the browser opens), that id hashed with the server's address; no identifier of the hardware or system leaves the machine. A server that does not say `machine_identity` is sent nothing. `sven_remote::login::SignInOptions` (pacing and `MachineIdentity`) replaces the `Pacing` argument of `sign_in_with`.
 
