@@ -127,7 +127,7 @@ impl HostFront {
         }
         match sent {
             Ok(_) => Ok(answer),
-            Err(e) => Err(Error::internal_error().data(format!("{e:#}"))),
+            Err(e) => Err(super::refusal::error_of(&e)),
         }
     }
 }
@@ -210,7 +210,7 @@ impl agent_client_protocol::Agent for HostFront {
                 ..NewConversation::default()
             })
             .await
-            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+            .map_err(|e| super::refusal::error_of(&e))?;
         let mode = AgentMode::Agent;
         self.shared.borrow_mut().watch.open(started.id);
         self.host()?
@@ -222,7 +222,7 @@ impl agent_client_protocol::Agent for HostFront {
                 replace_history: false,
             })
             .await
-            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+            .map_err(|e| super::refusal::error_of(&e))?;
         self.announce_commands().await;
         Ok(NewSessionResponse::new(started.id.to_string()).modes(Self::modes(mode)))
     }
@@ -240,7 +240,7 @@ impl agent_client_protocol::Agent for HostFront {
             .server()
             .search_conversations(args.cursor.as_deref(), query.as_deref())
             .await
-            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+            .map_err(|e| super::refusal::error_of(&e))?;
         self.shared
             .borrow_mut()
             .watch
@@ -273,7 +273,7 @@ impl agent_client_protocol::Agent for HostFront {
         let session = Self::session(&args.session_id)?;
         super::history::replay(&self.host()?, session, &self.to_client)
             .await
-            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+            .map_err(|e| super::refusal::error_of(&e))?;
         self.shared.borrow_mut().watch.open(session);
         self.announce_commands().await;
         Ok(LoadSessionResponse::new().modes(Self::modes(AgentMode::Agent)))
@@ -285,7 +285,7 @@ impl agent_client_protocol::Agent for HostFront {
             .map_err(|e| Error::invalid_params().data(format!("{e:#}")))?;
         let attached = super::attachments::upload(self.host()?.server(), session, &prompt)
             .await
-            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+            .map_err(|e| super::refusal::error_of(&e))?;
         let Some(answer) = self.post(session, &prompt.text, &attached).await? else {
             // A server that does not say which answer it opened: nothing to
             // wait for; the turn's events still arrive.
@@ -326,7 +326,7 @@ impl agent_client_protocol::Agent for HostFront {
                 answer_id: answer,
             })
             .await
-            .map_err(|e| Error::internal_error().data(format!("{e:#}")))
+            .map_err(|e| super::refusal::error_of(&e))
     }
 
     async fn set_session_mode(
@@ -358,7 +358,7 @@ impl agent_client_protocol::Agent for HostFront {
             )
             .await
             {
-                let value = result.map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+                let value = result.map_err(|e| super::refusal::error_of(&e))?;
                 let raw = serde_json::value::to_raw_value(&value)
                     .map_err(|e| Error::internal_error().data(e.to_string()))?;
                 return Ok(ExtResponse::new(raw.into()));
@@ -373,7 +373,7 @@ impl agent_client_protocol::Agent for HostFront {
                     .borrow_mut()
                     .dictation
                     .start(&host, params, self.to_client.clone())
-                    .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+                    .map_err(|e| super::refusal::error_of(&e))?;
                 return done();
             }
             super::ENVIRONMENT_TOOLS_METHOD => {
@@ -426,7 +426,7 @@ impl agent_client_protocol::Agent for HostFront {
                         answer: params.answer,
                     })
                     .await
-                    .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+                    .map_err(|e| super::refusal::error_of(&e))?;
                 return done();
             }
             super::HOST_STOP_METHOD => {
@@ -473,7 +473,7 @@ impl agent_client_protocol::Agent for HostFront {
             .server()
             .models()
             .await
-            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
+            .map_err(|e| super::refusal::error_of(&e))?;
         let raw = serde_json::value::to_raw_value(&models)
             .map_err(|e| Error::internal_error().data(e.to_string()))?;
         Ok(ExtResponse::new(raw.into()))
@@ -495,7 +495,7 @@ impl agent_client_protocol::Agent for HostFront {
                 call_id: params.tool_call_id,
             })
             .await
-            .map_err(|e| Error::internal_error().data(format!("{e:#}")))
+            .map_err(|e| super::refusal::error_of(&e))
     }
 }
 

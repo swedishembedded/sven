@@ -52,6 +52,7 @@ mod agent;
 mod attachments;
 mod history;
 mod manage;
+mod refusal;
 mod signin;
 mod voice;
 mod watch;
@@ -59,6 +60,7 @@ mod watch;
 pub use manage::{
     COST_METHOD, DELETE_METHOD, EDIT_METHOD, FILE_METHOD, REGENERATE_METHOD, UPDATE_METHOD,
 };
+pub use refusal::SERVER_REFUSED_CODE;
 pub use signin::{
     HostProgress, SignIn, StartHost, StoreLogin, AUTH_CODE_METHOD, AUTH_MESSAGE_METHOD,
     AUTH_OPEN_METHOD, SIGN_IN_METHOD,
