@@ -2,8 +2,8 @@
 # 02_ci_mode.bats - CI/headless mode behaviour.
 #
 # Validates the contract that CI mode relies on:
-#   • piped stdin triggers headless automatically
-#   • --headless flag forces headless regardless of TTY
+#   • a run is headless only when it asks for one (--headless, or --stdin)
+#   • --headless runs unattended whatever the terminals and the task are
 #   • --file reads input from a markdown file
 #   • model text is written to stdout
 #   • diagnostic / tool info is written to stderr (not stdout)
@@ -13,8 +13,8 @@ load helpers
 
 # ── Activation ────────────────────────────────────────────────────────────────
 
-@test "02.01 piped stdin activates headless and exits 0" {
-    run bash -c 'echo "ping" | "$BIN" --model mock 2>/dev/null'
+@test "02.01 piped stdin with --headless runs headless and exits 0" {
+    run bash -c 'echo "ping" | "$BIN" --headless --model mock 2>/dev/null'
     [ "${status}" -eq 0 ]
 }
 
@@ -28,8 +28,8 @@ load helpers
     [ "${status}" -eq 0 ]
 }
 
-@test "02.04 stdin redirect from file triggers headless" {
-    run bash -c '"$BIN" --model mock < "$FIXTURES/plan.md" 2>/dev/null'
+@test "02.04 stdin redirect from file with --headless runs headless" {
+    run bash -c '"$BIN" --headless --model mock < "$FIXTURES/plan.md" 2>/dev/null'
     [ "${status}" -eq 0 ]
 }
 

@@ -409,27 +409,27 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// Returns true if the run should be headless (CI mode).
+    /// Returns true only when the run explicitly asks for headless: the
+    /// `--headless` flag, or `--stdin`, which asks for extra input on top
+    /// of the PROMPT and so always runs as one user message. A PROMPT alone
+    /// does not make a run headless - in a terminal it opens the TUI with
+    /// the PROMPT as its first message - and neither does piped stdin or
+    /// stdout; those decide whether stdin is read (`Cli::reads_stdin`),
+    /// never how the session runs.
     ///
-    /// Headless is triggered by any of:
-    /// - `--headless` flag
-    /// - positional prompt (e.g. `sven "something"` - one-shot prompt implies headless)
-    /// - stdin is not a terminal (piped input, e.g. `echo "task" | sven`)
-    /// - stdout is not a terminal (piped output, e.g. `sven 'hi' | sven --stdin 'follow up'`)
-    ///
-    /// Checking stdout matters for the pipe case: the left side of a pipe has
-    /// a TTY stdin but a piped stdout.  Without this check it would try to start
-    /// the full TUI and write escape codes into the pipe, causing it to hang.
+    /// Piped I/O therefore no longer forces headless mode. Start sven that
+    /// way with `--headless` (`echo "task" | sven --headless`,
+    /// `sven "task" | sven --headless --stdin "follow-up"`); an interactive
+    /// session behind a pipe would write escape codes into the pipe.
     pub fn is_headless(&self) -> bool {
-        !self.interactive
-            && (self.headless
-                || self.prompt.is_some()
-                || !std::io::stdin().is_terminal()
-                || !std::io::stdout().is_terminal())
+        self.headless || self.stdin
     }
 
     /// Refuses `--interactive` where no person can watch: a subcommand, or
-    /// standard input or output that is not a terminal.
+    /// standard input or output that is not a terminal (the TUI would write
+    /// escape codes into the pipe). A run without `--interactive` may pass
+    /// either way: a PROMPT opens the TUI when there is a terminal and runs
+    /// unattended when asked (`--headless`, `--stdin`).
     pub fn check_interactive(&self) -> Result<(), String> {
         if !self.interactive {
             return Ok(());
@@ -438,7 +438,11 @@ impl Cli {
             return Err("--interactive runs the TUI; a subcommand runs none".to_string());
         }
         if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-            return Err("--interactive needs a terminal on standard input and output".to_string());
+            return Err(
+                "--interactive needs a terminal on standard input and output; \
+                 run it in a terminal, or ask for headless with --headless"
+                    .to_string(),
+            );
         }
         Ok(())
     }
@@ -453,7 +457,7 @@ impl Cli {
         let not_interactive = if self.command.is_some() {
             Some("a subcommand runs no interactive session")
         } else if self.is_headless() {
-            Some("this run is headless (--headless, a PROMPT, or stdin/stdout not a terminal)")
+            Some("this run is headless (--headless, or stdin/stdout not a terminal)")
         } else {
             None
         };
@@ -466,17 +470,18 @@ impl Cli {
         }
     }
 
-    /// The goal terms `--goal-turns` and `--goal-check` give a headless run,
-    /// `None` without `--goal-turns`.
+    /// The goal terms `--goal-turns` and `--goal-check` give an unattended
+    /// prompt run: a headless or `--interactive` run with a PROMPT or a
+    /// piped task, or `None` without `--goal-turns`.
     ///
     /// # Errors
-    /// When the run is not a headless prompt run, or the check holds no
-    /// command: refused before anything runs.
+    /// When the run is neither headless nor `--interactive`, or the check
+    /// holds no command: refused before anything runs.
     pub fn goal_terms(&self) -> Result<Option<sven_ci::GoalTerms>, String> {
         let Some(max_turns) = self.goal_turns else {
             return Ok(None);
         };
-        if self.command.is_some() || !self.is_headless() {
+        if self.command.is_some() || !(self.is_headless() || self.interactive) {
             return Err("--goal-turns sets the goal of a headless run: \
                  give a PROMPT or pipe one in, with --headless"
                 .to_string());
@@ -692,8 +697,11 @@ mod tests {
     fn manual_approval_is_refused_where_nobody_can_answer() {
         for args in [
             &["--approval", "manual", "--headless", "fix it"][..],
-            &["--approval", "manual", "fix it"],
+            // --stdin asks for extra input on top of the PROMPT: unattended.
+            &["--approval", "manual", "--stdin", "fix it"],
             &["--approval", "manual", "chats"],
+            // A bare PROMPT is no longer refused here: it opens the TUI,
+            // where manual approval works; the terminal check covers pipes.
         ] {
             let err = cli(args).check_approval().expect_err("refused");
             assert!(
@@ -726,30 +734,63 @@ mod tests {
 
     #[test]
     fn goal_flags_give_a_headless_run_its_goal_terms() {
-        assert!(cli(&["fix it"]).goal_terms().unwrap().is_none());
-        let terms = cli(&["--goal-turns", "9", "--goal-check", "make test", "fix it"])
+        assert!(cli(&["--headless", "fix it"])
             .goal_terms()
             .unwrap()
-            .expect("terms");
+            .is_none());
+        // The terms come from the unattended prompt run: --headless with a
+        // PROMPT. A bare PROMPT is interactive and not accepted; neither is
+        // a headless run without one.
+        let terms = cli(&[
+            "--headless",
+            "--goal-turns",
+            "9",
+            "--goal-check",
+            "make test",
+            "fix it",
+        ])
+        .goal_terms()
+        .unwrap()
+        .expect("terms");
         assert_eq!(terms.max_turns, 9);
         assert_eq!(terms.check.unwrap().argv, ["make", "test"]);
         // Refused before anything runs: out of range, a check without turns,
-        // a blank check, a run that is not a headless prompt run.
+        // a blank check, or a run with no objective.
         for args in [
-            &["--goal-turns", "0", "fix it"][..],
-            &["--goal-turns", "501", "fix it"],
-            &["--goal-turns", "x", "fix it"],
-            &["--goal-check", "make test", "fix it"],
+            &["--headless", "--goal-turns", "0", "fix it"][..],
+            &["--headless", "--goal-turns", "501", "fix it"],
+            &["--headless", "--goal-turns", "x", "fix it"],
+            &["--headless", "--goal-check", "make test", "fix it"],
         ] {
             assert!(
                 Cli::try_parse_from(std::iter::once("sven").chain(args.iter().copied())).is_err(),
                 "{args:?}"
             );
         }
-        assert!(cli(&["--goal-turns", "3", "--goal-check", " ", "fix it"])
+        assert!(cli(&[
+            "--headless",
+            "--goal-turns",
+            "3",
+            "--goal-check",
+            " ",
+            "fix it"
+        ])
+        .goal_terms()
+        .is_err());
+        // --goal-turns now needs an unattended prompt run: --headless (or
+        // --interactive); the task comes from the PROMPT or piped stdin. A
+        // bare PROMPT stays interactive and is refused.
+        assert!(cli(&["--goal-turns", "3", "fix it"]).goal_terms().is_err());
+        assert!(
+            cli(&["--headless", "--goal-turns", "3"])
+                .goal_terms()
+                .unwrap()
+                .is_some(),
+            "a piped task is an objective"
+        );
+        assert!(cli(&["--goal-turns", "3", "--headless", "chats"])
             .goal_terms()
             .is_err());
-        assert!(cli(&["--goal-turns", "3", "chats"]).goal_terms().is_err());
     }
 
     #[test]
@@ -759,6 +800,7 @@ mod tests {
         let set = cli(&[
             "--temperature",
             "0.7",
+            "--headless",
             "--top-p",
             "0.9",
             "--top-k",
@@ -780,16 +822,18 @@ mod tests {
         assert_eq!(set.sampling.top_k, Some(20));
         assert_eq!(set.sampling.seed, Some(41));
         assert!(set.want_logprobs);
-        // Refused before anything runs: out of range, or not a headless run.
+        // Refused before anything runs: out of range (an interactive run with
+        // a PROMPT is accepted, as the set above shows), or a run that is
+        // neither headless nor --interactive.
         for args in [
-            &["--temperature", "-0.1", "fix it"][..],
-            &["--top-p", "0", "fix it"],
-            &["--top-p", "1.5", "fix it"],
-            &["--top-k", "0", "fix it"],
-            &["--seed", "-1", "fix it"],
-            &["--top-logprobs", "0", "fix it"],
-            &["--sampler-support", "0", "fix it"],
-            &["--sampler-support", "257", "fix it"],
+            &["--headless", "--temperature", "-0.1", "fix it"][..],
+            &["--headless", "--top-p", "0", "fix it"],
+            &["--headless", "--top-p", "1.5", "fix it"],
+            &["--headless", "--top-k", "0", "fix it"],
+            &["--headless", "--seed", "-1", "fix it"],
+            &["--headless", "--top-logprobs", "0", "fix it"],
+            &["--headless", "--sampler-support", "0", "fix it"],
+            &["--headless", "--sampler-support", "257", "fix it"],
         ] {
             let parsed = Cli::try_parse_from(std::iter::once("sven").chain(args.iter().copied()));
             assert!(parsed.map_or(true, |c| c.decoding().is_err()), "{args:?}");
@@ -798,13 +842,30 @@ mod tests {
     }
 
     #[test]
-    fn an_interactive_run_is_never_headless_and_samples_as_asked() {
+    fn headless_runs_only_when_explicitly_asked_for() {
         let run = cli(&["--interactive", "--temperature", "0.6", "fix it"]);
         assert!(!run.is_headless());
         assert_eq!(run.decoding().unwrap().sampling.temperature, Some(0.6));
         // Tests run without a terminal: refused before anything starts.
         assert!(run.check_interactive().is_err());
         assert!(cli(&["fix it"]).check_interactive().is_ok());
+        // A bare PROMPT does not make a run headless, even where there is
+        // no terminal (tests): it opens the TUI with the PROMPT as its
+        // first message. Only --headless and --stdin ask for one.
+        let prompt_only = cli(&["fix it"]);
+        assert!(
+            !prompt_only.is_headless(),
+            "a PROMPT alone stays interactive"
+        );
+        assert!(
+            prompt_only.decoding().is_ok(),
+            "a prompt run samples as asked"
+        );
+        // Piped I/O never decides either: it decides whether stdin is read.
+        assert!(!cli(&[]).is_headless());
+        // The explicit requests:
+        assert!(cli(&["--stdin", "fix it"]).is_headless());
+        assert!(cli(&["--headless", "fix it"]).is_headless());
         for args in [
             &["--interactive", "--headless", "fix it"][..],
             &["--interactive", "--stdin", "fix it"],

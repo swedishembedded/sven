@@ -141,7 +141,7 @@ pub(super) enum Subject {
     Conversation(Uuid),
 }
 
-/// What a non-success response said: the `{error, code}` of whale's contract.
+/// What a non-success response said: the server's `{error, code}` refusal.
 struct Refusal {
     status: u16,
     code: Option<String>,

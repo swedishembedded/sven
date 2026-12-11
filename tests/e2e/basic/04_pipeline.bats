@@ -141,17 +141,17 @@ EOF'
     assert_output_contains "pong"
 }
 
-# ── stdin is not a TTY (bats always provides non-TTY stdin) ───────────────────
+# ── piped stdin with an explicit --headless request ──────────────────────────
 
-@test "04.17 non-TTY stdin triggers headless mode automatically" {
-    # In bats, run subcommands never have a TTY stdin, so --headless is implicit
-    run bash -c 'echo "ping" | "$BIN" --model mock 2>/dev/null'
+@test "04.17 piped stdin with --headless runs headless" {
+    # A piped stdin no longer activates headless by itself; the run asks for it.
+    run bash -c 'echo "ping" | "$BIN" --headless --model mock 2>/dev/null'
     [ "${status}" -eq 0 ]
     assert_output_contains "pong"
 }
 
 @test "04.18 stdin from subshell is treated as piped input" {
-    run bash -c '(echo "ping") | "$BIN" --model mock 2>/dev/null'
+    run bash -c '(echo "ping") | "$BIN" --headless --model mock 2>/dev/null'
     [ "${status}" -eq 0 ]
     assert_output_contains "pong"
 }

@@ -54,8 +54,8 @@ teardown() {
     [ ! -f "${WORKDIR}/project/marker_from_shell" ]
 }
 
-@test "19.03 manual approval with a piped stdin is refused at start" {
-    run bash -c "echo 'leave a marker' | timeout 10 '${BIN}' --approval manual --model mock"
+@test "19.03 manual approval with an unattended request (--headless) is refused at start" {
+    run bash -c "echo 'leave a marker' | timeout 10 '${BIN}' --headless --approval manual --model mock"
     [ "${status}" -ne 0 ]
     [ "${status}" -ne 124 ]
     assert_output_contains "--approval manual needs the interactive TUI"
