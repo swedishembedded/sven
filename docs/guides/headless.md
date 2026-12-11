@@ -5,14 +5,18 @@ stdout. Use it in scripts, pipelines and CI jobs.
 
 ## When sven runs headless
 
-A run is headless when any of these holds:
+A run is headless only when it explicitly asks for one:
 
 | Trigger | Example |
 |---------|---------|
 | `--headless` (`-H`) | `sven --headless "Fix the bug"` |
-| A positional prompt | `sven "List the TODO comments in src/"` |
-| Stdin is not a terminal | `echo "analyse the codebase" \| sven` |
-| Stdout is not a terminal | `sven "task 1" \| sven --stdin "task 2"` |
+| `--stdin` (asks for input on top of the prompt) | `cmd \| sven --stdin "fix these errors"` |
+
+A positional prompt, piped stdin and piped stdout do **not** make a run
+headless: in a terminal they open the TUI with the prompt as its first
+message. Run them unattended by adding `--headless`:
+`echo "analyse the codebase" | sven --headless`,
+`sven "task 1" | sven --headless --stdin "task 2"`.
 
 `--file` alone does not make a run headless: in a terminal,
 `sven --file workflow.md` opens the TUI with the workflow's steps queued for
@@ -29,13 +33,13 @@ nothing arrives within two seconds, sven says so on stderr.
 
 ```bash
 # Single-step task
-echo "List all TODO comments in src/" | sven --model mock
+echo "List all TODO comments in src/" | sven --headless --model mock
 
 # Multi-step workflow file
 sven --headless --file .sven/workflow/refactor.md
 
 # Pipe output into a second instance for follow-up
-sven "plan the refactor" | sven --stdin "implement step 1"
+sven "plan the refactor" | sven --headless --stdin "implement step 1"
 ```
 
 ---

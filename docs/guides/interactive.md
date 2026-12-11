@@ -323,8 +323,9 @@ need an explicit ID, and a headless resume appends to the same session.
 
 ### Starting with a task
 
-`sven --interactive "TASK"` opens the TUI and sends `TASK` as the first
-message, as a headless run of `TASK` would send it (the same system prompt,
+In a terminal `sven "TASK"` already opens the TUI with `TASK` as its first
+message; `sven --interactive "TASK"` asks for the same thing explicitly. It
+is sent the way a headless run would send it (the same system prompt,
 `--append-system-prompt`, sampling flags and `--run-timeout` time line). You
 watch the agent work and type a correction whenever it goes wrong. With
 `--output-trace FILE` the session is saved as an ATIF trajectory after every

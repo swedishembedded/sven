@@ -32,8 +32,10 @@ sven "Implement the rate-limiting layer described in the plan."   # agent
 sven --mode sdlc "Add rate limiting to the API."
 ```
 
-A positional prompt runs headless (see [Headless and CI](../guides/headless.md));
-start the TUI with `sven` alone and pick the mode with `--mode`, `F4` or `/mode`.
+In a terminal a positional prompt opens the TUI with the prompt as its first
+message; `--headless` runs it unattended instead (see
+[Headless and CI](../guides/headless.md)). Pick the mode with `--mode`, `F4` or
+`/mode`.
 
 ### `research`
 
@@ -155,9 +157,8 @@ A refused call is answered to the model with the refusal so it can take another
 route.
 
 Manual approval needs a person at a terminal. `sven` refuses to start with
-`--approval manual` when the run is headless (`--headless`, a PROMPT, or stdin or
-stdout not a terminal), when a subcommand is given, as a team member, or in
-node-proxy mode.
+`--approval manual` when the run is headless (`--headless` or `--stdin`),
+when a subcommand is given, as a team member, or in node-proxy mode.
 
 ### Shell command patterns
 

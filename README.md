@@ -105,8 +105,9 @@ and its models are sven's, with no provider key to manage:
 sven auth login                       # approve this machine in the browser
 sven doctor provider                  # can sven reach a model?
 sven                                  # interactive TUI
-sven "Summarise the project"          # one-shot, headless
-sven --file plan.md                   # multi-step workflow file
+sven "Summarise the project"          # TUI working on the prompt
+sven --headless "Summarise the project"   # one-shot, headless
+sven --headless --file plan.md        # multi-step workflow file
 ```
 
 sven also runs on a local model with brain (below), or on a key of your own:

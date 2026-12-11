@@ -21,8 +21,9 @@ never stalls on an inherited pipe that nobody writes to or closes. When stdin is
 the input and nothing arrives for two seconds, sven prints
 `[sven:info] waiting for stdin ...` on stderr.
 
-A run is headless, and so never opens the TUI, when stdin or stdout is not a
-terminal; see [Headless and CI](headless.md#when-sven-runs-headless).
+A run is headless, and so never opens the TUI, only when it asks for one:
+`--headless`, or `--stdin` (which always runs unattended); piped I/O alone
+does not make a run headless. See [Headless and CI](headless.md#when-sven-runs-headless).
 
 ---
 
@@ -51,11 +52,12 @@ writes.
 
 A headless run is served by one of two runners, chosen by its options and its
 input (see [Single-prompt and workflow runs](headless.md#single-prompt-and-workflow-runs)).
-The **single-prompt runner**, used by a plain `sven --stdin 'task'`, reads
+The **single-prompt runner**, used by a plain `sven --headless 'task'` or any
+`--stdin` run, reads
 plain text and conversation markdown. The **workflow runner** reads all four
 formats. Piped NDJSON trace steps or a JSON trajectory select the workflow
-runner on their own, so `sven 'task1' --output-format jsonl | sven --stdin
-'task2'` seeds the second run with the first run's history.
+runner on their own, so `sven --headless 'task1' --output-format jsonl |
+sven --stdin 'task2'` seeds the second run with the first run's history.
 
 ---
 
@@ -194,8 +196,8 @@ to the complete history including tool calls and thinking blocks, persisted
 as an ATIF trajectory document:
 
 ```bash
-sven 'task1' --output-trace /tmp/run.atif.json
-sven 'task2' --load-trace /tmp/run.atif.json
+sven --headless 'task1' --output-trace /tmp/run.atif.json
+sven --headless 'task2' --load-trace /tmp/run.atif.json
 ```
 
 Or in a two-stage pipeline using a temporary file:
@@ -212,7 +214,7 @@ The same history can travel on the pipe. Every non-empty line of
 seeds its history from it:
 
 ```bash
-sven 'task1' --output-format jsonl \
+sven --headless 'task1' --output-format jsonl \
   | sven --stdin 'task2' --output-format compact
 ```
 
@@ -267,13 +269,13 @@ unaffected:
 
 ```bash
 # Capture just the conversation on stdout; discard diagnostics
-sven 'task' > result.md
+sven --headless 'task' > result.md
 
 # See only the progress lines
-sven 'task' 2>&1 >/dev/null | grep '^\[sven:'
+sven --headless 'task' 2>&1 >/dev/null | grep '^\[sven:'
 
 # Pass stdout downstream while monitoring stderr in the terminal
-sven 'task' | sven --stdin 'follow-up'
+sven --headless 'task' | sven --headless --stdin 'follow-up'
 ```
 
 Stderr lines use structured `[sven:tag]` prefixes:

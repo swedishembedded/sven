@@ -337,8 +337,8 @@ Use `--headless` and `--output-format compact` together to get a response that
 contains nothing but the agent's plain-text reply.  This makes it possible to
 ask sven to produce a shell command and pipe it directly into execution.
 
-`--headless` is **required** when invoking sven from a terminal prompt without
-piping stdin - otherwise sven opens the TUI.  `--output-format compact` strips
+`--headless` is **required** when invoking sven unattended - a PROMPT alone
+opens the TUI.  `--output-format compact` strips
 all conversation formatting so only the answer text reaches stdout.  Redirect
 stderr to `/dev/null` to silence diagnostic progress lines.
 

@@ -212,14 +212,16 @@ agent:
 
 ### sven opens the TUI instead of running headlessly
 
-sven runs headless when any of these holds: a PROMPT is given, stdin is not a
-terminal, stdout is not a terminal, or `--headless` is passed. Without any of
-them, in a terminal, it opens the TUI. The case that surprises people is
-`--file`, which on its own queues the workflow's steps in the TUI:
+sven runs headless only when you ask for one: `--headless` is passed, or
+`--stdin` (which always runs unattended, because it asks for input on top of
+the prompt). A PROMPT, piped stdin and piped stdout never make a run headless
+on their own: they open the TUI. Scripts that pipe a task and now get the TUI
+instead of an answer need `--headless`. The other surprise is `--file`, which
+on its own queues the workflow's steps in the TUI:
 
 ```sh
-sven "my task"                   # headless - a prompt was given
-echo "my task" | sven            # headless - stdin is a pipe
+sven --headless "my task"        # headless - explicit flag asked for
+echo "my task" | sven --headless # headless - explicit flag asked for
 sven --headless --file plan.md   # headless - explicit flag needed here
 sven --file plan.md              # opens the TUI with the steps queued
 ```
@@ -228,7 +230,7 @@ To also suppress conversation-format markdown and get only the agent's plain
 response text, add `--output-format compact`:
 
 ```sh
-sven --output-format compact "my task" 2>/dev/null
+sven --headless --output-format compact "my task" 2>/dev/null
 ```
 
 ### Output contains ANSI colour codes in a CI log

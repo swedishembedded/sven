@@ -11,9 +11,9 @@ It runs in two ways:
 
 - **Interactive**: a full-screen terminal interface (`sven`) where you chat with
   the agent, watch it work, and steer it mid-task.
-- **Headless**: `sven "task"`, a piped task, or `--headless` run without the
-  interface, write text to standard output, and exit. This fits shell scripts, CI
-  pipelines and workflow files.
+- **Headless**: an explicitly requested unattended run (`--headless`, or a
+  `PROMPT` given with it) runs without the interface, writes text to standard
+  output, and exits. This fits shell scripts, CI pipelines and workflow files.
 
 Both use the same agent core, so a task you develop interactively runs unattended
 unchanged.

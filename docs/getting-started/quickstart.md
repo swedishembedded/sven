@@ -142,43 +142,46 @@ To quit, type `/quit` in the input box, or use `:q` in the Neovim buffer
 
 ## Starting with a prompt
 
-A prompt on the command line runs one task without the TUI and prints the result:
+A prompt on the command line is the first message of the session: in a terminal
+it opens the interactive TUI already working on it, and you can keep typing.
+For an unattended run that prints the result to stdout instead, ask for it
+with `--headless`:
 
 ```sh
-sven "List the ten largest files in this repository."
+sven "List the ten largest files in this repository."          # TUI, prompt as first message
+sven --headless "List the ten largest files in this repository."   # unattended
 ```
-
-To work interactively, start `sven` with no prompt and type into the input box.
 
 ---
 
 ## Headless mode (no TUI)
 
-Sven runs without the TUI whenever any of these holds:
+Sven runs without the TUI only when you ask for one:
 
-- **A prompt is given** on the command line.
-- **stdin is not a terminal** (a pipe or redirect). Without a positional prompt,
-  stdin is the task. With one, stdin is read only when you pass `--stdin` (e.g.
-  `cmd | sven --stdin "fix these errors"`): it is then appended to the prompt
-  with a blank line and sent as one user message.  Without `--stdin`, a run
-  that has a prompt never reads or waits on stdin.
-- **stdout is not a terminal** (`sven ... > out.txt`, or the left side of a pipe).
-- **`--headless`** is passed. It is only needed when none of the above applies,
-  for example `sven --headless --file review.md` from a terminal.
+- **`--headless`** is passed. This is the one trigger; everything else opens
+  the interactive TUI, a prompt included.
+- **`--stdin`** is passed (with or without a prompt). It asks for extra input
+  on top of the prompt, so the run is unattended by contract: stdin is read
+  to the end and joined with the prompt as one user message (without
+  `--stdin`, a run that has a prompt never reads or waits on stdin).
+
+A piped stdin or stdout no longer forces headless mode: add `--headless` to
+the invocations your scripts pipe tasks through.
 
 ```sh
-# Prompt - headless is automatic
+# Prompt in a terminal - opens the TUI with the prompt as its first message
 sven "Summarise the README in three bullet points."
 
-# Piped - headless is automatic
-echo "Summarise the README in three bullet points." | sven
+# Unattended - ask for it explicitly
+sven --headless "Summarise the README in three bullet points."
+echo "Summarise the README in three bullet points." | sven --headless
 ```
 
 The output is plain text - easy to pipe into other tools or save to a file:
 
 ```sh
-echo "Summarise the README." | sven > summary.txt
-sven "Summarise the README." > summary.txt
+echo "Summarise the README." | sven --headless > summary.txt
+sven --headless "Summarise the README." > summary.txt
 ```
 
 Headless runs are unattended: every call the mode permits runs without a prompt
