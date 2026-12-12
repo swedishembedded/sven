@@ -75,7 +75,7 @@ impl McpTool {
             original_name: original,
             description: desc,
             summary,
-            schema,
+            schema: portable_schema(schema),
             manager,
             allowed,
         }
@@ -366,9 +366,91 @@ pub fn sanitize_tool_name_part(s: &str) -> String {
         .collect()
 }
 
+/// `schema` as a model is offered it: without the `$schema` dialect, and
+/// without a `pattern` that uses a lookaround or a backreference. Hosted
+/// models constrain their tool calls with a grammar compiled from the tool
+/// schemas, the engines that compile them refuse those constructs, and the
+/// provider then refuses the whole request, every tool of every server with
+/// it. The server still validates what it is sent.
+pub fn portable_schema(schema: Value) -> Value {
+    match schema {
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .filter(|(key, value)| {
+                    key != "$schema"
+                        && !(key == "pattern" && value.as_str().is_some_and(unportable_pattern))
+                })
+                .map(|(key, value)| (key, portable_schema(value)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.into_iter().map(portable_schema).collect()),
+        other => other,
+    }
+}
+
+/// Whether `pattern` uses a lookahead or lookbehind (`(?=`, `(?!`, `(?<=`,
+/// `(?<!`) or a backreference (`\1`..`\9`, `\k<name>`). An escaped
+/// character is skipped, so `\\1` (a backslash, then 1) is not one.
+fn unportable_pattern(pattern: &str) -> bool {
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                if matches!(chars.next(), Some('1'..='9' | 'k')) {
+                    return true;
+                }
+            }
+            '(' => {
+                let rest: String = chars.clone().take(3).collect();
+                if rest.starts_with("?=")
+                    || rest.starts_with("?!")
+                    || rest.starts_with("?<=")
+                    || rest.starts_with("?<!")
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A connected server's schema reaches the model without what the
+    /// grammar engines hosted models constrain tool calls with cannot
+    /// compile: one lookahead in one of a server's tools made the provider
+    /// refuse every request that offered them. What they can compile stays.
+    #[test]
+    fn a_server_schema_is_offered_without_what_a_model_grammar_cannot_compile() {
+        let schema = serde_json::json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+                "amount": { "type": "string", "pattern": "^(?!0+$)\\d{1,18}$" },
+                "behind": { "type": "string", "pattern": "(?<=a)b" },
+                "twice": { "type": "string", "pattern": "^(a)\\1$" },
+                "code": { "type": "string", "pattern": "^[A-Z]{3}$" },
+                "items": { "type": "array", "items": { "type": "string", "pattern": "^(?!x)" } }
+            }
+        });
+        assert_eq!(
+            portable_schema(schema),
+            serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "amount": { "type": "string" },
+                    "behind": { "type": "string" },
+                    "twice": { "type": "string" },
+                    "code": { "type": "string", "pattern": "^[A-Z]{3}$" },
+                    "items": { "type": "array", "items": { "type": "string" } }
+                }
+            })
+        );
+    }
 
     #[test]
     fn an_image_too_large_to_pass_on_becomes_a_note() {
