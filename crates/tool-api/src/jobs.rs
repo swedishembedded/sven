@@ -144,19 +144,23 @@ mod table {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
         }
 
+        /// How many of its jobs still run.
+        #[must_use]
+        pub fn running(&self) -> usize {
+            self.lock()
+                .jobs
+                .values()
+                .filter(|job| job.ended.borrow().is_none())
+                .count()
+        }
+
         /// Room for another running job, or why not.
         ///
         /// # Errors
         ///
         /// [`MAX_RUNNING_JOBS`] already run.
         pub fn admit(&self) -> Result<(), String> {
-            let running = self
-                .lock()
-                .jobs
-                .values()
-                .filter(|job| job.ended.borrow().is_none())
-                .count();
-            if running >= MAX_RUNNING_JOBS {
+            if self.running() >= MAX_RUNNING_JOBS {
                 return Err(format!(
                 "{MAX_RUNNING_JOBS} background jobs already run in this session; wait for one or \
                  stop one (`jobs`) first"
@@ -358,11 +362,13 @@ mod table {
             }))));
             let id = table.start("make".into(), "buf-1".into(), quick(50, false));
             assert!(table.get(id).unwrap().exit.is_none(), "it runs on");
+            assert_eq!(table.running(), 1);
             let ended = table.wait(id, None).await.unwrap();
             assert_eq!(
                 ended.exit.as_ref().map(|e| e.described.as_str()),
                 Some("exit 0")
             );
+            assert_eq!(table.running(), 0, "an ended job no longer runs");
             let notice = told.recv().await.unwrap();
             assert_eq!((notice.id, notice.handle.as_str()), (id, "buf-1"));
             assert!(

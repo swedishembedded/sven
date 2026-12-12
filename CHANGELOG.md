@@ -13,6 +13,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 - **cli**: **BREAKING** a run is headless only when it explicitly asks for one: `--headless`, or `--stdin` (which asks for input on top of the prompt and so is unattended by contract). A positional `PROMPT`, piped stdin and piped stdout no longer force headless mode: `sven "fix this"` now opens the interactive TUI with the prompt as its first message, and a script that pipes a task (`echo task | sven`, `cmd | sven --stdin "fix"`) must pass `--headless`. The flags that need an unattended run (`--goal-turns`, the sampling flags, `--approval manual`) follow the same rule; `--goal-turns` also takes `--interactive` runs. Migration: add `--headless` to every unattended invocation (`echo task | sven --headless`, `sven --headless "task"`); `sven map`, `tee` and `reduce` already start their children with `--headless` and are unchanged.
 
+### Fixed
+
+- **rc**: a conversation whose background command still runs is no longer let go after 10 minutes without a message, or to make room on a full host: letting it go killed the command without anyone hearing of it. It is let go once its last command has ended and it has been idle for that long.
+
 ## [7.7.0] - 2026-12-10
 
 ### Added

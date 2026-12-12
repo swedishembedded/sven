@@ -10,7 +10,8 @@
 //! written to for [`RELEASE_AFTER`] is released (its record kept, its next
 //! message opens it again), and a full host makes room for a new one by
 //! releasing the one idle longest. A session whose turn runs (a tool, an
-//! approval waited on) is never released.
+//! approval waited on) or whose background commands still run is never
+//! released: releasing it would kill those commands unseen.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -55,9 +56,11 @@ const RELEASE_AFTER: Duration = Duration::from_secs(10 * 60);
 const RELEASE_CHECK: Duration = Duration::from_secs(60);
 
 /// What a session's actor tells the router about itself: whether a turn
-/// runs, and when it was last in use.
+/// runs, whether background commands of it run, and when it was last in use.
 pub(super) struct Activity {
     working: AtomicBool,
+    /// Its background commands end with it, so it is in use while one runs.
+    jobs_running: AtomicBool,
     last: Mutex<Instant>,
 }
 
@@ -65,6 +68,7 @@ impl Default for Activity {
     fn default() -> Self {
         Self {
             working: AtomicBool::new(false),
+            jobs_running: AtomicBool::new(false),
             last: Mutex::new(Instant::now()),
         }
     }
@@ -74,6 +78,13 @@ impl Activity {
     /// A turn started (true) or ended (false); either way it is in use now.
     pub(super) fn set_working(&self, working: bool) {
         self.working.store(working, Ordering::Release);
+        self.touch();
+    }
+
+    /// Background commands of it run (true) or none does any more (false);
+    /// either way it is in use now.
+    pub(super) fn set_jobs_running(&self, running: bool) {
+        self.jobs_running.store(running, Ordering::Release);
         self.touch();
     }
 
@@ -89,9 +100,10 @@ impl Activity {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = at;
     }
 
-    /// How long it has been idle, or `None` while a turn runs.
-    fn idle_for(&self, now: Instant) -> Option<Duration> {
-        if self.working.load(Ordering::Acquire) {
+    /// How long it has been idle, or `None` while a turn or a background
+    /// command of it runs.
+    pub(super) fn idle_for(&self, now: Instant) -> Option<Duration> {
+        if self.working.load(Ordering::Acquire) || self.jobs_running.load(Ordering::Acquire) {
             return None;
         }
         let last = *self
@@ -104,7 +116,8 @@ impl Activity {
 
 /// Releases every session idle for [`RELEASE_AFTER`]: it saves its record and
 /// ends, so it holds no agent; its next message starts it again from that
-/// record. A session whose turn runs is left alone, however long it runs.
+/// record. A session whose turn or background command runs is left alone,
+/// however long it runs.
 fn release_idle(sessions: &mut HashMap<Uuid, Mailbox>, now: Instant) {
     let idle: Vec<Uuid> = sessions
         .iter()
@@ -121,7 +134,8 @@ fn release_idle(sessions: &mut HashMap<Uuid, Mailbox>, now: Instant) {
     }
 }
 
-/// Releases every session whose turn is not running, at once.
+/// Releases every session not in use (no turn, no background command
+/// running), at once.
 fn release_idle_now(sessions: &mut HashMap<Uuid, Mailbox>) {
     let now = Instant::now();
     let idle: Vec<Uuid> = sessions
@@ -323,7 +337,8 @@ const MAX_LIVE_SESSIONS: usize = 32;
 
 /// Whether one more session may start: after forgetting those whose actor
 /// has ended (a closed or finished conversation's), and else releasing the
-/// session idle longest. Only when every session's turn runs is there none.
+/// session idle longest. Only when every session is in use (a turn or a
+/// background command running) is there none.
 fn room_for_one_more(sessions: &mut HashMap<Uuid, Mailbox>) -> bool {
     if sessions.len() >= MAX_LIVE_SESSIONS {
         sessions.retain(|_, actor| !actor.task.is_finished());
@@ -500,6 +515,44 @@ mod tests {
         assert!(!sessions.contains_key(&ids[0]) && released(&mut old_idle_rx));
         assert!(sessions.contains_key(&ids[1]) && !released(&mut old_working_rx));
         assert!(sessions.contains_key(&ids[2]) && !released(&mut recent_rx));
+    }
+
+    /// A conversation whose background commands still run is in use: the
+    /// host goes on watching them (and tells it when one ends) however long
+    /// nobody writes to it, so it is never let go while one runs - not when
+    /// idle, not when the environment's tools change, not to make room.
+    #[tokio::test]
+    async fn a_session_whose_background_jobs_run_is_never_released() {
+        let (_dir, context, _uploaded) = test_context();
+        let (holding, mut holding_rx) = mailbox(false, RELEASE_AFTER * 6);
+        holding.activity.set_jobs_running(true);
+        let holding_id = Uuid::new_v4();
+        let mut sessions = HashMap::from([(holding_id, holding)]);
+        release_idle(&mut sessions, Instant::now());
+        release_idle_now(&mut sessions);
+        assert!(sessions.contains_key(&holding_id) && !released(&mut holding_rx));
+
+        sessions.extend((1..MAX_LIVE_SESSIONS).map(|_| (Uuid::new_v4(), live_mailbox())));
+        let next = Uuid::new_v4();
+        route(
+            ControlCommand::CancelSession {
+                session_id: next,
+                answer_id: None,
+            },
+            &mut sessions,
+            &context,
+        )
+        .await;
+        assert!(!sessions.contains_key(&next), "no room is made");
+        assert!(sessions.contains_key(&holding_id) && !released(&mut holding_rx));
+
+        // Its last job ended: it is idle again, counted from then.
+        sessions[&holding_id].activity.set_jobs_running(false);
+        let now = Instant::now();
+        release_idle(&mut sessions, now);
+        assert!(sessions.contains_key(&holding_id) && !released(&mut holding_rx));
+        release_idle(&mut sessions, now + RELEASE_AFTER);
+        assert!(!sessions.contains_key(&holding_id) && released(&mut holding_rx));
     }
 
     /// A host full of conversations takes a new one in place of the one

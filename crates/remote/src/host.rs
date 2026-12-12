@@ -807,6 +807,7 @@ impl SessionActor {
     /// can starts a turn on it (or holds it for the turn running), so the
     /// agent tells the person without anyone typing.
     async fn job_ended(&self, ended: sven_tool_api::jobs::JobEnded) {
+        self.note_jobs_running();
         crate::console::say!(
             "[{}]   background job {} ended: {}",
             self.short(),
@@ -856,9 +857,16 @@ impl SessionActor {
             .await;
     }
 
+    /// Tells the router whether background commands of this session still
+    /// run: they end with it, so it is not to be released while one does.
+    fn note_jobs_running(&self) {
+        self.activity.set_jobs_running(self.jobs.running() > 0);
+    }
+
     async fn state(&mut self, state: SessionState) {
         self.working = state == SessionState::Running;
         self.activity.set_working(self.working);
+        self.note_jobs_running();
         let event = ControlEvent::SessionState {
             session_id: self.id,
             state,
@@ -1594,6 +1602,58 @@ mod tests {
             })
             .await;
         assert_eq!(again.goal.map(|g| g.status), Some(GoalStatus::Blocked));
+    }
+
+    /// A turn that started a background command ends: the session is still
+    /// in use while the command runs, so the host keeps watching it however
+    /// long nobody writes; once the last one ends it is idle again.
+    #[tokio::test]
+    async fn a_session_is_in_use_while_its_background_jobs_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (uploads, _sent) = mpsc::channel(64);
+        let (asks, _asks_open) = mpsc::channel(8);
+        let context = Arc::new(SessionContext {
+            config: Arc::new(mock_config()),
+            working_dir: dir.path().to_path_buf(),
+            hosted: false,
+            shared_workdir: false,
+            share_reach: ShareReach::WorkingDirectory,
+            openai_base_url: String::new(),
+            token: String::new(),
+            client: crate::client::RemoteClient::new("http://127.0.0.1:9/api", "token").unwrap(),
+            uploads,
+            sessions: SessionStore::new(dir.path().join("kept")),
+            asks,
+            mcp_tools_wait_ms: 0,
+            environment: Arc::default(),
+            questions: Arc::default(),
+        });
+        let activity = Arc::new(router::Activity::default());
+        let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::clone(&activity));
+        let (finish, finished) = tokio::sync::oneshot::channel::<()>();
+        actor.state(SessionState::Running).await;
+        actor
+            .jobs
+            .start("npm run dev".into(), "buf_0001".into(), async move {
+                let _ = finished.await;
+                sven_tool_api::jobs::JobExit {
+                    described: "exit 0".into(),
+                    failed: false,
+                    elapsed: Duration::from_secs(900),
+                }
+            });
+        actor.state(SessionState::Idle).await;
+        assert!(
+            activity.idle_for(Instant::now()).is_none(),
+            "a session whose job runs is in use"
+        );
+        finish.send(()).unwrap();
+        let ended = actor.job_ends.recv().await.expect("the job's end is heard");
+        actor.job_ended(ended).await;
+        assert!(
+            activity.idle_for(Instant::now()).is_some(),
+            "with its last job ended it is idle"
+        );
     }
 
     /// A background command of the session ends: the server is told, with
