@@ -12,6 +12,8 @@
 
 use std::sync::Arc;
 
+use sven_mcp_client::connect::{add_local, AddLocalError};
+
 /// Say where the server goes, add it there, and see it through to a
 /// connection, so the person is never left wondering. A sign-in it needs is
 /// shown as a link in the pager (and the browser is opened).
@@ -28,8 +30,11 @@ pub(crate) async fn add_mcp_server(
     use sven_bootstrap::connectors::{self, Placement};
 
     let placement = connectors::current_placement(target, true, local);
-    let file = sven_mcp_client::config_edit::config_file(sven_config::scope::Scope::User)
-        .unwrap_or_else(|_| std::path::PathBuf::from("a configuration file"));
+    let config_file = sven_mcp_client::config_edit::config_file(sven_config::scope::Scope::User);
+    let file = config_file.as_ref().map_or_else(
+        |_| std::path::PathBuf::from("a configuration file"),
+        Clone::clone,
+    );
     let _ = toast_tx
         .send(Toast::info(connectors::adding_notice(
             server, &placement, &file,
@@ -79,38 +84,12 @@ pub(crate) async fn add_mcp_server(
             }
         }
         Placement::Local => {
-            let added = (|| {
-                let entry =
-                    sven_mcp_client::config_edit::server_entry(target, &[], &[], false, None)?;
-                let config: sven_mcp_client::McpServerConfig =
-                    serde_yaml::from_value(entry.clone())?;
-                let file = sven_mcp_client::config_edit::add(
-                    sven_config::scope::Scope::User,
-                    server,
-                    entry,
-                )?;
-                anyhow::Ok((file, config))
-            })();
-            let (_file, config) = match added {
-                Ok(added) => added,
-                Err(e) => {
-                    let _ = toast_tx
-                        .send(Toast::error(format!(
-                            "MCP server '{server}' not added: {e:#}"
-                        )))
-                        .await;
-                    return;
-                }
-            };
-            // A server that asks for a sign-in starts it at once; its link
-            // reaches the pager as the manager's own event.
-            let _ = mgr.add_server(server, config).await;
-            let toast = match mgr
-                .wait_connected(server, std::time::Duration::from_secs(600))
-                .await
-            {
+            let toast = match add_local_server(mgr, config_file, server, target).await {
                 Ok(tools) => Toast::success(format!("{server} is connected ({tools} tools)")),
-                Err(e) => Toast::error(format!(
+                Err(AddLocalError::NotAdded(e)) => {
+                    Toast::error(format!("MCP server '{server}' not added: {e:#}"))
+                }
+                Err(AddLocalError::NotConnected(e)) => Toast::error(format!(
                     "MCP server '{server}' is added but not connected: {e:#}. \
                      Fix that, then run /mcp auth {server} or /mcp enable {server}."
                 )),
@@ -118,4 +97,20 @@ pub(crate) async fn add_mcp_server(
             let _ = toast_tx.send(toast).await;
         }
     }
+}
+
+/// Adds the server to this machine's configuration and sees it through to a
+/// connection: the flow an agent's request to connect runs too. A server that
+/// asks for a sign-in starts it at once; its link reaches the pager as the
+/// manager's own event.
+async fn add_local_server(
+    mgr: &Arc<sven_mcp_client::McpManager>,
+    file: anyhow::Result<std::path::PathBuf>,
+    server: &str,
+    target: &[String],
+) -> Result<usize, AddLocalError> {
+    let entry = sven_mcp_client::config_edit::server_entry(target, &[], &[], false, None)
+        .map_err(AddLocalError::NotAdded)?;
+    let file = file.map_err(AddLocalError::NotAdded)?;
+    add_local(mgr, &file, server, entry).await
 }

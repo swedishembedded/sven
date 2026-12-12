@@ -9,7 +9,7 @@
 //! Adding and removing a server in a configuration file (`sven mcp add`,
 //! `/mcp add`), so neither frontend edits YAML of its own.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use sven_config::scope::{self, Scope};
 
@@ -132,18 +132,27 @@ fn server_path(name: &str) -> [String; 2] {
 /// The name is not a valid tool prefix, the server exists, or the file cannot
 /// be read or written.
 pub fn add(scope: Scope, name: &str, entry: serde_yaml::Value) -> anyhow::Result<PathBuf> {
-    valid_name(name)?;
     let file = config_file(scope)?;
+    add_to(&file, name, entry)?;
+    Ok(file)
+}
+
+/// [`add`] to the configuration file `file`.
+///
+/// # Errors
+///
+/// As [`add`].
+pub fn add_to(file: &Path, name: &str, entry: serde_yaml::Value) -> anyhow::Result<()> {
+    valid_name(name)?;
     let path = server_path(name);
-    let document = scope::read_file(&file)?;
+    let document = scope::read_file(file)?;
     anyhow::ensure!(
         scope::value_at(&document, &path).is_none(),
         "{} already has an MCP server '{name}'; remove it first",
         file.display()
     );
     let document = scope::with_value_at(document, &path, entry).map_err(anyhow::Error::msg)?;
-    scope::write_file(&file, &document)?;
-    Ok(file)
+    scope::write_file(file, &document)
 }
 
 /// Remove server `name` from the `scope` configuration file. Returns the
@@ -154,10 +163,19 @@ pub fn add(scope: Scope, name: &str, entry: serde_yaml::Value) -> anyhow::Result
 /// The file has no such server, or cannot be read or written.
 pub fn remove(scope: Scope, name: &str) -> anyhow::Result<PathBuf> {
     let file = config_file(scope)?;
-    let (document, removed) = scope::without_value_at(scope::read_file(&file)?, &server_path(name));
-    anyhow::ensure!(removed, "{} has no MCP server '{name}'", file.display());
-    scope::write_file(&file, &document)?;
+    remove_from(&file, name)?;
     Ok(file)
+}
+
+/// [`remove`] from the configuration file `file`.
+///
+/// # Errors
+///
+/// As [`remove`].
+pub fn remove_from(file: &Path, name: &str) -> anyhow::Result<()> {
+    let (document, removed) = scope::without_value_at(scope::read_file(file)?, &server_path(name));
+    anyhow::ensure!(removed, "{} has no MCP server '{name}'", file.display());
+    scope::write_file(file, &document)
 }
 
 #[cfg(test)]

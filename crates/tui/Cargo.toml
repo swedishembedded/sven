@@ -33,7 +33,6 @@ sven-frontend  = { path = "../frontend" }
 sven-tui-nvim  = { path = "../tui-nvim" }
 atif           = { path = "../atif" }
 anyhow      = { workspace = true }
-serde_yaml  = { workspace = true }
 tokio       = { workspace = true }
 futures     = { workspace = true }
 tracing     = { workspace = true }

@@ -76,6 +76,9 @@ impl ServerState {
     }
 }
 
+/// Opens a page in the person's browser; whether one was started.
+type PageOpener = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 // ── McpManager ────────────────────────────────────────────────────────────────
 
 /// Multi-server MCP connection manager.
@@ -92,6 +95,8 @@ pub struct McpManager {
     /// When false (headless/CI mode), never trigger interactive OAuth flows.
     /// Batch runs must complete without user interaction.
     allow_interactive_oauth: bool,
+    /// What shows a sign-in page to the person ([`Self::set_page_opener`]).
+    page_opener: std::sync::RwLock<PageOpener>,
     /// Servers' `list_changed` notifications.
     changed_tx: mpsc::Sender<(String, ListChanged)>,
     changed_rx: Mutex<Option<mpsc::Receiver<(String, ListChanged)>>>,
@@ -130,6 +135,7 @@ impl McpManager {
             event_tx,
             tool_generation: watch::Sender::new(0),
             allow_interactive_oauth,
+            page_opener: std::sync::RwLock::new(Arc::new(crate::callback::open_browser)),
             changed_tx,
             changed_rx: Mutex::new(Some(changed_rx)),
         })

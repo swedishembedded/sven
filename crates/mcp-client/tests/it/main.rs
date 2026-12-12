@@ -10,9 +10,11 @@
 
 mod account_connect;
 mod files;
+mod local_connect;
 mod observers;
 mod rpc;
 mod served_skills;
 mod sign_in;
 mod slow_startup;
 mod spawn_restriction;
+mod stand_in;

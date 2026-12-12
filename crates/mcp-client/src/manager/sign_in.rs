@@ -103,6 +103,49 @@ impl McpManager {
         });
     }
 
+    /// Whether a server that needs a sign-in starts one here, with a
+    /// person to do it (false in a headless or CI run).
+    #[must_use]
+    pub fn allows_interactive_sign_in(&self) -> bool {
+        self.allow_interactive_oauth
+    }
+
+    /// Replaces what opens the page of a sign-in the manager starts (the
+    /// person's browser by default), for an embedding host that shows it
+    /// another way, and for tests that must not open one.
+    pub fn set_page_opener(&self, opener: impl Fn(&str) -> bool + Send + Sync + 'static) {
+        *self
+            .page_opener
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(opener);
+    }
+
+    fn open_page(&self, url: &str) -> bool {
+        let opener = Arc::clone(
+            &self
+                .page_opener
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        opener(url)
+    }
+
+    /// The configured servers reached over HTTP: `(name, url)`.
+    pub async fn http_servers(&self) -> Vec<(String, String)> {
+        let mut servers: Vec<_> = self
+            .config
+            .read()
+            .await
+            .iter()
+            .filter_map(|(name, cfg)| match &cfg.transport {
+                McpTransport::Http { url, .. } => Some((name.clone(), url.clone())),
+                _ => None,
+            })
+            .collect();
+        servers.sort();
+        servers
+    }
+
     /// Sign in to `server` in the browser (`/mcp auth <name>`), then
     /// reconnect it. Waits until the browser comes back (at most five
     /// minutes). Refused in a headless run.
@@ -207,7 +250,7 @@ impl McpManager {
         let name = server.to_string();
         let this = Arc::clone(self);
         let present = move |url: &str| {
-            crate::callback::open_browser(url);
+            this.open_page(url);
             let _ = events.try_send(McpEvent::SignInLink {
                 server: name.clone(),
                 url: url.to_string(),

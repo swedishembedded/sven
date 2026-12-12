@@ -14,116 +14,12 @@ use std::sync::{Arc, Mutex};
 
 use sven_mcp_client::auth::{discover, sign_in, SignIn, TokenStore};
 use sven_mcp_client::McpOAuthConfig;
-use sven_test_support::http::{Response, Server};
 
-/// What the authorization server saw.
-#[derive(Default)]
-struct Seen {
-    authorize_query: Option<String>,
-    token_body: Option<String>,
-    registrations: usize,
-}
-
-/// One server playing the MCP server's metadata and its authorization
-/// server. Its authorize endpoint sends the browser back with `iss` set to
-/// `iss_in_response` (its own issuer when `None`).
-fn authorization_server(
-    iss_in_response: Option<String>,
-    registration: bool,
-) -> (Server, Arc<Mutex<Seen>>) {
-    let seen = Arc::new(Mutex::new(Seen::default()));
-    let record = Arc::clone(&seen);
-    let server = Server::start(move |request| {
-        // The address the client used is the issuer it is told about.
-        let base = format!("http://{}", request.header("host").unwrap_or_default());
-        let iss = iss_in_response.clone();
-        let (method, target, body) = (
-            request.method.clone(),
-            request.path.clone(),
-            request.body_text(),
-        );
-        let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-        let json = |v: serde_json::Value| (200, "application/json", v.to_string(), None);
-        let response = match (method.as_str(), path) {
-            ("GET", p) if p.starts_with("/.well-known/oauth-protected-resource") => {
-                json(serde_json::json!({
-                    "resource": format!("{base}/mcp"),
-                    "authorization_servers": [base],
-                }))
-            }
-            ("GET", p) if p.starts_with("/.well-known/oauth-authorization-server") => {
-                let mut metadata = serde_json::json!({
-                    "issuer": base,
-                    "authorization_endpoint": format!("{base}/authorize"),
-                    "token_endpoint": format!("{base}/token"),
-                    "code_challenge_methods_supported": ["S256"],
-                    "response_types_supported": ["code"],
-                    "authorization_response_iss_parameter_supported": true,
-                });
-                if registration {
-                    metadata["registration_endpoint"] = format!("{base}/register").into();
-                }
-                json(metadata)
-            }
-            ("POST", "/register") => {
-                record.lock().unwrap().registrations += 1;
-                (
-                    201,
-                    "application/json",
-                    serde_json::json!({"client_id": "registered", "redirect_uris": []}).to_string(),
-                    None,
-                )
-            }
-            ("GET", "/authorize") => {
-                record.lock().unwrap().authorize_query = Some(query.to_string());
-                let param = |k: &str| {
-                    url::form_urlencoded::parse(query.as_bytes())
-                        .find(|(key, _)| key == k)
-                        .map(|(_, v)| v.into_owned())
-                        .unwrap()
-                };
-                let iss = iss.unwrap_or_else(|| base.clone());
-                let location = format!(
-                    "{}?code=the-code&state={}&iss={}",
-                    param("redirect_uri"),
-                    param("state"),
-                    url::form_urlencoded::byte_serialize(iss.as_bytes()).collect::<String>()
-                );
-                (302, "text/plain", String::new(), Some(location))
-            }
-            ("POST", "/token") => {
-                record.lock().unwrap().token_body = Some(body);
-                json(serde_json::json!({
-                    "access_token": "the-access-token",
-                    "token_type": "Bearer",
-                    "expires_in": 3600,
-                    "refresh_token": "the-refresh-token",
-                }))
-            }
-            // The MCP endpoint refuses every token it is given.
-            ("POST", "/mcp") => (401, "text/plain", String::new(), Some(String::new())),
-            _ => (404, "text/plain", String::new(), None),
-        };
-        reply(response)
-    });
-    (server, seen)
-}
-
-/// A 401 carries its challenge; anything else with a location redirects.
-fn reply((status, kind, body, location): (u16, &str, String, Option<String>)) -> Response {
-    let response = Response::new(status)
-        .header("content-type", kind)
-        .body(body);
-    match location {
-        Some(_) if status == 401 => response.header("www-authenticate", "Bearer"),
-        Some(l) => response.header("location", l),
-        None => response,
-    }
-}
+use super::stand_in::{authorization_server, Seen};
 
 /// The person's browser: follows the sign-in page to where the
 /// authorization server sends it back, and goes there.
-fn browser() -> impl Fn(&str) + Send + Sync {
+pub(super) fn browser() -> impl Fn(&str) + Send + Sync {
     |auth_url: &str| {
         let auth_url = auth_url.to_string();
         tokio::spawn(async move {

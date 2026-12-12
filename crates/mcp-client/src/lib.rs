@@ -26,6 +26,7 @@ pub mod bridge;
 mod callback;
 pub mod config;
 pub mod config_edit;
+pub mod connect;
 mod connection;
 mod dedupe;
 mod events;
