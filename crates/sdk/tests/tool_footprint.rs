@@ -40,8 +40,11 @@ use sven_turn::ledger::schema_tokens;
 /// (`set_subagent_policy`, ~144; deferred where tools are, so a session that
 /// defers pays only its summary), and from 4 905 when shell commands could
 /// run in the background (`jobs` ~170, `shell`'s `background` ~65; `jobs` is
-/// deferred, so a session that defers pays only its summary).
-const CODING_CEILING: u32 = 5_155;
+/// deferred, so a session that defers pays only its summary), and from
+/// 5 155 when a session gained asking the person to connect an MCP server
+/// (`connector_find` ~130, `connector_auth` ~172; both deferred, so a session
+/// that defers pays only their summaries).
+const CODING_CEILING: u32 = 5_460;
 /// Estimated tokens of every definition `Toolset::research()` offers. Raised
 /// from 2 390 for the same two goal tools, from 2 680 for the same growth of
 /// `task`, from 2 850 for the same intent, from 3 070 for the same

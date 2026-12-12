@@ -73,6 +73,8 @@ the rest ([Core and deferred disclosure](#core-and-deferred-disclosure)).
 | [`skill`](#skill) | read | all | deferred |
 | [`system`](#system) | per action | all | deferred |
 | [`ask_question`](#ask_question) | read | all | deferred |
+| [`connector_find`](#connector_find) | network | `agent`, `plan` | deferred |
+| [`connector_auth`](#connector_auth) | network | `agent` | deferred |
 | [`context`](#context) | read or network, per action | `agent`; all three with expansion | deferred |
 | [`gdb`](#gdb) | shell | `agent` | deferred |
 | [`android`](#android) | device | all | deferred |
@@ -589,6 +591,45 @@ channel does not have the tool.
 | Parameter | Description |
 |-----------|-------------|
 | `questions` (required) | 1 to 3 items of `{prompt, options (at least 2), allow_multiple}` |
+
+### `connector_find`
+
+Look up MCP connectors by name, host or https address and say whether each is
+connected. Read-only: nothing is connected and nobody is asked. Offered in a
+session that may manage MCP servers (not confined, and `system` not removed by
+`tools.only` or `tools.disabled`). Sven connects by address: a bare name finds
+only a server already configured.
+
+| Parameter | Description |
+|-----------|-------------|
+| `query` (required) | A name, a host or an https address, 1 to 200 characters |
+
+The answer is `{"connectors": [...]}`, at most 8, each with `reference`, `name`,
+`url`, `source`, `sign_in` (`kind` and, for OAuth, `host`), `status`
+(`connected`, `available` or `unavailable`, with `tool_prefix` or `why`).
+
+### `connector_auth`
+
+Ask you to connect one MCP connector, then see it through. The question is the
+consent: it is always put to you (no approval mode, auto-accept or sub-agent
+answers it) with the server's host first, where the sign-in happens and where
+the server will be written, and the two answers `accept` and `decline`. Nothing
+is added, registered or opened before you accept; a declined or failed attempt
+leaves no configuration entry, server or credential. With nobody to ask
+(headless, `sven acp serve`, a parked session) the call ends at once with
+`authentication_required`. The agent is told to call it only when you asked for
+the connection.
+
+| Parameter | Description |
+|-----------|-------------|
+| `connector` (required) | A `reference` from `connector_find`, or an https address |
+
+The answer is `{"state", "name", "tool_prefix", "tools", "message"}` with state
+`connected`, `declined`, `expired` or `unavailable`. The new server's tools are
+deferred: the answer names their prefix so the agent can load them. A server
+connected from this machine is written to the user configuration file with the
+default tool policy (each of its tools asks), never `allow`, and only https
+addresses on the public internet are connected.
 
 ### `context`
 

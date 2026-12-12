@@ -30,7 +30,7 @@ per-tool table with `--nocapture`:
 cargo test -p sven-sdk --test tool_footprint -- --nocapture
 ```
 
-The test fails when the total exceeds its ceiling: `CODING_CEILING` (5,155
+The test fails when the total exceeds its ceiling: `CODING_CEILING` (5,460
 estimated tokens) and `RESEARCH_CEILING` (3,240). The ceilings sit just above
 the totals of the default build, which has the most tool text (image-capable
 `read_file` and `attach_file`); a build with fewer features is smaller. A

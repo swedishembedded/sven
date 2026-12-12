@@ -78,6 +78,35 @@ fn name_session(config: &mut Config, id: uuid::Uuid) {
     }
 }
 
+/// Where the session's `connector_find` and `connector_auth` get their
+/// answers, if the session has them at all.
+///
+/// A session with an enabled `connectors` server is signed in to an account
+/// that owns its connectors, so it never connects one to this machine; the
+/// account's own provider serves it. Without one, a session that may manage
+/// MCP servers through `system` (not confined, `system` neither removed by
+/// `tools.only` nor by `tools.disabled`) connects servers from this machine.
+/// Any other session has no such tools.
+pub(crate) fn provider_for(
+    config: &Config,
+    manager: &std::sync::Arc<sven_mcp_client::McpManager>,
+) -> Option<std::sync::Arc<dyn sven_mcp_client::connect::ConnectorProvider>> {
+    if config.mcp_servers.get(SERVER).is_some_and(|s| s.enabled) {
+        return None;
+    }
+    let tools = &config.tools;
+    let system_offered = tools
+        .only
+        .as_ref()
+        .is_none_or(|only| only.iter().any(|name| name == "system"))
+        && !tools.disabled.iter().any(|name| name == "system");
+    (tools.confine.is_none() && system_offered).then(|| {
+        std::sync::Arc::new(sven_mcp_client::connect::LocalProvider::new(
+            std::sync::Arc::clone(manager),
+        )) as _
+    })
+}
+
 /// The address `/mcp add` names, when it is a server to add to the signed-in
 /// person's account rather than to a file here: one `http(s)` address.
 #[must_use]
@@ -344,6 +373,39 @@ pub async fn settle_skills(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spec: a session connects servers from this machine only when it may
+    /// manage MCP servers itself and has no account that owns them.
+    #[test]
+    fn a_session_connects_from_this_machine_only_where_it_may_manage_servers() {
+        let (events, _rx) = tokio::sync::mpsc::channel(1);
+        let manager = sven_mcp_client::McpManager::new(Default::default(), events, false);
+        let offered = |config: &Config| provider_for(config, &manager).is_some();
+        assert!(offered(&Config::default()));
+
+        let mut confined = Config::default();
+        confined.tools.confine = Some(sven_tools_exec::confine::CommandConfinement::default());
+        assert!(!offered(&confined));
+
+        let mut without_system = Config::default();
+        without_system.tools.only = Some(vec!["shell".into()]);
+        assert!(!offered(&without_system));
+        without_system.tools.only = Some(vec!["system".into()]);
+        assert!(offered(&without_system));
+
+        let mut disabled = Config::default();
+        disabled.tools.disabled = vec!["system".into()];
+        assert!(!offered(&disabled));
+
+        let mut account = Config::default();
+        add(&mut account, "https://sven.example/api/mcp", None, "key");
+        assert!(!offered(&account), "the account's own provider serves it");
+        account.mcp_servers.get_mut(SERVER).unwrap().enabled = false;
+        assert!(
+            offered(&account),
+            "a turned-off account server is no account"
+        );
+    }
 
     #[test]
     fn only_one_web_address_goes_to_the_account() {

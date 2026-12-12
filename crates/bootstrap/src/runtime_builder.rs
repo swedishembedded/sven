@@ -633,6 +633,7 @@ impl RuntimeBuilder {
                 memory_home: self.runtime_ctx.memory_home.as_deref(),
                 near_match: crate::delegation_decision::for_session(&decision, &decision_notices),
                 chunks: context.as_ref().map(ContextWiring::session),
+                connectors: crate::connectors::provider_for(&self.config, &mcp_manager),
             })
             .await;
 

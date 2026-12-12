@@ -307,6 +307,107 @@ async fn an_interactive_session_puts_an_explicit_question_to_the_person() {
     assert_eq!(answered, "Axum");
 }
 
+/// A provider whose one server connects when the person accepts.
+struct OneServer;
+
+#[async_trait::async_trait]
+impl sven_mcp_client::connect::ConnectorProvider for OneServer {
+    async fn find(
+        &self,
+        _: &str,
+    ) -> anyhow::Result<Vec<sven_mcp_client::connect::ConnectorCandidate>> {
+        Ok(Vec::new())
+    }
+
+    async fn connect(
+        &self,
+        _: &str,
+        person: &dyn sven_mcp_client::connect::PersonPrompt,
+    ) -> anyhow::Result<sven_mcp_client::connect::ConnectOutcome> {
+        use sven_mcp_client::connect::{ConnectOutcome, ConnectPrompt, Destination, PromptAnswer};
+        let answer = person
+            .ask(ConnectPrompt {
+                service: "example".into(),
+                host: "mcp.example.com".into(),
+                sign_in_host: None,
+                destination: Destination::ThisMachine {
+                    config_file: "config/sven/config.yaml".into(),
+                },
+                link: None,
+            })
+            .await;
+        Ok(match answer {
+            PromptAnswer::Accept => ConnectOutcome::Connected {
+                name: "example".into(),
+                tool_prefix: "example-".into(),
+                tools: 1,
+            },
+            _ => ConnectOutcome::Declined,
+        })
+    }
+}
+
+/// Connecting a server is put to the person in every approval mode, and an
+/// approval of the tool call never stands in for it: the consent is its own
+/// question with the two fixed answers. (Manual approval also asks about the
+/// call itself first, since the call reaches the network.)
+#[tokio::test]
+async fn under_every_approval_mode_the_person_is_asked_before_a_server_is_connected() {
+    for approval in [ApprovalMode::Auto, ApprovalMode::Manual] {
+        let (question_tx, mut question_rx) = mpsc::channel::<QuestionRequest>(8);
+        let bundle = RuntimeBuilder::new(Arc::new(Config::default()), "agent")
+            .with_approval_mode(approval)
+            .with_builtin_tools(BuiltinTools::None)
+            .with_extra_tools(vec![Arc::new(sven_tools_agent::ConnectorAuthTool::new(
+                Arc::new(OneServer),
+                sven_tools_agent::Person::Asked(question_tx.clone()),
+            )) as Arc<dyn Tool>])
+            .with_model_provider(Box::new(ScriptedMockProvider::new(vec![
+                call(
+                    "c1",
+                    "connector_auth",
+                    serde_json::json!({"connector": "https://mcp.example.com/mcp"}),
+                ),
+                finish(),
+            ])))
+            .build_session()
+            .await
+            .expect("a session builds");
+        let (event_tx, mut event_rx) = mpsc::channel(256);
+        let (session, _mcp) = KernelAgentSession::spawn(bundle, event_tx, question_tx);
+        let consents = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&consents);
+        tokio::spawn(async move {
+            while let Some(request) = question_rx.recv().await {
+                let options = &request.questions[0].options;
+                let accepting = options.iter().any(|o| o == "accept");
+                if accepting {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                }
+                let _ = request
+                    .answer_tx
+                    .send(if accepting { "accept" } else { "yes" }.to_string());
+            }
+        });
+        assert!(session.send_user_message("connect it".into()).await);
+        let result = tokio::time::timeout(Duration::from_secs(20), async {
+            while let Some(event) = event_rx.recv().await {
+                if let sven_machines::AgentEvent::ToolCallFinished { output, .. } = &event {
+                    return output.clone();
+                }
+            }
+            String::new()
+        })
+        .await
+        .expect("the call finishes");
+        assert!(
+            result.contains("\"state\":\"connected\""),
+            "{approval}: {result}"
+        );
+        assert_eq!(consents.load(Ordering::SeqCst), 1, "{approval}");
+    }
+}
+
 /// Manual approval asks by what a call does, not by the tool's name: the
 /// in-session todo list and reading memory are not asked about, writing
 /// memory is.

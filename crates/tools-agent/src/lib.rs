@@ -14,6 +14,7 @@
 //! material, which is why it lives here. The `memory` tool lives in
 //! `sven-tools-ctx` because it delegates to the knowledge tools.
 pub mod ask_question;
+pub mod connector;
 pub mod goal;
 pub mod harness_vars;
 pub mod skill;
@@ -22,6 +23,7 @@ pub mod system;
 pub mod todo;
 
 pub use ask_question::{chosen_option, AskQuestionTool, Question, QuestionRequest};
+pub use connector::{ConnectorAuthTool, ConnectorFindTool, Person};
 pub use goal::{SetGoalTool, UpdateGoalTool};
 pub use harness_vars::HarnessVarTool;
 pub use skill::SkillTool;

@@ -89,6 +89,7 @@ pub fn build_cli_tool_registry(cfg: &Config) -> ToolRegistry {
         expansion: None,
         chunks: None,
         near_match: None,
+        connectors: None,
     });
     for name in registry.names() {
         if registry.get(&name).is_some_and(|tool| tool.needs_session()) {

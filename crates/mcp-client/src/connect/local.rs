@@ -265,7 +265,7 @@ impl ConnectorProvider for LocalProvider {
         }
         if !self.manager.allows_interactive_sign_in() {
             return unavailable(
-                "nobody can sign in here; run `sven mcp add --local <name> <url>` at a terminal"
+                "authentication_required: nobody can sign in here; run `sven mcp add --local <name> <url>` at a terminal"
                     .to_owned(),
             );
         }

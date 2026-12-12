@@ -81,6 +81,9 @@ pub struct IntegrationProviders {
     /// Tells `task` whether two near-identical read-only goals are the same
     /// (`decision.features.delegation`); without one they launch separately.
     pub(crate) near_match: Option<Arc<dyn crate::task_tool::NearMatch>>,
+    /// Where the session's `connector_find` and `connector_auth` get their
+    /// answers; the pair is offered only when it is set.
+    pub connectors: Option<Arc<dyn sven_mcp_client::connect::ConnectorProvider>>,
 }
 
 /// What a session's integrations are opened from.
@@ -96,6 +99,7 @@ pub(crate) struct SessionIntegrations<'a> {
     pub memory_home: Option<&'a std::path::Path>,
     pub(crate) near_match: Option<Arc<dyn crate::task_tool::NearMatch>>,
     pub chunks: Option<Arc<sven_executors::ChunkSession>>,
+    pub connectors: Option<Arc<dyn sven_mcp_client::connect::ConnectorProvider>>,
 }
 
 impl IntegrationProviders {
@@ -116,6 +120,7 @@ impl IntegrationProviders {
             chunks: session.chunks,
             shared_evidence: shared_evidence(session.config),
             near_match: session.near_match,
+            connectors: session.connectors,
         }
     }
 
@@ -277,6 +282,7 @@ pub fn build_tool_registry_with_integrations(
             expansion: integrations.expander(),
             chunks: integrations.chunks.clone(),
             near_match: integrations.near_match.clone(),
+            connectors: integrations.connectors.clone(),
         }),
         ToolSetProfile::Coding {
             questions,
@@ -297,6 +303,7 @@ pub fn build_tool_registry_with_integrations(
             expansion: integrations.expander(),
             chunks: integrations.chunks.clone(),
             near_match: integrations.near_match.clone(),
+            connectors: integrations.connectors.clone(),
         }),
         ToolSetProfile::Research { questions, todos } => build_profile_research(
             cfg,
@@ -413,6 +420,7 @@ struct FullProfileParams<'a> {
     expansion: Option<ChunkExpander>,
     chunks: Option<Arc<sven_executors::ChunkSession>>,
     near_match: Option<Arc<dyn crate::task_tool::NearMatch>>,
+    connectors: Option<Arc<dyn sven_mcp_client::connect::ConnectorProvider>>,
 }
 
 /// Full and Coding profiles share the same builder; `include_gdb_context`
@@ -447,6 +455,7 @@ fn build_profile_full(p: FullProfileParams<'_>) -> ToolRegistry {
         },
     );
 
+    crate::connector_tools::register(&mut reg, p.connectors, &p.questions);
     register_ask_question(&mut reg, p.questions);
     register_session_tools(&mut reg, p.todos, p.tool_event_tx.clone());
 
@@ -996,6 +1005,78 @@ mod tests {
                 names.iter().any(|n| n == "task"),
                 "confined {confined}: {names:?}"
             );
+        }
+    }
+
+    /// Spec: the full and coding profiles offer `connector_find` and
+    /// `connector_auth` when the session has a provider, and no profile does
+    /// without one; the research and sub-agent profiles never do.
+    #[test]
+    fn the_connector_pair_is_offered_by_the_full_and_coding_profiles_with_a_provider() {
+        struct Nowhere;
+        #[async_trait::async_trait]
+        impl sven_mcp_client::connect::ConnectorProvider for Nowhere {
+            async fn find(
+                &self,
+                _: &str,
+            ) -> anyhow::Result<Vec<sven_mcp_client::connect::ConnectorCandidate>> {
+                Ok(Vec::new())
+            }
+            async fn connect(
+                &self,
+                _: &str,
+                _: &dyn sven_mcp_client::connect::PersonPrompt,
+            ) -> anyhow::Result<sven_mcp_client::connect::ConnectOutcome> {
+                Ok(sven_mcp_client::connect::ConnectOutcome::Declined)
+            }
+        }
+        let names = |profile: ToolSetProfile, with_provider: bool| {
+            let (tx, _rx) = mpsc::channel::<ToolEvent>(16);
+            let integrations = IntegrationProviders {
+                connectors: with_provider.then(|| Arc::new(Nowhere) as _),
+                ..IntegrationProviders::default()
+            };
+            build_tool_registry_with_integrations(
+                &Config::default(),
+                Arc::new(MockProvider),
+                profile,
+                Arc::new(Mutex::new(AgentMode::Agent)),
+                tx,
+                AgentRuntimeContext::default(),
+                integrations,
+            )
+            .names()
+        };
+        let has_pair = |names: &[String]| {
+            ["connector_find", "connector_auth"]
+                .iter()
+                .all(|tool| names.iter().any(|n| n == tool))
+        };
+        let has_none = |names: &[String]| !names.iter().any(|n| n.starts_with("connector_"));
+        let full = || ToolSetProfile::Full {
+            questions: Questions::NoUser,
+            todos: Arc::new(Mutex::new(Vec::new())),
+            buffer_store: Arc::new(Mutex::new(OutputBufferStore::default())),
+        };
+        let coding = || ToolSetProfile::Coding {
+            questions: Questions::NoUser,
+            todos: Arc::new(Mutex::new(Vec::new())),
+            buffer_store: Arc::new(Mutex::new(OutputBufferStore::default())),
+        };
+        let research = || ToolSetProfile::Research {
+            questions: Questions::NoUser,
+            todos: Arc::new(Mutex::new(Vec::new())),
+        };
+        let sub_agent = || ToolSetProfile::SubAgent {
+            todos: Arc::new(Mutex::new(Vec::new())),
+            buffer_store: Arc::new(Mutex::new(OutputBufferStore::default())),
+        };
+        assert!(has_pair(&names(full(), true)));
+        assert!(has_pair(&names(coding(), true)));
+        assert!(has_none(&names(research(), true)));
+        assert!(has_none(&names(sub_agent(), true)));
+        for profile in [full(), coding(), research(), sub_agent()] {
+            assert!(has_none(&names(profile, false)));
         }
     }
 

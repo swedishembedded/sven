@@ -24,6 +24,7 @@ pub mod child_records;
 pub mod child_spawner;
 pub mod compact_profile;
 pub mod config;
+mod connector_tools;
 pub mod connectors;
 pub mod context;
 pub mod context_query;

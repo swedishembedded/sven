@@ -41,6 +41,10 @@ pub const HOSTED_TOOLS: &[&str] = &[
     // this allow list (without `task`) and this session's endpoints and key,
     // handed over on its stdin.
     "task",
+    // Ask the person to connect a tool server to their account: the person
+    // decides on a page of the signed-in server, and nothing runs here.
+    "connector_find",
+    "connector_auth",
 ];
 
 /// The system prompt of a hosted conversation when the site configures none
@@ -267,6 +271,21 @@ mod tests {
             Some("connectors-sven_suggest_move")
         );
         assert!(runtime.tool_prompt_notes[0].note.contains("sven_places"));
+    }
+
+    /// A hosted conversation may ask its person to connect a server to their
+    /// account, which is not the same as managing servers on the host: the
+    /// allow list names the pair and never `system`, so a hosted session has
+    /// no way to add a server to the machine it runs on.
+    #[test]
+    fn a_hosted_conversation_may_ask_to_connect_a_server_but_never_manages_them() {
+        let mut config = Config::default();
+        restrict_to_hosted(&mut config);
+        let only = config.tools.only.unwrap();
+        for tool in ["connector_find", "connector_auth"] {
+            assert!(only.iter().any(|name| name == tool), "{tool}");
+        }
+        assert!(!only.iter().any(|name| name == "system"));
     }
 
     #[test]
