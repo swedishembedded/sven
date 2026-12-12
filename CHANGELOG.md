@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.8.0] - 2026-12-12
+
 ### Added
 
 - **control**: a host says `steer` among its capabilities (`x-sven-capabilities`), so a server can tell a host that takes `send_input`'s `steer` into the running turn from an older one that refuses it, and send a message typed during a turn as steering only to a host that says so.
