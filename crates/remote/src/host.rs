@@ -51,6 +51,7 @@ mod describe;
 mod environment;
 mod hosted;
 mod inbox;
+mod keeping;
 mod link;
 mod mentions;
 mod opening;
@@ -829,21 +830,6 @@ impl SessionActor {
             .await;
     }
 
-    /// Keeps the session's conversation as it is now.
-    fn keep(&self) {
-        if self.closed {
-            return;
-        }
-        if let Some(controller) = &self.controller {
-            if let Err(e) = self.context.sessions.save(self.id, &controller.history()) {
-                tracing::warn!(
-                    "session {}: could not keep its conversation: {e:#}",
-                    self.id
-                );
-            }
-        }
-    }
-
     async fn upload(&self, event: AgentEvent, answer_id: Option<String>) {
         let event = ControlEvent::Session {
             session_id: self.id,
@@ -855,12 +841,6 @@ impl SessionActor {
             .uploads
             .send(Upload::Event(Box::new(event)))
             .await;
-    }
-
-    /// Tells the router whether background commands of this session still
-    /// run: they end with it, so it is not to be released while one does.
-    fn note_jobs_running(&self) {
-        self.activity.set_jobs_running(self.jobs.running() > 0);
     }
 
     async fn state(&mut self, state: SessionState) {
