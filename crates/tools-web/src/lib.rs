@@ -14,7 +14,6 @@ mod config;
 pub mod grep;
 pub mod http_request;
 mod provenance;
-pub mod public_net;
 pub mod read_lints;
 pub mod web_fetch;
 pub mod web_search;

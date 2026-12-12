@@ -12,7 +12,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::public_net;
+use sven_http::public_net;
 
 /// Redirects followed before a request fails.
 pub(crate) const MAX_REDIRECTS: usize = 3;

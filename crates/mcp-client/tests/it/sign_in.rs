@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use sven_mcp_client::auth::{sign_in, SignIn, TokenStore};
+use sven_mcp_client::auth::{discover, sign_in, SignIn, TokenStore};
 use sven_mcp_client::McpOAuthConfig;
 use sven_test_support::http::{Response, Server};
 
@@ -21,6 +21,7 @@ use sven_test_support::http::{Response, Server};
 struct Seen {
     authorize_query: Option<String>,
     token_body: Option<String>,
+    registrations: usize,
 }
 
 /// One server playing the MCP server's metadata and its authorization
@@ -64,12 +65,15 @@ fn authorization_server(
                 }
                 json(metadata)
             }
-            ("POST", "/register") => (
-                201,
-                "application/json",
-                serde_json::json!({"client_id": "registered", "redirect_uris": []}).to_string(),
-                None,
-            ),
+            ("POST", "/register") => {
+                record.lock().unwrap().registrations += 1;
+                (
+                    201,
+                    "application/json",
+                    serde_json::json!({"client_id": "registered", "redirect_uris": []}).to_string(),
+                    None,
+                )
+            }
             ("GET", "/authorize") => {
                 record.lock().unwrap().authorize_query = Some(query.to_string());
                 let param = |k: &str| {
@@ -377,4 +381,24 @@ async fn a_pasted_redirect_address_completes_the_sign_in() {
     .await
     .unwrap();
     assert!(store.load(&key).unwrap().unwrap().token_response.is_some());
+}
+
+/// Finding out how a server signs in is read-only: it names the
+/// authorization server and says whether sven could register there, and the
+/// service sees no registration and no authorization request.
+#[tokio::test]
+async fn discovery_names_the_authorization_server_and_registers_nothing() {
+    for registration in [true, false] {
+        let (server, seen) = authorization_server(None, registration);
+        let mcp = format!("{}/mcp", server.url());
+        let found = discover(&mcp).await.unwrap();
+        assert_eq!(found.authorization_host(), Some("127.0.0.1"));
+        assert_eq!(found.can_register(&McpOAuthConfig::default()), registration);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.registrations, 0, "discovery registered a client");
+        assert!(
+            seen.authorize_query.is_none(),
+            "discovery started a sign-in"
+        );
+    }
 }

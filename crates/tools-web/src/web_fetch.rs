@@ -20,7 +20,7 @@ pub struct WebFetchTool {
     /// `tools.web.fetch_max_chars`.
     default_max_chars: usize,
     /// Only the public internet is reachable (`tools.web.public_only`; see
-    /// [`crate::public_net`]).
+    /// [`sven_http::public_net`]).
     public_only: bool,
 }
 

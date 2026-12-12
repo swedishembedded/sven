@@ -25,8 +25,8 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use rmcp::transport::auth::{
-    AuthClient, AuthError, AuthorizationManager, AuthorizationRequest, AuthorizationSession,
-    CredentialRefreshGuard, CredentialStore, StoredCredentials,
+    AuthClient, AuthError, AuthorizationManager, AuthorizationMetadata, AuthorizationRequest,
+    AuthorizationSession, CredentialRefreshGuard, CredentialStore, StoredCredentials,
 };
 use tracing::{info, warn};
 use url::Url;
@@ -257,6 +257,79 @@ pub struct SignIn<'a> {
     pub pasted: Option<tokio::sync::mpsc::Receiver<String>>,
 }
 
+/// Whether sven could register itself as a client at the authorization
+/// server `metadata` describes: it takes registrations, or it reads a Client
+/// ID Metadata Document and one is configured.
+fn registration_possible(metadata: &AuthorizationMetadata, oauth: &McpOAuthConfig) -> bool {
+    metadata.registration_endpoint.is_some()
+        || metadata
+            .additional_fields
+            .get("client_id_metadata_document_supported")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+            && oauth.client_metadata_url.is_some()
+}
+
+/// What to tell a person whose server lets sven register nowhere.
+pub(crate) fn own_app_needed(name: &str, url: &str, callback: &str) -> String {
+    format!(
+        "{name} does not let sven register itself, so signing in from this machine needs an \
+         OAuth app of your own. Register one with the service, with the callback address \
+         {callback}, and add it: `sven mcp add --local {name} {url} --client-id ID --client-secret SECRET`. \
+         Or, if the service takes a token: `sven mcp add --local {name} {url} --header 'Authorization=Bearer TOKEN'`. \
+         Signed in to a sven account (`sven auth login`), `sven mcp add {name} {url}` adds it to \
+         your account instead, signing in with the app your sven administrator set up."
+    )
+}
+
+/// What reading a server's sign-in metadata found: nothing was registered,
+/// opened or listened on to learn it.
+#[derive(Debug, Clone)]
+pub struct Discovery {
+    metadata: AuthorizationMetadata,
+    authorization_host: Option<String>,
+}
+
+impl Discovery {
+    /// The host of the authorization server's sign-in page, when the server
+    /// published its metadata (a server that did not is not known to sign in
+    /// with OAuth at all).
+    #[must_use]
+    pub fn authorization_host(&self) -> Option<&str> {
+        self.authorization_host.as_deref()
+    }
+
+    /// Whether sven could sign in with no client of the person's own.
+    #[must_use]
+    pub fn can_register(&self, oauth: &McpOAuthConfig) -> bool {
+        registration_possible(&self.metadata, oauth)
+    }
+}
+
+/// Reads how the server at `url` signs in (RFC 9728, RFC 8414) without
+/// registering a client or starting a sign-in. `rmcp` keeps the lookups on
+/// the public internet when `url` is public-named.
+pub async fn discover(url: &str) -> Result<Discovery> {
+    sven_http::ensure_crypto_provider();
+    let manager = AuthorizationManager::new(url)
+        .await
+        .with_context(|| format!("OAuth for {url}"))?;
+    let resolution = manager
+        .resolve_metadata_from_challenge(None)
+        .await
+        .context("discovering the MCP server's authorization server")?;
+    let authorization_host = resolution
+        .source
+        .is_discovered()
+        .then(|| Url::parse(&resolution.metadata.authorization_endpoint).ok())
+        .flatten()
+        .and_then(|endpoint| endpoint.host_str().map(str::to_owned));
+    Ok(Discovery {
+        metadata: resolution.metadata,
+        authorization_host,
+    })
+}
+
 /// Sign in to an MCP server in the browser and keep the result in `store`.
 /// Waits until the browser comes back (at most five minutes).
 pub async fn sign_in(store: &Arc<TokenStore>, params: SignIn<'_>) -> Result<()> {
@@ -268,29 +341,15 @@ pub async fn sign_in(store: &Arc<TokenStore>, params: SignIn<'_>) -> Result<()> 
         .resolve_metadata_from_challenge(params.challenge)
         .await
         .context("discovering the MCP server's authorization server")?;
-    let can_register = resolution.metadata.registration_endpoint.is_some()
-        || resolution
-            .metadata
-            .additional_fields
-            .get("client_id_metadata_document_supported")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false)
-            && oauth.client_metadata_url.is_some();
     // A server that lets nobody register needs a client of one's own. A
     // made-up client id only sends the browser to an error page, so the
     // sign-in stops here, before any browser opens, and says what works.
-    if oauth.client_id.is_none() && !can_register {
-        anyhow::bail!(
-            "{name} does not let sven register itself, so signing in from this machine needs an \
-             OAuth app of your own. Register one with the service, with the callback address \
-             {callback}, and add it: `sven mcp add --local {name} {url} --client-id ID --client-secret SECRET`. \
-             Or, if the service takes a token: `sven mcp add --local {name} {url} --header 'Authorization=Bearer TOKEN'`. \
-             Signed in to a sven account (`sven auth login`), `sven mcp add {name} {url}` adds it to \
-             your account instead, signing in with the app your sven administrator set up.",
-            name = params.name,
-            url = params.url,
-            callback = redirect.redirect_uri,
-        );
+    if oauth.client_id.is_none() && !registration_possible(&resolution.metadata, &oauth) {
+        anyhow::bail!(own_app_needed(
+            params.name,
+            params.url,
+            &redirect.redirect_uri
+        ));
     }
     manager.set_metadata(resolution.metadata);
 
