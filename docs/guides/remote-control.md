@@ -135,7 +135,13 @@ that answer carries the name back, so an answer you stopped never ends or
 fills the next one, however late its last events arrive. A message sent
 right after a stop waits until the stopped turn has ended (ten seconds at
 most); one sent while an answer is still running is refused with a note,
-since the session would not see it.
+since the session would not see it, unless the server sends it to steer
+(`steer` on `send_input`). The running turn then takes it at its next safe
+point (after the tool calls in flight, before the model's next step), ends
+the answer it was writing there (`Steered`) and goes on as the steering
+message's answer; one it did not take before it ended is answered next.
+`sven rc` says it steers when it attaches (`x-sven-capabilities: steer`); a
+server sends no steering message to a host that does not.
 
 A server may say which model the person prefers for reading scanned pages
 (`ocr_model` on `send_input`). From that turn on, `document_convert` reads

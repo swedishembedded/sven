@@ -6,20 +6,20 @@
 //! This crate owns the wire vocabulary spoken between a remote operator and a
 //! running Sven agent:
 //!
-//! * [`ControlCommand`] — operator → agent (submit input, approve/deny a tool,
+//! * [`ControlCommand`] - operator → agent (submit input, approve/deny a tool,
 //!   list sessions/tools, …).
-//! * [`ControlEvent`] — agent → operator (streamed output, tool activity,
+//! * [`ControlEvent`] - agent → operator (streamed output, tool activity,
 //!   session-state changes, …).
 //!
 //! plus the two **pure** mappings that connect the protocol to the HSM kernel,
 //! extracted so every surface shares one definition:
 //!
-//! * [`ui_event_to_control`] — a kernel [`UiEvent`](sven_hsm::UiEvent) from the
+//! * [`ui_event_to_control`] - a kernel [`UiEvent`](sven_hsm::UiEvent) from the
 //!   observation bus → the [`ControlEvent`] broadcast to operators.
-//! * [`control_command_to_kernel_event`] — an inbound [`ControlCommand`] →
+//! * [`control_command_to_kernel_event`] - an inbound [`ControlCommand`] →
 //!   the [`Event`](sven_hsm::Event) posted onto the kernel queue.
 //!
-//! The crate depends only on `sven-hsm` + `sven-vocab` (plus serde / uuid) —
+//! The crate depends only on `sven-hsm` + `sven-vocab` (plus serde / uuid) -
 //! **not** on `sven-tool-registry` or any transport stack.
 //! That is what lets `sven-frontend` reuse the protocol and mappings without
 //! bloating the interactive binaries.
@@ -164,7 +164,7 @@ pub enum ControlCommand {
     /// provider id). The agent-side service resolves it against ITS OWN
     /// configuration (provider configs + API keys) with
     /// `resolve_model_from_config` (`sven-model-drivers`) and rebuilds the session's
-    /// kernel around the new provider while PRESERVING conversation history —
+    /// kernel around the new provider while PRESERVING conversation history -
     /// so a remote operator's `/model` actually re-points the server-side
     /// session, not just the local UI. Handled by a service layer (it rebuilds
     /// the kernel), not the kernel queue, so it yields no kernel event.
@@ -211,9 +211,9 @@ pub enum ControlCommand {
     /// Attach to an existing session and request its conversation history.
     ///
     /// The node replies with a single [`ControlEvent::History`] snapshot of the
-    /// conversation so far (so a freshly-connected client — a phone that just
+    /// conversation so far (so a freshly-connected client - a phone that just
     /// scanned the pairing QR, a second CLI joining a shared "tmux-style"
-    /// session — sees the existing transcript), and thereafter the client
+    /// session - sees the existing transcript), and thereafter the client
     /// receives live events on its subscription. This is the "history on
     /// connect" half of multi-client attach; the live half is the ordinary
     /// broadcast subscription.
@@ -263,7 +263,7 @@ pub enum ControlEvent {
     /// Replaces the old flattened `OutputDelta`/`OutputComplete`/`ToolCall`/
     /// `ToolResult`/`AgentError` variants, each a lossy hand-maintained
     /// re-encoding of a `UiEvent`/`AgentEvent` (now unified as
-    /// `SessionEvent`) that had already drifted from it — e.g. `ToolResult`
+    /// `SessionEvent`) that had already drifted from it - e.g. `ToolResult`
     /// dropped the tool's name entirely, forcing every consumer to fabricate
     /// `tool_name: String::new()`, and the translator's exhaustive-looking
     /// match silently swallowed a dozen variants (todo updates, mode/model
@@ -492,7 +492,7 @@ pub struct SessionInfo {
 /// Total (no longer `Option`-returning): every variant is forwarded
 /// verbatim, not just the handful a hand-maintained translator special-cased.
 /// Session-lifecycle bookkeeping (`SessionState::Completed`/`Cancelled` on a
-/// terminal event) is the caller's responsibility — it needs to update
+/// terminal event) is the caller's responsibility - it needs to update
 /// server-side session-table state as well as broadcast, which this pure
 /// mapping has no access to.
 #[must_use]
@@ -513,10 +513,14 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// one tool call on [`ControlCommand::CancelTool`] (a server offers that only
 /// for a host that says so); `replace-history`, it replaces the conversation
 /// (and drops the goal) it kept for a session on
-/// [`ControlCommand::NewSession`]'s `replace_history`, and names its answers.
+/// [`ControlCommand::NewSession`]'s `replace_history`, and names its answers;
+/// `steer`, it hands [`ControlCommand::SendInput`]'s `steer` to the running
+/// turn at its next safe point, ends the answer it was writing there and
+/// continues as the steering input's answer (a server sends a steering input
+/// only to a host that says so).
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities this host has, as [`HOST_CAPABILITIES_HEADER`] names them.
-pub const HOST_CAPABILITIES: &str = "ask-every-tool,cancel-tool,peer-notice,replace-history";
+pub const HOST_CAPABILITIES: &str = "ask-every-tool,cancel-tool,peer-notice,replace-history,steer";
 
 fn is_system(from: &sven_vocab::NoticeFrom) -> bool {
     *from == sven_vocab::NoticeFrom::System
@@ -883,7 +887,8 @@ mod tests {
                 "ask-every-tool",
                 "cancel-tool",
                 "peer-notice",
-                "replace-history"
+                "replace-history",
+                "steer"
             ]
         );
     }
