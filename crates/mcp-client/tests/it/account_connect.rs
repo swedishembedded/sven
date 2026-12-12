@@ -141,6 +141,10 @@ async fn a_server_without_the_connect_endpoint_says_what_to_do_instead() {
 /// a connected service, and answers a request for the person's decision as
 /// pending until its second poll.
 fn account_mcp() -> Server {
+    account_mcp_offering(&[FIND_TOOL, AUTH_TOOL, "github_me__ping"])
+}
+
+fn account_mcp_offering(tools: &'static [&'static str]) -> Server {
     let polls = Arc::new(AtomicUsize::new(0));
     Server::start(move |http| {
         let request = rpc_body(http);
@@ -155,7 +159,7 @@ fn account_mcp() -> Server {
             )),
             "tools/list" => Some((
                 "result",
-                json!({"tools": [tool(FIND_TOOL), tool(AUTH_TOOL), tool("github_me__ping")]}),
+                json!({"tools": tools.iter().map(|t| tool(t)).collect::<Vec<_>>()}),
             )),
             "tools/call" => {
                 let args = &request["params"]["arguments"];
@@ -249,4 +253,33 @@ async fn a_service_is_connected_through_the_accounts_server_with_the_session_nam
             "{call}"
         );
     }
+}
+
+/// An account whose person connected nothing offers only the hidden pair: the
+/// model is shown no tool of it, yet the server has listed its tools, so a
+/// session waiting for its servers' tools does not wait out its time.
+#[tokio::test]
+async fn an_account_offering_only_the_hidden_pair_has_listed_its_tools() {
+    let server = account_mcp_offering(&[FIND_TOOL, AUTH_TOOL]);
+    let dir = tempfile::tempdir().unwrap();
+    let (events, _unread) = tokio::sync::mpsc::channel(64);
+    let mut config = McpServerConfig::bearer_http(&format!("{}/mcp", server.url()), "key");
+    config.hidden_tools = vec![FIND_TOOL.into(), AUTH_TOOL.into()];
+    let manager = McpManager::with_token_store(
+        [("connectors".to_string(), config)].into(),
+        events,
+        false,
+        TokenStore::new(dir.path().join("mcp-oauth.json")),
+    );
+    assert!(
+        !manager.listed_tools().await,
+        "nothing is listed before it connects"
+    );
+    manager.connect("connectors").await.unwrap();
+
+    assert!(
+        manager.tools().await.is_empty(),
+        "the model is shown neither"
+    );
+    assert!(manager.listed_tools().await);
 }

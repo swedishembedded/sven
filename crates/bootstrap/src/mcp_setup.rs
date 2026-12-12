@@ -27,7 +27,7 @@ pub(crate) struct McpSetup<'a> {
     pub no_builtin_tools: bool,
     pub servers: &'a HashMap<String, sven_mcp_client::McpServerConfig>,
     pub allow_interactive_oauth: bool,
-    /// Wait up to this long for the first MCP tool to appear.
+    /// Wait up to this long for a server to list its tools.
     pub wait_for_tools_ms: Option<u64>,
 }
 
@@ -45,7 +45,7 @@ pub(crate) async fn connect(
     // Reuse a caller-supplied manager (session rebuild) instead of building
     // and connecting a fresh one, so the frontend's manager handle and MCP
     // connections survive a mid-session mode/model change. A reused manager
-    // yields a closed event-receiver stub — the caller keeps consuming from
+    // yields a closed event-receiver stub - the caller keeps consuming from
     // the original manager's stream.
     match setup.shared {
         Some(existing) => {
@@ -75,12 +75,10 @@ pub(crate) async fn connect(
                     let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
                     let poll_interval = Duration::from_millis(200);
                     loop {
-                        let tools = mcp_manager.tools().await;
-                        if !tools.is_empty() {
-                            info!(
-                                count = tools.len(),
-                                "MCP tools available for kernel runtime"
-                            );
+                        // Listed, not shown: a server whose every tool is
+                        // hidden from the model has still answered.
+                        if mcp_manager.listed_tools().await {
+                            info!("MCP tools available for kernel runtime");
                             break;
                         }
                         if tokio::time::Instant::now() >= deadline {

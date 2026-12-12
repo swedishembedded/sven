@@ -22,4 +22,16 @@ impl McpManager {
             state.health.status.is_connected() && state.tools.iter().any(|t| t.name == tool)
         })
     }
+
+    /// Whether any connected server has listed at least one tool, counting
+    /// the ones the model is not shown: a session waiting for its servers
+    /// stops waiting once one has answered with its tools, even when every
+    /// one of them is sven's own (an account whose person connected nothing).
+    pub async fn listed_tools(&self) -> bool {
+        self.servers
+            .read()
+            .await
+            .values()
+            .any(|state| state.health.status.is_connected() && !state.tools.is_empty())
+    }
 }
