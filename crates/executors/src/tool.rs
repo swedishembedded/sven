@@ -529,6 +529,7 @@ impl EffectExecutor for ToolExecutor {
                 obs.emit(UiEvent::Question {
                     id: display_id.clone(),
                     questions: vec![parked.prompt.clone()],
+                    link: None,
                 });
                 let _ = sink
                     .emit(Event::QuestionAsked {

@@ -11,7 +11,7 @@ use sven_hsm::ToolCapability;
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
 use sven_vocab::provenance::FactSource;
-use sven_vocab::NO_USER_ANSWER;
+use sven_vocab::{LinkToOpen, NO_USER_ANSWER};
 
 /// A single structured question with multiple-choice options.
 #[derive(Debug, Clone)]
@@ -26,7 +26,23 @@ pub struct Question {
 pub struct QuestionRequest {
     pub id: String,
     pub questions: Vec<Question>,
+    /// A page the question asks the person to open. A surface that knows it
+    /// draws it, opens it only once the person answers
+    /// [`sven_vocab::LINK_ACCEPT`], and never before; one that does not shows
+    /// the question as text.
+    pub link: Option<LinkToOpen>,
     pub answer_tx: oneshot::Sender<String>,
+}
+
+/// The option a person chose, from the dialog's answer (`Q: ...` then
+/// `A: <option>`); the whole answer when it has no such line.
+#[must_use]
+pub fn chosen_option(answer: &str) -> &str {
+    answer
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("A: "))
+        .unwrap_or(answer)
 }
 
 /// Ask the user one or more questions and collect their answers.
@@ -246,6 +262,7 @@ impl Tool for AskQuestionTool {
         let req = QuestionRequest {
             id: call.id.clone(),
             questions,
+            link: None,
             answer_tx,
         };
         if tx.send(req).await.is_err() {

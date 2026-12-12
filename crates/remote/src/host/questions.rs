@@ -6,7 +6,9 @@
 //! show it, and answered by the first `answer_question` command from any of
 //! them. Nobody answering within [`ANSWER_WITHIN`] gets the agent the answer
 //! it gets with nobody there ([`sven_tool_api::NO_USER_ANSWER`]), so a turn
-//! never waits for good on a place that cannot show questions.
+//! never waits for good on a place that cannot show questions. A question
+//! that carries a link ([`sven_vocab::LinkToOpen`]) is told with it; the
+//! answer is still the person's chosen option.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -76,6 +78,7 @@ impl Questions {
                     event: SessionEvent::Question {
                         id: request.id.clone(),
                         questions: prompts,
+                        link: request.link.clone(),
                     },
                     answer_id: None,
                 };
@@ -110,8 +113,16 @@ impl Questions {
 mod tests {
     use super::*;
     use sven_tools_agent::Question;
+    use sven_vocab::{LinkToOpen, LINK_ACCEPT};
 
     fn ask(id: &str) -> (QuestionRequest, oneshot::Receiver<String>) {
+        ask_with(id, None)
+    }
+
+    fn ask_with(
+        id: &str,
+        link: Option<LinkToOpen>,
+    ) -> (QuestionRequest, oneshot::Receiver<String>) {
         let (answer_tx, answered) = oneshot::channel();
         (
             QuestionRequest {
@@ -121,6 +132,7 @@ mod tests {
                     options: vec!["nRF52".into(), "STM32".into()],
                     allow_multiple: false,
                 }],
+                link,
                 answer_tx,
             },
             answered,
@@ -139,11 +151,17 @@ mod tests {
         match sent.recv().await {
             Some(Upload::Event(event)) => match *event {
                 ControlEvent::Session {
-                    event: SessionEvent::Question { id, questions },
+                    event:
+                        SessionEvent::Question {
+                            id,
+                            questions,
+                            link,
+                        },
                     ..
                 } => {
                     assert_eq!(id, "q1");
                     assert_eq!(questions, ["Which board? (options: nRF52 / STM32)"]);
+                    assert_eq!(link, None, "an ordinary question has no link");
                 }
                 other => panic!("unexpected {other:?}"),
             },
@@ -163,12 +181,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_question_with_a_link_is_told_with_it_and_the_first_accept_reaches_the_asker() {
+        let questions = Arc::new(Questions::default());
+        let (asks, asked) = mpsc::channel(4);
+        let (uploads, mut sent) = mpsc::channel(8);
+        let session = Uuid::new_v4();
+        questions.serve(session, asked, uploads, Duration::from_secs(5));
+        let link = LinkToOpen {
+            url: "https://example.com/connect/1".into(),
+        };
+        let (request, answered) = ask_with("q1", Some(link.clone()));
+        asks.send(request).await.unwrap();
+        match sent.recv().await {
+            Some(Upload::Event(event)) => match *event {
+                ControlEvent::Session {
+                    event: SessionEvent::Question { link: told, .. },
+                    ..
+                } => assert_eq!(told, Some(link)),
+                other => panic!("unexpected {other:?}"),
+            },
+            _ => panic!("nothing told"),
+        }
+        assert!(questions.answer(session, "q1", LINK_ACCEPT.into()));
+        assert_eq!(answered.await.unwrap(), LINK_ACCEPT);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn nobody_answering_in_time_gets_the_agent_nobodys_answer() {
         let questions = Arc::new(Questions::default());
         let (asks, asked) = mpsc::channel(4);
         let (uploads, _sent) = mpsc::channel(8);
         let session = Uuid::new_v4();
-        questions.serve(session, asked, uploads, Duration::from_millis(50));
+        questions.serve(session, asked, uploads, Duration::from_secs(5));
         let (request, answered) = ask("q1");
         asks.send(request).await.unwrap();
         assert_eq!(answered.await.unwrap(), sven_tool_api::NO_USER_ANSWER);

@@ -4,8 +4,17 @@
 //! Question modal: multi-step question/answer flow triggered by the agent's
 //! `AskQuestion` tool.
 
-use sven_tools_agent::Question;
+use sven_tools_agent::{chosen_option, Question};
+use sven_vocab::{LinkToOpen, LINK_ACCEPT};
 use tokio::sync::{mpsc, oneshot};
+
+/// Opens a page in the person's browser. Injected so a test sees what would
+/// be opened and when.
+pub type PageOpener = Box<dyn Fn(&str) + Send>;
+
+fn open_in_browser(url: &str) {
+    sven_mcp_client::open_browser(url);
+}
 
 /// Stands between a question's asker and the modal that answers it: the
 /// modal answers through the returned sender, and if the asker withdraws the
@@ -68,12 +77,23 @@ pub struct QuestionModal {
     answer_tx: oneshot::Sender<String>,
     /// The request's id, which a withdrawal names.
     id: String,
+    /// A page the question asks the person to open: shown with the question
+    /// and opened only when the person answers [`LINK_ACCEPT`].
+    link: Option<LinkToOpen>,
+    open_page: PageOpener,
 }
 
 impl QuestionModal {
-    pub fn new(id: String, questions: Vec<Question>, answer_tx: oneshot::Sender<String>) -> Self {
+    pub fn new(
+        id: String,
+        questions: Vec<Question>,
+        link: Option<LinkToOpen>,
+        answer_tx: oneshot::Sender<String>,
+    ) -> Self {
         Self {
             id,
+            link,
+            open_page: Box::new(open_in_browser),
             questions,
             answers: Vec::new(),
             current_q: 0,
@@ -86,6 +106,35 @@ impl QuestionModal {
             snapshots: Vec::new(),
             answer_tx,
         }
+    }
+
+    /// Replaces what opens the page of a question with a link (tests only:
+    /// a session always opens it in the person's browser).
+    #[cfg(test)]
+    #[must_use]
+    pub fn with_page_opener(mut self, open_page: PageOpener) -> Self {
+        self.open_page = open_page;
+        self
+    }
+
+    /// The page the question asks the person to open, if any.
+    pub fn link(&self) -> Option<&LinkToOpen> {
+        self.link.as_ref()
+    }
+
+    /// Chooses the [`LINK_ACCEPT`] option of the current question and
+    /// submits it (the `o` key). Whether all questions are answered; `false`
+    /// without such an option.
+    pub fn accept_link(&mut self) -> bool {
+        let Some(index) = self
+            .questions
+            .get(self.current_q)
+            .and_then(|q| q.options.iter().position(|o| o == LINK_ACCEPT))
+        else {
+            return false;
+        };
+        self.toggle_option(index);
+        self.submit()
     }
 
     /// The id of the request this modal answers.
@@ -259,9 +308,16 @@ impl QuestionModal {
         true
     }
 
-    /// Send all collected answers back to the agent and consume `self`.
+    /// Send all collected answers back to the agent and consume `self`. The
+    /// page of a question with a link is opened here, and only when the
+    /// person's answer is exactly [`LINK_ACCEPT`].
     pub fn finish(self) {
         let combined = self.answers.join("\n\n");
+        if let Some(link) = &self.link {
+            if chosen_option(&combined) == LINK_ACCEPT {
+                (self.open_page)(&link.url);
+            }
+        }
         let _ = self.answer_tx.send(combined);
     }
 
@@ -276,6 +332,59 @@ impl QuestionModal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
+    use sven_vocab::LINK_DECLINE;
+
+    fn link_modal(answer_tx: oneshot::Sender<String>) -> (QuestionModal, Arc<Mutex<Vec<String>>>) {
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&opened);
+        let modal = QuestionModal::new(
+            "q1".into(),
+            vec![Question {
+                prompt: "Connect?".into(),
+                options: vec![LINK_ACCEPT.into(), LINK_DECLINE.into()],
+                allow_multiple: false,
+            }],
+            Some(LinkToOpen {
+                url: "https://example.com/connect/1".into(),
+            }),
+            answer_tx,
+        )
+        .with_page_opener(Box::new(move |url| seen.lock().unwrap().push(url.into())));
+        (modal, opened)
+    }
+
+    /// Spec: the page is never opened before the person chooses `accept`;
+    /// declining or cancelling opens nothing and answers something other
+    /// than `accept`.
+    #[tokio::test]
+    async fn the_page_opens_only_when_the_person_accepts() {
+        let (tx, rx) = oneshot::channel();
+        let (mut modal, opened) = link_modal(tx);
+        assert!(opened.lock().unwrap().is_empty(), "not opened when asked");
+        assert!(modal.accept_link());
+        assert!(
+            opened.lock().unwrap().is_empty(),
+            "not opened before finish"
+        );
+        modal.finish();
+        assert_eq!(chosen_option(&rx.await.unwrap()), LINK_ACCEPT);
+        assert_eq!(*opened.lock().unwrap(), ["https://example.com/connect/1"]);
+
+        let (tx, rx) = oneshot::channel();
+        let (mut modal, opened) = link_modal(tx);
+        modal.toggle_option(1);
+        assert!(modal.submit());
+        modal.finish();
+        assert_eq!(chosen_option(&rx.await.unwrap()), LINK_DECLINE);
+
+        let (tx, rx) = oneshot::channel();
+        let (modal, opened_on_cancel) = link_modal(tx);
+        modal.cancel();
+        assert_ne!(chosen_option(&rx.await.unwrap()), LINK_ACCEPT);
+        assert!(opened.lock().unwrap().is_empty());
+        assert!(opened_on_cancel.lock().unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn a_withdrawn_question_is_reported_and_an_answer_still_arrives() {

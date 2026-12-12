@@ -361,6 +361,7 @@ impl App {
                 other_input: &modal.other_input,
                 other_cursor: modal.other_cursor,
                 focused_option: modal.focused_option,
+                link: modal.link().map(|link| link.url.as_str()),
                 ascii,
             }
             .render_with_cursor(frame.area(), frame.buffer_mut());

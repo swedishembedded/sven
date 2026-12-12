@@ -346,7 +346,12 @@ impl App {
             Some(withdrawn) => watch_withdrawal(req.id.clone(), req.answer_tx, withdrawn.clone()),
             None => req.answer_tx,
         };
-        self.ui.question_modal = Some(QuestionModal::new(req.id, req.questions, answer_tx));
+        self.ui.question_modal = Some(QuestionModal::new(
+            req.id,
+            req.questions,
+            req.link,
+            answer_tx,
+        ));
         self.ui.focus = FocusPane::Input;
     }
 

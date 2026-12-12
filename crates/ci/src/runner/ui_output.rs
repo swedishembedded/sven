@@ -539,7 +539,7 @@ pub(super) fn handle_ui_event(ev: UiEvent, state: &mut CiOutState) -> Option<i32
         // stderr for a human watching the run live; the ledger record (with
         // the matching `question_id` to answer by) is written separately by
         // whatever drains `UserExecutor`'s parked-question channel.
-        UiEvent::Question { id, questions } => {
+        UiEvent::Question { id, questions, .. } => {
             write_stderr(&format!(
                 "[sven:questions:parked] id={id} {}",
                 questions.join(" | ")
@@ -864,6 +864,7 @@ mod tests {
             UiEvent::Question {
                 id: "call-1".into(),
                 questions: vec!["Which framework?".into()],
+                link: None,
             },
             &mut st,
         );

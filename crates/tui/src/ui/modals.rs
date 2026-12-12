@@ -12,6 +12,7 @@ use ratatui::{
 };
 
 use super::centered_popup;
+use super::link_block::link_lines;
 use crate::theme::border_type;
 use crate::width_utils::{display_width, truncate_to_width_exact};
 
@@ -146,6 +147,9 @@ pub struct QuestionModalView<'a> {
     pub other_input: &'a str,
     pub other_cursor: usize,
     pub focused_option: usize,
+    /// A page the question asks the person to open: shown whole under the
+    /// prompt, never opened before the person accepts.
+    pub link: Option<&'a str>,
     pub ascii: bool,
 }
 
@@ -161,8 +165,12 @@ impl QuestionModalView<'_> {
 
         let modal_w = (area.width.saturating_sub(8)).clamp(20, 80);
         let current_question = self.questions.get(self.current_q);
+        let link_lines = self
+            .link
+            .map(|url| link_lines(url, usize::from(modal_w.saturating_sub(2))))
+            .unwrap_or_default();
         let content_rows = if let Some(q) = current_question {
-            1 + 1 + q.options.len() as u16 + 1 + 1 + 2
+            1 + 1 + link_lines.len() as u16 + q.options.len() as u16 + 1 + 1 + 2
         } else {
             8
         };
@@ -206,6 +214,7 @@ impl QuestionModalView<'_> {
                     .add_modifier(Modifier::BOLD),
             )));
             lines.push(Line::from(""));
+            lines.extend(link_lines.iter().cloned());
 
             let (checkbox, checked, focus_arrow) = if self.ascii {
                 if q.allow_multiple {
@@ -274,7 +283,7 @@ impl QuestionModalView<'_> {
                 lines.push(Line::from(row_spans));
 
                 // Compute cursor position for the Other text field.
-                let other_row_y = inner.y + 2 + q.options.len() as u16;
+                let other_row_y = inner.y + 2 + link_lines.len() as u16 + q.options.len() as u16;
                 use unicode_width::UnicodeWidthChar;
                 let indicator_w: usize = other_indicator
                     .chars()

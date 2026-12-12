@@ -21,7 +21,7 @@ pub mod skill_propose;
 pub mod system;
 pub mod todo;
 
-pub use ask_question::{AskQuestionTool, Question, QuestionRequest};
+pub use ask_question::{chosen_option, AskQuestionTool, Question, QuestionRequest};
 pub use goal::{SetGoalTool, UpdateGoalTool};
 pub use harness_vars::HarnessVarTool;
 pub use skill::SkillTool;

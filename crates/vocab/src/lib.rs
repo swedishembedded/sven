@@ -30,6 +30,7 @@ pub mod goal;
 pub mod harness;
 pub mod intent;
 pub mod ledger;
+mod link;
 pub mod message;
 mod mode;
 pub mod notice;
@@ -60,6 +61,7 @@ pub use tool_image::{ShownImages, ToolImage, MAX_IMAGES, MAX_IMAGE_BASE64_BYTES}
 
 pub use conclusion::announces_unfinished_work;
 pub use data_url::{DataUrl, DataUrlError};
+pub use link::{LinkToOpen, LINK_ACCEPT, LINK_DECLINE};
 pub use mode::AgentMode;
 pub use notice::{Notice, NoticeError, NoticeFrom};
 pub use reply::{ArgError, ContextRewrite, ReplyFinish, SampledCall, SampledReply};
@@ -703,7 +705,15 @@ pub enum SessionEvent {
     /// resolved `"provider/id"` identifier (e.g. `"anthropic/claude-opus-4-6"`).
     ModelChanged(String),
     /// The agent is asking the user a question (id links to `QuestionAnswer`).
-    Question { id: String, questions: Vec<String> },
+    /// A `link` names a page the question asks the person to open; it is
+    /// answered with [`LINK_ACCEPT`] or [`LINK_DECLINE`], and a surface that
+    /// does not know the field still shows the question as text.
+    Question {
+        id: String,
+        questions: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link: Option<LinkToOpen>,
+    },
     /// Answer to a previous `Question` event.
     QuestionAnswer { id: String, answer: String },
     /// Chat title generated from the first user message (LLM, low max_tokens).

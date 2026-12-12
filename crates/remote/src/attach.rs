@@ -429,6 +429,7 @@ async fn ask(
             options: vec!["yes".to_string(), "no".to_string()],
             allow_multiple: false,
         }],
+        link: None,
         answer_tx,
     };
     if questions.send(request).await.is_err() {

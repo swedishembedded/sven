@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use sven_tool_registry::ToolRegistry;
-use sven_tools_agent::{AskQuestionTool, Question, QuestionRequest};
+use sven_tools_agent::{chosen_option, AskQuestionTool, Question, QuestionRequest};
 use sven_tools_media::consent::{self, SharingAnswer, SharingConsent};
 use tokio::sync::mpsc;
 
@@ -43,6 +43,7 @@ impl SharingConsent for TerminalConsent {
                 options: consent::CHOICES.iter().map(|c| (*c).to_owned()).collect(),
                 allow_multiple: false,
             }],
+            link: None,
             answer_tx,
         };
         if self.0.send(request).await.is_err() {
@@ -52,16 +53,6 @@ impl SharingConsent for TerminalConsent {
             consent::answer_of(chosen_option(&answer))
         })
     }
-}
-
-/// The option a person chose, from the dialog's answer (`Q: ...` then
-/// `A: <option>`); the whole answer when it has no such line.
-fn chosen_option(answer: &str) -> &str {
-    answer
-        .lines()
-        .rev()
-        .find_map(|line| line.strip_prefix("A: "))
-        .unwrap_or(answer)
 }
 
 /// Offers `ask_question` routed as `questions` says, if at all.

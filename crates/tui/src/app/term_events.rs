@@ -521,6 +521,14 @@ impl App {
                 modal.focus_next();
             }
 
+            // A question with a link: `o` accepts it, which opens the page.
+            KeyCode::Char('o') if !modal.other_selected && modal.link().is_some() => {
+                if modal.accept_link() {
+                    let modal = self.ui.question_modal.take().unwrap();
+                    modal.finish();
+                }
+            }
+
             KeyCode::Char(' ') if !modal.other_selected => {
                 modal.select_focused();
             }

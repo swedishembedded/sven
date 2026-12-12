@@ -13,20 +13,20 @@
 //! `UiEvent` are both re-exports of the same `sven_vocab::SessionEvent`
 //! type, so the "bridge" is just forwarding:
 //!
-//! * [`spawn_observation_bridge`] — forwards the whole [`UiEvent`] broadcast
+//! * [`spawn_observation_bridge`] - forwards the whole [`UiEvent`] broadcast
 //!   into an [`AgentEvent`] `mpsc` channel (streamed text, tool progress,
 //!   token usage, mode/model changes, transitions).
-//! * [`spawn_question_bridge`] — forwards kernel `AskUser` / approval requests
+//! * [`spawn_question_bridge`] - forwards kernel `AskUser` / approval requests
 //!   to a [`QuestionRequest`] channel and relays the answer back (the
 //!   tool-approval / clarification round-trip hook).
-//! * [`KernelAgentSession`] — a convenience that ties a whole [`SessionBundle`]
+//! * [`KernelAgentSession`] - a convenience that ties a whole [`SessionBundle`]
 //!   together: owns the runtime, spawns both bridges, and exposes `send`,
 //!   `cancel`, and the MCP manager. Every interactive surface builds one of
 //!   these on top of a [`RuntimeBuilder`](crate::RuntimeBuilder) session.
 //!
 //! The adapter lives in `sven-bootstrap` (not `sven-frontend`) precisely so the
 //! headless `sven-ci` surface can depend on it without pulling
-//! in any TUI code, and without creating a dependency cycle — every surface
+//! in any TUI code, and without creating a dependency cycle - every surface
 //! already depends on `sven-bootstrap`.
 
 use std::collections::VecDeque;
@@ -170,6 +170,7 @@ pub fn spawn_question_bridge(
                                 options: vec![],
                                 allow_multiple: false,
                             }],
+                            link: None,
                             answer_tx,
                         };
                         if question_tx.send(req).await.is_ok() {
@@ -209,6 +210,7 @@ pub fn spawn_question_bridge(
                                 options: vec!["yes".to_string(), "no".to_string()],
                                 allow_multiple: false,
                             }],
+                            link: None,
                             answer_tx,
                         };
                         let approved = if question_tx.send(req).await.is_ok() {
@@ -384,7 +386,7 @@ impl KernelAgentSession {
         self.handle.clone()
     }
 
-    /// The session's [`McpManager`] — query `tools()` after startup and on
+    /// The session's [`McpManager`] - query `tools()` after startup and on
     /// `ToolsChanged` to refresh dynamic MCP slash-commands.
     #[must_use]
     pub fn mcp_manager(&self) -> Arc<McpManager> {
