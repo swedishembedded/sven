@@ -238,7 +238,7 @@ impl Tool for TaskTool {
     }
 
     fn summary(&self) -> &str {
-        "Delegate a focused sub-task to a sub-agent and get its final answer."
+        "Delegate work to a sub-agent: a focused sub-task, answered with its final result."
     }
 
     fn description(&self) -> &str {

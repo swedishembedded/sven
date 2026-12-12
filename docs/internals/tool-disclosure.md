@@ -77,7 +77,7 @@ that installs packages.
 Not loaded:
 - ask_question: Ask the user multiple-choice questions and wait for the answers.
 - memory: Save and recall persistent notes and project knowledge by key.
-- task: Delegate a focused sub-task to a sub-agent and get its final answer.
+- task: Delegate work to a sub-agent: a focused sub-task, answered with its final result.
 ...
 ```
 
