@@ -172,6 +172,9 @@ impl SessionActor {
         }
         let at_rest = !self.working;
         if at_rest {
+            // The goal's first turn is this input's answer: its tool calls
+            // ask for permission as it, as any message's turn does.
+            self.start_turn(self.asking.clone(), self.asking_every_tool);
             self.state(SessionState::Running).await;
             self.expect_ending();
         }

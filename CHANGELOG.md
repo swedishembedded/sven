@@ -9,6 +9,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Fixed
+
+- **rc**: a goal set with `/goal` in a conversation at rest asks for permission for its tool calls as its own answer. It asked as the answer before it, which the server had ended: the request was neither shown nor auto-approved, so every call needing permission in the goal's first answer waited the full 10 minutes and was then denied.
+
 ## [7.8.0] - 2026-12-12
 
 ### Added

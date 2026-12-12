@@ -1539,6 +1539,28 @@ mod tests {
         assert!(actor.held_notices.is_empty(), "the held notice was told");
     }
 
+    /// A goal set at rest starts a turn as the answer of the `/goal` input:
+    /// a tool call of that turn asks for permission as that answer, never as
+    /// the one before it, which the server has ended and would neither show
+    /// nor approve, so the call would wait for an answer that never comes.
+    #[tokio::test]
+    async fn a_goal_started_at_rest_asks_for_permission_as_its_own_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = running_session(dir.path()).await;
+        // The answer before, already ended.
+        actor.start_turn(Some("before".into()), false);
+        actor.asking = Some("goal".into());
+        actor.answer("/goal tidy the readme".into(), &[]).await;
+        assert!(actor.working, "the goal's answer is running");
+        assert_eq!(
+            actor.turn.get(),
+            crate::approvals::Turn {
+                answer_id: Some("goal".into()),
+                ask_every_tool: false,
+            }
+        );
+    }
+
     /// A goal is one answer to the server: its turns follow each other with
     /// no end in between, the answer ends when the goal stops, and the goal
     /// is kept, so a host started again on the same directory has it back.
