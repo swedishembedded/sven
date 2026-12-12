@@ -28,20 +28,20 @@ use super::stand_in::{authorization_server, Seen};
 
 /// A person who gives the same answer every time and remembers what they
 /// were asked.
-struct Scripted {
-    answer: PromptAnswer,
-    asked: Mutex<Vec<ConnectPrompt>>,
+pub(super) struct Scripted {
+    pub(super) answer: PromptAnswer,
+    pub(super) asked: Mutex<Vec<ConnectPrompt>>,
 }
 
 impl Scripted {
-    fn new(answer: PromptAnswer) -> Self {
+    pub(super) fn new(answer: PromptAnswer) -> Self {
         Self {
             answer,
             asked: Mutex::new(Vec::new()),
         }
     }
 
-    fn asked(&self) -> Vec<ConnectPrompt> {
+    pub(super) fn asked(&self) -> Vec<ConnectPrompt> {
         self.asked.lock().unwrap().clone()
     }
 }

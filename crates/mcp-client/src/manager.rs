@@ -24,6 +24,7 @@ use crate::config::{McpServerConfig, McpToolPolicy, McpTransport};
 use crate::connection::{AuthRequired, Connection, Endpoint, ListChanged};
 use crate::events::McpEvent;
 
+mod offers;
 mod sign_in;
 use crate::health::{HealthState, ServerStatus, ServerStatusSummary};
 
@@ -452,7 +453,11 @@ impl McpManager {
                 continue;
             }
             let policies = config.get(name).map(|c| &c.tools);
+            let hidden = config.get(name).map_or(&[][..], |c| &c.hidden_tools);
             for t in &state.tools {
+                if hidden.iter().any(|h| h.as_str() == t.name.as_ref()) {
+                    continue;
+                }
                 // The account's copy of a service configured here is
                 // dropped: the local server is the higher tier.
                 if crate::dedupe::duplicates_local(t.meta.as_ref(), name, &config) {

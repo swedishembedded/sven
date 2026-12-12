@@ -260,6 +260,12 @@ pub struct McpServerConfig {
     /// itself, never read from a configuration file.
     #[serde(skip)]
     pub required: bool,
+    /// Tools, by the name the server gives them, that the server offers but
+    /// the model is never shown: sven calls them itself (an account's
+    /// `connector_find` and `connector_auth`, behind sven's own tools of the
+    /// same names). Set by sven itself, never read from a configuration file.
+    #[serde(skip)]
+    pub hidden_tools: Vec<String>,
 }
 
 impl McpServerConfig {
@@ -308,6 +314,7 @@ impl Default for McpServerConfig {
             file_root: None,
             restrict_spawn: None,
             required: false,
+            hidden_tools: Vec::new(),
         }
     }
 }

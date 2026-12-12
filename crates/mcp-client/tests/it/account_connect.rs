@@ -12,7 +12,19 @@
 //! account is asked with the short-lived token it traded, and what comes
 //! back is the service's sign-in page, or the account's reason for refusing.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use sven_mcp_client::connect::{
+    AccountProvider, ConnectOutcome, ConnectorProvider, ManagerCalls, PromptAnswer, AUTH_TOOL,
+    FIND_TOOL,
+};
+use sven_mcp_client::{McpManager, McpServerConfig, TokenStore};
 use sven_test_support::http::{Response, Server};
+
+use super::local_connect::Scripted;
+use super::rpc::{rpc_body, rpc_reply};
 
 /// An account that trades `key` for a token and answers `/api/mcp/connect`
 /// with `connect` (status, body).
@@ -123,4 +135,118 @@ async fn a_server_without_the_connect_endpoint_says_what_to_do_instead() {
         "{text}"
     );
     assert!(text.contains("--local"), "{text}");
+}
+
+/// The account's MCP server: it offers the two connect tools and one tool of
+/// a connected service, and answers a request for the person's decision as
+/// pending until its second poll.
+fn account_mcp() -> Server {
+    let polls = Arc::new(AtomicUsize::new(0));
+    Server::start(move |http| {
+        let request = rpc_body(http);
+        let origin = format!("http://{}", http.header("host").unwrap_or_default());
+        let tool = |name: &str| json!({"name": name, "description": "-", "inputSchema": {"type": "object"}});
+        let outcome = match request["method"].as_str().unwrap_or_default() {
+            "server/discover" => Some(("error", json!({"code": -32601, "message": "unknown"}))),
+            "initialize" => Some((
+                "result",
+                json!({"protocolVersion": "2025-11-25", "capabilities": {"tools": {}},
+                       "serverInfo": {"name": "account", "version": "1"}}),
+            )),
+            "tools/list" => Some((
+                "result",
+                json!({"tools": [tool(FIND_TOOL), tool(AUTH_TOOL), tool("github_me__ping")]}),
+            )),
+            "tools/call" => {
+                let args = &request["params"]["arguments"];
+                let answer = if args.get("connector").is_some() {
+                    json!({"state": "pending", "request": "r1", "name": "GitHub",
+                           "host": "api.githubcopilot.com",
+                           "url": format!("{origin}/settings/connectors/connect/r1")})
+                } else if polls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    json!({"state": "pending", "request": "r1"})
+                } else {
+                    json!({"state": "connected", "name": "GitHub", "tool_prefix": "github_me__"})
+                };
+                Some((
+                    "result",
+                    json!({"content": [{"type": "text", "text": answer.to_string()}],
+                           "structuredContent": answer}),
+                ))
+            }
+            _ => None,
+        };
+        rpc_reply(&request, outcome)
+    })
+}
+
+/// Through the account's server the person decides on the account's own page:
+/// the pair the model calls is hidden from its tool list, every call carries
+/// the session, and the answer ends with the new tools' prefix.
+#[tokio::test]
+async fn a_service_is_connected_through_the_accounts_server_with_the_session_named() {
+    let server = account_mcp();
+    let origin = server.url();
+    let dir = tempfile::tempdir().unwrap();
+    let (events, _unread) = tokio::sync::mpsc::channel(64);
+    let mut config = McpServerConfig::bearer_http(&format!("{origin}/mcp"), "key");
+    config
+        .request_meta
+        .insert("sven/session".into(), "session-1".into());
+    config.hidden_tools = vec![FIND_TOOL.into(), AUTH_TOOL.into()];
+    let manager = McpManager::with_token_store(
+        [("connectors".to_string(), config)].into(),
+        events,
+        false,
+        TokenStore::new(dir.path().join("mcp-oauth.json")),
+    );
+    manager.connect("connectors").await.unwrap();
+
+    let names: Vec<String> = manager
+        .tools()
+        .await
+        .iter()
+        .map(|t| sven_tool_api::Tool::name(t).to_string())
+        .collect();
+    assert_eq!(names, ["connectors-github_me__ping"], "the pair is hidden");
+    assert!(manager.server_offers("connectors", AUTH_TOOL).await);
+
+    let provider = AccountProvider::new(
+        Arc::new(ManagerCalls::new(Arc::clone(&manager), "connectors")),
+        &origin,
+        "connectors",
+    )
+    .with_poll(std::time::Duration::from_millis(10));
+    let person = Scripted::new(PromptAnswer::Accept);
+    let outcome = provider.connect("offer:github", &person).await.unwrap();
+    assert_eq!(
+        outcome,
+        ConnectOutcome::Connected {
+            name: "GitHub".into(),
+            tool_prefix: "github_me__".into(),
+            tools: 1
+        }
+    );
+    let [asked] = person
+        .asked()
+        .try_into()
+        .unwrap_or_else(|a: Vec<_>| panic!("asked once, was asked {}", a.len()));
+    assert_eq!(
+        asked.link.as_deref(),
+        Some(format!("{origin}/settings/connectors/connect/r1").as_str())
+    );
+
+    let calls: Vec<Value> = server
+        .requests()
+        .iter()
+        .map(rpc_body)
+        .filter(|body| body["method"] == "tools/call")
+        .collect();
+    assert_eq!(calls.len(), 3, "the ask, then two polls");
+    for call in calls {
+        assert_eq!(
+            call["params"]["_meta"]["sven/session"], "session-1",
+            "{call}"
+        );
+    }
 }

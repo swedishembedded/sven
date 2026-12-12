@@ -14,9 +14,10 @@
 //! connects one only after the person said yes through a [`PersonPrompt`]:
 //! nothing is added, registered or opened before [`PromptAnswer::Accept`].
 //! [`LocalProvider`] connects from this machine (sven's own configuration
-//! and credential store); the signed-in account's provider lives with the
-//! session's launcher, as it needs the account's server.
+//! and credential store); [`AccountProvider`] connects through the account
+//! the session is signed in to, which keeps the credential.
 
+mod account;
 mod local;
 
 use std::path::{Path, PathBuf};
@@ -24,6 +25,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+pub use account::{AccountCalls, AccountProvider, ManagerCalls, AUTH_TOOL, FIND_TOOL};
 pub use local::{AddressRule, LocalProvider, LocalSettings};
 
 use crate::callback::CALLBACK_TIMEOUT;

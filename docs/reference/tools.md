@@ -596,9 +596,13 @@ channel does not have the tool.
 
 Look up MCP connectors by name, host or https address and say whether each is
 connected. Read-only: nothing is connected and nobody is asked. Offered in a
-session that may manage MCP servers (not confined, and `system` not removed by
-`tools.only` or `tools.disabled`). Sven connects by address: a bare name finds
-only a server already configured.
+session signed in to an account (it has the `connectors` server), which looks
+the service up by name, and otherwise in a session that may manage MCP servers
+(not confined, and `system` not removed by `tools.only` or `tools.disabled`),
+which connects by address: a bare name finds only a server already configured.
+The account's own `connector_find` and `connector_auth` tools are hidden from
+the model: these are the tools it sees. An account whose server does not offer
+them yet answers that it cannot connect from a conversation.
 
 | Parameter | Description |
 |-----------|-------------|
@@ -615,7 +619,11 @@ consent: it is always put to you (no approval mode, auto-accept or sub-agent
 answers it) with the server's host first, where the sign-in happens and where
 the server will be written, and the two answers `accept` and `decline`. Nothing
 is added, registered or opened before you accept; a declined or failed attempt
-leaves no configuration entry, server or credential. With nobody to ask
+leaves no configuration entry, server or credential. In a signed-in session
+the question carries a page of your account's server (never a service's own
+page; sven refuses one on another origin) that you open to connect, and the
+account keeps the credential; sven then asks the account until you have
+decided, for at most ten minutes. With nobody to ask
 (headless, `sven acp serve`, a parked session) the call ends at once with
 `authentication_required`. The agent is told to call it only when you asked for
 the connection.

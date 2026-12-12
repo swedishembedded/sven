@@ -30,7 +30,7 @@ pub const SESSION_META: &str = "sven/session";
 /// token traded there for `key`, and `key` never travels to `mcp_url`;
 /// without, `key` itself is the bearer token.
 pub fn add(config: &mut Config, mcp_url: &str, token_url: Option<&str>, key: &str) {
-    config
+    let server = config
         .mcp_servers
         .entry(SERVER.to_string())
         .or_insert_with(|| match token_url {
@@ -39,7 +39,17 @@ pub fn add(config: &mut Config, mcp_url: &str, token_url: Option<&str>, key: &st
             }
             None => sven_mcp_client::McpServerConfig::bearer_http(mcp_url, key),
         });
+    // The model reaches these through sven's own `connector_find` and
+    // `connector_auth`, which ask the person first and call these.
+    server.hidden_tools = CONNECT_TOOLS.map(str::to_owned).to_vec();
 }
+
+/// The tools the server offers for connecting a service from a conversation;
+/// sven calls them itself and never shows them to the model.
+const CONNECT_TOOLS: [&str; 2] = [
+    sven_mcp_client::connect::FIND_TOOL,
+    sven_mcp_client::connect::AUTH_TOOL,
+];
 
 /// [`add`] for the server this user signed in to, when it advertised an MCP
 /// endpoint. It joins the servers the person configured on this machine and
@@ -81,9 +91,10 @@ fn name_session(config: &mut Config, id: uuid::Uuid) {
 /// Where the session's `connector_find` and `connector_auth` get their
 /// answers, if the session has them at all.
 ///
-/// A session with an enabled `connectors` server is signed in to an account
-/// that owns its connectors, so it never connects one to this machine; the
-/// account's own provider serves it. Without one, a session that may manage
+/// A session with an enabled `connectors` server (as `sven`, `sven rc` and a
+/// hosted host all have, whether or not a sign-in is stored here) is signed in
+/// to an account that owns its connectors, so it never connects one to this
+/// machine; the account's provider serves it. Without one, a session that may manage
 /// MCP servers through `system` (not confined, `system` neither removed by
 /// `tools.only` nor by `tools.disabled`) connects servers from this machine.
 /// Any other session has no such tools.
@@ -91,8 +102,20 @@ pub(crate) fn provider_for(
     config: &Config,
     manager: &std::sync::Arc<sven_mcp_client::McpManager>,
 ) -> Option<std::sync::Arc<dyn sven_mcp_client::connect::ConnectorProvider>> {
-    if config.mcp_servers.get(SERVER).is_some_and(|s| s.enabled) {
-        return None;
+    if let Some(account) = config.mcp_servers.get(SERVER).filter(|s| s.enabled) {
+        let sven_mcp_client::McpTransport::Http { url, .. } = &account.transport else {
+            return None;
+        };
+        return Some(std::sync::Arc::new(
+            sven_mcp_client::connect::AccountProvider::new(
+                std::sync::Arc::new(sven_mcp_client::connect::ManagerCalls::new(
+                    std::sync::Arc::clone(manager),
+                    SERVER,
+                )),
+                &origin_of(url),
+                SERVER,
+            ),
+        ));
     }
     let tools = &config.tools;
     let system_offered = tools
@@ -374,37 +397,68 @@ pub async fn settle_skills(
 mod tests {
     use super::*;
 
-    /// Spec: a session connects servers from this machine only when it may
-    /// manage MCP servers itself and has no account that owns them.
-    #[test]
-    fn a_session_connects_from_this_machine_only_where_it_may_manage_servers() {
+    /// Spec: a session with the account's server is served by the account,
+    /// whatever else its configuration says; without one it connects from this
+    /// machine only where it may manage MCP servers itself.
+    #[tokio::test]
+    async fn a_session_is_served_by_its_account_else_by_this_machine_where_it_may_manage_servers() {
+        #[derive(Debug, PartialEq)]
+        enum Served {
+            Account,
+            ThisMachine,
+            Nobody,
+        }
         let (events, _rx) = tokio::sync::mpsc::channel(1);
         let manager = sven_mcp_client::McpManager::new(Default::default(), events, false);
-        let offered = |config: &Config| provider_for(config, &manager).is_some();
-        assert!(offered(&Config::default()));
+        // The two providers tell themselves apart by how they refuse a name.
+        async fn served(
+            config: &Config,
+            manager: &std::sync::Arc<sven_mcp_client::McpManager>,
+        ) -> Served {
+            match provider_for(config, manager) {
+                None => Served::Nobody,
+                Some(provider) => {
+                    let why = format!("{:#}", provider.find("github").await.unwrap_err());
+                    if why.contains("your account's server") {
+                        Served::Account
+                    } else {
+                        assert!(why.contains("by its address"), "{why}");
+                        Served::ThisMachine
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            served(&Config::default(), &manager).await,
+            Served::ThisMachine
+        );
 
         let mut confined = Config::default();
         confined.tools.confine = Some(sven_tools_exec::confine::CommandConfinement::default());
-        assert!(!offered(&confined));
+        assert_eq!(served(&confined, &manager).await, Served::Nobody);
 
         let mut without_system = Config::default();
         without_system.tools.only = Some(vec!["shell".into()]);
-        assert!(!offered(&without_system));
+        assert_eq!(served(&without_system, &manager).await, Served::Nobody);
         without_system.tools.only = Some(vec!["system".into()]);
-        assert!(offered(&without_system));
+        assert_eq!(served(&without_system, &manager).await, Served::ThisMachine);
 
         let mut disabled = Config::default();
         disabled.tools.disabled = vec!["system".into()];
-        assert!(!offered(&disabled));
+        assert_eq!(served(&disabled, &manager).await, Served::Nobody);
 
+        // The account serves a session with its server even where the allow
+        // list has no `system` (a hosted host's), and a turned-off server is
+        // no account.
         let mut account = Config::default();
         add(&mut account, "https://sven.example/api/mcp", None, "key");
-        assert!(!offered(&account), "the account's own provider serves it");
+        assert_eq!(served(&account, &manager).await, Served::Account);
+        account.tools.only = Some(vec!["connector_find".into(), "connector_auth".into()]);
+        assert_eq!(served(&account, &manager).await, Served::Account);
         account.mcp_servers.get_mut(SERVER).unwrap().enabled = false;
-        assert!(
-            offered(&account),
-            "a turned-off account server is no account"
-        );
+        assert_eq!(served(&account, &manager).await, Served::Nobody);
+        account.tools.only = None;
+        assert_eq!(served(&account, &manager).await, Served::ThisMachine);
     }
 
     #[test]
@@ -554,6 +608,16 @@ mod tests {
             config.mcp_servers[SERVER].request_meta[SESSION_META],
             serde_json::Value::String(first.to_string()),
             "the first name stays for the whole run"
+        );
+    }
+
+    #[test]
+    fn the_connect_tools_are_hidden_from_the_model_on_the_accounts_server() {
+        let mut config = Config::default();
+        add(&mut config, "https://sven.example/api/mcp", None, "key");
+        assert_eq!(
+            config.mcp_servers[SERVER].hidden_tools,
+            ["connector_find", "connector_auth"]
         );
     }
 
