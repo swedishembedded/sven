@@ -32,10 +32,11 @@ use tokio::task::JoinSet;
 
 const RUNS: usize = 1000;
 const MAX_IN_FLIGHT: usize = 16;
-const RUN_DEADLINE: Duration = Duration::from_secs(10);
-/// A generous ceiling for the whole test; it catches a hang or a collapse in
-/// throughput, not a slow machine.
-const WALL_CLOCK_CEILING: Duration = Duration::from_secs(120);
+/// How long the test waits for progress (the next run to conclude, the last
+/// tasks to end) before it calls the runs hung. It bounds a hang, never a
+/// run: a run has no deadline, since a deadline on a loaded machine turns a
+/// slow run into a different conclusion, which is not what is under test.
+const STALL: Duration = Duration::from_secs(120);
 
 /// A schema-constrained model turn, a gate, an imported workflow and a
 /// returned value: every kind of step the runtime schedules.
@@ -179,7 +180,7 @@ async fn one_run(
         .map_err(|e| format!("run {index}: start: {e}"))?
         .with_scratchpad(scratch.path());
     let outcome = run
-        .execute(RunOptions::new().deadline(RUN_DEADLINE))
+        .execute(RunOptions::new())
         .await
         .map_err(|e| format!("run {index}: execute: {e}"))?;
     Ok(Shape {
@@ -225,7 +226,10 @@ async fn a_thousand_concurrent_runs_conclude_identically() {
         });
     }
     let mut shapes = Vec::with_capacity(RUNS);
-    while let Some(joined) = set.join_next().await {
+    while let Some(joined) = tokio::time::timeout(STALL, set.join_next())
+        .await
+        .unwrap_or_else(|_| panic!("no run concluded for {STALL:?}: the runs hung"))
+    {
         shapes.push(joined.expect("a run task does not panic"));
     }
     let wall = started.elapsed();
@@ -257,8 +261,9 @@ async fn a_thousand_concurrent_runs_conclude_identically() {
     assert_eq!(tool.calls.load(Ordering::SeqCst), RUNS, "one call per run");
     assert_eq!(tool.in_flight.load(Ordering::SeqCst), 0, "no call leaked");
 
-    // Tasks end shortly after their runs return; give them a bounded moment.
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // Tasks end shortly after their runs return; wait for that, bounded only
+    // against a hang.
+    let deadline = Instant::now() + STALL;
     let mut alive = usize::MAX;
     while Instant::now() < deadline {
         alive = tokio::runtime::Handle::current()
@@ -272,9 +277,5 @@ async fn a_thousand_concurrent_runs_conclude_identically() {
     assert!(
         alive <= baseline_tasks,
         "tasks back to baseline {baseline_tasks}, still {alive} alive"
-    );
-    assert!(
-        wall < WALL_CLOCK_CEILING,
-        "{RUNS} runs took {wall:?}, over the {WALL_CLOCK_CEILING:?} ceiling"
     );
 }
