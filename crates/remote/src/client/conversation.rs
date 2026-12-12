@@ -25,7 +25,7 @@ impl RemoteClient {
     /// # Errors
     ///
     /// The token is refused, the conversation is not one that runs on this
-    /// host ([`ConversationNotFound`]), or the server cannot be asked.
+    /// host ([`super::ConversationNotFound`]), or the server cannot be asked.
     pub async fn sync_conversation(
         &self,
         id: Uuid,
@@ -60,7 +60,7 @@ impl RemoteClient {
     ///
     /// The file cannot be read or changed while it was read, the token is
     /// refused, the conversation does not run on this host
-    /// ([`ConversationNotFound`]), the server refuses the file (its reason),
+    /// ([`super::ConversationNotFound`]), the server refuses the file (its reason),
     /// or the store does not take it.
     pub async fn upload_to_conversation(
         &self,
@@ -190,8 +190,8 @@ impl RemoteClient {
     /// # Errors
     ///
     /// The token is refused, the conversation does not run on this host
-    /// ([`ConversationNotFound`]), it is answering already ([`Busy`]), the
-    /// machine it runs on is not connected ([`Disconnected`]), or
+    /// ([`super::ConversationNotFound`]), it is answering already ([`super::Busy`]), the
+    /// machine it runs on is not connected ([`super::Disconnected`]), or
     /// the server cannot be asked.
     ///
     /// `request_id` names this sending: posted again (a retry after a lost

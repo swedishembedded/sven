@@ -98,7 +98,7 @@ impl RemoteClient {
     ///
     /// # Errors
     ///
-    /// As [`Self::update_conversation`]; [`Busy`] while an answer is written
+    /// As [`Self::update_conversation`]; [`super::Busy`] while an answer is written
     /// or when there is nothing to answer again.
     pub async fn regenerate(&self, id: Uuid) -> anyhow::Result<Uuid> {
         let response = self
