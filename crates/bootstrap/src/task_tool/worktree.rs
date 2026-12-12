@@ -31,6 +31,11 @@
 //!   merges on top of the previous one. The lock is process-wide: two sven
 //!   processes integrating into one repository at the same instant are not
 //!   coordinated.
+//! - **Worktree administration is serialized.** `git worktree add` reads
+//!   every other worktree's administrative entry and fails on one another
+//!   `add` is still writing, so adding, removing and pruning worktrees take
+//!   one process-wide lock; children run in parallel, only these few git
+//!   calls do not.
 //! - **Nothing is left behind.** The worktree directory is removed after
 //!   integration, on a failed or cancelled child, and when the guard is
 //!   dropped. A branch survives only when its work was not integrated; the
@@ -49,6 +54,13 @@ use anyhow::{anyhow, bail, Context, Result};
 /// Held while a child's change is merged into the parent's tree.
 static INTEGRATION: Mutex<()> = Mutex::new(());
 
+/// Held while a worktree is added, removed or pruned.
+static ADMINISTRATION: Mutex<()> = Mutex::new(());
+
+fn administration() -> std::sync::MutexGuard<'static, ()> {
+    ADMINISTRATION.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// A child's private working tree, cleaned up when dropped.
 #[derive(Debug)]
 pub(super) struct Worktree {
@@ -56,7 +68,9 @@ pub(super) struct Worktree {
     repo: PathBuf,
     /// Scratch directory holding the worktree and temporary indexes.
     base: PathBuf,
-    /// The worktree itself (`base/tree`).
+    /// The worktree itself (`base/tree-<id>`). Its last component is unique:
+    /// git names the worktree's administrative entry after it, and two
+    /// children created at once must never claim the same entry.
     dir: PathBuf,
     /// The directory the parent asked for, relative to the repository's top.
     rel: PathBuf,
@@ -117,7 +131,7 @@ impl Worktree {
         let base = state_root.join(id);
         std::fs::create_dir_all(&base).with_context(|| format!("creating {}", base.display()))?;
         let mut wt = Self {
-            dir: base.join("tree"),
+            dir: base.join(format!("tree-{id}")),
             base,
             rel,
             branch: format!("sven/task-{id}"),
@@ -133,6 +147,7 @@ impl Worktree {
             &["rev-parse", &format!("{}^{{tree}}", wt.snapshot_commit)],
             None,
         )?;
+        let administering = administration();
         git_ok(
             &wt.repo,
             [
@@ -146,6 +161,7 @@ impl Worktree {
             ],
         )
         .context("creating the worktree")?;
+        drop(administering);
         if !wt.workdir().is_dir() {
             bail!(
                 "{} does not exist in the parent's snapshot (an empty directory is not tracked)",
@@ -371,6 +387,7 @@ impl Worktree {
     }
 
     fn remove_worktree(&self) {
+        let _administering = administration();
         let _ = git_ok(
             &self.repo,
             [
@@ -654,6 +671,35 @@ mod tests {
         assert!(!sh(repo.path(), &["branch", "--list", &branch]).is_empty());
     }
 
+    /// Children of one plan start at the same instant: every one gets its
+    /// worktree, with git administration named by its own id (git names the
+    /// entry after the directory, and `worktree add` fails on an entry
+    /// another `add` is still writing).
+    #[test]
+    fn worktrees_created_at_once_all_succeed_each_with_administration_of_its_own() {
+        let repo = repo();
+        let state = tempfile::tempdir().unwrap();
+        let first = Worktree::create(repo.path(), state.path()).unwrap();
+        let entry = |wt: &Worktree| {
+            let git_dir = sh(&wt.workdir(), &["rev-parse", "--absolute-git-dir"]);
+            Path::new(&git_dir).file_name().unwrap().to_owned()
+        };
+        let id = |wt: &Worktree| wt.branch().trim_start_matches("sven/task-").to_owned();
+        assert!(entry(&first).to_string_lossy().contains(&id(&first)));
+
+        let created: Vec<Worktree> = std::thread::scope(|s| {
+            let jobs: Vec<_> = (0..8)
+                .map(|_| s.spawn(|| Worktree::create(repo.path(), state.path())))
+                .collect();
+            jobs.into_iter()
+                .map(|j| j.join().unwrap().unwrap_or_else(|e| panic!("{e:#}")))
+                .collect()
+        });
+        for wt in &created {
+            assert!(entry(wt).to_string_lossy().contains(&id(wt)));
+        }
+    }
+
     #[test]
     fn a_subdirectory_workdir_maps_into_the_worktree() {
         let repo = repo();
@@ -664,7 +710,10 @@ mod tests {
         sh(p, &["commit", "-qm", "sub"]);
         let state = tempfile::tempdir().unwrap();
         let wt = Worktree::create(&p.join("sub"), state.path()).unwrap();
-        assert!(wt.workdir().ends_with("tree/sub"));
+        assert!(wt.workdir().ends_with(Path::new(&format!(
+            "tree-{}/sub",
+            wt.branch().trim_start_matches("sven/task-")
+        ))));
         assert!(wt.workdir().join("f.txt").is_file());
     }
 }
