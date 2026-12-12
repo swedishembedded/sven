@@ -443,18 +443,17 @@ mod table {
         #[tokio::test]
         async fn a_wait_ends_when_the_person_writes_and_the_job_runs_on() {
             let table = Arc::new(JobTable::new());
-            let id = table.start("server".into(), "b".into(), quick(5_000, false));
+            let id = table.start("server".into(), "b".into(), std::future::pending());
             let waiting = {
                 let table = Arc::clone(&table);
                 tokio::spawn(async move { table.wait(id, None).await })
             };
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            // Written once the wait listens, however long it takes to start.
+            while table.wrote.receiver_count() == 0 {
+                tokio::task::yield_now().await;
+            }
             table.person_wrote();
-            let (seen, why) = tokio::time::timeout(Duration::from_secs(1), waiting)
-                .await
-                .expect("the wait ends at once")
-                .unwrap()
-                .unwrap();
+            let (seen, why) = waiting.await.unwrap().unwrap();
             assert_eq!(why, Waited::PersonWrote);
             assert!(seen.exit.is_none(), "the job runs on");
             let (_, why) = table

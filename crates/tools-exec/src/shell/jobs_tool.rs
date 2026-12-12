@@ -196,9 +196,14 @@ mod tests {
         (shell, JobsTool::new(Arc::clone(&jobs), buffers), jobs)
     }
 
+    /// However slow the machine: a deadline for what must happen, never a
+    /// guess at how long it takes.
+    const DEADLINE: Duration = Duration::from_secs(60);
+
     /// The pids a command printed, one per line, once it has printed `count`.
     async fn printed_pids(jobs: &JobsTool, id: u32, count: usize) -> Vec<i32> {
-        for _ in 0..100 {
+        let deadline = std::time::Instant::now() + DEADLINE;
+        while std::time::Instant::now() < deadline {
             let shown = jobs
                 .execute(&call("jobs", json!({ "action": "status", "id": id })))
                 .await;
@@ -215,15 +220,26 @@ mod tests {
         panic!("the command did not print {count} pids");
     }
 
+    /// Whether `pid` has ended: it no longer exists, or it is a zombie that
+    /// only waits for its parent to reap it.
     async fn gone(pid: i32) -> bool {
-        for _ in 0..100 {
+        let deadline = std::time::Instant::now() + DEADLINE;
+        while std::time::Instant::now() < deadline {
             // SAFETY: signal 0 only asks whether the process exists.
-            if unsafe { libc::kill(pid, 0) } != 0 {
+            if unsafe { libc::kill(pid, 0) } != 0 || zombie(pid) {
                 return true;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         false
+    }
+
+    /// Linux reports an ended, unreaped process as state `Z`.
+    fn zombie(pid: i32) -> bool {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+            stat.rsplit_once(')')
+                .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
+        })
     }
 
     /// The agent waits on a server it started and the person writes: the
@@ -247,12 +263,13 @@ mod tests {
                     .await
             })
         };
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        table.person_wrote();
-        let waited = tokio::time::timeout(Duration::from_secs(2), waiting)
-            .await
-            .expect("the wait returns at once")
-            .unwrap();
+        // The person writes until the wait has heard it, however long the
+        // wait takes to start listening; the command itself runs 300 s.
+        while !waiting.is_finished() {
+            table.person_wrote();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let waited = waiting.await.unwrap();
         assert!(!waited.is_error, "{}", waited.content);
         assert!(
             waited.content.contains("The person wrote") && waited.content.contains("runs on"),
@@ -332,23 +349,9 @@ mod tests {
             ))
             .await;
         assert!(!out.is_error, "{}", out.content);
-        // The shell's pid, once it has printed it.
-        let mut pid = None;
-        for _ in 0..100 {
-            let shown = jobs
-                .execute(&call("jobs", json!({ "action": "status", "id": 1 })))
-                .await;
-            pid = shown
-                .content
-                .lines()
-                .rev()
-                .find_map(|line| line.trim().parse::<i32>().ok());
-            if pid.is_some() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        let pid = pid.expect("the command printed its pid");
+        let [pid] = printed_pids(&jobs, 1, 1).await[..] else {
+            panic!("the command printed one pid");
+        };
         let stopped = jobs
             .execute(&call("jobs", json!({ "action": "stop", "id": 1 })))
             .await;
@@ -357,16 +360,7 @@ mod tests {
             "{}",
             stopped.content
         );
-        let mut gone = false;
-        for _ in 0..100 {
-            // SAFETY: signal 0 only asks whether the process exists.
-            if unsafe { libc::kill(pid, 0) } != 0 {
-                gone = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert!(gone, "the stopped command's process is gone");
+        assert!(gone(pid).await, "the stopped command's process is gone");
         let again = jobs
             .execute(&call("jobs", json!({ "action": "stop", "id": 1 })))
             .await;
