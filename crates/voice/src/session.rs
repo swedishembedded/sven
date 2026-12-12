@@ -50,8 +50,8 @@ impl Capture {
         }
     }
 
-    /// The next chunk of audio, for a test of a source.
-    #[cfg(test)]
+    /// The next chunk of audio, for a test of a source (the recorder, Unix).
+    #[cfg(all(test, unix))]
     pub(crate) async fn next(&mut self) -> Option<Vec<f32>> {
         self.frames.recv().await
     }
