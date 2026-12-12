@@ -18,7 +18,7 @@ use sven_tool_api::{ApprovalPolicy, Tool, ToolCall, ToolCapability, ToolOutput};
 use sven_tools_fs::OutputBufferStore;
 use tokio::sync::Mutex;
 
-use super::jobs::{JobTable, JobView};
+use super::jobs::{JobTable, JobView, Waited};
 
 /// Lines of a job's output a status shows.
 const TAIL_LINES: usize = 40;
@@ -76,8 +76,8 @@ impl Tool for JobsTool {
     fn description(&self) -> &str {
         "The commands this session runs in the background (`shell` with background): `list` them, \
          show one with the end of its output (`status`), `wait` for one to end (`timeout_secs`, \
-         none for until it ends), or `stop` one (kills it and everything it started). They end \
-         with the session."
+         none for until it ends or the person writes), or `stop` one (kills it and everything it \
+         started). You are told when one ends. They end with the session."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -137,7 +137,17 @@ impl Tool for JobsTool {
                     .filter(|secs| *secs > 0)
                     .map(Duration::from_secs);
                 match self.jobs.wait(id, limit).await {
-                    Some(job) => ToolOutput::ok(&call.id, self.shown(&job).await),
+                    Some((job, Waited::PersonWrote)) => ToolOutput::ok(
+                        &call.id,
+                        format!(
+                            "The person wrote while you waited; job {id} runs on, and you are told \
+                             when it ends. Answer them first.\n{}",
+                            self.shown(&job).await
+                        ),
+                    ),
+                    Some((job, Waited::Ended | Waited::Limit)) => {
+                        ToolOutput::ok(&call.id, self.shown(&job).await)
+                    }
                     None => no_such(id),
                 }
             }
@@ -173,12 +183,102 @@ mod tests {
     }
 
     fn session() -> (ShellTool, JobsTool) {
+        let (shell, jobs, _) = session_with_table();
+        (shell, jobs)
+    }
+
+    fn session_with_table() -> (ShellTool, JobsTool, Arc<JobTable>) {
         let buffers = Arc::new(Mutex::new(OutputBufferStore::default()));
         let jobs = Arc::new(JobTable::new());
         let shell = ShellTool::default()
             .with_buffers(Arc::clone(&buffers), true)
             .with_jobs(Arc::clone(&jobs));
-        (shell, JobsTool::new(jobs, buffers))
+        (shell, JobsTool::new(Arc::clone(&jobs), buffers), jobs)
+    }
+
+    /// The pids a command printed, one per line, once it has printed `count`.
+    async fn printed_pids(jobs: &JobsTool, id: u32, count: usize) -> Vec<i32> {
+        for _ in 0..100 {
+            let shown = jobs
+                .execute(&call("jobs", json!({ "action": "status", "id": id })))
+                .await;
+            let pids: Vec<i32> = shown
+                .content
+                .lines()
+                .filter_map(|line| line.trim().parse::<i32>().ok())
+                .collect();
+            if pids.len() >= count {
+                return pids;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the command did not print {count} pids");
+    }
+
+    async fn gone(pid: i32) -> bool {
+        for _ in 0..100 {
+            // SAFETY: signal 0 only asks whether the process exists.
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    /// The agent waits on a server it started and the person writes: the
+    /// wait returns at once and says so, so the agent answers them while the
+    /// server runs on.
+    #[tokio::test]
+    async fn a_wait_returns_when_the_person_writes_and_says_the_job_runs_on() {
+        let (shell, jobs, table) = session_with_table();
+        let out = shell
+            .execute(&call(
+                "shell",
+                json!({ "shell_command": "sleep 300", "background": true }),
+            ))
+            .await;
+        assert!(!out.is_error, "{}", out.content);
+        let jobs = Arc::new(jobs);
+        let waiting = {
+            let jobs = Arc::clone(&jobs);
+            tokio::spawn(async move {
+                jobs.execute(&call("jobs", json!({ "action": "wait", "id": 1 })))
+                    .await
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        table.person_wrote();
+        let waited = tokio::time::timeout(Duration::from_secs(2), waiting)
+            .await
+            .expect("the wait returns at once")
+            .unwrap();
+        assert!(!waited.is_error, "{}", waited.content);
+        assert!(
+            waited.content.contains("The person wrote") && waited.content.contains("runs on"),
+            "{}",
+            waited.content
+        );
+        assert!(table.stop(1));
+    }
+
+    /// A background command, and what it started, end with the session that
+    /// started it, however long it would have run.
+    #[tokio::test]
+    async fn a_background_command_and_its_children_end_with_the_session() {
+        let (shell, jobs, table) = session_with_table();
+        let out = shell
+            .execute(&call(
+                "shell",
+                json!({ "shell_command": "sleep 300 & echo $!; echo $$; wait", "background": true }),
+            ))
+            .await;
+        assert!(!out.is_error, "{}", out.content);
+        let pids = printed_pids(&jobs, 1, 2).await;
+        drop((shell, jobs, table));
+        for pid in pids {
+            assert!(gone(pid).await, "process {pid} outlived the session");
+        }
     }
 
     #[tokio::test]

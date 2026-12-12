@@ -221,7 +221,7 @@ The session's background commands (`shell` with `background`).
 |----------|------|
 | `list` | Every job: its number, whether it runs or how it ended, its buffer and command |
 | `status` | One job (`id`) with the last 40 lines of its output |
-| `wait` | Waits for job `id` to end, for `timeout_secs` at most (default: until it ends), then shows it as `status` does |
+| `wait` | Waits for job `id` to end, for `timeout_secs` at most (default: until it ends), then shows it as `status` does. It returns at once when the person writes to the session, saying so; the job runs on |
 | `stop` | Kills job `id` and every process it started |
 
 ### `todo`

@@ -517,9 +517,15 @@ impl SessionController {
 
     /// Steers the turn in flight with the person's `text` (and the files at
     /// `attachments`): delivered at its next safe point, between steps,
-    /// never cutting it off. `false` when the session is over.
+    /// never cutting it off. A wait on a background job is such a point: it
+    /// returns now, so the agent hears them while the job runs on. `false`
+    /// when the session is over.
     pub async fn steer(&self, text: String, attachments: Vec<String>) -> bool {
-        self.session.steer(text, attachments).await
+        let steered = self.session.steer(text, attachments).await;
+        if let Some(jobs) = &self.options.runtime.background_jobs {
+            jobs.person_wrote();
+        }
+        steered
     }
 
     /// Interrupts the turn in flight. `false` when the session is over.

@@ -85,6 +85,18 @@ mod table {
     /// The most ended jobs one session remembers, newest kept.
     const MAX_ENDED_JOBS: usize = 32;
 
+    /// Why a wait on a job returned.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Waited {
+        /// The job ended.
+        Ended,
+        /// Its time limit passed while the job runs on.
+        Limit,
+        /// The person wrote while the agent waited ([`JobTable::person_wrote`]):
+        /// the agent is to hear them, and the job runs on.
+        PersonWrote,
+    }
+
     /// What a listing shows of one job.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct JobView {
@@ -116,6 +128,9 @@ mod table {
         inner: Mutex<Inner>,
         /// Told of every job that ends; none when nobody listens.
         ended: Option<JobEnds>,
+        /// Counts the messages the person wrote, so a wait that began before
+        /// one returns for it.
+        wrote: watch::Sender<u64>,
     }
 
     impl JobTable {
@@ -126,6 +141,7 @@ mod table {
             Self {
                 inner: Mutex::default(),
                 ended: None,
+                wrote: watch::Sender::new(0),
             }
         }
 
@@ -135,6 +151,7 @@ mod table {
             Self {
                 inner: Mutex::default(),
                 ended: Some(ended),
+                wrote: watch::Sender::new(0),
             }
         }
 
@@ -271,20 +288,38 @@ mod table {
             self.lock().jobs.get(&id).map(|job| Self::view(id, job))
         }
 
-        /// Waits up to `limit` (`None`: until it ends) for job `id` to end; the
-        /// job as it then is, `None` when this session has no such job.
-        pub async fn wait(&self, id: u32, limit: Option<Duration>) -> Option<JobView> {
+        /// The person wrote to the session: every wait on a job returns now,
+        /// so the agent hears them while its jobs run on.
+        pub fn person_wrote(&self) {
+            self.wrote
+                .send_modify(|count| *count = count.wrapping_add(1));
+        }
+
+        /// Waits up to `limit` (`None`: until it ends) for job `id` to end,
+        /// returning early when the person writes; the job as it then is and
+        /// why the wait returned, `None` when this session has no such job.
+        pub async fn wait(&self, id: u32, limit: Option<Duration>) -> Option<(JobView, Waited)> {
             let mut ended = self.lock().jobs.get(&id)?.ended.subscribe();
+            // Only a message written from now on ends this wait.
+            let mut wrote = self.wrote.subscribe();
+            wrote.mark_unchanged();
             let until_ended = async {
                 let _ = ended.wait_for(Option::is_some).await;
             };
-            match limit {
-                Some(limit) => {
-                    let _ = tokio::time::timeout(limit, until_ended).await;
+            let until_limit = async {
+                match limit {
+                    Some(limit) => tokio::time::sleep(limit).await,
+                    None => std::future::pending().await,
                 }
-                None => until_ended.await,
-            }
-            self.get(id)
+            };
+            let why = tokio::select! {
+                // A job that ended as the person wrote is reported as ended.
+                biased;
+                () = until_ended => Waited::Ended,
+                Ok(()) = wrote.changed() => Waited::PersonWrote,
+                () = until_limit => Waited::Limit,
+            };
+            self.get(id).map(|job| (job, why))
         }
 
         /// Stops job `id` (kills its process group); whether it was running.
@@ -363,7 +398,8 @@ mod table {
             let id = table.start("make".into(), "buf-1".into(), quick(50, false));
             assert!(table.get(id).unwrap().exit.is_none(), "it runs on");
             assert_eq!(table.running(), 1);
-            let ended = table.wait(id, None).await.unwrap();
+            let (ended, why) = table.wait(id, None).await.unwrap();
+            assert_eq!(why, Waited::Ended);
             assert_eq!(
                 ended.exit.as_ref().map(|e| e.described.as_str()),
                 Some("exit 0")
@@ -385,19 +421,48 @@ mod table {
         async fn a_wait_with_a_limit_returns_while_the_job_still_runs() {
             let table = Arc::new(JobTable::new());
             let id = table.start("sleep".into(), "b".into(), quick(5_000, false));
-            let seen = table
+            let (seen, why) = table
                 .wait(id, Some(Duration::from_millis(20)))
                 .await
                 .unwrap();
+            assert_eq!(why, Waited::Limit);
             assert!(seen.exit.is_none());
             assert!(table.stop(id), "it was running");
             assert!(!table.stop(id), "a stopped job is no longer running");
-            let stopped = table.wait(id, None).await.unwrap();
+            let (stopped, _) = table.wait(id, None).await.unwrap();
             assert_eq!(
                 stopped.exit.map(|e| e.described),
                 Some("stopped".into()),
                 "a wait on it returns"
             );
+        }
+
+        /// The person writes while the agent waits on a job: the wait ends at
+        /// once, so the agent hears them, and the job runs on. A message
+        /// written before a wait does not end that wait.
+        #[tokio::test]
+        async fn a_wait_ends_when_the_person_writes_and_the_job_runs_on() {
+            let table = Arc::new(JobTable::new());
+            let id = table.start("server".into(), "b".into(), quick(5_000, false));
+            let waiting = {
+                let table = Arc::clone(&table);
+                tokio::spawn(async move { table.wait(id, None).await })
+            };
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            table.person_wrote();
+            let (seen, why) = tokio::time::timeout(Duration::from_secs(1), waiting)
+                .await
+                .expect("the wait ends at once")
+                .unwrap()
+                .unwrap();
+            assert_eq!(why, Waited::PersonWrote);
+            assert!(seen.exit.is_none(), "the job runs on");
+            let (_, why) = table
+                .wait(id, Some(Duration::from_millis(30)))
+                .await
+                .unwrap();
+            assert_eq!(why, Waited::Limit, "an earlier message ends no later wait");
+            assert!(table.stop(id));
         }
 
         #[tokio::test]

@@ -103,8 +103,9 @@ own and picks up from the last command it took.
 
 `sven rc` itself takes no input. Like `watch`, it shows what its sessions
 do: one line per message, tool call and finished answer. To write to a
-conversation, attach to it (below). Ctrl-C stops `sven rc` and any answer
-in progress.
+conversation, attach to it (below). Ctrl-C stops `sven rc`, any answer
+in progress and every background command its sessions run, with everything
+those commands started.
 
 One `sven rc` runs every conversation of its directory at once, each a
 session of its own with its own history, model, mode and tool approvals,
@@ -161,7 +162,12 @@ tools directly. The person's own text is not changed. An older host ignores the 
 
 A shell command the agent runs in the background (`shell` with `background`,
 [Tools](../reference/tools.md#shell)) leaves the conversation free while it
-runs; it ends with the session. When it ends, `sven rc` sends `job_ended`
+runs; it ends with the session. While one runs the person can go on
+writing: the agent hears them at its next step, and an agent waiting on the
+command (`jobs` with `wait`) stops waiting at once, the command running on.
+A conversation nobody has written to for a while is let go to free what it
+holds, but never while one of its background commands runs, since that
+would end the command unseen. When it ends, `sven rc` sends `job_ended`
 (`session_id` and `text`, the notice the agent should read: which job, how it
 ended, after how long, and its output buffer), so the server can start a turn
 on it as it would for a `notify` it sent. A server that does not know the
