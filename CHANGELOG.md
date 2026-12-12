@@ -27,6 +27,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- **task**: tasks of one plan started at the same instant no longer fail before they run: `git worktree add` read the entry another `add` was still writing. Adding, removing and pruning worktrees are serialized, and each worktree is named by its own id.
+- **mcp**: a session no longer waits out its whole wait for MCP tools (20 s) when its account's server offers only the tools sven keeps from the model (an account with nothing connected); it starts once a server has listed its tools.
 - **rc**: a conversation whose background command still runs is no longer let go after 10 minutes without a message, or to make room on a full host: letting it go killed the command without anyone hearing of it. It is let go once its last command has ended and it has been idle for that long.
 
 ## [7.7.0] - 2026-12-10
