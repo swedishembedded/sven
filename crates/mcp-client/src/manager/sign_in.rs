@@ -110,6 +110,26 @@ impl McpManager {
         self.allow_interactive_oauth
     }
 
+    /// Lets a person paste the address their browser ended on into the next
+    /// sign-in of `server` that starts by itself (when it answers 401): for a
+    /// machine whose browser is elsewhere, which cannot come back to sven on
+    /// its own. Send the pasted address to the returned sender once the
+    /// sign-in page is shown; one that is not of this sign-in is refused and
+    /// the wait goes on.
+    pub fn offer_pasted_address(&self, server: &str) -> mpsc::Sender<String> {
+        let (sender, receiver) = mpsc::channel(4);
+        self.pasted_receivers().insert(server.to_owned(), receiver);
+        sender
+    }
+
+    fn pasted_receivers(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, mpsc::Receiver<String>>> {
+        self.pasted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Replaces what opens the page of a sign-in the manager starts (the
     /// person's browser by default), for an embedding host that shows it
     /// another way, and for tests that must not open one.
@@ -228,6 +248,7 @@ impl McpManager {
 
     /// Stop using server `name` (just removed from a configuration file).
     pub async fn remove_server(self: &Arc<Self>, name: &str) {
+        self.pasted_receivers().remove(name);
         self.disconnect(name).await;
         self.config.write().await.remove(name);
         self.servers.write().await.remove(name);
@@ -264,7 +285,8 @@ impl McpManager {
                 }
             });
         };
-        self.sign_in_with(server, challenge, &present, None).await
+        let pasted = self.pasted_receivers().remove(server);
+        self.sign_in_with(server, challenge, &present, pasted).await
     }
 
     async fn sign_in_with(

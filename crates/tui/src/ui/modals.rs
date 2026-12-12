@@ -165,9 +165,11 @@ impl QuestionModalView<'_> {
 
         let modal_w = (area.width.saturating_sub(8)).clamp(20, 80);
         let current_question = self.questions.get(self.current_q);
+        let opens_on_accept = current_question
+            .is_some_and(|q| q.options.iter().any(|o| o == sven_vocab::LINK_ACCEPT));
         let link_lines = self
             .link
-            .map(|url| link_lines(url, usize::from(modal_w.saturating_sub(2))))
+            .map(|url| link_lines(url, usize::from(modal_w.saturating_sub(2)), opens_on_accept))
             .unwrap_or_default();
         let content_rows = if let Some(q) = current_question {
             1 + 1 + link_lines.len() as u16 + q.options.len() as u16 + 1 + 1 + 2

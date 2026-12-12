@@ -41,7 +41,8 @@ pub mod served_skills;
 pub use auth::TokenStore;
 pub use bridge::{ForwardedTool, McpTool};
 pub use callback::{
-    bind_loopback, open_browser, sign_in_link, wait_showing, Redirect, CALLBACK_TIMEOUT,
+    bind_loopback, browser_may_be_elsewhere, open_browser, over_ssh, over_ssh_with, sign_in_link,
+    wait_showing, Redirect, CALLBACK_TIMEOUT,
 };
 pub use config::{
     McpOAuthConfig, McpServerConfig, McpServers, McpToolPolicy, McpTransport, SpawnRestriction,

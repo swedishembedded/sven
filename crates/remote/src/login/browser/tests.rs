@@ -12,7 +12,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use sven_test_support::http::Bound;
 
-use super::{over_ssh, Terminal};
+use super::Terminal;
 use crate::login::pkce::challenge_of;
 use crate::login::tests::{json, mock_on, Canned, Mock};
 use crate::login::{identity_in, sign_in_with, MachineIdentity, RemoteLogin, SignInOptions};
@@ -352,15 +352,6 @@ async fn new_endpoints_on_another_origin_are_refused_before_anything_is_sent() {
         assert!(message.contains("same origin"), "{field}: {message}");
         assert!(token_requests(&s).is_empty(), "{field}");
     }
-}
-
-#[test]
-fn a_remote_shell_prefers_a_pasted_code() {
-    let with = |set: &'static str| move |name: &str| (name == set).then(|| "10.0.0.1".to_string());
-    assert!(over_ssh(with("SSH_CONNECTION")));
-    assert!(over_ssh(with("SSH_TTY")));
-    assert!(!over_ssh(|_| None));
-    assert!(!over_ssh(|_| Some(String::new())));
 }
 
 /// Waiting for a callback that never comes ends with the sign-in, not never.

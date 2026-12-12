@@ -412,7 +412,9 @@ runs elsewhere (SSH, a container), it cannot come back to sven on its own:
 after signing in, copy the address the browser ends on (it starts with
 `sven://` or `http://127.0.0.1:5598/callback?code=`, and the page may say it
 cannot be reached) and paste it into the terminal. The sign-in is kept for
-every later run, the TUI's included.
+every later run, the TUI's included. When the agent asks to connect a server
+(`connector_auth`) from such a shell, the same address is asked for as a
+question in the session itself.
 
 ### The server refuses the sign-in
 

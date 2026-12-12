@@ -98,6 +98,9 @@ pub struct McpManager {
     allow_interactive_oauth: bool,
     /// What shows a sign-in page to the person ([`Self::set_page_opener`]).
     page_opener: std::sync::RwLock<PageOpener>,
+    /// Receivers of addresses a person pastes into a sign-in that is about to
+    /// start ([`Self::offer_pasted_address`]), by server.
+    pasted: std::sync::Mutex<HashMap<String, mpsc::Receiver<String>>>,
     /// Servers' `list_changed` notifications.
     changed_tx: mpsc::Sender<(String, ListChanged)>,
     changed_rx: Mutex<Option<mpsc::Receiver<(String, ListChanged)>>>,
@@ -137,6 +140,7 @@ impl McpManager {
             tool_generation: watch::Sender::new(0),
             allow_interactive_oauth,
             page_opener: std::sync::RwLock::new(Arc::new(crate::callback::open_browser)),
+            pasted: std::sync::Mutex::new(HashMap::new()),
             changed_tx,
             changed_rx: Mutex::new(Some(changed_rx)),
         })

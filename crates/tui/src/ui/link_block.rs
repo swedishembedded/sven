@@ -23,11 +23,18 @@ fn host_of(url: &str) -> &str {
     authority.rsplit('@').next().unwrap_or(authority)
 }
 
-/// The lines for `url` within `width` columns.
-pub(super) fn link_lines(url: &str, width: usize) -> Vec<Line<'static>> {
+/// The lines for `url` within `width` columns. `opens_on_accept`: the page
+/// is opened for the person when they accept, which the block says; a page
+/// shown only to be copied (where their browser is elsewhere) says so instead.
+pub(super) fn link_lines(url: &str, width: usize, opens_on_accept: bool) -> Vec<Line<'static>> {
     let width = width.max(8);
     let dim = Style::default().fg(Color::DarkGray);
-    let mut lines = vec![Line::from(Span::styled("Opens only if you accept:", dim))];
+    let heading = if opens_on_accept {
+        "Opens only if you accept:"
+    } else {
+        "Page to open:"
+    };
+    let mut lines = vec![Line::from(Span::styled(heading, dim))];
     let chars: Vec<char> = url.chars().collect();
     lines.extend(chars.chunks(width).map(|chunk| {
         Line::from(Span::styled(
@@ -71,13 +78,13 @@ mod tests {
     #[test]
     fn the_whole_address_and_its_host_are_shown_and_punycode_is_warned_about() {
         let url = "https://user@example.com/settings/connectors/connect/0123";
-        let shown = text(&link_lines(url, 20));
+        let shown = text(&link_lines(url, 20, true));
         let rejoined: String = shown[1..shown.len() - 2].concat();
         assert_eq!(rejoined, url);
         assert!(shown.contains(&"Host: example.com".to_string()));
         assert!(!shown.iter().any(|l| l.starts_with("Warning")));
 
-        let shown = text(&link_lines("https://xn--pple-43d.com/x", 60));
+        let shown = text(&link_lines("https://xn--pple-43d.com/x", 60, true));
         assert!(shown.iter().any(|l| l.starts_with("Warning")));
     }
 }

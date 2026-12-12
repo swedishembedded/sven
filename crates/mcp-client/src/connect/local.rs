@@ -38,6 +38,11 @@ pub type AddressRule = fn(&Url) -> Result<(), String>;
 const MAX_FOUND: usize = 8;
 /// A server that does not answer discovery in this time is not found.
 const DISCOVERY_WITHIN: Duration = Duration::from_secs(20);
+/// How often the server's status is read for the sign-in page's address.
+const LINK_POLL: Duration = Duration::from_millis(100);
+/// How long a pasted address is given to sign in before the person is asked
+/// to paste again.
+const PASTE_GRACE: Duration = Duration::from_millis(300);
 /// Where a bare host keeps its MCP endpoint, in the order tried.
 const ENDPOINT_PATHS: [&str; 3] = ["/mcp", "/api/mcp", "/"];
 
@@ -66,6 +71,10 @@ pub struct LocalSettings {
     pub config_file: Option<PathBuf>,
     /// The new server's sign-in settings (its callback, for one).
     pub oauth: Option<McpOAuthConfig>,
+    /// Whether the person is also asked to paste the address their browser
+    /// ended on, because it is probably on another machine (in a container,
+    /// or over SSH) and cannot come back to sven on its own.
+    pub offer_paste: bool,
 }
 
 impl Default for LocalSettings {
@@ -74,6 +83,7 @@ impl Default for LocalSettings {
             address_rule: public_https,
             config_file: None,
             oauth: None,
+            offer_paste: crate::callback::browser_may_be_elsewhere(),
         }
     }
 }
@@ -317,8 +327,14 @@ impl ConnectorProvider for LocalProvider {
             PromptAnswer::Accept => {}
         }
         let connected = match existing {
-            Some(_) => self.reconnect(&name).await,
-            None => self.add(&config_file, &name, &url).await?,
+            Some(_) => {
+                self.pasting_meanwhile(&name, person, self.reconnect(&name))
+                    .await
+            }
+            None => {
+                self.pasting_meanwhile(&name, person, self.add(&config_file, &name, &url))
+                    .await?
+            }
         };
         match connected {
             Ok(tools) => Ok(ConnectOutcome::Connected {
@@ -371,6 +387,60 @@ impl LocalProvider {
                 crate::callback::CALLBACK_TIMEOUT + Duration::from_secs(30),
             )
             .await
+    }
+
+    /// Runs `work` (a sign-in the person does in a browser), and, where that
+    /// browser is probably elsewhere, asks the person to paste the address it
+    /// ends on once the sign-in page is shown. The question is dropped, which
+    /// withdraws it, when `work` ends.
+    async fn pasting_meanwhile<T>(
+        &self,
+        name: &str,
+        person: &dyn PersonPrompt,
+        work: impl std::future::Future<Output = T>,
+    ) -> T {
+        if !self.settings.offer_paste {
+            return work.await;
+        }
+        let pasted = self.manager.offer_pasted_address(name);
+        let mut work = std::pin::pin!(work);
+        let mut paste = std::pin::pin!(self.paste_loop(name, &pasted, person));
+        let mut asking = true;
+        loop {
+            tokio::select! {
+                result = &mut work => return result,
+                () = &mut paste, if asking => asking = false,
+            }
+        }
+    }
+
+    /// Asks the person to paste until they will not. A pasted address that is
+    /// not of this sign-in signs in nothing, so the person is asked again.
+    async fn paste_loop(
+        &self,
+        name: &str,
+        pasted: &tokio::sync::mpsc::Sender<String>,
+        person: &dyn PersonPrompt,
+    ) {
+        let link = loop {
+            let statuses = self.manager.server_statuses().await;
+            let shown = statuses.iter().find_map(|s| match &s.status {
+                ServerStatus::NeedsAuth { auth_url } if s.name == name && !auth_url.is_empty() => {
+                    Some(auth_url.clone())
+                }
+                _ => None,
+            });
+            if let Some(link) = shown {
+                break link;
+            }
+            tokio::time::sleep(LINK_POLL).await;
+        };
+        while let Some(address) = person.paste_address(&link).await {
+            if pasted.send(address).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(PASTE_GRACE).await;
+        }
     }
 
     /// Takes back an attempt that did not connect, so it leaves no entry,

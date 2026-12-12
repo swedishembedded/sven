@@ -7,6 +7,7 @@ crates/bootstrap/tests/it/live_ui_test_dispatch.rs	SVEN_UI_TEST_LIVE
 crates/chain/tests/processes.rs	<WRITER_LOG>
 crates/ci/src/template.rs	<key>
 crates/config/src/document.rs	<name>
+crates/mcp-client/src/callback.rs	<name>
 crates/mcp-client/src/connection.rs	PATH
 crates/model-drivers/src/aws.rs	AWS_ACCESS_KEY_ID
 crates/model-drivers/src/aws.rs	AWS_DEFAULT_REGION
@@ -17,7 +18,6 @@ crates/model-drivers/src/brain_local.rs	XDG_RUNTIME_DIR
 crates/model-drivers/src/config_tests.rs	<k>
 crates/model-drivers/src/lib.rs	SVEN_MOCK_RESPONSES
 crates/model-drivers/src/lib.rs	XDG_CONFIG_HOME
-crates/remote/src/login/browser.rs	<name>
 crates/tools-android/src/tool.rs	SVEN_ANDROID_SERIAL
 crates/tools-exec/src/lineage.rs	<PARENT_ENV>
 crates/tools-exec/src/search_path.rs	PATH

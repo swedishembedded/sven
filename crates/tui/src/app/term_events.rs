@@ -522,7 +522,7 @@ impl App {
             }
 
             // A question with a link: `o` accepts it, which opens the page.
-            KeyCode::Char('o') if !modal.other_selected && modal.link().is_some() => {
+            KeyCode::Char('o') if !modal.other_selected && modal.offers_accept() => {
                 if modal.accept_link() {
                     let modal = self.ui.question_modal.take().unwrap();
                     modal.finish();

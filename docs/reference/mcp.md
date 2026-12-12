@@ -164,9 +164,12 @@ whatever the approval mode, with the server's host first, and answered
   your user configuration (tool policy `ask`), opens your browser to sign in,
   and keeps the credential in `mcp-oauth.json`. Only https addresses on the
   public internet are connected. A declined or failed attempt leaves no
-  entry, server or credential; if your browser is on another machine, run
-  `sven mcp add --local <name> <url>` there and paste the address back as for
-  [`sven mcp auth`](../guides/troubleshooting.md#signing-in-from-a-remote-shell-or-a-container).
+  entry, server or credential. Over SSH or in a container, where the browser
+  cannot come back to sven, a second question shows the sign-in page and asks
+  you to paste the address the browser ends on (as for
+  [`sven mcp auth`](../guides/troubleshooting.md#signing-in-from-a-remote-shell-or-a-container));
+  it goes away when the sign-in finishes some other way, and an address of
+  another sign-in signs in nothing and is asked for again.
 - With nobody to ask (a headless run, `sven acp serve`, a parked session) the
   call ends at once with `authentication_required`.
 

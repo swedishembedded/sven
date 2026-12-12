@@ -64,18 +64,10 @@ impl StdTerminal {
     }
 }
 
-/// Whether `lookup` says this shell runs over SSH, where a browser on this
-/// machine (if any) is not the person's.
-fn over_ssh(lookup: impl Fn(&str) -> Option<String>) -> bool {
-    ["SSH_CONNECTION", "SSH_TTY"]
-        .into_iter()
-        .any(|name| lookup(name).is_some_and(|value| !value.is_empty()))
-}
-
 #[async_trait(?Send)]
 impl Terminal for StdTerminal {
     fn prefers_paste(&self) -> bool {
-        self.no_browser || over_ssh(|name| std::env::var(name).ok())
+        self.no_browser || sven_mcp_client::over_ssh()
     }
 
     fn open_browser(&self, url: &str) -> bool {

@@ -134,6 +134,15 @@ pub enum PromptAnswer {
 #[async_trait]
 pub trait PersonPrompt: Send + Sync {
     async fn ask(&self, prompt: ConnectPrompt) -> PromptAnswer;
+
+    /// Asks the person, whose browser is on another machine, to sign in on
+    /// the page `link` and paste the address it ends on. `None` when they do
+    /// not (or there is nobody). The question stays open until it is
+    /// answered or this future is dropped: a sign-in that finishes some other
+    /// way withdraws it that way.
+    async fn paste_address(&self, _link: &str) -> Option<String> {
+        None
+    }
 }
 
 /// Finds servers and connects one with the person's consent.

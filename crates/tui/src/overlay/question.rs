@@ -122,6 +122,14 @@ impl QuestionModal {
         self.link.as_ref()
     }
 
+    /// Whether the current question has an [`LINK_ACCEPT`] option, which the
+    /// `o` key chooses.
+    pub fn offers_accept(&self) -> bool {
+        self.questions
+            .get(self.current_q)
+            .is_some_and(|q| q.options.iter().any(|o| o == LINK_ACCEPT))
+    }
+
     /// Chooses the [`LINK_ACCEPT`] option of the current question and
     /// submits it (the `o` key). Whether all questions are answered; `false`
     /// without such an option.

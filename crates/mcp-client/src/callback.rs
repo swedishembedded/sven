@@ -223,6 +223,28 @@ pub async fn wait_showing(
     })?
 }
 
+/// Whether `lookup` says this shell runs over SSH, where a browser on this
+/// machine (if any) is not the person's.
+pub fn over_ssh_with(lookup: impl Fn(&str) -> Option<String>) -> bool {
+    ["SSH_CONNECTION", "SSH_TTY"]
+        .into_iter()
+        .any(|name| lookup(name).is_some_and(|value| !value.is_empty()))
+}
+
+/// Whether this shell runs over SSH ([`over_ssh_with`] on the environment).
+#[must_use]
+pub fn over_ssh() -> bool {
+    over_ssh_with(|name| std::env::var(name).ok())
+}
+
+/// Whether the person's browser is probably on another machine than sven: in
+/// a container, or over SSH. A sign-in there cannot come back on its own, so
+/// the person is offered to paste the address the browser ends on.
+#[must_use]
+pub fn browser_may_be_elsewhere() -> bool {
+    running_in_container() || over_ssh()
+}
+
 /// Detect if we are running inside a container (Docker, Podman, etc.).
 ///
 /// When in a container, the sven:// protocol handler (installed on the host)
@@ -543,6 +565,16 @@ fn not_found_html() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_remote_shell_is_one_with_an_ssh_connection_or_terminal() {
+        let with =
+            |set: &'static str| move |name: &str| (name == set).then(|| "10.0.0.1".to_string());
+        assert!(over_ssh_with(with("SSH_CONNECTION")));
+        assert!(over_ssh_with(with("SSH_TTY")));
+        assert!(!over_ssh_with(|_| None));
+        assert!(!over_ssh_with(|_| Some(String::new())));
+    }
 
     #[test]
     fn the_sign_in_address_is_alone_on_its_own_line() {

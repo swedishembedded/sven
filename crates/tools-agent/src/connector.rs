@@ -112,6 +112,47 @@ impl PersonPrompt for CallPerson<'_> {
             Err(_) => PromptAnswer::Decline,
         }
     }
+
+    /// A free-text question (nothing but "Other") that shows the sign-in page.
+    /// It is dropped with this future, which withdraws it from the surface.
+    async fn paste_address(&self, link: &str) -> Option<String> {
+        let Person::Asked(questions) = self.person else {
+            return None;
+        };
+        let (answer_tx, answer_rx) = oneshot::channel();
+        let request = QuestionRequest {
+            id: format!("connector-paste:{}", self.call_id),
+            questions: vec![Question {
+                prompt: paste_text(link),
+                options: Vec::new(),
+                allow_multiple: false,
+            }],
+            link: Some(LinkToOpen {
+                url: link.to_owned(),
+            }),
+            answer_tx,
+        };
+        questions.send(request).await.ok()?;
+        pasted_address(&answer_rx.await.ok()?)
+    }
+}
+
+/// What a person is asked when their browser is elsewhere.
+fn paste_text(link: &str) -> String {
+    format!(
+        "Is your browser on another machine? Open this page there and sign in:\n{link}\n\
+         then paste the address it ends on (it starts with sven:// or http://127.0.0.1, and \
+         the page may say it cannot be reached). If you sign in on this machine, do nothing."
+    )
+}
+
+/// The address in a person's answer to [`paste_text`]: the dialog's "Other:"
+/// answer or the answer as sent, when it is one word with a scheme; nothing
+/// for a cancelled question or nobody's answer.
+fn pasted_address(answer: &str) -> Option<String> {
+    let text = chosen_option(answer).trim();
+    let text = text.strip_prefix("Other:").unwrap_or(text).trim();
+    (text.contains("://") && !text.contains(char::is_whitespace)).then(|| text.to_owned())
 }
 
 fn source_name(source: Source) -> &'static str {
@@ -544,6 +585,53 @@ mod tests {
         let tool = ConnectorAuthTool::new(Fake::new(None), Person::Asked(tx));
         let out = json_of(&tool.execute(&call(json!({"connector": "x"}))).await);
         assert_eq!(out["state"], "unavailable");
+    }
+
+    /// Spec: a person whose browser is elsewhere is asked a free-text
+    /// question that shows the sign-in page; what they paste is an address,
+    /// and a cancelled question or nobody's answer is none.
+    #[tokio::test]
+    async fn an_address_is_asked_for_as_free_text_with_the_page_and_read_from_the_answer() {
+        for (answer, expected) in [
+            (
+                "Q: x\nA: Other: sven://sven.mcp/callback?code=1&state=2",
+                Some("sven://sven.mcp/callback?code=1&state=2"),
+            ),
+            (
+                "http://127.0.0.1:5598/callback?code=1&state=2",
+                Some("http://127.0.0.1:5598/callback?code=1&state=2"),
+            ),
+            (
+                "The user cancelled the question. Proceed with your best judgement.",
+                None,
+            ),
+            (NO_USER_ANSWER, None),
+            ("Other: not an address", None),
+        ] {
+            let (person, asked) = person_answering(answer);
+            let pasted = CallPerson {
+                person: &person,
+                call_id: "c",
+            }
+            .paste_address("https://auth.example/authorize?state=2")
+            .await;
+            assert_eq!(pasted.as_deref(), expected, "{answer}");
+            let asked = asked.lock().unwrap();
+            let [(options, prompt, link)] = asked.as_slice() else {
+                panic!("one question expected");
+            };
+            assert!(options.is_empty(), "free text only");
+            assert!(prompt.contains("https://auth.example/authorize?state=2"));
+            assert_eq!(
+                link.as_ref().map(|l| l.url.as_str()),
+                Some("https://auth.example/authorize?state=2")
+            );
+        }
+        let nobody = CallPerson {
+            person: &Person::Nobody,
+            call_id: "c",
+        };
+        assert_eq!(nobody.paste_address("https://auth.example/x").await, None);
     }
 
     #[test]
