@@ -6,7 +6,7 @@
 //! `task` tool: worktrees, three-way integration, kept branches.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,7 +39,10 @@ type Edit = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 #[derive(Default)]
 struct Children {
     edits: HashMap<String, Edit>,
-    delays: HashMap<String, Duration>,
+    /// Tasks that finish only once a file of the parent's tree reads the
+    /// given text: an earlier task's change has been integrated. An ordering
+    /// on outcomes, never on how fast the machine is.
+    after: HashMap<String, (PathBuf, &'static str)>,
     /// Tasks that must all have started before any of them may finish.
     rendezvous: Option<Arc<tokio::sync::Barrier>>,
 }
@@ -58,8 +61,14 @@ impl ChildRunner for Children {
                 .await
                 .expect("the children did not run at the same time");
         }
-        if let Some(delay) = self.delays.get(&id) {
-            tokio::time::sleep(*delay).await;
+        if let Some((file, text)) = self.after.get(&id) {
+            tokio::time::timeout(Duration::from_secs(120), async {
+                while std::fs::read_to_string(file).ok().as_deref() != Some(*text) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the earlier task's change never reached the parent's tree");
         }
         match self.edits.get(&id).expect("an edit per task")(&args.workdir) {
             Ok(()) => ToolOutput::ok(&args.call_id, format!("{id} finished")),
@@ -274,13 +283,18 @@ async fn a_dependent_task_starts_from_a_tree_holding_its_prerequisite() {
 async fn a_conflicting_pair_integrates_exactly_the_first_and_names_the_others_branch() {
     let fx = Fixture::new();
     let children = Children {
-        // Both rewrite the line of a file neither owns; `b` finishes later.
+        // Both rewrite the line of a file neither owns. Both start from the
+        // same tree (neither finishes before both have started), and `b`
+        // finishes once `a`'s change is in the parent's tree.
         edits: HashMap::from([
             ("a".into(), writes("shared.txt", "ONE\ntwo\nthree\n")),
             ("b".into(), writes("shared.txt", "uno\ntwo\nthree\n")),
         ]),
-        delays: HashMap::from([("b".into(), Duration::from_millis(1500))]),
-        ..Children::default()
+        after: HashMap::from([(
+            "b".into(),
+            (fx.repo.path().join("shared.txt"), "ONE\ntwo\nthree\n"),
+        )]),
+        rendezvous: Some(Arc::new(tokio::sync::Barrier::new(2))),
     };
     let tool = fx.tool(children, passing());
     let (_, result) = submit(
@@ -288,8 +302,8 @@ async fn a_conflicting_pair_integrates_exactly_the_first_and_names_the_others_br
         json!({"tasks": [task("a", "a.py", &[]), task("b", "b.py", &[])]}),
     )
     .await;
-    assert_eq!(status_of(&result, "a"), "integrated");
-    assert_eq!(status_of(&result, "b"), "conflict");
+    assert_eq!(status_of(&result, "a"), "integrated", "{result}");
+    assert_eq!(status_of(&result, "b"), "conflict", "{result}");
     assert_eq!(fx.read("shared.txt"), "ONE\ntwo\nthree\n");
     let branch = result["tasks"][1]["branch"]
         .as_str()
@@ -320,11 +334,14 @@ async fn a_failed_child_skips_its_dependents_but_not_unrelated_tasks() {
     .await;
     assert_eq!(status_of(&result, "a"), "failed");
     assert_eq!(status_of(&result, "b"), "skipped");
-    assert_eq!(status_of(&result, "c"), "integrated");
-    assert!(result["tasks"][0]["report"]
-        .as_str()
-        .unwrap()
-        .contains("could not build a"));
+    assert_eq!(status_of(&result, "c"), "integrated", "{result}");
+    assert!(
+        result["tasks"][0]["report"]
+            .as_str()
+            .unwrap()
+            .contains("could not build a"),
+        "{result}"
+    );
     assert!(result["tasks"][1]["report"]
         .as_str()
         .unwrap()

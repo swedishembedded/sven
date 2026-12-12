@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! Spec: how a graph is run. Children are scripted; time is real but short.
+//! Spec: how a graph is run. Children are scripted and hold on tokio's paused
+//! clock, so concurrency and time limits never depend on the machine's speed.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -93,7 +94,7 @@ async fn run(script: &Script, plan: &Plan, parallel: usize) -> Vec<(String, Stat
     .collect()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn independent_tasks_run_at_the_same_time_and_all_integrate() {
     let script = Script {
         hold: Duration::from_millis(50),
@@ -110,7 +111,7 @@ async fn independent_tasks_run_at_the_same_time_and_all_integrate() {
     assert_eq!(script.most_live.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn no_more_than_max_parallel_run_at_once() {
     let script = Script {
         hold: Duration::from_millis(20),
@@ -121,7 +122,7 @@ async fn no_more_than_max_parallel_run_at_once() {
     assert_eq!(script.most_live.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_task_starts_only_after_its_prerequisite_has_integrated() {
     let script = Script {
         hold: Duration::from_millis(20),
@@ -134,7 +135,7 @@ async fn a_task_starts_only_after_its_prerequisite_has_integrated() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_task_that_does_not_integrate_skips_everything_downstream_of_it() {
     let script = Script {
         status: HashMap::from([("a".to_string(), Status::Conflict)]),
@@ -163,7 +164,7 @@ async fn a_task_that_does_not_integrate_skips_everything_downstream_of_it() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_child_past_its_time_is_failed_and_not_integrated() {
     let script = Script {
         hold: Duration::from_secs(30),

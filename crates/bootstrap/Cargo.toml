@@ -93,6 +93,9 @@ memory = ["dep:sven-memory", "dep:sven-memory-api", "dep:sven-memory-sqlite"]
 gdb = ["sven-tools-gdb/mi"]
 
 [dev-dependencies]
+# Paused time: the scheduler tests order and bound their scripted children
+# on tokio's clock, never on the machine's speed.
+tokio = { workspace = true, features = ["test-util"] }
 serde_yaml = { workspace = true }
 # The sven service's model list and invocations, faked, for OCR models a
 # session of the service reaches.
