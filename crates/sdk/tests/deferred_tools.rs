@@ -93,6 +93,7 @@ async fn a_deferred_request_carries_the_core_tools_only() {
             "grep",
             "read_file",
             "shell",
+            "skill",
             "todo",
             "tools",
             "write_file"
@@ -133,12 +134,13 @@ async fn a_loaded_tool_joins_the_next_request_after_the_core_tools() {
         "loaded tools follow the core tools in load order: {names:?}"
     );
     assert_eq!(
-        &names[..7],
+        &names[..8],
         [
             "edit_file",
             "grep",
             "read_file",
             "shell",
+            "skill",
             "todo",
             "tools",
             "write_file"

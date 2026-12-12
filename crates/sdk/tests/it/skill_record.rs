@@ -129,7 +129,7 @@ async fn a_skill_of_an_origin_the_host_does_not_allow_is_not_loadable() {
     assert_eq!(loaded, ["ours"], "only the project's own skill loads");
     let refused = serde_json::to_string(&trajectory).expect("serializes");
     assert!(
-        refused.contains(r#"skill \"above\" not found"#),
+        refused.contains(r#"\"above\" is not a skill"#),
         "the other is unknown to the session"
     );
 }
