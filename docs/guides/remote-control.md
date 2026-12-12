@@ -83,6 +83,12 @@ again. `sven mcp list` shows whether `connectors` connects.
 `mcp_servers.connectors` in your configuration replaces it, and
 `connectors: {enabled: false}` turns it off.
 
+An agent can ask you to connect an account from a conversation (the
+`connector_find` and `connector_auth` tools): the question comes with the page
+of the server to decide on, the same question as any other with the one
+address in it, and answering it `accept` or `decline` is all `sven rc`
+passes on. Nothing is connected until you decide on the server's own page.
+
 ## Take sessions
 
 ```bash
@@ -361,6 +367,9 @@ its own that it never shares. Two walls keep a hosted host to itself:
 - **Its tools.** Its sessions have only tools that never run anything on
   the machine the host runs on: web search, web fetch, finding skills,
   running models at its server (`models`, `model_schema`, `run_model`),
+  asking the person to connect an account (`connector_find`,
+  `connector_auth`: the person decides on a page of the server, nothing
+  runs here),
   sub-agents held to the same list, and reading documents
   (`document_locate`, `document_convert`). It is an allow list: any other
   tool, including one added to sven later, is never offered. MCP servers in

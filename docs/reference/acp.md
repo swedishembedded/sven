@@ -155,6 +155,14 @@ id, answer}` from a client, or the server's `answer_question` command. A
 within ten minutes gets the agent the answer it gets with nobody there, so a
 turn never waits for good.
 
+A question may carry a page to open: the `Question` event then has a `link`
+`{url}` beside `id` and `questions` (the field is absent on any other
+question, which is told exactly as before). It is how the agent asks you to
+connect an account (the page is your server's own, never a service's). Show the
+whole address, open it only when the person accepts, and answer the question
+with `accept` or `decline`. A client that does not know `link` still shows the
+question as text, its two options and the address in it, and works.
+
 What a person does to a conversation besides writing to it goes to the
 server, done as from its own interface: `sven/conversation/update`
 `{sessionId, title?, autoApprove?}`, `sven/conversation/delete`

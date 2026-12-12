@@ -223,6 +223,27 @@ the events:
    catches a missed one: a renderer you skip silently drops the event on that
    surface.
 
+## Ask the person to open a page
+
+A question may carry a page to open (`QuestionRequest.link`, told as
+`SessionEvent::Question { link }`, answered `LINK_ACCEPT` or `LINK_DECLINE`):
+the way an agent asks the person to connect an account or approve something
+that happens on a page, with no new `SessionEvent` variant.
+
+1. The asker builds the `QuestionRequest` with `link: Some(LinkToOpen { url })`
+   and reads the answer with `chosen_option` (`sven-tools-agent`): exactly
+   `accept` agrees, `NO_USER_ANSWER` is nobody, anything else declines. The
+   prompt states where the page is and what it does; the model's own text is
+   never in it (`ConnectPrompt` is typed).
+2. Every surface that draws questions shows the whole address and opens it only
+   after `accept`: the TUI modal (`overlay/question.rs`, `ui/link_block.rs`;
+   the opener is injected in tests), `sven rc` (`remote/src/host/questions.rs`
+   copies `link` into the event), the web chat and the editor extension from
+   the event. A surface that does not know the field still shows the question
+   as text with its two options.
+3. A frontend reading `SessionEvent::Question` with a struct pattern names
+   `link` or `..`.
+
 ## Add identity, tenancy or auth
 
 1. `Principal` in `hsm/src/context.rs`; stamped into `AuditRecord`.

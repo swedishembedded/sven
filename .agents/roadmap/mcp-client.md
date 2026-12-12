@@ -22,11 +22,21 @@ Decisions that hold: `rmcp` types stay inside `crates/mcp-client`; the
 policy is an immutable value checked at listing and at execution; `--hosted`
 connects only to servers its launcher names, never stdio; a headless sign-in
 never opens a browser and ends the call with `authentication_required`.
+The agent asks the person to connect a server with `connector_find` and
+`connector_auth` (the question path with a typed `link`, an account provider
+and a local one, documented in `docs/reference/mcp.md`); the person's answer is
+the only consent and no approval mode stands in for it.
 
 ## Not started (outside this release)
 
 - `input_required` answered through the session's question path (sven
-  advertises neither elicitation nor sampling, so a server cannot ask).
+  advertises neither elicitation nor sampling, so a server cannot ask). Asking
+  to connect a server does not need it: the agent's tools do. Whoever takes it
+  up should know that the TS SDK 2.4.0 builds a 2026-07-28 URL elicitation as
+  `{mode: "url", message, url}` with no `elicitationId`, while the vendored
+  rmcp 3.8.0's `ElicitRequestParams::UrlElicitationParams` requires one
+  (`third_party/rmcp/src/model.rs`), so it would fail to decode what that SDK
+  sends without a second rmcp patch.
 - `ttlMs` used to skip refetching a fresh list; large resources kept as
   artifacts instead of inlined.
 - An inspector you act from (today a read-only pager; acting is `/mcp`).

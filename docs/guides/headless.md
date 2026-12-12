@@ -282,7 +282,10 @@ available to answer this question. Proceed on your best judgement and state the
 assumption you made."). Confine what an unattended run may do with `--mode
 research` or `--mode plan` (they never write), `tools.disabled` and
 `tools.deny_patterns` (see [Configuration](../reference/configuration.md#tools)).
-`--approval manual` is refused in a headless run.
+`--approval manual` is refused in a headless run. An agent's request to
+connect an MCP server (`connector_auth`) needs a person, so in a headless run
+it ends at once with `authentication_required`: no browser opens and nothing
+waits; connect the server beforehand (`sven mcp add`).
 
 ---
 

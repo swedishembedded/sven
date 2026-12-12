@@ -141,6 +141,35 @@ every session also gets the server `connectors`: the accounts you connected
 there, reached with this machine's key. See
 [remote control](../guides/remote-control.md#connected-accounts).
 
+### Connecting from a conversation
+
+The agent can ask you to connect a server: `connector_find` looks one up (by
+name in a signed-in session, by host or https address anywhere) and
+`connector_auth` asks you to connect it. Both are deferred tools
+([tools](tools.md#connector_find)). The question is the consent, put to you
+whatever the approval mode, with the server's host first, and answered
+`accept` or `decline`:
+
+- Signed in to an account (the session has the `connectors` server): the
+  account's server finds and signs in the service and keeps the credential.
+  The question carries one page of your account's server; open it to connect
+  or decline there (the TUI opens it when you accept). sven shows only a page
+  on the account's own origin, and asks the account until you decide, for at
+  most ten minutes. The account's own `connector_find` and `connector_auth`
+  tools are hidden from the model; an account whose server does not offer
+  them yet answers that it cannot connect from a conversation, and nothing
+  is written to a file instead.
+- Otherwise, where the session may manage MCP servers, sven connects from this
+  machine as `/mcp add --local` does: after you accept it adds the server to
+  your user configuration (tool policy `ask`), opens your browser to sign in,
+  and keeps the credential in `mcp-oauth.json`. Only https addresses on the
+  public internet are connected. A declined or failed attempt leaves no
+  entry, server or credential; if your browser is on another machine, run
+  `sven mcp add --local <name> <url>` there and paste the address back as for
+  [`sven mcp auth`](../guides/troubleshooting.md#signing-in-from-a-remote-shell-or-a-container).
+- With nobody to ask (a headless run, `sven acp serve`, a parked session) the
+  call ends at once with `authentication_required`.
+
 ### Managing servers
 
 | Where | Command | Effect |
