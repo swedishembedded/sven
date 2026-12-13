@@ -246,6 +246,8 @@ async fn a_client_signs_in_through_the_front_and_the_host_starts() {
 
     let recorder = Recorder::default();
     let notes = Arc::clone(&recorder.notes);
+    #[cfg(feature = "voice")]
+    let heard_notes = Arc::clone(&notes);
     let outcome = std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -297,7 +299,21 @@ async fn a_client_signs_in_through_the_front_and_the_host_starts() {
                     conn.ext_method(agent_client_protocol::ExtRequest::new(method, raw.into()))
                         .await
                         .unwrap();
-                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    // Dictation is cancelled only once it has told the client
+                    // what it heard, or that it cannot; bounded against a hang.
+                    if method == sven_acp::front::VOICE_START_METHOD {
+                        for _ in 0..300 {
+                            let told = heard_notes
+                                .lock()
+                                .unwrap()
+                                .iter()
+                                .any(|(m, _)| m == sven_acp::front::VOICE_EVENT_METHOD);
+                            if told {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                        }
+                    }
                 }
             }
             (methods, state, before, after)
