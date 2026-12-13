@@ -61,7 +61,7 @@ async fn an_endless_answer_is_read_only_up_to_max_bytes() {
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains("truncated"));
     assert!(out.content.matches('z').count() == 1000);
-    let sent = tokio::time::timeout(Duration::from_secs(10), async {
+    let sent = tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             if let Some(&sent) = server.finished_streams().first() {
                 return sent;

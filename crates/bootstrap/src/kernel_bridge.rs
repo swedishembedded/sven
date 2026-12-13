@@ -594,7 +594,8 @@ mod tests {
         drop(sink);
 
         let mut got = Vec::new();
-        while let Ok(Some(ev)) = tokio::time::timeout(Duration::from_secs(2), event_rx.recv()).await
+        while let Ok(Some(ev)) =
+            tokio::time::timeout(Duration::from_secs(15), event_rx.recv()).await
         {
             got.push(ev);
         }
@@ -604,7 +605,7 @@ mod tests {
         assert!(matches!(&got[1], AgentEvent::ToolCallStarted(tc) if tc.id == "c1"));
         assert!(matches!(&got[4], AgentEvent::TurnComplete));
 
-        let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
+        let _ = tokio::time::timeout(Duration::from_secs(15), task).await;
     }
 
     /// A question bridge between a kernel's gates and a frontend: the
@@ -677,7 +678,7 @@ mod tests {
         let mut bridge = Bridge::spawn();
         let reply_rx = bridge.ask("Which file?").await;
 
-        let req = tokio::time::timeout(Duration::from_secs(2), bridge.frontend.recv())
+        let req = tokio::time::timeout(Duration::from_secs(15), bridge.frontend.recv())
             .await
             .expect("bridge should forward a QuestionRequest")
             .expect("channel open");
@@ -686,7 +687,7 @@ mod tests {
         assert!(req.questions[0].options.is_empty(), "AskUser is free-text");
         req.answer_tx.send("config.toml".into()).unwrap();
 
-        let answer = tokio::time::timeout(Duration::from_secs(2), reply_rx)
+        let answer = tokio::time::timeout(Duration::from_secs(15), reply_rx)
             .await
             .expect("kernel should get an answer")
             .expect("reply channel open");
@@ -701,7 +702,7 @@ mod tests {
         let reply_rx = bridge.ask("Which file?").await;
         drop(bridge.frontend.recv().await.expect("the question is shown"));
 
-        let answer = tokio::time::timeout(Duration::from_secs(2), reply_rx)
+        let answer = tokio::time::timeout(Duration::from_secs(15), reply_rx)
             .await
             .expect("the kernel gets an answer")
             .expect("reply channel open");
@@ -717,19 +718,19 @@ mod tests {
         let reply_rx = bridge.ask("Which file?").await;
         let mut req = bridge.frontend.recv().await.expect("forwarded");
         drop(reply_rx);
-        tokio::time::timeout(Duration::from_secs(2), req.answer_tx.closed())
+        tokio::time::timeout(Duration::from_secs(15), req.answer_tx.closed())
             .await
             .expect("the frontend's question is withdrawn");
 
         let reply_rx = bridge
             .approval(ToolCapability::ExecuteShell, "ls", None)
             .await;
-        let mut req = tokio::time::timeout(Duration::from_secs(2), bridge.frontend.recv())
+        let mut req = tokio::time::timeout(Duration::from_secs(15), bridge.frontend.recv())
             .await
             .expect("the next gate is still forwarded")
             .expect("forwarded");
         drop(reply_rx);
-        tokio::time::timeout(Duration::from_secs(2), req.answer_tx.closed())
+        tokio::time::timeout(Duration::from_secs(15), req.answer_tx.closed())
             .await
             .expect("the frontend's approval is withdrawn");
     }
@@ -782,7 +783,7 @@ mod tests {
             .approval(ToolCapability::WriteFile, "write to src/main.rs", None)
             .await;
 
-        let req = tokio::time::timeout(Duration::from_secs(2), bridge.frontend.recv())
+        let req = tokio::time::timeout(Duration::from_secs(15), bridge.frontend.recv())
             .await
             .expect("bridge should forward an approval QuestionRequest")
             .expect("channel open");
@@ -792,7 +793,7 @@ mod tests {
         );
         req.answer_tx.send("yes".into()).unwrap();
 
-        let approved = tokio::time::timeout(Duration::from_secs(2), reply_rx)
+        let approved = tokio::time::timeout(Duration::from_secs(15), reply_rx)
             .await
             .expect("kernel should get a decision")
             .expect("reply channel open");

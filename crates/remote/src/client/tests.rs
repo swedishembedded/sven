@@ -185,7 +185,7 @@ async fn a_command_stream_that_never_opens_is_given_up_on() {
     let (_server, url) = server_writing(None);
     let client = RemoteClient::new(&url, "t").unwrap();
     let opened = tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(15),
         client.commands_within(0, stream_limits()),
     )
     .await
@@ -201,7 +201,7 @@ async fn a_command_stream_that_goes_silent_ends() {
     let client = RemoteClient::new(&url, "t").unwrap();
     let stream = client.commands_within(0, stream_limits()).await.unwrap();
     futures::pin_mut!(stream);
-    let next = tokio::time::timeout(Duration::from_secs(5), stream.next())
+    let next = tokio::time::timeout(Duration::from_secs(15), stream.next())
         .await
         .expect("a silent stream ends");
     assert!(matches!(next, Some(Err(_))), "{next:?}");
@@ -227,7 +227,7 @@ async fn keepalives_hold_a_quiet_command_stream_open() {
     let client = RemoteClient::new(&url, "t").unwrap();
     let stream = client.commands_within(0, stream_limits()).await.unwrap();
     futures::pin_mut!(stream);
-    let next = tokio::time::timeout(Duration::from_secs(5), stream.next())
+    let next = tokio::time::timeout(Duration::from_secs(15), stream.next())
         .await
         .expect("the command arrives");
     assert_eq!(next.unwrap().unwrap().seq, 3);

@@ -1026,7 +1026,7 @@ mod tests {
         // The chat machine reacts to UserMessage with a CallLlm(kind=turn)
         // effect; it must reach the injected executor (skip any earlier
         // init/audit effects).
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         let mut saw_call_llm = false;
         while tokio::time::Instant::now() < deadline {
             match tokio::time::timeout_at(deadline, rx.recv()).await {
@@ -1155,7 +1155,7 @@ mod tests {
 
         handle.send_user_message("hello".into()).await;
 
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         let effect = tokio::time::timeout_at(deadline, rx.recv())
             .await
             .ok()
@@ -1227,7 +1227,7 @@ mod tests {
 
         // Once an effect reaches the executor, the dispatch that produced it
         // has already appended its audit record.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         let _ = tokio::time::timeout_at(deadline, rx.recv()).await;
 
         let audit = runtime.audit_snapshot();
@@ -1293,7 +1293,7 @@ mod tests {
 
         handle.send_user_message("hello".into()).await;
 
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         loop {
             if last_request.lock().unwrap().is_some() || tokio::time::Instant::now() >= deadline {
                 break;

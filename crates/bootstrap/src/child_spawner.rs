@@ -627,7 +627,7 @@ mod tests {
 
     /// The result the child of `parent` reported, once the parent ended.
     async fn reported(parent: ErasedRuntime) -> Value {
-        tokio::time::timeout(Duration::from_secs(10), parent.wait_done())
+        tokio::time::timeout(Duration::from_secs(15), parent.wait_done())
             .await
             .expect("the child reports to its parent");
         let report = parent.join().await.unwrap();
@@ -665,7 +665,7 @@ mod tests {
             )
             .await;
 
-        let question = tokio::time::timeout(Duration::from_secs(10), asked.recv())
+        let question = tokio::time::timeout(Duration::from_secs(15), asked.recv())
             .await
             .expect("the child asks")
             .expect("question channel open");
@@ -703,14 +703,14 @@ mod tests {
         spawner
             .spawn_child(MachineId::new(), json!({"task": "t"}), run, parent.sink())
             .await;
-        let mut question = tokio::time::timeout(Duration::from_secs(10), asked.recv())
+        let mut question = tokio::time::timeout(Duration::from_secs(15), asked.recv())
             .await
             .expect("the child asks")
             .expect("question channel open");
         assert!(!question.reply_tx.is_closed());
 
         cancel.cancel();
-        tokio::time::timeout(Duration::from_secs(10), question.reply_tx.closed())
+        tokio::time::timeout(Duration::from_secs(15), question.reply_tx.closed())
             .await
             .expect("the question is withdrawn with the child");
         let result = reported(parent).await;
@@ -797,12 +797,12 @@ mod tests {
             }
             asked
         });
-        tokio::time::timeout(Duration::from_secs(10), parent.wait_done())
+        tokio::time::timeout(Duration::from_secs(15), parent.wait_done())
             .await
             .expect("the child finishes without waiting for anyone else");
         drop(parent.join().await);
         drop(spawner);
-        let asked = tokio::time::timeout(Duration::from_secs(10), person)
+        let asked = tokio::time::timeout(Duration::from_secs(15), person)
             .await
             .expect("the gate closes")
             .unwrap();

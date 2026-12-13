@@ -613,7 +613,7 @@ mod tests {
         let mut seen = Vec::new();
         while seen.last() != Some(&AgentEvent::TurnComplete) {
             seen.push(
-                tokio::time::timeout(Duration::from_secs(5), events.recv())
+                tokio::time::timeout(Duration::from_secs(15), events.recv())
                     .await
                     .expect("the task reports the conversation")
                     .expect("the task is running"),

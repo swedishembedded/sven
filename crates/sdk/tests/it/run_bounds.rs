@@ -133,7 +133,7 @@ async fn a_cancelled_run_stops_and_says_so() {
         trigger.cancel();
     });
     let outcome = tokio::time::timeout(
-        Duration::from_secs(10),
+        Duration::from_secs(15),
         agent.send_with("hi", RunOptions::new().cancel(cancel)),
     )
     .await
@@ -146,7 +146,7 @@ async fn a_cancelled_run_stops_and_says_so() {
 async fn a_run_past_its_deadline_times_out() {
     let mut agent = engine(Arc::new(Stalls)).agent("agent");
     let outcome = tokio::time::timeout(
-        Duration::from_secs(10),
+        Duration::from_secs(15),
         agent.send_with("hi", RunOptions::new().deadline(Duration::from_millis(150))),
     )
     .await

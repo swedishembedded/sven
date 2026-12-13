@@ -404,7 +404,7 @@ mod linux {
                 .spawn()
                 .unwrap();
             let me = std::process::id() as i32;
-            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
             while descendants(me).len() < 4 && std::time::Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(10));
             }

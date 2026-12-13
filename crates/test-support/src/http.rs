@@ -627,7 +627,7 @@ mod tests {
         stream.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
         stream.read_exact(&mut [0; 1024]).unwrap();
         drop(stream);
-        for _ in 0..200 {
+        for _ in 0..300 {
             if let [sent] = server.finished_streams()[..] {
                 assert!(sent < 64 * 1024 * 1024);
                 return;

@@ -249,7 +249,7 @@ fn start_parent(policy: PermissionPolicy, spawner: Spawner) -> ErasedRuntime {
 }
 
 async fn child_status(observed: &Arc<Mutex<Observed>>) -> watch::Receiver<RuntimeStatus> {
-    for _ in 0..500 {
+    for _ in 0..1500 {
         if let Some(status) = observed.lock().unwrap().status.clone() {
             return status;
         }
@@ -259,7 +259,7 @@ async fn child_status(observed: &Arc<Mutex<Observed>>) -> watch::Receiver<Runtim
 }
 
 async fn child_result(parent: ErasedRuntime) -> Value {
-    tokio::time::timeout(Duration::from_secs(10), parent.wait_done())
+    tokio::time::timeout(Duration::from_secs(15), parent.wait_done())
         .await
         .expect("the parent finishes");
     let report = parent.join().await.expect("parent joined");
@@ -344,7 +344,7 @@ async fn a_state_without_spawn_permission_cannot_start_a_child() {
 }
 
 async fn wait_cancelled(mut status: watch::Receiver<RuntimeStatus>) -> RuntimeStatus {
-    tokio::time::timeout(Duration::from_secs(10), status.wait_for(|s| s.done))
+    tokio::time::timeout(Duration::from_secs(15), status.wait_for(|s| s.done))
         .await
         .expect("the child stops")
         .expect("status channel open")

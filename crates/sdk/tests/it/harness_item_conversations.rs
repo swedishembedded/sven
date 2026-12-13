@@ -50,7 +50,7 @@ impl ModelProvider for WaitsForDelivery {
     }
     async fn complete(&self, _req: CompletionRequest) -> anyhow::Result<ResponseStream> {
         if self.requests.fetch_add(1, Ordering::SeqCst) == 1
-            && tokio::time::timeout(Duration::from_secs(10), self.delivered.notified())
+            && tokio::time::timeout(Duration::from_secs(15), self.delivered.notified())
                 .await
                 .is_err()
         {

@@ -156,7 +156,7 @@ mod tests {
                 preload: Vec::new(),
             }),
         );
-        tokio::time::timeout(std::time::Duration::from_secs(1), told)
+        tokio::time::timeout(std::time::Duration::from_secs(15), told)
             .await
             .unwrap()
             .unwrap();

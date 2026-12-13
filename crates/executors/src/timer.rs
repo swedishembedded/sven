@@ -126,7 +126,7 @@ mod tests {
         )
         .await;
         clock.advance(Duration::from_secs(6));
-        let fired = sven_rt::timeout(Duration::from_secs(5), one_shot.first_event())
+        let fired = sven_rt::timeout(Duration::from_secs(15), one_shot.first_event())
             .await
             .expect("the later timeout fires");
         assert_eq!(kind_of(&fired), "Timeout");

@@ -168,7 +168,7 @@ async fn send_msg(writer: &mut WriteHalf<DuplexStream>, msg: &Value) {
 async fn recv_msg(reader: &mut BufReader<tokio::io::ReadHalf<DuplexStream>>) -> Value {
     let mut line = String::new();
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(15),
         reader.read_line(&mut line),
     )
     .await

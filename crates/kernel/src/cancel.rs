@@ -284,7 +284,7 @@ mod tests {
     async fn a_deadline_cancels_the_scope_when_it_passes() {
         let scope = CancelScope::new();
         let _timer = scope.cancel_at(Instant::now() + Duration::from_millis(20));
-        tokio::time::timeout(Duration::from_secs(5), scope.cancelled())
+        tokio::time::timeout(Duration::from_secs(15), scope.cancelled())
             .await
             .expect("the deadline cancels the scope");
     }

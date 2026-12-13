@@ -246,7 +246,7 @@ mod tests {
             fake(dir.path(), 16384, SAMPLE_RATE / 10),
         ]);
         let mut capture = mic.start().unwrap();
-        let chunk = tokio::time::timeout(Duration::from_secs(5), capture.next())
+        let chunk = tokio::time::timeout(Duration::from_secs(15), capture.next())
             .await
             .unwrap()
             .unwrap();

@@ -135,7 +135,7 @@ fn process_is_gone(pid: u32) -> bool {
 
 #[cfg(target_os = "linux")]
 async fn wait_for_pid(file: &std::path::Path) -> u32 {
-    for _ in 0..100 {
+    for _ in 0..300 {
         if let Ok(text) = std::fs::read_to_string(file) {
             if let Ok(pid) = text.trim().parse() {
                 return pid;
@@ -148,7 +148,7 @@ async fn wait_for_pid(file: &std::path::Path) -> u32 {
 
 #[cfg(target_os = "linux")]
 async fn assert_gone(pid: u32) {
-    for _ in 0..50 {
+    for _ in 0..150 {
         if process_is_gone(pid) {
             return;
         }

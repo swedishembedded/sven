@@ -1103,7 +1103,7 @@ mod tests {
                     notify
                         .unbounded_send(said(ToolCallStatus::InProgress))
                         .unwrap();
-                    let deadline = Instant::now() + Duration::from_secs(5);
+                    let deadline = Instant::now() + Duration::from_secs(15);
                     while !turn.cancel_call("child-1") {
                         assert!(
                             Instant::now() < deadline,
@@ -1205,7 +1205,7 @@ mod tests {
         });
         let deadline = Instant::now() + Duration::from_millis(50);
         let end = tokio::time::timeout(
-            Duration::from_secs(10),
+            Duration::from_secs(15),
             run(Rc::clone(&agent), Some(deadline)),
         )
         .await

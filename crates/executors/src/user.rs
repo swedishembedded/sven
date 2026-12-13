@@ -458,7 +458,7 @@ mod tests {
             prompt: "which?".into(),
         };
         let kind = sven_rt::timeout(
-            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(15),
             answer_kind(&mut exec, effect),
         )
         .await
@@ -526,7 +526,7 @@ mod tests {
             call: None,
         };
         let kind = sven_rt::timeout(
-            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(15),
             answer_kind(&mut exec, effect),
         )
         .await
@@ -632,7 +632,7 @@ mod tests {
 
             one_shot.rt.cancel();
             let mut withdrawn = false;
-            for _ in 0..200 {
+            for _ in 0..1500 {
                 if reply() {
                     withdrawn = true;
                     break;

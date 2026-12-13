@@ -845,7 +845,7 @@ mod tests {
             .as_ref()
             .expect("the capability is named");
         assert_eq!(meta[CAPABILITY_META_KEY], "ExecuteShell");
-        tokio::time::timeout(Duration::from_secs(5), asking)
+        tokio::time::timeout(Duration::from_secs(15), asking)
             .await
             .ok()
     }

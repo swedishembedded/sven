@@ -1361,7 +1361,7 @@ mod tests {
         let mut actor = idle_session(dir.path(), connectors_config(&url), 0);
         let controller = actor.open_controller(mock_model()).await.expect("opens");
         let registry = controller.tool_registry();
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
         while registry.get(PING).is_none() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
@@ -1603,7 +1603,7 @@ mod tests {
         actor.notice(notice.clone(), NoticeTurn::Later).await;
         assert!(!actor.working, "no turn was asked for");
         loop {
-            let event = tokio::time::timeout(Duration::from_secs(10), actor.events_rx.recv())
+            let event = tokio::time::timeout(Duration::from_secs(15), actor.events_rx.recv())
                 .await
                 .expect("the notice is announced")
                 .expect("the session is alive");

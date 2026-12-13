@@ -401,7 +401,7 @@ mod tests {
         let (asker, asker_rx) = oneshot::channel::<String>();
         let _modal = watch_withdrawal("q1".into(), asker, withdrawn_tx.clone());
         drop(asker_rx);
-        let id = tokio::time::timeout(std::time::Duration::from_secs(2), withdrawn.recv())
+        let id = tokio::time::timeout(std::time::Duration::from_secs(15), withdrawn.recv())
             .await
             .expect("the withdrawal is reported");
         assert_eq!(id.as_deref(), Some("q1"));

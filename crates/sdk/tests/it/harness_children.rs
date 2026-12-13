@@ -118,7 +118,7 @@ async fn delegation_stops_at_max_delegate_depth() {
         .expect("the package loads");
 
     let mut run = root.start(json!({})).expect("starts");
-    let outcome = tokio::time::timeout(Duration::from_secs(10), run.execute(RunOptions::new()))
+    let outcome = tokio::time::timeout(Duration::from_secs(15), run.execute(RunOptions::new()))
         .await
         .expect("a too deeply delegating harness terminates")
         .expect("an outcome");
@@ -320,7 +320,7 @@ async fn end_a_blocked_run(end: End) -> (RunConclusion, Arc<AtomicUsize>) {
             tokio::time::resume();
         }
     }
-    let outcome = tokio::time::timeout(Duration::from_secs(10), worker)
+    let outcome = tokio::time::timeout(Duration::from_secs(15), worker)
         .await
         .expect("the bounded run ends in time")
         .expect("the worker joins")

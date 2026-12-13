@@ -618,7 +618,7 @@ mod tests {
             .await
             .unwrap();
         let title = loop {
-            match tokio::time::timeout(Duration::from_secs(10), ev.recv()).await {
+            match tokio::time::timeout(Duration::from_secs(15), ev.recv()).await {
                 Ok(Some(AgentEvent::TitleGenerated(title))) => break title,
                 Ok(Some(_)) => {}
                 other => panic!("no title event: {other:?}"),

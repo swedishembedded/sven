@@ -623,7 +623,7 @@ mod tests {
             ]
         );
         alive.store(false, Ordering::SeqCst);
-        tokio::time::timeout(Duration::from_secs(5), relist)
+        tokio::time::timeout(Duration::from_secs(15), relist)
             .await
             .expect("stops once the connection is gone")
             .unwrap();

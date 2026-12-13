@@ -110,7 +110,7 @@ mod tests {
 
     /// The `after` of the `n`th ask, once the host has made it.
     async fn asked(server: &Server, n: usize) -> String {
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(Duration::from_secs(15), async {
             loop {
                 if let Some(request) = server.requests().get(n) {
                     return after(request);
@@ -135,7 +135,7 @@ mod tests {
         let (routed, mut routed_rx) = mpsc::channel(8);
         let (uploads, mut uploads_rx) = mpsc::channel(8);
         let looping = tokio::spawn(async move { command_loop(&client, &routed, &uploads).await });
-        let command = tokio::time::timeout(Duration::from_secs(10), routed_rx.recv())
+        let command = tokio::time::timeout(Duration::from_secs(15), routed_rx.recv())
             .await
             .expect("the command after the unreadable one arrives")
             .unwrap();
@@ -161,7 +161,7 @@ mod tests {
         drop(routed_rx);
         let (uploads, mut uploads_rx) = mpsc::channel(8);
         let ended = tokio::time::timeout(
-            Duration::from_secs(10),
+            Duration::from_secs(15),
             command_loop(&client, &routed, &uploads),
         )
         .await

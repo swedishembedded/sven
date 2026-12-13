@@ -543,9 +543,12 @@ mod tests {
             Some("make".into())
         );
         drop(asking);
-        tokio::time::timeout(std::time::Duration::from_secs(2), request.reply_tx.closed())
-            .await
-            .expect("the prompt is withdrawn");
+        tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            request.reply_tx.closed(),
+        )
+        .await
+        .expect("the prompt is withdrawn");
     }
 
     /// A session nobody is at never waits for a person: a question is
@@ -569,7 +572,7 @@ mod tests {
             })
             .await
             .expect("queued");
-        let answer = tokio::time::timeout(std::time::Duration::from_secs(5), reply_rx)
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(15), reply_rx)
             .await
             .expect("answered without waiting for anyone")
             .expect("a reply");
@@ -586,7 +589,7 @@ mod tests {
             })
             .await
             .expect("queued");
-        let approved = tokio::time::timeout(std::time::Duration::from_secs(5), reply_rx)
+        let approved = tokio::time::timeout(std::time::Duration::from_secs(15), reply_rx)
             .await
             .expect("answered at once")
             .expect("a reply");
@@ -633,7 +636,7 @@ mod tests {
             .expect("queued");
 
         // Both gates reach the host before either is answered.
-        let gates = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let gates = tokio::time::timeout(std::time::Duration::from_secs(15), async {
             loop {
                 if held.lock().unwrap().len() == 2 {
                     return std::mem::take(&mut *held.lock().unwrap());

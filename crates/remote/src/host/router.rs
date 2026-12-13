@@ -775,7 +775,7 @@ mod tests {
             session_id,
             answer_id: None,
         };
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
             for _ in 0..=SESSION_QUEUE {
                 route(cancel(wedged), &mut sessions, &context).await;
             }

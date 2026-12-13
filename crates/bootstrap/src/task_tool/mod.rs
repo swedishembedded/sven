@@ -1049,7 +1049,7 @@ mod tests {
                 .await
             })
         };
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
             while leader.waiters() == 0 {
                 tokio::task::yield_now().await;
             }

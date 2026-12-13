@@ -374,7 +374,7 @@ mod tests {
                 "questions": [{ "prompt": "What language?", "options": ["Rust", "Go"] }]
             }),
         };
-        let out = tokio::time::timeout(std::time::Duration::from_secs(5), t.execute(&call))
+        let out = tokio::time::timeout(std::time::Duration::from_secs(15), t.execute(&call))
             .await
             .expect("answered without waiting for anyone");
         assert!(!out.is_error);

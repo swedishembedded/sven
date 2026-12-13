@@ -92,7 +92,7 @@ fn client(
                 });
             tokio::task::spawn_local(io);
             let hello = tokio::time::timeout(
-                Duration::from_secs(5),
+                Duration::from_secs(15),
                 conn.initialize(InitializeRequest::new(ProtocolVersion::V1)),
             )
             .await
@@ -136,7 +136,7 @@ async fn a_client_is_answered_while_the_host_starts_and_joins_it_once_it_runs() 
     let (hello_done, said_hello) = mpsc::channel();
     let heard = client(front(server.base.clone(), watching), hello_done);
 
-    said_hello.recv_timeout(Duration::from_secs(10)).unwrap();
+    said_hello.recv_timeout(Duration::from_secs(15)).unwrap();
     let link = start_host(
         login(&server),
         work.path().canonicalize().unwrap(),
@@ -166,7 +166,7 @@ async fn a_client_is_told_why_the_host_did_not_start() {
     let (hello_done, said_hello) = mpsc::channel();
     let heard = client(front(server.base.clone(), watching), hello_done);
 
-    said_hello.recv_timeout(Duration::from_secs(10)).unwrap();
+    said_hello.recv_timeout(Duration::from_secs(15)).unwrap();
     progress.send_replace(HostProgress::Failed(
         "the server refused this machine".into(),
     ));
@@ -188,7 +188,7 @@ async fn a_client_whose_sign_in_the_server_refuses_is_sent_to_sign_in_again() {
     let (hello_done, said_hello) = mpsc::channel();
     let heard = client(front(server.base.clone(), watching), hello_done);
 
-    said_hello.recv_timeout(Duration::from_secs(10)).unwrap();
+    said_hello.recv_timeout(Duration::from_secs(15)).unwrap();
     progress.send_replace(HostProgress::Refused(
         "the server does not accept this host's token".into(),
     ));

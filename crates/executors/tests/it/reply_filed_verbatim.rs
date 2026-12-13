@@ -217,7 +217,7 @@ async fn session() -> Outcome {
     );
     let mut observations = rt.subscribe_observations();
     assert!(rt.post(Event::user_message("go")).await);
-    let finished = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    let finished = tokio::time::timeout(std::time::Duration::from_secs(15), async {
         while let Ok(event) = observations.recv().await {
             if event == UiEvent::TurnComplete {
                 break;

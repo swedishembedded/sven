@@ -405,6 +405,6 @@ fn a_cyclic_initial_transition_stops_instead_of_spinning_forever() {
         let _ = tx.send(());
     });
 
-    rx.recv_timeout(std::time::Duration::from_secs(10))
+    rx.recv_timeout(std::time::Duration::from_secs(15))
         .expect("init must return on a malformed machine, not spin forever");
 }

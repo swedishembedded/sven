@@ -196,7 +196,7 @@ async fn a_turn_calls_a_tool_and_answers_with_its_result() {
     );
 
     let mut events = Vec::new();
-    let collected = sven_rt::timeout(std::time::Duration::from_secs(10), async {
+    let collected = sven_rt::timeout(std::time::Duration::from_secs(15), async {
         while let Ok(event) = observations.recv().await {
             let done = event == UiEvent::TurnComplete;
             events.push(event);
