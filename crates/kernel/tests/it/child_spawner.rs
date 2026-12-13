@@ -117,7 +117,7 @@ impl ChildSpawner for RealChildSpawner {
             peak.fetch_max(now, Ordering::SeqCst);
 
             // Rendezvous while live: every sibling must be live at once
-            // before any proceeds — deterministic overlap, no sleeps. The
+            // before any proceeds - deterministic overlap, no sleeps. The
             // timeout keeps a regression (children spawned sequentially)
             // failing the peak assertion instead of hanging the test.
             let _ =
@@ -152,6 +152,22 @@ impl ChildSpawner for RealChildSpawner {
 
 /// Executor that does nothing (children here emit no I/O effects).
 struct NoopExec;
+
+/// Executor that tells the test when the executor is handed an
+/// `InstantiateSubmachine` effect, which is how a test knows the parent's init
+/// dispatch has run to its end.
+struct InstantiateSeen(Option<tokio::sync::oneshot::Sender<()>>);
+
+#[async_trait]
+impl EffectExecutor for InstantiateSeen {
+    async fn execute(&mut self, effect: Effect, _sink: &EventSink, _obs: &ObservationSink) {
+        if matches!(effect, Effect::InstantiateSubmachine { .. }) {
+            if let Some(seen) = self.0.take() {
+                let _ = seen.send(());
+            }
+        }
+    }
+}
 
 #[async_trait]
 impl EffectExecutor for NoopExec {
@@ -288,17 +304,25 @@ async fn instantiate_submachine_fans_out_children_and_aggregates_results() {
 async fn no_spawner_leaves_instantiate_effects_for_the_executor() {
     // Without a ChildSpawner the InstantiateSubmachine effect falls through to
     // the executor (historical no-op), so the machine simply never completes.
+    let (seen_tx, seen_rx) = tokio::sync::oneshot::channel();
     let rt = ErasedRuntime::spawn(
         Box::new(Hsm::new(FanOutMachine::new(2))),
         Context::new(),
         PermissionPolicy::builder()
             .allow_in(PState::FanOut, [ToolCapability::SpawnChild])
             .build(),
-        NoopExec,
+        InstantiateSeen(Some(seen_tx)),
         16,
     );
 
-    // Give the init dispatch time to run; the machine stays in FanOut forever.
+    // The init dispatch has run once its effect reached the executor; only
+    // then is "the machine stays in FanOut" a statement about what happened.
+    tokio::time::timeout(std::time::Duration::from_secs(15), seen_rx)
+        .await
+        .expect("the init dispatch reached the executor")
+        .expect("the executor is alive");
+    // Must NOT happen: nothing completes the machine. A short window is enough
+    // to show an absence, and it cannot make the test fail on a slow machine.
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert_eq!(rt.status().state_label, "FanOut");
     assert!(!rt.status().done);
