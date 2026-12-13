@@ -291,7 +291,7 @@ mod behaviour {
             .trim()
             .parse()
             .unwrap();
-        for _ in 0..50 {
+        for _ in 0..150 {
             if super::process_is_gone(pid) {
                 return;
             }

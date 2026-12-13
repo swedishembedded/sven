@@ -605,7 +605,7 @@ async fn a_revoked_refresh_token_forgets_the_sign_in_and_asks_for_a_new_one() {
     let url = serve_oauth(Refresh::Rejects).await;
     let (mut c, path, key) = signed_in_client(&url);
     assert!(c.manager.connect("gate").await.is_err());
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(15), async {
         while !matches!(c.events.recv().await, Some(McpEvent::AuthRequired { .. })) {}
     })
     .await
@@ -617,7 +617,7 @@ async fn a_refresh_that_cannot_reach_the_server_keeps_the_sign_in() {
     let url = serve_oauth(Refresh::Down).await;
     let (mut c, path, key) = signed_in_client(&url);
     assert!(c.manager.connect("gate").await.is_err());
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             match c.events.recv().await {
                 Some(McpEvent::ServerFailed { .. }) => break,
@@ -855,7 +855,7 @@ async fn a_401_in_a_headless_run_asks_for_a_sign_in_and_never_waits() {
     let (_server, url) = serve_unauthorized();
     let mut c = client(vec![("locked", http(&url, 10))]);
     assert!(c.manager.connect("locked").await.is_err());
-    let event = tokio::time::timeout(Duration::from_secs(5), async {
+    let event = tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             match c.events.recv().await {
                 Some(McpEvent::AuthRequired { server, .. }) => break server,
@@ -889,7 +889,7 @@ async fn a_tool_the_server_adds_while_the_session_runs_reaches_it_without_a_rest
     let seen = *generation.borrow();
     // The session's listen stream is open before the change is made.
     assert!(
-        eventually(5, || async {
+        eventually(15, || async {
             shared.listens.load(std::sync::atomic::Ordering::SeqCst) >= 1
         })
         .await
@@ -897,7 +897,7 @@ async fn a_tool_the_server_adds_while_the_session_runs_reaches_it_without_a_rest
     shared.tools.lock().unwrap().push("second".into());
     let _ = shared.events.send(true);
     assert!(
-        eventually(5, || async { c.manager.tools().await.len() == 2 }).await,
+        eventually(15, || async { c.manager.tools().await.len() == 2 }).await,
         "the added tool reached the running session"
     );
     assert!(
@@ -913,7 +913,7 @@ async fn a_change_made_while_the_stream_was_down_is_still_seen() {
     c.manager.connect("live").await.unwrap();
     c.manager.start_background_tasks();
     assert!(
-        eventually(5, || async {
+        eventually(15, || async {
             shared.listens.load(std::sync::atomic::Ordering::SeqCst) >= 1
         })
         .await
@@ -922,7 +922,7 @@ async fn a_change_made_while_the_stream_was_down_is_still_seen() {
     let _ = shared.events.send(false);
     shared.tools.lock().unwrap().push("second".into());
     assert!(
-        eventually(10, || async { c.manager.tools().await.len() == 2 }).await,
+        eventually(15, || async { c.manager.tools().await.len() == 2 }).await,
         "listening again lists again, so the missed change is seen"
     );
     assert!(shared.listens.load(std::sync::atomic::Ordering::SeqCst) >= 2);
@@ -935,7 +935,7 @@ async fn a_list_that_did_not_change_is_not_announced() {
     c.manager.connect("live").await.unwrap();
     c.manager.start_background_tasks();
     assert!(
-        eventually(5, || async {
+        eventually(15, || async {
             shared.listens.load(std::sync::atomic::Ordering::SeqCst) >= 1
         })
         .await

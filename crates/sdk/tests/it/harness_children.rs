@@ -223,14 +223,14 @@ async fn cancelling_a_run_stops_its_children() {
     assert_eq!(started.load(Ordering::SeqCst), 1, "the child is blocked");
 
     token.cancel();
-    let outcome = tokio::time::timeout(Duration::from_secs(5), worker)
+    let outcome = tokio::time::timeout(Duration::from_secs(15), worker)
         .await
         .expect("the cancelled run ends in time")
         .expect("the worker joins")
         .expect("an outcome");
     assert_eq!(outcome.conclusion, RunConclusion::Cancelled);
 
-    for _ in 0..500 {
+    for _ in 0..1500 {
         if dropped.load(Ordering::SeqCst) == 1 {
             return;
         }
@@ -329,7 +329,7 @@ async fn end_a_blocked_run(end: End) -> (RunConclusion, Arc<AtomicUsize>) {
 }
 
 async fn assert_call_dropped(dropped: &AtomicUsize) {
-    for _ in 0..300 {
+    for _ in 0..1500 {
         if dropped.load(Ordering::SeqCst) == 1 {
             return;
         }

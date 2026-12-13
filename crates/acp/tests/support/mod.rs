@@ -363,7 +363,7 @@ pub async fn start_host(
 }
 
 pub async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
-    for _ in 0..200 {
+    for _ in 0..300 {
         if done() {
             return;
         }

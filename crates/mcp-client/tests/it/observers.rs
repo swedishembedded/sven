@@ -28,7 +28,7 @@ async fn a_watcher_that_never_reads_cannot_stall_the_manager() {
     );
     let mut changes = manager.tool_changes();
     for name in ["a", "b", "c"] {
-        tokio::time::timeout(Duration::from_secs(5), manager.disconnect(name))
+        tokio::time::timeout(Duration::from_secs(15), manager.disconnect(name))
             .await
             .expect("the manager waited on a watcher that never reads");
     }

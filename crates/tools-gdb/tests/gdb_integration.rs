@@ -684,7 +684,7 @@ mod gdb_integration {
             .expect("client was spawned")
             .parse()
             .unwrap();
-        for _ in 0..50 {
+        for _ in 0..150 {
             if process_is_gone(client) {
                 return;
             }

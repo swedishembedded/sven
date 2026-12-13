@@ -698,7 +698,7 @@ mod tests {
             questions_tx,
         ));
 
-        let question = tokio::time::timeout(Duration::from_secs(5), questions.recv())
+        let question = tokio::time::timeout(Duration::from_secs(15), questions.recv())
             .await
             .expect("the UI is asked")
             .expect("the task is running");

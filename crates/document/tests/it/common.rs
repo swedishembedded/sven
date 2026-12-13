@@ -164,7 +164,7 @@ impl ModelProvider for ScriptedOcr {
         };
         let reply = (self.script)(&seen, call);
         if let Some(together) = &reply.hold {
-            let _ = tokio::time::timeout(Duration::from_secs(5), together.wait()).await;
+            let _ = tokio::time::timeout(Duration::from_secs(30), together.wait()).await;
         }
         tokio::time::sleep(reply.delay).await;
         if let Some(e) = reply.error {

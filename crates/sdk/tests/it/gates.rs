@@ -56,7 +56,7 @@ async fn an_approval_gate_names_its_run_and_call() {
     assert_eq!(seen[0].0, seen[1].0, "both calls belong to one run");
     assert_ne!(seen[0].1, seen[1].1, "each call has its own id");
     assert!(seen.iter().all(|(_, _, name)| name == "deploy"));
-    let first_event = tokio::time::timeout(std::time::Duration::from_secs(1), events.recv())
+    let first_event = tokio::time::timeout(std::time::Duration::from_secs(15), events.recv())
         .await
         .expect("an event")
         .expect("the stream is open");

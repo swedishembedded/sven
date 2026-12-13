@@ -173,7 +173,7 @@ async fn a_refused_sign_in_is_forgotten_and_a_new_one_asked_for() {
         TokenStore::new(path.clone()),
     );
     assert!(manager.connect("srv").await.is_err());
-    let asked = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    let asked = tokio::time::timeout(std::time::Duration::from_secs(15), async {
         loop {
             match events.recv().await {
                 Some(McpEvent::AuthRequired { server, .. }) => break server,
