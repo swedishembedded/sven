@@ -61,6 +61,7 @@ mod services;
 mod slash;
 mod steering;
 mod stops;
+mod terminal;
 mod upload;
 mod workspace_read;
 
@@ -101,6 +102,9 @@ pub struct HostOptions {
     pub shared_workdir: bool,
     /// Which files a session may share with its conversation.
     pub share_reach: ShareReach,
+    /// The server may open shells in the working directory (`sven rc
+    /// --terminal`; a hosted host always offers them).
+    pub terminal: bool,
     /// Takes the link local fronts supervise the host through ([`HostLink`]).
     pub link: Option<tokio::sync::oneshot::Sender<HostLink>>,
 }
@@ -149,7 +153,8 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
     } else {
         options.working_dir.display().to_string()
     };
-    client.attach_environment(&path, run).await?;
+    let terminal = options.terminal || options.hosted;
+    client.attach_environment(&path, run, terminal).await?;
     // What it kept for conversations nobody has used for a month goes.
     let pruned = options.sessions.prune(KEPT_UNUSED);
     if pruned > 0 {
@@ -204,6 +209,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         mcp_tools_wait_ms: MCP_TOOLS_WAIT_MS,
         environment: Arc::clone(&taps.environment),
         questions: Arc::default(),
+        terminals: Arc::new(terminal::Terminals::new(terminal)),
     });
 
     // What a session here can run, so the server can offer it as it is typed.
@@ -213,7 +219,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
     taps.hand_to(options.link);
     crate::console::say!("Waiting for conversations. To write to one, run `sven rc attach <id>`.");
 
-    tokio::select! {
+    let result = tokio::select! {
         result = command_loop(&client, &taps.inbound, &uploads) => result,
         () = taps.stopped() => {
             crate::console::say!("Stopping. Sessions in progress end here.");
@@ -222,7 +228,10 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
             }
             Ok(())
         }
-    }
+    };
+    // No shell outlives the host.
+    context.terminals.shutdown();
+    result
 }
 
 /// What every session shares.
@@ -250,6 +259,8 @@ struct SessionContext {
     /// What the host's environment lends its sessions (an editor's tools).
     environment: Arc<environment::Environment>,
     questions: Arc<questions::Questions>,
+    /// The shells the server opened here.
+    terminals: Arc<terminal::Terminals>,
 }
 
 /// How long a session opening waits for its MCP servers to list their tools
@@ -1093,6 +1104,7 @@ mod tests {
             mcp_tools_wait_ms,
             environment: Arc::default(),
             questions: Arc::default(),
+            terminals: Arc::default(),
         });
         SessionActor::new(Uuid::new_v4(), context, Arc::default())
     }
@@ -1667,6 +1679,7 @@ mod tests {
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
             questions: Arc::default(),
+            terminals: Arc::default(),
         });
         let activity = Arc::new(router::Activity::default());
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::clone(&activity));
@@ -1718,6 +1731,7 @@ mod tests {
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
             questions: Arc::default(),
+            terminals: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         actor
@@ -1769,6 +1783,7 @@ mod tests {
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
             questions: Arc::default(),
+            terminals: Arc::default(),
         });
         let id = Uuid::new_v4();
         let mut kept = Goal::new("goal-1".into(), "port the parser".into(), 20, None);
@@ -1815,6 +1830,7 @@ mod tests {
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
             questions: Arc::default(),
+            terminals: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
@@ -1923,6 +1939,7 @@ mod tests {
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
             questions: Arc::default(),
+            terminals: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {

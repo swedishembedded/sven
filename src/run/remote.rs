@@ -257,6 +257,7 @@ pub(crate) async fn run_hosted_host(start: HostedStart) -> anyhow::Result<()> {
         wide_access: false,
         shared_workdir,
         share_reach: sven_remote::ShareReach::WorkingDirectory,
+        terminal: true,
         link: None,
     })
     .await
@@ -266,6 +267,7 @@ pub(crate) async fn run_remote_host(
     config: Config,
     working_dir: Option<PathBuf>,
     wide_access: bool,
+    terminal: bool,
     login_file: Option<&std::path::Path>,
     front: Front,
 ) -> anyhow::Result<()> {
@@ -295,6 +297,7 @@ pub(crate) async fn run_remote_host(
         working_dir,
         sessions,
         wide_access,
+        terminal,
         // A container the server provisioned (`--login-file`) holds open
         // tooling and the person's work only: any of its files may be shared.
         share_reach: login_file.map_or(
@@ -371,6 +374,7 @@ pub(crate) struct HostPlan {
     pub(crate) working_dir: PathBuf,
     sessions: PathBuf,
     wide_access: bool,
+    terminal: bool,
     share_reach: sven_remote::ShareReach,
 }
 
@@ -389,6 +393,7 @@ impl HostPlan {
             wide_access: self.wide_access,
             shared_workdir: false,
             share_reach: self.share_reach.clone(),
+            terminal: self.terminal,
             link,
         }
     }

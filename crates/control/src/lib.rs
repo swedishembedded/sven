@@ -248,6 +248,29 @@ pub enum ControlCommand {
         read: WorkspaceRead,
     },
 
+    /// Open an interactive terminal (a shell in the folder this host
+    /// serves) named `terminal_id`, `cols` by `rows` characters (clamped to
+    /// 1..=500). Only a host that says `terminal` offers it; the host
+    /// answers with [`ControlEvent::TerminalOutput`] and, once, with
+    /// [`ControlEvent::TerminalExited`].
+    TerminalOpen {
+        terminal_id: String,
+        cols: u32,
+        rows: u32,
+    },
+    /// Bytes typed into a terminal (`data` is base64; at most 64 KiB once
+    /// decoded). Unknown terminals and malformed data are ignored.
+    TerminalInput { terminal_id: String, data: String },
+    /// A terminal's window changed size.
+    TerminalResize {
+        terminal_id: String,
+        cols: u32,
+        rows: u32,
+    },
+    /// Close a terminal; the host kills its shell and answers with
+    /// [`ControlEvent::TerminalExited`].
+    TerminalClose { terminal_id: String },
+
     /// Ask a session how its standing goal stands. The host answers with
     /// [`ControlEvent::Goal`], from the running session or from what it
     /// kept, without opening one.
@@ -360,6 +383,24 @@ pub enum ControlEvent {
     WorkspaceRead {
         request_id: String,
         answer: WorkspaceAnswer,
+    },
+
+    /// What a terminal wrote (`data` is base64, at most 16 KiB of bytes).
+    /// `seq` starts at 1 for each terminal and rises by 1 with each event,
+    /// so the server can tell nothing is missing.
+    TerminalOutput {
+        terminal_id: String,
+        seq: u64,
+        data: String,
+    },
+    /// A terminal ended, once for every [`ControlCommand::TerminalOpen`]:
+    /// `code` is its shell's exit status (`None`: killed or unknown), and
+    /// `reason` says why when the host refused or closed it itself.
+    TerminalExited {
+        terminal_id: String,
+        code: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
 
     /// A session's standing goal as it stands (`None`: it has none), in
@@ -595,11 +636,25 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// continues as the steering input's answer (a server sends a steering input
 /// only to a host that says so); `mode`, it runs a turn in the mode
 /// [`ControlCommand::SendInput`]'s `mode` names; `workspace-read`, it answers
-/// [`ControlCommand::ReadWorkspace`].
+/// [`ControlCommand::ReadWorkspace`]; `terminal` (only a host started with
+/// `sven rc --terminal` or a hosted one), it runs the terminals of
+/// [`ControlCommand::TerminalOpen`].
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
-/// The capabilities this host has, as [`HOST_CAPABILITIES_HEADER`] names them.
+/// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
     "ask-every-tool,cancel-tool,mode,peer-notice,replace-history,steer,workspace-read";
+/// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
+pub const TERMINAL_CAPABILITY: &str = "terminal";
+
+/// The value of [`HOST_CAPABILITIES_HEADER`] for a host, alphabetical.
+pub fn host_capabilities(terminal: bool) -> String {
+    let mut all: Vec<&str> = HOST_CAPABILITIES.split(',').collect();
+    if terminal {
+        all.push(TERMINAL_CAPABILITY);
+    }
+    all.sort_unstable();
+    all.join(",")
+}
 
 fn is_system(from: &sven_vocab::NoticeFrom) -> bool {
     *from == sven_vocab::NoticeFrom::System
@@ -975,6 +1030,58 @@ mod tests {
                 "steer",
                 "workspace-read"
             ]
+        );
+    }
+
+    #[test]
+    fn terminal_wire_shapes() {
+        for json in [
+            r#"{"type":"terminal_open","terminal_id":"t1","cols":80,"rows":24}"#,
+            r#"{"type":"terminal_input","terminal_id":"t1","data":"ZWNobwo="}"#,
+            r#"{"type":"terminal_resize","terminal_id":"t1","cols":120,"rows":40}"#,
+            r#"{"type":"terminal_close","terminal_id":"t1"}"#,
+        ] {
+            let command: ControlCommand = serde_json::from_str(json).unwrap();
+            assert_eq!(serde_json::to_string(&command).unwrap(), json);
+        }
+        for (event, json) in [
+            (
+                ControlEvent::TerminalOutput {
+                    terminal_id: "t1".into(),
+                    seq: 1,
+                    data: "aGk=".into(),
+                },
+                r#"{"type":"terminal_output","terminal_id":"t1","seq":1,"data":"aGk="}"#,
+            ),
+            (
+                ControlEvent::TerminalExited {
+                    terminal_id: "t1".into(),
+                    code: Some(0),
+                    reason: None,
+                },
+                r#"{"type":"terminal_exited","terminal_id":"t1","code":0}"#,
+            ),
+            (
+                ControlEvent::TerminalExited {
+                    terminal_id: "t1".into(),
+                    code: None,
+                    reason: Some("closed by the server".into()),
+                },
+                r#"{"type":"terminal_exited","terminal_id":"t1","code":null,"reason":"closed by the server"}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&event).unwrap(), json);
+            let back: ControlEvent = serde_json::from_str(json).unwrap();
+            assert_eq!(serde_json::to_string(&back).unwrap(), json);
+        }
+    }
+
+    #[test]
+    fn a_terminal_host_adds_terminal_in_alphabetical_place() {
+        assert_eq!(host_capabilities(false), HOST_CAPABILITIES);
+        assert_eq!(
+            host_capabilities(true),
+            "ask-every-tool,cancel-tool,mode,peer-notice,replace-history,steer,terminal,workspace-read"
         );
     }
 

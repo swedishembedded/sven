@@ -54,6 +54,14 @@ pub struct RcArgs {
     #[arg(long, conflicts_with = "hosted")]
     pub wide_access: bool,
 
+    /// Let the server open a shell in this folder from the web. While this
+    /// is on, anyone who can use your sven account in the browser gets a
+    /// shell on this machine with your rights (at most 4 at once; one with
+    /// no input for 30 minutes is closed). Off by default; a hosted host
+    /// always offers terminals.
+    #[arg(long, conflicts_with = "hosted")]
+    pub terminal: bool,
+
     /// Sign in from a start credential instead of a saved sign-in: a YAML
     /// file (at most 64 KiB) holding `server:` and `start_credential:`. The
     /// credential is traded once for this host's token, which is kept in

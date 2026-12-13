@@ -23,7 +23,12 @@ impl RemoteClient {
     ///
     /// The token is refused, another live host holds the environment
     /// ([`EnvironmentTaken`](super::EnvironmentTaken)), or the server cannot be asked.
-    pub async fn attach_environment(&mut self, path: &str, run: Uuid) -> anyhow::Result<Uuid> {
+    pub async fn attach_environment(
+        &mut self,
+        path: &str,
+        run: Uuid,
+        terminal: bool,
+    ) -> anyhow::Result<Uuid> {
         let response = self
             .http
             .post(self.url("environment"))
@@ -32,7 +37,7 @@ impl RemoteClient {
             // every tool call to the server, so the server may send it one.
             .header(
                 sven_control::HOST_CAPABILITIES_HEADER,
-                sven_control::HOST_CAPABILITIES,
+                sven_control::host_capabilities(terminal),
             )
             .timeout(REQUEST_TIMEOUT)
             .json(&AttachRequest {

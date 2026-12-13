@@ -45,6 +45,7 @@ sha2       = { workspace = true }
 tokio      = { workspace = true }
 tracing    = { workspace = true }
 uuid       = { workspace = true }
+portable-pty = "0.9.0"
 
 [dev-dependencies]
 sven-test-support = { path = "../test-support" }

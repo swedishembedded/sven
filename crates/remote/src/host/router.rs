@@ -275,6 +275,36 @@ async fn route(
             workspace_read::spawn(context, request_id, read);
             return;
         }
+        ControlCommand::TerminalOpen {
+            terminal_id,
+            cols,
+            rows,
+        } => {
+            context.terminals.open(
+                &context.uploads,
+                &context.working_dir,
+                terminal_id,
+                cols,
+                rows,
+            );
+            return;
+        }
+        ControlCommand::TerminalInput { terminal_id, data } => {
+            context.terminals.input(&terminal_id, &data);
+            return;
+        }
+        ControlCommand::TerminalResize {
+            terminal_id,
+            cols,
+            rows,
+        } => {
+            context.terminals.resize(&terminal_id, cols, rows);
+            return;
+        }
+        ControlCommand::TerminalClose { terminal_id } => {
+            context.terminals.close(&terminal_id);
+            return;
+        }
         ControlCommand::CloseSession { session_id } => {
             // A session this run started ends itself; one it never started
             // has only what an earlier run kept.
@@ -476,6 +506,7 @@ mod tests {
             mcp_tools_wait_ms: 0,
             environment: Arc::default(),
             questions: Arc::default(),
+            terminals: Arc::default(),
         });
         (dir, context, uploaded)
     }
@@ -504,6 +535,28 @@ mod tests {
                 ref request_id,
                 answer: sven_control::WorkspaceAnswer::File { text: Some(ref t), .. },
             } if request_id == "r1" && t == "hi"
+        ));
+    }
+
+    /// Terminal commands are handled by the terminals, never waited on: a host
+    /// that offers none answers an open with an exit.
+    #[tokio::test]
+    async fn a_terminal_open_reaches_the_terminals() {
+        let (_dir, context, mut uploaded) = test_context();
+        let mut sessions = HashMap::new();
+        let open = ControlCommand::TerminalOpen {
+            terminal_id: "t1".into(),
+            cols: 80,
+            rows: 24,
+        };
+        route(open, &mut sessions, &context).await;
+        let Some(Upload::Event(event)) = uploaded.recv().await else {
+            panic!("an uploaded event")
+        };
+        assert!(matches!(
+            *event,
+            ControlEvent::TerminalExited { ref terminal_id, reason: Some(ref r), .. }
+                if terminal_id == "t1" && r == "terminals are off on this host"
         ));
     }
 

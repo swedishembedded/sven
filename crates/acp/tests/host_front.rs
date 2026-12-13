@@ -48,6 +48,7 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
         wide_access: false,
         shared_workdir: false,
         share_reach: sven_remote::ShareReach::WorkingDirectory,
+        terminal: false,
         link: Some(hand),
     }));
     let link = tokio::time::timeout(Duration::from_secs(20), link)

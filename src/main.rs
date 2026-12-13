@@ -265,6 +265,7 @@ async fn run_cli(cli: Cli, hosted: Hosted) -> anyhow::Result<()> {
                     config,
                     args.working_dir.clone(),
                     args.wide_access,
+                    args.terminal,
                     args.login_file.as_deref(),
                     if args.endpoint {
                         run::remote::Front::Endpoint

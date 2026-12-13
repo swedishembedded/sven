@@ -134,6 +134,28 @@ one of `{"kind":"list","path":"src"}` (`""` is the folder; directories first,
 path, a `..`, or a symlink that leads out of the folder is answered
 `{"kind":"refused","message":...}`, as is anything that cannot be read.
 
+A server may open an interactive terminal on the host, a shell in the folder
+`sven rc` serves, to show a person in the browser. It is off unless you start
+`sven rc --terminal` (a hosted host always offers it), and a host that offers it
+says `terminal` among its capabilities (`x-sven-capabilities`). **While the flag
+is on, anyone who can use your sven account in the browser gets a shell in that
+folder with your rights**; use it only on a machine and folder you would hand
+them. The shell is `$SHELL` (else `/bin/sh`; on Windows `%COMSPEC%` or
+`cmd.exe`) with `TERM=xterm-256color`. The server sends
+`{"type":"terminal_open","terminal_id":"t1","cols":80,"rows":24}`,
+`terminal_input` (`data` is base64 of the typed bytes, at most 64 KiB),
+`terminal_resize` and `terminal_close`; the host answers with
+`terminal_output` events (`seq` 1, 2, 3, ... without gaps, `data` base64 of at
+most 16 KiB, output within 20 ms coalesced) and one `terminal_exited` per
+terminal it was asked to open: `code` is the exit status or `null`, and
+`reason` says why when the host refused or closed it itself (`terminals are off
+on this host`, `too many terminals are open`, `closed after 30 minutes without
+input`, `closed by the server`). At most 4 terminals are open at once, one with
+no input for 30 minutes is closed, sizes are clamped to 1..=500, and every
+shell is killed when the host stops. Input for an unknown terminal or that is
+not valid base64 is ignored. If the server stops taking events, the host stops
+reading the terminal rather than dropping its output.
+
 A message that starts with `/` is a slash command, run as the terminal runs
 it: a custom command sends its instructions, and the mode and model ones
 change the session; `/clear` starts the conversation over and `/compact`

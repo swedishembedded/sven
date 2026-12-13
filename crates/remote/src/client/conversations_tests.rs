@@ -35,7 +35,10 @@ async fn attached(run: Uuid, routes: Vec<(&'static str, Canned)>) -> (RemoteClie
     }
     let server = mock(table);
     let mut client = RemoteClient::new(&format!("{}/api", server.base), "machine-key").unwrap();
-    client.attach_environment("/work", run).await.unwrap();
+    client
+        .attach_environment("/work", run, false)
+        .await
+        .unwrap();
     (client, server)
 }
 
