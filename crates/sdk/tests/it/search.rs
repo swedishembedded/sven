@@ -379,6 +379,9 @@ struct Overlapping {
     inner: BitEnvironment,
     in_flight: std::sync::atomic::AtomicUsize,
     peak: std::sync::atomic::AtomicUsize,
+    /// Holds each evaluation until a whole batch is in flight, so overlap is
+    /// a fact of the schedule and not a race against a real sleep.
+    batch: tokio::sync::Barrier,
 }
 
 impl CandidateEnvironment<Bits> for Overlapping {
@@ -390,7 +393,9 @@ impl CandidateEnvironment<Bits> for Overlapping {
         use std::sync::atomic::Ordering::SeqCst;
         let now = self.in_flight.fetch_add(1, SeqCst) + 1;
         self.peak.fetch_max(now, SeqCst);
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        // Bounded only against a hang: a search that never overlaps its batch
+        // gets here with one evaluation and is then measured by its peak.
+        let _ = tokio::time::timeout(Duration::from_secs(15), self.batch.wait()).await;
         let result = self.inner.evaluate(candidate, limits).await;
         self.in_flight.fetch_sub(1, SeqCst);
         result
@@ -405,6 +410,7 @@ async fn parallel_best_of_n_overlaps_evaluations_up_to_its_bound_and_changes_not
             inner: BitEnvironment,
             in_flight: 0.into(),
             peak: 0.into(),
+            batch: tokio::sync::Barrier::new(parallelism),
         };
         let bounded = SearchBudget {
             parallelism,
