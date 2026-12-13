@@ -23,15 +23,18 @@ impl McpManager {
         })
     }
 
-    /// Whether any connected server has listed at least one tool, counting
-    /// the ones the model is not shown: a session waiting for its servers
-    /// stops waiting once one has answered with its tools, even when every
-    /// one of them is sven's own (an account whose person connected nothing).
-    pub async fn listed_tools(&self) -> bool {
-        self.servers
-            .read()
-            .await
-            .values()
-            .any(|state| state.health.status.is_connected() && !state.tools.is_empty())
+    /// Whether every enabled server has answered once: connected (its tools
+    /// listed, whether or not the model is shown them), failed, waiting for
+    /// a sign-in, or retrying after a failure. A session waits for this, so
+    /// it starts with the tools of every server that connects at all, and
+    /// one whose every tool is sven's own (an account with nothing
+    /// connected) does not hold it up.
+    pub async fn every_server_answered(&self) -> bool {
+        self.server_statuses().await.iter().all(|server| {
+            !matches!(
+                server.status,
+                crate::ServerStatus::Initializing | crate::ServerStatus::Connecting
+            )
+        })
     }
 }

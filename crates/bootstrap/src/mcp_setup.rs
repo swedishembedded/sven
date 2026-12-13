@@ -27,7 +27,7 @@ pub(crate) struct McpSetup<'a> {
     pub no_builtin_tools: bool,
     pub servers: &'a HashMap<String, sven_mcp_client::McpServerConfig>,
     pub allow_interactive_oauth: bool,
-    /// Wait up to this long for a server to list its tools.
+    /// Wait up to this long for every server to answer.
     pub wait_for_tools_ms: Option<u64>,
 }
 
@@ -75,10 +75,11 @@ pub(crate) async fn connect(
                     let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
                     let poll_interval = Duration::from_millis(200);
                     loop {
-                        // Listed, not shown: a server whose every tool is
-                        // hidden from the model has still answered.
-                        if mcp_manager.listed_tools().await {
-                            info!("MCP tools available for kernel runtime");
+                        // Every server answered, not "a tool is shown": a
+                        // server whose every tool is hidden from the model
+                        // has answered, and one still connecting has not.
+                        if mcp_manager.every_server_answered().await {
+                            info!("MCP servers answered for kernel runtime");
                             break;
                         }
                         if tokio::time::Instant::now() >= deadline {

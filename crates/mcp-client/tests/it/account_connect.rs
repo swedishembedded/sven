@@ -256,30 +256,42 @@ async fn a_service_is_connected_through_the_accounts_server_with_the_session_nam
 }
 
 /// An account whose person connected nothing offers only the hidden pair: the
-/// model is shown no tool of it, yet the server has listed its tools, so a
-/// session waiting for its servers' tools does not wait out its time.
+/// model is shown no tool of it, yet the server has answered. A session
+/// waits for every one of its servers to answer (not for a tool it shows),
+/// so it neither waits out its time for the account nor starts before
+/// another server, an editor's, has connected.
 #[tokio::test]
-async fn an_account_offering_only_the_hidden_pair_has_listed_its_tools() {
+async fn a_session_waits_until_every_server_answered_not_for_a_shown_tool() {
     let server = account_mcp_offering(&[FIND_TOOL, AUTH_TOOL]);
+    let editor = account_mcp_offering(&["editor_context"]);
     let dir = tempfile::tempdir().unwrap();
     let (events, _unread) = tokio::sync::mpsc::channel(64);
-    let mut config = McpServerConfig::bearer_http(&format!("{}/mcp", server.url()), "key");
-    config.hidden_tools = vec![FIND_TOOL.into(), AUTH_TOOL.into()];
+    let mut account = McpServerConfig::bearer_http(&format!("{}/mcp", server.url()), "key");
+    account.hidden_tools = vec![FIND_TOOL.into(), AUTH_TOOL.into()];
+    let editor_config = McpServerConfig::bearer_http(&format!("{}/mcp", editor.url()), "key");
     let manager = McpManager::with_token_store(
-        [("connectors".to_string(), config)].into(),
+        [
+            ("connectors".to_string(), account),
+            ("vscode".to_string(), editor_config),
+        ]
+        .into(),
         events,
         false,
         TokenStore::new(dir.path().join("mcp-oauth.json")),
     );
     assert!(
-        !manager.listed_tools().await,
-        "nothing is listed before it connects"
+        !manager.every_server_answered().await,
+        "none has answered yet"
     );
     manager.connect("connectors").await.unwrap();
-
     assert!(
         manager.tools().await.is_empty(),
         "the model is shown neither"
     );
-    assert!(manager.listed_tools().await);
+    assert!(
+        !manager.every_server_answered().await,
+        "the editor's server has not answered yet"
+    );
+    manager.connect("vscode").await.unwrap();
+    assert!(manager.every_server_answered().await);
 }
