@@ -20,7 +20,9 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use sven_control::{ControlEvent, WorkspaceAnswer, WorkspaceEntry, WorkspaceRead};
+use sven_control::{
+    ControlEvent, WorkspaceAnswer, WorkspaceEntry, WorkspaceRead, MAX_UNTRACKED_LISTED,
+};
 use tokio::io::AsyncReadExt;
 
 use super::upload::Upload;
@@ -485,7 +487,34 @@ async fn diff_with(root: &Path, base: &str, ignore_attributes: bool) -> Workspac
         base: base.to_string(),
         text: String::from_utf8_lossy(&run.out).into_owned(),
         truncated: run.truncated,
+        untracked: untracked(root).await,
     }
+}
+
+/// The new files the diff leaves out: untracked and not ignored, in git's
+/// order, at most [`MAX_UNTRACKED_LISTED`]. Listing runs no filter or other
+/// command of the repository's. None when git cannot list them in time.
+async fn untracked(root: &Path) -> Vec<String> {
+    let args = words(&["ls-files", "--others", "--exclude-standard", "-z"]);
+    let listed = tokio::time::timeout(GIT_TIMEOUT, run_git(root, &[], &args, 256 * 1024)).await;
+    let Ok(Ok(run)) = listed else {
+        return Vec::new();
+    };
+    if !run.success && !run.truncated {
+        return Vec::new();
+    }
+    let mut names: Vec<String> = run
+        .out
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .collect();
+    // A cut listing's last name may be cut too.
+    if run.truncated {
+        names.pop();
+    }
+    names.truncate(MAX_UNTRACKED_LISTED);
+    names
 }
 
 #[cfg(test)]
@@ -640,6 +669,29 @@ mod tests {
     }
 
     #[test]
+    fn a_diff_lists_the_new_files_not_yet_committed_and_not_the_ignored_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "-q"]);
+        std::fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "-q", "-m", "first"]);
+        std::fs::write(root.join("new.txt"), "hello\n").unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/lib.rs"), "\n").unwrap();
+        std::fs::write(root.join("ignored.txt"), "secret\n").unwrap();
+        let WorkspaceAnswer::Diff { untracked, .. } =
+            read(root, WorkspaceRead::Diff { base: None })
+        else {
+            panic!("a diff")
+        };
+        assert_eq!(
+            untracked,
+            vec!["new.txt".to_string(), "src/lib.rs".to_string()]
+        );
+    }
+
+    #[test]
     fn a_diff_shows_the_modified_line_and_bad_bases_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -652,6 +704,7 @@ mod tests {
             base,
             text,
             truncated,
+            ..
         } = read(root, WorkspaceRead::Diff { base: None })
         else {
             panic!("a diff")

@@ -589,10 +589,19 @@ pub enum WorkspaceAnswer {
         base: String,
         text: String,
         truncated: bool,
+        /// Files the working tree has that git does not track and does not
+        /// ignore (new files not yet committed), which the diff leaves out;
+        /// at most [`MAX_UNTRACKED_LISTED`]. Absent when there are none, and
+        /// from an older host.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        untracked: Vec<String>,
     },
     /// The host did not read it, and says why in plain words.
     Refused { message: String },
 }
+
+/// The most untracked files a [`WorkspaceAnswer::Diff`] lists.
+pub const MAX_UNTRACKED_LISTED: usize = 1000;
 
 /// One entry of a [`WorkspaceAnswer::Listing`]; `size` is 0 for a directory.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1254,6 +1263,7 @@ mod tests {
                     base: "HEAD".into(),
                     text: "d".into(),
                     truncated: true,
+                    untracked: Vec::new(),
                 },
                 r#"{"type":"workspace_read","request_id":"r1","answer":{"kind":"diff","base":"HEAD","text":"d","truncated":true}}"#,
             ),

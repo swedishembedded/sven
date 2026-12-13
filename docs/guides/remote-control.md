@@ -129,7 +129,9 @@ one of `{"kind":"list","path":"src"}` (`""` is the folder; directories first,
 `.git` left out, at most 1000 entries), `{"kind":"file","path":"src/main.rs"}`
 (at most 256 KiB; no `text` for a binary file) or `{"kind":"diff","base":"main"}`
 (`git diff` of the working tree against `base`, `HEAD` when omitted, at most
-512 KiB; files git does not track yet are not in it). Each answer says
+512 KiB). Files git does not track yet are not in the diff; its `untracked`
+lists them (not the ignored ones, at most 1000), and is left out when there
+are none. Each answer says
 `truncated` when it was cut. Paths are relative and `/`-separated; an absolute
 path, a `..`, a symlink that leads out of the folder, any `.git` directory, or
 anything that is not a regular file (a FIFO, a device) is answered

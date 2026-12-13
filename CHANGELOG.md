@@ -11,6 +11,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- A server's `read_workspace` diff lists the new files git does not track
+  yet (`untracked`, ignored ones left out, at most 1000), which the diff
+  itself leaves out.
 - What a connected MCP server answers `initialize` with as its
   `instructions` reaches the model, as the MCP specification intends: a
   `## Connected MCP servers` section, framed as the server's guidance that
