@@ -41,9 +41,12 @@ pub struct Redirect {
 /// in a container (the host's `sven://` handler cannot reach it; the port is
 /// bound on every interface so `docker -p` forwarding works, and the OAuth
 /// `state` check refuses a callback that did not come from this sign-in),
-/// or `sven://sven.mcp/callback` otherwise.
+/// or `sven://sven.mcp/callback` otherwise. Port 0 without a redirect lets
+/// the system pick a free port as it binds, and the redirect is then
+/// `http://127.0.0.1:<that port>/callback`.
 pub async fn bind(redirect_uri: Option<&str>, port: Option<u16>) -> Result<Redirect> {
     let port = port.unwrap_or(DEFAULT_CALLBACK_PORT);
+    let redirect_uri_given = redirect_uri.is_some();
     let (address, redirect_uri) = match redirect_uri {
         Some(custom) => (format!("127.0.0.1:{port}"), custom.to_string()),
         None if running_in_container() => (
@@ -58,6 +61,14 @@ pub async fn bind(redirect_uri: Option<&str>, port: Option<u16>) -> Result<Redir
     let listener = TcpListener::bind(&address)
         .await
         .with_context(|| format!("bind the OAuth callback on {address} (for {redirect_uri})"))?;
+    // Port 0: the system picked one while binding; the redirect names it.
+    let redirect_uri = match (port, redirect_uri_given) {
+        (0, false) => format!(
+            "http://127.0.0.1:{}/callback",
+            listener.local_addr().context("callback port")?.port()
+        ),
+        _ => redirect_uri,
+    };
     Ok(Redirect {
         listener,
         redirect_uri,
@@ -565,6 +576,20 @@ fn not_found_html() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Port 0: the operating system picks a free port while the listener is
+    /// bound, and the redirect names that port, so nothing else can take it
+    /// between choosing and binding.
+    #[tokio::test]
+    async fn port_zero_binds_a_port_the_system_picks_and_the_redirect_names_it() {
+        let redirect = bind(None, Some(0)).await.unwrap();
+        let port = redirect.listener.local_addr().unwrap().port();
+        assert_ne!(port, 0);
+        assert_eq!(
+            redirect.redirect_uri,
+            format!("http://127.0.0.1:{port}/callback")
+        );
+    }
 
     #[test]
     fn a_remote_shell_is_one_with_an_ssh_connection_or_terminal() {

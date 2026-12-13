@@ -161,14 +161,6 @@ struct Fixture {
     mcp: String,
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 /// A manager that signs in interactively (or not), a provider for it that
 /// reaches the stand-in, and a person's browser that follows every sign-in
 /// link the manager shows.
@@ -204,7 +196,6 @@ fn fixture_with(
             }
         }
     });
-    let port = free_port();
     let config_file = dir.join("config.yaml");
     let provider = LocalProvider::with_settings(
         Arc::clone(&manager),
@@ -213,8 +204,9 @@ fn fixture_with(
             config_file: Some(config_file.clone()),
             offer_paste: !browser_follows,
             oauth: Some(McpOAuthConfig {
-                redirect_uri: Some(format!("http://127.0.0.1:{port}/callback")),
-                callback_port: Some(port),
+                // Port 0: the system picks a free one as it binds (a port
+                // chosen first and bound later can be taken meanwhile).
+                callback_port: Some(0),
                 ..McpOAuthConfig::default()
             }),
         },

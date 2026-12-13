@@ -34,14 +34,6 @@ pub(super) fn browser() -> impl Fn(&str) + Send + Sync {
     }
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 async fn run(
     iss_in_response: Option<String>,
 ) -> (anyhow::Result<()>, TokenStore, String, Arc<Mutex<Seen>>) {
@@ -63,10 +55,10 @@ async fn run_with(
     let mcp = format!("{origin}/mcp");
     let dir = tempfile::tempdir().unwrap().keep();
     let store = Arc::new(TokenStore::new(dir.join("mcp-oauth.json")));
-    let port = free_port();
     let oauth = McpOAuthConfig {
-        redirect_uri: Some(format!("http://127.0.0.1:{port}/callback")),
-        callback_port: Some(port),
+        // Port 0: the system picks a free one as it binds (a port chosen
+        // first and bound later can be taken meanwhile by a parallel test).
+        callback_port: Some(0),
         client_id: client_id.map(str::to_string),
         client_secret: client_id.map(|_| "the-secret".to_string()),
         ..McpOAuthConfig::default()
@@ -262,13 +254,19 @@ async fn a_pasted_redirect_address_completes_the_sign_in() {
             pasted_tx.send(back).await.unwrap();
         });
     };
+    // Port 0: a free port the system picks, never the fixed default one
+    // another process may hold.
+    let oauth = McpOAuthConfig {
+        callback_port: Some(0),
+        ..McpOAuthConfig::default()
+    };
     sign_in(
         &store,
         SignIn {
             name: "fixture",
             key: &key,
             url: &mcp,
-            oauth: None,
+            oauth: Some(&oauth),
             challenge: None,
             present: &present,
             pasted: Some(pasted),
