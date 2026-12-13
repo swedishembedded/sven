@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.9.0] - 2026-12-13
+
 ### Added
 
 - **control**, **remote**, **cli**: a host started with `sven rc --preview` (and a hosted host) relays HTTP requests to the web servers on its loopback for the server, so a browser can show your dev server from a preview page: `proxy_http` (`request_id`, `port`, `method`, `path`, `headers`, base64 `body`) is made to `http://127.0.0.1:<port><path>` and answered with one `http_response` event carrying `status`, `headers`, base64 `body` and `truncated`, or an `error`. Redirects are returned, not followed; `host` is always `127.0.0.1:<port>`; compression is not asked for; at most 1 MiB up and 4 MiB down, 30 s, 16 requests at once; no WebSockets. Such a host says `preview` among its capabilities. While the flag is on, anyone who can use your account in the browser can reach any web server on this machine's loopback. `sven_control::host_capabilities` takes a `HostOffers` (**BREAKING** for code that called it with a bool).
