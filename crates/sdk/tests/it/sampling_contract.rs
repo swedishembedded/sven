@@ -189,8 +189,11 @@ async fn best_effort_sends_them_warns_once_and_records_them_as_unhonoured() {
         assert_eq!(body["top_k"], 40, "sent: {body}");
     }
     let mut warnings = 0;
-    while let Ok(Some(event)) =
-        tokio::time::timeout(std::time::Duration::from_millis(50), events.recv()).await
+    // The run is over and publishes its events before `send` returns, so they
+    // are all buffered: read until none is ready, with no wait (unconstrained, so
+    // tokio's cooperative budget cannot report "none" early).
+    while let Some(Some(event)) =
+        futures::FutureExt::now_or_never(tokio::task::unconstrained(events.recv()))
     {
         if let SessionEvent::Warning(text) = &event.event {
             if text.contains("seed") {

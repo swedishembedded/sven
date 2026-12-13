@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use futures::StreamExt as _;
+use futures::{FutureExt as _, StreamExt as _};
 use sven_model::ResponseEvent;
 use sven_model_mock::ScriptedMockProvider;
 use sven_sdk::{AgentState, Engine, EventStream, RunEvent, SessionEvent};
@@ -35,12 +35,14 @@ fn engine(scripts: Vec<Vec<ResponseEvent>>) -> Engine {
         .expect("an engine builds")
 }
 
-/// What `events` holds right now: the run is over, so nothing blocks.
-async fn drained(events: &mut EventStream) -> Vec<RunEvent> {
+/// What `events` holds right now. A run publishes its events before `send`
+/// returns, so once the run is over everything it said is already buffered:
+/// the stream is read until it has nothing ready, with no wait. Unconstrained,
+/// because tokio's cooperative budget would otherwise report "nothing ready"
+/// after 128 ready events.
+fn drained(events: &mut EventStream) -> Vec<RunEvent> {
     let mut seen = Vec::new();
-    while let Ok(Some(event)) =
-        tokio::time::timeout(std::time::Duration::from_millis(200), events.next()).await
-    {
+    while let Some(Some(event)) = tokio::task::unconstrained(events.next()).now_or_never() {
         seen.push(event);
     }
     seen
@@ -64,9 +66,9 @@ async fn events_carry_strictly_increasing_sequence_per_agent() {
     let mut events = agent.events();
 
     agent.send("first").await.expect("an outcome");
-    let first = drained(&mut events).await;
+    let first = drained(&mut events);
     agent.send("second").await.expect("an outcome");
-    let second = drained(&mut events).await;
+    let second = drained(&mut events);
 
     assert!(!first.is_empty() && !second.is_empty());
     let both: Vec<RunEvent> = first.iter().chain(&second).cloned().collect();
@@ -84,7 +86,7 @@ async fn events_carry_strictly_increasing_sequence_per_agent() {
     let mut resumed = engine.resume(state).expect("the agent resumes");
     let mut events = resumed.events();
     resumed.send("third").await.expect("an outcome");
-    let third = drained(&mut events).await;
+    let third = drained(&mut events);
     assert!(third.first().expect("events").seq > last);
     assert_strictly_increasing(&third);
 }
@@ -101,7 +103,7 @@ async fn a_lagging_subscriber_sees_events_dropped_with_a_count() {
     let mut events = agent.events();
 
     agent.send("go").await.expect("an outcome");
-    let seen = drained(&mut events).await;
+    let seen = drained(&mut events);
 
     let dropped: u64 = seen
         .iter()
