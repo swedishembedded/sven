@@ -356,6 +356,7 @@ pub async fn start_host(
         shared_workdir: false,
         share_reach: sven_remote::ShareReach::WorkingDirectory,
         terminal: false,
+        preview: false,
         link: Some(hand),
     }));
     Ok(tokio::time::timeout(Duration::from_secs(20), link).await??)

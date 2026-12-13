@@ -271,6 +271,21 @@ pub enum ControlCommand {
     /// [`ControlEvent::TerminalExited`].
     TerminalClose { terminal_id: String },
 
+    /// Make one HTTP request to a web server on this host's loopback
+    /// (`http://127.0.0.1:{port}{path}`) and answer it with
+    /// [`ControlEvent::HttpResponse`]. Only a host that says `preview` makes
+    /// it. `body` is base64 (at most 1 MiB decoded); redirects are not
+    /// followed.
+    ProxyHttp {
+        request_id: String,
+        port: u32,
+        method: String,
+        path: String,
+        headers: Vec<(String, String)>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<String>,
+    },
+
     /// Ask a session how its standing goal stands. The host answers with
     /// [`ControlEvent::Goal`], from the running session or from what it
     /// kept, without opening one.
@@ -383,6 +398,13 @@ pub enum ControlEvent {
     WorkspaceRead {
         request_id: String,
         answer: WorkspaceAnswer,
+    },
+
+    /// The answer to a [`ControlCommand::ProxyHttp`].
+    HttpResponse {
+        request_id: String,
+        #[serde(flatten)]
+        outcome: HttpOutcome,
     },
 
     /// What a terminal wrote (`data` is base64, at most 16 KiB of bytes).
@@ -507,6 +529,24 @@ impl SessionState {
             Self::Cancelled => "cancelled",
         }
     }
+}
+
+/// How a [`ControlCommand::ProxyHttp`] ended, flattened into
+/// [`ControlEvent::HttpResponse`]: the response, or why there is none.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum HttpOutcome {
+    /// The server answered. `body` is base64 of at most 4 MiB, and
+    /// `truncated` says the answer had more.
+    Answered {
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: String,
+        truncated: bool,
+    },
+    Failed {
+        error: String,
+    },
 }
 
 /// What a server asks to read of the folder a host serves. Paths are
@@ -638,19 +678,35 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// [`ControlCommand::SendInput`]'s `mode` names; `workspace-read`, it answers
 /// [`ControlCommand::ReadWorkspace`]; `terminal` (only a host started with
 /// `sven rc --terminal` or a hosted one), it runs the terminals of
-/// [`ControlCommand::TerminalOpen`].
+/// [`ControlCommand::TerminalOpen`]; `preview` (only a host started with
+/// `sven rc --preview` or a hosted one), it makes the requests of
+/// [`ControlCommand::ProxyHttp`].
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
     "ask-every-tool,cancel-tool,mode,peer-notice,replace-history,steer,workspace-read";
 /// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
 pub const TERMINAL_CAPABILITY: &str = "terminal";
+/// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].
+pub const PREVIEW_CAPABILITY: &str = "preview";
+
+/// What a host chooses to offer on top of [`HOST_CAPABILITIES`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HostOffers {
+    /// Shells for the server ([`TERMINAL_CAPABILITY`]).
+    pub terminal: bool,
+    /// Requests to the host's loopback web servers ([`PREVIEW_CAPABILITY`]).
+    pub preview: bool,
+}
 
 /// The value of [`HOST_CAPABILITIES_HEADER`] for a host, alphabetical.
-pub fn host_capabilities(terminal: bool) -> String {
+pub fn host_capabilities(offers: HostOffers) -> String {
     let mut all: Vec<&str> = HOST_CAPABILITIES.split(',').collect();
-    if terminal {
+    if offers.terminal {
         all.push(TERMINAL_CAPABILITY);
+    }
+    if offers.preview {
+        all.push(PREVIEW_CAPABILITY);
     }
     all.sort_unstable();
     all.join(",")
@@ -1077,12 +1133,57 @@ mod tests {
     }
 
     #[test]
-    fn a_terminal_host_adds_terminal_in_alphabetical_place() {
-        assert_eq!(host_capabilities(false), HOST_CAPABILITIES);
+    fn optional_offers_join_the_capabilities_in_alphabetical_place() {
+        assert_eq!(host_capabilities(HostOffers::default()), HOST_CAPABILITIES);
+        let both = HostOffers {
+            terminal: true,
+            preview: true,
+        };
         assert_eq!(
-            host_capabilities(true),
-            "ask-every-tool,cancel-tool,mode,peer-notice,replace-history,steer,terminal,workspace-read"
+            host_capabilities(both),
+            "ask-every-tool,cancel-tool,mode,peer-notice,preview,replace-history,steer,terminal,workspace-read"
         );
+        let terminal_only = HostOffers {
+            terminal: true,
+            preview: false,
+        };
+        assert!(!host_capabilities(terminal_only).contains("preview"));
+    }
+
+    #[test]
+    fn proxy_http_wire_shapes() {
+        for json in [
+            r#"{"type":"proxy_http","request_id":"p1","port":5173,"method":"GET","path":"/assets/app.js?v=1","headers":[["accept","*/*"]]}"#,
+            r#"{"type":"proxy_http","request_id":"p1","port":5173,"method":"POST","path":"/api","headers":[["content-type","application/json"]],"body":"e30="}"#,
+        ] {
+            let command: ControlCommand = serde_json::from_str(json).unwrap();
+            assert_eq!(serde_json::to_string(&command).unwrap(), json);
+        }
+        for (outcome, json) in [
+            (
+                HttpOutcome::Answered {
+                    status: 200,
+                    headers: vec![("content-type".into(), "text/html".into())],
+                    body: "aGk=".into(),
+                    truncated: false,
+                },
+                r#"{"type":"http_response","request_id":"p1","status":200,"headers":[["content-type","text/html"]],"body":"aGk=","truncated":false}"#,
+            ),
+            (
+                HttpOutcome::Failed {
+                    error: "nothing is listening on port 5173".into(),
+                },
+                r#"{"type":"http_response","request_id":"p1","error":"nothing is listening on port 5173"}"#,
+            ),
+        ] {
+            let event = ControlEvent::HttpResponse {
+                request_id: "p1".into(),
+                outcome,
+            };
+            assert_eq!(serde_json::to_string(&event).unwrap(), json);
+            let back: ControlEvent = serde_json::from_str(json).unwrap();
+            assert_eq!(serde_json::to_string(&back).unwrap(), json);
+        }
     }
 
     #[test]

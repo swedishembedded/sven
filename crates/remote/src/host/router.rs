@@ -275,6 +275,26 @@ async fn route(
             workspace_read::spawn(context, request_id, read);
             return;
         }
+        ControlCommand::ProxyHttp {
+            request_id,
+            port,
+            method,
+            path,
+            headers,
+            body,
+        } => {
+            let request = super::preview::Request {
+                port,
+                method,
+                path,
+                headers,
+                body,
+            };
+            context
+                .previews
+                .relay(&context.uploads, request_id, request);
+            return;
+        }
         ControlCommand::TerminalOpen {
             terminal_id,
             cols,
@@ -507,6 +527,7 @@ mod tests {
             environment: Arc::default(),
             questions: Arc::default(),
             terminals: Arc::default(),
+            previews: Arc::default(),
         });
         (dir, context, uploaded)
     }
@@ -557,6 +578,33 @@ mod tests {
             *event,
             ControlEvent::TerminalExited { ref terminal_id, reason: Some(ref r), .. }
                 if terminal_id == "t1" && r == "terminals are off on this host"
+        ));
+    }
+
+    /// A proxy request is handed to the previews, never waited on: a host
+    /// that offers none answers it with a reason.
+    #[tokio::test]
+    async fn a_proxy_http_reaches_the_previews() {
+        let (_dir, context, mut uploaded) = test_context();
+        let mut sessions = HashMap::new();
+        let proxy = ControlCommand::ProxyHttp {
+            request_id: "p1".into(),
+            port: 5173,
+            method: "GET".into(),
+            path: "/".into(),
+            headers: vec![],
+            body: None,
+        };
+        route(proxy, &mut sessions, &context).await;
+        let Some(Upload::Event(event)) = uploaded.recv().await else {
+            panic!("an uploaded event")
+        };
+        assert!(matches!(
+            *event,
+            ControlEvent::HttpResponse {
+                ref request_id,
+                outcome: sven_control::HttpOutcome::Failed { ref error },
+            } if request_id == "p1" && error == "previews are off on this host"
         ));
     }
 

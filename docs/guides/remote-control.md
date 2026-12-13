@@ -156,6 +156,32 @@ shell is killed when the host stops. Input for an unknown terminal or that is
 not valid base64 is ignored. If the server stops taking events, the host stops
 reading the terminal rather than dropping its output.
 
+A server may show a person the web server running on the host's machine (a dev
+server such as `npm run dev` on port 5173) in a preview page, by relaying each
+HTTP request of the browser to the host. This is on only with
+`sven rc --preview` (a hosted host always offers it), and a host that offers it
+says `preview` among its capabilities. **While the flag is on, anyone who can
+use your sven account in the browser can make HTTP requests to any web server
+on this machine's loopback (`127.0.0.1`), whatever folder the host serves.**
+The server sends
+`{"type":"proxy_http","request_id":"p1","port":5173,"method":"GET","path":"/assets/app.js?v=1","headers":[["accept","*/*"]],"body":"<base64>"}`
+(`body` is optional) and the host answers with
+`{"type":"http_response","request_id":"p1","status":200,"headers":[["content-type","text/html"]],"body":"<base64>","truncated":false}`
+or, when it made no request or got no answer,
+`{"type":"http_response","request_id":"p1","error":"nothing is listening on port 5173"}`
+(other errors: `previews are off on this host`, `too many preview requests at
+once`, `the server did not answer in 30 s`, `not a port`, `not a path`, `method
+not allowed`, and the size errors below). The request goes only to
+`http://127.0.0.1:<port><path>` (port 1-65535; `GET`, `HEAD`, `POST`, `PUT`,
+`PATCH`, `DELETE` or `OPTIONS`; a path that starts with `/`, at most 8000
+characters, without spaces or control characters), with `host` set to
+`127.0.0.1:<port>`, `accept-encoding: identity`, and no hop-by-hop headers.
+Redirects are returned as they are, not followed. At most 1 MiB of request body,
+100 headers of at most 8 KiB each, 4 MiB of response body (a longer one is cut
+and says `truncated`), 30 seconds for the whole exchange and 16 requests in
+flight on one host. WebSockets are not relayed, so a dev server's hot reload does
+not push changes: reload the page.
+
 A message that starts with `/` is a slash command, run as the terminal runs
 it: a custom command sends its instructions, and the mode and model ones
 change the session; `/clear` starts the conversation over and `/compact`

@@ -55,6 +55,7 @@ mod keeping;
 mod link;
 mod mentions;
 mod opening;
+mod preview;
 mod questions;
 mod router;
 mod services;
@@ -105,6 +106,9 @@ pub struct HostOptions {
     /// The server may open shells in the working directory (`sven rc
     /// --terminal`; a hosted host always offers them).
     pub terminal: bool,
+    /// The server may reach web servers on this machine's loopback (`sven rc
+    /// --preview`; a hosted host always offers it).
+    pub preview: bool,
     /// Takes the link local fronts supervise the host through ([`HostLink`]).
     pub link: Option<tokio::sync::oneshot::Sender<HostLink>>,
 }
@@ -153,8 +157,11 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
     } else {
         options.working_dir.display().to_string()
     };
-    let terminal = options.terminal || options.hosted;
-    client.attach_environment(&path, run, terminal).await?;
+    let offers = sven_control::HostOffers {
+        terminal: options.terminal || options.hosted,
+        preview: options.preview || options.hosted,
+    };
+    client.attach_environment(&path, run, offers).await?;
     // What it kept for conversations nobody has used for a month goes.
     let pruned = options.sessions.prune(KEPT_UNUSED);
     if pruned > 0 {
@@ -209,7 +216,8 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         mcp_tools_wait_ms: MCP_TOOLS_WAIT_MS,
         environment: Arc::clone(&taps.environment),
         questions: Arc::default(),
-        terminals: Arc::new(terminal::Terminals::new(terminal)),
+        terminals: Arc::new(terminal::Terminals::new(offers.terminal)),
+        previews: Arc::new(preview::Previews::new(offers.preview)),
     });
 
     // What a session here can run, so the server can offer it as it is typed.
@@ -261,6 +269,8 @@ struct SessionContext {
     questions: Arc<questions::Questions>,
     /// The shells the server opened here.
     terminals: Arc<terminal::Terminals>,
+    /// The loopback web requests relayed for the server.
+    previews: Arc<preview::Previews>,
 }
 
 /// How long a session opening waits for its MCP servers to list their tools
@@ -1105,6 +1115,7 @@ mod tests {
             environment: Arc::default(),
             questions: Arc::default(),
             terminals: Arc::default(),
+            previews: Arc::default(),
         });
         SessionActor::new(Uuid::new_v4(), context, Arc::default())
     }
@@ -1680,6 +1691,7 @@ mod tests {
             environment: Arc::default(),
             questions: Arc::default(),
             terminals: Arc::default(),
+            previews: Arc::default(),
         });
         let activity = Arc::new(router::Activity::default());
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::clone(&activity));
@@ -1732,6 +1744,7 @@ mod tests {
             environment: Arc::default(),
             questions: Arc::default(),
             terminals: Arc::default(),
+            previews: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         actor
@@ -1784,6 +1797,7 @@ mod tests {
             environment: Arc::default(),
             questions: Arc::default(),
             terminals: Arc::default(),
+            previews: Arc::default(),
         });
         let id = Uuid::new_v4();
         let mut kept = Goal::new("goal-1".into(), "port the parser".into(), 20, None);
@@ -1831,6 +1845,7 @@ mod tests {
             environment: Arc::default(),
             questions: Arc::default(),
             terminals: Arc::default(),
+            previews: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
@@ -1940,6 +1955,7 @@ mod tests {
             environment: Arc::default(),
             questions: Arc::default(),
             terminals: Arc::default(),
+            previews: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {

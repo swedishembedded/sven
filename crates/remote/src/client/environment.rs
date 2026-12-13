@@ -27,7 +27,7 @@ impl RemoteClient {
         &mut self,
         path: &str,
         run: Uuid,
-        terminal: bool,
+        offers: sven_control::HostOffers,
     ) -> anyhow::Result<Uuid> {
         let response = self
             .http
@@ -37,7 +37,7 @@ impl RemoteClient {
             // every tool call to the server, so the server may send it one.
             .header(
                 sven_control::HOST_CAPABILITIES_HEADER,
-                sven_control::host_capabilities(terminal),
+                sven_control::host_capabilities(offers),
             )
             .timeout(REQUEST_TIMEOUT)
             .json(&AttachRequest {

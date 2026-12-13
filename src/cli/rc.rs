@@ -62,6 +62,14 @@ pub struct RcArgs {
     #[arg(long, conflicts_with = "hosted")]
     pub terminal: bool,
 
+    /// Let the server reach web servers on this machine's loopback, e.g.
+    /// your dev server, from a preview page in the browser. While this is
+    /// on, anyone who can use your sven account in the browser can make
+    /// HTTP requests to any port on 127.0.0.1 here (at most 16 at once, 1
+    /// MiB up, 4 MiB down). Off by default; a hosted host always offers it.
+    #[arg(long, conflicts_with = "hosted")]
+    pub preview: bool,
+
     /// Sign in from a start credential instead of a saved sign-in: a YAML
     /// file (at most 64 KiB) holding `server:` and `start_credential:`. The
     /// credential is traded once for this host's token, which is kept in
