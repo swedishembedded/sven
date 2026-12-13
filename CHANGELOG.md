@@ -11,6 +11,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- **mcp**: a session waits until every one of its MCP servers has answered (connected, failed, waiting for a sign-in, or retrying), not only until one listed a tool. Since 7.8.0 an account with nothing connected answered first with only the tools sven keeps from the model, so a session started before a slower server (an editor's) connected and never offered that server's preloaded tools.
 - **mcp**: a connected server's tool schemas reach the model without `$schema` and without a `pattern` that uses a lookaround or a backreference. Hosted models compile tool schemas into a grammar that cannot hold those, and the provider refused every request that offered such a tool, so a conversation that named the app got no answer. The server still validates what it is sent.
 - **rc**: a goal set with `/goal` in a conversation at rest asks for permission for its tool calls as its own answer. It asked as the answer before it, which the server had ended: the request was neither shown nor auto-approved, so every call needing permission in the goal's first answer waited the full 10 minutes and was then denied.
 
