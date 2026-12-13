@@ -24,6 +24,8 @@ pub(crate) struct DeferredDisclosure {
     pub ranker: Option<Arc<dyn sven_tool_registry::ToolRanker>>,
     /// Its description, fixed once the registry is complete.
     pub index: crate::tool_discovery::DiscoveryIndex,
+    /// The connected MCP servers' guidance its `help` answers.
+    pub servers: sven_turn::server_instructions::SharedServerInstructions,
 }
 
 /// What is added to or taken from a registry once the built-in tools are in
@@ -77,6 +79,7 @@ pub(crate) fn complete(registry: &mut ToolRegistry, completion: Completion<'_>) 
             deferred.ranker,
             deferred.index,
             Some(completion.skills.clone()),
+            deferred.servers,
         );
     }
     if let (Some(ranker), true) = (completion.skill_ranker, registry.get("skill").is_some()) {

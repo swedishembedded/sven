@@ -454,6 +454,7 @@ pub(crate) fn session_rankers(
             mode: Arc::clone(mode),
             ranker: for_session(decision, notices.clone()),
             index: Default::default(),
+            servers: runtime.server_instructions.clone(),
         });
     (deferred, for_point(RoutingPoint::SKILLS, decision, notices))
 }

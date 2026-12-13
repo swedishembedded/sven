@@ -234,6 +234,7 @@ fn deferred() -> InstructionDisclosure {
         skills: ListingDisclosure::Deferred,
         subagents: ListingDisclosure::Deferred,
         knowledge: ListingDisclosure::Deferred,
+        servers: ListingDisclosure::Deferred,
     }
 }
 

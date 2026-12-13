@@ -30,7 +30,7 @@ pub const TOOLS_BLOCK: &str = "tools";
 
 /// The id of every section the composer can make a system prompt of
 /// (`crate::prompts::compose_system_prompt`), in prompt order.
-pub const SECTION_IDS: [&str; 14] = [
+pub const SECTION_IDS: [&str; 15] = [
     "identity",
     "mode",
     "project",
@@ -40,6 +40,7 @@ pub const SECTION_IDS: [&str; 14] = [
     "agents",
     "knowledge",
     "knowledge_drift",
+    "mcp_servers",
     "ci",
     "guidelines.working_method",
     "guidelines.tools",

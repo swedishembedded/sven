@@ -340,6 +340,15 @@ impl Connection {
             .context("tools/list")
     }
 
+    /// What the server answered `initialize` with as its `instructions`: how
+    /// it asks a client's model to use it. `None` when it gave none.
+    pub fn instructions(&self) -> Option<String> {
+        self.peer()
+            .peer_info()
+            .and_then(|info| info.instructions.clone())
+            .filter(|text| !text.trim().is_empty())
+    }
+
     /// Every prompt, following the server's pages to the end. A server
     /// without prompts has none.
     pub async fn list_prompts(&self) -> Result<Vec<Prompt>> {

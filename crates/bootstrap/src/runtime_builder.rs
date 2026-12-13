@@ -600,6 +600,14 @@ impl RuntimeBuilder {
         runtime.no_system = self.runtime_ctx.no_system;
         runtime.no_tools = self.runtime_ctx.no_tools;
         runtime.disclosure = self.config.instruction_disclosure();
+        // Without the discovery tool there is nowhere to read the rest of a
+        // server's guidance: the prompt carries it whole.
+        if self.config.tools.disclosure.mode != sven_tool_registry::Disclosure::Deferred
+            || runtime.no_tools
+        {
+            runtime.disclosure.servers = sven_turn::instructions::ListingDisclosure::Full;
+        }
+        crate::mcp_setup::follow_instructions(&mcp_manager, &runtime.server_instructions).await;
         runtime.dropped_sections = self.config.agent.dropped_sections()?;
         if profile == crate::RunProfile::Compact {
             crate::compact_profile::fix_prompt(&mut runtime);

@@ -9,6 +9,19 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Added
+
+- What a connected MCP server answers `initialize` with as its
+  `instructions` reaches the model, as the MCP specification intends: a
+  `## Connected MCP servers` section, framed as the server's guidance that
+  never overrides the person's request. By default each server's lead (up to
+  400 characters, ended at a sentence; every server together within 2000) is
+  in the prompt and `help` on the server's name in the tool-discovery tool
+  answers the whole text. `mcp_instructions.disclosure: full` carries the whole
+  text (each server up to 8000 characters), as does a session without deferred
+  tools. Until now sven dropped servers' instructions, so a server's purpose
+  reached the model only through its tool descriptions.
+
 ## [7.9.1] - 2026-12-13
 
 ### Security

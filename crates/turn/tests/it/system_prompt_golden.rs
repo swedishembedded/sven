@@ -88,6 +88,7 @@ fn full<'a>(root: &'a std::path::Path, context_file: &'a std::path::Path) -> Pro
         agents: Arc::from(vec![agent("verifier")]),
         knowledge: Arc::from(vec![doc("overview")]),
         knowledge_drift_note: Some("## Knowledge Drift\noverview is stale"),
+        server_instructions: &[],
         disclosure: InstructionDisclosure::default(),
     }
 }
@@ -129,6 +130,7 @@ fn cases() -> Vec<(String, String)> {
             skills: ListingDisclosure::Deferred,
             subagents: ListingDisclosure::Deferred,
             knowledge: ListingDisclosure::Deferred,
+            servers: ListingDisclosure::Deferred,
         },
         ..full(&root, &file)
     };

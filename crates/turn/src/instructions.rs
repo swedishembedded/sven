@@ -43,7 +43,8 @@ pub enum ListingDisclosure {
     Deferred,
 }
 
-/// The disclosure of each of the three catalog listings.
+/// The disclosure of each of the catalog listings, and of what the connected
+/// MCP servers say about using them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InstructionDisclosure {
     /// The `## Skills` section; details through the `skill` tool.
@@ -53,6 +54,10 @@ pub struct InstructionDisclosure {
     /// The `## Knowledge Base` section; details through `search_knowledge`
     /// and `list_knowledge`.
     pub knowledge: ListingDisclosure,
+    /// The `## Connected MCP servers` section: each server's lead
+    /// (`Deferred`), the whole text through the discovery tool's help; or the
+    /// whole text (`Full`). See [`crate::server_instructions`].
+    pub servers: ListingDisclosure,
 }
 
 /// The longest summary of an instruction in a listing, in characters.

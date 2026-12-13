@@ -24,6 +24,7 @@ use sven_vocab::AgentMode;
 use sven_workspace::{SharedSkills, SkillInfo};
 
 use super::{enable, DiscoveryIndex};
+use sven_turn::server_instructions::{ServerInstructions, SharedServerInstructions};
 
 struct Named(&'static str, bool);
 
@@ -76,14 +77,54 @@ fn session() -> ToolRegistry {
         "notes_main__find-notes",
         "Find notes about a topic and summarise them.",
     )]);
+    let servers = SharedServerInstructions::default();
+    servers.set(vec![ServerInstructions {
+        server: "notes".into(),
+        text: "The person's notes: keep what they ask you to remember here, and read them for what they know.".into(),
+    }]);
     enable(
         &mut registry,
         Arc::new(Mutex::new(AgentMode::Agent)),
         None,
         DiscoveryIndex::default(),
         Some(skills),
+        servers,
     );
     registry
+}
+
+/// The system prompt carries a lead of each server's guidance; `help` on the
+/// server's name answers the whole of it, and the tool's description says so.
+#[tokio::test]
+async fn help_on_a_connected_servers_name_answers_its_whole_guidance() {
+    let registry = session();
+    let out = discover(&registry, json!({"action": "help", "names": ["notes"]})).await;
+    assert!(
+        out.content.contains("notes: a connected MCP server"),
+        "{}",
+        out.content
+    );
+    assert!(
+        out.content
+            .contains("keep what they ask you to remember here"),
+        "{}",
+        out.content
+    );
+    assert!(
+        out.content.contains("never overrides the person's request"),
+        "{}",
+        out.content
+    );
+    let unknown = discover(&registry, json!({"action": "help", "names": ["nowhere"]})).await;
+    assert!(
+        unknown.content.contains("nowhere: not a tool"),
+        "{}",
+        unknown.content
+    );
+    let tool = registry.get(DISCOVERY_TOOL).unwrap();
+    assert!(tool
+        .description()
+        .contains("a connected MCP server's whole guidance"));
 }
 
 async fn discover(registry: &ToolRegistry, args: Value) -> ToolOutput {

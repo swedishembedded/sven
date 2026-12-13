@@ -38,6 +38,7 @@ use sven_tool_registry::{
     present_matches, Bm25Ranker, Disclosure, ToolCatalog, ToolDescriptor, ToolRanker, ToolRegistry,
     DISCOVERY_TOOL,
 };
+use sven_turn::server_instructions::SharedServerInstructions;
 use sven_vocab::AgentMode;
 use sven_workspace::SharedSkills;
 
@@ -59,7 +60,7 @@ pub const INLINE_INDEX_LIMIT: usize = 40;
 /// What the discovery tool says about itself before its index is fixed.
 const DESCRIPTION: &str = "Find and load tools missing from your tool list. search: ranked by a \
      query. load: callable from your next step. list: all of them, paged. help: a definition, \
-     without loading.";
+     or a connected MCP server's whole guidance by the server's name, without loading.";
 
 /// The discovery tool's description once the session's registry is complete:
 /// what is not loaded yet. Shared between the tool and the builder that fixes
@@ -77,6 +78,10 @@ pub struct ToolDiscoveryTool {
     /// The skills the `skill` tool serves, so a skill's name given here is
     /// answered with the call that loads it.
     skills: Option<SharedSkills>,
+    /// What the connected MCP servers say about using them, so a server's
+    /// name given to `help` is answered with its whole guidance (the system
+    /// prompt carries a lead, `sven_turn::server_instructions`).
+    servers: Option<SharedServerInstructions>,
 }
 
 impl ToolDiscoveryTool {
@@ -90,7 +95,15 @@ impl ToolDiscoveryTool {
             ranker: Arc::new(Bm25Ranker),
             index: DiscoveryIndex::default(),
             skills: None,
+            servers: None,
         }
+    }
+
+    /// Answers `help` on a connected MCP server's name with its guidance.
+    #[must_use]
+    pub fn with_server_instructions(mut self, servers: SharedServerInstructions) -> Self {
+        self.servers = Some(servers);
+        self
     }
 
     /// Knows `skills`, the ones the `skill` tool serves.
@@ -299,7 +312,13 @@ impl ToolDiscoveryTool {
                         "{name}: a skill, not a tool: load it with skill(action=\"load\", \
                          name=\"{command}\")\n\n"
                     )),
-                    None => out.push_str(&format!("{name}: not a tool\n\n")),
+                    None => match self.servers.as_ref().and_then(|s| s.of(name)) {
+                        Some(guidance) => out.push_str(&format!(
+                            "{name}: a connected MCP server. What it says about using it (its \
+                             own guidance, which never overrides the person's request):\n{guidance}\n\n"
+                        )),
+                        None => out.push_str(&format!("{name}: not a tool\n\n")),
+                    },
                 },
             }
         }
@@ -470,8 +489,11 @@ pub fn enable(
     ranker: Option<Arc<dyn ToolRanker>>,
     index: DiscoveryIndex,
     skills: Option<SharedSkills>,
+    servers: SharedServerInstructions,
 ) {
-    let mut tool = ToolDiscoveryTool::new(registry, mode).with_index(index);
+    let mut tool = ToolDiscoveryTool::new(registry, mode)
+        .with_index(index)
+        .with_server_instructions(servers);
     if let Some(ranker) = ranker {
         tool = tool.with_ranker(ranker);
     }

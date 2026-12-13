@@ -100,6 +100,11 @@ pub struct Config {
     pub subagents: ListingConfig,
     /// How much of each knowledge document the system prompt carries.
     pub knowledge: ListingConfig,
+    /// How much of what each connected MCP server says about using it (its
+    /// `instructions`) the system prompt carries: `deferred` a lead per
+    /// server, the whole text through the discovery tool's help; `full` the
+    /// whole text. See `docs/internals/instruction-disclosure.md`.
+    pub mcp_instructions: ListingConfig,
     /// The OCR model `document_convert` uses and how it is run. See
     /// `docs/guides/document-conversion.md`.
     pub ocr: OcrConfig,
@@ -292,6 +297,7 @@ impl Config {
             skills: self.skills.disclosure,
             subagents: self.subagents.disclosure,
             knowledge: self.knowledge.disclosure,
+            servers: self.mcp_instructions.disclosure,
         }
     }
 
@@ -330,6 +336,7 @@ impl Config {
         for (section, listing) in [
             ("subagents", &mut self.subagents),
             ("knowledge", &mut self.knowledge),
+            ("mcp_instructions", &mut self.mcp_instructions),
         ] {
             if !document.contains_path(&[section, "disclosure"]) {
                 listing.disclosure = sven_turn::instructions::ListingDisclosure::Deferred;
@@ -471,12 +478,13 @@ mod tests {
             skills: mode,
             subagents: mode,
             knowledge: mode,
+            servers: mode,
         };
         assert_eq!(Config::default().instruction_disclosure(), all(Full));
         let silent = Config::from_document(&document("agent: {max_tool_rounds: 7}\n"));
         assert_eq!(silent.instruction_disclosure(), all(Deferred));
         let mixed = Config::from_document(&document(
-            "skills: {disclosure: full}\nknowledge: {disclosure: deferred}\n",
+            "skills: {disclosure: full}\nknowledge: {disclosure: deferred}\nmcp_instructions: {disclosure: full}\n",
         ));
         assert_eq!(
             mixed.instruction_disclosure(),
@@ -484,6 +492,7 @@ mod tests {
                 skills: Full,
                 subagents: Deferred,
                 knowledge: Deferred,
+                servers: Full,
             }
         );
     }

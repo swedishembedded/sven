@@ -63,6 +63,9 @@ pub struct AgentRuntimeContext {
     /// agents.  The `list_knowledge` and `search_knowledge` tools hold a clone
     /// of this and serve reads without touching the filesystem on every call.
     pub knowledge: SharedKnowledge,
+    /// What the connected MCP servers say about using them, refreshed as
+    /// servers connect; the next system prompt carries it.
+    pub server_instructions: crate::server_instructions::SharedServerInstructions,
     /// Pre-formatted knowledge drift warning block, computed once at session
     /// start.  Injected into the system prompt so the agent is immediately
     /// aware of subsystems whose documentation may be stale.
@@ -148,6 +151,7 @@ impl AgentRuntimeContext {
                 self.append_system_prompt.as_deref(),
             );
         }
+        let servers = self.server_instructions.get();
         let ctx = PromptContext {
             project_root: self.project_root.as_deref(),
             scratch_dir: self.scratch_dir.as_deref(),
@@ -159,6 +163,7 @@ impl AgentRuntimeContext {
             agents: self.agents.get(),
             knowledge: self.knowledge.get(),
             knowledge_drift_note: self.knowledge_drift_note.as_deref(),
+            server_instructions: &servers,
             disclosure: self.disclosure,
         };
         Some(compose_system_prompt(

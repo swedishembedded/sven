@@ -37,6 +37,7 @@ pub mod prompts;
 pub mod provenance;
 pub mod reconstruct;
 mod runtime_context;
+pub mod server_instructions;
 mod stall;
 pub mod stream_turn;
 mod thinking_budget;

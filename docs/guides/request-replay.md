@@ -53,7 +53,7 @@ The number is what `--request` takes. Each section id is followed by the
 first eight digits of its hash, so two recordings show at a glance which
 sections differ. The ids are `identity`, `mode`, `project`, `git`,
 `project_instructions`, `skills`, `agents`, `knowledge`,
-`knowledge_drift`, `ci`, `guidelines.working_method`, `guidelines.tools` and
+`knowledge_drift`, `mcp_servers`, `ci`, `guidelines.working_method`, `guidelines.tools` and
 `append`; a custom system prompt is `custom`. A block with nothing to say has
 no section.
 

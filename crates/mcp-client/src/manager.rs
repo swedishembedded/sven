@@ -36,6 +36,8 @@ struct ServerState {
     health: HealthState,
     tools: Vec<Tool>,
     prompts: Vec<Prompt>,
+    /// What the server answered `initialize` with as its `instructions`.
+    instructions: Option<String>,
     /// Set while a sign-in is in progress, so a second 401 arriving before
     /// the first sign-in completes does not open the browser twice.
     auth_in_progress: bool,
@@ -348,6 +350,7 @@ impl McpManager {
                 {
                     let mut servers = self.servers.write().await;
                     let state = servers.entry(name.to_string()).or_default();
+                    state.instructions = connection.instructions();
                     state.connection = Some(connection);
                     state.tools = tools;
                     state.prompts = prompts;
@@ -486,6 +489,20 @@ impl McpManager {
             }
         }
         permitted
+    }
+
+    /// The `instructions` of every connected server that gave some, as
+    /// (server, text) in name order: what a client passes to its model so it
+    /// knows what each server is for.
+    pub async fn instructions(&self) -> Vec<(String, String)> {
+        let servers = self.servers.read().await;
+        let mut found: Vec<(String, String)> = servers
+            .iter()
+            .filter(|(_, state)| state.health.status.is_connected())
+            .filter_map(|(name, state)| state.instructions.clone().map(|text| (name.clone(), text)))
+            .collect();
+        found.sort();
+        found
     }
 
     pub async fn prompts(&self) -> Vec<McpPromptInfo> {

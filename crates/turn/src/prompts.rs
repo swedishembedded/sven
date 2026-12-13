@@ -56,8 +56,11 @@ pub struct PromptContext<'a> {
     /// Injected verbatim into the stable system-prompt block.  `None` when all
     /// knowledge documents are current or no `updated:` fields are set.
     pub knowledge_drift_note: Option<&'a str>,
+    /// What the connected MCP servers say about using them
+    /// ([`crate::server_instructions`]), in name order.
+    pub server_instructions: &'a [crate::server_instructions::ServerInstructions],
     /// How much of each catalog entry the Skills, Subagents and Knowledge Base
-    /// sections carry.
+    /// sections carry, and of each server's instructions.
     pub disclosure: instructions::InstructionDisclosure,
 }
 
@@ -73,6 +76,7 @@ impl<'a> Default for PromptContext<'a> {
             skills: Arc::from(Vec::<SkillInfo>::new()),
             agents: Arc::from(Vec::<AgentInfo>::new()),
             knowledge: Arc::from(Vec::<KnowledgeInfo>::new()),
+            server_instructions: &[],
             knowledge_drift_note: None,
             disclosure: instructions::InstructionDisclosure::default(),
         }
@@ -98,6 +102,7 @@ impl<'a> PromptContext<'a> {
             agents: self.agents.clone(),
             knowledge: self.knowledge.clone(),
             knowledge_drift_note: self.knowledge_drift_note,
+            server_instructions: self.server_instructions,
             disclosure: self.disclosure,
         }
     }
@@ -678,6 +683,11 @@ pub fn compose_system_prompt(
         String::new()
     };
 
+    // What the connected MCP servers say about using them - stable while the
+    // same servers are connected.
+    let servers_section =
+        crate::server_instructions::section(ctx.server_instructions, ctx.disclosure.servers);
+
     let append_section = ctx.append.map(|extra| format!("\n\n{extra}"));
 
     let mut composer = Composer::default();
@@ -691,6 +701,7 @@ pub fn compose_system_prompt(
         .push("agents", agents_section)
         .push("knowledge", knowledge_section)
         .push("knowledge_drift", knowledge_drift_section)
+        .push("mcp_servers", servers_section)
         .push("ci", ci_section);
     for (id, section) in guideline_sections() {
         composer.push(id, section);
@@ -712,6 +723,31 @@ mod tests {
     }
     fn empty() -> PromptContext<'static> {
         PromptContext::default()
+    }
+
+    #[test]
+    fn connected_servers_guidance_is_a_section_of_its_own_that_can_be_dropped() {
+        use crate::server_instructions::ServerInstructions;
+        let servers = [ServerInstructions {
+            server: "kb".into(),
+            text: "The person's knowledge base: keep what they ask you to learn here.".into(),
+        }];
+        let composed = compose_system_prompt(
+            AgentMode::Agent,
+            None,
+            PromptContext {
+                server_instructions: &servers,
+                ..Default::default()
+            },
+        );
+        assert!(composed.text.contains("## Connected MCP servers"));
+        assert!(composed
+            .text
+            .contains("- **kb**: The person's knowledge base"));
+        let dropped = composed.without(&["mcp_servers".to_string()]);
+        assert!(!dropped.text.contains("Connected MCP servers"));
+        let none = compose_system_prompt(AgentMode::Agent, None, PromptContext::default());
+        assert!(!none.text.contains("Connected MCP servers"));
     }
 
     #[test]

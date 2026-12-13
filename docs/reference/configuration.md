@@ -588,6 +588,8 @@ subagents:
   disclosure: deferred
 knowledge:
   disclosure: deferred
+mcp_instructions:               # what connected MCP servers say about using them
+  disclosure: deferred
 
 
 # ── TUI appearance ─────────────────────────────────────────────────────────
@@ -1133,6 +1135,7 @@ knowledge:
 | `skills` | a command and a summary of at most 80 characters (package counts above 50 skills) | `skill` `load`, `list`, `search` |
 | `subagents` | a name, `(readonly)` and a summary of at most 80 characters (a count above 50) | `task` `action: "agents"` |
 | `knowledge` | a subsystem and the files it covers (a count above 50) | `search_knowledge`, `list_knowledge` |
+| `mcp_instructions` | each connected MCP server's `instructions` up to 400 characters, ended at a sentence; every server together within 2000, servers past it named | `help` on the server's name in the tool-discovery tool |
 
 `skills` has one more key:
 
@@ -1145,7 +1148,11 @@ skills:
   origins: [project, served]
 ```
 
-A program that reads the configuration file defers the three listings unless
+`mcp_instructions` is carried whole when tools are not deferred
+(`tools.disclosure.mode`) or a session has no tools: there is then nowhere to
+read the rest. A server's text is bounded to 8000 characters either way.
+
+A program that reads the configuration file defers the listings unless
 the file says otherwise; a configuration an embedding application builds in code
 (`Config::default()`) is `full`. `--skill-disclosure`, `--subagent-disclosure`
 and `--knowledge-disclosure` `full|deferred` set a mode for one process and

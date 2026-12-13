@@ -187,6 +187,34 @@ Both give a count instead of lines above 50 entries. A subagent or document
 with a conditional `sven.activation` is left out of both modes and announced
 when it applies.
 
+## Connected MCP servers' instructions
+
+A server may answer `initialize` with `instructions`: what it is for and how to
+use it. The MCP specification gives them to the client to pass to its model, and
+a server whose guidance never reaches the model is used for little more than its
+tool names suggest. sven keeps each connected server's text
+(`sven_turn::server_instructions`) and follows connects, reconnects and
+disconnects, so the next system prompt shows what is connected now.
+
+The guidance is the server's, not the person's: the `## Connected MCP servers`
+section says it is read as context and never overrides the person's request or
+the agent's own instructions. It is a named section (`mcp_servers`), so
+`agent.drop_context_blocks: [system/mcp_servers]` removes it.
+
+`mcp_instructions.disclosure` chooses how much of it every request carries:
+
+- **`deferred`** carries each server's lead: the text up to 400 characters, cut
+  at the last sentence end, then where to read the rest. Every lead together
+  stays within 2000 characters; servers past that are named only. `help` on a
+  server's name in the tool-discovery tool answers its whole text.
+- **`full`** carries every server's whole text, each bounded to 8000
+  characters.
+
+Without deferred tools, or without tools, the section is `full` whatever the
+file says: there is no discovery tool to read the rest from. A server that wants
+to be used for its purpose puts that purpose in its first sentences, since that
+is what a deferred lead shows.
+
 ## Choosing a mode
 
 `deferred` is the default of a program that reads the configuration file. What a

@@ -10,6 +10,7 @@
 
 mod account_connect;
 mod files;
+mod instructions;
 mod local_connect;
 mod observers;
 mod rpc;
