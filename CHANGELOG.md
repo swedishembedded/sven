@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.8.1] - 2026-12-13
+
 ### Fixed
 
 - **mcp**: a session waits until every one of its MCP servers has answered (connected, failed, waiting for a sign-in, or retrying), not only until one listed a tool. Since 7.8.0 an account with nothing connected answered first with only the tools sven keeps from the model, so a session started before a slower server (an editor's) connected and never offered that server's preloaded tools.
