@@ -218,6 +218,7 @@ async fn a_client_is_told_the_hosts_slash_commands_before_it_opens_a_conversatio
     let io = front(server.base.clone(), watching);
     let recorder = Recorder::default();
     let notes = Arc::clone(&recorder.notes);
+    let heard_notes = Arc::clone(&notes);
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -235,7 +236,18 @@ async fn a_client_is_told_the_hosts_slash_commands_before_it_opens_a_conversatio
             conn.initialize(InitializeRequest::new(ProtocolVersion::V1).meta(meta))
                 .await
                 .unwrap();
-            tokio::time::sleep(Duration::from_secs(3)).await;
+            // Keep the connection until the commands have been told, bounded
+            // only against a hang.
+            for _ in 0..300 {
+                let told =
+                    heard_notes.lock().unwrap().iter().any(|(m, p)| {
+                        m == "sven/host_event" && p["event"]["type"] == "slash_commands"
+                    });
+                if told {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
         });
     })
     .join()
