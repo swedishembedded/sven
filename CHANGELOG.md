@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.9.1] - 2026-12-13
+
 ### Security
 
 - A hosted host (`sven rc --hosted`) no longer offers terminals or the
