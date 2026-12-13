@@ -62,6 +62,7 @@ mod slash;
 mod steering;
 mod stops;
 mod upload;
+mod workspace_read;
 
 pub use hosted::{restrict_remote_session, restrict_to_hosted, HOSTED_SYSTEM_PROMPT, HOSTED_TOOLS};
 use inbox::command_loop;

@@ -239,6 +239,15 @@ pub enum ControlCommand {
     /// ones included. The host answers with [`ControlEvent::SlashCommands`].
     ListSlashCommands,
 
+    /// Read the folder this host serves: a directory listing, one file or
+    /// the working tree's diff. Read-only. The host answers with
+    /// [`ControlEvent::WorkspaceRead`] carrying the same `request_id` (at
+    /// most 100 characters; a longer one is not answered).
+    ReadWorkspace {
+        request_id: String,
+        read: WorkspaceRead,
+    },
+
     /// Ask a session how its standing goal stands. The host answers with
     /// [`ControlEvent::Goal`], from the running session or from what it
     /// kept, without opening one.
@@ -347,6 +356,12 @@ pub enum ControlEvent {
     /// [`ControlCommand::ListSlashCommands`], and once when the host attaches.
     SlashCommands { commands: Vec<SlashCommandInfo> },
 
+    /// The answer to a [`ControlCommand::ReadWorkspace`].
+    WorkspaceRead {
+        request_id: String,
+        answer: WorkspaceAnswer,
+    },
+
     /// A session's standing goal as it stands (`None`: it has none), in
     /// answer to [`ControlCommand::ReportGoal`]. Belongs to no answer: every
     /// change while one runs arrives as a `GoalUpdated` session event.
@@ -453,6 +468,59 @@ impl SessionState {
     }
 }
 
+/// What a server asks to read of the folder a host serves. Paths are
+/// relative to that folder and `/`-separated.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WorkspaceRead {
+    /// The entries of a directory (`""` is the folder itself).
+    List { path: String },
+    /// The text of one file.
+    File { path: String },
+    /// The working tree's changes against `base` (`None`: `HEAD`). Files git
+    /// does not track yet are not part of it.
+    Diff {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
+    },
+}
+
+/// What a host answers to a [`WorkspaceRead`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WorkspaceAnswer {
+    /// Directories first, then by name; `truncated` when more existed.
+    Listing {
+        path: String,
+        entries: Vec<WorkspaceEntry>,
+        truncated: bool,
+    },
+    /// `size` is the real size; `text` is `None` for a binary file (not UTF-8,
+    /// or holding a NUL) and holds only what was read when `truncated`.
+    File {
+        path: String,
+        size: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        truncated: bool,
+    },
+    Diff {
+        base: String,
+        text: String,
+        truncated: bool,
+    },
+    /// The host did not read it, and says why in plain words.
+    Refused { message: String },
+}
+
+/// One entry of a [`WorkspaceAnswer::Listing`]; `size` is 0 for a directory.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WorkspaceEntry {
+    pub name: String,
+    pub dir: bool,
+    pub size: u64,
+}
+
 /// One slash command as [`ControlEvent::SlashCommands`] lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlashCommandInfo {
@@ -526,11 +594,12 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// turn at its next safe point, ends the answer it was writing there and
 /// continues as the steering input's answer (a server sends a steering input
 /// only to a host that says so); `mode`, it runs a turn in the mode
-/// [`ControlCommand::SendInput`]'s `mode` names.
+/// [`ControlCommand::SendInput`]'s `mode` names; `workspace-read`, it answers
+/// [`ControlCommand::ReadWorkspace`].
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities this host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
-    "ask-every-tool,cancel-tool,mode,peer-notice,replace-history,steer";
+    "ask-every-tool,cancel-tool,mode,peer-notice,replace-history,steer,workspace-read";
 
 fn is_system(from: &sven_vocab::NoticeFrom) -> bool {
     *from == sven_vocab::NoticeFrom::System
@@ -903,9 +972,100 @@ mod tests {
                 "mode",
                 "peer-notice",
                 "replace-history",
-                "steer"
+                "steer",
+                "workspace-read"
             ]
         );
+    }
+
+    #[test]
+    fn workspace_read_wire_shapes() {
+        let command = |read| ControlCommand::ReadWorkspace {
+            request_id: "r1".into(),
+            read,
+        };
+        for (read, json) in [
+            (
+                WorkspaceRead::List { path: "src".into() },
+                r#"{"type":"read_workspace","request_id":"r1","read":{"kind":"list","path":"src"}}"#,
+            ),
+            (
+                WorkspaceRead::File {
+                    path: "a.rs".into(),
+                },
+                r#"{"type":"read_workspace","request_id":"r1","read":{"kind":"file","path":"a.rs"}}"#,
+            ),
+            (
+                WorkspaceRead::Diff { base: None },
+                r#"{"type":"read_workspace","request_id":"r1","read":{"kind":"diff"}}"#,
+            ),
+            (
+                WorkspaceRead::Diff {
+                    base: Some("main".into()),
+                },
+                r#"{"type":"read_workspace","request_id":"r1","read":{"kind":"diff","base":"main"}}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&command(read.clone())).unwrap(), json);
+            let back: ControlCommand = serde_json::from_str(json).unwrap();
+            assert!(matches!(back, ControlCommand::ReadWorkspace { read: r, .. } if r == read));
+        }
+        for (answer, json) in [
+            (
+                WorkspaceAnswer::Listing {
+                    path: "".into(),
+                    entries: vec![WorkspaceEntry {
+                        name: "src".into(),
+                        dir: true,
+                        size: 0,
+                    }],
+                    truncated: false,
+                },
+                r#"{"type":"workspace_read","request_id":"r1","answer":{"kind":"listing","path":"","entries":[{"name":"src","dir":true,"size":0}],"truncated":false}}"#,
+            ),
+            (
+                WorkspaceAnswer::File {
+                    path: "a".into(),
+                    size: 2,
+                    text: Some("hi".into()),
+                    truncated: false,
+                },
+                r#"{"type":"workspace_read","request_id":"r1","answer":{"kind":"file","path":"a","size":2,"text":"hi","truncated":false}}"#,
+            ),
+            (
+                WorkspaceAnswer::File {
+                    path: "a".into(),
+                    size: 2,
+                    text: None,
+                    truncated: false,
+                },
+                r#"{"type":"workspace_read","request_id":"r1","answer":{"kind":"file","path":"a","size":2,"truncated":false}}"#,
+            ),
+            (
+                WorkspaceAnswer::Diff {
+                    base: "HEAD".into(),
+                    text: "d".into(),
+                    truncated: true,
+                },
+                r#"{"type":"workspace_read","request_id":"r1","answer":{"kind":"diff","base":"HEAD","text":"d","truncated":true}}"#,
+            ),
+            (
+                WorkspaceAnswer::Refused {
+                    message: "no".into(),
+                },
+                r#"{"type":"workspace_read","request_id":"r1","answer":{"kind":"refused","message":"no"}}"#,
+            ),
+        ] {
+            let event = ControlEvent::WorkspaceRead {
+                request_id: "r1".into(),
+                answer,
+            };
+            assert_eq!(serde_json::to_string(&event).unwrap(), json);
+            assert_eq!(
+                serde_json::to_value(serde_json::from_str::<ControlEvent>(json).unwrap()).unwrap(),
+                serde_json::from_str::<serde_json::Value>(json).unwrap()
+            );
+        }
     }
 
     /// Spec: a message may name the mode its turn runs in, by its lowercase

@@ -122,6 +122,18 @@ A server may name the mode a message's turn runs in (`mode` on `send_input`:
 after, as `/mode` would set it, and `sven rc` says it takes the field
 (`x-sven-capabilities: mode`).
 
+A server may also read the folder `sven rc` serves, to show a person its files
+and changes (`read_workspace`, answered by a `workspace_read` event with the
+request's `request_id`; `x-sven-capabilities: workspace-read`). The `read` is
+one of `{"kind":"list","path":"src"}` (`""` is the folder; directories first,
+`.git` left out, at most 1000 entries), `{"kind":"file","path":"src/main.rs"}`
+(at most 256 KiB; no `text` for a binary file) or `{"kind":"diff","base":"main"}`
+(`git diff` of the working tree against `base`, `HEAD` when omitted, at most
+512 KiB; files git does not track yet are not in it). Each answer says
+`truncated` when it was cut. Paths are relative and `/`-separated; an absolute
+path, a `..`, or a symlink that leads out of the folder is answered
+`{"kind":"refused","message":...}`, as is anything that cannot be read.
+
 A message that starts with `/` is a slash command, run as the terminal runs
 it: a custom command sends its instructions, and the mode and model ones
 change the session; `/clear` starts the conversation over and `/compact`

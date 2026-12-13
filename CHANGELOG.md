@@ -11,6 +11,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- **control**, **remote**: a server can read the folder a host serves: `read_workspace` lists a directory, reads a file (256 KiB) or takes the working tree's `git diff` against a revision (default `HEAD`, 512 KiB, untracked files not included), and the host answers with a `workspace_read` event carrying the request's id. Read-only and confined to the folder: absolute paths, `..` and symlinks that lead out are refused, and `.git` is not listed. A host says `workspace-read` among its capabilities (`x-sven-capabilities`).
 - **control**, **remote**: a server can name the mode a message's turn runs in (`mode` on `send_input`: research, plan, agent or chat), which the session keeps from then on, as `/mode` would set it without a message; a host says `mode` among its capabilities (`x-sven-capabilities`). A steering input does not change the mode of the turn it joins.
 
 ## [7.8.1] - 2026-12-13

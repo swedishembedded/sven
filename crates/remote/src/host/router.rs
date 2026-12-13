@@ -27,7 +27,7 @@ use uuid::Uuid;
 use super::answers::Input;
 use super::commands::NoticeTurn;
 use super::upload::Upload;
-use super::{slash, SessionActor, SessionCommand, SessionContext, SESSION_QUEUE};
+use super::{slash, workspace_read, SessionActor, SessionCommand, SessionContext, SESSION_QUEUE};
 
 /// Owns the sessions: starts each one's actor on first sight and hands it its
 /// commands. The host takes no input of its own: a person writes to a
@@ -271,6 +271,10 @@ async fn route(
             list_slash_commands(context);
             return;
         }
+        ControlCommand::ReadWorkspace { request_id, read } => {
+            workspace_read::spawn(context, request_id, read);
+            return;
+        }
         ControlCommand::CloseSession { session_id } => {
             // A session this run started ends itself; one it never started
             // has only what an earlier run kept.
@@ -474,6 +478,33 @@ mod tests {
             questions: Arc::default(),
         });
         (dir, context, uploaded)
+    }
+
+    /// A workspace read is answered by an uploaded event carrying its id,
+    /// without the router waiting on it; an overlong id is not answered.
+    #[tokio::test]
+    async fn a_workspace_read_is_answered_with_an_uploaded_event() {
+        let (dir, context, mut uploaded) = test_context();
+        std::fs::write(dir.path().join("a.txt"), "hi").unwrap();
+        let mut sessions = HashMap::new();
+        let ask = |request_id: String| ControlCommand::ReadWorkspace {
+            request_id,
+            read: sven_control::WorkspaceRead::File {
+                path: "a.txt".into(),
+            },
+        };
+        route(ask("x".repeat(101)), &mut sessions, &context).await;
+        route(ask("r1".into()), &mut sessions, &context).await;
+        let Some(Upload::Event(event)) = uploaded.recv().await else {
+            panic!("an uploaded event")
+        };
+        assert!(matches!(
+            *event,
+            ControlEvent::WorkspaceRead {
+                ref request_id,
+                answer: sven_control::WorkspaceAnswer::File { text: Some(ref t), .. },
+            } if request_id == "r1" && t == "hi"
+        ));
     }
 
     fn live_mailbox() -> Mailbox {
