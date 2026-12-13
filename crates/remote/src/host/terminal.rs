@@ -5,8 +5,8 @@
 //! the host serves ([`ControlCommand::TerminalOpen`]).
 //!
 //! Handing a server a shell is the most a host can give it, so a host offers
-//! terminals only when its owner asked for them (`sven rc --terminal`, or a
-//! hosted host) and says so in its capabilities. Each terminal is a task of
+//! terminals only when its owner asked for them (`sven rc --terminal`; a
+//! hosted host never does) and says so in its capabilities. Each terminal is a task of
 //! its own that owns the shell; the router only hands it commands and never
 //! waits. The pseudo-terminal is blocking, so it is read and written on
 //! threads that talk to the task through bounded channels: when the uploader

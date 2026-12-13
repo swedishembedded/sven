@@ -257,8 +257,10 @@ pub(crate) async fn run_hosted_host(start: HostedStart) -> anyhow::Result<()> {
         wide_access: false,
         shared_workdir,
         share_reach: sven_remote::ShareReach::WorkingDirectory,
-        terminal: true,
-        preview: true,
+        // A hosted host's sessions get only what never reaches past its
+        // sandbox or container: no shell and no loopback relay for the web.
+        terminal: false,
+        preview: false,
         link: None,
     })
     .await

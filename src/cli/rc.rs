@@ -58,7 +58,7 @@ pub struct RcArgs {
     /// is on, anyone who can use your sven account in the browser gets a
     /// shell on this machine with your rights (at most 4 at once; one with
     /// no input for 30 minutes is closed). Off by default; a hosted host
-    /// always offers terminals.
+    /// never offers terminals.
     #[arg(long, conflicts_with = "hosted")]
     pub terminal: bool,
 
@@ -66,7 +66,7 @@ pub struct RcArgs {
     /// your dev server, from a preview page in the browser. While this is
     /// on, anyone who can use your sven account in the browser can make
     /// HTTP requests to any port on 127.0.0.1 here (at most 16 at once, 1
-    /// MiB up, 4 MiB down). Off by default; a hosted host always offers it.
+    /// MiB up, 4 MiB down). Off by default; a hosted host never offers it.
     #[arg(long, conflicts_with = "hosted")]
     pub preview: bool,
 

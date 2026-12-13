@@ -136,7 +136,7 @@ path, a `..`, or a symlink that leads out of the folder is answered
 
 A server may open an interactive terminal on the host, a shell in the folder
 `sven rc` serves, to show a person in the browser. It is off unless you start
-`sven rc --terminal` (a hosted host always offers it), and a host that offers it
+`sven rc --terminal` (a hosted host never offers it), and a host that offers it
 says `terminal` among its capabilities (`x-sven-capabilities`). **While the flag
 is on, anyone who can use your sven account in the browser gets a shell in that
 folder with your rights**; use it only on a machine and folder you would hand
@@ -159,7 +159,7 @@ reading the terminal rather than dropping its output.
 A server may show a person the web server running on the host's machine (a dev
 server such as `npm run dev` on port 5173) in a preview page, by relaying each
 HTTP request of the browser to the host. This is on only with
-`sven rc --preview` (a hosted host always offers it), and a host that offers it
+`sven rc --preview` (a hosted host never offers it), and a host that offers it
 says `preview` among its capabilities. **While the flag is on, anyone who can
 use your sven account in the browser can make HTTP requests to any web server
 on this machine's loopback (`127.0.0.1`), whatever folder the host serves.**

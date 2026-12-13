@@ -9,6 +9,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Security
+
+- A hosted host (`sven rc --hosted`) no longer offers terminals or the
+  loopback preview relay: its sessions get only what never reaches past
+  its sandbox or container. 7.9.0 turned both on for it. Start a host with
+  `--terminal` or `--preview` to offer them.
+
 ## [7.9.0] - 2026-12-13
 
 ### Added
