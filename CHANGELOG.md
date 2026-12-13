@@ -9,6 +9,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Added
+
+- **control**, **remote**: a server can name the mode a message's turn runs in (`mode` on `send_input`: research, plan, agent or chat), which the session keeps from then on, as `/mode` would set it without a message; a host says `mode` among its capabilities (`x-sven-capabilities`). A steering input does not change the mode of the turn it joins.
+
 ## [7.8.1] - 2026-12-13
 
 ### Fixed

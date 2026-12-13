@@ -117,6 +117,11 @@ One `sven rc` runs every conversation of its directory at once, each a
 session of its own with its own history, model, mode and tool approvals,
 as if each were a separate `sven`.
 
+A server may name the mode a message's turn runs in (`mode` on `send_input`:
+`research`, `plan`, `agent` or `chat`); the session keeps it for the turns
+after, as `/mode` would set it, and `sven rc` says it takes the field
+(`x-sven-capabilities: mode`).
+
 A message that starts with `/` is a slash command, run as the terminal runs
 it: a custom command sends its instructions, and the mode and model ones
 change the session; `/clear` starts the conversation over and `/compact`

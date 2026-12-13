@@ -662,6 +662,11 @@ impl SessionActor {
         if let Some(model) = &input.ocr_model {
             self.ocr_model.set(Some(model));
         }
+        // The mode the server asks this message's turn to run in; a steering
+        // input joins a turn already running in its own.
+        if let (Some(mode), false) = (input.mode, input.steer && self.working) {
+            self.mode = mode;
+        }
         let prefixes: Vec<String> = input
             .mentioned_connectors
             .iter()
@@ -1287,6 +1292,37 @@ mod tests {
     /// included: only the skills the connected server serves are described to
     /// the agent as the app's, never the project's own. The first message of
     /// a session names an app before the session has a controller, so before
+    /// Spec: a message the server sends in a mode runs its turn in that mode,
+    /// and the session keeps it; one sent without a mode leaves it as it was.
+    #[tokio::test]
+    async fn a_message_sent_in_a_mode_runs_in_it_and_the_session_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = idle_session(dir.path(), mock_config(), 0);
+        actor.scripted_model = Some(ModelConfig {
+            provider: "mock".into(),
+            name: "mock-model".into(),
+            ..ModelConfig::default()
+        });
+        let input = |mode| answers::Input {
+            text: "plan the release".into(),
+            answer_id: Some("a".into()),
+            attachments: Vec::new(),
+            steer: false,
+            ask_every_tool: false,
+            ocr_model: None,
+            mentioned_connectors: Vec::new(),
+            mode,
+        };
+        actor.take(input(Some(AgentMode::Plan))).await;
+        assert_eq!(actor.mode, AgentMode::Plan);
+        actor.take(input(None)).await;
+        assert_eq!(
+            actor.mode,
+            AgentMode::Plan,
+            "no mode named keeps the session's"
+        );
+    }
+
     /// its skills are known: the note is written once they are.
     #[tokio::test]
     async fn a_project_skill_with_an_apps_prefix_is_not_named_as_the_apps() {
@@ -1317,6 +1353,7 @@ mod tests {
                     account: "main".into(),
                     tool_prefix: "notes_main__".into(),
                 }],
+                mode: None,
             })
             .await;
         let controller = actor.controller.as_ref().expect("the session opened");
@@ -1796,6 +1833,7 @@ mod tests {
                 ask_every_tool: false,
                 ocr_model: None,
                 mentioned_connectors: Vec::new(),
+                mode: None,
             })
         };
         commands
@@ -1907,6 +1945,7 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            mode: None,
         })
     }
 
@@ -2037,6 +2076,7 @@ mod tests {
             ask_every_tool: true,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            mode: None,
         })
     }
 

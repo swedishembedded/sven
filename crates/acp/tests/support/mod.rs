@@ -230,6 +230,7 @@ impl Server {
                     ask_every_tool: false,
                     ocr_model: None,
                     mentioned_connectors: Vec::new(),
+                    mode: None,
                 });
                 json("202 Accepted", serde_json::json!({"message_id": answer}))
             }

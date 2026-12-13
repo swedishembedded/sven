@@ -124,6 +124,14 @@ pub enum ControlCommand {
         /// what skills they serve. Only ever adds; an older host ignores it.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         mentioned_connectors: Vec<MentionedConnector>,
+        /// The mode this message's turn runs in, and the session's from then
+        /// on (`/mode` without the message): research, plan, agent or chat.
+        /// Absent leaves the session's mode as it was. A host that honours it
+        /// says so when it attaches (`mode`, [`HOST_CAPABILITIES_HEADER`]); an
+        /// older one ignores it. A steering input does not change the mode
+        /// of the turn it steers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<AgentMode>,
     },
 
     /// Tell a session something the system hosting it says: a job finished,
@@ -517,10 +525,12 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// `steer`, it hands [`ControlCommand::SendInput`]'s `steer` to the running
 /// turn at its next safe point, ends the answer it was writing there and
 /// continues as the steering input's answer (a server sends a steering input
-/// only to a host that says so).
+/// only to a host that says so); `mode`, it runs a turn in the mode
+/// [`ControlCommand::SendInput`]'s `mode` names.
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities this host has, as [`HOST_CAPABILITIES_HEADER`] names them.
-pub const HOST_CAPABILITIES: &str = "ask-every-tool,cancel-tool,peer-notice,replace-history,steer";
+pub const HOST_CAPABILITIES: &str =
+    "ask-every-tool,cancel-tool,mode,peer-notice,replace-history,steer";
 
 fn is_system(from: &sven_vocab::NoticeFrom) -> bool {
     *from == sven_vocab::NoticeFrom::System
@@ -704,6 +714,7 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            mode: None,
         };
         match control_command_to_kernel_event(&cmd) {
             Some(sven_hsm::Event::UserMessage { text }) => assert_eq!(text, "do the thing"),
@@ -735,6 +746,7 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            mode: None,
         })
         .unwrap();
         assert!(plain.get("ocr_model").is_none());
@@ -777,6 +789,7 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            mode: None,
         })
         .unwrap();
         assert!(plain.get("mentioned_connectors").is_none());
@@ -827,6 +840,7 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            mode: None,
         })
         .unwrap();
         assert!(plain.get("attachments").is_none());
@@ -886,11 +900,43 @@ mod tests {
             [
                 "ask-every-tool",
                 "cancel-tool",
+                "mode",
                 "peer-notice",
                 "replace-history",
                 "steer"
             ]
         );
+    }
+
+    /// Spec: a message may name the mode its turn runs in, by its lowercase
+    /// name; one that names none leaves it out on the wire.
+    #[test]
+    fn send_input_names_the_mode_its_turn_runs_in() {
+        let id = Uuid::nil();
+        let wire = format!(
+            r#"{{"type":"send_input","session_id":"{id}","text":"plan it","mode":"plan"}}"#
+        );
+        let cmd: ControlCommand = serde_json::from_str(&wire).unwrap();
+        assert!(matches!(
+            cmd,
+            ControlCommand::SendInput {
+                mode: Some(AgentMode::Plan),
+                ..
+            }
+        ));
+        let plain = serde_json::to_value(ControlCommand::SendInput {
+            session_id: id,
+            text: "go".into(),
+            answer_id: None,
+            attachments: Vec::new(),
+            steer: false,
+            ask_every_tool: false,
+            ocr_model: None,
+            mentioned_connectors: Vec::new(),
+            mode: None,
+        })
+        .unwrap();
+        assert!(plain.get("mode").is_none());
     }
 
     /// Spec: a notice is its own command on the wire, with an optional ask
@@ -1078,6 +1124,7 @@ mod tests {
                 ask_every_tool: false,
                 ocr_model: None,
                 mentioned_connectors: Vec::new(),
+                mode: None,
             }),
             Some(sid)
         );
