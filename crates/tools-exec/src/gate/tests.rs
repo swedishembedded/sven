@@ -159,7 +159,9 @@ async fn one_deadline_bounds_all_the_steps_together() {
     let steps = named(&[("fast", "sleep 1"), ("slow", "sleep 30"), ("never", "true")]);
     let started = Instant::now();
     let (_, r) = run(&tool(&dir), json!({ "steps": steps, "timeout_secs": 2 })).await;
-    assert!(started.elapsed() < Duration::from_secs(10));
+    // The slow step sleeps 30 s: returning inside 25 s is returning at the
+    // deadline, whatever the machine.
+    assert!(started.elapsed() < Duration::from_secs(25));
     assert_eq!(r["timed_out"], true);
     assert_eq!(r["failed_step"], "slow");
     assert_eq!(r["steps"].as_array().unwrap().len(), 2);

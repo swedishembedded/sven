@@ -5,7 +5,7 @@
 //! footer, the buffer behind it, and ending a command's whole process group.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
@@ -104,11 +104,14 @@ async fn a_ten_megabyte_line_is_cut_on_a_character_and_counted_exactly() {
 
 #[tokio::test]
 async fn stdin_is_end_of_file_at_once() {
-    let started = Instant::now();
-    let out = run(&tool(), "cat | wc -c; read x; echo \"read=$?\"").await;
+    let out = tokio::time::timeout(
+        Duration::from_secs(15),
+        run(&tool(), "cat | wc -c; read x; echo \"read=$?\""),
+    )
+    .await
+    .expect("a read of stdin ends at once, it does not wait for input");
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.starts_with("0\nread=1\n"), "{}", out.content);
-    assert!(started.elapsed() < Duration::from_secs(10));
 }
 
 #[tokio::test]

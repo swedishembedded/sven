@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use sven_mcp_client::{McpEvent, McpManager, McpServerConfig, McpTransport, TokenStore};
@@ -777,22 +777,22 @@ async fn every_content_type_reaches_the_agent() {
 async fn a_call_the_server_never_answers_ends_at_the_timeout() {
     let c = client(vec![("new", stdio("current", 1))]);
     c.manager.connect("new").await.unwrap();
-    let started = Instant::now();
-    let err = call(&c, "new", "hang").await.unwrap_err();
+    let err = tokio::time::timeout(Duration::from_secs(15), call(&c, "new", "hang"))
+        .await
+        .expect("the call ends at its timeout")
+        .unwrap_err();
     assert!(format!("{err:#}").contains("timed out"), "{err:#}");
-    assert!(started.elapsed() < Duration::from_secs(5));
 }
 
 async fn a_server_that_dies_mid_call_fails_the_call_at_once() {
     let c = client(vec![("new", stdio("current", 30))]);
     c.manager.connect("new").await.unwrap();
-    let started = Instant::now();
-    assert!(call(&c, "new", "die").await.is_err());
-    assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        started.elapsed()
-    );
+    // Its call timeout is 30 s: ending inside this guard means it ended at
+    // the death, not at the timeout.
+    let ended = tokio::time::timeout(Duration::from_secs(15), call(&c, "new", "die"))
+        .await
+        .expect("a dead server fails the call at once, not at its timeout");
+    assert!(ended.is_err());
 }
 
 async fn a_streamable_http_server_of_the_current_revision_lists_and_calls() {

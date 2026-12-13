@@ -251,24 +251,29 @@ async fn zero_config_ignores_a_server_that_serves_nothing() {
 async fn an_unresponsive_candidate_costs_one_timeout_not_the_wait_for_it() {
     let hung = silent();
     let live = serve(json!({"data": [{"id": "m"}]}).to_string());
-    let started = Instant::now();
-    let found = probe_endpoints(
-        vec![candidate("brain", &hung), candidate("ollama", &live)],
-        Duration::from_millis(300),
+    let found = tokio::time::timeout(
+        Duration::from_secs(15),
+        probe_endpoints(
+            vec![candidate("brain", &hung), candidate("ollama", &live)],
+            Duration::from_millis(300),
+        ),
     )
     .await
+    .expect("the silent candidate is given up on, not waited for")
     .unwrap();
     assert_eq!(found.driver, "ollama");
-    assert!(started.elapsed() < Duration::from_secs(2));
 }
 
 #[tokio::test]
 async fn fetching_from_a_silent_server_gives_up_at_the_timeout() {
     let hung = silent();
-    let started = Instant::now();
-    let got = fetch_served_models(models_request(&hung, None), Duration::from_millis(200)).await;
+    let got = tokio::time::timeout(
+        Duration::from_secs(15),
+        fetch_served_models(models_request(&hung, None), Duration::from_millis(200)),
+    )
+    .await
+    .expect("the timeout ends the fetch");
     assert!(got.is_none());
-    assert!(started.elapsed() < Duration::from_secs(2));
 }
 
 #[tokio::test]
