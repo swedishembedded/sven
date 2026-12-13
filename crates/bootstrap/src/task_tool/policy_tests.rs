@@ -93,7 +93,9 @@ fn a_mode_has_its_model_before_a_personas_and_the_sessions() {
     );
 }
 
-/// A child that takes a moment and counts how many run at once.
+/// A child that takes a moment and counts how many run at once. The moment is
+/// on tokio's paused clock, so every child that may start has started before
+/// the first one ends, on any machine.
 #[derive(Default)]
 struct Counting {
     now: AtomicU32,
@@ -145,7 +147,7 @@ async fn start(count: usize, policy: SubagentPolicy) -> (Arc<Counting>, Vec<Tool
     (runner, outputs)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn no_more_than_the_limit_run_at_once_and_all_finish() {
     let (runner, outputs) = start(5, policy(None, &[], Parallel::Limit(2))).await;
     assert!(outputs.iter().all(|o| !o.is_error), "{outputs:?}");
@@ -153,7 +155,7 @@ async fn no_more_than_the_limit_run_at_once_and_all_finish() {
     assert_eq!(runner.most.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn eight_run_at_once_unless_the_person_says_otherwise() {
     let (runner, _) = start(10, SubagentPolicy::default()).await;
     assert_eq!(runner.most.load(Ordering::SeqCst), 8);
