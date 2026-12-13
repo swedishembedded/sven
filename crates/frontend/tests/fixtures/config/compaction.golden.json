@@ -81,6 +81,9 @@
     "knowledge": {
       "disclosure": "deferred"
     },
+    "mcp_instructions": {
+      "disclosure": "deferred"
+    },
     "mcp_servers": {},
     "model": {
       "api_key": null,

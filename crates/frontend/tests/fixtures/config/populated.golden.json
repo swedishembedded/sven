@@ -101,6 +101,9 @@
     "knowledge": {
       "disclosure": "full"
     },
+    "mcp_instructions": {
+      "disclosure": "deferred"
+    },
     "mcp_servers": {
       "remote": {
         "enabled": false,

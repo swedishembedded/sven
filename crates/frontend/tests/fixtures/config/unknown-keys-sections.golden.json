@@ -80,6 +80,9 @@
     "knowledge": {
       "disclosure": "deferred"
     },
+    "mcp_instructions": {
+      "disclosure": "deferred"
+    },
     "mcp_servers": {
       "web": {
         "enabled": true,
