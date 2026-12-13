@@ -215,7 +215,7 @@ async fn a_command_that_starts_its_own_session_outlives_its_call_still_confined(
         &tool,
         &l.workspace,
         "setsid sh -c 'echo $$ > bg.pid; perl -e \"select(undef,undef,undef,3)\"; \
-         read -r l < ../worker/token > bg.out 2>&1; echo $l >> bg.out' \
+         read -r l < ../worker/token > bg.out 2>&1; echo $l >> bg.out; echo done > bg.done' \
          > /dev/null 2>&1 < /dev/null & perl -e 'select(undef,undef,undef,0.5)'",
     )
     .await;
@@ -229,7 +229,17 @@ async fn a_command_that_starts_its_own_session_outlives_its_call_still_confined(
         "it survived the call"
     );
     // Still confined: its read of the private token is refused.
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    let done = l.workspace.join("bg.done");
+    for _ in 0..300 {
+        if done.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(
+        done.exists(),
+        "the background command never made its attempt"
+    );
     let attempt = std::fs::read_to_string(l.workspace.join("bg.out")).unwrap();
     assert!(!attempt.contains("secret-token"), "{attempt}");
 }
