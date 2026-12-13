@@ -376,6 +376,18 @@ mod table {
     mod tests {
         use super::*;
 
+        /// Waits for `flag`, which a killed job's drop sets on the runtime's
+        /// own schedule; bounded only against a hang.
+        async fn set(flag: &std::sync::atomic::AtomicBool) -> bool {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+            while !flag.load(std::sync::atomic::Ordering::SeqCst)
+                && tokio::time::Instant::now() < deadline
+            {
+                tokio::task::yield_now().await;
+            }
+            flag.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
         async fn quick(millis: u64, failed: bool) -> JobExit {
             tokio::time::sleep(Duration::from_millis(millis)).await;
             JobExit {
@@ -417,7 +429,7 @@ mod table {
             assert!(table.wait(99, None).await.is_none(), "no such job");
         }
 
-        #[tokio::test]
+        #[tokio::test(start_paused = true)]
         async fn a_wait_with_a_limit_returns_while_the_job_still_runs() {
             let table = Arc::new(JobTable::new());
             let id = table.start("sleep".into(), "b".into(), quick(5_000, false));
@@ -480,11 +492,7 @@ mod table {
                 std::future::pending::<JobExit>().await
             });
             drop(table);
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            assert!(
-                killed.load(std::sync::atomic::Ordering::SeqCst),
-                "the session's end kills it"
-            );
+            assert!(set(&killed).await, "the session's end kills it");
         }
 
         #[tokio::test]
@@ -507,11 +515,7 @@ mod table {
             }
             assert!(table.admit().is_err(), "the cap is reached");
             assert!(table.stop(id));
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            assert!(
-                killed.load(std::sync::atomic::Ordering::SeqCst),
-                "stopping drops the command's work"
-            );
+            assert!(set(&killed).await, "stopping drops the command's work");
             assert!(table.admit().is_ok(), "a stopped job frees its place");
             drop(table);
         }

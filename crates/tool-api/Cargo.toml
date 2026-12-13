@@ -26,4 +26,5 @@ libc        = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-tokio    = { workspace = true }
+# test-util: a test of a wait with a limit runs on a paused clock.
+tokio    = { workspace = true, features = ["test-util"] }
