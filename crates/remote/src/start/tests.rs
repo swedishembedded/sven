@@ -185,7 +185,13 @@ async fn a_server_not_reachable_at_first_is_reached_once_it_is_up() {
             HashMap::from([("/api/start", VecDeque::from([started()]))]),
         )
     });
-    let result = exchange_start_credential_with(&file, FAST, std::future::pending()).await;
+    // The server comes up on its own schedule, so the host keeps trying for a
+    // hang-guard's worth of waits, not for as long as a fast machine needs.
+    let until_up = Backoff {
+        total: Duration::from_secs(15),
+        ..FAST
+    };
+    let result = exchange_start_credential_with(&file, until_up, std::future::pending()).await;
     assert_secret_free(&result);
     assert_eq!(result.unwrap().token, TOKEN);
     drop(up.await.unwrap());
