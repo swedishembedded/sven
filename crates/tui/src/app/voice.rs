@@ -186,14 +186,31 @@ mod tests {
 
     /// Plays `signal` into the session as soon as it is started, and stays
     /// open until the session is stopped.
-    struct FakeMicrophone(Vec<f32>);
+    struct FakeMicrophone {
+        signal: Vec<f32>,
+        /// A handle on the microphone's queue, for a test that has to know
+        /// when the session has taken in everything it was played.
+        tap: Arc<std::sync::Mutex<Option<mpsc::Sender<Vec<f32>>>>>,
+    }
+
+    impl FakeMicrophone {
+        fn playing(signal: Vec<f32>) -> Self {
+            Self {
+                signal,
+                tap: Arc::default(),
+            }
+        }
+    }
+
+    const MICROPHONE_QUEUE: usize = 256;
 
     impl VoiceSource for FakeMicrophone {
         fn start(&mut self) -> anyhow::Result<Capture> {
-            let (tx, rx) = mpsc::channel(256);
-            for chunk in self.0.chunks(1600) {
+            let (tx, rx) = mpsc::channel(MICROPHONE_QUEUE);
+            for chunk in self.signal.chunks(1600) {
                 tx.try_send(chunk.to_vec()).expect("room for the signal");
             }
+            *self.tap.lock().unwrap() = Some(tx.clone());
             Ok(Capture::new(rx, Box::new(tx)))
         }
     }
@@ -255,7 +272,7 @@ mod tests {
         app.tui_config.voice.live_preview = live_preview;
         let (tx, rx) = mpsc::channel(64);
         app.voice.tx = Some(tx);
-        app.voice.test_source = Some(Box::new(FakeMicrophone(signal)));
+        app.voice.test_source = Some(Box::new(FakeMicrophone::playing(signal)));
         (app, rx)
     }
 
@@ -353,10 +370,32 @@ mod tests {
     #[tokio::test]
     async fn live_preview_off_sends_only_the_final_request() {
         let (server, base) = serve(200, json!({"text": "hej"}));
-        let (mut app, mut events) = dictating_app(&base, tone(2.5), false);
+        let (mut app, mut events) = dictating_app(&base, Vec::new(), false);
+        let microphone = FakeMicrophone::playing(tone(2.5));
+        let tap = Arc::clone(&microphone.tap);
+        app.voice.test_source = Some(Box::new(microphone));
         app.dispatch_action(Action::ToggleVoice).await;
-        // Let the session take in the whole signal, then stop it.
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        // The session has taken in the whole signal once its queue is empty
+        // again (it hears a chunk completely before it looks at the next
+        // event), and only then is it stopped.
+        for _ in 0..1500 {
+            let drained = tap
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|queue| queue.capacity() == MICROPHONE_QUEUE);
+            if drained {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            tap.lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|queue| queue.capacity() == MICROPHONE_QUEUE),
+            "the session never took in the signal"
+        );
         app.dispatch_action(Action::ToggleVoice).await;
         pump(&mut app, &mut events, |_, e| {
             matches!(e, VoiceEvent::Stopped(_))
