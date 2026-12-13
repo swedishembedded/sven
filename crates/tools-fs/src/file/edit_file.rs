@@ -174,8 +174,17 @@ fn parse_old_start(header: &str) -> Option<usize> {
 
 // ── Matching helpers ──────────────────────────────────────────────────────────
 
+#[cfg(test)]
+thread_local! {
+    /// The characters [`similarity_ratio`] has compared on this thread: how a
+    /// test reads the matcher's work as a count instead of a time.
+    static SIMILARITY_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Similarity ratio in [0,1] using character-level diff (2×matches / total).
 fn similarity_ratio(a: &str, b: &str) -> f64 {
+    #[cfg(test)]
+    SIMILARITY_WORK.with(|work| work.set(work.get() + a.len() + b.len()));
     if a == b {
         return 1.0;
     }
@@ -1821,7 +1830,7 @@ mod adversarial_tests {
     /// with many near-similar lines this is O(n²) and will hang without a
     /// guard.  The test asserts completion within a strict wall-clock budget.
     #[tokio::test]
-    async fn fuzzy_match_on_large_file_completes_within_timeout() {
+    async fn fuzzy_match_on_large_file_does_linear_work() {
         // 2000 nearly-identical lines - forces fuzzy path when hunk doesn't
         // exact-match (we use a slightly different identifier).
         let file_content: String = (0..2000)
@@ -1832,19 +1841,24 @@ mod adversarial_tests {
         // Hunk context that won't exact-match any window (different identifier)
         let diff = "@@ @@\n-    let variable_XXXX = compute(input_XXXX);\n+    let variable_XXXX = compute(input_XXXX); // changed\n";
 
+        // The work is counted, not timed: the characters the matcher compares
+        // grow with the file (each window once, against the hunk), so an O(n²)
+        // search is caught on any machine. The timeout only ends a real hang.
+        SIMILARITY_WORK.with(|work| work.set(0));
         let result = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+            std::time::Duration::from_secs(300),
             EditFileTool::default().execute(&call(json!({"path": path, "diff": diff}))),
         )
         .await;
         let _ = std::fs::remove_file(&path);
-        // Must complete - timeout is the bug signal
+        let compared = SIMILARITY_WORK.with(std::cell::Cell::get);
         assert!(
-            result.is_ok(),
-            "fuzzy search on large file timed out - O(n²) hang"
+            compared <= 8 * file_content.len(),
+            "the fuzzy search compared {compared} characters for a {} character file: not linear",
+            file_content.len()
         );
-        // The edit will fail (no match), but it must fail quickly, not hang
-        let out = result.unwrap();
+        // The edit fails (no match), and it does not hang.
+        let out = result.expect("the edit ends");
         assert!(
             out.is_error,
             "expected a 'context not found' error, not a false-positive match"
