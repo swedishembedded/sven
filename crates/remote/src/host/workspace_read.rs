@@ -86,8 +86,19 @@ async fn blocking(
     }
 }
 
-/// `relative` inside `root`, symlinks resolved; the reason it is not.
-fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
+/// Whether `path` names the git directory at any depth: its configuration
+/// holds remote URLs with credentials, and the listing hides it too.
+fn names_git_directory(path: &Path) -> bool {
+    path.components().any(|part| {
+        part.as_os_str()
+            .to_str()
+            .is_some_and(|part| part.eq_ignore_ascii_case(".git"))
+    })
+}
+
+/// The canonical `root` and `relative` inside it, symlinks resolved; the
+/// reason it is not.
+fn resolve(root: &Path, relative: &str) -> Result<(PathBuf, PathBuf), String> {
     if relative.chars().count() > MAX_PATH_CHARS {
         return Err("the path is too long".into());
     }
@@ -100,6 +111,13 @@ fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if relative.split(['/', '\\']).any(|part| part == "..") {
         return Err("the path must not contain '..'".into());
     }
+    let hidden = "the .git directory is not readable";
+    if relative
+        .split(['/', '\\'])
+        .any(|part| part.eq_ignore_ascii_case(".git"))
+    {
+        return Err(hidden.into());
+    }
     let root = root
         .canonicalize()
         .map_err(|e| format!("the folder cannot be read: {e}"))?;
@@ -110,15 +128,18 @@ fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
             std::io::ErrorKind::NotFound => format!("no such path: {relative}"),
             _ => format!("the path cannot be read: {e}"),
         })?;
-    if resolved.starts_with(&root) {
-        Ok(resolved)
-    } else {
-        Err("the path is outside the folder".into())
+    let Ok(inside) = resolved.strip_prefix(&root) else {
+        return Err("the path is outside the folder".into());
+    };
+    // A symlink to .git is caught here, once resolved.
+    if names_git_directory(inside) {
+        return Err(hidden.into());
     }
+    Ok((root, resolved))
 }
 
 fn list(root: &Path, relative: &str) -> Result<WorkspaceAnswer, String> {
-    let dir = resolve(root, relative)?;
+    let (_, dir) = resolve(root, relative)?;
     let mut entries = Vec::new();
     for entry in std::fs::read_dir(&dir).map_err(|e| format!("not a readable directory: {e}"))? {
         let Ok(entry) = entry else { continue };
@@ -151,15 +172,72 @@ fn list(root: &Path, relative: &str) -> Result<WorkspaceAnswer, String> {
     })
 }
 
+/// Opens regular file `path` for reading without ever waiting on it: a
+/// FIFO would block `open` until a writer comes, and nobody may hold a
+/// thread of this host that way.
+fn open_regular(path: &Path) -> Result<std::fs::File, String> {
+    const NOT_A_FILE: &str = "not a file";
+    let cannot = |e: std::io::Error| format!("cannot be read: {e}");
+    // Before opening: a device, socket or FIFO is never opened at all.
+    if !std::fs::metadata(path).map_err(cannot)?.is_file() {
+        return Err(NOT_A_FILE.into());
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        // The path may have become a FIFO since the check above.
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let opened = options.open(path).map_err(cannot)?;
+    if !opened.metadata().map_err(cannot)?.is_file() {
+        return Err(NOT_A_FILE.into());
+    }
+    Ok(opened)
+}
+
+/// Whether `opened`, which was meant to be `resolved` below the canonical
+/// `root`, really is inside it. The path was checked before it was opened, so
+/// a symlink swapped in between (by a session working in the folder) could
+/// have sent the open elsewhere: this asks the open file itself.
+fn opened_inside(opened: &std::fs::File, root: &Path, resolved: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        let _ = resolved;
+        // Where the kernel says this very descriptor points.
+        std::fs::read_link(format!("/proc/self/fd/{}", opened.as_raw_fd()))
+            .is_ok_and(|actual| actual.starts_with(root))
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // Without /proc: the opened file must be what the path names right
+        // now, and that must be inside. Narrower than the check above, not
+        // closed.
+        let (Ok(meta), Ok(now)) = (opened.metadata(), resolved.canonicalize()) else {
+            return false;
+        };
+        now.starts_with(root)
+            && std::fs::metadata(&now).is_ok_and(|n| (n.dev(), n.ino()) == (meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (opened, root, resolved);
+        true
+    }
+}
+
 fn read_file(root: &Path, relative: &str) -> Result<WorkspaceAnswer, String> {
-    let file = resolve(root, relative)?;
-    let opened = std::fs::File::open(&file).map_err(|e| format!("cannot be read: {e}"))?;
+    let (root, file) = resolve(root, relative)?;
+    let opened = open_regular(&file)?;
+    if !opened_inside(&opened, &root, &file) {
+        return Err("the path is outside the folder".into());
+    }
     let meta = opened
         .metadata()
         .map_err(|e| format!("cannot be read: {e}"))?;
-    if !meta.is_file() {
-        return Err("not a file".into());
-    }
     let mut bytes = Vec::new();
     opened
         .take(MAX_FILE_BYTES as u64)
@@ -204,25 +282,60 @@ fn valid_base(base: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._/~^@{}-".contains(c))
 }
 
-/// The working tree's changes against `base`. Files git does not track yet
-/// are not in it.
-async fn diff(root: &Path, base: &str) -> WorkspaceAnswer {
-    if !valid_base(base) {
-        return refused("the base is not a plain revision name");
+/// Where git reads `/dev/null` from: the empty device, whatever the platform.
+const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
+/// First git release with `--attr-source`.
+const ATTR_SOURCE_SINCE: (u32, u32) = (2, 40);
+
+/// What one bounded `git` child produced.
+struct GitRun {
+    out: Vec<u8>,
+    /// More than the cap was written and the child was killed.
+    truncated: bool,
+    success: bool,
+    stderr: Vec<u8>,
+}
+
+impl GitRun {
+    /// The first line git complained with.
+    fn complaint(&self) -> String {
+        String::from_utf8_lossy(&self.stderr)
+            .lines()
+            .next()
+            .unwrap_or("git failed")
+            .trim()
+            .chars()
+            .take(MAX_REFUSAL_CHARS)
+            .collect()
     }
-    let mut child = match tokio::process::Command::new("git")
+}
+
+/// Runs `git args` in `root` with at most `max_out` bytes of output. The
+/// repository's own configuration is not trusted: whoever can write the
+/// folder (an agent session, a build script) can write `.git/config` and
+/// `.gitattributes`, and this runs outside that session's sandbox. So no
+/// file system monitor, external diff, hook or global attributes file runs,
+/// and `leading` (top-level options such as `--attr-source`) goes first.
+async fn run_git(
+    root: &Path,
+    leading: &[String],
+    args: &[String],
+    max_out: usize,
+) -> Result<GitRun, String> {
+    let mut child = tokio::process::Command::new("git")
+        .args(leading)
         .args([
             "-c",
             "core.fsmonitor=false",
             "-c",
             "diff.external=",
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            base,
-            "--",
+            "-c",
+            &format!("core.attributesFile={NULL_DEVICE}"),
+            "-c",
+            &format!("core.hooksPath={NULL_DEVICE}"),
         ])
+        .args(args)
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
@@ -230,52 +343,148 @@ async fn diff(root: &Path, base: &str) -> WorkspaceAnswer {
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-    {
-        Ok(child) => child,
-        Err(e) => return refused(format!("git cannot run: {e}")),
-    };
+        .map_err(|e| format!("git cannot run: {e}"))?;
     let stdout = child.stdout.take().expect("piped");
     let stderr = child.stderr.take().expect("piped");
-    let run = async {
-        let stderr = tokio::spawn(async move {
-            let mut message = Vec::new();
-            let _ = stderr.take(64 * 1024).read_to_end(&mut message).await;
-            message
-        });
-        let mut out = Vec::new();
-        let _ = stdout
-            .take(MAX_DIFF_BYTES as u64 + 1)
-            .read_to_end(&mut out)
-            .await;
-        let truncated = out.len() > MAX_DIFF_BYTES;
-        if truncated {
-            // git may block writing the rest; it is not needed.
-            let _ = child.kill().await;
-        }
-        let status = child.wait().await;
-        let message = stderr.await.unwrap_or_default();
-        (out, truncated, status, message)
-    };
-    let Ok((mut out, truncated, status, message)) = tokio::time::timeout(GIT_TIMEOUT, run).await
-    else {
-        return refused("git took too long");
-    };
-    if !truncated && !status.map(|s| s.success()).unwrap_or(false) {
-        let line = String::from_utf8_lossy(&message)
-            .lines()
-            .next()
-            .unwrap_or("git failed")
-            .trim()
-            .chars()
-            .take(MAX_REFUSAL_CHARS)
-            .collect::<String>();
-        return refused(line);
+    let stderr = tokio::spawn(async move {
+        let mut message = Vec::new();
+        let _ = stderr.take(64 * 1024).read_to_end(&mut message).await;
+        message
+    });
+    let mut out = Vec::new();
+    let _ = stdout.take(max_out as u64 + 1).read_to_end(&mut out).await;
+    let truncated = out.len() > max_out;
+    if truncated {
+        // git may block writing the rest; it is not needed.
+        let _ = child.kill().await;
     }
-    out.truncate(MAX_DIFF_BYTES);
+    let status = child.wait().await;
+    out.truncate(max_out);
+    Ok(GitRun {
+        out,
+        truncated,
+        success: status.map(|s| s.success()).unwrap_or(false),
+        stderr: stderr.await.unwrap_or_default(),
+    })
+}
+
+fn words(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| (*item).to_string()).collect()
+}
+
+/// `-c` options that switch off every filter the repository configures
+/// (`filter.<name>.clean`, `.smudge`, `.process`), or why they cannot be
+/// listed. A filter is a shell command, so a diff must never run one.
+async fn filter_overrides(root: &Path) -> Result<Vec<String>, String> {
+    let list = run_git(
+        root,
+        &[],
+        &words(&["config", "-z", "--name-only", "--get-regexp", "^filter\\."]),
+        MAX_DIFF_BYTES,
+    )
+    .await?;
+    // Exit status 1 is "no such key": no filters.
+    if !list.success && !list.out.is_empty() || list.truncated {
+        return Err("the repository's filters cannot be listed".into());
+    }
+    let mut names = std::collections::BTreeSet::new();
+    for key in String::from_utf8_lossy(&list.out).split('\0') {
+        // filter.<name>.<variable>, where the name may hold dots.
+        let Some(name) = key
+            .strip_prefix("filter.")
+            .and_then(|rest| rest.rsplit_once('.'))
+            .map(|(name, _variable)| name)
+        else {
+            continue;
+        };
+        names.insert(name.to_string());
+    }
+    let mut overrides = Vec::new();
+    for name in names {
+        for (variable, value) in [
+            ("clean", ""),
+            ("smudge", ""),
+            ("process", ""),
+            ("required", "false"),
+        ] {
+            overrides.push("-c".to_string());
+            overrides.push(format!("filter.{name}.{variable}={value}"));
+        }
+    }
+    Ok(overrides)
+}
+
+/// `(major, minor)` of `git --version`.
+fn git_version(output: &str) -> Option<(u32, u32)> {
+    let mut parts = output.split_whitespace().nth(2)?.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+/// `--attr-source=<empty tree>`, which stops git reading `.gitattributes` at
+/// all, where this git has it. `None` on an older git: the filters are
+/// neutralised anyway, this is the second layer.
+async fn empty_attr_source(root: &Path) -> Option<String> {
+    let version = run_git(root, &[], &words(&["--version"]), 1024)
+        .await
+        .ok()?;
+    if git_version(&String::from_utf8_lossy(&version.out))? < ATTR_SOURCE_SINCE {
+        return None;
+    }
+    // The empty tree's id depends on the repository's hash (SHA-1 or
+    // SHA-256), so ask git: an empty stdin hashed as a tree.
+    let id = run_git(
+        root,
+        &[],
+        &words(&["hash-object", "-t", "tree", "--stdin"]),
+        256,
+    )
+    .await
+    .ok()?;
+    let id = String::from_utf8_lossy(&id.out).trim().to_string();
+    let valid = id.len() >= 40 && id.chars().all(|c| c.is_ascii_hexdigit());
+    valid.then(|| format!("--attr-source={id}"))
+}
+
+/// The working tree's changes against `base`. Files git does not track yet
+/// are not in it.
+async fn diff(root: &Path, base: &str) -> WorkspaceAnswer {
+    diff_with(root, base, true).await
+}
+
+/// [`diff`]; `ignore_attributes` is whether to use `--attr-source` where
+/// git has it (off to check that the filter overrides stand alone).
+async fn diff_with(root: &Path, base: &str, ignore_attributes: bool) -> WorkspaceAnswer {
+    if !valid_base(base) {
+        return refused("the base is not a plain revision name");
+    }
+    let run = async {
+        let mut args = filter_overrides(root).await?;
+        args.extend(words(&[
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+        ]));
+        args.extend([base.to_string(), "--".to_string()]);
+        let leading: Vec<String> = if ignore_attributes {
+            empty_attr_source(root).await.into_iter().collect()
+        } else {
+            Vec::new()
+        };
+        run_git(root, &leading, &args, MAX_DIFF_BYTES).await
+    };
+    let run = match tokio::time::timeout(GIT_TIMEOUT, run).await {
+        Err(_) => return refused("git took too long"),
+        Ok(Err(message)) => return refused(message),
+        Ok(Ok(run)) => run,
+    };
+    if !run.truncated && !run.success {
+        return refused(run.complaint());
+    }
     WorkspaceAnswer::Diff {
         base: base.to_string(),
-        text: String::from_utf8_lossy(&out).into_owned(),
-        truncated,
+        text: String::from_utf8_lossy(&run.out).into_owned(),
+        truncated: run.truncated,
     }
 }
 
@@ -473,5 +682,140 @@ mod tests {
         // Keeps git from finding a repository above the temporary directory.
         let message = refusal(read(dir.path(), WorkspaceRead::Diff { base: None }));
         assert!(!message.is_empty() && message.chars().count() <= MAX_REFUSAL_CHARS);
+    }
+
+    /// A repository whose configuration runs `command` as filter `x`
+    /// (`.gitattributes` applies it to every file), with `a.txt` committed
+    /// as `one` and then modified to `two`. Returns the marker file the
+    /// command creates when it runs.
+    fn repo_with_filter(root: &Path, key: &str, command: &str) -> PathBuf {
+        git(root, &["init", "-q"]);
+        std::fs::write(root.join("a.txt"), "one\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "-q", "-m", "first"]);
+        std::fs::write(root.join(".gitattributes"), "* filter=x\n").unwrap();
+        let marker = root.join("PWNED");
+        git(
+            root,
+            &["config", key, &format!("{command} {}", marker.display())],
+        );
+        std::fs::write(root.join("a.txt"), "two\n").unwrap();
+        marker
+    }
+
+    fn diff_text(root: &Path) -> String {
+        match read(root, WorkspaceRead::Diff { base: None }) {
+            WorkspaceAnswer::Diff { text, .. } => text,
+            other => panic!("a diff, got {other:?}"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_diff_runs_no_clean_filter_the_repository_configures() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = repo_with_filter(dir.path(), "filter.x.clean", "touch");
+        let text = diff_text(dir.path());
+        assert!(!marker.exists(), "the clean filter ran");
+        assert!(text.contains("-one") && text.contains("+two"), "{text}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_diff_runs_no_long_running_process_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = repo_with_filter(dir.path(), "filter.x.process", "touch");
+        let text = diff_text(dir.path());
+        assert!(!marker.exists(), "the process filter ran");
+        assert!(text.contains("-one") && text.contains("+two"), "{text}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_filter_is_neutralised_even_when_attributes_cannot_be_ignored() {
+        // The listing, not the attribute source, must stop the filter: an
+        // old git has no --attr-source and still reads .gitattributes.
+        let dir = tempfile::tempdir().unwrap();
+        let marker = repo_with_filter(dir.path(), "filter.x.clean", "touch");
+        let refusal_or_diff = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(diff_with(dir.path(), "HEAD", false));
+        assert!(matches!(refusal_or_diff, WorkspaceAnswer::Diff { .. }));
+        assert!(!marker.exists(), "the clean filter ran");
+    }
+
+    #[test]
+    fn the_git_directory_is_neither_listed_nor_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "-q"]);
+        git(
+            root,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://user:token@example.com/r.git",
+            ],
+        );
+        std::fs::create_dir(root.join("sub")).unwrap();
+        std::fs::create_dir(root.join("sub/.git")).unwrap();
+        std::fs::write(root.join("sub/.git/config"), "[remote]").unwrap();
+        for path in [
+            ".git/config",
+            "./.git/config",
+            ".git",
+            "sub/.git/config",
+            ".GIT/config",
+        ] {
+            assert!(refusal(file_of(root, path)).contains(".git"), "{path}");
+        }
+        assert!(refusal(list_of(root, ".git")).contains(".git"));
+        assert!(refusal(list_of(root, "sub/.git")).contains(".git"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(".git", root.join("g")).unwrap();
+            assert!(refusal(file_of(root, "g/config")).contains(".git"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_is_refused_without_waiting_for_a_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe");
+        let path = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        // The bound only turns a hang into a failure.
+        let answer = runtime.block_on(async {
+            let read = WorkspaceRead::File {
+                path: "pipe".into(),
+            };
+            tokio::time::timeout(Duration::from_secs(60), answer(dir.path(), &read)).await
+        });
+        // A blocked read would hold its thread forever: do not wait for it.
+        runtime.shutdown_background();
+        assert!(refusal(answer.expect("refused promptly")).contains("not a file"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_opened_outside_the_folder_is_not_inside_it() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("in"), "i").unwrap();
+        std::fs::write(outside.path().join("out"), "o").unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let inside = std::fs::File::open(root.join("in")).unwrap();
+        let elsewhere = std::fs::File::open(outside.path().join("out")).unwrap();
+        assert!(opened_inside(&inside, &root, &root.join("in")));
+        // What a symlink swapped in after the path was checked would open.
+        assert!(!opened_inside(&elsewhere, &root, &root.join("in")));
     }
 }

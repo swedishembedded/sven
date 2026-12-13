@@ -360,9 +360,76 @@ impl Task {
     }
 }
 
+/// The shell command of a terminal in `dir`: the account's login shell
+/// (portable-pty starts the passwd entry's shell, else `/bin/sh`, as a login
+/// shell on unix; on Windows `%COMSPEC%`, else `cmd.exe`).
+///
+/// A person opening a terminal from the browser is not the one who started
+/// this host, and the host's own environment may hold keys and tokens, so on
+/// unix the shell starts with an empty one plus what any shell needs; its
+/// login profile restores the person's own `PATH` and the like. Windows keeps
+/// the inherited environment: its shells have no login profile to restore it.
+fn shell_command(dir: &Path) -> portable_pty::CommandBuilder {
+    let mut command = portable_pty::CommandBuilder::new_default_prog();
+    command.cwd(dir);
+    #[cfg(unix)]
+    {
+        command.env_clear();
+        for (name, value) in login_environment() {
+            command.env(name, value);
+        }
+    }
+    command.env("TERM", "xterm-256color");
+    command
+}
+
+/// What a login shell needs before its profile runs, from the passwd entry
+/// rather than the host's environment. `SHELL` is left to portable-pty,
+/// which sets it to the shell it starts.
+#[cfg(unix)]
+fn login_environment() -> Vec<(&'static str, String)> {
+    let mut environment = vec![
+        ("PATH", "/usr/local/bin:/usr/bin:/bin".to_string()),
+        ("LANG", "C.UTF-8".to_string()),
+    ];
+    if let Some((name, home)) = passwd_entry() {
+        environment.push(("USER", name.clone()));
+        environment.push(("LOGNAME", name));
+        environment.push(("HOME", home));
+    }
+    environment
+}
+
+/// The account this host runs as: its name and home directory.
+#[cfg(unix)]
+fn passwd_entry() -> Option<(String, String)> {
+    use std::ffi::CStr;
+    // SAFETY: getpwuid_r fills `entry` and `buffer`, which outlive the
+    // strings copied out of them before returning.
+    unsafe {
+        let mut entry: libc::passwd = std::mem::zeroed();
+        let mut found: *mut libc::passwd = std::ptr::null_mut();
+        let mut buffer = vec![0 as libc::c_char; 16 * 1024];
+        let status = libc::getpwuid_r(
+            libc::getuid(),
+            &mut entry,
+            buffer.as_mut_ptr(),
+            buffer.len(),
+            &mut found,
+        );
+        if status != 0 || found.is_null() {
+            return None;
+        }
+        let text = |field: *const libc::c_char| {
+            (!field.is_null()).then(|| CStr::from_ptr(field).to_string_lossy().into_owned())
+        };
+        Some((text(entry.pw_name)?, text(entry.pw_dir)?))
+    }
+}
+
 /// The shell of this machine, on a pseudo-terminal in `dir`.
 fn spawn_shell(cols: u16, rows: u16, dir: &Path) -> std::io::Result<Spawned> {
-    use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+    use portable_pty::{native_pty_system, PtySize};
     let other = |e: anyhow::Error| std::io::Error::other(e.to_string());
     let pair = native_pty_system()
         .openpty(PtySize {
@@ -372,12 +439,10 @@ fn spawn_shell(cols: u16, rows: u16, dir: &Path) -> std::io::Result<Spawned> {
             pixel_height: 0,
         })
         .map_err(other)?;
-    // The default program is the user's login shell: `$SHELL`, else the
-    // account's own, else `/bin/sh` (on Windows `%COMSPEC%`, else `cmd.exe`).
-    let mut command = CommandBuilder::new_default_prog();
-    command.cwd(dir);
-    command.env("TERM", "xterm-256color");
-    let mut child = pair.slave.spawn_command(command).map_err(other)?;
+    let mut child = pair
+        .slave
+        .spawn_command(shell_command(dir))
+        .map_err(other)?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(other)?;
     let mut writer = pair.master.take_writer().map_err(other)?;
@@ -531,6 +596,24 @@ mod tests {
             } => (terminal_id, code, reason),
             other => panic!("expected an exit, got {other:?}"),
         }
+    }
+
+    /// Not a variable of the host's environment (its tokens, keys) reaches a
+    /// shell a person opens in the browser.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_starts_with_a_cleared_environment() {
+        let command = shell_command(Path::new("."));
+        let names: std::collections::BTreeSet<&str> = command
+            .iter_full_env_as_str()
+            .map(|(name, _)| name)
+            .collect();
+        let allowed: std::collections::BTreeSet<&str> =
+            ["TERM", "PATH", "LANG", "HOME", "USER", "LOGNAME"].into();
+        assert!(names.is_subset(&allowed), "{names:?}");
+        assert!(["TERM", "PATH", "LANG"].iter().all(|n| names.contains(n)));
+        assert_eq!(command.get_env("TERM").unwrap(), "xterm-256color");
+        assert!(command.is_default_prog(), "the account's login shell");
     }
 
     #[tokio::test]

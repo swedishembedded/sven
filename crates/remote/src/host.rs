@@ -104,10 +104,10 @@ pub struct HostOptions {
     /// Which files a session may share with its conversation.
     pub share_reach: ShareReach,
     /// The server may open shells in the working directory (`sven rc
-    /// --terminal`; a hosted host always offers them).
+    /// --terminal`; a hosted host never offers them).
     pub terminal: bool,
     /// The server may reach web servers on this machine's loopback (`sven rc
-    /// --preview`; a hosted host always offers it).
+    /// --preview`; a hosted host never offers it).
     pub preview: bool,
     /// Takes the link local fronts supervise the host through ([`HostLink`]).
     pub link: Option<tokio::sync::oneshot::Sender<HostLink>>,
@@ -134,6 +134,16 @@ fn connected_line(
     )
 }
 
+/// What this host says it offers: only what its owner asked for. A hosted
+/// host's owner asks for neither, so its sessions get no shell and no
+/// loopback relay.
+fn host_offers(options: &HostOptions) -> sven_control::HostOffers {
+    sven_control::HostOffers {
+        terminal: options.terminal,
+        preview: options.preview,
+    }
+}
+
 /// Runs until interrupted, or until the server stops accepting the token.
 ///
 /// # Errors
@@ -157,10 +167,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
     } else {
         options.working_dir.display().to_string()
     };
-    let offers = sven_control::HostOffers {
-        terminal: options.terminal || options.hosted,
-        preview: options.preview || options.hosted,
-    };
+    let offers = host_offers(&options);
     client.attach_environment(&path, run, offers).await?;
     // What it kept for conversations nobody has used for a month goes.
     let pruned = options.sessions.prune(KEPT_UNUSED);
@@ -970,6 +977,59 @@ mod tests {
 
     use super::hosted::session_runtime;
     use super::*;
+
+    fn options_of(hosted: bool, terminal: bool, preview: bool) -> HostOptions {
+        HostOptions {
+            config: Arc::new(sven_bootstrap::Config::default()),
+            working_dir: PathBuf::from("."),
+            login: RemoteLogin {
+                server: "https://sven.example".into(),
+                control_url: "https://sven.example/api/control".into(),
+                openai_base_url: "https://sven.example/v1".into(),
+                mcp_url: None,
+                mcp_token_url: None,
+                transfer_origins: Vec::new(),
+                token: "server_minted_key".into(),
+                workspace_id: Uuid::nil(),
+                workspace_name: "Host".into(),
+                account: "a@example.com".into(),
+            },
+            sessions: SessionStore::new(PathBuf::from("kept")),
+            hosted,
+            wide_access: false,
+            shared_workdir: false,
+            share_reach: ShareReach::WorkingDirectory,
+            terminal,
+            preview,
+            link: None,
+        }
+    }
+
+    /// 7.9.0 offered both on every hosted host; they are off there.
+    #[test]
+    fn a_hosted_host_offers_neither_terminal_nor_preview() {
+        let offers = host_offers(&options_of(true, false, false));
+        assert_eq!(offers, sven_control::HostOffers::default());
+        let header = sven_control::host_capabilities(offers);
+        assert!(
+            !header.contains("terminal") && !header.contains("preview"),
+            "{header}"
+        );
+    }
+
+    #[test]
+    fn a_host_offers_what_its_owner_asked_for() {
+        let header = sven_control::host_capabilities(host_offers(&options_of(false, true, true)));
+        assert!(
+            header.contains("terminal") && header.contains("preview"),
+            "{header}"
+        );
+        let terminal_only = host_offers(&options_of(false, true, false));
+        assert_eq!(
+            (terminal_only.terminal, terminal_only.preview),
+            (true, false)
+        );
+    }
     use sven_control::HistoryRole;
     use sven_model_drivers::ModelConfig;
     use sven_test_support::http::{Response, Server};

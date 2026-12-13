@@ -131,8 +131,12 @@ one of `{"kind":"list","path":"src"}` (`""` is the folder; directories first,
 (`git diff` of the working tree against `base`, `HEAD` when omitted, at most
 512 KiB; files git does not track yet are not in it). Each answer says
 `truncated` when it was cut. Paths are relative and `/`-separated; an absolute
-path, a `..`, or a symlink that leads out of the folder is answered
-`{"kind":"refused","message":...}`, as is anything that cannot be read.
+path, a `..`, a symlink that leads out of the folder, any `.git` directory, or
+anything that is not a regular file (a FIFO, a device) is answered
+`{"kind":"refused","message":...}`, as is anything that cannot be read. The
+repository is not trusted: the diff runs none of the filters, hooks, external
+diff programs or attribute files it configures, so a diff may differ from the
+one `git diff` prints in a terminal for files that a filter would rewrite.
 
 A server may open an interactive terminal on the host, a shell in the folder
 `sven rc` serves, to show a person in the browser. It is off unless you start
@@ -140,8 +144,12 @@ A server may open an interactive terminal on the host, a shell in the folder
 says `terminal` among its capabilities (`x-sven-capabilities`). **While the flag
 is on, anyone who can use your sven account in the browser gets a shell in that
 folder with your rights**; use it only on a machine and folder you would hand
-them. The shell is `$SHELL` (else `/bin/sh`; on Windows `%COMSPEC%` or
-`cmd.exe`) with `TERM=xterm-256color`. The server sends
+them. The shell is your account's login shell (the passwd entry's, else `/bin/sh`;
+on Windows `%COMSPEC%` or `cmd.exe`) with `TERM=xterm-256color`. On Linux and
+macOS it starts with a cleared environment (`TERM`, `PATH`, `LANG`, `HOME`,
+`USER`, `LOGNAME`, `SHELL` only; your login profile restores the rest), so the
+keys and tokens in the environment of `sven rc` do not reach it. On Windows
+the environment is inherited. The server sends
 `{"type":"terminal_open","terminal_id":"t1","cols":80,"rows":24}`,
 `terminal_input` (`data` is base64 of the typed bytes, at most 64 KiB),
 `terminal_resize` and `terminal_close`; the host answers with

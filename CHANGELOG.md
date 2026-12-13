@@ -13,8 +13,28 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 - A hosted host (`sven rc --hosted`) no longer offers terminals or the
   loopback preview relay: its sessions get only what never reaches past
-  its sandbox or container. 7.9.0 turned both on for it. Start a host with
-  `--terminal` or `--preview` to offer them.
+  its sandbox or container. 7.9.0 turned both on for it, and the first
+  attempt to turn them off still offered them (the host advertised both
+  whenever it was hosted). Start a host with `--terminal` or `--preview`
+  to offer them.
+- The `git diff` a host runs for a server (`read_workspace`) no longer runs
+  filters the repository configures. A session or build script that could
+  write `.git/config` and `.gitattributes` could have made the host run a
+  `filter.<name>.clean`, `.smudge` or `.process` command, outside the
+  session's sandbox and approvals, when a person opened the changes. The host
+  now switches off every configured filter (and refuses the diff if it cannot
+  list them), has git ignore `.gitattributes` where it can (git 2.40 or
+  newer), and also disables the global attributes file and hooks.
+- A server can no longer read `.git` (its configuration holds remote URLs
+  with credentials) through `read_workspace`; a FIFO, device or socket in the
+  folder is refused instead of blocking a thread of the host forever; and an
+  opened file is checked to be inside the folder, so a symlink swapped in
+  while it is read cannot lead out (exact on Linux, narrower elsewhere).
+- A terminal (`sven rc --terminal`) starts the account's login shell with a
+  cleared environment (only `TERM`, `PATH`, `LANG`, `HOME`, `USER`,
+  `LOGNAME` and `SHELL`; the profile restores the rest), so tokens and keys in
+  the environment of `sven rc` no longer reach it. The shell is the passwd
+  entry's, no longer `$SHELL`. On Windows the environment is still inherited.
 
 ## [7.9.0] - 2026-12-13
 
