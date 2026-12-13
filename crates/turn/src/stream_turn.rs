@@ -1073,11 +1073,13 @@ mod thinking_watchdog_tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn forward_progress_resets_the_stall_clock_not_the_token_count() {
         let _guard = locked_no_override();
         // A provider that alternates one ThinkingDelta with one TextDelta,
-        // each separated by a short real sleep. This is the one case that
+        // each separated by a short sleep on tokio's paused clock, which is
+        // the clock the stall detection reads, so no machine is too slow for
+        // it. This is the one case that
         // actually distinguishes "reset works" from "reset is broken": with
         // reset working, `thinking_stall_started` is set fresh on every
         // single ThinkingDelta (the immediately preceding TextDelta always
@@ -1090,9 +1092,9 @@ mod thinking_watchdog_tests {
         // that is deliberately NOT reset by progress - it must still fire.
         //
         // The time cap can only be expressed in whole seconds (a real
-        // user-facing setting has no need for sub-second precision), so this
-        // necessarily costs a few real seconds of test time - see the math
-        // in the `ThinkingBudget` below.
+        // user-facing setting has no need for sub-second precision), so the
+        // rounds run for a few seconds of paused time - see the math in the
+        // `ThinkingBudget` below.
         const ROUND_DELAY: Duration = Duration::from_millis(350);
 
         struct AlternatingProvider;
