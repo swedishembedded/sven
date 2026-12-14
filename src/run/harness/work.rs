@@ -44,7 +44,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use sven_control::work::{
     Desired, Finish, Heartbeat, HeartbeatAnswer, PackageFormat, RunDescriptor, WorkLogin,
-    WORK_PROTOCOL_VERSION,
+    TOKEN_REF_RUN, WORK_PROTOCOL_VERSION,
 };
 use sven_model::ModelProvider;
 use sven_sdk::{CancelToken, Engine, Publication, RunOptions, Toolset};
@@ -212,6 +212,32 @@ fn read_documents(config: &mut sven_sdk::config::Config, descriptor: &RunDescrip
     }
 }
 
+/// The HTTP MCP servers the descriptor names, each with the token its
+/// `token_ref` names.
+fn launched_servers(
+    descriptor: &RunDescriptor,
+    token: &str,
+) -> Result<Vec<super::launcher_mcp::LaunchedServer>> {
+    descriptor
+        .mcp_servers
+        .iter()
+        .map(|server| {
+            if server.token_ref != TOKEN_REF_RUN {
+                bail!(
+                    "MCP server `{}` names token `{}`; this worker knows only `{TOKEN_REF_RUN}`",
+                    server.name,
+                    server.token_ref
+                );
+            }
+            Ok(super::launcher_mcp::LaunchedServer {
+                name: server.name.clone(),
+                url: server.url.clone(),
+                token: Some(token.to_string()),
+            })
+        })
+        .collect()
+}
+
 /// Runs the run the login names to its end.
 pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     // Two levels of trust in this process: it is the trusted worker, and the
@@ -300,7 +326,7 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     )?);
     // The toolkits the package brings as MCP servers, confined like the
     // agent's commands; the run's session does not start without them.
-    let servers = match &harness_dir {
+    let mut servers = match &harness_dir {
         Some(dir) => super::work_mcp::declared_servers(
             dir,
             &super::work_mcp::Place {
@@ -311,6 +337,10 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
         )?,
         None => Default::default(),
     };
+    super::launcher_mcp::add(
+        &mut servers,
+        launched_servers(&descriptor, &client.login.token)?,
+    )?;
     super::package_mcp::apply(&mut config, servers);
     config.tools.path_prefix = bin.into_iter().collect();
     let mut builder = Engine::builder()
@@ -679,6 +709,59 @@ workflow:
         pdf
     }
 
+    /// A run whose agent uses a tool of an HTTP MCP server the descriptor
+    /// names.
+    const MCP_DOC: &str = r#"
+api_version: "2"
+name: lookup
+capabilities: [ReadFile, WriteFile, NetworkAccess, RunVerifier]
+agent: { tools: [records-lookup, write_file] }
+execution: { limits: { model_turns: 4 } }
+workflow:
+  - name: look
+    task: "Look it up."
+"#;
+
+    /// What the MCP server's `lookup` tool answers.
+    const LOOKUP_ANSWER: &str = "record 17: approved";
+
+    /// The MCP server's answer to one JSON-RPC message, recording its
+    /// method and the authorization it came with; `None` for a
+    /// notification.
+    fn mcp_answer(state: &mut Server, head: &str, body: &[u8]) -> Option<Value> {
+        let message: Value = serde_json::from_slice(body).unwrap_or_default();
+        let method = message["method"].as_str().unwrap_or_default().to_string();
+        let auth = head
+            .lines()
+            .find_map(|l| {
+                l.strip_prefix("authorization: ")
+                    .or_else(|| l.strip_prefix("Authorization: "))
+            })
+            .unwrap_or_default()
+            .to_string();
+        state
+            .mcp_calls
+            .push((method.clone(), auth, message["params"].clone()));
+        let id = message.get("id")?.clone();
+        let result = match method.as_str() {
+            "initialize" => {
+                json!({ "protocolVersion": "2025-06-18", "capabilities": { "tools": {} },
+                                    "serverInfo": { "name": "records", "version": "1" } })
+            }
+            "tools/list" => {
+                json!({ "tools": [{ "name": "lookup", "description": "Look a record up.",
+                                    "inputSchema": { "type": "object", "properties": { "q": { "type": "string" } } } }] })
+            }
+            "tools/call" => json!({ "content": [{ "type": "text", "text": LOOKUP_ANSWER }] }),
+            _ => {
+                return Some(
+                    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "unknown method" } }),
+                )
+            }
+        };
+        Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+    }
+
     /// What the run's OCR model reads off every page image.
     const OCR_TEXT: &str = "Invoice 4711 from the scanned page";
 
@@ -699,6 +782,10 @@ workflow:
         revision: u64,
         /// The descriptor's `usage_record`, when it names one.
         usage_record: Option<Value>,
+        /// The run is [`MCP_DOC`], its descriptor naming this server's `/mcp`.
+        mcp: bool,
+        /// Each message the MCP server was sent: method, authorization, params.
+        mcp_calls: Vec<(String, String, Value)>,
         calls: Vec<String>,
         store: BTreeMap<String, Vec<u8>>,
         commits: Vec<Value>,
@@ -713,9 +800,18 @@ workflow:
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let tar = state.lock().unwrap().tar;
-        let scan = state.lock().unwrap().scan;
+        let (scan, mcp) = {
+            let state = state.lock().unwrap();
+            (state.scan, state.mcp)
+        };
         let package = if tar {
             tar_package()
+        } else if mcp {
+            serde_json::to_vec(&sven_harness_spec::HarnessBundle {
+                document: MCP_DOC.to_string(),
+                ..Default::default()
+            })
+            .unwrap()
         } else if scan {
             serde_json::to_vec(&sven_harness_spec::HarnessBundle {
                 document: SCAN_DOC.to_string(),
@@ -803,6 +899,11 @@ workflow:
                                     descriptor["models"]["media_base_url"] =
                                         json!(format!("{base}/v1"));
                                 }
+                                if state.mcp {
+                                    descriptor["mcp_servers"] = json!([{ "name": "records", "url": format!("{base}/mcp"), "token_ref": "run" }]);
+                                    descriptor["inputs"] = json!({});
+                                    descriptor["files"] = json!([]);
+                                }
                                 if let Some(usage) = &state.usage_record {
                                     descriptor["usage_record"] = usage.clone();
                                 }
@@ -859,6 +960,11 @@ workflow:
                                 state.commits.push(serde_json::from_slice(&body).unwrap());
                                 (200, b"{}".to_vec())
                             }
+                            ("POST", "/mcp") => match mcp_answer(&mut state, &head, &body) {
+                                Some(answer) => (200, answer.to_string().into_bytes()),
+                                None => (202, Vec::new()),
+                            },
+                            ("GET", "/mcp") | ("DELETE", "/mcp") => (405, Vec::new()),
                             // The run's model endpoint, which serves its OCR model.
                             ("GET", "/v1/models") => {
                                 (200, br#"{"object":"list","data":[{"id":"page-reader"}]}"#.to_vec())
@@ -1075,6 +1181,49 @@ workflow:
             "{published} {:?}",
             state.agent_saw
         );
+    }
+
+    /// The descriptor's HTTP MCP server is reached by the worker with the
+    /// run's token, and its tool's answer reaches the agent.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_served_run_uses_the_mcp_server_its_descriptor_names() {
+        let state = Arc::new(Mutex::new(Server {
+            mcp: true,
+            ..Server::default()
+        }));
+        let lookup = json!({ "q": "17" });
+        assert_eq!(
+            worker_calling(&state, Some(("records-lookup", lookup))).await,
+            WorkEnd::Finished
+        );
+        let state = state.lock().unwrap();
+        let call = state
+            .mcp_calls
+            .iter()
+            .find(|(method, ..)| method == "tools/call")
+            .unwrap_or_else(|| panic!("the tool was called: {:?}", state.mcp_calls));
+        assert_eq!(call.1, "Bearer t", "with the run's token");
+        assert_eq!(call.2["name"], "lookup");
+        assert!(
+            state.agent_saw.join("").contains(LOOKUP_ANSWER),
+            "{:?}",
+            state.agent_saw
+        );
+        assert_eq!(state.finished.as_ref().unwrap()["outcome"]["ok"], true);
+    }
+
+    #[test]
+    fn a_server_naming_a_token_the_worker_does_not_know_is_refused() {
+        let descriptor: RunDescriptor = serde_json::from_value(json!({
+            "protocol_version": 2, "run_id": "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10", "generation": 1,
+            "package": { "uri": "u", "name": "p", "mimeType": "application/json", "size": 1, "sha256": "x",
+                         "download": { "method": "GET", "url": "https://s/p" } },
+            "inputs": {}, "models": { "openai_base_url": "https://s/v1", "default": "m" },
+            "mcp_servers": [{ "name": "records", "url": "https://s/mcp", "token_ref": "vault:7" }],
+        }))
+        .unwrap();
+        let refused = launched_servers(&descriptor, "t").unwrap_err();
+        assert!(refused.to_string().contains("vault:7"), "{refused}");
     }
 
     #[test]

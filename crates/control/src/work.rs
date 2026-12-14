@@ -192,7 +192,28 @@ pub struct RunDescriptor {
     /// when it executes. None: no use beyond the run is granted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_record: Option<UsageRecord>,
+    /// HTTP MCP servers the run's agents may use, reached by the worker (never
+    /// by the agent's confined commands); a harness names their tools
+    /// `<name>-<tool>`. Only the server names them: a package cannot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<McpServer>,
 }
+
+/// One HTTP MCP server the server names for a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServer {
+    /// Its name: 1-32 lowercase letters, digits and underscores.
+    pub name: String,
+    /// Its Streamable HTTP endpoint.
+    pub url: String,
+    /// The bearer token the worker reaches it with: `run`, the run's own
+    /// token (the only one this revision knows). A worker refuses a run
+    /// whose server names a token it does not know.
+    pub token_ref: String,
+}
+
+/// [`McpServer::token_ref`] naming the run's own token.
+pub const TOKEN_REF_RUN: &str = "run";
 
 /// What a run's records may be used for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -420,6 +441,7 @@ mod tests {
             "a server that names nothing gets confined parsing and no OCR model"
         );
         assert!(parsed.usage_record.is_none(), "no record grants no use");
+        assert!(parsed.mcp_servers.is_empty());
         assert_eq!(
             serde_json::to_value(HeartbeatAnswer {
                 desired: Desired::Paused
@@ -559,7 +581,8 @@ mod tests {
             "inputs": { "printer": { "package": "package/printers/a1" } },
             "models": { "openai_base_url": "https://s/v1", "default": "m" },
             "documents": { "ocr_model": "page-reader", "isolate": false },
-            "usage_record": { "training": true, "terms": "t-7" }
+            "usage_record": { "training": true, "terms": "t-7" },
+            "mcp_servers": [{ "name": "records", "url": "https://s/api/mcp", "token_ref": "run" }]
         }))
         .unwrap();
         assert_eq!(parsed.package_format, PackageFormat::Tar);
@@ -576,6 +599,14 @@ mod tests {
                 training: true,
                 terms: Some("t-7".into())
             })
+        );
+        assert_eq!(
+            parsed.mcp_servers,
+            vec![McpServer {
+                name: "records".into(),
+                url: "https://s/api/mcp".into(),
+                token_ref: TOKEN_REF_RUN.into()
+            }]
         );
         assert_eq!(parsed.models.media_base_url, None);
         assert_eq!(parsed.harness.as_deref(), Some("package/harness.yaml"));

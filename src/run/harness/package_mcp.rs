@@ -109,16 +109,24 @@ pub(crate) fn read(dir: &Path) -> Result<Vec<(String, Declared)>> {
         .collect()
 }
 
-fn check(name: &str, declared: &Declared) -> Result<()> {
-    // A server's tools are named `<server>-<tool>`: its name holds no dash.
-    let name_ok = !name.is_empty()
+/// Whether `name` can name an MCP server of a harness run. A server's tools
+/// are named `<server>-<tool>`, so its name holds no dash.
+pub(super) fn server_name_ok(name: &str) -> bool {
+    !name.is_empty()
         && name.len() <= 32
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    if !name_ok {
-        bail!("a server's name is 1-32 lowercase letters, digits and underscores");
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// What [`server_name_ok`] requires, for an error message.
+pub(super) const SERVER_NAME_RULE: &str =
+    "a server's name is 1-32 lowercase letters, digits and underscores";
+
+fn check(name: &str, declared: &Declared) -> Result<()> {
+    if !server_name_ok(name) {
+        bail!("{SERVER_NAME_RULE}");
     }
     let command_ok = !declared.command.is_empty()
         && declared.command.len() <= 128

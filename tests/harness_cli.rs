@@ -257,6 +257,51 @@ fn bad_input_is_a_usage_error() {
     }
 }
 
+/// Spec: a token file for a launcher-named MCP server is refused inside the
+/// workspace, a token for a server no `--mcp-server` names is refused, and so
+/// is a server name a workflow could not name tools by.
+#[test]
+fn a_launcher_named_mcp_server_s_flags_are_checked_before_the_run() {
+    let setup = setup();
+    let server = serve(vec![]);
+    let inside = setup.repo.path().join("token");
+    std::fs::write(&inside, "secret").unwrap();
+    let outside = setup.scratch.path().join("token");
+    std::fs::write(&outside, "secret").unwrap();
+    for (flags, says) in [
+        (
+            vec![
+                "--mcp-server".into(),
+                "records=http://127.0.0.1:9/mcp".into(),
+                "--mcp-token-file".into(),
+                format!("records={}", inside.display()),
+            ],
+            "inside the workspace",
+        ),
+        (
+            vec![
+                "--mcp-token-file".into(),
+                format!("other={}", outside.display()),
+            ],
+            "no --mcp-server",
+        ),
+        (
+            vec![
+                "--mcp-server".into(),
+                "Re-cords=http://127.0.0.1:9/mcp".into(),
+            ],
+            "lowercase",
+        ),
+    ] {
+        let out = run(setup
+            .subcommand("run", &fixtures().join("decide"), &server)
+            .args(["--approvals", "auto", "--input", r#"{"plan": "pro"}"#])
+            .args(&flags));
+        assert_eq!(code(&out), 2, "{flags:?}: {}", stderr(&out));
+        assert!(stderr(&out).contains(says), "{flags:?}: {}", stderr(&out));
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_deadline_suspends_with_exit_3_and_writes_a_checkpoint_that_resume_completes() {

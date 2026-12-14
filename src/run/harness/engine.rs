@@ -60,6 +60,8 @@ pub(super) struct Assembly {
     approvals: ApprovalsArg,
     /// The video API the run's agents generate with, if any.
     media: Option<sven_tools_media::MediaEndpoint>,
+    /// The HTTP MCP servers `--mcp-server` names, with their tokens.
+    launched: Vec<super::launcher_mcp::LaunchedServer>,
     first_byte_timeout_secs: Option<u64>,
     capabilities: Vec<ToolCapability>,
     /// Where `--checkpoint-out` keeps the latest checkpoint while the run
@@ -124,6 +126,7 @@ impl Assembly {
             .map(|file| ApiKeys::read("--api-key-file", file, &workspace))
             .transpose()?;
         let media = media_endpoint(args, &workspace)?;
+        let launched = launched_servers(args, &workspace)?;
         let server = model
             .map(|(provider, model, endpoint)| {
                 let api_key = keys
@@ -234,6 +237,7 @@ impl Assembly {
             roles,
             approvals,
             media,
+            launched,
             first_byte_timeout_secs: args.first_byte_timeout,
             capabilities,
             progress_checkpoint: args.checkpoint_out.clone(),
@@ -271,9 +275,11 @@ impl Assembly {
         let mut config = Config::default();
         // The toolkits the package declares beside its workflow, started as
         // the person running it; the run does not start without them.
-        let servers =
+        let mut servers =
             super::package_mcp::local_servers(harness, &self.workspace.join(".sven").join("mcp"))
                 .map_err(|e| usage(format!("{e:#}")))?;
+        super::launcher_mcp::add(&mut servers, self.launched)
+            .map_err(|e| usage(format!("--mcp-server: {e:#}")))?;
         super::package_mcp::apply(&mut config, servers);
         config.agent.first_byte_timeout_secs = self.first_byte_timeout_secs;
         let mut builder = Engine::builder();
@@ -485,6 +491,38 @@ fn media_endpoint(
         base_url: base_url.to_string(),
         api_key,
     }))
+}
+
+/// The servers `--mcp-server NAME=URL` names, each with the token its
+/// `--mcp-token-file NAME=FILE` holds (none without one).
+fn launched_servers(
+    args: &HarnessRunArgs,
+    workspace: &Path,
+) -> Result<Vec<super::launcher_mcp::LaunchedServer>, Failure> {
+    let pair = |flag: &str, text: &str| -> Result<(String, String), Failure> {
+        text.split_once('=')
+            .filter(|(name, value)| !name.is_empty() && !value.is_empty())
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .ok_or_else(|| usage(format!("{flag} `{text}` is not NAME=VALUE")))
+    };
+    let mut tokens = std::collections::BTreeMap::new();
+    for text in &args.mcp_token_files {
+        let (name, file) = pair("--mcp-token-file", text)?;
+        let token = ApiKeys::read("--mcp-token-file", Path::new(&file), workspace)?.bare()?;
+        tokens.insert(name, token);
+    }
+    let mut launched = Vec::new();
+    for text in &args.mcp_servers {
+        let (name, url) = pair("--mcp-server", text)?;
+        let token = tokens.remove(&name);
+        launched.push(super::launcher_mcp::LaunchedServer { name, url, token });
+    }
+    if let Some(name) = tokens.keys().next() {
+        return Err(usage(format!(
+            "--mcp-token-file names `{name}`, which no --mcp-server names"
+        )));
+    }
+    Ok(launched)
 }
 
 /// The contents of a key file (`--api-key-file`, `--media-key-file`), read

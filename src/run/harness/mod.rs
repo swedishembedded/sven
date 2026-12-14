@@ -24,6 +24,7 @@ mod engine_run;
 mod error;
 mod exec;
 mod inspect;
+mod launcher_mcp;
 mod live_files;
 mod no_model;
 mod package_mcp;

@@ -287,6 +287,16 @@ pub struct HarnessRunArgs {
     /// `--workspace`, as `--api-key-file` is.
     #[arg(long, value_name = "FILE", requires = "media_endpoint")]
     pub media_key_file: Option<PathBuf>,
+    /// An HTTP MCP server the run's agents may use, `NAME=URL` (repeatable):
+    /// reached by sven, never by the agent's commands; a workflow names its
+    /// tools `NAME-<tool>`.
+    #[arg(long = "mcp-server", value_name = "NAME=URL")]
+    pub mcp_servers: Vec<String>,
+    /// A file holding the bearer token of one `--mcp-server`, `NAME=FILE`
+    /// (repeatable), read once; refused inside `--workspace`, as
+    /// `--api-key-file` is.
+    #[arg(long = "mcp-token-file", value_name = "NAME=FILE")]
+    pub mcp_token_files: Vec<String>,
     /// Suspend the run (leaving a checkpoint) after this many seconds.
     #[arg(long, value_name = "SECS")]
     pub timeout: Option<u64>,

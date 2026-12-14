@@ -658,6 +658,15 @@ a served run, the MCP servers it starts), so the compiler does not check names,
 and a run naming one the host does not offer is refused before its first step
 with an error naming each missing tool, before any model is asked.
 
+### MCP servers the launcher names
+
+The person or server that starts a run may give its agents HTTP MCP servers
+the package cannot name: `--mcp-server NAME=URL` (with `--mcp-token-file
+NAME=FILE`) on `sven harness run`, the descriptor's `mcp_servers` for a served
+run. sven reaches them itself with the token it was given; the agent sees their
+tools as `NAME-<tool>`, under `NetworkAccess`, which the workflow must declare
+in `capabilities`.
+
 ### Toolkits as MCP servers
 
 A package brings a toolkit (a decompiler, a CAD kernel) as an MCP server:

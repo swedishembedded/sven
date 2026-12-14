@@ -260,6 +260,17 @@ be stored; its summary then names none. Usage is not reported: the server that
 hands the worker its model endpoint measures it. A server of revision 1 is sent
 none of this.
 
+The descriptor's optional `mcp_servers: [{name, url, token_ref}]` names HTTP MCP
+servers the run's agents may use. The worker reaches each from its trusted
+process, never from the agent's confined commands, with the bearer token
+`token_ref` names (`run`, the run's own token, is the only one; any other refuses
+the run before it starts); a workflow names their tools `<name>-<tool>`, a run
+whose workflow names a tool of a server that does not connect fails before its
+first step, and a name a package server already holds is refused. Only the
+server names these servers: a package declares stdio toolkits alone. A worker
+that predates the field ignores it, so a server must not hand a run that needs
+one to such a worker.
+
 The descriptor's optional `usage_record: {training, terms}` says what the party
 the run works for allowed its records to be used for; the worker writes it into
 the run's trajectory as `extra.sven.usage_record` when the run executes, and a
@@ -273,7 +284,10 @@ model that answers a role the workflow names, on the same endpoint),
 `--allow-capability NAME` (repeatable),
 `--api-key-file FILE`, `--media-endpoint URL` and `--media-key-file FILE` (an
 OpenRouter-compatible video API the run's agents generate with: `models` and
-`run_model`), `--first-byte-timeout SECS`, `--timeout SECS`,
+`run_model`), `--mcp-server NAME=URL` and `--mcp-token-file NAME=FILE` (each repeatable: an
+HTTP MCP server the run's agents may use, reached by sven with the bearer token the file holds, never by
+the agent's commands; a workflow names its tools `NAME-<tool>`; a token file inside the workspace is
+refused), `--first-byte-timeout SECS`, `--timeout SECS`,
 `--max-output-tokens N`, `--scratchpad DIR` (the run's private directory; its audit log goes there, never into the workspace), `--trace FILE` (JSONL), `--record FILE`,
 `--trajectory FILE`, `--conversations FILE` (one JSON line per conversation, each holding its own ATIF document), `--checkpoint-out FILE`, `--json` (one JSON document on
 stdout and nothing else), `--quiet` (no progress on stderr) and `--progress auto|json|text`
