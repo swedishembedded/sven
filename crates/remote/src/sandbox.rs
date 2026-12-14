@@ -32,6 +32,8 @@
 
 use std::path::Path;
 
+pub mod folder;
+
 pub use sven_tools_exec::confine::keep_memory_private;
 #[cfg(target_os = "linux")]
 use sven_tools_exec::confine::{ABI_REQUIRED, SYSTEM_READ_ONLY};
@@ -86,7 +88,6 @@ pub fn confine(sandbox: &Path, server_ports: &[u16]) -> anyhow::Result<()> {
 
 /// The file this process runs from, when it can be named; a sub-agent is
 /// started from it. Only that file: the directory it is in may hold others.
-#[cfg(target_os = "linux")]
 fn own_program() -> Vec<std::path::PathBuf> {
     std::env::current_exe()
         .and_then(|path| path.canonicalize())
@@ -94,13 +95,14 @@ fn own_program() -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-/// A partly enforced rule set is no confinement: the host must not run.
+/// A partly enforced rule set is no confinement: the host must not run,
+/// hosted or on a person's computer.
 #[cfg(target_os = "linux")]
 fn require_full(ruleset: landlock::RulesetStatus, no_new_privs: bool) -> anyhow::Result<()> {
     anyhow::ensure!(
         ruleset == landlock::RulesetStatus::FullyEnforced && no_new_privs,
-        "the kernel did not confine this host fully ({ruleset:?}); a hosted host does not run unconfined \
-         (it needs Linux 6.12 or newer: Landlock ABI 6)"
+        "the kernel did not confine this host fully ({ruleset:?}); a host does not run partly \
+         confined (it needs Linux 6.12 or newer: Landlock ABI 6)"
     );
     Ok(())
 }

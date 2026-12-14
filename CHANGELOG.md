@@ -45,6 +45,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- **BREAKING:** `sven rc` on a person's computer confines its whole process
+  with Linux Landlock to the working directory, the directories named with
+  the new `--allow-path` and `--allow-read`, and a declared list of system,
+  toolchain and package-cache paths; sven's sign-in, the home directory and
+  other projects are out of its sessions' reach. Where the kernel cannot
+  enforce it (Linux before 6.12, Landlock disabled, macOS, Windows) it does
+  not start unless given the new `--unconfined`, which it announces at start.
 - A hosted model's stream that falls silent after its answer began is declared stale after 90 seconds, not 300, so
   a turn on a provider route that goes quiet mid-answer is retried minutes sooner. Before the first output the
   default still waits as long as the first-token limit (a model may think in silence), and

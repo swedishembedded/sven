@@ -275,7 +275,8 @@ pub(crate) fn compose(
 /// one file per project, named after the project's absolute path. Never
 /// inside the project: sven must leave the tree it works on as it found it
 /// apart from the changes it was asked to make.
-fn default_audit_log(project_root: Option<&Path>) -> PathBuf {
+#[must_use]
+pub fn default_audit_log(project_root: Option<&Path>) -> PathBuf {
     let project = project_root
         .map(Path::to_path_buf)
         .or_else(|| std::env::current_dir().ok())

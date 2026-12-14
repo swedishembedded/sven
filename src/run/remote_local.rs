@@ -50,13 +50,22 @@ const STARTUP: Duration = Duration::from_secs(30);
 /// How long a host that did not start stays, so its clients hear why.
 const FAILED_LINGER: Duration = Duration::from_secs(2);
 
+/// Where the hosts' socket directory is: the temporary directory as this
+/// process first asks for it. A confined host gives itself a private
+/// temporary directory once it has found its socket, and must go on serving
+/// where its clients look.
+fn hosts_dir() -> &'static Path {
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(sven_roots::temp_dir)
+}
+
 /// The socket of the host of `folder`: in a directory only this user may
 /// enter, named by the folder's path, so every client of one folder finds
 /// the same host and no other user finds it at all.
 pub(crate) fn endpoint(folder: &Path) -> anyhow::Result<PathBuf> {
     // SAFETY: getuid cannot fail and touches no memory.
     let uid = unsafe { libc::getuid() };
-    let dir = sven_roots::temp_dir().join(format!("sven-hosts-{uid}"));
+    let dir = hosts_dir().join(format!("sven-hosts-{uid}"));
     match std::fs::create_dir(&dir) {
         Ok(()) => std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -307,7 +316,9 @@ pub(crate) async fn serve(
                 // Not signed in when it started: a sign-in made since
                 // (`sven auth login`, here or by an editor) starts the host
                 // for this client and every other.
-                if running(&hosting.shared).is_none() && matches!(*watching.borrow(), HostProgress::Idle) {
+                // A confined host cannot read the saved sign-in: only the
+                // client's own sign-in starts it.
+                if !plan.confined() && running(&hosting.shared).is_none() && matches!(*watching.borrow(), HostProgress::Idle) {
                     match sven_remote::login::load() {
                         Ok(Some(login)) => begin(&plan, login, &hosting, &ends, &progress),
                         Ok(None) => {}
@@ -346,6 +357,18 @@ pub(crate) async fn serve(
     result
 }
 
+/// Where a confined host keeps a client's sign-in: in memory only, since the
+/// sign-in file is outside its folder (ADR 0008). Said once per sign-in.
+fn kept_in_memory() -> sven_acp::front::StoreLogin {
+    Box::new(|_| {
+        sven_remote::console::say_line(
+            "Signed in for this host only: it is confined to its folder, so the sign-in is not \
+             saved. Run `sven auth login` to keep it for other sven commands.",
+        );
+        Ok(())
+    })
+}
+
 /// Serves one client on a thread of its own (an ACP connection is not
 /// `Send`); a host it signs in and starts runs on the process's runtime,
 /// shared with every other client.
@@ -376,7 +399,11 @@ fn serve_client(
             let sign_in = sven_acp::front::SignIn {
                 default_server: crate::cli::DEFAULT_SERVER.to_string(),
                 machine_name: sven_remote::login::machine_name(),
-                store: sven_acp::front::SignIn::saved(),
+                store: if plan.confined() {
+                    kept_in_memory()
+                } else {
+                    sven_acp::front::SignIn::saved()
+                },
                 running: Some(Box::new(move || running(&joined))),
                 progress: Some(progress),
                 start: Box::new(move |login| {

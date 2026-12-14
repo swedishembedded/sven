@@ -34,7 +34,7 @@
 //! by sending an email to info@swedishembedded.com.
 
 #[cfg(target_os = "linux")]
-pub use linux::{require_abi, Prepared, ABI_REQUIRED, SYSTEM_READ_ONLY};
+pub use linux::{kernel_abi, require_abi, Prepared, ABI_REQUIRED, SYSTEM_READ_ONLY};
 
 use std::path::PathBuf;
 
@@ -195,7 +195,10 @@ mod linux {
         Ok(())
     }
 
-    fn kernel_abi() -> i64 {
+    /// The Landlock ABI this kernel enforces; negative where Landlock is
+    /// absent or disabled.
+    #[must_use]
+    pub fn kernel_abi() -> i64 {
         // SAFETY: with a null attribute, size 0 and this flag the call only
         // reports the ABI version; it touches no memory.
         unsafe {

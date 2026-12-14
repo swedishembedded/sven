@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 /// The configuration directories searched at every directory of the walk,
 /// lowest precedence first: at one directory `.sven/` wins.
-pub(crate) const CONFIG_DIRS: [&str; 5] = [".agents", ".claude", ".codex", ".cursor", ".sven"];
+pub const CONFIG_DIRS: [&str; 5] = [".agents", ".claude", ".codex", ".cursor", ".sven"];
 
 /// The kind of place a skill or command was found in.
 #[derive(

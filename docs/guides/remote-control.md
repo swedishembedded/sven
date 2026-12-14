@@ -365,17 +365,13 @@ The server chooses the tool calls and relays the approvals, so an approval
 the server answers is not a safeguard of this machine. These limits are
 enforced here, by default, whatever the server approves:
 
-- **Files.** The file tools and the shell start in the working directory
-  and are not held to it: sven sets no boundary of its own that a command
-  beside them would walk around anyway. To confine what the server can
-  reach, contain the whole process: run `sven rc` in a container with only
-  the project mounted, or remove tools (below). Each conversation keeps its
-  temporary files in a scratch directory of its own,
-  `<cache dir>/sven/scratch/<conversation>` (`~/.cache` on Linux,
-  `~/Library/Caches` on macOS), private to you, named in the agent's prompt
-  and set as the shell's `TMPDIR`, rather than in the shared `/tmp`. It
-  stays while the conversation does, across restarts, and is removed when
-  the conversation is.
+- **Files.** The kernel holds the whole host, and everything it starts, to
+  the working directory (see [the kernel confinement](#the-kernel-confinement)
+  below). Each conversation keeps its temporary files in a scratch directory
+  of its own, `<cache dir>/sven/scratch/<conversation>` (`~/.cache` on
+  Linux), private to you, named in the agent's prompt and set as the shell's
+  `TMPDIR`, rather than in the shared `/tmp`. It stays while the conversation
+  does, across restarts, and is removed when the conversation is.
 - **Web.** `web_fetch` reaches only the public internet, never this
   machine, your LAN or a cloud metadata service (`tools.web.public_only`).
 - **GDB.** The `gdb` tool runs only commands that debug the target:
@@ -388,6 +384,46 @@ enforced here, by default, whatever the server approves:
   and the configured `gdb_path` still work.
 `sven rc --wide-access` lifts the web and GDB limits for a session you trust
 the server with entirely.
+
+### The kernel confinement
+
+Before it starts any thread, `sven rc` confines its whole process with Linux
+Landlock: the host, its file tools, and every process it starts (the shell's
+commands, the server's terminals, MCP servers, gdb, sub-agents). It says so
+when it starts (`Confined to <dir> ...`). What it may reach:
+
+| Reach | What |
+|-------|------|
+| Read, write, create, run | The working directory, and each directory named with `--allow-path DIR` |
+| Read and run | Each directory named with `--allow-read DIR`; `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/opt`, `/nix`, `/snap`, `/proc`, `/sys`; sven's own program; the `skills` and `commands` folders of `~/.agents`, `~/.claude`, `~/.codex`, `~/.cursor` and `~/.sven` |
+| Read and run, never write | Your toolchains: `~/.cargo/bin`, `~/.rustup`, `~/.local/bin`, `~/.local/lib`, `~/.nvm`, `~/.pyenv`, `~/.volta`, `~/go/bin`, `~/.gitconfig`, `~/.config/git` |
+| Read and write | Your package caches: `~/.cargo/registry`, `~/.cargo/git`, `~/.npm`, `~/.cache/pip`, `~/.cache/uv`, `~/.cache/yarn`, `~/.cache/go-build`, `~/go/pkg/mod`, `~/.cache/ccache`; the terminal devices; what the host keeps: its kept sessions, `<cache dir>/sven` (scratch and its private temporary directory, which is its `TMPDIR`), the folder host's socket directory, and this project's audit log |
+
+Everything else is refused, by the kernel: your home directory, `~/.ssh`,
+sven's sign-in and stored keys, other projects, the shared `/tmp` and
+`/dev/shm`. Signals to, and abstract unix sockets of, processes outside the
+host are refused too. The directories you name are taken from the command
+line only, never from a configuration file, which the sessions themselves
+could write.
+
+What it does not do: judge network connections (Landlock judges a port, not
+an address; the limits above govern the network), hide the command lines of
+your other processes (`/proc` is readable; their environment and memory are
+not), or keep a command from a unix socket whose path it knows (an
+`ssh-agent`). The package caches are shared with your other projects. The
+sign-in is read before the confinement and kept in memory: a folder host
+started before you signed in takes the sign-in its editor makes in memory,
+without saving it, and does not notice a later `sven auth login` until it
+starts again. Stored provider keys, MCP sign-ins and the cross-project memory
+file are out of its reach; its sessions use the server's models. See
+[ADR 0008](../adr/0008-confined-folder-host.md) for why.
+
+The confinement needs Landlock ABI 6 (Linux 6.12 or newer) enforced in full.
+On an older kernel, with Landlock disabled, or on macOS and Windows, `sven rc`
+does not start and says why. There, or when the work needs more than the
+table gives, run it in a container with only the project mounted and pass
+`--unconfined`, or pass `--unconfined` knowingly: the server's sessions then
+reach everything you can, and the host says so when it starts.
 
 You decide which tools the server may use. The configuration `sven rc`
 reads (`--config`, or the files described in the

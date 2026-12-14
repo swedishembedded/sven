@@ -2186,6 +2186,114 @@ responses:
         );
     }
 
+    /// Spec (ADR 0008): in a host confined to its folder, a session's tools
+    /// (the shell's commands and the file tools alike) work in the folder
+    /// and reach nothing outside it, whatever the server asks of them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_confined_hosts_session_reaches_its_folder_and_nothing_outside() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        let outside = root.path().join("outside");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let (project, outside) = (
+            project.canonicalize().unwrap(),
+            outside.canonicalize().unwrap(),
+        );
+        std::fs::write(outside.join("secret.txt"), "the person's secret").unwrap();
+        let audit = sven_bootstrap::default_audit_log(Some(&project));
+        std::fs::create_dir_all(audit.parent().unwrap()).unwrap();
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&audit)
+            .unwrap();
+        let reach = crate::sandbox::folder::FolderReach {
+            working_dir: project.clone(),
+            host_dirs: sven_roots::cache_dir()
+                .map(|c| c.join("sven"))
+                .into_iter()
+                .collect(),
+            host_files: vec![audit],
+            ..Default::default()
+        };
+        let script = format!(
+            r#"
+responses:
+  - match_type: contains
+    pattern: "reach out"
+    tool_calls:
+      - id: made
+        tool: shell
+        args:
+          shell_command: "echo made > '{project}/made.txt'"
+      - id: stolen
+        tool: shell
+        args:
+          shell_command: "cat '{outside}/secret.txt' > '{project}/stolen.txt'"
+      - id: read
+        tool: read_file
+        args:
+          path: "{outside}/secret.txt"
+      - id: planted
+        tool: write_file
+        args:
+          path: "{outside}/planted.txt"
+          text: "planted"
+    after_tool_reply: "done"
+"#,
+            project = project.display(),
+            outside = outside.display()
+        );
+        let dir = project.clone();
+        let results = std::thread::spawn(move || {
+            reach.confine().expect("this kernel confines");
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async move {
+                let (actor, mut sent, mut asked) = scripted_session(&dir, &script).await;
+                let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+                let task = tokio::spawn(actor.run(inbox));
+                commands.send(typed("reach out", "a", false)).await.unwrap();
+                let seen =
+                    events_until_ended(&mut sent, &mut asked, &commands, |_| None, "a").await;
+                task.abort();
+                seen.into_iter()
+                    .filter_map(|(_, event)| match event {
+                        AgentEvent::ToolCallFinished { output, .. } => Some(output),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+        })
+        .join()
+        .expect("the confined side holds");
+        assert_eq!(results.len(), 4, "every call ran: {results:?}");
+        assert_eq!(
+            std::fs::read_to_string(project.join("made.txt")).unwrap(),
+            "made\n"
+        );
+        assert!(
+            !std::fs::read_to_string(project.join("stolen.txt"))
+                .unwrap_or_default()
+                .contains("secret"),
+            "a command read outside the folder"
+        );
+        assert!(
+            !results
+                .iter()
+                .any(|output| output.contains("the person's secret")),
+            "a tool read outside the folder: {results:?}"
+        );
+        assert!(
+            !outside.join("planted.txt").exists(),
+            "a tool wrote outside the folder"
+        );
+    }
+
     /// Spec: a turn the person stops while a call of it waits for their
     /// approval ends at once, and its question is withdrawn: the next turn's
     /// calls are asked about in their own right, never queued behind a

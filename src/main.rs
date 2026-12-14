@@ -92,13 +92,14 @@ fn main() -> anyhow::Result<()> {
     {
         std::process::exit(run::document::worker(args));
     }
-    // A hosted host is confined to its sandbox here, while this process has
-    // one thread: the confinement covers only threads and processes started
+    // A host of `sven rc` is confined here (a hosted one to its sandbox, one
+    // on a person's computer to its folder), while this process has one
+    // thread: the confinement covers only threads and processes started
     // after it, and every runtime thread must be one of them.
     #[cfg(feature = "network")]
-    let hosted = run::remote::confine_hosted(&cli)?;
+    let rc_start = run::remote::prepare(&cli, || Ok(load_settings(&cli)?.runtime))?;
     #[cfg(not(feature = "network"))]
-    let hosted = ();
+    let rc_start = ();
     // After any confinement that must hold every thread.
     sven_tools_exec::lineage::watch_keeper();
     // An agent's async work is mostly waiting on the network, and heavy tool
@@ -120,7 +121,7 @@ fn main() -> anyhow::Result<()> {
         .worker_threads(worker_threads())
         .enable_all()
         .build()?
-        .block_on(run_cli(cli, hosted));
+        .block_on(run_cli(cli, rc_start));
     if let (Err(error), Some(path)) = (&result, failure_trace) {
         run::record_startup_failure(&path, error, prompt.as_deref(), started);
     }
@@ -143,13 +144,13 @@ fn worker_threads() -> usize {
 const MAX_WORKER_THREADS: usize = 4;
 
 #[cfg(feature = "network")]
-type Hosted = Option<run::remote::HostedStart>;
+type RcStart = Option<run::remote::RcStart>;
 #[cfg(not(feature = "network"))]
-type Hosted = ();
+type RcStart = ();
 
-async fn run_cli(cli: Cli, hosted: Hosted) -> anyhow::Result<()> {
+async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
     #[cfg(not(feature = "network"))]
-    let () = hosted;
+    let () = rc_start;
     // Before anything runs: manual approval without a person to ask fails
     // here, never by hanging at the first prompt.
     cli.check_approval()?;
@@ -230,8 +231,14 @@ async fn run_cli(cli: Cli, hosted: Hosted) -> anyhow::Result<()> {
             }
             #[cfg(feature = "network")]
             Commands::Rc(args) => {
-                if let Some(hosted) = hosted {
-                    return run::remote::run_hosted_host(hosted).await;
+                match rc_start {
+                    Some(run::remote::RcStart::Hosted(hosted)) => {
+                        return run::remote::run_hosted_host(hosted).await;
+                    }
+                    Some(run::remote::RcStart::Folder(folder)) => {
+                        return run_remote_host(args, folder).await;
+                    }
+                    None => {}
                 }
                 match &args.action {
                     Some(cli::RcAction::Show {
@@ -258,27 +265,9 @@ async fn run_cli(cli: Cli, hosted: Hosted) -> anyhow::Result<()> {
                     Some(cli::RcAction::Attach { tui: true, .. }) => {
                         anyhow::bail!("this sven was built without the full-screen UI");
                     }
-                    None => {}
+                    // Prepared before the runtime started (`run::remote::prepare`).
+                    None => unreachable!("a host of sven rc is prepared before it runs"),
                 }
-                let config = load_settings(&cli)?.runtime;
-                return run_remote_host(
-                    config,
-                    args.working_dir.clone(),
-                    args.wide_access,
-                    args.terminal,
-                    args.preview,
-                    args.login_file.as_deref(),
-                    if args.endpoint {
-                        run::remote::Front::Endpoint
-                    } else if args.serve_local {
-                        run::remote::Front::ServeLocal
-                    } else if args.acp {
-                        run::remote::Front::Acp
-                    } else {
-                        run::remote::Front::None
-                    },
-                )
-                .await;
             }
             Commands::Completions { shell } => {
                 cli::print_completions(*shell);

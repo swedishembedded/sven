@@ -76,7 +76,7 @@ pub use registry::{
     detached_tool_registry, IntegrationProviders,
 };
 pub use runtime_builder::{KernelChannels, RuntimeBuilder, RuntimeHandle, SessionBundle};
-pub use session_executor::ToolExecutorFactory;
+pub use session_executor::{default_audit_log, ToolExecutorFactory};
 pub use supervisor::{SessionId, SessionSupervisor};
 pub use sven_kernel::{BarrierWait, DispatchBarrier};
 pub use sven_mcp_client::McpManager;

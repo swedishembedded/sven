@@ -54,6 +54,27 @@ pub struct RcArgs {
     #[arg(long, conflicts_with = "hosted")]
     pub wide_access: bool,
 
+    /// Run without the kernel confinement. By default the whole host, and
+    /// everything it starts, reaches only the working directory, the paths
+    /// named with --allow-path and --allow-read, and the declared system,
+    /// toolchain and cache paths (Linux Landlock, Linux 6.12 or newer; it
+    /// does not start where the kernel cannot confine it). With this flag
+    /// the server's sessions reach everything you can; the host says so
+    /// when it starts.
+    #[arg(long, conflicts_with_all = ["hosted", "allow_path", "allow_read"])]
+    pub unconfined: bool,
+
+    /// A further directory the confined host may read, write and run in,
+    /// like the working directory. Repeatable. Only on the command line:
+    /// a configuration file in the working directory cannot widen it.
+    #[arg(long, value_name = "DIR", conflicts_with = "hosted")]
+    pub allow_path: Vec<PathBuf>,
+
+    /// A further directory the confined host may only read and run from.
+    /// Repeatable.
+    #[arg(long, value_name = "DIR", conflicts_with = "hosted")]
+    pub allow_read: Vec<PathBuf>,
+
     /// Let the server open a shell in this folder from the web. While this
     /// is on, anyone who can use your sven account in the browser gets a
     /// shell on this machine with your rights (at most 4 at once; one with

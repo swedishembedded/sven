@@ -30,6 +30,8 @@ pub(crate) mod provider_doctor;
 pub(crate) mod questions;
 #[cfg(feature = "network")]
 pub(crate) mod remote;
+#[cfg(feature = "network")]
+pub(crate) mod remote_folder;
 #[cfg(all(feature = "network", unix))]
 pub(crate) mod remote_local;
 pub(crate) mod replay;

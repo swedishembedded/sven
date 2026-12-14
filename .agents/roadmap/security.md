@@ -7,9 +7,11 @@ Scope: Hardening `sven rc` so that a compromised remote-control server (which ch
 
 ## Status
 
-Built (`docs/guides/remote-control.md`): non-hosted `sven rc` confines file
-tools to the working directory, refuses sven's own credentials and session
-store, keeps `web_fetch` public-only and refuses gdb host commands
+Built (`docs/guides/remote-control.md`, ADR 0008): non-hosted `sven rc`
+confines its whole process with Landlock to the working directory, the
+`--allow-path`/`--allow-read` directories and a declared toolchain and cache
+list, refusing to start without Landlock ABI 6 unless `--unconfined` (said at
+start); keeps `web_fetch` public-only and refuses gdb host commands
 (`--wide-access` opts out; `tools.only`/`tools.disabled` are the operator's
 allow list). Hosted runs: Landlock ABI 6 (TCP connect to 443, 80, 53 and the
 sign-in's ports, no bind, signal and abstract-socket scopes), failing closed,
@@ -19,8 +21,9 @@ the session's configured model only.
 
 ## Not started (outside this release)
 
-- A Landlock profile for non-hosted `sven rc`, so `shell` is path-confined
-  (today: run it in a container with only the project mounted).
+- A private procfs (mount namespace) for a confined `sven rc`: `/proc` is
+  readable there, so a command sees the command lines of the person's other
+  processes (ADR 0008).
 - `start_server` without `--wide-access` refuses only model-spelled commands;
   a discovered server command comes from project files.
 - TLS has no post-quantum key exchange: `ring`, the one provider sven links

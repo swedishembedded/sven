@@ -11,18 +11,13 @@ use anyhow::Context as _;
 use sven_bootstrap::Config;
 
 fn signed_in() -> anyhow::Result<sven_remote::RemoteLogin> {
-    sven_remote::login::load()?.ok_or_else(|| {
-        anyhow::anyhow!(
-            "not signed in to a remote-control server; run `sven auth login --server URL` first"
-        )
-    })
+    sven_remote::login::load()?.ok_or_else(not_signed_in)
 }
 
-/// The sign-in a container host starts with: the start credential in `path`
-/// traded for a token held in memory. Nothing is saved.
-async fn started_login(path: &std::path::Path) -> anyhow::Result<sven_remote::RemoteLogin> {
-    let file = sven_remote::start::read_login_file(path)?;
-    sven_remote::start::exchange_start_credential(&file).await
+fn not_signed_in() -> anyhow::Error {
+    anyhow::anyhow!(
+        "not signed in to a remote-control server; run `sven auth login --server URL` first"
+    )
 }
 
 /// `sven rc show`: prints the conversation's finished messages, and with
@@ -144,18 +139,42 @@ enum HostedPlace {
 /// The most a hosted host reads of its sign-in.
 const MAX_HOSTED_LOGIN: u64 = 64 * 1024;
 
-/// For `sven rc --hosted`: reads the configuration and the sign-in, then
-/// either confines this process to `--sandbox DIR` (`sven_remote::sandbox`)
-/// or, in a sandbox container (`--container`), points it and everything it
-/// runs at the egress proxy. Must run before any thread is started. None for
-/// every other command.
-pub(crate) fn confine_hosted(cli: &crate::cli::Cli) -> anyhow::Result<Option<HostedStart>> {
+/// A `sven rc` that runs a host, prepared before any thread starts.
+pub(crate) enum RcStart {
+    Hosted(HostedStart),
+    Folder(super::remote_folder::FolderStart),
+}
+
+/// For `sven rc` that runs a host: reads what it needs and confines it
+/// ([`confine_hosted`], `remote_folder::prepare`). `load_config` reads the
+/// configuration of a host on a person's computer. Must run before any
+/// thread is started. None for every other command.
+///
+/// # Errors
+///
+/// What it must read cannot be read, or the host cannot be confined.
+pub(crate) fn prepare(
+    cli: &crate::cli::Cli,
+    load_config: impl FnOnce() -> anyhow::Result<Config>,
+) -> anyhow::Result<Option<RcStart>> {
     let Some(crate::cli::Commands::Rc(args)) = &cli.command else {
         return Ok(None);
     };
-    if !args.hosted {
+    if args.hosted {
+        return confine_hosted(cli, args).map(|start| Some(RcStart::Hosted(start)));
+    }
+    if args.action.is_some() {
         return Ok(None);
     }
+    super::remote_folder::prepare(args, front(args), load_config()?)
+        .map(|start| Some(RcStart::Folder(start)))
+}
+
+/// For `sven rc --hosted`: reads the configuration and the sign-in, then
+/// either confines this process to `--sandbox DIR` (`sven_remote::sandbox`)
+/// or, in a sandbox container (`--container`), points it and everything it
+/// runs at the egress proxy. Must run before any thread is started.
+fn confine_hosted(cli: &crate::cli::Cli, args: &crate::cli::RcArgs) -> anyhow::Result<HostedStart> {
     // Only the file `--config` names: the host's home and working directory
     // are where a tenant's own files are, so no layer is looked for there.
     let mut config = sven_frontend::Settings::load_explicit(cli.config.as_deref())?.runtime;
@@ -209,11 +228,11 @@ pub(crate) fn confine_hosted(cli: &crate::cli::Cli) -> anyhow::Result<Option<Hos
         }
         _ => anyhow::bail!("a hosted host runs either in --sandbox DIR or in a --container"),
     };
-    Ok(Some(HostedStart {
+    Ok(HostedStart {
         config,
         login,
         place,
-    }))
+    })
 }
 
 /// Runs a hosted host prepared by [`confine_hosted`].
@@ -266,43 +285,42 @@ pub(crate) async fn run_hosted_host(start: HostedStart) -> anyhow::Result<()> {
     .await
 }
 
+/// Runs the host of a folder on a person's computer, prepared by
+/// `remote_folder::prepare`.
 pub(crate) async fn run_remote_host(
-    config: Config,
-    working_dir: Option<PathBuf>,
-    wide_access: bool,
-    terminal: bool,
-    preview: bool,
-    login_file: Option<&std::path::Path>,
-    front: Front,
+    args: &crate::cli::RcArgs,
+    start: super::remote_folder::FolderStart,
 ) -> anyhow::Result<()> {
-    let acp = front != Front::None;
-    if acp {
+    use super::remote_folder::FolderLogin;
+    let front = front(args);
+    let login_file = args.login_file.as_deref();
+    if front != Front::None {
         // Standard output carries the protocol from here on.
         sven_remote::console::use_stderr();
     }
-    let login = match login_file {
-        Some(path) => Some(started_login(path).await?),
-        None => sven_remote::login::load()?,
+    if let Some(confinement) = start.confinement {
+        let line = super::remote_folder::confinement_line(&start.working_dir, confinement);
+        if confinement == sven_remote::sandbox::folder::FolderConfinement::Unconfined {
+            tracing::warn!("{line}");
+        }
+        sven_remote::console::say_line(&line);
+    }
+    let login = match start.login {
+        FolderLogin::StartCredential(file) => {
+            Some(sven_remote::start::exchange_start_credential(&file).await?)
+        }
+        FolderLogin::Saved(login) => login,
     };
-    let working_dir = match working_dir {
-        Some(dir) => dir,
-        None => std::env::current_dir().context("the current directory")?,
-    };
-    let working_dir = working_dir.canonicalize().with_context(|| {
-        format!(
-            "{} is not a directory sessions can work in",
-            working_dir.display()
-        )
-    })?;
     let sessions = sven_remote::sessions::default_dir()
         .ok_or_else(|| anyhow::anyhow!("no data directory for this user to keep sessions in"))?;
     let plan = HostPlan {
-        config: Arc::new(config),
-        working_dir,
+        config: Arc::new(start.config),
+        working_dir: start.working_dir,
         sessions,
-        wide_access,
-        terminal,
-        preview,
+        wide_access: args.wide_access,
+        terminal: args.terminal,
+        preview: args.preview,
+        confinement: start.confinement,
         // A container the server provisioned (`--login-file`) holds open
         // tooling and the person's work only: any of its files may be shared.
         share_reach: login_file.map_or(
@@ -312,7 +330,7 @@ pub(crate) async fn run_remote_host(
     };
     match front {
         Front::None => {
-            let login = login.map_or_else(signed_in, Ok)?;
+            let login = login.ok_or_else(not_signed_in)?;
             sven_remote::run_host(plan.options(login, None)).await
         }
         // The host outlives the editor that asks for it: started once,
@@ -336,6 +354,19 @@ pub(crate) async fn run_remote_host(
             anyhow::bail!("a shared host needs a local socket (Unix)")
         }
         Front::Acp => supervised_over_acp(plan, login, login_file.is_none()).await,
+    }
+}
+
+/// What `args` serves besides its server.
+pub(crate) fn front(args: &crate::cli::RcArgs) -> Front {
+    if args.endpoint {
+        Front::Endpoint
+    } else if args.serve_local {
+        Front::ServeLocal
+    } else if args.acp {
+        Front::Acp
+    } else {
+        Front::None
     }
 }
 
@@ -381,10 +412,18 @@ pub(crate) struct HostPlan {
     wide_access: bool,
     terminal: bool,
     preview: bool,
+    /// How its sessions run (ADR 0008); `None` where it runs none.
+    pub(crate) confinement: Option<sven_remote::sandbox::folder::FolderConfinement>,
     share_reach: sven_remote::ShareReach,
 }
 
 impl HostPlan {
+    /// Whether the kernel holds this host to its folder: its sign-in file,
+    /// outside the folder, is then out of its reach.
+    pub(crate) fn confined(&self) -> bool {
+        self.confinement == Some(sven_remote::sandbox::folder::FolderConfinement::Confined)
+    }
+
     fn options(
         &self,
         login: sven_remote::RemoteLogin,
@@ -449,7 +488,7 @@ async fn supervised_over_acp(
             Some(link)
         }
         None if can_sign_in => None,
-        None => return Err(signed_in().unwrap_err()),
+        None => return Err(not_signed_in()),
     };
     let sign_in = can_sign_in.then(|| {
         let kept = std::rc::Rc::clone(&started);

@@ -29,7 +29,7 @@ mod questions;
 #[cfg(feature = "network")]
 mod rc;
 #[cfg(feature = "network")]
-pub use rc::RcAction;
+pub use rc::{RcAction, RcArgs};
 mod profile;
 mod replay;
 mod task;

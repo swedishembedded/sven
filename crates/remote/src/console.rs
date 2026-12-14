@@ -26,6 +26,11 @@ pub fn line(args: std::fmt::Arguments<'_>) {
     }
 }
 
+/// A line for the person watching the host, from outside this crate.
+pub fn say_line(text: &str) {
+    line(format_args!("{text}"));
+}
+
 /// A line for the person watching the host.
 macro_rules! say {
     ($($arg:tt)*) => {
