@@ -1022,8 +1022,12 @@ impl CiRunner {
                 };
                 tokio::pin!(step_timeout_fut);
 
+                // One loop drains the turn: its events while it runs, then
+                // what it sent before `submit` returned, until the channel
+                // closes with the turn's sender.
+                let mut submitted = false;
                 loop {
-                    tokio::select! {
+                    let event = tokio::select! {
                         biased;
 
                         timed_out = &mut step_timeout_fut => {
@@ -1042,6 +1046,7 @@ impl CiRunner {
                                 }
                                 std::process::exit(EXIT_TIMEOUT);
                             }
+                            continue;
                         }
 
                         _ = cancel_rx.recv() => {
@@ -1059,72 +1064,12 @@ impl CiRunner {
                             std::process::exit(EXIT_INTERRUPT);
                         }
 
-                        Some(event) = rx.recv() => {
-                            handle_event(event, &mut StepState {
-                                response_text: &mut response_text,
-                                tools_used: &mut tools_used,
-                                failed: &mut failed,
-                                collected: &mut collected,
-                                assembler: &mut assembler,
-                                emitted_steps: &mut emitted_steps,
-                                consecutive_tool_errors: &mut consecutive_tool_errors,
-                                trace_level: opts.trace_level,
-                                output_format: opts.output_format,
-                                sven_header_emitted: &mut sven_header_emitted,
-                                session_input_total: &mut session_input_total,
-                                session_output_total: &mut session_output_total,
-                                any_tool_errors: &mut any_tool_errors,
-                                run_total_tokens: &mut run_total_tokens,
-                                max_tokens_budget,
-                                budget_exhausted: &mut budget_exhausted,
-                                subagent_children: &mut subagent_children,
-                                completed_subagents: &mut completed_subagents,
-                                ledger: &mut ledger,
-                                outcome: &mut outcome_fold,
-                            });
+                        event = rx.recv() => match event {
+                            Some(event) => event,
+                            None => break,
+                        },
 
-                            // Abort if the `--max-tokens` budget was exhausted.
-                            // Flushing here (rather than in `handle_event`) is
-                            // what makes `--output-trace` still get a valid
-                            // partial document when this fires - see
-                            // `StepState::budget_exhausted`'s doc comment.
-                            if budget_exhausted {
-                                if let Some(ref path) = effective_output_trace {
-                                    flush_trace(
-                                        path,
-                                        &assembler.snapshot_including_pending(),
-                                        &completed_subagents,
-                                        Some(
-                                            &outcome_fold
-                                                .conclude(RunConclusion::BudgetExhausted, None),
-                                        ),
-                                    );
-                                }
-                                std::process::exit(EXIT_BUDGET_EXHAUSTED);
-                            }
-
-                            // Abort if too many consecutive tool errors
-                            const MAX_CONSECUTIVE_TOOL_ERRORS: u32 = 20;
-                            if consecutive_tool_errors >= MAX_CONSECUTIVE_TOOL_ERRORS {
-                                write_stderr(&format!(
-                                    "[sven:fatal] Step {step_idx} ({label:?}) aborted: \
-                                     {MAX_CONSECUTIVE_TOOL_ERRORS} consecutive tool errors. \
-                                     This often indicates the model is using wrong parameter names \
-                                     or is confused. Consider using a more capable model."
-                                ));
-                                if let Some(ref path) = effective_output_trace {
-                                    flush_trace(
-                                        path,
-                                        &assembler.snapshot_including_pending(),
-                                        &completed_subagents,
-                                        Some(&outcome_fold.conclude(RunConclusion::AgentError, None)),
-                                    );
-                                }
-                                std::process::exit(EXIT_AGENT_ERROR);
-                            }
-                        }
-
-                        result = &mut submit_fut => {
+                        result = &mut submit_fut, if !submitted => {
                             if let Err(e) = result {
                                 // A hard submit failure is exactly the kind of
                                 // negative outcome the trajectory should record,
@@ -1143,49 +1088,71 @@ impl CiRunner {
                                 }
                                 std::process::exit(code);
                             }
-                            while let Ok(ev) = rx.try_recv() {
-                                handle_event(ev, &mut StepState {
-                                    response_text: &mut response_text,
-                                    tools_used: &mut tools_used,
-                                    failed: &mut failed,
-                                    collected: &mut collected,
-                                    assembler: &mut assembler,
-                                    emitted_steps: &mut emitted_steps,
-                                    consecutive_tool_errors: &mut consecutive_tool_errors,
-                                    trace_level: opts.trace_level,
-                                    output_format: opts.output_format,
-                                    sven_header_emitted: &mut sven_header_emitted,
-                                    session_input_total: &mut session_input_total,
-                                    session_output_total: &mut session_output_total,
-                                    any_tool_errors: &mut any_tool_errors,
-                                    run_total_tokens: &mut run_total_tokens,
-                                    max_tokens_budget,
-                                    budget_exhausted: &mut budget_exhausted,
-                                    subagent_children: &mut subagent_children,
-                                    completed_subagents: &mut completed_subagents,
-                                    ledger: &mut ledger,
-                                    outcome: &mut outcome_fold,
-                                });
-                                if budget_exhausted {
-                                    break;
-                                }
-                            }
-                            if budget_exhausted {
-                                if let Some(ref path) = effective_output_trace {
-                                    flush_trace(
-                                        path,
-                                        &assembler.snapshot_including_pending(),
-                                        &completed_subagents,
-                                        Some(
-                                            &outcome_fold
-                                                .conclude(RunConclusion::BudgetExhausted, None),
-                                        ),
-                                    );
-                                }
-                                std::process::exit(EXIT_BUDGET_EXHAUSTED);
-                            }
-                            break;
+                            submitted = true;
+                            continue;
                         }
+                    };
+                    handle_event(
+                        event,
+                        &mut StepState {
+                            response_text: &mut response_text,
+                            tools_used: &mut tools_used,
+                            failed: &mut failed,
+                            collected: &mut collected,
+                            assembler: &mut assembler,
+                            emitted_steps: &mut emitted_steps,
+                            consecutive_tool_errors: &mut consecutive_tool_errors,
+                            trace_level: opts.trace_level,
+                            output_format: opts.output_format,
+                            sven_header_emitted: &mut sven_header_emitted,
+                            session_input_total: &mut session_input_total,
+                            session_output_total: &mut session_output_total,
+                            any_tool_errors: &mut any_tool_errors,
+                            run_total_tokens: &mut run_total_tokens,
+                            max_tokens_budget,
+                            budget_exhausted: &mut budget_exhausted,
+                            subagent_children: &mut subagent_children,
+                            completed_subagents: &mut completed_subagents,
+                            ledger: &mut ledger,
+                            outcome: &mut outcome_fold,
+                        },
+                    );
+
+                    // Abort if the `--max-tokens` budget was exhausted.
+                    // Flushing here (rather than in `handle_event`) is
+                    // what makes `--output-trace` still get a valid
+                    // partial document when this fires - see
+                    // `StepState::budget_exhausted`'s doc comment.
+                    if budget_exhausted {
+                        if let Some(ref path) = effective_output_trace {
+                            flush_trace(
+                                path,
+                                &assembler.snapshot_including_pending(),
+                                &completed_subagents,
+                                Some(&outcome_fold.conclude(RunConclusion::BudgetExhausted, None)),
+                            );
+                        }
+                        std::process::exit(EXIT_BUDGET_EXHAUSTED);
+                    }
+
+                    // Abort if too many consecutive tool errors
+                    const MAX_CONSECUTIVE_TOOL_ERRORS: u32 = 20;
+                    if consecutive_tool_errors >= MAX_CONSECUTIVE_TOOL_ERRORS {
+                        write_stderr(&format!(
+                            "[sven:fatal] Step {step_idx} ({label:?}) aborted: \
+                             {MAX_CONSECUTIVE_TOOL_ERRORS} consecutive tool errors. \
+                             This often indicates the model is using wrong parameter names \
+                             or is confused. Consider using a more capable model."
+                        ));
+                        if let Some(ref path) = effective_output_trace {
+                            flush_trace(
+                                path,
+                                &assembler.snapshot_including_pending(),
+                                &completed_subagents,
+                                Some(&outcome_fold.conclude(RunConclusion::AgentError, None)),
+                            );
+                        }
+                        std::process::exit(EXIT_AGENT_ERROR);
                     }
                 }
 
