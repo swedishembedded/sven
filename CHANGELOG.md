@@ -9,6 +9,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Changed
+
+- A hosted model's stream that falls silent after its answer began is declared stale after 90 seconds, not 300, so
+  a turn on a provider route that goes quiet mid-answer is retried minutes sooner. Before the first output the
+  default still waits as long as the first-token limit (a model may think in silence), and
+  `agent.stream_idle_timeout_secs` set to a value applies as set.
+
 ## [7.10.0] - 2026-12-14
 
 ### Added

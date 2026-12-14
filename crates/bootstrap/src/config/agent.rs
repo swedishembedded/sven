@@ -208,7 +208,9 @@ pub struct AgentConfig {
     /// Longest silence, in seconds, between two chunks of a streamed model
     /// response before the connection is declared stale and the turn fails.
     /// Raise it for a slow but live provider, such as CPU prefill of a long
-    /// prompt. `None` (the default) is 300s.
+    /// prompt. `None` (the default) is 90 s for a hosted API, never cutting in
+    /// before the first-token limit while no output has arrived, and 1200 s for
+    /// a local server; a value set applies as set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_idle_timeout_secs: Option<u64>,
 

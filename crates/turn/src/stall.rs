@@ -48,7 +48,7 @@ const DEFAULT_FIRST_TOKEN_LOCAL: Duration = Duration::from_secs(900);
 /// Longest silence of real output once the model has started producing it.
 const DEFAULT_NO_PROGRESS: Duration = Duration::from_secs(600);
 /// Longest silence between two stream chunks from a hosted API.
-const DEFAULT_IDLE: Duration = Duration::from_secs(300);
+const DEFAULT_IDLE: Duration = Duration::from_secs(90);
 /// The same for a server on the user's own hardware: a long prefill sends
 /// nothing, so the silence is allowed to outlast the local first-token limit.
 const DEFAULT_IDLE_LOCAL: Duration = Duration::from_secs(1200);
@@ -123,6 +123,7 @@ impl StallLimits {
             first_token,
             no_progress: self.no_progress.unwrap_or(DEFAULT_NO_PROGRESS),
             idle: idle.unwrap_or(default_stream_idle(local)),
+            idle_configured: idle.is_some(),
         }
     }
 }
@@ -133,6 +134,21 @@ struct Resolved {
     first_token: Duration,
     no_progress: Duration,
     idle: Duration,
+    /// The idle limit was configured, not a default: it applies as set, before the first output too.
+    idle_configured: bool,
+}
+
+impl Resolved {
+    /// The longest silence between two chunks. The default is, before the first real output, never shorter than the
+    /// first-token limit (a model may think in silence before it answers) and after it the idle limit (a stream gone
+    /// quiet mid-answer is a stale connection, retried sooner). A configured limit applies as set.
+    fn idle_limit(&self, progressed: bool) -> Duration {
+        if progressed || self.idle_configured {
+            self.idle
+        } else {
+            self.idle.max(self.first_token)
+        }
+    }
 }
 
 /// A limit for an error message: whole seconds as `30 s`, a fraction as `0.4 s`.
@@ -234,7 +250,8 @@ impl StallWatch {
     {
         loop {
             let stall_deadline = self.stall_deadline();
-            let idle_deadline = self.last_bytes + self.limits.idle;
+            let idle = self.limits.idle_limit(self.last_progress.is_some());
+            let idle_deadline = self.last_bytes + idle;
             let wake = stall_deadline.min(idle_deadline).min(self.next_notice);
             tokio::select! {
                 item = stream.next() => {
@@ -248,7 +265,7 @@ impl StallWatch {
                     if now >= idle_deadline {
                         anyhow::bail!(
                             "model stream idle for >{} s - stale connection",
-                            self.limits.idle.as_secs()
+                            idle.as_secs()
                         );
                     }
                     if now >= stall_deadline {
@@ -350,13 +367,28 @@ mod tests {
     fn the_idle_default_is_larger_for_a_local_server_and_a_configured_one_wins() {
         let hosted = StallLimits::default().resolve(false, None);
         let local = StallLimits::default().resolve(true, None);
-        assert_eq!(hosted.idle, Duration::from_secs(300));
+        // A cloud stream silent for 90 s after its output began is a stale connection (2026-12-14: a provider route went
+        // silent mid-answer for minutes, twice per run, and 300 s cost a whole run).
+        assert_eq!(hosted.idle, Duration::from_secs(90));
         assert!(
             local.idle > local.first_token,
             "a silent local prefill must reach the first-token limit before the idle one"
         );
         let configured = StallLimits::default().resolve(true, Some(Duration::from_secs(7)));
         assert_eq!(configured.idle, Duration::from_secs(7));
+    }
+
+    #[test]
+    fn before_any_output_the_idle_limit_never_cuts_a_silent_start_short_of_the_first_token_limit() {
+        // A cloud model that sends headers and then thinks in silence is waited for as long as its first token is;
+        // once it has answered, a silence longer than the idle limit is a stale connection.
+        let hosted = StallLimits::default().resolve(false, None);
+        assert_eq!(hosted.idle_limit(false), hosted.first_token);
+        assert_eq!(hosted.idle_limit(true), Duration::from_secs(90));
+        // A limit someone set applies as set, from the headers on.
+        let configured = StallLimits::default().resolve(false, Some(Duration::from_secs(7)));
+        assert_eq!(configured.idle_limit(false), Duration::from_secs(7));
+        assert_eq!(configured.idle_limit(true), Duration::from_secs(7));
     }
 
     #[test]

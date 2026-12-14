@@ -373,7 +373,7 @@ agent:
 
   # Stalled-server limits, in seconds (unset or 0 = the default; the first
   # value is for a hosted API, the second for a server on your own hardware).
-  # stream_idle_timeout_secs: 300       # 1200
+  # stream_idle_timeout_secs: 90        # 1200
   # first_byte_timeout_secs: 120        # 600
   # first_token_timeout_secs: 300       # 900
   # no_progress_timeout_secs: 600
@@ -795,7 +795,7 @@ Controls the agent's autonomy and defaults.
 | `system_prompt` | - | System prompt override (leave unset to use built-in) |
 | `max_thinking_tokens` | none | Opt-in cap on estimated reasoning tokens per turn; see [Thinking-loop watchdog](#thinking-loop-watchdog) |
 | `thinking_timeout_secs` | `600` | Seconds a model may reason with no forward progress before the turn aborts |
-| `stream_idle_timeout_secs` | `300`; `1200` for a local server | Seconds a streamed response may stay silent before the connection is declared stale and the turn fails |
+| `stream_idle_timeout_secs` | `90`; `1200` for a local server | Seconds a streamed response may stay silent before the connection is declared stale and the turn fails. Before the first real output the default never cuts in before the first-token limit; a value you set applies as set |
 | `first_byte_timeout_secs` | `120`; `600` for a local server | Seconds to wait for the model server's response headers; see [Stalled model servers](#stalled-model-servers) |
 | `first_token_timeout_secs` | `300`; `900` for a local server | Seconds, from the request, to wait for the first real output (text, reasoning or a tool-call chunk); keepalives do not count |
 | `child_executable` | the running executable | The `sven` executable that runs a `task` sub-agent; an embedding application whose own executable is not `sven` names it |
@@ -994,7 +994,7 @@ the server's host and the limit, and is handled like any other model failure.
 | Server behaviour | Limit | Error starts with |
 |------------------|-------|-------------------|
 | Accepts the connection, never sends response headers | `first_byte_timeout_secs` | `no response headers from <driver> <host> after N s` |
-| Sends headers, then nothing at all | `stream_idle_timeout_secs` | `model stream idle for >N s` |
+| Sends headers, then nothing at all (before any output: not before the first-token limit, unless you set the idle limit) | `stream_idle_timeout_secs` | `model stream idle for >N s` |
 | Sends only keepalives (SSE comments, pings), no output yet | `first_token_timeout_secs` | `no model output from <driver> <host> after N s (the server sent only keepalives)` |
 | Produced output, then only keepalives | `no_progress_timeout_secs` | `no model progress from <driver> <host> for N s (the server sent only keepalives)` |
 
@@ -1007,9 +1007,12 @@ limit.
 The first-byte and first-token defaults are larger for a server on your own
 hardware (`brain`, `ollama`, `vllm`, `lmstudio`, `sven`), which may still be
 prefilling a long prompt, and so is the stream-idle default (`1200` seconds
-instead of `300`): a local server that sends neither data nor keepalives while
-it prefills is cut off by the first-token limit before the idle one. A value
-of `0` selects the default.
+instead of `90`): a local server that sends neither data nor keepalives while
+it prefills is cut off by the first-token limit before the idle one. The hosted
+default is short because a stream that falls silent after its answer began is
+a stale connection, and a turn retried sooner loses less; before the first
+output it waits as long as the first-token limit, since a model may think in
+silence. A value of `0` selects the default.
 
 One-shot completions that are not part of a turn - the chat title and the
 `context` tool's sub-queries - obey the same first-byte, first-token and idle
