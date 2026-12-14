@@ -129,31 +129,11 @@ pub struct LoopState {
     pub machine_ends_turn: bool,
 }
 
-/// The name of the internal signal that carries a [`Steering`] to a running
-/// loop (`Event::Internal(Custom { name: STEER_SIGNAL, payload })`).
-pub const STEER_SIGNAL: &str = "steer";
+/// The signal that steers a running loop, and the message it carries.
+pub use sven_vocab::turn::{Steering, STEER_SIGNAL};
 
 /// What a trace labels the user turn a steering message becomes.
 pub use sven_vocab::turn::STEER_ORIGIN;
-
-/// A message the person sent while the turn was running.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Steering {
-    pub text: String,
-    /// Files to load into the message, as `TurnRequest::attachments`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub attachments: Vec<String>,
-}
-
-impl Steering {
-    /// The steering a `STEER_SIGNAL`'s payload carries, if it is one.
-    #[must_use]
-    pub fn from_payload(payload: &Value) -> Option<Self> {
-        serde_json::from_value::<Self>(payload.clone())
-            .ok()
-            .filter(|s| !s.text.trim().is_empty() || !s.attachments.is_empty())
-    }
-}
 
 impl LoopState {
     /// Load from context, returning a default value if not yet initialised.

@@ -28,6 +28,29 @@ pub const STATE_KEY: &str = "state";
 /// delivered at its next model request.
 pub const STEER_ORIGIN: &str = "steer";
 
+/// The name of the internal signal that carries a [`Steering`] to a running
+/// loop (`Event::Internal(Custom { name: STEER_SIGNAL, payload })`).
+pub const STEER_SIGNAL: &str = "steer";
+
+/// A message the person sent while the turn was running.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Steering {
+    pub text: String,
+    /// Files to load into the message, as `TurnRequest::attachments`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<String>,
+}
+
+impl Steering {
+    /// The steering a `STEER_SIGNAL`'s payload carries, if it is one.
+    #[must_use]
+    pub fn from_payload(payload: &Value) -> Option<Self> {
+        serde_json::from_value::<Self>(payload.clone())
+            .ok()
+            .filter(|s| !s.text.trim().is_empty() || !s.attachments.is_empty())
+    }
+}
+
 /// The origin of a user turn a person typed into an interactive session
 /// (`extra.sven.origin` of its trajectory step), as distinct from the prompt
 /// the session was started with.
