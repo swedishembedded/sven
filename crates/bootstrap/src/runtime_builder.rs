@@ -25,8 +25,8 @@
 use std::sync::Arc;
 
 use crate::Config;
-use sven_executors::{user::ApprovalRequest, user::UserQuestion, ThreadStore};
-use sven_hsm::{Context, Principal, ToolCallId};
+use sven_executors::{user::ApprovalRequest, user::UserQuestion};
+use sven_hsm::Principal;
 use sven_kernel::{DispatchBarrier, EffectExecutor, ErasedRuntime, RuntimeHooks};
 use sven_mcp_client::{McpEvent, McpManager};
 use sven_model::Message;
@@ -398,7 +398,7 @@ impl RuntimeBuilder {
     ///
     /// Unlike [`Self::with_effect_executor`] - which drops the entire default
     /// composite - this substitutes just the tool executor. The `factory` is
-    /// handed the `TurnExecutor`'s shared [`ThreadStore`] and
+    /// handed the `TurnExecutor`'s shared [`ThreadStore`](sven_executors::ThreadStore) and
     /// `call_id → thread` registry so a custom executor can append tool
     /// results to the exact thread the turn engine reads on its continuation
     /// call.
@@ -734,28 +734,9 @@ impl RuntimeBuilder {
         // through this side channel - see that function's doc comment for the
         // full history.
 
-        // ── Shared TurnExecutor resources ─────────────────────────────────────
-        // Conversation store and call-id registry are shared between TurnExecutor
-        // and ToolExecutor so appended tool results can be retrieved per-thread.
-        let conv_store = Arc::new(std::sync::Mutex::new(ThreadStore::new()));
-        // Clone for the RuntimeHandle before the store is moved into the
-        // ToolExecutor below (frontends reach it for history seeding / resume).
-        let conv_store_for_handle = Arc::clone(&conv_store);
-        // Seed the system message, then prior conversation history, into the
-        // thread this mode's machine actually reads, so a fresh, resumed, or
-        // piped session sees the full context on its very first turn. Seeding
-        // the wrong thread is silent - the machine just starts with nothing -
-        // which is why the mapping lives in `sven_machines::mode` next to the
-        // registry rather than being assumed here. The SDLC machine uses
-        // per-phase threads and simply ignores this seed. Seeding happens before any dispatch, so
-        // the append-only cache-safety invariant of the thread is preserved
-        // (system → history → new user turn). `build_system_message` returns
-        // `None` when `--no-system` was given with no override/append text,
-        // in which case no system message is appended at all - zero tokens
-        // spent before the first message. `initial_history` never itself
-        // contains a system-role message by convention (parsers that seed it
-        // strip the system message into `system_prompt_override` instead), so
-        // there is no risk of a duplicate.
+        // ── Conversation ──────────────────────────────────────────────────────
+        // Shared by the TurnExecutor and the ToolExecutor so appended tool
+        // results can be retrieved per thread; seeded before any dispatch.
         if let Some(index) = &discovery_index {
             crate::tool_discovery::fix_index(
                 index,
@@ -763,41 +744,22 @@ impl RuntimeBuilder {
                 self.agent_mode.unwrap_or(AgentMode::Agent),
             );
         }
-        let seed_thread = sven_machines::mode::primary_thread(&self.mode);
-        if let Ok(mut store) = conv_store.lock() {
-            let mode = self.agent_mode.unwrap_or(AgentMode::Agent);
-            for note in &self.runtime_ctx.tool_prompt_notes {
-                if tool_registry.get(&note.tool).is_some() {
-                    let appended = runtime.append_system_prompt.get_or_insert_with(String::new);
-                    if !appended.is_empty() {
-                        appended.push_str("\n\n");
-                    }
-                    appended.push_str(&note.note);
-                }
-            }
-            if let Some(system_prompt) = runtime.build_system_prompt(mode) {
-                store.append_system_prompt(seed_thread, system_prompt);
-            }
-            for msg in &ContextWiring::seed(&context, &self.config, &self.initial_history) {
-                store.append(seed_thread, msg.clone());
-            }
-        }
-        let call_id_to_thread = Arc::new(std::sync::Mutex::new(std::collections::HashMap::<
-            ToolCallId,
-            (String, String),
-        >::new()));
-        // A session resumed in the middle of a turn still holds calls the
-        // model proposed and nothing has answered - one waiting for a
-        // decision, say. Their results and refusals are filed under the
-        // model's ids, which only this registry knows.
-        if let (Some(snapshot), Ok(store), Ok(mut registry)) = (
-            self.kernel_snapshot.as_ref(),
-            conv_store.lock(),
-            call_id_to_thread.lock(),
-        ) {
-            let proposed = sven_machines::machines::loop_core::LoopState::load(&snapshot.context);
-            registry.extend(store.recover_open_calls(seed_thread, proposed.proposed.values()));
-        }
+        let (conv_store, call_id_to_thread) = crate::session_start::seed_conversation(
+            crate::session_start::ConversationSeed {
+                mode: &self.mode,
+                agent_mode: self.agent_mode.unwrap_or(AgentMode::Agent),
+                tool_prompt_notes: &self.runtime_ctx.tool_prompt_notes,
+                context: &context,
+                config: &self.config,
+                initial_history: &self.initial_history,
+                snapshot: self.kernel_snapshot.as_ref(),
+            },
+            &mut runtime,
+            &tool_registry,
+        );
+        // Clone for the RuntimeHandle before the store is moved into the
+        // ToolExecutor below (frontends reach it for history seeding / resume).
+        let conv_store_for_handle = Arc::clone(&conv_store);
 
         // A parked question's durable record is the same whichever surface
         // drives this session, so the drain is wired here, once.
@@ -872,51 +834,20 @@ impl RuntimeBuilder {
         );
 
         // ── Spawn runtime ─────────────────────────────────────────────────────
-        // Seed the parallel-execution flag so the SDLC machine only fans out
-        // when a child spawner is actually installed (otherwise it stays
-        // single-track and never emits orphaned InstantiateSubmachine effects).
-        // A resumed session starts from the snapshotted state and context; a
-        // fresh one starts from the machine's initial state and an empty
-        // context. Restoring before spawning is what keeps the runtime from
-        // re-entering the initial state and re-running completed work.
+        // The SDLC machine fans out only when a child spawner is installed
+        // (`parallel_execution`), never emitting orphaned submachine effects.
         let mut machine = machine;
-        let mut init_ctx = match self.kernel_snapshot.take() {
-            Some(snapshot) => {
-                machine.restore_state(&snapshot.state)?;
-                snapshot.context
-            }
-            None => Context::new(),
-        };
-        // The configured round budget, unless the caller set its own.
-        init_ctx.set_fact(
-            sven_machines::MAX_TOOL_ROUNDS_FACT,
-            serde_json::json!(self.config.agent.max_tool_rounds),
-        );
-        if let Some(retries) = self.config.agent.transient_retries {
-            init_ctx.set_fact(
-                sven_machines::TRANSIENT_RETRIES_BUDGET_FACT,
-                serde_json::json!(retries),
-            );
-        }
-        if let Some(delay_ms) = self.config.agent.transient_retry_delay_ms {
-            init_ctx.set_fact(
-                sven_machines::TRANSIENT_RETRY_DELAY_FACT,
-                serde_json::json!(delay_ms),
-            );
-        }
-        for (key, value) in std::mem::take(&mut self.context_facts) {
-            init_ctx.facts.insert(key, value);
-        }
-        // What the registry holds is a fact about this session, not a caller
-        // preference, so it is set after the caller's facts.
-        init_ctx.set_fact(
-            sven_machines::ASK_QUESTION_AVAILABLE_FACT,
-            serde_json::json!(ask_question_available),
-        );
-        init_ctx.principal = self.principal.clone();
-        if child_spawner.is_some() {
-            init_ctx.set_fact("parallel_execution", serde_json::json!(true));
-        }
+        let init_ctx = crate::session_start::initial_context(
+            machine.as_mut(),
+            self.kernel_snapshot.take(),
+            crate::session_start::ContextSeed {
+                config: &self.config,
+                caller_facts: std::mem::take(&mut self.context_facts),
+                ask_question_available,
+                principal: self.principal.clone(),
+                parallel_execution: child_spawner.is_some(),
+            },
+        )?;
         let erased_runtime = ErasedRuntime::spawn_with_hooks(
             machine,
             init_ctx,

@@ -566,6 +566,7 @@ context_wiring = "wiring"
 decision_ranker = "wiring"
 delegation_decision = "wiring"
 session_executor = "wiring"
+session_start = "wiring"
 runtime_builder = "assembly"
 kernel_bridge = "surfaces"
 supervisor = "surfaces"
@@ -619,7 +620,7 @@ path = "crates/executors/tests/it/pipeline_integration.rs"
 lines = 1066
 [[allow.large_file]]
 path = "crates/bootstrap/src/runtime_builder.rs"
-lines = 984
+lines = 917
 [[allow.large_file]]
 path = "tests/context_pipeline_test.rs"
 lines = 850

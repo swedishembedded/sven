@@ -48,6 +48,7 @@ pub mod registry;
 pub mod runtime_builder;
 mod session_executor;
 pub mod session_handles;
+mod session_start;
 pub mod supervisor;
 pub mod task_tool;
 pub mod tool_discovery;
