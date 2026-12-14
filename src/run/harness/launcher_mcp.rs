@@ -28,6 +28,9 @@ pub(super) struct LaunchedServer {
     pub url: String,
     /// The bearer token it is reached with, if any.
     pub token: Option<String>,
+    /// The run its tool calls are told apart in (`sven/call_id`), when the
+    /// launcher names one that outlives this process.
+    pub call_scope: Option<String>,
 }
 
 /// Adds `launched` to `servers` (the package's own), refusing a name that is
@@ -69,6 +72,7 @@ pub(super) fn add(
                     url: server.url,
                     headers,
                 },
+                call_scope: server.call_scope,
                 ..McpServerConfig::default()
             },
         );
@@ -85,6 +89,7 @@ mod tests {
             name: name.into(),
             url: url.into(),
             token: Some("t".into()),
+            call_scope: None,
         }
     }
 

@@ -515,7 +515,13 @@ fn launched_servers(
     for text in &args.mcp_servers {
         let (name, url) = pair("--mcp-server", text)?;
         let token = tokens.remove(&name);
-        launched.push(super::launcher_mcp::LaunchedServer { name, url, token });
+        // A local run has no identity that outlives it to tell calls apart in.
+        launched.push(super::launcher_mcp::LaunchedServer {
+            name,
+            url,
+            token,
+            call_scope: None,
+        });
     }
     if let Some(name) = tokens.keys().next() {
         return Err(usage(format!(

@@ -107,6 +107,8 @@ pub struct McpManager {
     /// Servers' `list_changed` notifications.
     changed_tx: mpsc::Sender<(String, ListChanged)>,
     changed_rx: Mutex<Option<mpsc::Receiver<(String, ListChanged)>>>,
+    /// The identities of tool calls to servers with a call scope.
+    call_ids: crate::call_identity::CallCounter,
 }
 
 impl McpManager {
@@ -146,6 +148,7 @@ impl McpManager {
             pasted: std::sync::Mutex::new(HashMap::new()),
             changed_tx,
             changed_rx: Mutex::new(Some(changed_rx)),
+            call_ids: crate::call_identity::CallCounter::default(),
         })
     }
 
@@ -610,13 +613,17 @@ impl McpManager {
         tool: &str,
         args: &Value,
     ) -> Result<CallToolResult> {
-        let meta = self
+        let (mut meta, scope) = self
             .config
             .read()
             .await
             .get(server)
-            .map(|c| c.request_meta.clone())
+            .map(|c| (c.request_meta.clone(), c.call_scope.clone()))
             .unwrap_or_default();
+        if let Some(scope) = scope {
+            let id = self.call_ids.next(&scope, server, tool, args);
+            meta.insert(crate::call_identity::CALL_ID_META.into(), id.into());
+        }
         self.connection(server)
             .await?
             .call_tool(tool, args, &meta)

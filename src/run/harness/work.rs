@@ -233,6 +233,9 @@ fn launched_servers(
                 name: server.name.clone(),
                 url: server.url.clone(),
                 token: Some(token.to_string()),
+                // Every generation of the run calls under its id, so a
+                // resumed worker's repeat of a call is recognised.
+                call_scope: Some(descriptor.run_id.to_string()),
             })
         })
         .collect()
@@ -1204,6 +1207,12 @@ workflow:
             .unwrap_or_else(|| panic!("the tool was called: {:?}", state.mcp_calls));
         assert_eq!(call.1, "Bearer t", "with the run's token");
         assert_eq!(call.2["name"], "lookup");
+        let id = call.2["_meta"]["sven/call_id"].as_str().unwrap_or_default();
+        assert!(
+            id.starts_with("6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10:") && id.ends_with(":0"),
+            "the call carries its identity in the run: {}",
+            call.2
+        );
         assert!(
             state.agent_saw.join("").contains(LOOKUP_ANSWER),
             "{:?}",

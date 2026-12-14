@@ -137,6 +137,16 @@ sets `sven/session` to each session's id, and a sven in a terminal names
 its run as one session (a fresh id each run), so what the run makes there,
 the files it uploads and the records it creates, stays together.
 
+A served harness run also sends each tool call to a server its launcher
+named an identity, `sven/call_id` in `_meta`: `<run id>:<digest>:<n>`, where
+the digest covers the server, the tool and its arguments (keys in any order)
+and `n` counts earlier identical calls in the worker's episode from 0. A run
+that is interrupted asks its model again, so its calls carry new model ids;
+a worker that resumes it and makes the same call sends the same identity, and
+a server that keeps the identities of calls it carried out can answer the
+repeat with the first result instead of acting twice. A local
+`sven harness run` sends none.
+
 ### Connected accounts
 
 Signed in to a server that offers connected accounts (`sven auth login`),

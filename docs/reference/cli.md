@@ -266,7 +266,7 @@ process, never from the agent's confined commands, with the bearer token
 `token_ref` names (`run`, the run's own token, is the only one; any other refuses
 the run before it starts); a workflow names their tools `<name>-<tool>`, a run
 whose workflow names a tool of a server that does not connect fails before its
-first step, and a name a package server already holds is refused. Only the
+first step, and a name a package server already holds is refused. Each tool call to such a server carries `sven/call_id` in its `_meta`, the same for the same call whichever generation of the run makes it ([MCP](mcp.md)), so the server can carry out a call once. Only the
 server names these servers: a package declares stdio toolkits alone. A worker
 that predates the field ignores it, so a server must not hand a run that needs
 one to such a worker.

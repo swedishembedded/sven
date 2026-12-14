@@ -23,6 +23,7 @@
 
 pub mod auth;
 pub mod bridge;
+pub mod call_identity;
 mod callback;
 pub mod config;
 pub mod config_edit;
