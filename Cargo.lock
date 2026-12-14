@@ -5284,7 +5284,9 @@ version = "7.10.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "chrono",
  "clap",
+ "libc",
  "pulldown-cmark",
  "reqwest",
  "schemars",
@@ -5293,6 +5295,7 @@ dependencies = [
  "sven-bootstrap",
  "sven-commands",
  "sven-config",
+ "sven-control",
  "sven-hsm",
  "sven-http",
  "sven-machines",
@@ -5314,6 +5317,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

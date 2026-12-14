@@ -26,6 +26,10 @@ sven-workspace     = { path = "../workspace" }
 # The confinement flags (`isolation`): the state root and the egress policy.
 sven-roots       = { path = "../roots" }
 sven-http        = { path = "../http" }
+# The control protocol a session serves on its local socket (`control_socket`).
+sven-control     = { path = "../control" }
+uuid             = { workspace = true }
+chrono           = { workspace = true }
 clap             = { workspace = true }
 anyhow           = { workspace = true }
 tokio            = { workspace = true }
@@ -34,6 +38,9 @@ serde_json       = { workspace = true }
 schemars         = { workspace = true }
 serde            = { workspace = true }
 pulldown-cmark   = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc             = { workspace = true }
 
 [dev-dependencies]
 reqwest = { workspace = true }

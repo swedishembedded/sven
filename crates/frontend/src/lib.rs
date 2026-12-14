@@ -18,6 +18,8 @@
 //!   a controller session for the TUI and forwards its `AgentEvent` stream
 //! - [`slash`] - the one reading of what a typed slash command asks for,
 //!   shared by the terminal and the remote host
+//! - `control_socket` - the control protocol of one session on a local Unix
+//!   socket, its server and its client (`--control-socket`, `sven attach`)
 //! - `ChatSegment` - the display-layer chat data model
 //! - `ModelDirective`, `QueuedMessage` - shared config types
 //!
@@ -40,6 +42,8 @@
 
 pub mod agent;
 pub mod context_usage;
+#[cfg(unix)]
+pub mod control_socket;
 pub mod controller;
 pub mod goal;
 pub mod isolation;
