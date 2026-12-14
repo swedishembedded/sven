@@ -42,6 +42,7 @@ mod work_client;
 mod work_mcp;
 #[cfg(feature = "network")]
 mod work_package;
+mod work_records;
 
 use error::HarnessError;
 

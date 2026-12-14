@@ -47,6 +47,21 @@
 //!    boundary, commit, exit) or cancel.
 //! 4. `POST {run_url}/finish` ([`Finish`]) reports the run's verdict.
 //!
+//! **Revisions.** The descriptor's `protocol_version` is the revision the
+//! server speaks; the worker speaks the lower of it and
+//! [`WORK_PROTOCOL_VERSION`], and refuses a descriptor of a revision newer
+//! than its own before it runs anything. Revision 2 adds the run's records
+//! and summary: at a pause's commit and at the finish the worker uploads the
+//! run's structured trace (`trace.jsonl`), its ATIF trajectory
+//! (`trajectory.json`) and the audit log of its own episode (`audit.jsonl`)
+//! as [`UploadsRequest::records`], which are never deliverables; a pause
+//! commits them with its checkpoint ([`Commit::records`]), and the finish,
+//! which needs no checkpoint ([`UploadsRequest::checkpoint`] is then
+//! absent), names them in its [`RunSummary`] with the plan and bundle digests
+//! and the result of every gate. A worker of revision 2 sends none of it to a
+//! server of revision 1. Usage is not reported: the server that hands the
+//! worker its model endpoint measures it.
+//!
 //! Swedish Embedded AB implements solutions for running agent workflows on
 //! disposable workers without losing work for its clients. If your team
 //! needs expertise in durable agent execution then you can procure our
@@ -59,7 +74,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 /// The protocol revision this build speaks.
-pub const WORK_PROTOCOL_VERSION: u32 = 1;
+pub const WORK_PROTOCOL_VERSION: u32 = 2;
 
 /// The most entries a `tar` package may hold.
 pub const MAX_TAR_ENTRIES: usize = 10_000;
@@ -222,8 +237,18 @@ pub struct Declared {
 pub struct UploadsRequest {
     pub generation: u64,
     pub files: Vec<Declared>,
-    pub checkpoint: Declared,
+    /// Present at every boundary that commits; absent (revision 2) only
+    /// when the worker uploads the records its finish names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<Declared>,
+    /// Revision 2: the run's records ([`RECORD_NAMES`]), each `path` a
+    /// record's name. Never deliverables.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub records: Vec<Declared>,
 }
+
+/// The names of the run's records, in the order the worker declares them.
+pub const RECORD_NAMES: [&str; 3] = ["trace.jsonl", "trajectory.json", "audit.jsonl"];
 
 /// Where one declared file goes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,11 +258,15 @@ pub struct Granted {
     pub upload: Transfer,
 }
 
-/// The answer to [`UploadsRequest`].
+/// The answer to [`UploadsRequest`]: one grant per declared file and record,
+/// in the order declared, and one for the checkpoint when one was declared.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadsGranted {
     pub files: Vec<Granted>,
-    pub checkpoint: Granted,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<Granted>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub records: Vec<Granted>,
 }
 
 /// `POST {run_url}/commit`: a boundary's uploaded files and checkpoint,
@@ -253,6 +282,9 @@ pub struct Commit {
     #[serde(default)]
     pub files: Vec<CommittedFile>,
     pub checkpoint_uri: String,
+    /// Revision 2: the run's records uploaded with this commit, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub records: Vec<CommittedFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,6 +322,47 @@ pub struct Finish {
     pub generation: u64,
     /// `{ok: true, value}` or `{ok: false, code, message}`.
     pub outcome: Value,
+    /// Revision 2: what ran and how its gates judged it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<RunSummary>,
+}
+
+/// What a finished run ran and how its checks judged it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunSummary {
+    /// The compiled plan's digest (lowercase hex SHA-256).
+    pub plan_digest: String,
+    /// The harness bundle's content digest, when the package is a bundle or
+    /// a workflow with imports or resources.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_digest: Option<String>,
+    /// Step executions, every episode included.
+    pub steps: u64,
+    /// Every command gate the run evaluated, in the order first evaluated.
+    #[serde(default)]
+    pub gates: Vec<GateResult>,
+    /// The run's records uploaded for this finish, by name.
+    #[serde(default)]
+    pub records: Vec<CommittedFile>,
+}
+
+/// One gate of one task (or of the workflow's success checks), as its last
+/// evaluation judged it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GateResult {
+    /// The gate's name in the document.
+    pub gate: String,
+    /// The task it checks; none for a success check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// Whether its last evaluation passed.
+    pub passed: bool,
+    /// `passed`, `failed` (non-zero exit), `timeout` or `exec_error`.
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i64>,
+    /// How many times it was evaluated (repairs evaluate it again).
+    pub evaluations: u64,
 }
 
 #[cfg(test)]
@@ -338,6 +411,121 @@ mod tests {
             .unwrap(),
             serde_json::json!({ "desired": "paused" })
         );
+    }
+
+    /// Revision 2, worker to server: the literal JSON of every new field, so
+    /// a server in another language is held to it.
+    #[test]
+    fn revision_2_requests_are_spelled_as_servers_read_them() {
+        let declared = |path: &str| Declared {
+            path: path.into(),
+            size: 3,
+            sha256: "s".into(),
+            mime_type: "application/json".into(),
+        };
+        let finish_uploads = UploadsRequest {
+            generation: 2,
+            files: vec![],
+            checkpoint: None,
+            records: RECORD_NAMES.iter().map(|n| declared(n)).collect(),
+        };
+        assert_eq!(
+            serde_json::to_value(&finish_uploads).unwrap(),
+            serde_json::json!({ "generation": 2, "files": [], "records": [
+                { "path": "trace.jsonl", "size": 3, "sha256": "s", "mimeType": "application/json" },
+                { "path": "trajectory.json", "size": 3, "sha256": "s", "mimeType": "application/json" },
+                { "path": "audit.jsonl", "size": 3, "sha256": "s", "mimeType": "application/json" } ] })
+        );
+        let pause = Commit {
+            generation: 2,
+            task: None,
+            files: vec![],
+            checkpoint_uri: "mcp-file://files/c".into(),
+            records: vec![CommittedFile {
+                path: "trace.jsonl".into(),
+                uri: "mcp-file://files/t".into(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_value(&pause).unwrap(),
+            serde_json::json!({ "generation": 2, "task": null, "files": [], "checkpoint_uri": "mcp-file://files/c",
+                                "records": [{ "path": "trace.jsonl", "uri": "mcp-file://files/t" }] })
+        );
+        let finish = Finish {
+            generation: 2,
+            outcome: serde_json::json!({ "ok": true, "value": { "status": "completed" } }),
+            summary: Some(RunSummary {
+                plan_digest: "p".into(),
+                bundle_digest: Some("b".into()),
+                steps: 7,
+                gates: vec![
+                    GateResult {
+                        gate: "schema_valid".into(),
+                        task: Some("extract".into()),
+                        passed: true,
+                        kind: "passed".into(),
+                        exit_code: Some(0),
+                        evaluations: 2,
+                    },
+                    GateResult {
+                        gate: "quotes".into(),
+                        task: None,
+                        passed: false,
+                        kind: "timeout".into(),
+                        exit_code: None,
+                        evaluations: 1,
+                    },
+                ],
+                records: vec![CommittedFile {
+                    path: "audit.jsonl".into(),
+                    uri: "mcp-file://files/a".into(),
+                }],
+            }),
+        };
+        assert_eq!(
+            serde_json::to_value(&finish).unwrap(),
+            serde_json::json!({ "generation": 2, "outcome": { "ok": true, "value": { "status": "completed" } },
+                "summary": { "plan_digest": "p", "bundle_digest": "b", "steps": 7,
+                    "gates": [
+                        { "gate": "schema_valid", "task": "extract", "passed": true, "kind": "passed", "exit_code": 0, "evaluations": 2 },
+                        { "gate": "quotes", "passed": false, "kind": "timeout", "evaluations": 1 } ],
+                    "records": [{ "path": "audit.jsonl", "uri": "mcp-file://files/a" }] } })
+        );
+        // A revision-1 worker's requests are unchanged by the new fields.
+        let old = Finish {
+            generation: 1,
+            outcome: serde_json::json!({ "ok": false, "code": "gate_failed", "message": "m" }),
+            summary: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&old).unwrap(),
+            serde_json::json!({ "generation": 1, "outcome": { "ok": false, "code": "gate_failed", "message": "m" } })
+        );
+    }
+
+    /// Revision 2, server to worker: grants for records, with and without a
+    /// checkpoint, parse; a revision-1 grant still does.
+    #[test]
+    fn revision_2_answers_parse_as_servers_write_them() {
+        let grant = |key: &str| {
+            serde_json::json!({ "path": key, "uri": format!("mcp-file://files/{key}"),
+            "upload": { "method": "PUT", "url": format!("https://s/{key}"), "headers": { "x-a": "1" } } })
+        };
+        let finish: UploadsGranted = serde_json::from_value(serde_json::json!({
+            "files": [], "records": [grant("trace.jsonl"), grant("trajectory.json"), grant("audit.jsonl")] }))
+        .unwrap();
+        assert!(finish.checkpoint.is_none());
+        assert_eq!(finish.records.len(), 3);
+        assert_eq!(finish.records[2].upload.headers["x-a"], "1");
+        let old: UploadsGranted =
+            serde_json::from_value(serde_json::json!({ "files": [grant("a.txt")], "checkpoint": grant("checkpoint.json") }))
+                .unwrap();
+        assert!(old.records.is_empty());
+        assert_eq!(
+            old.checkpoint.unwrap().uri,
+            "mcp-file://files/checkpoint.json"
+        );
+        assert_eq!(WORK_PROTOCOL_VERSION, 2);
     }
 
     #[test]

@@ -21,7 +21,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sven_control::work::{
-    Commit, CommittedFile, Declared, FileRef, RunDescriptor, Transfer, UploadsGranted,
+    Commit, CommittedFile, Declared, FileRef, Granted, RunDescriptor, Transfer, UploadsGranted,
     UploadsRequest, WorkLogin,
 };
 use sven_sdk::HarnessCheckpoint;
@@ -126,21 +126,106 @@ pub(super) fn inside(root: &Path, path: &str) -> Result<PathBuf> {
     Ok(root.join(path))
 }
 
-/// Uploads a boundary's files (read from the workspace) and `checkpoint`,
-/// and commits them together.
+/// One of the run's records: its name ([`sven_control::work::RECORD_NAMES`])
+/// and content.
+pub(super) struct Record {
+    pub(super) name: &'static str,
+    pub(super) bytes: Vec<u8>,
+}
+
+fn declare(path: &str, bytes: &[u8], mime: &str) -> Declared {
+    Declared {
+        path: path.to_string(),
+        size: bytes.len() as u64,
+        sha256: digest(bytes),
+        mime_type: mime.to_string(),
+    }
+}
+
+fn record_type(name: &str) -> &'static str {
+    if name.ends_with(".jsonl") {
+        "application/jsonl"
+    } else {
+        "application/json"
+    }
+}
+
+fn committed(grants: &[Granted]) -> Vec<CommittedFile> {
+    grants
+        .iter()
+        .map(|grant| CommittedFile {
+            path: grant.path.clone(),
+            uri: grant.uri.clone(),
+        })
+        .collect()
+}
+
+/// Asks where `files`, `checkpoint` and `records` go, and uploads each: the
+/// grants, in order, ready to be committed. A server that grants fewer than
+/// were declared is refused.
+async fn upload(
+    client: &Client,
+    files: Vec<(String, Vec<u8>)>,
+    checkpoint: Option<Vec<u8>>,
+    records: &[Record],
+) -> Result<UploadsGranted> {
+    let request = UploadsRequest {
+        generation: client.login.generation,
+        files: files
+            .iter()
+            .map(|(path, bytes)| declare(path, bytes, "application/octet-stream"))
+            .collect(),
+        checkpoint: checkpoint
+            .as_ref()
+            .map(|bytes| declare("checkpoint.json", bytes, "application/json")),
+        records: records
+            .iter()
+            .map(|r| declare(r.name, &r.bytes, record_type(r.name)))
+            .collect(),
+    };
+    let granted: UploadsGranted = client.post("uploads", &request).await?;
+    if granted.files.len() != files.len()
+        || granted.records.len() != records.len()
+        || granted.checkpoint.is_some() != checkpoint.is_some()
+    {
+        bail!(
+            "the server granted {} uploads for {} files and {} for {} records",
+            granted.files.len(),
+            files.len(),
+            granted.records.len(),
+            records.len()
+        );
+    }
+    for (grant, (_, bytes)) in granted.files.iter().zip(files) {
+        client.transfer(&grant.upload, Some(bytes)).await?;
+    }
+    for (grant, record) in granted.records.iter().zip(records) {
+        client
+            .transfer(&grant.upload, Some(record.bytes.clone()))
+            .await?;
+    }
+    if let (Some(grant), Some(bytes)) = (&granted.checkpoint, checkpoint) {
+        client.transfer(&grant.upload, Some(bytes)).await?;
+    }
+    Ok(granted)
+}
+
+/// Uploads a boundary's files (read from the workspace), `checkpoint` and
+/// the run's `records` (revision 2; none for a server of revision 1), and
+/// commits them together.
 pub(super) async fn commit(
     client: &Client,
     workspace: &Path,
     task: Option<String>,
     paths: &[String],
     checkpoint: &HarnessCheckpoint,
+    records: &[Record],
 ) -> Result<()> {
-    let generation = client.login.generation;
     // The workspace is written by the agent's confined processes: each file
     // is opened beneath it inside the kernel, so a link swapped in cannot make
     // this unconfined worker upload a file from outside it.
     let scope = PathScope::confined(workspace)?.race_free()?;
-    let mut contents = Vec::new();
+    let mut files = Vec::new();
     for path in paths {
         inside(workspace, path)?;
         let mut bytes = Vec::new();
@@ -149,55 +234,38 @@ pub(super) async fn commit(
             .map_err(anyhow::Error::from)
             .and_then(|mut file| Ok(std::io::Read::read_to_end(&mut file, &mut bytes)?))
             .with_context(|| format!("reading {path}"))?;
-        contents.push(bytes);
+        files.push((path.clone(), bytes));
     }
-    let checkpoint_bytes = serde_json::to_vec(checkpoint)?;
-    let declare = |path: &str, bytes: &[u8], mime: &str| Declared {
-        path: path.to_string(),
-        size: bytes.len() as u64,
-        sha256: digest(bytes),
-        mime_type: mime.to_string(),
-    };
-    let request = UploadsRequest {
-        generation,
-        files: paths
-            .iter()
-            .zip(&contents)
-            .map(|(path, bytes)| declare(path, bytes, "application/octet-stream"))
-            .collect(),
-        checkpoint: declare("checkpoint.json", &checkpoint_bytes, "application/json"),
-    };
-    let granted: UploadsGranted = client.post("uploads", &request).await?;
-    if granted.files.len() != paths.len() {
-        bail!(
-            "the server granted {} uploads for {} files",
-            granted.files.len(),
-            paths.len()
-        );
-    }
-    for (grant, bytes) in granted.files.iter().zip(contents) {
-        client.transfer(&grant.upload, Some(bytes)).await?;
-    }
-    client
-        .transfer(&granted.checkpoint.upload, Some(checkpoint_bytes))
-        .await?;
+    let granted = upload(
+        client,
+        files,
+        Some(serde_json::to_vec(checkpoint)?),
+        records,
+    )
+    .await?;
+    let checkpoint = granted
+        .checkpoint
+        .ok_or_else(|| anyhow!("the server granted no checkpoint upload"))?;
     let _: Value = client
         .post(
             "commit",
             &Commit {
-                generation,
+                generation: client.login.generation,
                 task,
-                files: granted
-                    .files
-                    .iter()
-                    .map(|grant| CommittedFile {
-                        path: grant.path.clone(),
-                        uri: grant.uri.clone(),
-                    })
-                    .collect(),
-                checkpoint_uri: granted.checkpoint.uri,
+                files: committed(&granted.files),
+                checkpoint_uri: checkpoint.uri,
+                records: committed(&granted.records),
             },
         )
         .await?;
     Ok(())
+}
+
+/// Uploads the run's `records` for its finish to name (revision 2).
+pub(super) async fn upload_records(
+    client: &Client,
+    records: &[Record],
+) -> Result<Vec<CommittedFile>> {
+    let granted = upload(client, Vec::new(), None, records).await?;
+    Ok(committed(&granted.records))
 }

@@ -37,12 +37,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::work_client::{commit, inside, Client, Superseded};
+use super::work_client::{commit, inside, upload_records, Client, Superseded};
 use super::work_package;
+use super::work_records;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use sven_control::work::{
     Desired, Finish, Heartbeat, HeartbeatAnswer, PackageFormat, RunDescriptor, WorkLogin,
+    WORK_PROTOCOL_VERSION,
 };
 use sven_model::ModelProvider;
 use sven_sdk::{CancelToken, Engine, Publication, RunOptions, Toolset};
@@ -83,6 +85,8 @@ struct LaidOut {
     /// The directory of the main workflow, where the package declares its
     /// MCP servers; none for a bundle.
     harness_dir: Option<PathBuf>,
+    /// The harness bundle's content digest, when the package compiles to one.
+    bundle_digest: Option<String>,
 }
 
 /// Lays the run's package out.
@@ -109,11 +113,13 @@ fn lay_out_package(
                 serde_json::from_slice(package).context("the package")?;
             sven_harness_spec::resources::materialize(&bundle.resources, package_dir)?;
             let text = serde_json::to_string(&bundle)?;
+            let bundle_digest = bundle.compile().map(|c| c.digest).ok();
             install_skills(&package_dir.join("skills"), workspace)?;
             return Ok(LaidOut {
                 harness_text: text,
                 bin: None,
                 harness_dir: None,
+                bundle_digest,
             });
         }
         PackageFormat::Tar => descriptor.skills.as_deref(),
@@ -133,10 +139,12 @@ fn lay_out_package(
         .as_deref()
         .map(|bin| work_package::package_path(package_dir, bin).context("bin"))
         .transpose()?;
+    let source = super::source::Source::open(&main)?;
     Ok(LaidOut {
-        harness_text: super::source::Source::open(&main)?.text,
+        harness_text: source.text,
         bin,
         harness_dir: main.parent().map(Path::to_path_buf),
+        bundle_digest: source.bundle_digest,
     })
 }
 
@@ -224,6 +232,14 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     if descriptor.generation != client.login.generation {
         return Ok(WorkEnd::Superseded);
     }
+    if descriptor.protocol_version > WORK_PROTOCOL_VERSION {
+        bail!(
+            "the server speaks work protocol revision {}; this worker speaks {WORK_PROTOCOL_VERSION} and older",
+            descriptor.protocol_version
+        );
+    }
+    // Revision 2: the run's records and summary go to a server that reads them.
+    let reports_records = descriptor.protocol_version >= 2;
 
     // The package: its skills where the agent finds skills, its scripts and
     // data in the run's private directory, which a gate names through
@@ -233,6 +249,7 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
         harness_text,
         bin,
         harness_dir,
+        bundle_digest,
     } = lay_out_package(
         &descriptor,
         &client.fetch(&descriptor.package).await?,
@@ -366,6 +383,7 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
                     Some(publication.task),
                     &paths,
                     &publication.checkpoint,
+                    &[],
                 )
                 .await
                 {
@@ -437,6 +455,16 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     // The run holds the other end of the publication queue: once it is gone
     // nothing more can be published, and the committer finishes the queue.
     let paused_at = run.checkpoint();
+    // The records of a run that reached a verdict or paused; nothing is
+    // reported for one that was cancelled or superseded.
+    let records = match (&outcome, reports_records) {
+        (Ok(outcome), true) => work_records::records(
+            outcome,
+            run.trajectory().and_then(|t| serde_json::to_value(t).ok()),
+            run.scratchpad(),
+        )?,
+        _ => Vec::new(),
+    };
     drop(run);
     drop(publications);
     let _ = committer.await;
@@ -451,13 +479,42 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     match outcome.result {
         None => {
             let checkpoint = paused_at.ok_or_else(|| anyhow!("a paused run left no checkpoint"))?;
-            match commit(&client, &options.workspace, None, &[], &checkpoint).await {
+            match commit(
+                &client,
+                &options.workspace,
+                None,
+                &[],
+                &checkpoint,
+                &records,
+            )
+            .await
+            {
                 Err(e) if e.is::<Superseded>() => Ok(WorkEnd::Superseded),
                 Err(e) => Err(e),
                 Ok(()) => Ok(WorkEnd::Paused),
             }
         }
-        Some(result) => {
+        Some(ref result) => {
+            let summary = if reports_records {
+                // A verdict is reported even when its records could not be
+                // stored: the summary then names none.
+                let uploaded = match upload_records(&client, &records).await {
+                    Err(e) if e.is::<Superseded>() => return Ok(WorkEnd::Superseded),
+                    Err(e) => {
+                        tracing::warn!("the run's records were not uploaded: {e:#}");
+                        Vec::new()
+                    }
+                    Ok(uploaded) => uploaded,
+                };
+                Some(work_records::summary(
+                    harness.plan(),
+                    bundle_digest,
+                    &outcome,
+                    uploaded,
+                ))
+            } else {
+                None
+            };
             let verdict = match result {
                 Ok(value) => json!({ "ok": true, "value": value }),
                 Err(failure) => {
@@ -470,6 +527,7 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
                     &Finish {
                         generation: client.login.generation,
                         outcome: verdict,
+                        summary,
                     },
                 )
                 .await;
@@ -631,6 +689,8 @@ workflow:
         scan: bool,
         /// The descriptor's `documents`, when it names one.
         documents: Option<Value>,
+        /// The protocol revision the server speaks; 1 when unset.
+        revision: u64,
         calls: Vec<String>,
         store: BTreeMap<String, Vec<u8>>,
         commits: Vec<Value>,
@@ -725,7 +785,7 @@ workflow:
                         let (status, reply): (u16, Vec<u8>) = match (method, path) {
                             ("GET", "/run/descriptor") => {
                                 let mut descriptor = json!({
-                                    "protocol_version": 1, "run_id": "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10", "generation": 2,
+                                    "protocol_version": state.revision.max(1), "run_id": "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10", "generation": 2,
                                     "package": file("package", &state.store["package"]),
                                     "inputs": { "drawing": "drawing.png" },
                                     "files": [{ "path": "drawing.png", "file": file("drawing", &state.store["drawing"]) }],
@@ -768,7 +828,20 @@ workflow:
                                         grant(f["path"].as_str().unwrap(), &format!("out{i}"))
                                     })
                                     .collect();
-                                (200, json!({ "files": files, "checkpoint": grant("checkpoint.json", "checkpoint") }).to_string().into_bytes())
+                                let mut granted = json!({ "files": files });
+                                if !request["checkpoint"].is_null() {
+                                    granted["checkpoint"] = grant("checkpoint.json", "checkpoint");
+                                }
+                                if let Some(records) = request["records"].as_array() {
+                                    granted["records"] = records
+                                        .iter()
+                                        .map(|r| {
+                                            let name = r["path"].as_str().unwrap();
+                                            grant(name, &format!("record-{name}"))
+                                        })
+                                        .collect();
+                                }
+                                (200, granted.to_string().into_bytes())
                             }
                             ("POST", "/run/commit") if state.stale_commit => (409, b"{}".to_vec()),
                             ("POST", "/run/commit") => {
@@ -827,9 +900,16 @@ workflow:
         worker_calling(state, None).await
     }
 
+    async fn worker_calling(state: &Arc<Mutex<Server>>, first: Option<(&str, Value)>) -> WorkEnd {
+        worker_result(state, first).await.expect("no error")
+    }
+
     /// A worker whose agent's first act is `first` (a tool and its
     /// arguments), or else trying to read the run's login.
-    async fn worker_calling(state: &Arc<Mutex<Server>>, first: Option<(&str, Value)>) -> WorkEnd {
+    async fn worker_result(
+        state: &Arc<Mutex<Server>>,
+        first: Option<(&str, Value)>,
+    ) -> Result<WorkEnd> {
         let first = first.map(|(tool, arguments)| (tool.to_string(), arguments));
         let base = serve(Arc::clone(state)).await;
         let workspace = tempfile::tempdir().unwrap();
@@ -892,8 +972,7 @@ workflow:
             }),
         )
         .await
-        .expect("the worker ends")
-        .expect("no error");
+        .expect("the worker ends");
         // A tar package is read-only; make it removable with its directory.
         super::super::work_package::restore_write(scratch.path());
         end
@@ -1053,6 +1132,85 @@ workflow:
         assert_eq!(
             state.store["out0"], b"nozzle=0.4\n",
             "the gate ran the package's tool from its bin, on its data, after its skill was laid out"
+        );
+    }
+
+    /// Revision 2: the finish names the plan and bundle digests, every
+    /// gate's last verdict and the run's records, uploaded beside the
+    /// deliverables and never among them.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_revision_2_worker_reports_its_records_and_gates_with_its_verdict() {
+        let state = Arc::new(Mutex::new(Server {
+            tar: true,
+            revision: 2,
+            ..Server::default()
+        }));
+        assert_eq!(worker(&state).await, WorkEnd::Finished);
+        let state = state.lock().unwrap();
+        let finished = state.finished.as_ref().unwrap();
+        assert_eq!(finished["outcome"]["ok"], true);
+        let summary = &finished["summary"];
+        assert_eq!(
+            summary["plan_digest"].as_str().unwrap().len(),
+            64,
+            "{summary}"
+        );
+        assert!(summary["steps"].as_u64().unwrap() > 0);
+        assert_eq!(
+            summary["gates"],
+            json!([{ "gate": "render", "task": "model", "passed": true, "kind": "passed",
+                     "exit_code": 0, "evaluations": 1 }])
+        );
+        let names: Vec<&str> = summary["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["trace.jsonl", "trajectory.json", "audit.jsonl"]);
+        let trace = String::from_utf8_lossy(&state.store["record-trace.jsonl"]).to_string();
+        let records: Vec<Value> = trace
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("a JSON line"))
+            .collect();
+        assert!(
+            records
+                .iter()
+                .any(|r| r["event"] == "gate_evaluated" && r["passed"] == true),
+            "{trace}"
+        );
+        let trajectory: Value =
+            serde_json::from_slice(&state.store["record-trajectory.json"]).unwrap();
+        assert!(trajectory["schema_version"].is_string(), "{trajectory}");
+        assert!(!state.store["record-audit.jsonl"].is_empty());
+        assert_eq!(
+            state.commits[0]["files"],
+            json!([{ "path": "out.txt", "uri": "mcp-file://files/out0" }]),
+            "the records are no deliverable"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_revision_1_server_is_sent_no_records_and_a_newer_one_is_refused() {
+        let state = Arc::new(Mutex::new(Server::default()));
+        assert_eq!(worker(&state).await, WorkEnd::Finished);
+        {
+            let state = state.lock().unwrap();
+            assert!(state.finished.as_ref().unwrap().get("summary").is_none());
+            assert!(state.commits[0].get("records").is_none());
+        }
+
+        let state = Arc::new(Mutex::new(Server {
+            revision: 3,
+            ..Server::default()
+        }));
+        let refused = worker_result(&state, None).await.unwrap_err();
+        assert!(refused.to_string().contains("revision 3"), "{refused}");
+        let state = state.lock().unwrap();
+        assert!(
+            state.finished.is_none() && state.commits.is_empty(),
+            "{:?}",
+            state.calls
         );
     }
 

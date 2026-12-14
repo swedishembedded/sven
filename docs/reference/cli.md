@@ -242,6 +242,24 @@ when the path leaves the package or names nothing), and the `package_dir` input
 is the archive's root. Example descriptor fields:
 `"package_format": "tar", "harness": "package/harness.yaml", "skills": "package/skills", "bin": "package/bin", "inputs": {"printer": {"package": "package/printers/a1"}}`.
 
+The descriptor's `protocol_version` is the revision of the work protocol the
+server speaks; the worker speaks the lower of it and its own (2), and refuses a
+descriptor of a newer revision before it runs anything. Revision 2 adds the
+run's records and summary. At a pause's commit and at the finish the worker
+uploads three records beside the deliverables, never among them: the
+structured trace (`trace.jsonl`), the ATIF trajectory (`trajectory.json`) and
+the audit log of its own episode (`audit.jsonl`), declared under `records` in
+`POST uploads` and granted under `records` in the answer. A pause commits them
+with its checkpoint (`records` in `POST commit`); for the finish the worker asks
+for record uploads alone (no `checkpoint` in the request or the grant) and
+`POST finish` carries `summary: {plan_digest, bundle_digest, steps, gates,
+records}`, where each of `gates` is `{gate, task, passed, kind, exit_code,
+evaluations}` as the gate's last evaluation judged it (`task` absent for a
+workflow success check). A verdict is reported even when its records could not
+be stored; its summary then names none. Usage is not reported: the server that
+hands the worker its model endpoint measures it. A server of revision 1 is sent
+none of this.
+
 Run options (`run` and `resume`): `--input JSON` or `--input-file FILE`;
 required: `--workspace DIR`, `--model SPEC`, `--model-endpoint URL` (both left
 out by a harness whose plan asks no model) and
