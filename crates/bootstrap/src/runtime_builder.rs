@@ -411,7 +411,7 @@ impl RuntimeBuilder {
     }
 
     /// Set the [`Principal`] (tenant + actor + roles) the session runs on
-    /// behalf of. It is seeded into the kernel [`Context`] so every dispatch
+    /// behalf of. It is seeded into the kernel [`Context`](sven_hsm::Context) so every dispatch
     /// audit record is stamped with the tenant and actor ids.
     pub fn with_principal(mut self, principal: Principal) -> Self {
         self.principal = Some(principal);
