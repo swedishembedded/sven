@@ -336,16 +336,19 @@ impl RuntimeHandle {
     /// Steers the turn in flight with what the person sent while it ran: the
     /// machine delivers `text` (and the files at `attachments`) as the user
     /// turn of its next model request, after the tool results in flight and
-    /// before the model's next step, announced as `SessionEvent::Steered`. At
-    /// rest it starts a turn like a message. Returns `false` if the kernel
-    /// queue is closed.
+    /// before the model's next step, announced as `SessionEvent::Steered`. A
+    /// turn that ends first, or a session at rest, drops it without a
+    /// `Steered`: the caller sends it as a message instead. Returns `false`
+    /// if the kernel queue is closed.
     pub async fn steer(&self, text: String, attachments: Vec<String>) -> bool {
-        self.sink
-            .emit(Event::Internal(sven_hsm::InternalEvent::Custom {
-                name: sven_machines::machines::loop_core::STEER_SIGNAL.to_string(),
-                payload: serde_json::json!({ "text": text, "attachments": attachments }),
-            }))
-            .await
+        self.sink.emit(steer_signal(text, attachments)).await
+    }
+
+    /// [`Self::steer`] without waiting for room in the kernel queue: `false`
+    /// when the queue is full or closed, and nothing was handed over.
+    #[must_use]
+    pub fn try_steer(&self, text: String) -> bool {
+        self.sink.try_emit(steer_signal(text, Vec::new()))
     }
 
     /// Stops the turn in flight: what it started (a running tool, the model
@@ -481,6 +484,14 @@ pub struct SessionBundle {
     /// Receiver for MCP server events (tools changed, server health, etc.).
     /// Consume in the frontend or drop to silence.
     pub mcp_event_rx: mpsc::Receiver<McpEvent>,
+}
+
+/// The signal that hands a running turn what the person sent.
+fn steer_signal(text: String, attachments: Vec<String>) -> Event {
+    Event::Internal(sven_hsm::InternalEvent::Custom {
+        name: sven_machines::machines::loop_core::STEER_SIGNAL.to_string(),
+        payload: serde_json::json!({ "text": text, "attachments": attachments }),
+    })
 }
 
 #[cfg(test)]

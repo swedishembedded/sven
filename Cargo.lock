@@ -5134,6 +5134,7 @@ dependencies = [
  "sven-workspace",
  "tempfile",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

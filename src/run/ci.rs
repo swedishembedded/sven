@@ -187,6 +187,9 @@ pub(crate) async fn run_ci(
         // JSONL steps and a JSON trajectory are history only the workflow runner
         // reads; the single-prompt runner would hand them to the model as text.
         && !sven_ci::is_trace_input(&input)
+        // A person's messages to the run are taken between steps and
+        // recorded by the workflow runner alone.
+        && cli.control_socket.is_none()
         // A goal run writes its trajectory itself (`RuntimeRunnerOptions::output_trace`).
         && (cli.effective_output_trace().is_none() || goal.is_some());
 
@@ -198,7 +201,8 @@ pub(crate) async fn run_ci(
         return Err(super::UsageError(
             "--goal-turns runs a single prompt as a goal; it cannot be combined \
              with a workflow file, --var, --artifacts-dir, --dry-run, --attach, --output-format, \
-             --output-last-message, --system-prompt-file, a loaded trace, or piped trace input"
+             --output-last-message, --system-prompt-file, --control-socket, a loaded trace, \
+             or piped trace input"
                 .into(),
         )
         .into());
@@ -356,6 +360,7 @@ pub(crate) async fn run_ci(
         attachments: cli.attach,
         token_ledger: cli.token_ledger,
         decoding,
+        control_socket: cli.control_socket,
     };
 
     CiRunner::new(config).run(opts).await

@@ -358,12 +358,17 @@ impl StepAssembler {
     /// Records on the step just filed where its turn came from, under
     /// `extra.sven.origin`.
     pub fn label_last_step(&mut self, origin: &str) {
+        self.annotate_last_step("origin", serde_json::json!(origin));
+    }
+
+    /// Records `value` on the step just filed, under `extra.sven.<key>`.
+    pub fn annotate_last_step(&mut self, key: &str, value: serde_json::Value) {
         if let Some(step) = self.steps.last_mut() {
             let extra = step.extra.get_or_insert_with(|| serde_json::json!({}));
             if let Some(object) = extra.as_object_mut() {
                 object
                     .entry("sven")
-                    .or_insert_with(|| serde_json::json!({}))["origin"] = serde_json::json!(origin);
+                    .or_insert_with(|| serde_json::json!({}))[key] = value;
             }
         }
     }

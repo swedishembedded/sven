@@ -154,6 +154,8 @@ pub(super) struct StepState<'a> {
     /// `consecutive_tool_errors` still own that), so scoring can be retuned
     /// without changing what CI reports.
     pub outcome: &'a mut OutcomeFold,
+    /// The run's control socket and the person's messages it took.
+    pub interventions: &'a mut super::intervention::Interventions,
 }
 /// Process a single agent event: write diagnostics to stderr, collect
 /// messages into `collected`, fold the event into `assembler`, and track
@@ -162,6 +164,7 @@ pub(super) fn handle_event(event: AgentEvent, s: &mut StepState<'_>) {
     // Fold every event into the reward tally first - one insertion point that
     // no future arm can forget.
     s.outcome.observe(&event);
+    s.interventions.publish(&event);
     s.ledger.observe(&event, &mut *s.assembler);
     if ledger_record(&event).is_some() {
         return;
@@ -232,6 +235,24 @@ pub(super) fn handle_event(event: AgentEvent, s: &mut StepState<'_>) {
             for msg in sven_model::reply_messages(&reply) {
                 collected.push(msg.clone());
                 assembler.push_message(&msg);
+            }
+            stream_new_steps(assembler, s.emitted_steps, output_format);
+        }
+        // What a person sent while the turn ran, taken at its safe point: a
+        // user turn of the conversation, as a step's prompt is.
+        AgentEvent::Steered { text } => {
+            if output_format == OutputFormat::Conversation {
+                if *sven_header_emitted {
+                    write_stdout("\n\n");
+                    *sven_header_emitted = false;
+                }
+                write_stdout(&format!("## User\n{text}\n\n"));
+            }
+            let msg = Message::user(&text);
+            collected.push(msg.clone());
+            assembler.push_message(&msg);
+            if let Some(mark) = s.interventions.steered(&text) {
+                mark.label(assembler);
             }
             stream_new_steps(assembler, s.emitted_steps, output_format);
         }

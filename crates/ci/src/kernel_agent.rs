@@ -63,6 +63,74 @@ pub struct KernelAgent {
     /// How every turn's requests are sampled (`--temperature`, `--seed`,
     /// ...) and whether the sampled tokens are asked for (`--logprobs`).
     decoding: sven_frontend::Decoding,
+    /// The turn running now, for a person to steer from outside the step
+    /// loop.
+    turn: TurnSteering,
+}
+
+/// Steers the turn a [`KernelAgent`] runs: what a person sent while it runs
+/// is handed to it at its next safe point. Cheap to clone; every clone
+/// steers the same agent.
+#[derive(Clone, Default)]
+pub(crate) struct TurnSteering(Arc<std::sync::Mutex<LiveTurn>>);
+
+/// Where the agent's turn is, for steering it.
+#[derive(Default)]
+enum LiveTurn {
+    /// No turn runs: nothing can be handed over.
+    #[default]
+    Idle,
+    /// A turn begins and its session is not live yet: what is sent now is
+    /// handed to it once it is.
+    Starting(Vec<String>),
+    /// The turn's session runs.
+    Live(sven_bootstrap::RuntimeHandle),
+}
+
+impl TurnSteering {
+    fn live(&self) -> std::sync::MutexGuard<'_, LiveTurn> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A turn begins: from now until it ends, a message can steer it.
+    pub(crate) fn begin(&self) {
+        *self.live() = LiveTurn::Starting(Vec::new());
+    }
+
+    /// Hands `text` to the turn, without waiting. `false` when no turn runs
+    /// or its session's queue is full: nothing was handed over. A turn that
+    /// ends before its next safe point drops what it was handed, without a
+    /// `Steered` event.
+    pub(crate) fn steer(&self, text: String) -> bool {
+        match &mut *self.live() {
+            LiveTurn::Idle => false,
+            LiveTurn::Starting(waiting) => {
+                waiting.push(text);
+                true
+            }
+            LiveTurn::Live(session) => session.try_steer(text),
+        }
+    }
+
+    /// `session` runs the turn now, its message already posted: what was
+    /// sent while it started is handed to it, in order.
+    fn started(&self, session: sven_bootstrap::RuntimeHandle) {
+        let mut live = self.live();
+        if let LiveTurn::Starting(waiting) = &mut *live {
+            for text in std::mem::take(waiting) {
+                // One the queue cannot take shows as never steered.
+                let _ = session.try_steer(text);
+            }
+        }
+        *live = LiveTurn::Live(session);
+    }
+
+    /// The turn ended: nothing more is handed to it.
+    pub(crate) fn ended(&self) {
+        *self.live() = LiveTurn::Idle;
+    }
 }
 
 impl KernelAgent {
@@ -83,7 +151,13 @@ impl KernelAgent {
             wait_for_mcp_ms: crate::output::MCP_TOOLS_WAIT_MS,
             call_records: CallRecords::default(),
             decoding: sven_frontend::Decoding::default(),
+            turn: TurnSteering::default(),
         }
+    }
+
+    /// Steers the turns this agent runs.
+    pub(crate) fn steering(&self) -> TurnSteering {
+        self.turn.clone()
     }
 
     /// Samples every turn's requests with `decoding`.
@@ -178,8 +252,10 @@ impl KernelAgent {
             .post(text.to_string())
             .await
             .map_err(|e| anyhow::anyhow!("{e} before UserMessage was delivered"))?;
+        self.turn.started(session.handle());
 
         Self::drain_turn(&mut events_rx, &mut self.history, &tx).await;
+        self.turn.ended();
         self.call_records.absorb(CallRecords::of(&session.handle()));
 
         // Keep the runtime alive until the turn is fully drained so the audit
@@ -226,8 +302,10 @@ impl KernelAgent {
             .post(String::new())
             .await
             .map_err(|e| anyhow::anyhow!("{e} before UserMessage was delivered"))?;
+        self.turn.started(session.handle());
 
         Self::drain_turn(&mut events_rx, &mut self.history, &tx).await;
+        self.turn.ended();
         self.call_records.absorb(CallRecords::of(&session.handle()));
 
         // Keep the runtime alive until the turn is fully drained so the audit

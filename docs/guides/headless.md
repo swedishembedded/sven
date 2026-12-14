@@ -59,8 +59,10 @@ The **workflow runner** runs the steps of a [workflow file](workflows.md) one
 after another and implements everything else. A run uses it as soon as any of
 these is given: `--file`, `--output-format` other than `conversation`,
 `--artifacts-dir`, `--dry-run`, `--output-last-message`, `--system-prompt-file`,
-`--var`, `--attach`, `--output-trace`, `--trace`, `--load-trace` or `--resume`,
-or when the stdin it reads is JSONL steps or a JSON trajectory.
+`--var`, `--attach`, `--output-trace`, `--trace`, `--load-trace`, `--resume` or
+`--control-socket`, or when the stdin it reads is JSONL steps or a JSON
+trajectory. With `--control-socket` a person can follow the run and correct
+it while it works: [Follow and correct a headless run](attach.md).
 
 What differs:
 

@@ -9,6 +9,7 @@ mod attachment;
 mod deadline;
 mod event;
 mod helpers;
+mod intervention;
 mod outcome;
 mod run_budget;
 pub mod runtime_runner;
@@ -25,6 +26,7 @@ use helpers::{
     normalize_label, parse_agent_mode, sanitize_cache_key, write_conversation_artifact,
     write_step_artifact,
 };
+use intervention::Interventions;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -215,6 +217,9 @@ pub struct CiOptions {
     pub token_ledger: bool,
     /// Every request's sampling and the ask for its tokens (`--seed`, `--logprobs`, ...).
     pub decoding: sven_frontend::Decoding,
+    /// Serve the run's control protocol on this Unix socket
+    /// (`--control-socket`), so a person can follow it and send messages.
+    pub control_socket: Option<PathBuf>,
 }
 
 // ── Runner ────────────────────────────────────────────────────────────────────
@@ -689,6 +694,17 @@ impl CiRunner {
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_else(trace_session::new_session_id)
         });
+        let mut interventions = Interventions::serve(
+            opts.control_socket.as_deref(),
+            sven_frontend::control_socket::ServedSession {
+                id: intervention::control_session_id(&run_session_id),
+                mode: opts.mode,
+                working_dir: std::env::current_dir()
+                    .ok()
+                    .map(|d| d.display().to_string()),
+            },
+            agent.steering(),
+        )?;
 
         // ── Set up the interrupt handler (Ctrl+C, and SIGTERM from a job
         // scheduler or `timeout`, which must also leave the partial record) ──
@@ -811,7 +827,7 @@ impl CiRunner {
         // user turn, not every step.
         let mut pending_attachments: Vec<PathBuf> = opts.attachments.clone();
 
-        while let Some(step) = queue.pop() {
+        while let Some((step, intervention)) = interventions.next_step(&mut queue) {
             step_idx += 1;
             let label = step.label.as_deref().unwrap_or("(unlabelled)");
 
@@ -945,6 +961,7 @@ impl CiRunner {
             };
             collected.push(user_msg.clone());
             assembler.push_message(&user_msg);
+            interventions.turn_started(&step_content, intervention.as_ref(), &mut assembler);
             stream_new_steps(&assembler, &mut emitted_steps, opts.output_format);
 
             // In streaming conversation format emit step label (if any) and ## User section
@@ -1069,6 +1086,11 @@ impl CiRunner {
                             None => break,
                         },
 
+                        sent = interventions.recv() => {
+                            interventions.steer(sent);
+                            continue;
+                        }
+
                         result = &mut submit_fut, if !submitted => {
                             if let Err(e) = result {
                                 // A hard submit failure is exactly the kind of
@@ -1115,6 +1137,7 @@ impl CiRunner {
                             completed_subagents: &mut completed_subagents,
                             ledger: &mut ledger,
                             outcome: &mut outcome_fold,
+                            interventions: &mut interventions,
                         },
                     );
 
@@ -1181,6 +1204,7 @@ impl CiRunner {
                 }
             }
 
+            interventions.turn_ended();
             // What the turn's session recorded about its calls (the gate's
             // decisions, the memory read) belongs to steps already assembled.
             agent.feed_call_records(&mut assembler);

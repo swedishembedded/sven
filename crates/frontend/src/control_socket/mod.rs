@@ -43,13 +43,26 @@
 //! running and the message does not steer, or the session has ended) and
 //! [`BUSY`] (too many messages waiting to be taken).
 
+#[cfg(unix)]
 mod client;
 mod history;
+#[cfg(unix)]
 mod server;
 
+#[cfg(unix)]
 pub use client::{ControlClient, Detached, Reattach};
 pub use history::history_entries;
-pub use server::{ControlServer, Intervention, ServedSession};
+#[cfg(unix)]
+pub use server::{ControlServer, Intervention};
+
+/// The session a socket serves, as its first line names it.
+#[derive(Debug, Clone)]
+pub struct ServedSession {
+    /// The session's durable id.
+    pub id: uuid::Uuid,
+    pub mode: sven_vocab::AgentMode,
+    pub working_dir: Option<String>,
+}
 
 /// The longest line either side sends or takes, in bytes.
 pub const MAX_LINE: usize = 1024 * 1024;
@@ -68,6 +81,7 @@ pub const BUSY: u32 = 429;
 /// Reads one line of at most [`MAX_LINE`] bytes, without its line feed.
 /// `None` at the end of the stream; an error for a longer line or one that
 /// is not UTF-8.
+#[cfg(unix)]
 async fn read_line<R>(reader: &mut R) -> std::io::Result<Option<String>>
 where
     R: tokio::io::AsyncBufRead + Unpin,
@@ -97,11 +111,12 @@ where
 }
 
 /// `value` as one line of the wire.
+#[cfg(unix)]
 fn to_line(value: &impl serde::Serialize) -> String {
     let mut line = serde_json::to_string(value).unwrap_or_default();
     line.push('\n');
     line
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

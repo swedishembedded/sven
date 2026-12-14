@@ -125,6 +125,26 @@ pub enum Commands {
     #[cfg(feature = "network")]
     Rc(super::rc::RcArgs),
 
+    /// Attach this terminal to a session served on a local control socket
+    /// (`--control-socket PATH`): print it as it changes and send each line
+    /// typed as the person's message, which steers the turn running (or is
+    /// the next message when none runs). Ctrl-C or end of input detaches;
+    /// the session goes on. --tui shows it in the full-screen UI; --events
+    /// prints its control events as JSON lines and sends nothing.
+    ///   sven attach ./attempt.sock [--tui | --events]
+    Attach {
+        /// The session's control socket.
+        #[arg(value_name = "SOCKET")]
+        socket: PathBuf,
+        /// In the full-screen UI, as if the session ran here.
+        #[arg(long, conflicts_with = "events")]
+        tui: bool,
+        /// Print the session's control events as JSON lines, one per line,
+        /// for a program to follow; read-only.
+        #[arg(long)]
+        events: bool,
+    },
+
     /// Generate shell completion script
     Completions {
         #[arg(value_enum)]

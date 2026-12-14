@@ -9,6 +9,20 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Added
+
+- `--control-socket PATH` serves a headless run's conversation on a local
+  Unix socket (`0600`, this user only) until it ends, speaking the control
+  protocol. `sven attach PATH` follows the run and sends each line typed as
+  the person's message, steering the turn running (`--tui` in the
+  full-screen UI); `sven attach PATH --events` streams the run's control
+  events as JSON lines for a program. A dropped connection is made again
+  only to the same session, or the reason is printed. Each message sent
+  this way is a user step marked `extra.sven.origin: "human"` and
+  `extra.sven.intervention` (`source`, `delivery`, `sent_at`).
+- A message that steered a turn is part of the history a headless run or an
+  SDK agent rebuilds the next turn from; it was dropped before.
+
 ### Changed
 
 - A hosted model's stream that falls silent after its answer began is declared stale after 90 seconds, not 300, so

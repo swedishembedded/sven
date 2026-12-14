@@ -292,6 +292,31 @@ async fn run_cli(cli: Cli, hosted: Hosted) -> anyhow::Result<()> {
             Commands::OauthCallback { url } => {
                 return run_oauth_callback(url).await;
             }
+            #[cfg(unix)]
+            Commands::Attach {
+                socket,
+                tui,
+                events,
+            } => {
+                if *events {
+                    return run::attach::follow_events(socket).await;
+                }
+                if !*tui {
+                    return run::attach::attach_session(socket).await;
+                }
+                #[cfg(feature = "tui")]
+                {
+                    let task = run::attach::attached_agent(socket).await?;
+                    let settings = load_settings(&cli)?;
+                    return run_tui(cli, settings, Some(task)).await;
+                }
+                #[cfg(not(feature = "tui"))]
+                anyhow::bail!("this sven was built without the full-screen UI");
+            }
+            #[cfg(not(unix))]
+            Commands::Attach { .. } => {
+                anyhow::bail!("sven attach needs Unix sockets, which this platform lacks");
+            }
             Commands::Chats { limit } => {
                 print_chats(*limit);
                 return Ok(());
@@ -454,6 +479,13 @@ async fn run_cli(cli: Cli, hosted: Hosted) -> anyhow::Result<()> {
 
     if cli.is_headless() {
         run_ci(cli, Arc::new(settings.runtime)).await
+    } else if cli.control_socket.is_some() {
+        Err(run::UsageError(
+            "--control-socket serves a headless run; add --headless, and follow it with \
+             `sven attach PATH` (--tui for the full-screen UI)"
+                .into(),
+        )
+        .into())
     } else {
         #[cfg(feature = "tui")]
         {

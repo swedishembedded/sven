@@ -12,13 +12,15 @@ use anyhow::Context as _;
 use sven_control::{ControlCommand, ControlEvent, SessionInfo, SessionState};
 use sven_model::Message;
 use sven_session_model::reduce_history;
-use sven_vocab::{AgentMode, SessionEvent};
+use sven_vocab::SessionEvent;
 use tokio::io::{AsyncWriteExt as _, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{broadcast, mpsc, Semaphore};
 use uuid::Uuid;
 
-use super::{history_entries, read_line, to_line, BUSY, CONFLICT, NOT_FOUND, REFUSED};
+use super::{
+    history_entries, read_line, to_line, ServedSession, BUSY, CONFLICT, NOT_FOUND, REFUSED,
+};
 
 /// Messages taken from clients and not yet taken by the session.
 const INBOX: usize = 64;
@@ -28,15 +30,6 @@ const EVENTS: usize = 1024;
 const CONNECTIONS: usize = 32;
 /// Unix socket paths are short (104 bytes on macOS, 108 on Linux).
 const MAX_PATH: usize = 100;
-
-/// The session a socket serves, as its first line names it.
-#[derive(Debug, Clone)]
-pub struct ServedSession {
-    /// The session's durable id.
-    pub id: Uuid,
-    pub mode: AgentMode,
-    pub working_dir: Option<String>,
-}
 
 /// A person's message, taken from a client of the socket.
 #[derive(Debug, Clone, PartialEq, Eq)]

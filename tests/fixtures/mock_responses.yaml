@@ -211,6 +211,20 @@ responses:
           shell_command: "sleep 60"
     after_tool_reply: "The slow command finished."
 
+  # A turn a person can steer while its command runs (`--control-socket`).
+  - match_type: contains
+    pattern: "run a waiting command"
+    tool_calls:
+      - id: tc-wait
+        tool: shell
+        args:
+          shell_command: "sleep 3"
+    after_tool_reply: "The waiting command finished."
+
+  - match_type: starts_with
+    pattern: "correction:"
+    reply: "Correction taken."
+
   - match_type: contains
     pattern: "run ls"
     tool_calls:

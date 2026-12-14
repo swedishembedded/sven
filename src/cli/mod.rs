@@ -403,6 +403,13 @@ pub struct Cli {
     #[arg(long, value_name = "FILE")]
     pub record_requests: Option<PathBuf>,
 
+    /// Serve this headless run's control protocol on a Unix socket at PATH
+    /// (created 0600, for this user only), so a person can follow it and
+    /// send it messages with `sven attach PATH`. The run is the socket's one
+    /// session; the socket goes away when the run ends.
+    #[arg(long, value_name = "PATH", conflicts_with = "interactive")]
+    pub control_socket: Option<PathBuf>,
+
     /// Increase verbosity (-v = debug, -vv = trace)
     #[arg(long, short = 'v', action = clap::ArgAction::Count)]
     pub verbose: u8,

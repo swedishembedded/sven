@@ -604,13 +604,13 @@ path = "crates/model-drivers/tests/it/wire_format_tests.rs"
 lines = 1729
 [[allow.large_file]]
 path = "crates/ci/src/runner/mod.rs"
-lines = 1433
+lines = 1423
 [[allow.large_file]]
 path = "crates/tools-ctx/tests/it/context_integration.rs"
 lines = 1418
 [[allow.large_file]]
 path = "crates/session-store/src/trace_session.rs"
-lines = 1289
+lines = 1282
 [[allow.large_file]]
 path = "crates/session-store/src/trace_session_tests.rs"
 lines = 1121

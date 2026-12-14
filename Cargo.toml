@@ -190,6 +190,9 @@ base64           = { workspace = true }
 # so this is unconditional (not gated behind `memory`).
 sven-vocab       = { path = "crates/vocab" }
 sven-http        = { path = "crates/http" }
+# `sven attach`: the control protocol a session serves on its local socket.
+# Two foundation-tier dependencies, so every build has it.
+sven-control     = { path = "crates/control" }
 atif             = { path = "crates/atif" }
 toml             = { workspace = true }
 sha2             = { workspace = true }
@@ -201,7 +204,6 @@ sven-tui         = { path = "crates/tui", optional = true, default-features = fa
 sven-mcp         = { path = "crates/mcp", optional = true }
 sven-acp         = { path = "crates/acp", optional = true }
 sven-remote      = { path = "crates/remote", optional = true }
-sven-control     = { path = "crates/control", optional = true }
 sven-tools-exec  = { path = "crates/tools-exec" }
 # `sven harness work`: reads a tar package a server distributes. MIT OR
 # Apache-2.0, maintained by the Rust project's long-standing contributors; no
@@ -263,7 +265,6 @@ android = ["sven-bootstrap/android", "sven-sdk/android"]
 # remote control (`sven auth login`, `sven rc`).
 network = [
     "dep:sven-acp",
-    "dep:sven-control",
     "dep:sven-remote",
     "dep:sven-mcp",
     "dep:tar",
