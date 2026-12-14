@@ -26,7 +26,8 @@ use crate::events::McpEvent;
 
 mod offers;
 mod sign_in;
-use crate::health::{HealthState, ServerStatus, ServerStatusSummary};
+mod status;
+use crate::health::{HealthState, ServerStatus};
 
 // ── ServerState ───────────────────────────────────────────────────────────────
 
@@ -632,42 +633,6 @@ impl McpManager {
             .await?
             .get_prompt(prompt, &args)
             .await
-    }
-
-    // ── Server status ─────────────────────────────────────────────────────────
-
-    pub async fn server_statuses(&self) -> Vec<ServerStatusSummary> {
-        let servers = self.servers.read().await;
-        let config = self.config.read().await;
-        let mut names: Vec<String> = config.keys().cloned().collect();
-        names.sort();
-        names
-            .into_iter()
-            .map(|name| {
-                let (status, tool_count, prompt_count) = servers.get(&name).map_or_else(
-                    || {
-                        let status = match config.get(&name) {
-                            Some(c) if !c.enabled => ServerStatus::Disabled,
-                            _ => ServerStatus::Initializing,
-                        };
-                        (status, 0, 0)
-                    },
-                    |s| {
-                        (
-                            s.health.status.clone(),
-                            s.health.tool_count,
-                            s.health.prompt_count,
-                        )
-                    },
-                );
-                ServerStatusSummary {
-                    name,
-                    status,
-                    tool_count,
-                    prompt_count,
-                }
-            })
-            .collect()
     }
 
     // ── Config management ─────────────────────────────────────────────────────
