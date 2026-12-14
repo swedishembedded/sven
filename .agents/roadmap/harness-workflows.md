@@ -39,14 +39,6 @@ int8 KV).
   start it through `ChildSpawner::spawn_harness_child` within the caller's
   remaining budgets.
 - A cheaper per-file check than the project's full `make test`.
-- **Approval in a served run** (SVEN-006, C01-011). The work protocol's only
-  server-to-worker signal is `Desired`; the worker builds its engine with no
-  approval policy, so a call outside what the plan grants is refused and an
-  `ask` MCP tool runs unasked. Wire `EngineBuilder::human_gates` in
-  `src/run/harness/work.rs` to a `POST {run_url}/approvals` and an answer in
-  `HeartbeatAnswer`, the run resting in `WaitingForTool` and checkpointing
-  meanwhile; a work protocol revision. A relayed approval is not a security
-  boundary: the plan's capabilities stay the ceiling.
 - **Steering a harness agent step** (9.7). Headless conversations take a steer
   over the control socket; a harness run takes none. Reach
   `RuntimeHandle::try_steer` from `HarnessRun` as a recorded input event (the

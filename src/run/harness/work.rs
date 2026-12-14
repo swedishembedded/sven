@@ -37,6 +37,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::work_approvals::Relay;
 use super::work_client::{commit, inside, upload_records, Client, Superseded};
 use super::work_package;
 use super::work_records;
@@ -47,7 +48,7 @@ use sven_control::work::{
     TOKEN_REF_RUN, WORK_PROTOCOL_VERSION,
 };
 use sven_model::ModelProvider;
-use sven_sdk::{CancelToken, Engine, Publication, RunOptions, Toolset};
+use sven_sdk::{ApprovalPolicy, CancelToken, Engine, Publication, RunOptions, Toolset};
 use sven_tools_exec::confine::CommandConfinement;
 
 /// How a worker's run ended.
@@ -269,6 +270,13 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     }
     // Revision 2: the run's records and summary go to a server that reads them.
     let reports_records = descriptor.protocol_version >= 2;
+    // Revision 3: the calls a person decides on, relayed by the server.
+    let relay = match (&descriptor.approvals, descriptor.protocol_version >= 3) {
+        (Some(approvals), true) => Some(Relay::new(approvals)?),
+        _ => None,
+    };
+    let superseded = Arc::new(AtomicBool::new(false));
+    let cancel = CancelToken::new();
 
     // The package: its skills where the agent finds skills, its scripts and
     // data in the run's private directory, which a gate names through
@@ -370,6 +378,11 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
                 options.workspace.clone(),
             )));
     }
+    if let Some(relay) = &relay {
+        builder = builder
+            .approvals(ApprovalPolicy::Manual)
+            .human_gates(relay.gate(client.clone(), Arc::clone(&superseded), cancel.clone()));
+    }
     let engine = builder.build()?;
     let harness = engine.load_harness_from_str(&harness_text)?;
 
@@ -390,9 +403,7 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
         None => harness.start(inputs)?,
     };
 
-    let superseded = Arc::new(AtomicBool::new(false));
     let suspend = CancelToken::new();
-    let cancel = CancelToken::new();
     let cancelled = Arc::new(AtomicBool::new(false));
 
     // Publications are committed in order, off the run's own task.
@@ -431,12 +442,13 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
         })
     };
     let heartbeat = {
-        let (client, superseded, suspend, cancel, cancelled) = (
+        let (client, superseded, suspend, cancel, cancelled, relay) = (
             client.clone(),
             Arc::clone(&superseded),
             suspend.clone(),
             cancel.clone(),
             Arc::clone(&cancelled),
+            relay.clone(),
         );
         let every = options.heartbeat;
         tokio::spawn(async move {
@@ -450,17 +462,18 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
                     )
                     .await;
                 match answer {
-                    Ok(HeartbeatAnswer {
-                        desired: Desired::Running,
-                    }) => {}
-                    Ok(HeartbeatAnswer {
-                        desired: Desired::Paused,
-                    }) => suspend.cancel(),
-                    Ok(HeartbeatAnswer {
-                        desired: Desired::Cancelled,
-                    }) => {
-                        cancelled.store(true, Ordering::SeqCst);
-                        cancel.cancel();
+                    Ok(HeartbeatAnswer { desired, decisions }) => {
+                        if let Some(relay) = &relay {
+                            relay.decide(&decisions);
+                        }
+                        match desired {
+                            Desired::Running => {}
+                            Desired::Paused => suspend.cancel(),
+                            Desired::Cancelled => {
+                                cancelled.store(true, Ordering::SeqCst);
+                                cancel.cancel();
+                            }
+                        }
                     }
                     Err(e) if e.is::<Superseded>() => {
                         superseded.store(true, Ordering::SeqCst);
@@ -797,6 +810,12 @@ workflow:
         agent_saw: Vec<String>,
         /// The tools the agent's first request offered.
         offered: Vec<String>,
+        /// The descriptor's `approvals`, when it names some.
+        approvals: Option<Value>,
+        /// Each approval request the worker sent.
+        approval_requests: Vec<Value>,
+        /// The decision every heartbeat answers on every request so far.
+        decide: Option<bool>,
     }
 
     async fn serve(state: Arc<Mutex<Server>>) -> String {
@@ -907,6 +926,9 @@ workflow:
                                     descriptor["inputs"] = json!({});
                                     descriptor["files"] = json!([]);
                                 }
+                                if let Some(approvals) = &state.approvals {
+                                    descriptor["approvals"] = approvals.clone();
+                                }
                                 if let Some(usage) = &state.usage_record {
                                     descriptor["usage_record"] = usage.clone();
                                 }
@@ -978,8 +1000,20 @@ workflow:
                                     .to_string()
                                     .into_bytes(),
                             ),
+                            ("POST", "/run/approvals") => {
+                                state.approval_requests.push(serde_json::from_slice(&body).unwrap());
+                                (200, b"{}".to_vec())
+                            }
                             ("POST", "/run/heartbeat") => {
-                                (200, br#"{"desired":"running"}"#.to_vec())
+                                let decisions: Vec<Value> = match state.decide {
+                                    Some(approved) => state
+                                        .approval_requests
+                                        .iter()
+                                        .map(|r| json!({ "approval_id": r["approval_id"], "approved": approved }))
+                                        .collect(),
+                                    None => vec![],
+                                };
+                                (200, json!({ "desired": "running", "decisions": decisions }).to_string().into_bytes())
                             }
                             ("POST", "/run/finish") => {
                                 state.finished = Some(serde_json::from_slice(&body).unwrap());
@@ -1376,17 +1410,84 @@ workflow:
         }
 
         let state = Arc::new(Mutex::new(Server {
-            revision: 3,
+            revision: 4,
             ..Server::default()
         }));
         let refused = worker_result(&state, None).await.unwrap_err();
-        assert!(refused.to_string().contains("revision 3"), "{refused}");
+        assert!(refused.to_string().contains("revision 4"), "{refused}");
         let state = state.lock().unwrap();
         assert!(
             state.finished.is_none() && state.commits.is_empty(),
             "{:?}",
             state.calls
         );
+    }
+
+    /// Revision 3: a call the descriptor names waits for the decision a
+    /// heartbeat relays, and runs only when it is approved.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_named_call_waits_for_the_decision_the_server_relays() {
+        for approved in [true, false] {
+            let state = Arc::new(Mutex::new(Server {
+                mcp: true,
+                revision: 3,
+                approvals: Some(json!({ "tools": ["records-lookup"] })),
+                ..Server::default()
+            }));
+            // The person decides after many heartbeats; the call waits.
+            let deciding = Arc::clone(&state);
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                deciding.lock().unwrap().decide = Some(approved);
+            });
+            let first = ("records-lookup", json!({ "q": "17" }));
+            assert_eq!(worker_calling(&state, Some(first)).await, WorkEnd::Finished);
+            let state = state.lock().unwrap();
+            assert_eq!(state.approval_requests.len(), 1, "{:?}", state.calls);
+            let request = &state.approval_requests[0];
+            assert_eq!(request["generation"], 2);
+            assert_eq!(request["capability"], "NetworkAccess");
+            assert_eq!(request["tool"], "records-lookup");
+            assert_eq!(request["arguments"], json!({ "q": "17" }));
+            let called = state.mcp_calls.iter().any(|(m, ..)| m == "tools/call");
+            assert_eq!(
+                called, approved,
+                "approved {approved}: {:?}",
+                state.agent_saw
+            );
+        }
+    }
+
+    /// A call the descriptor does not name runs unasked; a capability the
+    /// worker does not know refuses the run before it starts.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_named_calls_are_relayed_and_an_unknown_capability_is_refused() {
+        let state = Arc::new(Mutex::new(Server {
+            mcp: true,
+            revision: 3,
+            approvals: Some(json!({ "capabilities": ["ExecuteShell"], "tools": ["records-send"] })),
+            ..Server::default()
+        }));
+        let first = ("records-lookup", json!({ "q": "17" }));
+        assert_eq!(worker_calling(&state, Some(first)).await, WorkEnd::Finished);
+        {
+            let state = state.lock().unwrap();
+            assert!(state.approval_requests.is_empty());
+            assert!(
+                state.agent_saw.join("").contains(LOOKUP_ANSWER),
+                "{:?}",
+                state.agent_saw
+            );
+        }
+
+        let state = Arc::new(Mutex::new(Server {
+            revision: 3,
+            approvals: Some(json!({ "capabilities": ["Teleport"] })),
+            ..Server::default()
+        }));
+        let refused = worker_result(&state, None).await.unwrap_err();
+        assert!(refused.to_string().contains("Teleport"), "{refused}");
+        assert!(state.lock().unwrap().finished.is_none());
     }
 
     #[tokio::test(flavor = "multi_thread")]

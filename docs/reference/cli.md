@@ -243,7 +243,7 @@ is the archive's root. Example descriptor fields:
 `"package_format": "tar", "harness": "package/harness.yaml", "skills": "package/skills", "bin": "package/bin", "inputs": {"printer": {"package": "package/printers/a1"}}`.
 
 The descriptor's `protocol_version` is the revision of the work protocol the
-server speaks; the worker speaks the lower of it and its own (2), and refuses a
+server speaks; the worker speaks the lower of it and its own (3), and refuses a
 descriptor of a newer revision before it runs anything. Revision 2 adds the
 run's records and summary. At a pause's commit and at the finish the worker
 uploads three records beside the deliverables, never among them: the
@@ -259,6 +259,20 @@ workflow success check). A verdict is reported even when its records could not
 be stored; its summary then names none. Usage is not reported: the server that
 hands the worker its model endpoint measures it. A server of revision 1 is sent
 none of this.
+
+Revision 3 adds approval. The descriptor's optional `approvals: {capabilities,
+tools}` names the capabilities (`NetworkAccess`, `WriteFile`, ...) and the tools
+(as the run's agents call them, `<server>-<tool>` for an MCP server's) whose
+calls a person decides on; a capability the worker does not know refuses the
+run. Such a call waits, the run resting in `WaitingForTool`: the worker sends
+`POST approvals` with `{generation, approval_id, capability, tool, arguments,
+prompt}` and the heartbeat's answer carries `decisions: [{approval_id,
+approved, reason}]`, repeated by the server until the call no longer waits. An
+approved call runs; a refused one, or one whose request could not be
+delivered, fails like any failed call. Every other call runs unasked, as
+without `approvals`. A pause or a cancel withdraws a waiting request. The
+relayed decision is not a security boundary: no decision grants a call the
+plan does not declare.
 
 The descriptor's optional `mcp_servers: [{name, url, token_ref}]` names HTTP MCP
 servers the run's agents may use. The worker reaches each from its trusted

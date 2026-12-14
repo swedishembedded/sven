@@ -22,6 +22,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `extra.sven.intervention` (`source`, `delivery`, `sent_at`).
 - A message that steered a turn is part of the history a headless run or an
   SDK agent rebuilds the next turn from; it was dropped before.
+- Work protocol revision 3: a served run's descriptor names the capabilities
+  and tools whose calls a person decides on (`approvals`); `sven harness work`
+  asks the server (`POST approvals`) and the call waits for the decision the
+  heartbeat answers (`decisions`). The plan's capabilities stay the ceiling.
 
 ### Changed
 

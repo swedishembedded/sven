@@ -62,6 +62,14 @@
 //! server of revision 1. Usage is not reported: the server that hands the
 //! worker its model endpoint measures it.
 //!
+//! Revision 3 adds approval. A descriptor's [`Approvals`] names the
+//! capabilities and tools whose calls a person decides on; the worker asks
+//! with `POST {run_url}/approvals` ([`ApprovalRequest`]) and the call waits,
+//! the run resting in `WaitingForTool`, until a heartbeat answers its
+//! [`ApprovalDecision`]. A refused call fails like any failed call. A pause
+//! or a cancel while a call waits withdraws the request. A relayed decision is not a security boundary: the plan's declared
+//! capabilities stay the ceiling, and no decision grants a call outside it.
+//!
 //! Swedish Embedded AB implements solutions for running agent workflows on
 //! disposable workers without losing work for its clients. If your team
 //! needs expertise in durable agent execution then you can procure our
@@ -74,7 +82,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 /// The protocol revision this build speaks.
-pub const WORK_PROTOCOL_VERSION: u32 = 2;
+pub const WORK_PROTOCOL_VERSION: u32 = 3;
 
 /// The most entries a `tar` package may hold.
 pub const MAX_TAR_ENTRIES: usize = 10_000;
@@ -197,6 +205,55 @@ pub struct RunDescriptor {
     /// `<name>-<tool>`. Only the server names them: a package cannot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mcp_servers: Vec<McpServer>,
+    /// Revision 3: the calls a person decides on before they run, relayed
+    /// by the server. None: every call the plan grants runs unasked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<Approvals>,
+}
+
+/// Revision 3: which of a run's calls wait for a decision the server relays.
+/// A call is relayed when its capability or its tool is named. Approval
+/// only narrows: a call the plan does not grant is refused unasked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Approvals {
+    /// Capabilities by their names (`NetworkAccess`, `WriteFile`, ...); a
+    /// worker refuses a run naming one it does not know.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    /// Tools by the names the run's agents call them (an MCP server's tool
+    /// is `<server>-<tool>`).
+    #[serde(default)]
+    pub tools: Vec<String>,
+}
+
+/// Revision 3, `POST {run_url}/approvals`: a call waits for a decision. The
+/// worker sends it once per call; the decision comes back in a
+/// [`HeartbeatAnswer`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalRequest {
+    pub generation: u64,
+    /// Names this request; the decision quotes it.
+    pub approval_id: String,
+    /// The capability the call exercises.
+    pub capability: String,
+    /// The tool, when the request gates a tool call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// The call's arguments, exactly as the model proposed them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<Value>,
+    /// What will happen if it is approved, for the person.
+    pub prompt: String,
+}
+
+/// Revision 3: a person's decision on one [`ApprovalRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalDecision {
+    pub approval_id: String,
+    pub approved: bool,
+    /// Why, when the person said; kept in the server's records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// One HTTP MCP server the server names for a run.
@@ -347,9 +404,14 @@ pub enum Desired {
 }
 
 /// The answer to [`Heartbeat`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeartbeatAnswer {
     pub desired: Desired,
+    /// Revision 3: decisions on requests the worker sent. The server
+    /// repeats a decision until the worker no longer waits for it; a
+    /// decision on a request the worker does not wait for is ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decisions: Vec<ApprovalDecision>,
 }
 
 /// `POST {run_url}/finish`: the run's verdict.
@@ -442,9 +504,11 @@ mod tests {
         );
         assert!(parsed.usage_record.is_none(), "no record grants no use");
         assert!(parsed.mcp_servers.is_empty());
+        assert!(parsed.approvals.is_none(), "no approvals: nothing is asked");
         assert_eq!(
             serde_json::to_value(HeartbeatAnswer {
-                desired: Desired::Paused
+                desired: Desired::Paused,
+                decisions: vec![],
             })
             .unwrap(),
             serde_json::json!({ "desired": "paused" })
@@ -563,7 +627,68 @@ mod tests {
             old.checkpoint.unwrap().uri,
             "mcp-file://files/checkpoint.json"
         );
-        assert_eq!(WORK_PROTOCOL_VERSION, 2);
+    }
+
+    /// Revision 3, both directions: the calls a server decides on, the
+    /// worker's request for a decision, and the decisions a heartbeat
+    /// answers; a revision-2 descriptor and heartbeat answer still parse.
+    #[test]
+    fn revision_3_approvals_are_spelled_as_both_sides_read_them() {
+        let descriptor: RunDescriptor = serde_json::from_value(serde_json::json!({
+            "protocol_version": 3,
+            "run_id": "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10",
+            "generation": 1,
+            "package": { "uri": "mcp-file://files/p", "name": "p.json", "mimeType": "application/json",
+                         "size": 10, "sha256": "x", "download": { "method": "GET", "url": "https://s/p" } },
+            "inputs": {},
+            "models": { "openai_base_url": "https://s/v1", "default": "m" },
+            "approvals": { "capabilities": ["NetworkAccess"], "tools": ["crm-send_message"] }
+        }))
+        .unwrap();
+        assert_eq!(
+            descriptor.approvals,
+            Some(Approvals {
+                capabilities: vec!["NetworkAccess".into()],
+                tools: vec!["crm-send_message".into()],
+            })
+        );
+        let request = ApprovalRequest {
+            generation: 1,
+            approval_id: "a-1".into(),
+            capability: "NetworkAccess".into(),
+            tool: Some("crm-send_message".into()),
+            arguments: Some(serde_json::json!({ "to": "x" })),
+            prompt: "Send a message".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            serde_json::json!({ "generation": 1, "approval_id": "a-1", "capability": "NetworkAccess",
+                                "tool": "crm-send_message", "arguments": { "to": "x" }, "prompt": "Send a message" })
+        );
+        let answer: HeartbeatAnswer = serde_json::from_value(serde_json::json!({
+            "desired": "running",
+            "decisions": [{ "approval_id": "a-1", "approved": false, "reason": "not this one" },
+                          { "approval_id": "a-2", "approved": true }] }))
+        .unwrap();
+        assert_eq!(
+            answer.decisions,
+            vec![
+                ApprovalDecision {
+                    approval_id: "a-1".into(),
+                    approved: false,
+                    reason: Some("not this one".into()),
+                },
+                ApprovalDecision {
+                    approval_id: "a-2".into(),
+                    approved: true,
+                    reason: None,
+                },
+            ]
+        );
+        let old: HeartbeatAnswer =
+            serde_json::from_value(serde_json::json!({ "desired": "cancelled" })).unwrap();
+        assert!(old.decisions.is_empty());
+        assert_eq!(WORK_PROTOCOL_VERSION, 3);
     }
 
     #[test]
