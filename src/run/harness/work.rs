@@ -345,6 +345,37 @@ pub(super) fn agent_confinement(
     })
 }
 
+/// The provider entry the run's own endpoint is configured under, for the
+/// models the run reaches by spec (its OCR model).
+const RUN_PROVIDER: &str = "run";
+/// The `ocr.models` alias of the run's OCR model.
+const RUN_OCR_MODEL: &str = "run-ocr";
+
+/// How the run's document tools read documents: confined or not, and the OCR
+/// model the descriptor names, reached on the run's endpoint with its token.
+fn read_documents(config: &mut sven_sdk::config::Config, descriptor: &RunDescriptor, token: &str) {
+    let documents = &descriptor.documents;
+    config.ocr.isolate = Some(documents.isolate);
+    if let Some(model) = &documents.ocr_model {
+        config.providers.insert(
+            RUN_PROVIDER.to_string(),
+            sven_model_drivers::ProviderEntry {
+                name: "openai".into(),
+                base_url: Some(descriptor.models.openai_base_url.clone()),
+                api_key: Some(token.to_string()),
+                // The server named it to read page images.
+                input_modalities: Some(vec!["text".into(), "image".into()]),
+                ..sven_model_drivers::ProviderEntry::default()
+            },
+        );
+        config.ocr.models.insert(
+            RUN_OCR_MODEL.to_string(),
+            sven_bootstrap::config::Specs::One(format!("{RUN_PROVIDER}/{model}")),
+        );
+        config.ocr.model = Some(RUN_OCR_MODEL.to_string());
+    }
+}
+
 /// Runs the run the login names to its end.
 pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     // Two levels of trust in this process: it is the trusted worker, and the
@@ -416,6 +447,7 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
             ..sven_model_drivers::ModelConfig::default()
         };
     }
+    read_documents(&mut config, &descriptor, &client.login.token);
     config.tools.confine = Some(agent_confinement(
         &options.workspace,
         &options.scratch,
@@ -689,6 +721,73 @@ workflow:
         builder.into_inner().unwrap()
     }
 
+    /// A served document run: the agent converts a scanned page with the
+    /// document tools and publishes the Markdown.
+    const SCAN_DOC: &str = r#"
+api_version: "2"
+name: scan
+inputs: { scan: file }
+agent: { profile: coding, tools: [read_file, write_file, document_locate, document_convert] }
+execution: { limits: { model_turns: 4 } }
+workflow:
+  - name: read
+    task: "Convert {{ inputs.scan }} to scan.md."
+    outputs: [scan.md]
+    publish: [scan.md]
+"#;
+
+    /// A one-page PDF with no text layer: a picture of dark lines on a light
+    /// page, as a scanner makes it.
+    fn scanned_page() -> Vec<u8> {
+        let (width, height) = (64usize, 64usize);
+        let pixels: Vec<u8> = (0..width * height)
+            .map(|i| {
+                if (i / width) % 8 < 2 && i % width > 8 {
+                    20
+                } else {
+                    235
+                }
+            })
+            .collect();
+        let content = b"q 612 0 0 792 0 0 cm /Im0 Do Q".to_vec();
+        let objects: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >>".to_vec(),
+            [format!("<< /Length {} >>\nstream\n", content.len()).into_bytes(), content, b"\nendstream".to_vec()].concat(),
+            [
+                format!("<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Length {} >>\nstream\n", pixels.len()).into_bytes(),
+                pixels,
+                b"\nendstream".to_vec(),
+            ]
+            .concat(),
+        ];
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, object) in objects.iter().enumerate() {
+            offsets.push(pdf.len());
+            pdf.extend(format!("{} 0 obj\n", i + 1).into_bytes());
+            pdf.extend(object);
+            pdf.extend(b"\nendobj\n");
+        }
+        let xref = pdf.len();
+        pdf.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).into_bytes());
+        for offset in offsets {
+            pdf.extend(format!("{offset:010} 00000 n \n").into_bytes());
+        }
+        pdf.extend(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .into_bytes(),
+        );
+        pdf
+    }
+
+    /// What the run's OCR model reads off every page image.
+    const OCR_TEXT: &str = "Invoice 4711 from the scanned page";
+
     /// The content of the run's login file in the tests.
     const SECRET: &str = "bearer-secret-for-the-run";
 
@@ -698,6 +797,10 @@ workflow:
         /// The descriptor names a video API.
         media: bool,
         stale_commit: bool,
+        /// The run is [`SCAN_DOC`] on the scanned fixture.
+        scan: bool,
+        /// The descriptor's `documents`, when it names one.
+        documents: Option<Value>,
         calls: Vec<String>,
         store: BTreeMap<String, Vec<u8>>,
         commits: Vec<Value>,
@@ -712,8 +815,15 @@ workflow:
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let tar = state.lock().unwrap().tar;
+        let scan = state.lock().unwrap().scan;
         let package = if tar {
             tar_package()
+        } else if scan {
+            serde_json::to_vec(&sven_harness_spec::HarnessBundle {
+                document: SCAN_DOC.to_string(),
+                ..Default::default()
+            })
+            .unwrap()
         } else {
             serde_json::to_vec(&sven_harness_spec::HarnessBundle {
                 document: DOC.to_string(),
@@ -731,6 +841,11 @@ workflow:
             .unwrap()
             .store
             .insert("drawing".into(), b"png".to_vec());
+        state
+            .lock()
+            .unwrap()
+            .store
+            .insert("scan".into(), scanned_page());
         let base_url = base.clone();
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
@@ -790,6 +905,13 @@ workflow:
                                     descriptor["models"]["media_base_url"] =
                                         json!(format!("{base}/v1"));
                                 }
+                                if let Some(documents) = &state.documents {
+                                    descriptor["documents"] = documents.clone();
+                                }
+                                if state.scan {
+                                    descriptor["inputs"] = json!({ "scan": "scan.pdf" });
+                                    descriptor["files"] = json!([{ "path": "scan.pdf", "file": file("scan", &state.store["scan"]) }]);
+                                }
                                 if state.tar {
                                     descriptor["package_format"] = json!("tar");
                                     descriptor["harness"] = json!("package/harness.yaml");
@@ -823,6 +945,16 @@ workflow:
                                 state.commits.push(serde_json::from_slice(&body).unwrap());
                                 (200, b"{}".to_vec())
                             }
+                            // The run's model endpoint, which serves its OCR model.
+                            ("GET", "/v1/models") => {
+                                (200, br#"{"object":"list","data":[{"id":"page-reader"}]}"#.to_vec())
+                            }
+                            ("POST", "/v1/chat/completions") => (
+                                200,
+                                json!({ "choices": [{ "message": { "role": "assistant", "content": OCR_TEXT }, "finish_reason": "stop" }] })
+                                    .to_string()
+                                    .into_bytes(),
+                            ),
                             ("POST", "/run/heartbeat") => {
                                 (200, br#"{"desired":"running"}"#.to_vec())
                             }
@@ -862,6 +994,13 @@ workflow:
     }
 
     async fn worker(state: &Arc<Mutex<Server>>) -> WorkEnd {
+        worker_calling(state, None).await
+    }
+
+    /// A worker whose agent's first act is `first` (a tool and its
+    /// arguments), or else trying to read the run's login.
+    async fn worker_calling(state: &Arc<Mutex<Server>>, first: Option<(&str, Value)>) -> WorkEnd {
+        let first = first.map(|(tool, arguments)| (tool.to_string(), arguments));
         let base = serve(Arc::clone(state)).await;
         let workspace = tempfile::tempdir().unwrap();
         let scratch = tempfile::tempdir().unwrap();
@@ -884,16 +1023,20 @@ workflow:
             if answers.is_empty() {
                 recorded.lock().unwrap().offered =
                     request.tools.iter().map(|t| t.name.clone()).collect();
+                let (name, arguments) = first.clone().unwrap_or_else(|| {
+                    (
+                        "shell".into(),
+                        // The shell's own redirection opens the file, so the outcome
+                        // is the kernel's answer and no host `cat` is involved.
+                        json!({ "shell_command": format!("read -r line < {}; echo \"$line\"", login_file.display()) }),
+                    )
+                });
                 return vec![
                     ResponseEvent::ToolCall {
                         index: 0,
-                        id: "peek".into(),
-                        name: "shell".into(),
-                        arguments:
-                            // The shell's own redirection opens the file, so the outcome
-                            // is the kernel's answer and no host `cat` is involved.
-                            json!({ "shell_command": format!("read -r line < {}; echo \"$line\"", login_file.display()) })
-                                .to_string(),
+                        id: "first".into(),
+                        name,
+                        arguments: arguments.to_string(),
                     },
                     ResponseEvent::Done,
                 ];
@@ -968,6 +1111,82 @@ workflow:
         for tool in video {
             assert!(offered.iter().any(|t| t == tool), "{tool} in {offered:?}");
         }
+    }
+
+    /// The document tools are offered in a served run and read a scanned
+    /// page with the OCR model the descriptor names, on the run's endpoint.
+    /// (Confined parsing starts `sven document worker`, which a test binary
+    /// is not, so this run turns it off; the default is checked below.)
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_served_run_reads_a_scanned_page_with_the_descriptor_s_ocr_model() {
+        let state = Arc::new(Mutex::new(Server {
+            scan: true,
+            documents: Some(json!({ "ocr_model": "page-reader", "isolate": false })),
+            ..Server::default()
+        }));
+        let convert = json!({ "source": "scan.pdf", "destination": "scan.md" });
+        assert_eq!(
+            worker_calling(&state, Some(("document_convert", convert))).await,
+            WorkEnd::Finished
+        );
+        let state = state.lock().unwrap();
+        for tool in ["document_locate", "document_convert"] {
+            assert!(
+                state.offered.iter().any(|t| t == tool),
+                "{tool} in {:?}",
+                state.offered
+            );
+        }
+        assert!(
+            state.calls.iter().any(|c| c == "POST /v1/chat/completions"),
+            "the OCR model was asked: {:?} {:?}",
+            state.calls,
+            state.agent_saw
+        );
+        assert_eq!(
+            state.finished.as_ref().unwrap()["outcome"]["ok"],
+            true,
+            "{:?}",
+            state.agent_saw
+        );
+        let published = String::from_utf8_lossy(&state.store["out0"]).to_string();
+        assert!(
+            published.contains(OCR_TEXT),
+            "{published} {:?}",
+            state.agent_saw
+        );
+    }
+
+    #[test]
+    fn documents_are_parsed_confined_unless_the_server_says_otherwise() {
+        let descriptor = |documents: Value| -> RunDescriptor {
+            let mut value = json!({
+                "protocol_version": 1, "run_id": "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10", "generation": 1,
+                "package": { "uri": "u", "name": "p", "mimeType": "application/json", "size": 1, "sha256": "x",
+                             "download": { "method": "GET", "url": "https://s/p" } },
+                "inputs": {}, "models": { "openai_base_url": "https://s/v1", "default": "m" },
+            });
+            if !documents.is_null() {
+                value["documents"] = documents;
+            }
+            serde_json::from_value(value).unwrap()
+        };
+        let mut config = sven_sdk::config::Config::default();
+        read_documents(&mut config, &descriptor(Value::Null), "t");
+        assert_eq!(config.ocr.isolate, Some(true));
+        assert_eq!(config.ocr.model, None);
+
+        let mut config = sven_sdk::config::Config::default();
+        read_documents(
+            &mut config,
+            &descriptor(json!({ "ocr_model": "page-reader" })),
+            "t",
+        );
+        assert_eq!(config.ocr.isolate, Some(true));
+        let resolved = config.resolve_model(&format!("{RUN_PROVIDER}/page-reader"));
+        assert_eq!(resolved.base_url.as_deref(), Some("https://s/v1"));
+        assert_eq!(resolved.api_key.as_deref(), Some("t"));
+        assert_eq!(config.ocr.model.as_deref(), Some(RUN_OCR_MODEL));
     }
 
     #[tokio::test(flavor = "multi_thread")]

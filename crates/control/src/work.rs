@@ -168,6 +168,42 @@ pub struct RunDescriptor {
     #[serde(default)]
     pub checkpoint: Option<FileRef>,
     pub models: Models,
+    /// How the run's document tools read documents; the defaults when the
+    /// server names nothing.
+    #[serde(default)]
+    pub documents: Documents,
+}
+
+/// How a run's document tools (`document_locate`, `document_convert`) read
+/// the documents of its workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Documents {
+    /// The OCR model, a model name on the run's endpoint
+    /// ([`Models::openai_base_url`]) that reads page images: what reads a
+    /// scanned page. None: a page without a text layer cannot be read, and
+    /// the tool says so; text-layer pages need no model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocr_model: Option<String>,
+    /// Parse and render each document in a confined worker process (no
+    /// network, nothing writable, bounded memory and time) rather than in
+    /// the worker that holds the run's token. On unless the server turns it
+    /// off; where no such process can be started the document tools are not
+    /// offered.
+    #[serde(default = "isolated")]
+    pub isolate: bool,
+}
+
+fn isolated() -> bool {
+    true
+}
+
+impl Default for Documents {
+    fn default() -> Self {
+        Self {
+            ocr_model: None,
+            isolate: true,
+        }
+    }
 }
 
 /// A file the worker is about to upload.
@@ -287,6 +323,14 @@ mod tests {
         assert!(parsed.harness.is_none() && parsed.skills.is_none() && parsed.bin.is_none());
         assert_eq!(parsed.files[0].path, "front.png");
         assert!(parsed.checkpoint.is_none());
+        assert_eq!(
+            parsed.documents,
+            Documents {
+                ocr_model: None,
+                isolate: true
+            },
+            "a server that names nothing gets confined parsing and no OCR model"
+        );
         assert_eq!(
             serde_json::to_value(HeartbeatAnswer {
                 desired: Desired::Paused
