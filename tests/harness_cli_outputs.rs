@@ -138,3 +138,24 @@ fn conversations_refuses_a_directory() {
     assert_ne!(code(&out), 0);
     assert!(stderr(&out).contains("JSON-lines file"), "{}", stderr(&out));
 }
+
+/// `--outputs DIR` copies each file the run publishes to `DIR/<path>`, the
+/// path it was published under, as the run goes.
+#[test]
+fn outputs_receives_a_copy_of_every_published_file() {
+    let setup = setup();
+    let server = serve(vec![
+        Turn::Calls(vec![write("out/report.json", r#"{"ok": true}"#)]),
+        Turn::Text("done"),
+    ]);
+    let outputs = setup.out("outputs");
+    let out = run(setup
+        .subcommand("run", &fixtures().join("publish-report"), &server)
+        .args(["--approvals", "auto", "--quiet", "--outputs"])
+        .arg(&outputs));
+    assert_eq!(code(&out), 0, "{}", stderr(&out));
+    assert_eq!(
+        std::fs::read_to_string(outputs.join("out/report.json")).unwrap(),
+        r#"{"ok": true}"#
+    );
+}

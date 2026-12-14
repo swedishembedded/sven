@@ -170,6 +170,8 @@ pub(super) struct EngineRun {
     pub control_socket: Option<PathBuf>,
     /// Prices the calls the model reports no cost for.
     pub token_prices: Option<sven_sdk::TokenPrices>,
+    /// Copy each published file here.
+    pub outputs: Option<super::outputs::Outputs>,
 }
 
 /// A trace observer; see [`EngineRun::progress`].
@@ -361,6 +363,11 @@ async fn drive(
     }
     if let Some(sink) = request.item_checkpoint {
         run = run.on_item_checkpoint(move |checkpoint| sink(&checkpoint));
+    }
+    if let Some(outputs) = request.outputs.clone() {
+        run = run.on_publish(move |publication| {
+            outputs.copy(publication.files.iter().map(|f| f.path.as_str()));
+        });
     }
     if let Some(sink) = request.item_conversations {
         run = run.on_item_conversations(move |updates| sink(&updates));

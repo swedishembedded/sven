@@ -335,6 +335,11 @@ pub struct HarnessRunArgs {
     /// message; the recording keeps it).
     #[arg(long, value_name = "PATH")]
     pub control_socket: Option<PathBuf>,
+    /// Copy each file the run publishes to `DIR/<path>`, under the path it
+    /// was published as, when its task publishes it (created if missing;
+    /// regular files only, a path that escapes DIR or the workspace refused).
+    #[arg(long, value_name = "DIR")]
+    pub outputs: Option<PathBuf>,
     /// Print the result as one JSON document on stdout.
     #[arg(long)]
     pub json: bool,

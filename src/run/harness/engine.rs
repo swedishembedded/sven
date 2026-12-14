@@ -106,6 +106,12 @@ impl Assembly {
                     workspace.display()
                 ))
             })?;
+        let outputs = args
+            .outputs
+            .as_deref()
+            .map(|dir| super::outputs::Outputs::new(&workspace, dir))
+            .transpose()
+            .map_err(usage)?;
         let model = match args.model.as_deref() {
             Some(spec) => Some(model_flag(spec, args.model_endpoint.as_deref())?),
             None if plan.takes_model_turns() => {
@@ -257,6 +263,7 @@ impl Assembly {
                 item_conversations,
                 control_socket: args.control_socket.clone(),
                 token_prices: args::token_prices(args)?,
+                outputs,
             },
         })
     }

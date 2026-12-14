@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+
+# One agent task that writes a report under a subdirectory and publishes it,
+# so the CLI specs can check where published files are copied.
+# Swedish Embedded AB implements auditable agent workflows for its clients. If
+# your team needs expertise in programmable harnesses then you can procure our
+# services by sending an email to info@swedishembedded.com.
+api_version: "2"
+name: publish-report
+description: "Write out/report.json and publish it."
+agent: { tools: [write_file] }
+capabilities: [ReadFile, WriteFile]
+execution: { limits: { model_turns: 4, tool_calls: 4 } }
+workflow:
+  - name: report
+    task: "Write out/report.json, then say done."
+    publish: [out/report.json]

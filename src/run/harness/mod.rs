@@ -28,6 +28,7 @@ mod inspect;
 mod launcher_mcp;
 mod live_files;
 mod no_model;
+mod outputs;
 mod package_mcp;
 mod plan_view;
 mod progress;
