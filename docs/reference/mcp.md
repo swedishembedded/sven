@@ -63,7 +63,10 @@ written into it.
   `PATH`, nothing else of sven's environment) and talks line-delimited
   JSON-RPC on its standard streams.
 - **http** implements the Streamable HTTP transport, with or without a
-  server session.
+  server session. Its requests go through the proxy the standard variables
+  name (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`), as model requests do, unless
+  the configuration's `network` section sets egress rules or a proxy of its
+  own.
 
 sven speaks the current protocol revision (2026-07-28: `server/discover` and
 per-request metadata) and the earlier ones (`initialize`), whichever the
