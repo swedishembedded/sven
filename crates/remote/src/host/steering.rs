@@ -14,7 +14,42 @@ use sven_machines::AgentEvent;
 
 use super::{attachments, SessionActor};
 
+/// A message sent to steer the running turn, and the answer it is shown as.
+#[derive(Debug)]
+pub(super) struct Steer {
+    pub(super) answer_id: Option<String>,
+    /// Its turn asks about every call ([`Turn::ask_every_tool`](crate::approvals::Turn::ask_every_tool)).
+    pub(super) ask_every_tool: bool,
+    pub(super) input: attachments::Attached,
+}
+
 impl SessionActor {
+    /// A message that arrived while a turn runs steers that turn only when
+    /// it carries the same authority: one someone else sent never rides on
+    /// the owner's turn, nor the owner's on theirs. Otherwise it waits and
+    /// is answered as soon as the turn ends (one being stopped may still be
+    /// winding a long tool down), never refused.
+    pub(super) async fn hold_for_running_turn(&mut self, input: attachments::Attached) {
+        let same_authority = self.turn.get().ask_every_tool == self.asking_every_tool;
+        let steers = self.steering_input && same_authority && self.steer(&input).await;
+        let held = Steer {
+            answer_id: self.asking.clone(),
+            ask_every_tool: self.asking_every_tool,
+            input,
+        };
+        if steers {
+            crate::console::say!("[{}]   steering the running turn", self.short());
+            self.steering.push_back(held);
+        } else {
+            let running = self.work_log.running(std::time::Instant::now());
+            crate::console::say!(
+                "[{}]   queued behind the running turn ({running})",
+                self.short()
+            );
+            self.queued.push_back(held);
+        }
+    }
+
     /// Hands `input` to the running turn, to take at its next safe point.
     /// False when there is no live session to take it.
     pub(super) async fn steer(&self, input: &attachments::Attached) -> bool {

@@ -390,10 +390,10 @@ struct SessionActor {
     /// Messages sent to steer the running turn that it has not taken yet,
     /// oldest first: a `Steered` takes them all; the turn's end leaves them
     /// to be answered next.
-    steering: std::collections::VecDeque<Steer>,
+    steering: std::collections::VecDeque<steering::Steer>,
     /// Messages sent while a turn ran, each answered in order once the
     /// turn before it ends ([`Self::answer_queued`]).
-    queued: std::collections::VecDeque<Steer>,
+    queued: std::collections::VecDeque<steering::Steer>,
     /// Since when the agent has been at rest while a turn is still taken as
     /// running: its ending never reached the host. Past [`answers::HOLD_LIMIT`]
     /// the host ends the turn itself ([`Self::end_unheard`]).
@@ -403,15 +403,6 @@ struct SessionActor {
     scripted_model: Option<sven_model_drivers::ModelConfig>,
     events_tx: mpsc::Sender<AgentEvent>,
     events_rx: mpsc::Receiver<AgentEvent>,
-}
-
-/// A message sent to steer the running turn, and the answer it is shown as.
-#[derive(Debug)]
-struct Steer {
-    answer_id: Option<String>,
-    /// Its turn asks about every call ([`Turn::ask_every_tool`]).
-    ask_every_tool: bool,
-    input: attachments::Attached,
 }
 
 impl SessionActor {
@@ -638,33 +629,7 @@ impl SessionActor {
             self.note_mentions(&mut input.text);
         }
         if self.working {
-            // A message steers the running turn only when it carries the same
-            // authority: one someone else sent never rides on the owner's
-            // turn, nor the owner's on theirs. Otherwise it waits its turn.
-            let same_authority = self.turn.get().ask_every_tool == self.asking_every_tool;
-            if self.steering_input && same_authority && self.steer(&input).await {
-                crate::console::say!("[{}]   steering the running turn", self.short());
-                self.steering.push_back(Steer {
-                    answer_id: self.asking.clone(),
-                    ask_every_tool: self.asking_every_tool,
-                    input,
-                });
-                return;
-            }
-            // The session takes no message while its turn runs (one being
-            // stopped may still be winding a long tool down): it waits, and
-            // is answered as soon as the turn ends, never refused.
-            let running = self.work_log.running(Instant::now());
-            crate::console::say!(
-                "[{}]   queued behind the running turn ({running})",
-                self.short()
-            );
-            self.queued.push_back(Steer {
-                answer_id: self.asking.clone(),
-                ask_every_tool: self.asking_every_tool,
-                input,
-            });
-            return;
+            return self.hold_for_running_turn(input).await;
         }
         self.start_turn(self.asking.clone(), self.asking_every_tool);
         if let Err(e) = self.submit(input).await {
@@ -865,31 +830,23 @@ impl SessionActor {
     }
 
     async fn upload(&self, event: AgentEvent, answer_id: Option<String>) {
-        let event = ControlEvent::Session {
+        self.send(ControlEvent::Session {
             session_id: self.id,
             event,
             answer_id,
-        };
-        let _ = self
-            .context
-            .uploads
-            .send(Upload::Event(Box::new(event)))
-            .await;
+        })
+        .await;
     }
 
     async fn state(&mut self, state: SessionState) {
         self.working = state == SessionState::Running;
         self.activity.set_working(self.working);
         self.note_jobs_running();
-        let event = ControlEvent::SessionState {
+        self.send(ControlEvent::SessionState {
             session_id: self.id,
             state,
-        };
-        let _ = self
-            .context
-            .uploads
-            .send(Upload::Event(Box::new(event)))
-            .await;
+        })
+        .await;
     }
 }
 
