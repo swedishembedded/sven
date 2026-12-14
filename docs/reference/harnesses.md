@@ -526,6 +526,25 @@ provides none (a delegated child run has none of its own). `run.scratchpad` is
 also allowed in a file check's path, but a check resolves paths in the workspace
 and refuses one outside it.
 
+### Project instructions
+
+A harness reads no configuration, and its agents' system messages are what the
+document writes, so the instructions of the project a run works in reach an
+agent only where the document asks for them. `{{ run.project_instructions }}`
+in a prompt, a system text or a gate argument is the text of the workspace's
+project instructions file (the first of `.sven/context.md`, `AGENTS.md` and
+`CLAUDE.md`), read once when the run starts and carried by its checkpoint, so
+a resumed run reads the same text; it is empty when the workspace has none.
+A run whose file is a symbolic link or cannot be read is refused before its
+first step.
+To work under a repository's own rules:
+
+```yaml
+agent:
+  profile: coding
+  system: "{{ run.project_instructions }}"
+```
+
 ### The `gate` step
 
 A primitive of the step specification that only the lowering writes: `gate: {command, timeout, cwd, store_as, then, on_fail}`. It

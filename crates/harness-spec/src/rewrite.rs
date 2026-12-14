@@ -49,7 +49,7 @@ pub(super) const FAILURE_FIELDS: [&str; 8] = [
 ];
 
 /// The values the host provides a run, readable as `run.<name>`.
-const RUN_VALUES: [&str; 2] = ["trajectory_file", "scratchpad"];
+const RUN_VALUES: [&str; 3] = ["trajectory_file", "scratchpad", "project_instructions"];
 
 /// What a repair prompt's `failure.*` refers to.
 pub(super) struct FailureView {
@@ -242,7 +242,8 @@ impl Scope<'_> {
                 }
                 _ => Err(self.invalid(
                     path,
-                    "can only read `run.trajectory_file` and `run.scratchpad`",
+                    "can only read `run.trajectory_file`, `run.scratchpad` and \
+                     `run.project_instructions`",
                 )),
             },
             "failure" => self.map_failure(path),

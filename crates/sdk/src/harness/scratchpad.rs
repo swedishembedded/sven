@@ -107,6 +107,7 @@ impl Scratchpad {
             scratchpad: Some(self.dir.to_string_lossy().into_owned()),
             trajectory_file: reads_trajectory
                 .then(|| self.trajectory_file().to_string_lossy().into_owned()),
+            project_instructions: None,
         }
     }
 }

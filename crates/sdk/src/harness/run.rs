@@ -351,6 +351,13 @@ impl HarnessRun {
         })?;
         let reads_trajectory = sven_harness_runtime::plan_reads_trajectory(&self.plan);
         self.run_values = scratch.run_values(reads_trajectory);
+        // Read once, when the run starts: a resumed run keeps the text its
+        // checkpoint carries.
+        if fresh.is_some() && sven_harness_runtime::plan_reads_project_instructions(&self.plan) {
+            self.run_values.project_instructions = Some(project_instructions(
+                runtime_ctx.project_context_file.as_deref(),
+            )?);
+        }
         if let Some(restored) = resumed.as_mut() {
             // A resumed run continues in the directory it now has, which is
             // the recorded one unless the host chose another.
@@ -730,5 +737,25 @@ impl HarnessRun {
             live_trajectory::write_final(&scratch.trajectory_file(), self.trajectory_with_images());
         }
         Ok(outcome)
+    }
+}
+
+/// The text of the project instructions file `file`, empty without one: what
+/// `{{ run.project_instructions }}` reads. A symbolic link is refused: the
+/// workspace may be written by someone the host does not trust, and the
+/// host's own files must not become the agent's instructions.
+fn project_instructions(file: Option<&std::path::Path>) -> Result<String, CallError> {
+    match file {
+        None => Ok(String::new()),
+        Some(file) if file.is_symlink() => Err(CallError::Precondition(format!(
+            "the project instructions {} are a symbolic link",
+            file.display()
+        ))),
+        Some(file) => std::fs::read_to_string(file).map_err(|e| {
+            CallError::Precondition(format!(
+                "the project instructions {} cannot be read: {e}",
+                file.display()
+            ))
+        }),
     }
 }

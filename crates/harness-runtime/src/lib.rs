@@ -42,7 +42,9 @@ pub use registry::HarnessRegistry;
 pub use run::agent_loop::AgentLoop;
 pub use run::approval::{HeldCall, HeldGate};
 pub use run::budget::Ceiling;
-pub use run::host_values::{apply_to_snapshot, plan_reads_scratchpad, RunValues};
+pub use run::host_values::{
+    apply_to_snapshot, plan_reads_project_instructions, plan_reads_scratchpad, RunValues,
+};
 pub use run::iteration::{ItemStatus, IterationState, WorkItem};
 pub use run::{
     step_call_id, ChildRun, Counts, HarnessRunData, HarnessRunState, Inflight, StepRecord,

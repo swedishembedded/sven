@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the host provides a run, readable in its templates as `run.<name>`.
 //!
-//! The run's private directory (`run.scratchpad`) and the file the host writes
-//! its trajectory to (`run.trajectory_file`) are decided outside the machine.
+//! The run's private directory (`run.scratchpad`), the file the host writes
+//! its trajectory to (`run.trajectory_file`) and the instructions of the
+//! project the run works in (`run.project_instructions`) are decided outside
+//! the machine.
 //! They reach the run once, as the `run` fact of its state when it starts, so
 //! a checkpoint carries them and a resumed run reads the same values. A host
 //! that resumes into another place patches the snapshot before the machine
@@ -25,6 +27,7 @@ use super::{HarnessRunData, HarnessRunState};
 pub(crate) const RUN_FACT: &str = "run";
 pub(crate) const TRAJECTORY_FILE: &str = "trajectory_file";
 const SCRATCHPAD: &str = "scratchpad";
+const PROJECT_INSTRUCTIONS: &str = "project_instructions";
 
 /// The values a host provides a run; each is absent until the host gives it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -34,6 +37,10 @@ pub struct RunValues {
     /// The file the host writes the run's trajectory to before a gate that
     /// reads it runs.
     pub trajectory_file: Option<String>,
+    /// The text of the workspace's project instructions (`AGENTS.md` and its
+    /// alternatives), empty when it has none; read when the run starts, for
+    /// a plan that reads it.
+    pub project_instructions: Option<String>,
 }
 
 impl RunValues {
@@ -46,6 +53,7 @@ impl RunValues {
         Self {
             scratchpad: text(SCRATCHPAD),
             trajectory_file: text(TRAJECTORY_FILE),
+            project_instructions: text(PROJECT_INSTRUCTIONS),
         }
     }
 
@@ -54,6 +62,7 @@ impl RunValues {
         for (key, value) in [
             (SCRATCHPAD, &self.scratchpad),
             (TRAJECTORY_FILE, &self.trajectory_file),
+            (PROJECT_INSTRUCTIONS, &self.project_instructions),
         ] {
             if let Some(text) = value {
                 fact.insert(key.to_string(), json!(text));
@@ -70,6 +79,10 @@ impl RunValues {
         }
         if over.trajectory_file.is_some() {
             self.trajectory_file.clone_from(&over.trajectory_file);
+        }
+        if over.project_instructions.is_some() {
+            self.project_instructions
+                .clone_from(&over.project_instructions);
         }
         self
     }
@@ -160,8 +173,20 @@ impl HarnessRunData {
 /// then has to provide the directory.
 #[must_use]
 pub fn plan_reads_scratchpad(plan: &HarnessPlan) -> bool {
+    plan_reads(plan, SCRATCHPAD)
+}
+
+/// `true` when a template of `plan` reads `{{ run.project_instructions }}`:
+/// the host then reads the workspace's project instructions when the run
+/// starts.
+#[must_use]
+pub fn plan_reads_project_instructions(plan: &HarnessPlan) -> bool {
+    plan_reads(plan, PROJECT_INSTRUCTIONS)
+}
+
+fn plan_reads(plan: &HarnessPlan, value: &str) -> bool {
     // Any step may read it (prompts, system texts, gates), so the check is
     // over the whole plan rather than over one kind of step.
     serde_json::to_string(&plan.steps)
-        .is_ok_and(|text| text.contains(&format!("facts.{RUN_FACT}.{SCRATCHPAD}")))
+        .is_ok_and(|text| text.contains(&format!("facts.{RUN_FACT}.{value}")))
 }

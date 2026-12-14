@@ -42,6 +42,7 @@ mod harness_host_policy;
 mod harness_imports;
 mod harness_item_checkpoints;
 mod harness_item_conversations;
+mod harness_project_instructions;
 mod harness_publish;
 mod harness_questions;
 mod harness_reasoning;
