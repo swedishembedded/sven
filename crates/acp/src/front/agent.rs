@@ -158,6 +158,10 @@ impl agent_client_protocol::Agent for HostFront {
             ),
         };
         meta.insert("sven.host".into(), state);
+        meta.insert(
+            super::EXTENSIONS_META_KEY.into(),
+            serde_json::json!(super::ADVERTISED_EXTENSIONS),
+        );
         let methods = if self.sign_in.is_some() {
             vec![AuthMethod::Agent(
                 AuthMethodAgent::new(SIGN_IN_METHOD, "Sign in to sven")
@@ -365,6 +369,33 @@ impl agent_client_protocol::Agent for HostFront {
             }
         }
         match &*args.method {
+            super::STEER_METHOD => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Params {
+                    session_id: Uuid,
+                    text: String,
+                }
+                let params: Params = serde_json::from_str(args.params.get())
+                    .map_err(|e| Error::invalid_params().data(e.to_string()))?;
+                if params.text.trim().is_empty() {
+                    return Err(Error::invalid_params().data("a steer needs text"));
+                }
+                if !self
+                    .shared
+                    .borrow()
+                    .running
+                    .contains_key(&params.session_id)
+                {
+                    return Err(Error::invalid_request().data("no turn runs in this session"));
+                }
+                self.host()?
+                    .server()
+                    .steer_conversation(params.session_id, &params.text, Uuid::new_v4())
+                    .await
+                    .map_err(|e| super::refusal::error_of(&e))?;
+                return done();
+            }
             super::VOICE_START_METHOD => {
                 let params: super::voice::StartParams =
                     serde_json::from_str(args.params.get()).map_err(|_| Error::invalid_params())?;

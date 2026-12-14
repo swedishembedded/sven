@@ -172,6 +172,30 @@ async fn a_message_names_its_request_and_answers_the_answer_it_opened() {
     assert_eq!(sent["text"], "hello");
 }
 
+/// The literal body of a steering message, as a server reads it.
+#[tokio::test]
+async fn a_steering_message_says_so() {
+    let id: Uuid = CONVERSATION.parse().unwrap();
+    let route = path(format!("/api/conversations/{id}/messages"));
+    let server = mock(HashMap::from([(
+        route,
+        VecDeque::from([json(202, r#"{}"#)]),
+    )]));
+    let client = RemoteClient::new(&format!("{}/api", server.base), "machine-key").unwrap();
+    let request: Uuid = "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10".parse().unwrap();
+    client
+        .steer_conversation(id, "use the other file", request)
+        .await
+        .unwrap();
+    let bodies = server.bodies.lock().unwrap();
+    let sent: serde_json::Value = serde_json::from_str(bodies.last().unwrap()).unwrap();
+    assert_eq!(
+        sent,
+        serde_json::json!({ "text": "use the other file",
+            "request_id": "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10", "steer": true })
+    );
+}
+
 #[tokio::test]
 async fn the_model_catalogue_is_relayed_as_the_server_wrote_it() {
     let catalogue = r#"{"models":["a","b"],"defaultModel":"a","autoMode":true}"#;

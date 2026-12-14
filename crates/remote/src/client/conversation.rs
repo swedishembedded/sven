@@ -233,12 +233,41 @@ impl RemoteClient {
         if !attachments.is_empty() {
             body["attachments"] = serde_json::json!(attachments);
         }
+        self.post_message(id, &body).await
+    }
+
+    /// Sends `text` into the turn running in conversation `id`, to steer it:
+    /// the server hands it to the host as a steering input, which the turn
+    /// takes at its next safe point and records as the person's message
+    /// there. Answers the id of the answer it opened, as
+    /// [`Self::send_to_conversation`] does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::send_to_conversation`]; a server that does not steer
+    /// refuses it as a message to a busy conversation.
+    pub async fn steer_conversation(
+        &self,
+        id: Uuid,
+        text: &str,
+        request_id: Uuid,
+    ) -> anyhow::Result<Option<Uuid>> {
+        let body = serde_json::json!({ "text": text, "request_id": request_id, "steer": true });
+        self.post_message(id, &body).await
+    }
+
+    /// Posts `body` as a message of conversation `id`.
+    async fn post_message(
+        &self,
+        id: Uuid,
+        body: &serde_json::Value,
+    ) -> anyhow::Result<Option<Uuid>> {
         let response = self
             .http
             .post(self.url(&conversation_messages_endpoint(id)))
             .bearer_auth(&self.token)
             .timeout(REQUEST_TIMEOUT)
-            .json(&body)
+            .json(body)
             .send()
             .await?;
         if !response.status().is_success() {

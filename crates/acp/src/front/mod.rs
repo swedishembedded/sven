@@ -84,6 +84,18 @@ pub const HOST_STOP_METHOD: &str = "sven/host/stop";
 /// Request: lend the host's sessions this client's tools while it is
 /// connected (`{name, server, preload}`; `server` absent withdraws them).
 pub const ENVIRONMENT_TOOLS_METHOD: &str = "sven/environment/tools";
+/// Request: steer the turn running in a session (`{sessionId, text}`,
+/// answered `{}`): the server hands the text to the turn, which takes it at
+/// its next safe point and records it as the person's message. An error when
+/// no turn this client started runs there.
+pub const STEER_METHOD: &str = "sven/conversation/steer";
+/// The `initialize` `_meta` key listing the extension methods this front
+/// answers, by their wire names (with ACP's leading `_`).
+pub const EXTENSIONS_META_KEY: &str = "sven.extensions";
+/// What [`EXTENSIONS_META_KEY`] lists: only methods whose answer the front
+/// can back. Capabilities, requirements and specifications wait for a
+/// service read the front can relay.
+pub const ADVERTISED_EXTENSIONS: [&str; 1] = ["_sven/conversation/steer"];
 /// Request: answer a session's next messages with this model
 /// (`{sessionId, model}`); the server keeps it as the conversation's model.
 pub const SET_MODEL_METHOD: &str = "sven/set_model";

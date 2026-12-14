@@ -21,6 +21,16 @@ writer, read by `sven rc show [--follow]`.
 
 ## Not started (outside this release)
 
+- **Capabilities, requirements and specifications for an editor** (IDE-010,
+  IDE-005, IDE-003). The ACP front advertises in `sven.extensions` only what it
+  answers: `_sven/conversation/steer`. `_sven/capabilities`,
+  `_sven/requirements {sessionId}` and `_sven/specification {sessionId, id}`
+  wait for a service read the front can relay (a capability list, a
+  conversation's specification record), or a generic MCP shape an attached
+  server offers; neither exists to back them today.
+- **Steering a turn another client started.** The front steers only a turn
+  it is waiting on; it does not learn of turns started elsewhere.
+
 - Tools an editor lends (`sven/environment/tools`) reach a session when it
   opens; the router reopens the sessions that are idle when the set
   changes, so one that is opening or running a turn at that moment keeps

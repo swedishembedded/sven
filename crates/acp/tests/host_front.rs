@@ -90,14 +90,32 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
                     tokio::task::spawn_local(f);
                 });
             tokio::task::spawn_local(io);
-            conn.initialize(InitializeRequest::new(ProtocolVersion::V1))
+            let hello = conn
+                .initialize(InitializeRequest::new(ProtocolVersion::V1))
                 .await
                 .unwrap();
+            // The extension methods the front answers, by wire name.
+            assert_eq!(
+                hello.meta.as_ref().unwrap()["sven.extensions"],
+                serde_json::json!(["_sven/conversation/steer"])
+            );
             let session = conn
                 .new_session(NewSessionRequest::new(std::env::temp_dir()))
                 .await
                 .unwrap()
                 .session_id;
+            // Steering a session where no turn runs is refused.
+            let raw = serde_json::value::to_raw_value(
+                &serde_json::json!({"sessionId": session.0, "text": "use the other file"}),
+            )
+            .unwrap();
+            assert!(conn
+                .ext_method(agent_client_protocol::ExtRequest::new(
+                    sven_acp::front::STEER_METHOD,
+                    raw.into(),
+                ))
+                .await
+                .is_err());
             // The person picks a model in the editor's picker.
             let raw = serde_json::value::to_raw_value(
                 &serde_json::json!({"sessionId": session.0, "model": "picked-model"}),

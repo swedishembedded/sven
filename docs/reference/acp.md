@@ -144,6 +144,14 @@ answers the server's model catalogue as its own interface presents it;
 `sven/set_model` `{sessionId, model}` names the model the session's next
 messages go with, which the server keeps as the conversation's model, as
 when the person picks it in its own interface.
+`sven/conversation/steer` `{sessionId, text}` (answered `{}`) sends the text
+into the turn this client started and is still waiting on, as the person's
+steering message: the server hands it to the host, the turn takes it at its
+next safe point and records it as a message of the conversation; with no such
+turn the request is an error, and a server that does not steer refuses it as a
+message to a busy conversation. The `initialize` response lists the extension
+requests the front answers, by wire name, in `_meta["sven.extensions"]`
+(`["_sven/conversation/steer"]`).
 `sven/cancel_tool` stops one call, as for `sven acp serve`.
 
 An agent's question (its `ask_question` tool) is put to whoever has the
