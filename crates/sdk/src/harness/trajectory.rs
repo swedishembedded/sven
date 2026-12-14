@@ -213,7 +213,9 @@ impl HarnessRun {
         &self,
     ) -> Option<(atif::Trajectory, Vec<TrajectoryImage>)> {
         let evidence = self.evidence.as_ref()?;
-        Some(build_trajectory(evidence, &self.plan, &self.run_id))
+        let (mut trajectory, images) = build_trajectory(evidence, &self.plan, &self.run_id);
+        super::usage_record::stamp(&mut trajectory, self.usage_record.as_ref());
+        Some((trajectory, images))
     }
 
     /// The image files the run's trajectories refer to (the attachments of a

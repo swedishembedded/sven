@@ -92,6 +92,8 @@ pub struct HarnessRun {
     scratchpad_choice: Option<std::path::PathBuf>,
     /// What the host provided the run, known once it executes.
     pub(super) run_values: RunValues,
+    /// What the run's records may be used for, when the host said.
+    pub(super) usage_record: Option<super::UsageRecord>,
 }
 
 struct RestoredMachine {
@@ -170,6 +172,7 @@ impl HarnessRun {
             keep_trajectory_file: false,
             scratchpad_choice: None,
             run_values: RunValues::default(),
+            usage_record: None,
         }
     }
 

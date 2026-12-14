@@ -47,6 +47,7 @@ mod run;
 mod run_support;
 mod scratchpad;
 mod trajectory;
+mod usage_record;
 
 pub use conversations::{read_conversations, NamedConversation};
 pub use handoff::Publication;
@@ -55,6 +56,7 @@ pub use record::{HarnessRecording, HarnessReplay};
 pub use run::{HarnessFailure, HarnessOutcome, HarnessRun};
 pub use sven_session_store::trace_images::TrajectoryImage;
 pub use trajectory::{write_trajectory_images, Correction, RefusedMessage};
+pub use usage_record::UsageRecord;
 
 /// Compiles a bare harness document offline, exactly as
 /// [`Engine::load_harness_from_str`] would, without an engine or a

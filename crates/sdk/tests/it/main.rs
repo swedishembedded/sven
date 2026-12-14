@@ -54,6 +54,7 @@ mod harness_stress;
 mod harness_system_variants;
 mod harness_trajectory_metrics;
 mod harness_truncated;
+mod harness_usage_record;
 mod harness_watchdog;
 mod harness_workspace;
 mod history;

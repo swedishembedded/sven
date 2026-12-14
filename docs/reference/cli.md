@@ -260,6 +260,11 @@ be stored; its summary then names none. Usage is not reported: the server that
 hands the worker its model endpoint measures it. A server of revision 1 is sent
 none of this.
 
+The descriptor's optional `usage_record: {training, terms}` says what the party
+the run works for allowed its records to be used for; the worker writes it into
+the run's trajectory as `extra.sven.usage_record` when the run executes, and a
+run without one grants no use beyond itself.
+
 Run options (`run` and `resume`): `--input JSON` or `--input-file FILE`;
 required: `--workspace DIR`, `--model SPEC`, `--model-endpoint URL` (both left
 out by a harness whose plan asks no model) and

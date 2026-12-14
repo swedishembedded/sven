@@ -73,7 +73,7 @@ pub use gates::HumanGate;
 pub use harness::{
     compile_harness, read_conversations, write_trajectory_images, ConversationUpdate, Correction,
     Harness, HarnessCheckpoint, HarnessFailure, HarnessOutcome, HarnessRecording, HarnessReplay,
-    HarnessRun, NamedConversation, Publication, RefusedMessage, TrajectoryImage,
+    HarnessRun, NamedConversation, Publication, RefusedMessage, TrajectoryImage, UsageRecord,
 };
 pub use memory_scope::MemoryScope;
 pub use method::{Method, Strategy, DEFAULT_MAX_REPAIRS, REPAIR_EXCERPT_BYTES};

@@ -187,6 +187,21 @@ pub struct RunDescriptor {
     /// server names nothing.
     #[serde(default)]
     pub documents: Documents,
+    /// What the party the run works for allowed the run's records to be used
+    /// for, written into the run's trajectory (`extra.sven.usage_record`)
+    /// when it executes. None: no use beyond the run is granted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_record: Option<UsageRecord>,
+}
+
+/// What a run's records may be used for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageRecord {
+    /// The records may be used to train models.
+    pub training: bool,
+    /// The server's reference for the terms that granted it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms: Option<String>,
 }
 
 /// How a run's document tools (`document_locate`, `document_convert`) read
@@ -404,6 +419,7 @@ mod tests {
             },
             "a server that names nothing gets confined parsing and no OCR model"
         );
+        assert!(parsed.usage_record.is_none(), "no record grants no use");
         assert_eq!(
             serde_json::to_value(HeartbeatAnswer {
                 desired: Desired::Paused
@@ -541,10 +557,26 @@ mod tests {
             "skills": "package/skills",
             "bin": "package/bin",
             "inputs": { "printer": { "package": "package/printers/a1" } },
-            "models": { "openai_base_url": "https://s/v1", "default": "m" }
+            "models": { "openai_base_url": "https://s/v1", "default": "m" },
+            "documents": { "ocr_model": "page-reader", "isolate": false },
+            "usage_record": { "training": true, "terms": "t-7" }
         }))
         .unwrap();
         assert_eq!(parsed.package_format, PackageFormat::Tar);
+        assert_eq!(
+            parsed.documents,
+            Documents {
+                ocr_model: Some("page-reader".into()),
+                isolate: false
+            }
+        );
+        assert_eq!(
+            parsed.usage_record,
+            Some(UsageRecord {
+                training: true,
+                terms: Some("t-7".into())
+            })
+        );
         assert_eq!(parsed.models.media_base_url, None);
         assert_eq!(parsed.harness.as_deref(), Some("package/harness.yaml"));
         assert_eq!(parsed.skills.as_deref(), Some("package/skills"));

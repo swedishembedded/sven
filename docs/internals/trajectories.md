@@ -105,6 +105,12 @@ also lost events replaces the whole record and takes every request off its step.
 - **The training record** is a consumer's projection of capture plus verdict. An application
   decides what it admits; a trajectory that marks itself incomplete or compacted is not
   something a projection of whole conversations can use.
+- **Permission** to use a record travels with it. A harness run whose host knew what the
+  party it worked for allowed carries it in the root `extra.sven.usage_record`:
+  `{"training": true|false, "terms": "<the host's reference for the terms>"}`, written from
+  what the host gave the run when it executed (`HarnessRun::with_usage_record`; a served run
+  takes it from its descriptor's `usage_record`). A trajectory without one grants nothing: an
+  application that trains models admits it only where `training` is `true`.
 
 ## Compaction is marked, never hidden
 

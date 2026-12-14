@@ -448,6 +448,12 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
         .on_publish(move |publication| {
             let _ = sink.send(publication);
         });
+    if let Some(usage) = &descriptor.usage_record {
+        run = run.with_usage_record(sven_sdk::UsageRecord {
+            training: usage.training,
+            terms: usage.terms.clone(),
+        });
+    }
     let outcome = run
         .execute(RunOptions::new().suspend_on(suspend).cancel(cancel))
         .await;
@@ -691,6 +697,8 @@ workflow:
         documents: Option<Value>,
         /// The protocol revision the server speaks; 1 when unset.
         revision: u64,
+        /// The descriptor's `usage_record`, when it names one.
+        usage_record: Option<Value>,
         calls: Vec<String>,
         store: BTreeMap<String, Vec<u8>>,
         commits: Vec<Value>,
@@ -794,6 +802,9 @@ workflow:
                                 if state.media {
                                     descriptor["models"]["media_base_url"] =
                                         json!(format!("{base}/v1"));
+                                }
+                                if let Some(usage) = &state.usage_record {
+                                    descriptor["usage_record"] = usage.clone();
                                 }
                                 if let Some(documents) = &state.documents {
                                     descriptor["documents"] = documents.clone();
@@ -1143,6 +1154,7 @@ workflow:
         let state = Arc::new(Mutex::new(Server {
             tar: true,
             revision: 2,
+            usage_record: Some(json!({ "training": true, "terms": "t-7" })),
             ..Server::default()
         }));
         assert_eq!(worker(&state).await, WorkEnd::Finished);
@@ -1182,6 +1194,11 @@ workflow:
         let trajectory: Value =
             serde_json::from_slice(&state.store["record-trajectory.json"]).unwrap();
         assert!(trajectory["schema_version"].is_string(), "{trajectory}");
+        assert_eq!(
+            trajectory["extra"]["sven"]["usage_record"],
+            json!({ "training": true, "terms": "t-7" }),
+            "the descriptor's usage record is in the run's trajectory"
+        );
         assert!(!state.store["record-audit.jsonl"].is_empty());
         assert_eq!(
             state.commits[0]["files"],
