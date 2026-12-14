@@ -3,7 +3,7 @@
 
 # Harness samples
 
-Thirteen programmable harnesses, each a data directory: a workflow document
+Fourteen programmable harnesses, each a data directory: a workflow document
 (`api_version: "2"`) and its README, with nothing to compile. The table lists
 them from the simplest to the most involved. They are judged by running them:
 `sven harness validate` checks that each one compiles (the repository's
@@ -23,6 +23,7 @@ repair, loops, resume, replay) is tested in `sven-harness-spec`,
 | [embedded-hardening](embedded-hardening/) | the whole pipeline on a disposable embedded C repository: bootstrap, plan, checkpointed modules, coverage `until`, architecture, production; gcov, clang-tidy, a pinned check |
 | [reviewed-change](reviewed-change/) | a package: a workflow that imports another and `use`s it as a task, with the call checked against its interface and its limits shared |
 | [planner-worker](planner-worker/) | three roles: a planner answering in a schema, a worker with tools, a supervisor checked by a gate; each decoded its own way, in conversations of their own |
+| [document-extraction](document-extraction/) | a defined result from one document: the document tools under a declared tool list, a `json` input held to a schema, and two trusted gates kept in the package (`package_dir`), one of which reads the document's text layer again to find every quote on the page it names |
 | [verified-task](verified-task/) | a task, a command gate whose exit status decides, bounded repair, a success condition with a coverage threshold |
 | [short-film](short-film/) | a film from one premise: a planner's shot list as a typed variable, each shot rendered by a video model and checked by a trusted command, progress that survives a restart without paying twice, and the shots joined in order by the executor |
 | [ref2va](ref2va/) | a clip rendered from a character image by a video model with no model turn at all: check tasks only, the render a trusted `sven media generate` that reattaches to its job or answers the clip already made, the result checked exactly by `sven media probe` and published |

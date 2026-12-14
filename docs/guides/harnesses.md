@@ -378,7 +378,7 @@ its scratchpad and prints the path. No sven configuration is read.
 
 ## Samples tour
 
-[samples/harnesses](../../samples/harnesses) holds twelve workflows, each a data
+[samples/harnesses](../../samples/harnesses) holds fourteen workflows, each a data
 directory with its README:
 
 | Sample | What it shows |
@@ -391,6 +391,7 @@ directory with its README:
 | `planner-worker` | a model-only planner answering in a schema, a tool-using worker and a model-only supervisor behind a gate, each with its own sampling and thinking settings |
 | `reviewed-change` | a package: one workflow imports another (`imports:`) and runs it as a task (`use:`), the call checked at compile time and the child spending under the caller's limits |
 | `module-sweep` | a `for_each` over a frozen backlog and an `until` on a coverage figure; a suspension resumes at the module it was on |
+| `document-extraction` | fields extracted from one document with the document tools, a `json` input held to a schema, and trusted gates in the package that check each value's page and quote against the document's own text layer |
 | `verified-task` | a command gate whose exit status decides, bounded repair, a coverage threshold in the success condition |
 | `embedded-hardening` | the full pipeline on a disposable embedded C repository: bootstrap, plan, a checkpointed `for_each` over modules, coverage `until` 90 percent, architecture, production; real gcov and clang-tidy gates, a pinned check, a live-run recipe |
 | `short-film` | a film from one premise: a planner's shot list as a typed variable, each shot rendered by a video model (`--media-endpoint`) and checked by `sven media probe`, the shots joined in order by `sven media join` |
