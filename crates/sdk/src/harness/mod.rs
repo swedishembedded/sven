@@ -222,7 +222,8 @@ impl Harness {
     }
 
     /// Whether `inputs` satisfies the plan's declared inputs: every
-    /// declared name present with a value of the declared type.
+    /// required name present, and every value given of the declared type and
+    /// satisfying its schema.
     ///
     /// # Errors
     ///
@@ -239,11 +240,13 @@ impl Harness {
         let mut problems = Vec::new();
         for (name, input) in declared {
             match object.get(name) {
-                None => problems.push(format!("missing input `{name}`")),
-                Some(value) if !input.ty.matches(value) => {
-                    problems.push(format!("`{name}` must be {}", io_type_word(&input.ty)))
+                None if input.required => problems.push(format!("missing input `{name}`")),
+                None => {}
+                Some(value) => {
+                    if let Err(why) = input.check(value) {
+                        problems.push(format!("`{name}` {why}"));
+                    }
                 }
-                Some(_) => {}
             }
         }
         if problems.is_empty() {
@@ -251,6 +254,22 @@ impl Harness {
         } else {
             Err(CallError::Precondition(problems.join("; ")))
         }
+    }
+
+    /// `inputs` with every optional input it does not give set to its
+    /// default (`null` without one), so templates and the checkpoint read
+    /// the values the run ran with.
+    fn with_defaults(&self, mut inputs: Value) -> Value {
+        if let (Some(declared), Value::Object(object)) = (&self.plan.inputs, &mut inputs) {
+            for (name, input) in declared {
+                if !object.contains_key(name) {
+                    if let Some(value) = input.absent_value() {
+                        object.insert(name.clone(), value);
+                    }
+                }
+            }
+        }
+        inputs
     }
 
     /// Starts a run of this harness with `inputs`.
@@ -264,6 +283,7 @@ impl Harness {
     /// plan.
     pub fn start(&self, inputs: Value) -> Result<HarnessRun, CallError> {
         self.validate_inputs(&inputs)?;
+        let inputs = self.with_defaults(inputs);
         let bundle = match &self.source {
             HarnessSource::Bundle(bundle) => Some(Arc::new(bundle.clone())),
             HarnessSource::Document(_) => None,
@@ -313,17 +333,6 @@ impl Harness {
             checkpoint.snapshot,
             checkpoint.run_id,
         ))
-    }
-}
-
-/// The plan's declared input types, in words a caller can act on.
-fn io_type_word(ty: &sven_harness_spec::IOType) -> &'static str {
-    match ty {
-        sven_harness_spec::IOType::String => "a string",
-        sven_harness_spec::IOType::File => "a workspace-relative file path",
-        sven_harness_spec::IOType::Number => "a number",
-        sven_harness_spec::IOType::Boolean => "a boolean",
-        sven_harness_spec::IOType::Json => "any JSON value",
     }
 }
 

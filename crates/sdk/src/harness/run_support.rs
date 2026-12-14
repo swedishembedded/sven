@@ -271,6 +271,37 @@ pub(super) fn named_mcp_servers(
         .collect()
 }
 
+/// `result` held to the schemas of the plan's declared outputs: a returned
+/// output that does not satisfy its schema fails the run with
+/// `invalid_output`, so a caller never receives a value of the wrong shape.
+pub(super) fn check_outputs(
+    plan: &sven_harness_spec::HarnessPlan,
+    result: Result<Value, HarnessFailure>,
+) -> Result<Value, HarnessFailure> {
+    let (Ok(Value::Object(returned)), Some(declared)) = (&result, &plan.outputs) else {
+        return result;
+    };
+    let problems: Vec<String> = declared
+        .iter()
+        .filter(|(_, output)| output.schema.is_some())
+        .filter_map(|(name, output)| {
+            let value = returned.get(name)?;
+            output
+                .check(value)
+                .err()
+                .map(|why| format!("output `{name}` {why}"))
+        })
+        .collect();
+    if problems.is_empty() {
+        result
+    } else {
+        Err(HarnessFailure {
+            code: "invalid_output".into(),
+            message: problems.join("; "),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::named_mcp_servers;

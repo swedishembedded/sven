@@ -281,12 +281,19 @@ fn object_schema(declared: Option<&BTreeMap<String, InputValue>>, undeclared: Va
         if let Some(description) = &field.description {
             schema.insert("description".into(), json!(description));
         }
-        properties.insert(name.clone(), Value::Object(schema));
+        if let Some(default) = &field.default {
+            schema.insert("default".into(), default.clone());
+        }
+        let mut schema = Value::Object(schema);
+        if let Some(declared) = &field.schema {
+            schema = json!({ "allOf": [schema, declared] });
+        }
+        properties.insert(name.clone(), schema);
     }
     json!({
         "type": "object",
         "properties": properties,
-        "required": fields.keys().collect::<Vec<_>>(),
+        "required": fields.iter().filter(|(_, f)| f.required).map(|(name, _)| name).collect::<Vec<_>>(),
         "additionalProperties": false,
     })
 }

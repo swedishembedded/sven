@@ -749,8 +749,9 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
                     (
                         name.clone(),
                         InputValue {
-                            ty: decl.ty.clone(),
                             description: decl.description.clone(),
+                            schema: decl.schema.clone(),
+                            ..InputValue::of(decl.ty.clone())
                         },
                     )
                 })

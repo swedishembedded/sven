@@ -12,11 +12,12 @@ serde_yaml = { workspace = true }
 sha2       = { workspace = true }
 base64     = { workspace = true }
 thiserror  = { workspace = true }
+# A declared input or output may name the JSON Schema its value satisfies.
+jsonschema = { version = "0.49", default-features = false }
 
 [dev-dependencies]
 # The tests compile plans written in the step language (`testing`).
 sven-harness-spec = { path = ".", features = ["testing"] }
-jsonschema = { version = "0.49", default-features = false }
 tempfile = { workspace = true }
 
 [features]

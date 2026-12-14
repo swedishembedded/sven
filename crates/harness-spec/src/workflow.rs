@@ -96,6 +96,10 @@ pub struct OutputDecl {
     /// Human documentation.
     #[serde(default)]
     pub description: Option<String>,
+    /// For a `json` output, the JSON Schema its value must satisfy when the
+    /// run returns.
+    #[serde(default)]
+    pub schema: Option<Value>,
 }
 
 /// The tool profile the host must provide for agent tasks.

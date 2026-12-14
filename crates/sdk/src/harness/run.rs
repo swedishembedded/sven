@@ -695,7 +695,8 @@ impl HarnessRun {
             &self.run_id,
             &mut observed,
         );
-        let result = outcome_of(&report.state_label, report.ctx.fact(OUTCOME_FACT));
+        let result = outcome_of(&report.state_label, report.ctx.fact(OUTCOME_FACT))
+            .map(|result| super::run_support::check_outputs(&self.plan, result));
         let state_label = report.state_label.clone();
         if stopped.is_none() && result.is_none() {
             return match failure {

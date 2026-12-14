@@ -95,7 +95,10 @@
           "additionalProperties": false,
           "properties": {
             "type": { "$ref": "#/$defs/io_type" },
-            "description": { "type": "string" }
+            "description": { "type": "string" },
+            "required": { "type": "boolean", "description": "Inputs only. false: a run may leave it out; it is then null, or its default." },
+            "default": { "description": "Inputs only. The value it takes when a run leaves it out; makes it optional." },
+            "schema": { "type": "object", "description": "A json field only: the JSON Schema its value must satisfy." }
           }
         }
       ]
@@ -107,7 +110,8 @@
       "properties": {
         "type": { "$ref": "#/$defs/io_type" },
         "value": { "description": "The output's value; strings are templates over inputs and task outputs." },
-        "description": { "type": "string" }
+        "description": { "type": "string" },
+        "schema": { "type": "object", "description": "A json output only: the JSON Schema its value must satisfy when the run returns; a value that does not fails the run with invalid_output." }
       }
     },
     "capability": {

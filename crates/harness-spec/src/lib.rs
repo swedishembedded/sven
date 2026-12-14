@@ -30,6 +30,7 @@ mod error;
 mod expr;
 mod gate_command;
 mod gate_steps;
+mod io_check;
 mod iterate;
 mod lower;
 mod lower_body;

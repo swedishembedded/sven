@@ -44,6 +44,19 @@ pub(super) fn validate(w: &WorkflowSpec) -> Result<(), HarnessError> {
         return Err(invalid("`workflow` needs at least one task".into()));
     }
     validate_execution(w)?;
+    let outputs = w.outputs.as_ref().map(|outputs| {
+        outputs
+            .iter()
+            .map(|(name, decl)| {
+                let field = crate::steps::InputValue {
+                    schema: decl.schema.clone(),
+                    ..crate::steps::InputValue::of(decl.ty.clone())
+                };
+                (name.clone(), field)
+            })
+            .collect()
+    });
+    crate::io_check::validate_declared(w.inputs.as_ref(), outputs.as_ref())?;
     validate_agent_tools(w)?;
     validate_decoding(
         w,

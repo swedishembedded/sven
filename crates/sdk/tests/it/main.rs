@@ -40,6 +40,7 @@ mod harness_empty_reply;
 mod harness_gate_inputs;
 mod harness_host_policy;
 mod harness_imports;
+mod harness_io_contract;
 mod harness_item_checkpoints;
 mod harness_item_conversations;
 mod harness_project_instructions;

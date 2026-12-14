@@ -114,13 +114,36 @@ impl std::fmt::Display for CapabilityName {
 /// A declared input or output: a name and its type.
 ///
 /// Accepts both the shorthand form (`result: string`) and the explicit form
-/// (`result: {type: string, description: ...}`).
+/// (`result: {type: string, description: ...}`). An input may be optional
+/// (`required: false`, or a `default`), and a `json` input or output may name
+/// the JSON Schema its value must satisfy (`schema`); see [`crate::io_check`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputValue {
     /// The value's type.
     pub ty: IOType,
     /// Human documentation for the field; carried into the compiled plan.
     pub description: Option<String>,
+    /// A run must be given it. `false` for an input with a `default` or
+    /// declared `required: false`.
+    pub required: bool,
+    /// The value an optional input takes when a run is not given it.
+    pub default: Option<serde_json::Value>,
+    /// For a `json` value, the JSON Schema it must satisfy.
+    pub schema: Option<serde_json::Value>,
+}
+
+impl InputValue {
+    /// A required field of type `ty`, undocumented.
+    #[must_use]
+    pub fn of(ty: IOType) -> Self {
+        Self {
+            ty,
+            description: None,
+            required: true,
+            default: None,
+            schema: None,
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -134,31 +157,57 @@ enum InputValueRepr {
         ty: IOType,
         #[serde(default)]
         description: Option<String>,
+        #[serde(default)]
+        required: Option<bool>,
+        #[serde(default)]
+        default: Option<serde_json::Value>,
+        #[serde(default)]
+        schema: Option<serde_json::Value>,
     },
 }
 
 impl<'de> serde::Deserialize<'de> for InputValue {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let repr = InputValueRepr::deserialize(deserializer)?;
-        Ok(Self::from(repr))
+        Self::try_from(repr).map_err(serde::de::Error::custom)
     }
 }
 
-impl From<InputValueRepr> for InputValue {
-    fn from(repr: InputValueRepr) -> Self {
+impl TryFrom<InputValueRepr> for InputValue {
+    type Error = String;
+
+    fn try_from(repr: InputValueRepr) -> Result<Self, String> {
         match repr {
-            InputValueRepr::Shorthand(ty) => Self {
+            InputValueRepr::Shorthand(ty) => Ok(Self::of(ty)),
+            InputValueRepr::Full {
                 ty,
-                description: None,
-            },
-            InputValueRepr::Full { ty, description } => Self { ty, description },
+                description,
+                required,
+                default,
+                schema,
+            } => {
+                if required == Some(true) && default.is_some() {
+                    return Err("a field with a `default` is not `required`".into());
+                }
+                Ok(Self {
+                    ty,
+                    description,
+                    required: required.unwrap_or(default.is_none()),
+                    default,
+                    schema,
+                })
+            }
         }
     }
 }
 
 impl Serialize for InputValue {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if self.description.is_none() {
+        if self.description.is_none()
+            && self.required
+            && self.default.is_none()
+            && self.schema.is_none()
+        {
             return self.ty.serialize(serializer);
         }
         let mut map = serde_json::Map::new();
@@ -166,10 +215,18 @@ impl Serialize for InputValue {
             "type".into(),
             serde_json::to_value(&self.ty).map_err(serde::ser::Error::custom)?,
         );
-        map.insert(
-            "description".into(),
-            serde_json::Value::String(self.description.clone().unwrap_or_default()),
-        );
+        if let Some(description) = &self.description {
+            map.insert("description".into(), description.clone().into());
+        }
+        if !self.required && self.default.is_none() {
+            map.insert("required".into(), false.into());
+        }
+        if let Some(default) = &self.default {
+            map.insert("default".into(), default.clone());
+        }
+        if let Some(schema) = &self.schema {
+            map.insert("schema".into(), schema.clone());
+        }
         serde_json::Value::Object(map).serialize(serializer)
     }
 }
