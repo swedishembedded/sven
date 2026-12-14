@@ -751,3 +751,25 @@ fn a_for_each_task_can_declare_the_files_an_item_covers() {
         assert!(rejected(&escaped).contains("inside the workspace"), "{bad}");
     }
 }
+
+/// A money ceiling compiles into the plan's limits in micro-dollars; one
+/// that is not a positive amount is refused.
+#[test]
+fn a_cost_ceiling_compiles_into_the_plan_limits() {
+    let plan = compile(&with(
+        "limits: { model_turns: 100, tool_calls: 400 }",
+        "limits: { model_turns: 100, tool_calls: 400, cost_usd: 2.5 }",
+    ));
+    assert_eq!(
+        plan.limits.as_ref().and_then(|l| l.max_cost_microusd),
+        Some(2_500_000)
+    );
+    assert_ne!(plan.digest, compile(THREE_TASKS).digest);
+    for bad in ["0", "-1"] {
+        let message = rejected(&with(
+            "limits: { model_turns: 100, tool_calls: 400 }",
+            &format!("limits: {{ model_turns: 100, tool_calls: 400, cost_usd: {bad} }}"),
+        ));
+        assert!(message.contains("cost_usd"), "{bad}: {message}");
+    }
+}

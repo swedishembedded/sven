@@ -105,6 +105,9 @@ pub struct PlanLimits {
     /// Deepest delegation chain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_delegate_depth: Option<u64>,
+    /// The most the run may spend on model calls, in millionths of a USD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_cost_microusd: Option<u64>,
 }
 
 /// The compiled form of an `iterate` step's repetition, bounds applied.
@@ -475,6 +478,7 @@ pub fn compile(spec: &HarnessSpec) -> HarnessPlan {
         max_tool_calls: l.max_tool_calls,
         max_tool_calls_input: l.max_tool_calls_input.clone(),
         max_delegate_depth: l.max_delegate_depth,
+        max_cost_microusd: l.max_cost_microusd,
     });
 
     let mut plan = HarnessPlan {

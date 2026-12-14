@@ -563,7 +563,13 @@ the jobs it was used for are tasks:
 | a `transform` step running a WASM helper | a command gate, or a `model_only` task |
 | hand-rolled success `verify` steps at the end | `success: {gates, metrics, work_items}` |
 
-The `tool_calls` and `model_turns` limits are under `execution.limits`; a
+The `tool_calls` and `model_turns` limits are under `execution.limits`, with
+`cost_usd`, the most a run may spend on model calls: each call costs what
+the provider reported, or else its tokens at `--token-prices` (a served run:
+the descriptor's `models.token_prices`). A run that reaches it stops
+`suspended` with a `BudgetExhausted` event (budget `cost_microusd`) and a
+checkpoint that carries what it spent, so its resume asks no model; under a
+ceiling, a call nobody can price stops the run instead of being made blind. A
 gate's argv is part of the plan and cannot be redefined by the agent;
 templates read `inputs.x` and `tasks.t.output` (never `facts` or `steps`); a
 failing check never advances.

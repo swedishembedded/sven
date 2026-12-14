@@ -769,6 +769,7 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
                 .and_then(|text| crate::expr::Template::parse(text).ok())
                 .and_then(|t| t.single_hole().map(|h| h.segments()[1..].join("."))),
             max_delegate_depth: limits.delegate_depth,
+            max_cost_microusd: limits.cost_microusd(),
         }),
         entry: next,
         steps: b.steps,

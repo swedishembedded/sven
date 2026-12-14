@@ -117,12 +117,14 @@ pub(super) fn start_checkpoint(
     plan_digest: &str,
     run_id: &str,
     snapshot: &Snapshot,
+    spent_microusd: u64,
 ) -> HarnessCheckpoint {
     HarnessCheckpoint {
         snapshot: snapshot.clone(),
         plan_digest: plan_digest.to_string(),
         bundle_digest: HarnessRunState::load(&snapshot.context).bundle_digest,
         run_id: run_id.to_string(),
+        spent_microusd,
     }
 }
 

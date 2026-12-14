@@ -147,6 +147,7 @@ pub(super) fn checkpoint_at(
     snapshot: Snapshot,
     plan_digest: &str,
     run_id: &str,
+    spent_microusd: u64,
 ) -> HarnessCheckpoint {
     let state = HarnessRunState::load(&snapshot.context);
     HarnessCheckpoint {
@@ -154,6 +155,7 @@ pub(super) fn checkpoint_at(
         bundle_digest: state.bundle_digest,
         run_id: run_id.to_string(),
         snapshot,
+        spent_microusd,
     }
 }
 

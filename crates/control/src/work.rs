@@ -69,6 +69,8 @@
 //! [`ApprovalDecision`]. A refused call fails like any failed call. A pause
 //! or a cancel while a call waits withdraws the request. A relayed decision is not a security boundary: the plan's declared
 //! capabilities stay the ceiling, and no decision grants a call outside it.
+//! Revision 3 also prices: [`Models::token_prices`] prices a call the model
+//! endpoint reports no cost for against the plan's `execution.limits.cost_usd`.
 //! Revision 3 also steers: a heartbeat's answer may carry
 //! [`SteeringMessage`]s, which the worker hands to the run once each (the
 //! next model turn of an agent step reads it, and the run's recording keeps
@@ -138,7 +140,7 @@ pub struct WorkspaceFile {
 }
 
 /// The model endpoint the run calls, with the run's token.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Models {
     /// An OpenAI-compatible API, ending in `/v1`.
     pub openai_base_url: String,
@@ -153,6 +155,23 @@ pub struct Models {
     /// it, and a server that predates it sends none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_base_url: Option<String>,
+    /// Revision 3: what the endpoint's tokens cost, which prices a call it
+    /// reports no cost for against the plan's `execution.limits.cost_usd`.
+    /// Without it, a call reported without a cost stops a run with a cost
+    /// ceiling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_prices: Option<TokenPrices>,
+}
+
+/// Revision 3: USD per million tokens.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TokenPrices {
+    pub input: f64,
+    pub output: f64,
+    /// A prompt token served from the provider's cache; absent, it costs
+    /// `input`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_input: Option<f64>,
 }
 
 /// What the descriptor's `package` file is.
@@ -663,10 +682,19 @@ mod tests {
             "package": { "uri": "mcp-file://files/p", "name": "p.json", "mimeType": "application/json",
                          "size": 10, "sha256": "x", "download": { "method": "GET", "url": "https://s/p" } },
             "inputs": {},
-            "models": { "openai_base_url": "https://s/v1", "default": "m" },
+            "models": { "openai_base_url": "https://s/v1", "default": "m",
+                        "token_prices": { "input": 3.0, "output": 15.0, "cached_input": 0.3 } },
             "approvals": { "capabilities": ["NetworkAccess"], "tools": ["crm-send_message"] }
         }))
         .unwrap();
+        assert_eq!(
+            descriptor.models.token_prices,
+            Some(TokenPrices {
+                input: 3.0,
+                output: 15.0,
+                cached_input: Some(0.3)
+            })
+        );
         assert_eq!(
             descriptor.approvals,
             Some(Approvals {

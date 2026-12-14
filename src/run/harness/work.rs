@@ -542,9 +542,15 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
             terms: usage.terms.clone(),
         });
     }
-    let outcome = run
-        .execute(RunOptions::new().suspend_on(suspend).cancel(cancel))
-        .await;
+    let mut bounds = RunOptions::new().suspend_on(suspend).cancel(cancel);
+    if let Some(prices) = &descriptor.models.token_prices {
+        bounds = bounds.token_prices(sven_sdk::TokenPrices {
+            input: prices.input,
+            output: prices.output,
+            cached_input: prices.cached_input,
+        });
+    }
+    let outcome = run.execute(bounds).await;
     heartbeat.abort();
     // The run holds the other end of the publication queue: once it is gone
     // nothing more can be published, and the committer finishes the queue.

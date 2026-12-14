@@ -273,6 +273,11 @@ delivered, fails like any failed call. Every other call runs unasked, as
 without `approvals`. A pause or a cancel withdraws a waiting request. The
 relayed decision is not a security boundary: no decision grants a call the
 plan does not declare.
+Revision 3 also prices: the descriptor's optional `models.token_prices:
+{input, output, cached_input}` (USD per million tokens) prices a call the
+endpoint reports no cost for against the plan's `execution.limits.cost_usd`;
+without it such a call stops a run that has a cost ceiling.
+
 Revision 3 also steers: the heartbeat's answer may carry `steering: [{id,
 text}]`, a person's messages to the run. The worker hands each id to the run
 once (the next model turn of an agent step reads it as the person's message,
@@ -308,7 +313,7 @@ OpenRouter-compatible video API the run's agents generate with: `models` and
 HTTP MCP server the run's agents may use, reached by sven with the bearer token the file holds, never by
 the agent's commands; a workflow names its tools `NAME-<tool>`; a token file inside the workspace is
 refused), `--first-byte-timeout SECS`, `--timeout SECS`,
-`--max-output-tokens N`, `--scratchpad DIR` (the run's private directory; its audit log goes there, never into the workspace), `--trace FILE` (JSONL), `--record FILE`,
+`--max-output-tokens N`, `--token-prices INPUT,OUTPUT[,CACHED_INPUT]` (USD per million tokens: prices a call the model reports no cost for against `execution.limits.cost_usd`), `--scratchpad DIR` (the run's private directory; its audit log goes there, never into the workspace), `--trace FILE` (JSONL), `--record FILE`,
 `--trajectory FILE`, `--conversations FILE` (one JSON line per conversation, each holding its own ATIF document), `--checkpoint-out FILE`, `--control-socket PATH` (serves the run on a local Unix socket until it ends, as a headless run does: `sven attach PATH` follows its events, and each message sent steers its agent steps, [Harnesses](harnesses.md#agent-steps)), `--json` (one JSON document on
 stdout and nothing else), `--quiet` (no progress on stderr) and `--progress auto|json|text`
 (`json` is one `[sven:harness] {...}` line per event, `text` a readable per-task log, and `auto`,

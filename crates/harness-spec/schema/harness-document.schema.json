@@ -177,7 +177,8 @@
             "steps": { "type": "integer", "minimum": 1 },
             "model_turns": { "type": "integer", "minimum": 1 },
             "tool_calls": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "$ref": "#/$defs/input_hole" }], "description": "A number, or a single {{ inputs.<name> }} the host computes per run." },
-            "delegate_depth": { "type": "integer", "minimum": 1 }
+            "delegate_depth": { "type": "integer", "minimum": 1 },
+            "cost_usd": { "type": "number", "exclusiveMinimum": 0, "description": "The most the run may spend on model calls, in USD." }
           },
           "anyOf": [
             { "required": ["steps"] },

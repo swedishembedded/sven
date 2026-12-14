@@ -256,6 +256,7 @@ impl Assembly {
                 item_checkpoint,
                 item_conversations,
                 control_socket: args.control_socket.clone(),
+                token_prices: args::token_prices(args)?,
             },
         })
     }

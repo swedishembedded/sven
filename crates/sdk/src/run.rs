@@ -121,6 +121,21 @@ pub struct RunOptions {
     pub(crate) announce_deadline: bool,
     pub(crate) max_output_tokens: Option<u64>,
     pub(crate) decoding: sven_turn::Decoding,
+    pub(crate) token_prices: Option<TokenPrices>,
+}
+
+/// What a model's tokens cost, in USD per million tokens: how a harness run
+/// bounded by `execution.limits.cost_usd` prices a call its provider
+/// reports no cost for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TokenPrices {
+    /// A prompt token (also one written to the provider's cache).
+    pub input: f64,
+    /// A generated token.
+    pub output: f64,
+    /// A prompt token served from the provider's cache; `None` prices it
+    /// as `input`.
+    pub cached_input: Option<f64>,
 }
 
 impl RunOptions {
@@ -128,6 +143,14 @@ impl RunOptions {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Prices the model calls of a harness run whose provider reports no
+    /// cost, for the run's `execution.limits.cost_usd`.
+    #[must_use]
+    pub fn token_prices(mut self, prices: TokenPrices) -> Self {
+        self.token_prices = Some(prices);
+        self
     }
 
     /// Stops the run when `token` is cancelled ([`RunConclusion::Cancelled`]).

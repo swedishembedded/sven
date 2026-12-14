@@ -79,7 +79,8 @@ pub use harness::{
 pub use memory_scope::MemoryScope;
 pub use method::{Method, Strategy, DEFAULT_MAX_REPAIRS, REPAIR_EXCERPT_BYTES};
 pub use run::{
-    Approval, CancelToken, Decision, Question, RunConclusion, RunId, RunOptions, RunOutcome, Usage,
+    Approval, CancelToken, Decision, Question, RunConclusion, RunId, RunOptions, RunOutcome,
+    TokenPrices, Usage,
 };
 /// The schema derive a [`Method`]'s return type needs (`#[derive(JsonSchema)]`),
 /// at the version this SDK uses.

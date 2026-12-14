@@ -28,6 +28,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   heartbeat answers (`decisions`). The plan's capabilities stay the ceiling.
   A heartbeat's answer may also carry `steering` messages, which the worker
   hands to the run once each and acknowledges (`steered`).
+- `execution.limits.cost_usd` bounds what a harness run spends on model
+  calls, priced by the provider's reported cost or the host's token prices
+  (`RunOptions::token_prices`, `sven harness run --token-prices`, a served
+  run's `models.token_prices`); a checkpoint carries the spend.
 - `sven harness run --control-socket PATH` serves a harness run on a local
   socket; `sven attach PATH` follows it, and each message sent steers its agent
   steps. `HarnessRun::steering` gives an embedding host the same. A steer is an

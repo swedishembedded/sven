@@ -56,6 +56,8 @@ pub(super) struct Keepers {
     pub run_id: String,
     pub item_checkpoint: Option<ItemCheckpointSink>,
     pub publication: Option<PublicationSink>,
+    /// What the run has spent, carried by every checkpoint handed over.
+    pub spent: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Keepers {
@@ -107,8 +109,14 @@ impl Keepers {
         // off the runtime's threads while the transition's effects wait.
         Some(Box::pin(async move {
             let handed = tokio::task::spawn_blocking(move || {
-                let checkpoint =
-                    || checkpoint_at(snapshot.clone(), &self.plan.digest, &self.run_id);
+                let checkpoint = || {
+                    checkpoint_at(
+                        snapshot.clone(),
+                        &self.plan.digest,
+                        &self.run_id,
+                        self.spent.load(Ordering::SeqCst),
+                    )
+                };
                 if let (true, Some(sink)) = (item_done, &self.item_checkpoint) {
                     sink(checkpoint());
                 }

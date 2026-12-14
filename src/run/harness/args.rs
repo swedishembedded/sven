@@ -46,6 +46,42 @@ pub(super) fn deadline_ms(args: &HarnessRunArgs) -> Result<Option<u64>, Failure>
         .transpose()
 }
 
+/// The prices `--token-prices` gives: `INPUT,OUTPUT[,CACHED_INPUT]`, USD
+/// per million tokens, each a finite amount of at least zero.
+pub(super) fn token_prices(
+    args: &HarnessRunArgs,
+) -> Result<Option<sven_sdk::TokenPrices>, Failure> {
+    let Some(text) = args.token_prices.as_deref() else {
+        return Ok(None);
+    };
+    let wrong = || {
+        usage(format!("--token-prices takes INPUT,OUTPUT[,CACHED_INPUT] in USD per million tokens, not `{text}`"))
+    };
+    let prices = text
+        .split(',')
+        .map(|p| {
+            p.trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite() && *v >= 0.0)
+        })
+        .collect::<Option<Vec<f64>>>()
+        .ok_or_else(wrong)?;
+    match prices[..] {
+        [input, output] => Ok(Some(sven_sdk::TokenPrices {
+            input,
+            output,
+            cached_input: None,
+        })),
+        [input, output, cached] => Ok(Some(sven_sdk::TokenPrices {
+            input,
+            output,
+            cached_input: Some(cached),
+        })),
+        _ => Err(wrong()),
+    }
+}
+
 pub(super) fn read(path: &Path) -> Result<String, Failure> {
     std::fs::read_to_string(path).map_err(|e| usage(format!("cannot read {}: {e}", path.display())))
 }

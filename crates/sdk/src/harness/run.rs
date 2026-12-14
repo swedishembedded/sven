@@ -95,6 +95,9 @@ pub struct HarnessRun {
     /// What the run's records may be used for, when the host said.
     pub(super) usage_record: Option<super::UsageRecord>,
     pub(super) steering: super::HarnessSteering,
+    /// What the run has spent on model calls, in micro-dollars (see
+    /// `budgets.rs`); a resumed run starts from its checkpoint's.
+    pub(super) spent: Arc<std::sync::atomic::AtomicU64>,
 }
 
 struct RestoredMachine {
@@ -175,6 +178,7 @@ impl HarnessRun {
             run_values: RunValues::default(),
             usage_record: None,
             steering: super::HarnessSteering::default(),
+            spent: Arc::default(),
         }
     }
 
@@ -429,7 +433,12 @@ impl HarnessRun {
             .as_ref()
             .zip(resumed.as_ref())
             .map(|(_, restored)| {
-                start_checkpoint(&self.plan.digest, &self.run_id, &restored.snapshot)
+                start_checkpoint(
+                    &self.plan.digest,
+                    &self.run_id,
+                    &restored.snapshot,
+                    self.spent(),
+                )
             });
         let (mut machine, policy) = match resumed {
             Some(restored) => {
@@ -470,6 +479,7 @@ impl HarnessRun {
             run_id: self.run_id.clone(),
             item_checkpoint: self.item_checkpoint.clone(),
             publication: self.publication.clone(),
+            spent: Arc::clone(&self.spent),
         };
         if let Some(barrier) = keepers.barrier(resumed_trace_len) {
             builder = builder.with_dispatch_barrier(barrier);
@@ -523,7 +533,15 @@ impl HarnessRun {
             },
         });
 
-        if !session.handle.sink().emit(kickoff).await {
+        let mut budgets = super::budgets::Budgets::new(
+            bounds.max_output_tokens,
+            self.plan.limits.as_ref().and_then(|l| l.max_cost_microusd),
+            Arc::clone(&self.spent),
+            bounds.token_prices.clone(),
+        );
+        // A run that has spent its ceiling asks no model again.
+        let spent_out = budgets.exhausted(&self.run_id);
+        if spent_out.is_none() && !session.handle.sink().emit(kickoff).await {
             return Err(CallError::Infrastructure(anyhow::anyhow!(
                 "kernel event queue closed before the run was started"
             )));
@@ -538,6 +556,11 @@ impl HarnessRun {
         // Set by the first bound that fires; the run then winds down and
         // reports it rather than the machine's own ending.
         let mut stopped: Option<RunConclusion> = None;
+        if let Some(stop) = spent_out {
+            let _ = self.events.send(stop.event);
+            stopped = Some(stop.conclusion);
+            session.runtime.cancel();
+        }
         let mut emitted_trace = resumed_trace_len;
         // Captures served with nothing having been processed in between: a
         // machine resting where nothing can reach it. Bounded so a stuck run
@@ -549,7 +572,11 @@ impl HarnessRun {
         let deadline = tokio::time::sleep(bounds.deadline.unwrap_or(Duration::MAX / 4));
         tokio::pin!(deadline);
         // How long a stopped run may take to wind down before it is left.
-        let mut wind_down = std::pin::pin!(tokio::time::sleep(Duration::MAX / 4));
+        let mut wind_down = std::pin::pin!(tokio::time::sleep(if stopped.is_some() {
+            Duration::ZERO
+        } else {
+            Duration::MAX / 4
+        }));
         // When the previous trace record was observed: a step's duration
         // is the gap between observations.
         let mut observed: Option<tokio::time::Instant> = None;
@@ -592,29 +619,14 @@ impl HarnessRun {
                     event = observations.recv() => match event {
                         Ok(event) => {
                             meter.observe(&event, None);
-                            match &event {
-                                SessionEvent::TokenUsage { .. } => {
-                                    let spent = meter.output_tokens();
-                                    if stopped.is_none()
-                                        && bounds.max_output_tokens.is_some_and(|max| spent >= max)
-                                    {
-                                        let _ = self.events.send(SessionEvent::Harness {
-                                            run_id: self.run_id.clone(),
-                                            event: HarnessEvent::BudgetExhausted {
-                                                budget: "output_tokens".to_string(),
-                                                consumed: spent,
-                                                limit: bounds.max_output_tokens.unwrap_or(0),
-                                            },
-                                        });
-                                        stopped = Some(RunConclusion::BudgetExhausted);
-                                        session.runtime.cancel();
-                                        wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
-                                    }
-                                }
-                                SessionEvent::Error(message) => {
-                                    failure.get_or_insert_with(|| message.clone());
-                                }
-                                _ => {}
+                            if let SessionEvent::Error(message) = &event {
+                                failure.get_or_insert_with(|| message.clone());
+                            }
+                            if let Some(stop) = budgets.observe(&event, &self.run_id).filter(|_| stopped.is_none()) {
+                                let _ = self.events.send(stop.event);
+                                stopped = Some(stop.conclusion);
+                                session.runtime.cancel();
+                                wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
                             }
                             let _ = self.events.send(event);
                         }
@@ -723,6 +735,7 @@ impl HarnessRun {
                 },
                 &self.plan.digest,
                 &self.run_id,
+                self.spent(),
             ));
         }
         let (usage, _) = meter.finish(started.elapsed());

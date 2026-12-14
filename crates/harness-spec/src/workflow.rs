@@ -311,6 +311,20 @@ pub struct ExecLimits {
     /// The deepest delegation chain.
     #[serde(default)]
     pub delegate_depth: Option<u64>,
+    /// The most the run may spend on model calls, in USD: what the provider
+    /// reports a call cost, else its tokens at the prices the host gives.
+    #[serde(default)]
+    pub cost_usd: Option<f64>,
+}
+
+impl ExecLimits {
+    /// `cost_usd` in whole micro-dollars, which keep the plan's digest exact
+    /// (the validator has checked it is finite and positive).
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn cost_microusd(&self) -> Option<u64> {
+        self.cost_usd.map(|usd| (usd * 1e6).round() as u64)
+    }
 }
 
 /// A named gate.

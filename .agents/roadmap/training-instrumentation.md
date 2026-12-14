@@ -50,7 +50,6 @@ turn caps are the run budget. Sven records; applications consume.
 - A per-request cost on `extra.sven.requests`.
 - File tools rooted in a given directory, so an application can run an agent
   against a copy of a repository without a sandbox shell.
-- A cost cap per run, to compare arms at equal cost.
 - **RS-S1** k independent attempts of one task in isolated workspaces, every
   outcome and trajectory handed to a host-implemented selector (sven ships
   only "first" and "all").

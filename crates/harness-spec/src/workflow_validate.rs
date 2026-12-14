@@ -91,6 +91,11 @@ fn validate_execution(w: &WorkflowSpec) -> Result<(), HarnessError> {
         ));
     }
     validate_allowance(w, "execution.limits.tool_calls", &limits.tool_calls)?;
+    if let Some(cost) = limits.cost_usd.filter(|c| !(c.is_finite() && *c > 0.0)) {
+        return Err(invalid(format!(
+            "execution.limits.cost_usd must be a positive amount in USD, not {cost}"
+        )));
+    }
     for (name, value) in [
         ("steps", limits.steps),
         ("model_turns", limits.model_turns),

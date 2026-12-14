@@ -168,6 +168,8 @@ pub(super) struct EngineRun {
     pub item_conversations: Option<ConversationsFn>,
     /// Serve the run on this local control socket while it executes.
     pub control_socket: Option<PathBuf>,
+    /// Prices the calls the model reports no cost for.
+    pub token_prices: Option<sven_sdk::TokenPrices>,
 }
 
 /// A trace observer; see [`EngineRun::progress`].
@@ -369,6 +371,9 @@ async fn drive(
     }
     if let Some(tokens) = request.max_output_tokens {
         options = options.max_output_tokens(tokens);
+    }
+    if let Some(prices) = request.token_prices.clone() {
+        options = options.token_prices(prices);
     }
     if let Some(token) = request.suspend {
         options = options.suspend_on(token);

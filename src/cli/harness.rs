@@ -303,6 +303,12 @@ pub struct HarnessRunArgs {
     /// Suspend the run once the model has generated this many tokens.
     #[arg(long, value_name = "N")]
     pub max_output_tokens: Option<u64>,
+    /// What the model's tokens cost, USD per million: `INPUT,OUTPUT` or
+    /// `INPUT,OUTPUT,CACHED_INPUT`. Prices a call the model reports no cost
+    /// for against the harness's `execution.limits.cost_usd`; without it such
+    /// a call stops a run with a cost ceiling.
+    #[arg(long, value_name = "PRICES")]
+    pub token_prices: Option<String>,
     /// Write the trace as JSONL (one trace record per line).
     #[arg(long, value_name = "FILE")]
     pub trace: Option<PathBuf>,

@@ -38,6 +38,7 @@ use sven_hsm::Snapshot;
 use crate::engine::Engine;
 use crate::error::CallError;
 
+mod budgets;
 mod conversations;
 mod handoff;
 pub(crate) mod live_trajectory;
@@ -201,6 +202,10 @@ pub struct HarnessCheckpoint {
     /// The id the run published its events under; a resume keeps it, so
     /// the two episodes' events read as one run's.
     pub run_id: String,
+    /// What the run had spent on model calls, in millionths of a USD; a
+    /// resume goes on from it.
+    #[serde(default)]
+    pub spent_microusd: u64,
 }
 
 impl Harness {
@@ -327,14 +332,19 @@ impl Harness {
         }
         .map_err(|e| CallError::Precondition(format!("cannot resume: {e}")))?;
         let policy = HarnessMachine::permission_policy_for(machine.run());
-        Ok(HarnessRun::resumed(
+        let run = HarnessRun::resumed(
             self.engine.clone(),
             Arc::clone(&self.plan),
             Box::new(sven_hsm::Hsm::new(machine)),
             policy,
             checkpoint.snapshot,
             checkpoint.run_id,
-        ))
+        );
+        run.spent.store(
+            checkpoint.spent_microusd,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        Ok(run)
     }
 }
 
