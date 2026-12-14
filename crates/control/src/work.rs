@@ -69,6 +69,10 @@
 //! [`ApprovalDecision`]. A refused call fails like any failed call. A pause
 //! or a cancel while a call waits withdraws the request. A relayed decision is not a security boundary: the plan's declared
 //! capabilities stay the ceiling, and no decision grants a call outside it.
+//! Revision 3 also steers: a heartbeat's answer may carry
+//! [`SteeringMessage`]s, which the worker hands to the run once each (the
+//! next model turn of an agent step reads it, and the run's recording keeps
+//! it) and acknowledges in its next heartbeat's [`Heartbeat::steered`].
 //!
 //! Swedish Embedded AB implements solutions for running agent workflows on
 //! disposable workers without losing work for its clients. If your team
@@ -390,6 +394,19 @@ pub struct CommittedFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Heartbeat {
     pub generation: u64,
+    /// Revision 3: the [`SteeringMessage`]s the worker handed to the run
+    /// since its last answered heartbeat, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steered: Vec<String>,
+}
+
+/// Revision 3: a person's message to the running run, steering its agent
+/// steps (the next model turn of an agent step reads it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SteeringMessage {
+    /// Names the message; the worker takes each id once.
+    pub id: String,
+    pub text: String,
 }
 
 /// What the server wants of a running worker.
@@ -412,6 +429,10 @@ pub struct HeartbeatAnswer {
     /// decision on a request the worker does not wait for is ignored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decisions: Vec<ApprovalDecision>,
+    /// Revision 3: messages for the run. The server repeats one until a
+    /// heartbeat names it in [`Heartbeat::steered`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steering: Vec<SteeringMessage>,
 }
 
 /// `POST {run_url}/finish`: the run's verdict.
@@ -509,6 +530,7 @@ mod tests {
             serde_json::to_value(HeartbeatAnswer {
                 desired: Desired::Paused,
                 decisions: vec![],
+                steering: vec![],
             })
             .unwrap(),
             serde_json::json!({ "desired": "paused" })
@@ -685,9 +707,36 @@ mod tests {
                 },
             ]
         );
+        let steered: HeartbeatAnswer = serde_json::from_value(serde_json::json!({
+            "desired": "running", "steering": [{ "id": "s-1", "text": "use main" }] }))
+        .unwrap();
+        assert_eq!(
+            steered.steering,
+            vec![SteeringMessage {
+                id: "s-1".into(),
+                text: "use main".into()
+            }]
+        );
+        assert_eq!(
+            serde_json::to_value(Heartbeat {
+                generation: 4,
+                steered: vec!["s-1".into()]
+            })
+            .unwrap(),
+            serde_json::json!({ "generation": 4, "steered": ["s-1"] })
+        );
+        assert_eq!(
+            serde_json::to_value(Heartbeat {
+                generation: 4,
+                steered: vec![]
+            })
+            .unwrap(),
+            serde_json::json!({ "generation": 4 }),
+            "a revision-2 heartbeat is unchanged"
+        );
         let old: HeartbeatAnswer =
             serde_json::from_value(serde_json::json!({ "desired": "cancelled" })).unwrap();
-        assert!(old.decisions.is_empty());
+        assert!(old.decisions.is_empty() && old.steering.is_empty());
         assert_eq!(WORK_PROTOCOL_VERSION, 3);
     }
 

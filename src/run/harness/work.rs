@@ -243,6 +243,44 @@ fn launched_servers(
 }
 
 /// Runs the run the login names to its end.
+/// The server's steering messages (revision 3): each handed to the run once,
+/// and acknowledged until a heartbeat carrying the acknowledgement is
+/// answered. One the run cannot take now (it is not executing yet) is taken
+/// when the server repeats it.
+struct Steering {
+    run: sven_sdk::HarnessSteering,
+    taken: std::collections::HashSet<String>,
+    unacknowledged: Vec<String>,
+}
+
+impl Steering {
+    fn new(run: sven_sdk::HarnessSteering) -> Self {
+        Self {
+            run,
+            taken: std::collections::HashSet::new(),
+            unacknowledged: Vec::new(),
+        }
+    }
+
+    fn unacknowledged(&self) -> Vec<String> {
+        self.unacknowledged.clone()
+    }
+
+    fn acknowledged(&mut self, ids: &[String]) {
+        self.unacknowledged.retain(|id| !ids.contains(id));
+    }
+
+    fn take(&mut self, messages: &[sven_control::work::SteeringMessage]) {
+        for message in messages {
+            if !self.taken.contains(&message.id) && self.run.steer(&message.text) {
+                tracing::info!("steering message {} handed to the run", message.id);
+                self.taken.insert(message.id.clone());
+                self.unacknowledged.push(message.id.clone());
+            }
+        }
+    }
+}
+
 pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     // Two levels of trust in this process: it is the trusted worker, and the
     // commands of the agent's tools are confined by the kernel. Neither may
@@ -450,19 +488,23 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
             Arc::clone(&cancelled),
             relay.clone(),
         );
+        let mut steering = Steering::new(run.steering());
         let every = options.heartbeat;
         tokio::spawn(async move {
             loop {
-                let answer: Result<HeartbeatAnswer> = client
-                    .post(
-                        "heartbeat",
-                        &Heartbeat {
-                            generation: client.login.generation,
-                        },
-                    )
-                    .await;
+                let beat = Heartbeat {
+                    generation: client.login.generation,
+                    steered: steering.unacknowledged(),
+                };
+                let answer: Result<HeartbeatAnswer> = client.post("heartbeat", &beat).await;
                 match answer {
-                    Ok(HeartbeatAnswer { desired, decisions }) => {
+                    Ok(HeartbeatAnswer {
+                        desired,
+                        decisions,
+                        steering: messages,
+                    }) => {
+                        steering.acknowledged(&beat.steered);
+                        steering.take(&messages);
                         if let Some(relay) = &relay {
                             relay.decide(&decisions);
                         }
@@ -816,6 +858,12 @@ workflow:
         approval_requests: Vec<Value>,
         /// The decision every heartbeat answers on every request so far.
         decide: Option<bool>,
+        /// A steering message every heartbeat carries until it is acknowledged.
+        steer: Option<String>,
+        /// The ids the worker's heartbeats acknowledged.
+        steered: Vec<String>,
+        /// The user messages of each model request, in order.
+        user_texts: Vec<Vec<String>>,
     }
 
     async fn serve(state: Arc<Mutex<Server>>) -> String {
@@ -1005,6 +1053,16 @@ workflow:
                                 (200, b"{}".to_vec())
                             }
                             ("POST", "/run/heartbeat") => {
+                                let beat: Value = serde_json::from_slice(&body).unwrap_or_default();
+                                for id in beat["steered"].as_array().into_iter().flatten() {
+                                    state.steered.push(id.as_str().unwrap_or_default().to_string());
+                                }
+                                let steering: Vec<Value> = match &state.steer {
+                                    Some(text) if !state.steered.iter().any(|id| id == "s-1") => {
+                                        vec![json!({ "id": "s-1", "text": text })]
+                                    }
+                                    _ => vec![],
+                                };
                                 let decisions: Vec<Value> = match state.decide {
                                     Some(approved) => state
                                         .approval_requests
@@ -1013,7 +1071,7 @@ workflow:
                                         .collect(),
                                     None => vec![],
                                 };
-                                (200, json!({ "desired": "running", "decisions": decisions }).to_string().into_bytes())
+                                (200, json!({ "desired": "running", "decisions": decisions, "steering": steering }).to_string().into_bytes())
                             }
                             ("POST", "/run/finish") => {
                                 state.finished = Some(serde_json::from_slice(&body).unwrap());
@@ -1074,6 +1132,24 @@ workflow:
         std::fs::write(&login_file, SECRET).unwrap();
         let recorded = Arc::clone(state);
         let provider: Arc<dyn ModelProvider> = Arc::new(CallbackProvider::new(move |request| {
+            let users: Vec<String> = request
+                .messages
+                .iter()
+                .filter(|m| m.role == sven_model::Role::User)
+                .filter_map(|m| match &m.content {
+                    sven_model::MessageContent::Text(text) => Some(text.clone()),
+                    _ => None,
+                })
+                .collect();
+            let steering = {
+                let mut state = recorded.lock().unwrap();
+                state.user_texts.push(users);
+                state.steer.is_some() && state.user_texts.len() == 1
+            };
+            if steering {
+                // The person steers while the first turn is in flight.
+                std::thread::sleep(Duration::from_millis(500));
+            }
             let answers: Vec<String> = request
                 .messages
                 .iter()
@@ -1488,6 +1564,30 @@ workflow:
         let refused = worker_result(&state, None).await.unwrap_err();
         assert!(refused.to_string().contains("Teleport"), "{refused}");
         assert!(state.lock().unwrap().finished.is_none());
+    }
+
+    /// Revision 3: a steering message a heartbeat carries reaches the run's
+    /// next agent turn once, and the next heartbeat acknowledges it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_steering_message_from_the_server_reaches_the_next_agent_turn() {
+        let state = Arc::new(Mutex::new(Server {
+            mcp: true,
+            revision: 3,
+            steer: Some("look up record 18 instead".into()),
+            ..Server::default()
+        }));
+        let first = ("records-lookup", json!({ "q": "17" }));
+        assert_eq!(worker_calling(&state, Some(first)).await, WorkEnd::Finished);
+        let state = state.lock().unwrap();
+        let read: Vec<usize> = state
+            .user_texts
+            .iter()
+            .enumerate()
+            .filter(|(_, texts)| texts.iter().any(|t| t == "look up record 18 instead"))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(read, [1], "{:?}", state.user_texts);
+        assert_eq!(state.steered, ["s-1"], "acknowledged once");
     }
 
     #[tokio::test(flavor = "multi_thread")]

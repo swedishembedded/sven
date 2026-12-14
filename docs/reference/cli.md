@@ -273,6 +273,12 @@ delivered, fails like any failed call. Every other call runs unasked, as
 without `approvals`. A pause or a cancel withdraws a waiting request. The
 relayed decision is not a security boundary: no decision grants a call the
 plan does not declare.
+Revision 3 also steers: the heartbeat's answer may carry `steering: [{id,
+text}]`, a person's messages to the run. The worker hands each id to the run
+once (the next model turn of an agent step reads it as the person's message,
+and the run's recording keeps it) and names it in the next heartbeat's
+`steered: [id]`; the server repeats a message until then. One sent before the
+run executes is taken when it is repeated.
 
 The descriptor's optional `mcp_servers: [{name, url, token_ref}]` names HTTP MCP
 servers the run's agents may use. The worker reaches each from its trusted
