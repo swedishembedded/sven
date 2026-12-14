@@ -46,6 +46,7 @@ mod record;
 mod run;
 mod run_support;
 mod scratchpad;
+mod steering;
 mod trajectory;
 mod usage_record;
 
@@ -54,6 +55,7 @@ pub use handoff::Publication;
 pub use live_trajectory::ConversationUpdate;
 pub use record::{HarnessRecording, HarnessReplay};
 pub use run::{HarnessFailure, HarnessOutcome, HarnessRun};
+pub use steering::HarnessSteering;
 pub use sven_session_store::trace_images::TrajectoryImage;
 pub use trajectory::{write_trajectory_images, Correction, RefusedMessage};
 pub use usage_record::UsageRecord;

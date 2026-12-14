@@ -330,6 +330,11 @@ impl Machine for HarnessMachine {
             let run = self.run_state(ctx);
             return Reaction::Handled(vec![Self::advance_signal(&run.current)]);
         }
+        if let Event::Internal(InternalEvent::Custom { name, payload }) = event {
+            if name == sven_vocab::turn::STEER_SIGNAL && !state.is_terminal() {
+                return self.on_steer(payload, ctx);
+            }
+        }
         let reaction = match state {
             HarnessState::Root => Reaction::Ignored,
             HarnessState::Ready => self.on_ready(event, ctx),

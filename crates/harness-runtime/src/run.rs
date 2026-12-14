@@ -503,6 +503,10 @@ pub struct HarnessRunState {
     /// before the cancel that ends the turn); `None` when none did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watchdog: Option<String>,
+    /// What a person sent while the run worked, not yet read by a model:
+    /// the next model turn of an agent step carries it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steering: Vec<sven_vocab::turn::Steering>,
     /// What the parent run had left when it started this one: the child's own
     /// budgets can only be tighter.
     #[serde(default, skip_serializing_if = "Ceiling::is_open")]

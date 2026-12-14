@@ -658,6 +658,17 @@ a served run, the MCP servers it starts), so the compiler does not check names,
 and a run naming one the host does not offer is refused before its first step
 with an error naming each missing tool, before any model is asked.
 
+**Steering.** A person corrects a run while it works with a steer signal
+(`HarnessRun::steering`, `sven harness run --control-socket`). It is an input
+event of the run's machine, so a recording keeps it and a replay re-dispatches
+it. What was sent waits in the run state; the next continuation turn of an
+agent step carries it, after the results of the calls in flight, as one user
+turn labelled `steer` (several messages joined by a blank line), and the
+session announces `Steered`. An agent whose model answers before reading it is
+asked again with it instead of ending its step. Sent while no agent step runs
+(a gate, a `predict`), it waits for the next agent step; one the run never
+reaches again is not delivered.
+
 ### MCP servers the launcher names
 
 The person or server that starts a run may give its agents HTTP MCP servers
@@ -866,6 +877,7 @@ assert_eq!(replay.trace, outcome.trace);
 | `HarnessRun::on_item_checkpoint(sink)` | a checkpoint each time a `for_each` item completes |
 | `HarnessRun::on_item_conversations(sink)` | the conversations that changed (`ConversationUpdate`: index, name, trajectory) each time a loop item finishes |
 | `HarnessRun::{with_scratchpad, scratchpad}` | choose the run's private directory; read it once the run executed |
+| `HarnessRun::steering()` | a `HarnessSteering` whose `steer(text)` hands a person's message to the run while it executes ([Steering](#agent-steps)); `false` when it is not executing or its queue is full |
 | `HarnessOutcome { conclusion, result, usage, trace, steps }` | `result` is the plan's verdict, `None` when a bound stopped the run first |
 | `TraceRecord`, `HarnessEvent`, `harness_plan::*` | re-exported so an application need not name the crates behind the facade |
 

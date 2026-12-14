@@ -94,6 +94,7 @@ pub struct HarnessRun {
     pub(super) run_values: RunValues,
     /// What the run's records may be used for, when the host said.
     pub(super) usage_record: Option<super::UsageRecord>,
+    pub(super) steering: super::HarnessSteering,
 }
 
 struct RestoredMachine {
@@ -173,6 +174,7 @@ impl HarnessRun {
             scratchpad_choice: None,
             run_values: RunValues::default(),
             usage_record: None,
+            steering: super::HarnessSteering::default(),
         }
     }
 
@@ -478,6 +480,7 @@ impl HarnessRun {
             .await
             .map_err(CallError::Infrastructure)?;
         super::run_support::require_tools(&self.plan, &session.handle.tool_registry().names())?;
+        self.steering.attach(Some(session.handle.clone()));
         answer_gates(
             session.channels,
             crate::RunId::from_text(&self.run_id),
@@ -682,6 +685,7 @@ impl HarnessRun {
         // The report carries the machine's final state and context - the
         // outcome fact, the trace, the counts - whether the run ended on
         // its own or was stopped by a bound.
+        self.steering.attach(None);
         let report = session
             .runtime
             .join()

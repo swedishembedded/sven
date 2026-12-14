@@ -8,6 +8,14 @@
 //! also an allowlist: a proposed call outside it is never turned into an
 //! effect, and the model is told why on its next turn.
 //!
+//! A person steers the run with a steer signal, an input event like any
+//! other, so a recording replays it. What they sent waits in the run state
+//! and the next continuation turn of an agent step carries it as one user
+//! turn labelled [`STEER_ORIGIN`], after the results of the calls in flight;
+//! an agent step whose model answers before reading it is asked again with
+//! it rather than ending. Sent while no agent step runs, it waits for the
+//! next one.
+//!
 //! Swedish Embedded AB implements programmable, data-defined agent harnesses
 //! for its clients. If your team needs expertise in declarative agent
 //! workflow languages then you can procure our services by sending an email
@@ -17,6 +25,7 @@ use serde_json::Value;
 use sha2::Digest;
 use sven_harness_spec::{Template, RESERVED_TOOLS};
 use sven_hsm::{Context, Effect, ProposedToolCall, Reaction, ToolCallId};
+use sven_vocab::turn::{Steering, STEER_ORIGIN};
 use sven_vocab::{AnsweredCall, TurnRequest};
 
 use super::command_gate::TurnTrouble;
@@ -69,6 +78,13 @@ impl HarnessMachine {
             .into_iter()
             .map(|(call_id, content)| AnsweredCall { call_id, content })
             .collect();
+        let steering = std::mem::take(&mut state.steering);
+        let instruction = steering
+            .iter()
+            .map(|s| s.text.trim())
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
         Some(agent_request(
             TurnRequest {
                 thread: agent.thread.clone(),
@@ -76,10 +92,29 @@ impl HarnessMachine {
                 answered_calls: answered,
                 role: agent.role.clone(),
                 decoding: agent.decoding,
+                origin: (!steering.is_empty()).then(|| STEER_ORIGIN.to_string()),
+                attachments: steering.into_iter().flat_map(|s| s.attachments).collect(),
+                instruction,
                 ..TurnRequest::default()
             },
             agent.open,
         ))
+    }
+
+    /// A person's steer: kept for the next agent turn. One that carries
+    /// nothing is ignored.
+    pub(super) fn on_steer(
+        &mut self,
+        payload: &Value,
+        ctx: &mut Context,
+    ) -> Reaction<HarnessState> {
+        let Some(steering) = Steering::from_payload(payload) else {
+            return Reaction::Ignored;
+        };
+        let mut run = self.run_state(ctx);
+        run.steering.push(steering);
+        run.store(ctx);
+        Reaction::handled()
     }
 
     /// A proposed call of the agent loop settled (succeeded or failed - the
@@ -230,6 +265,14 @@ impl HarnessMachine {
                     ctx,
                 );
             }
+        }
+        if tool_calls.is_empty() && !run.steering.is_empty() && !run.truncated {
+            // The model answered before it read what the person sent.
+            run.agent = Some(agent);
+            let effect = self.continuation_effect(run);
+            run.store(ctx);
+            self.cache_effect_opt(effect.clone());
+            return Reaction::Handled(effect.into_iter().collect());
         }
         if tool_calls.is_empty() {
             let stop = if std::mem::take(&mut run.truncated) {

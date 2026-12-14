@@ -27,6 +27,7 @@ mod harness_machine;
 mod harness_registry;
 mod harness_scratchpad;
 mod harness_script_gate;
+mod harness_steer;
 mod harness_steps;
 mod harness_stop;
 mod harness_stop_gate;

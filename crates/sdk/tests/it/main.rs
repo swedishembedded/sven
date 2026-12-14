@@ -51,6 +51,7 @@ mod harness_replay;
 mod harness_roles;
 mod harness_run;
 mod harness_scratchpad;
+mod harness_steer;
 mod harness_stress;
 mod harness_system_variants;
 mod harness_trajectory_metrics;
