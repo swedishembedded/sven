@@ -278,6 +278,13 @@ Revision 3 also prices: the descriptor's optional `models.token_prices:
 endpoint reports no cost for against the plan's `execution.limits.cost_usd`;
 without it such a call stops a run that has a cost ceiling.
 
+Revision 3 also streams the trace: a heartbeat carries `trace: {from,
+records}`, the run's trace records (each a line of `trace.jsonl`) since the
+last answered heartbeat, `from` numbering the first among those this worker
+generation streamed. A repeat after an unanswered heartbeat starts at the same
+number; a jump is a gap (at most 4096 records are held while heartbeats fail).
+`trace.jsonl` at a pause and at the finish stays the complete trace.
+
 Revision 3 also steers: the heartbeat's answer may carry `steering: [{id,
 text}]`, a person's messages to the run. The worker hands each id to the run
 once (the next model turn of an agent step reads it as the person's message,

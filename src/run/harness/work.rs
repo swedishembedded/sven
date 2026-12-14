@@ -489,12 +489,15 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
             relay.clone(),
         );
         let mut steering = Steering::new(run.steering());
+        let mut trace = (descriptor.protocol_version >= 3)
+            .then(|| work_records::TraceStream::new(run.subscribe_trace()));
         let every = options.heartbeat;
         tokio::spawn(async move {
             loop {
                 let beat = Heartbeat {
                     generation: client.login.generation,
                     steered: steering.unacknowledged(),
+                    trace: trace.as_mut().and_then(work_records::TraceStream::batch),
                 };
                 let answer: Result<HeartbeatAnswer> = client.post("heartbeat", &beat).await;
                 match answer {
@@ -504,6 +507,9 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
                         steering: messages,
                     }) => {
                         steering.acknowledged(&beat.steered);
+                        if let (Some(trace), Some(sent)) = (trace.as_mut(), &beat.trace) {
+                            trace.delivered(sent);
+                        }
                         steering.take(&messages);
                         if let Some(relay) = &relay {
                             relay.decide(&decisions);
@@ -870,6 +876,11 @@ workflow:
         steered: Vec<String>,
         /// The user messages of each model request, in order.
         user_texts: Vec<Vec<String>>,
+        /// The first model turn takes half a second, so heartbeats go out
+        /// while it runs.
+        slow_first_turn: bool,
+        /// Each trace batch the worker's heartbeats carried.
+        streamed: Vec<Value>,
     }
 
     async fn serve(state: Arc<Mutex<Server>>) -> String {
@@ -1060,6 +1071,9 @@ workflow:
                             }
                             ("POST", "/run/heartbeat") => {
                                 let beat: Value = serde_json::from_slice(&body).unwrap_or_default();
+                                if !beat["trace"].is_null() {
+                                    state.streamed.push(beat["trace"].clone());
+                                }
                                 for id in beat["steered"].as_array().into_iter().flatten() {
                                     state.steered.push(id.as_str().unwrap_or_default().to_string());
                                 }
@@ -1150,7 +1164,7 @@ workflow:
             let steering = {
                 let mut state = recorded.lock().unwrap();
                 state.user_texts.push(users);
-                state.steer.is_some() && state.user_texts.len() == 1
+                state.slow_first_turn && state.user_texts.len() == 1
             };
             if steering {
                 // The person steers while the first turn is in flight.
@@ -1580,6 +1594,7 @@ workflow:
             mcp: true,
             revision: 3,
             steer: Some("look up record 18 instead".into()),
+            slow_first_turn: true,
             ..Server::default()
         }));
         let first = ("records-lookup", json!({ "q": "17" }));
@@ -1594,6 +1609,37 @@ workflow:
             .collect();
         assert_eq!(read, [1], "{:?}", state.user_texts);
         assert_eq!(state.steered, ["s-1"], "acknowledged once");
+    }
+
+    /// Revision 3: heartbeats carry the trace records as the run makes
+    /// them, numbered from the first this worker streamed, never repeated.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_revision_3_worker_streams_its_trace_while_it_runs() {
+        let state = Arc::new(Mutex::new(Server {
+            revision: 3,
+            slow_first_turn: true,
+            ..Server::default()
+        }));
+        assert_eq!(worker(&state).await, WorkEnd::Finished);
+        let state = state.lock().unwrap();
+        let first = state
+            .streamed
+            .first()
+            .unwrap_or_else(|| panic!("{:?}", state.calls));
+        assert_eq!(first["from"], 0);
+        assert!(
+            first["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["event"] == "step_started"),
+            "{first}"
+        );
+        let mut next = 0;
+        for batch in &state.streamed {
+            assert_eq!(batch["from"], next, "{:?}", state.streamed);
+            next += batch["records"].as_array().unwrap().len() as u64;
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

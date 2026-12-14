@@ -116,3 +116,62 @@ fn gates(plan: &HarnessPlan, trace: &[TraceRecord]) -> Vec<GateResult> {
     }
     gates
 }
+
+/// The most trace records a worker holds for the stream while heartbeats
+/// fail; older ones are dropped (the server sees the gap, `trace.jsonl` keeps
+/// them).
+const STREAM_HELD: usize = 4096;
+
+/// The run's trace as a heartbeat streams it (revision 3): the records since
+/// the last answered heartbeat, numbered from the first this worker saw.
+pub(super) struct TraceStream {
+    feed: tokio::sync::broadcast::Receiver<TraceRecord>,
+    held: std::collections::VecDeque<serde_json::Value>,
+    /// The number of the first held record.
+    from: u64,
+}
+
+impl TraceStream {
+    pub(super) fn new(feed: tokio::sync::broadcast::Receiver<TraceRecord>) -> Self {
+        Self {
+            feed,
+            held: std::collections::VecDeque::new(),
+            from: 0,
+        }
+    }
+
+    /// The records to send with the next heartbeat, none when nothing new.
+    pub(super) fn batch(&mut self) -> Option<sven_control::work::TraceBatch> {
+        use tokio::sync::broadcast::error::TryRecvError;
+        loop {
+            match self.feed.try_recv() {
+                Ok(record) => {
+                    if let Ok(value) = serde_json::to_value(&record) {
+                        self.held.push_back(value);
+                    }
+                }
+                // Records the feed could not keep: a gap the numbering shows.
+                Err(TryRecvError::Lagged(lost)) => {
+                    self.from += self.held.len() as u64 + lost;
+                    self.held.clear();
+                }
+                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+            }
+        }
+        while self.held.len() > STREAM_HELD {
+            self.held.pop_front();
+            self.from += 1;
+        }
+        (!self.held.is_empty()).then(|| sven_control::work::TraceBatch {
+            from: self.from,
+            records: self.held.iter().cloned().collect(),
+        })
+    }
+
+    /// The server has the records `sent` named.
+    pub(super) fn delivered(&mut self, sent: &sven_control::work::TraceBatch) {
+        let count = sent.records.len().min(self.held.len());
+        self.held.drain(..count);
+        self.from += count as u64;
+    }
+}

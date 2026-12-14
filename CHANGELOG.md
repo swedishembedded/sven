@@ -32,6 +32,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   calls, priced by the provider's reported cost or the host's token prices
   (`RunOptions::token_prices`, `sven harness run --token-prices`, a served
   run's `models.token_prices`); a checkpoint carries the spend.
+- A revision 3 worker streams its run's trace records in its heartbeats
+  (`trace: {from, records}`), so a server can follow a run while it goes.
 - `sven harness run --control-socket PATH` serves a harness run on a local
   socket; `sven attach PATH` follows it, and each message sent steers its agent
   steps. `HarnessRun::steering` gives an embedding host the same. A steer is an

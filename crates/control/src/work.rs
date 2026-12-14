@@ -71,6 +71,9 @@
 //! capabilities stay the ceiling, and no decision grants a call outside it.
 //! Revision 3 also prices: [`Models::token_prices`] prices a call the model
 //! endpoint reports no cost for against the plan's `execution.limits.cost_usd`.
+//! Revision 3 also streams: a heartbeat carries the trace records since the
+//! last answered one ([`TraceBatch`]), so a server can follow a run before
+//! its records are uploaded.
 //! Revision 3 also steers: a heartbeat's answer may carry
 //! [`SteeringMessage`]s, which the worker hands to the run once each (the
 //! next model turn of an agent step reads it, and the run's recording keeps
@@ -417,6 +420,22 @@ pub struct Heartbeat {
     /// since its last answered heartbeat, by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steered: Vec<String>,
+    /// Revision 3: the run's trace records since the last answered
+    /// heartbeat, as they happen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<TraceBatch>,
+}
+
+/// Revision 3: trace records streamed during a run. Each is a record of
+/// `trace.jsonl`; that record stays the complete trace, the stream lets a
+/// server follow the run while it goes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraceBatch {
+    /// The index of the first record among those this worker generation
+    /// streamed: a server that already holds it ignores the repeat, and a
+    /// jump past what it holds is a gap (records the worker could not keep).
+    pub from: u64,
+    pub records: Vec<Value>,
 }
 
 /// Revision 3: a person's message to the running run, steering its agent
@@ -748,15 +767,21 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Heartbeat {
                 generation: 4,
-                steered: vec!["s-1".into()]
+                steered: vec!["s-1".into()],
+                trace: Some(TraceBatch {
+                    from: 7,
+                    records: vec![serde_json::json!({ "event": "step_started", "step": "a" })],
+                }),
             })
             .unwrap(),
-            serde_json::json!({ "generation": 4, "steered": ["s-1"] })
+            serde_json::json!({ "generation": 4, "steered": ["s-1"],
+                                "trace": { "from": 7, "records": [{ "event": "step_started", "step": "a" }] } })
         );
         assert_eq!(
             serde_json::to_value(Heartbeat {
                 generation: 4,
-                steered: vec![]
+                steered: vec![],
+                trace: None,
             })
             .unwrap(),
             serde_json::json!({ "generation": 4 }),
