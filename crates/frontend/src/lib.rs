@@ -48,6 +48,7 @@ pub mod controller;
 pub mod goal;
 pub mod isolation;
 pub mod markdown;
+pub mod printable;
 pub mod projection;
 pub mod queue;
 pub mod segment;
