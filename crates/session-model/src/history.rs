@@ -20,6 +20,8 @@ pub fn reduce_history(ev: &SessionEvent, history: &mut Vec<Message>) {
         SessionEvent::ReplyFiled(reply) => history.extend(reply_messages(reply)),
         SessionEvent::NoteFiled(note) => history.push(Message::user(note)),
         SessionEvent::Notice(notice) => history.push(Message::user(notice.frame())),
+        // Delivered into the thread at the turn's safe point, as a user turn.
+        SessionEvent::Steered { text } => history.push(Message::user(text)),
         SessionEvent::ToolCallFinished {
             call_id, output, ..
         } => {
@@ -116,5 +118,36 @@ mod tests {
         assert!(serde_json::to_string(&history)
             .unwrap()
             .contains("{ \\\"z\\\": 1,\\\"a\\\" :2.50 }"));
+    }
+
+    /// What the person sent to steer a running turn is in the thread the
+    /// model reads from then on, so a turn rebuilt from history holds it too,
+    /// after the results the turn took before it.
+    #[test]
+    fn a_steering_message_is_part_of_the_history() {
+        let mut history = Vec::new();
+        for ev in [
+            SessionEvent::ToolCallFinished {
+                call_id: "c1".into(),
+                tool_name: "shell".into(),
+                output: "done".into(),
+                is_error: false,
+                images: Vec::new(),
+                artifacts: Vec::new(),
+            },
+            SessionEvent::Steered {
+                text: "use the other branch".into(),
+            },
+        ] {
+            reduce_history(&ev, &mut history);
+        }
+        assert_eq!(
+            serde_json::to_string(&history).unwrap(),
+            serde_json::to_string(&[
+                Message::tool_result("c1", "done"),
+                Message::user("use the other branch")
+            ])
+            .unwrap()
+        );
     }
 }
