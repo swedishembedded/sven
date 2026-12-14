@@ -39,12 +39,15 @@ mod status;
 mod views;
 #[cfg(feature = "network")]
 pub(crate) mod work;
+#[cfg(feature = "network")]
 mod work_approvals;
+#[cfg(feature = "network")]
 mod work_client;
 #[cfg(feature = "network")]
 mod work_mcp;
 #[cfg(feature = "network")]
 mod work_package;
+#[cfg(feature = "network")]
 mod work_records;
 
 use error::HarnessError;
