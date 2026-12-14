@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [7.10.0] - 2026-12-14
+
 ### Added
 
 - A server's `read_workspace` diff lists the new files git does not track
