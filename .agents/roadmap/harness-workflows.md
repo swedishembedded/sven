@@ -39,12 +39,9 @@ int8 KV).
   start it through `ChildSpawner::spawn_harness_child` within the caller's
   remaining budgets.
 - A cheaper per-file check than the project's full `make test`.
-- **Steering a harness agent step** (9.7). Headless conversations take a steer
-  over the control socket; a harness run takes none. Reach
-  `RuntimeHandle::try_steer` from `HarnessRun` as a recorded input event (the
-  harness machine is deterministic in its inputs, so a steer that is not in
-  the recording breaks replay), served through the control socket for
-  `harness run` and a `messages` list in `HeartbeatAnswer` for `harness work`.
+- **Steering a served run** (9.7). `harness run --control-socket` and
+  `HarnessRun::steering` steer a run; the work protocol carries no steering
+  for `harness work` yet (a `messages` list in `HeartbeatAnswer`).
 - **Harness events over ACP** (IDE-004, IDE-007): `crates/acp/src/bridge.rs`
   does not forward `SessionEvent::Harness`, so an editor cannot follow a
   harness a conversation started.

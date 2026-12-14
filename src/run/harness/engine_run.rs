@@ -166,6 +166,8 @@ pub(super) struct EngineRun {
     /// Called with the conversations that changed each time a `for_each`
     /// item finishes, for a host that keeps them durable while the run goes.
     pub item_conversations: Option<ConversationsFn>,
+    /// Serve the run on this local control socket while it executes.
+    pub control_socket: Option<PathBuf>,
 }
 
 /// A trace observer; see [`EngineRun::progress`].
@@ -294,18 +296,19 @@ async fn heard<T: Clone>(feed: &mut Option<tokio::sync::broadcast::Receiver<T>>)
 }
 
 /// Executes `run`, telling `progress` of its trace records and `activity` of
-/// its session events as they appear.
+/// its session events as they appear, and serving `control` while it goes.
 async fn execute_observed(
     run: &mut HarnessRun,
     options: RunOptions,
     progress: Option<&ProgressFn>,
     activity: Option<&ActivityFn>,
+    mut control: Option<super::control::HarnessControl>,
 ) -> Result<HarnessOutcome, sven_sdk::CallError> {
-    if progress.is_none() && activity.is_none() {
+    if progress.is_none() && activity.is_none() && control.is_none() {
         return run.execute(options).await;
     }
     let mut records = progress.map(|_| run.subscribe_trace());
-    let mut events = activity.map(|_| run.events());
+    let mut events = (activity.is_some() || control.is_some()).then(|| run.events());
     let mut execution = Box::pin(run.execute(options));
     let outcome = loop {
         tokio::select! {
@@ -319,6 +322,14 @@ async fn execute_observed(
                 if let Some(activity) = activity {
                     activity(&event);
                 }
+                if let Some(control) = &control {
+                    control.publish(&event);
+                }
+            }
+            message = super::control::message(control.as_mut()) => {
+                if let Some(control) = &control {
+                    control.steer(&message);
+                }
             }
         }
     };
@@ -326,6 +337,9 @@ async fn execute_observed(
         while let Ok(record) = records.try_recv() {
             progress(&record);
         }
+    }
+    if let Some(control) = control.as_mut() {
+        control.ended();
     }
     outcome
 }
@@ -359,12 +373,19 @@ async fn drive(
     if let Some(token) = request.suspend {
         options = options.suspend_on(token);
     }
+    let control = request
+        .control_socket
+        .as_deref()
+        .map(|path| super::control::HarnessControl::serve(path, &run))
+        .transpose()
+        .map_err(|e| HarnessError::Run(format!("{e:#}")))?;
     let started = Instant::now();
     let outcome = execute_observed(
         &mut run,
         options,
         request.progress.as_ref(),
         request.activity.as_ref(),
+        control,
     )
     .await
     .map_err(|e| HarnessError::Run(e.to_string()))?;

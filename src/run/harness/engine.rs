@@ -255,6 +255,7 @@ impl Assembly {
                 suspend: Some(suspend_on_signal()),
                 item_checkpoint,
                 item_conversations,
+                control_socket: args.control_socket.clone(),
             },
         })
     }

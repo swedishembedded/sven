@@ -303,7 +303,7 @@ HTTP MCP server the run's agents may use, reached by sven with the bearer token 
 the agent's commands; a workflow names its tools `NAME-<tool>`; a token file inside the workspace is
 refused), `--first-byte-timeout SECS`, `--timeout SECS`,
 `--max-output-tokens N`, `--scratchpad DIR` (the run's private directory; its audit log goes there, never into the workspace), `--trace FILE` (JSONL), `--record FILE`,
-`--trajectory FILE`, `--conversations FILE` (one JSON line per conversation, each holding its own ATIF document), `--checkpoint-out FILE`, `--json` (one JSON document on
+`--trajectory FILE`, `--conversations FILE` (one JSON line per conversation, each holding its own ATIF document), `--checkpoint-out FILE`, `--control-socket PATH` (serves the run on a local Unix socket until it ends, as a headless run does: `sven attach PATH` follows its events, and each message sent steers its agent steps, [Harnesses](harnesses.md#agent-steps)), `--json` (one JSON document on
 stdout and nothing else), `--quiet` (no progress on stderr) and `--progress auto|json|text`
 (`json` is one `[sven:harness] {...}` line per event, `text` a readable per-task log, and `auto`,
 the default, is `text` on a terminal and `json` otherwise).

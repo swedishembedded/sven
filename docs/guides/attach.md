@@ -29,7 +29,10 @@ The run is the socket's one session. Attaching never starts another agent:
 what you send goes to this run, and nothing else.
 
 `--control-socket` serves a headless run (`--headless`, or `--stdin`); a goal
-run (`--goal-turns`) cannot be served.
+run (`--goal-turns`) cannot be served. `sven harness run --control-socket PATH`
+serves a harness run the same way: the session is the run, running until it
+ends, and each message you send steers its agent steps (the next model turn
+reads it; the run's recording keeps it).
 
 ## Attach from a terminal
 

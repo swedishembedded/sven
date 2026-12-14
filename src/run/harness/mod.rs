@@ -19,6 +19,7 @@
 //! by sending an email to info@swedishembedded.com.
 
 mod args;
+mod control;
 mod engine;
 mod engine_run;
 mod error;

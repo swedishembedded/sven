@@ -126,6 +126,65 @@ fn tool_calls_are_reported_while_the_next_model_turn_is_still_running() {
     assert!(!seen.contains(KEY), "no report carries the key: {seen}");
 }
 
+/// A run served on `--control-socket` takes a person's correction while
+/// its agent works: the agent's next model request reads it, the step does
+/// not end on the answer it gave before, and the recording keeps it.
+#[test]
+fn a_correction_sent_to_the_control_socket_steers_the_running_agent() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+    use std::process::Stdio;
+
+    const CORRECTION: &str = "correction: write hej, not hello";
+    let setup = setup();
+    let server = serve(vec![
+        Turn::Slow("done", std::time::Duration::from_secs(2)),
+        Turn::Text("done, corrected"),
+    ]);
+    let socket = setup.out("run.sock");
+    let recording = setup.out("recording.json");
+    let child = setup
+        .subcommand("run", &coding_resume(), &server)
+        .args(["--approvals", "auto", "--control-socket"])
+        .arg(&socket)
+        .arg("--record")
+        .arg(&recording)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("sven starts");
+    while server.seen.lock().unwrap().requests == 0 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let stream = UnixStream::connect(&socket).expect("the run serves its socket");
+    let mut lines = BufReader::new(stream.try_clone().unwrap());
+    let mut hello = String::new();
+    lines.read_line(&mut hello).unwrap();
+    let hello: serde_json::Value = serde_json::from_str(&hello).unwrap();
+    assert_eq!(hello["sessions"][0]["state"], "running", "{hello}");
+    let id = hello["sessions"][0]["id"].as_str().unwrap().to_string();
+    let mut write_half = stream;
+    writeln!(
+        write_half,
+        "{}",
+        json!({"type": "send_input", "session_id": id, "text": CORRECTION, "steer": true})
+    )
+    .unwrap();
+
+    let out = child.wait_with_output().expect("sven exits");
+    assert_eq!(code(&out), 0, "{}", stderr(&out));
+    let seen = server.seen.lock().unwrap();
+    assert_eq!(seen.requests, 2, "the step was asked again");
+    assert!(seen.bodies[1].contains(CORRECTION), "{}", seen.bodies[1]);
+    assert!(
+        std::fs::read_to_string(&recording)
+            .unwrap()
+            .contains(CORRECTION),
+        "the recording keeps the correction"
+    );
+    assert!(!socket.exists(), "the socket goes with the run");
+}
+
 fn coding_sweep() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/harness/coding-sweep")
 }

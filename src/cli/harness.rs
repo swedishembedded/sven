@@ -323,6 +323,12 @@ pub struct HarnessRunArgs {
     /// Write the checkpoint of a suspended run as JSON.
     #[arg(long, value_name = "FILE")]
     pub checkpoint_out: Option<PathBuf>,
+    /// Serve the run on a local Unix socket (`0600`, this user only) until
+    /// it ends: `sven attach PATH` follows its events, and each message sent
+    /// steers its agent steps (the next model turn reads it as the person's
+    /// message; the recording keeps it).
+    #[arg(long, value_name = "PATH")]
+    pub control_socket: Option<PathBuf>,
     /// Print the result as one JSON document on stdout.
     #[arg(long)]
     pub json: bool,

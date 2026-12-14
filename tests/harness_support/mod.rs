@@ -53,6 +53,8 @@ pub enum Turn {
     Stall,
     Calls(Vec<(&'static str, Value)>),
     Text(&'static str),
+    /// Answers the text after holding the request for this long.
+    Slow(&'static str, std::time::Duration),
 }
 
 pub fn serve(script: Vec<Turn>) -> Server {
@@ -96,8 +98,10 @@ fn answer(request: &Request, script: &[Turn], next: &AtomicUsize, log: &Mutex<Se
         }
     }
     let n = next.fetch_add(1, Ordering::SeqCst);
-    if matches!(script.get(n), Some(Turn::Stall)) {
-        return Response::silent();
+    match script.get(n) {
+        Some(Turn::Stall) => return Response::silent(),
+        Some(Turn::Slow(_, hold)) => std::thread::sleep(*hold),
+        _ => {}
     }
     let mut events = Vec::new();
     match script.get(n) {
@@ -113,7 +117,7 @@ fn answer(request: &Request, script: &[Turn], next: &AtomicUsize, log: &Mutex<Se
         }
         other => {
             let text = match other {
-                Some(Turn::Text(text)) => (*text).to_string(),
+                Some(Turn::Text(text) | Turn::Slow(text, _)) => (*text).to_string(),
                 _ => "the script has no more turns".to_string(),
             };
             events.push(json!({"choices": [{"index": 0, "delta": {"content": text}}]}));
