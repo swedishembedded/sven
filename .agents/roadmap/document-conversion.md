@@ -52,5 +52,11 @@ each became a correct Markdown table (7.8-8.3 s a page once resident).
   text layer; reading order for articles wrapped around pictures; chunk
   checkpoints for jobs of thousands of pages; multi-frame TIFF.
 - Field extraction that keeps each value's page and source text and reuses an
-  earlier OCR run.
+  earlier OCR run (C03-005, SVEN-008). The `document-extraction` sample's
+  quote gate checks text-layer pages only; a scanned page's quotes need page
+  anchors in the Markdown and a manifest a gate can check.
+- **Formats beyond PDF and pictures** (C03, register risk R3): DOCX, XLSX,
+  PPTX, HTML and EML are refused. Decide whether a converter belongs in a
+  package's toolkit (converting to PDF before the run) or here; until then
+  the limit is stated where documents are offered.
 - Handwriting (no handwriting model is available to score).
