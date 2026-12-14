@@ -37,6 +37,7 @@ mod status;
 mod views;
 #[cfg(feature = "network")]
 pub(crate) mod work;
+mod work_client;
 #[cfg(feature = "network")]
 mod work_mcp;
 #[cfg(feature = "network")]
