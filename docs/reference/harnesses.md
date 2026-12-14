@@ -760,7 +760,7 @@ The run keeps a trace of `TraceRecord`s: `StepStarted`,
 published as a `HarnessEvent` session event (`Started`, `StepStarted`,
 `StepCompleted`, `BranchSelected`, `ChildStarted`, `ChildCompleted`,
 `Verified`, `BudgetExhausted`, `Failed`, `Completed`). The headless runner prints them as `[sven:harness] ...` lines;
-ACP does not forward them.
+ACP forwards them as thought lines with the event under `_meta["sven.harness"]` ([ACP](acp.md#event-mapping)).
 
 **In the author's terms.** A workflow's generated steps are named in its plan's
 `source_map`. `sourced_trace(plan, trace)` (and `SourceTracker`, for a stream)

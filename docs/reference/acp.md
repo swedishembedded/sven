@@ -278,9 +278,10 @@ The bridge layer in `crates/acp/src/bridge.rs` translates sven's internal `Agent
 | `ToolProgress` / `ModelWaiting { ... }` | `Plan` (empty heartbeat; resets the client's inactivity timer) |
 | `ServedModelChanged { ... }` / `Warning(msg)` | `AgentThoughtChunk` (`[sven] ...`, a warning prefixed `warning:`; a notice, not answer text) |
 | `TokenUsage { ... }`             | `UsageUpdate` (the request's prompt size against the context window, its ledger under `_meta`; or the reported cost in USD when the provider gives one) |
+| `Harness { run_id, event }`      | `AgentThoughtChunk` (`[sven] harness: ...`, one line per step, gate verdict, verification and the run's end; `_meta["sven.harness"]` is `{run_id, event}` with the event as sven serializes it) |
 | `TurnComplete` / `Aborted`       | *(no notification; closes prompt response)* |
 
-`TextComplete` and `ThinkingComplete` carry nothing the deltas did not. Events not listed above (e.g. `ContextCompacted`, collab, harness and sub-agent events) are not sent; they carry no information that ACP clients currently consume.
+`TextComplete` and `ThinkingComplete` carry nothing the deltas did not. Events not listed above (e.g. `ContextCompacted`, collab and sub-agent events) are not sent; they carry no information that ACP clients currently consume.
 
 ## Stopping one call
 

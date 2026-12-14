@@ -57,6 +57,10 @@ pub fn advertised_modes() -> Vec<agent_client_protocol::SessionMode> {
 
 // ─── Event bridge ─────────────────────────────────────────────────────────────
 
+/// The `_meta` key of a harness event's thought chunk: `{run_id, event}`,
+/// `event` the serialized `sven_vocab::HarnessEvent`.
+pub const HARNESS_META_KEY: &str = "sven.harness";
+
 /// Map one [`AgentEvent`] to zero or one ACP [`SessionUpdate`] notifications.
 ///
 /// Returns `None` for events that have no ACP equivalent (e.g. raw token
@@ -203,6 +207,23 @@ pub fn agent_event_to_session_update(event: &AgentEvent) -> Option<SessionUpdate
             UsageUpdate::new(0, 0).cost(Cost::new(*c, "USD")),
         )),
 
+        // A harness run the session started: each step, gate verdict and
+        // the run's end as a thought line, with the event itself under
+        // `_meta` for an editor that draws runs.
+        AgentEvent::Harness { run_id, event } => {
+            let mut meta = Meta::new();
+            meta.insert(
+                HARNESS_META_KEY.to_string(),
+                serde_json::json!({ "run_id": run_id, "event": event }),
+            );
+            Some(SessionUpdate::AgentThoughtChunk(
+                ContentChunk::new(ContentBlock::from(
+                    format!("[sven] harness: {event}\n").as_str(),
+                ))
+                .meta(meta),
+            ))
+        }
+
         // Transition (the kernel's per-dispatch trace event) has no ACP
         // representation; SDLC phase progress is not part of the ACP wire
         // contract.
@@ -219,9 +240,6 @@ pub fn agent_event_to_session_update(event: &AgentEvent) -> Option<SessionUpdate
         | AgentEvent::SubagentEvent { .. }
         | AgentEvent::ModelChanged(_)
         | AgentEvent::PeerList(_)
-        // A harness run's lifecycle is the host's concern; the ACP wire
-        // carries the agent's own progress, not the harness around it.
-        | AgentEvent::Harness { .. }
         // Only an SDK event stream reports its own gaps; the kernel never
         // emits it, so there is nothing to send.
         | AgentEvent::EventsDropped { .. } => None,
@@ -317,6 +335,41 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<sven_vocab::RequestBreakdown>(record.clone()).unwrap(),
             request
+        );
+    }
+
+    /// A harness run's progress and gate verdicts reach the editor: as a
+    /// line a plain client shows, and as the event under `_meta`.
+    #[test]
+    fn a_harness_event_is_a_thought_line_carrying_the_event() {
+        let event = sven_vocab::HarnessEvent::GateEvaluated {
+            step: "tests".into(),
+            passed: false,
+            kind: "failed".into(),
+            exit_code: Some(2),
+        };
+        let ev = AgentEvent::Harness {
+            run_id: "r-1".into(),
+            event: event.clone(),
+        };
+        let Some(SessionUpdate::AgentThoughtChunk(chunk)) = agent_event_to_session_update(&ev)
+        else {
+            panic!("expected a thought chunk");
+        };
+        let ContentBlock::Text(text) = &chunk.content else {
+            panic!("expected text");
+        };
+        assert_eq!(text.text, format!("[sven] harness: {event}\n"));
+        assert!(text.text.contains("tests"), "{}", text.text);
+        let carried = chunk
+            .meta
+            .as_ref()
+            .and_then(|m| m.get(HARNESS_META_KEY))
+            .unwrap();
+        assert_eq!(carried["run_id"], "r-1");
+        assert_eq!(
+            serde_json::from_value::<sven_vocab::HarnessEvent>(carried["event"].clone()).unwrap(),
+            event
         );
     }
 

@@ -39,9 +39,6 @@ int8 KV).
   start it through `ChildSpawner::spawn_harness_child` within the caller's
   remaining budgets.
 - A cheaper per-file check than the project's full `make test`.
-- **Harness events over ACP** (IDE-004, IDE-007): `crates/acp/src/bridge.rs`
-  does not forward `SessionEvent::Harness`, so an editor cannot follow a
-  harness a conversation started.
 - **Records of a served run mid-run** (SVEN-013). Revision 2 uploads trace,
   trajectory and audit log at a pause and at the finish; a worker killed
   between publications loses its episode's audit log, and a monitor sees no

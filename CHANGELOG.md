@@ -32,6 +32,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   socket; `sven attach PATH` follows it, and each message sent steers its agent
   steps. `HarnessRun::steering` gives an embedding host the same. A steer is an
   input event of the run, kept by its recording.
+- ACP forwards a harness run's events (steps, gate verdicts, verification, the
+  run's end) as thought lines, each with the event under `_meta["sven.harness"]`.
 
 ### Changed
 
