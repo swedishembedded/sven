@@ -109,6 +109,26 @@ def strip_comments_and_strings(text):
 
 CFG_TEST = re.compile(r"#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*")
 MOD_DECL = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*([;{])")
+# A field of a struct or of a struct literal (`name: T,`, `name: value,`, `name,`).
+FIELD = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?\w+\s*(?::(?!:)|,|\})")
+
+
+def field_end(text, i):
+    """Where the field starting at `i` ends: after its `,`, or at the bracket
+    that closes the struct it is in."""
+    depth = 0
+    while i < len(text):
+        c = text[i]
+        if c in "([{<":
+            depth += 1
+        elif c in ")]}>" and not (c == ">" and text[i - 1] == "-"):
+            if depth == 0:
+                return i
+            depth -= 1
+        elif c == "," and depth == 0:
+            return i + 1
+        i += 1
+    return i
 
 
 def drop_test_items(text):
@@ -120,6 +140,8 @@ def drop_test_items(text):
         if mod and mod.group(2) == ";":
             test_modules.append(mod.group(1))
             end = mod.end()
+        elif FIELD.match(text, i):
+            end = field_end(text, i)
         else:
             # The item ends at its `;`, or at the brace that closes its body
             # (a `use a::{b, c};` has braces before its `;`).

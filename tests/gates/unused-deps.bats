@@ -124,6 +124,20 @@ run_gate() { run python3 "$GATE" --metadata "$T/meta.json" --allow "$T/allow"; }
   [ "$status" -eq 0 ]
 }
 
+@test "code after a cfg(test) field still counts" {
+  metadata null '{}'
+  printf 'struct S {\n    #[cfg(test)]\n    probe: Option<u8>,\n    n: u8,\n}\nimpl S {\n    fn f(&self) { sibling::x(); }\n}\n' >"$T/m/src/lib.rs"
+  run_gate
+  [ "$status" -eq 0 ]
+}
+
+@test "code after a cfg(test) field initialiser still counts" {
+  metadata null '{}'
+  printf 'fn new() -> S {\n    S {\n        #[cfg(test)]\n        probe: None,\n        n: 0,\n    }\n}\nfn f() { sibling::x(); }\n' >"$T/m/src/lib.rs"
+  run_gate
+  [ "$status" -eq 0 ]
+}
+
 @test "a name only a cfg(test) file module uses is not a normal use" {
   metadata null '{}'
   printf 'fn f() {}\n#[cfg(test)]\nmod tests;\n' >"$T/m/src/lib.rs"
