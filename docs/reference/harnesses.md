@@ -652,6 +652,12 @@ reason, and does not count as a tool call. A turn of only refused calls
 continues at once. A tool that fails reports the failure to the model; it does
 not fail the run.
 
+Every tool a `tools` list names must be one the host offers the run: which
+tools exist is the host's to know (its tool set, its build, the confinement of
+a served run, the MCP servers it starts), so the compiler does not check names,
+and a run naming one the host does not offer is refused before its first step
+with an error naming each missing tool, before any model is asked.
+
 ### Toolkits as MCP servers
 
 A package brings a toolkit (a decompiler, a CAD kernel) as an MCP server:

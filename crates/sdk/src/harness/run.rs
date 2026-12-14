@@ -477,6 +477,7 @@ impl HarnessRun {
             .build_session()
             .await
             .map_err(CallError::Infrastructure)?;
+        super::run_support::require_tools(&self.plan, &session.handle.tool_registry().names())?;
         answer_gates(
             session.channels,
             crate::RunId::from_text(&self.run_id),

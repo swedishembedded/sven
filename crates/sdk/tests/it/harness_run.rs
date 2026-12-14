@@ -519,3 +519,47 @@ async fn a_run_executes_once() {
         .expect_err("a second execute is refused");
     assert!(matches!(error, CallError::Precondition(_)), "{error:?}");
 }
+
+/// Spec: a run whose document names a tool the host does not offer is
+/// refused before its first step, naming the tool; no model is asked.
+#[tokio::test]
+async fn a_tool_the_host_does_not_offer_refuses_the_run_before_its_first_step() {
+    const NAMES_A_MISSING_TOOL: &str = r#"
+api_version: "2"
+name: tooled
+agent: { profile: coding, tools: [read_file, no_such_tool] }
+execution: { limits: { model_turns: 2 } }
+workflow:
+  - name: work
+    task: Work.
+"#;
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = Arc::clone(&asked);
+    let engine = Engine::builder()
+        .model_provider(Arc::new(sven_model_mock::CallbackProvider::new(move |_| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            vec![
+                sven_model::ResponseEvent::TextDelta("done".into()),
+                sven_model::ResponseEvent::Done,
+            ]
+        })) as Arc<_>)
+        .toolset(sven_sdk::Toolset::coding())
+        .build()
+        .expect("an engine builds");
+    let harness = engine
+        .load_harness_from_str(NAMES_A_MISSING_TOOL)
+        .expect("compiles: availability is the host's to know");
+    let workspace = tempfile::tempdir().unwrap();
+    let mut run = harness
+        .start(json!({}))
+        .expect("starts")
+        .in_workspace(workspace.path())
+        .expect("a directory");
+    let refused = run.execute(RunOptions::new()).await.expect_err("refused");
+    let message = refused.to_string();
+    assert!(
+        message.contains("no_such_tool") && !message.contains("read_file"),
+        "{message}"
+    );
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0);
+}

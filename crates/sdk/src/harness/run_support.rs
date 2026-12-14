@@ -271,6 +271,43 @@ pub(super) fn named_mcp_servers(
         .collect()
 }
 
+/// Every tool an agent step of `plan` names is one the session offers
+/// (`offered`): a run whose host cannot give it a tool its document names is
+/// refused before its first step, naming each, instead of failing a task in
+/// the middle. The tools the harness answers itself are always there.
+pub(super) fn require_tools(
+    plan: &sven_harness_spec::HarnessPlan,
+    offered: &[String],
+) -> Result<(), crate::CallError> {
+    let mut missing: Vec<&str> = plan
+        .steps
+        .values()
+        .filter_map(|step| match &step.primitive {
+            sven_harness_spec::PlanPrimitive::Agent {
+                tools: Some(tools), ..
+            } => Some(tools),
+            _ => None,
+        })
+        .flatten()
+        .map(String::as_str)
+        .filter(|tool| {
+            !offered.iter().any(|o| o == tool)
+                && !sven_harness_spec::RESERVED_TOOLS.contains(tool)
+                && !sven_harness_spec::vars::VAR_TOOLS.contains(tool)
+        })
+        .collect();
+    missing.sort_unstable();
+    missing.dedup();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(crate::CallError::Precondition(format!(
+            "the document names tools this host does not offer: {}",
+            missing.join(", ")
+        )))
+    }
+}
+
 /// `result` held to the schemas of the plan's declared outputs: a returned
 /// output that does not satisfy its schema fails the run with
 /// `invalid_output`, so a caller never receives a value of the wrong shape.
