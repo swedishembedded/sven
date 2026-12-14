@@ -205,6 +205,16 @@ impl HarnessMachine {
         }
     }
 
+    /// Withdraws every approval asked or queued for calls of an attempt that
+    /// is being started again (a resumed suspension): the new attempt's calls
+    /// are asked about in their own right, never queued behind a question
+    /// about a call that no longer exists.
+    pub(super) fn withdraw_approvals(run: &mut HarnessRunState, ctx: &mut Context) {
+        for gate in run.approvals.drain(..) {
+            ctx.refuse(approval_id_of(gate.call_id));
+        }
+    }
+
     /// Asks about the oldest held call, if any: records it as the context's
     /// pending approval and names the call to the person.
     fn ask_front(&self, run: &HarnessRunState, ctx: &mut Context) -> Vec<Effect> {

@@ -329,6 +329,7 @@ impl HarnessMachine {
         ) {
             run.counts.model_turns = run.counts.model_turns.saturating_sub(1);
         }
+        Self::withdraw_approvals(run, ctx);
         run.agent = None;
         run.awaiting = None;
         run.inflight = None;

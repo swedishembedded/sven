@@ -881,6 +881,8 @@ workflow:
         slow_first_turn: bool,
         /// Each trace batch the worker's heartbeats carried.
         streamed: Vec<Value>,
+        /// Heartbeats ask the run to pause once it has asked for an approval.
+        pause_while_asked: bool,
     }
 
     async fn serve(state: Arc<Mutex<Server>>) -> String {
@@ -994,6 +996,10 @@ workflow:
                                 if let Some(approvals) = &state.approvals {
                                     descriptor["approvals"] = approvals.clone();
                                 }
+                                // A run that paused resumes from what it committed.
+                                if let Some(checkpoint) = state.store.get("checkpoint") {
+                                    descriptor["checkpoint"] = file("checkpoint", checkpoint);
+                                }
                                 if let Some(usage) = &state.usage_record {
                                     descriptor["usage_record"] = usage.clone();
                                 }
@@ -1091,7 +1097,12 @@ workflow:
                                         .collect(),
                                     None => vec![],
                                 };
-                                (200, json!({ "desired": "running", "decisions": decisions, "steering": steering }).to_string().into_bytes())
+                                let desired = if state.pause_while_asked && !state.approval_requests.is_empty() {
+                                    "paused"
+                                } else {
+                                    "running"
+                                };
+                                (200, json!({ "desired": desired, "decisions": decisions, "steering": steering }).to_string().into_bytes())
                             }
                             ("POST", "/run/finish") => {
                                 state.finished = Some(serde_json::from_slice(&body).unwrap());
@@ -1552,6 +1563,66 @@ workflow:
                 state.agent_saw
             );
         }
+    }
+
+    /// Revision 3: a run paused while a call waits for its approval stops
+    /// waiting, runs nothing and commits its checkpoint; resumed, it asks
+    /// again, ignores the decision on the withdrawn request, and runs the
+    /// call once, when the new request is approved.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_paused_while_a_call_waits_for_approval_asks_again_when_resumed() {
+        let state = Arc::new(Mutex::new(Server {
+            mcp: true,
+            revision: 3,
+            approvals: Some(json!({ "tools": ["records-lookup"] })),
+            pause_while_asked: true,
+            ..Server::default()
+        }));
+        let first = ("records-lookup", json!({ "q": "17" }));
+        assert_eq!(
+            worker_calling(&state, Some(first.clone())).await,
+            WorkEnd::Paused
+        );
+        let withdrawn = {
+            let mut state = state.lock().unwrap();
+            assert_eq!(state.approval_requests.len(), 1, "{:?}", state.calls);
+            assert!(
+                !state.mcp_calls.iter().any(|(m, ..)| m == "tools/call"),
+                "a call waiting for its approval never runs on a pause"
+            );
+            assert!(state.finished.is_none(), "a paused run reports no verdict");
+            assert!(
+                state.store.contains_key("checkpoint"),
+                "the pause committed a checkpoint: {:?}",
+                state.calls
+            );
+            state.pause_while_asked = false;
+            // Every heartbeat now approves every request it has seen, the
+            // withdrawn one included.
+            state.decide = Some(true);
+            state.approval_requests[0]["approval_id"].clone()
+        };
+
+        let resumed = worker_calling(&state, Some(first)).await;
+        let state = state.lock().unwrap();
+        assert_eq!(resumed, WorkEnd::Finished, "{:?}", state.calls);
+        assert_eq!(
+            state.approval_requests.len(),
+            2,
+            "asked again: {:?}",
+            state.calls
+        );
+        assert_ne!(
+            state.approval_requests[1]["approval_id"], withdrawn,
+            "the resumed run asks under a new id"
+        );
+        let calls = state
+            .mcp_calls
+            .iter()
+            .filter(|(m, ..)| m == "tools/call")
+            .count();
+        assert_eq!(calls, 1, "the call ran once, after its approval");
+        assert_eq!(state.finished.as_ref().unwrap()["outcome"]["ok"], true);
     }
 
     /// A call the descriptor does not name runs unasked; a capability the
