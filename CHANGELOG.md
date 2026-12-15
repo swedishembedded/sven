@@ -9,6 +9,17 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Fixed
+
+- `sven acp serve` answers `session/set_mode` again, as negotiated
+  compatibility for one major with editors of v8 (sven-vscode 1.4.0 calls it
+  when the person picks a mode; since 9.0 it got `MethodNotFound`). `agent`
+  succeeds and changes nothing, as every session is an agent session; `plan`
+  and `research` are refused with `invalid_params` saying a mode is chosen
+  when the session opens (`_meta["sven.session_mode"]`), because accepting
+  them would let the editor believe tools are restricted when they are not;
+  any other word is refused naming the modes. Sessions still offer no modes.
+
 ### Changed
 
 - Protocol changes between sven and another repository, or between two

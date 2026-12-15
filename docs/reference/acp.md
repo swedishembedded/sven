@@ -62,7 +62,7 @@ tool starts its sub-agents with the parent's approval mode and command
 patterns, so a manual parent sees every call of its sub-agent that is not
 read-only.
 
-A session is an agent session and offers no modes (`session/set_mode` is answered as an unknown method). A model the agent switches to (`system` switch_model) takes effect
+A session is an agent session and offers no modes (`session/set_mode` accepts only `agent`, see below). A model the agent switches to (`system` switch_model) takes effect
 from the session's next turn.
 
 ACP carries no question from the agent to the client, so an explicit question
@@ -79,7 +79,12 @@ turn took of it. A turn that ends because the budget refused its next
 completion is no error: it stops with `max_tokens` (the token bound) or
 `max_turn_requests` (the completion bound).
 
-A session offers no modes and `session/set_mode` is not served. A client
+A session offers no modes. `session/set_mode` is served for editors of the
+previous release, for one major: `agent` succeeds and changes nothing (every
+session is an agent session); `plan` and `research` are refused with
+`invalid_params`, because a mode cannot change once the session is open and
+accepting one would let the editor believe tools are restricted when they are
+not; any other word is refused naming the modes. A client
 that must hold a session to fewer tools names its mode when it opens it:
 `session/new` with `_meta: {"sven.session_mode": "research" | "plan" |
 "agent"}` builds the session in that mode, and the response's `_meta` echoes
@@ -260,8 +265,9 @@ Add to `~/.config/zed/settings.json`:
 ## Session modes
 
 None are offered. A session always runs as an agent: `new_session` and
-`load_session` answer without `modes`, `session/set_mode` is refused as an
-unknown method, and no `CurrentModeUpdate` is sent, so a client shows no mode
+`load_session` answer without `modes`, `session/set_mode` accepts only `agent`
+(a no-op, kept for editors of the previous release; `plan`, `research` and any
+other word are refused), and no `CurrentModeUpdate` is sent, so a client shows no mode
 picker. A mode picked in the terminal (`--mode research`, `plan` or `agent`)
 does not reach an editor.
 

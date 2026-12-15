@@ -8,8 +8,10 @@
 //! onto the same [`AgentEvent`](sven_machines::AgentEvent) stream every other
 //! surface consumes. The session is stored in a [`SessionEntry`] keyed by ACP
 //! [`SessionId`]. An editor's session is always an agent session: no modes are
-//! offered and `set_session_mode` is not served. Only a parent starting a
-//! sub-agent names one, under [`SESSION_MODE_META_KEY`].
+//! offered. `set_session_mode` is served for editors of the previous release
+//! (negotiated compatibility for one major): `agent` is a no-op, any other
+//! mode is refused. A mode is chosen when the session opens, by a parent
+//! starting a sub-agent, under [`SESSION_MODE_META_KEY`].
 //! `prompt` posts the user message through the session, drains the mapped
 //! `AgentEvent` stream, and bridges each event to an ACP `session/update`
 //! notification, returning when the turn completes or is cancelled.
@@ -29,8 +31,8 @@ use agent_client_protocol::{
     ErrorCode, InitializeRequest, InitializeResponse, NewSessionRequest, NewSessionResponse,
     PermissionOption, PermissionOptionKind, PromptCapabilities, PromptRequest, PromptResponse,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    Result as AcpResult, SelectedPermissionOutcome, SessionNotification, StopReason,
-    ToolCallUpdate, ToolCallUpdateFields,
+    Result as AcpResult, SelectedPermissionOutcome, SessionNotification, SetSessionModeRequest,
+    SetSessionModeResponse, StopReason, ToolCallUpdate, ToolCallUpdateFields,
 };
 use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, warn};
@@ -733,6 +735,32 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
         })
     }
 
+    /// `session/set_mode`, served for editors of the previous release, which
+    /// call it when the person picks a mode. Every session is an agent
+    /// session, so `agent` succeeds and changes nothing. `plan` and
+    /// `research` restrict tools and cannot be applied to an open session;
+    /// accepting them would let the editor believe tools are restricted when
+    /// they are not, so they are refused (fail closed), as is any other word.
+    async fn set_session_mode(
+        &self,
+        args: SetSessionModeRequest,
+    ) -> AcpResult<SetSessionModeResponse> {
+        let session_id = args.session_id.to_string();
+        debug!(
+            "ACP set_session_mode: session={session_id} mode={}",
+            args.mode_id
+        );
+        self.get_session(&session_id)
+            .ok_or_else(Error::invalid_params)?;
+        match AgentMode::parse(&args.mode_id.to_string()) {
+            Ok(AgentMode::Agent) => Ok(SetSessionModeResponse::new()),
+            Ok(mode) => Err(Error::invalid_params().data(format!(
+                "a session cannot change its mode to {mode}: a mode is chosen when the session opens, with `_meta[\"{SESSION_MODE_META_KEY}\"]` on session/new"
+            ))),
+            Err(unknown) => Err(Error::invalid_params().data(unknown.to_string())),
+        }
+    }
+
     async fn cancel(&self, args: CancelNotification) -> AcpResult<()> {
         let session_id = args.session_id.to_string();
         debug!("ACP cancel: session={session_id}");
@@ -844,10 +872,9 @@ mod tests {
     }
 
     /// Editors are offered no modes: a session is an agent session, so no
-    /// client shows a picker, and a client that sets one anyway is refused
-    /// as an unknown method.
+    /// client shows a picker.
     #[tokio::test]
-    async fn a_session_offers_no_modes_and_setting_one_is_refused() {
+    async fn a_session_offers_no_modes() {
         use agent_client_protocol::Agent as _;
         let agent = mock_agent();
         let dir = tempfile::tempdir().unwrap();
@@ -856,14 +883,73 @@ mod tests {
             .await
             .expect("a session");
         assert!(started.modes.is_none(), "{:?}", started.modes);
-        let refused = agent
+    }
+
+    /// N-1: an editor of v8 (sven-vscode 1.4.0) calls `session/set_mode` when
+    /// the person picks a mode. Every session already is an agent session, so
+    /// `agent` succeeds and changes nothing.
+    #[tokio::test]
+    async fn setting_the_agent_mode_succeeds_for_an_editor_of_the_previous_release() {
+        use agent_client_protocol::Agent as _;
+        let agent = mock_agent();
+        let dir = tempfile::tempdir().unwrap();
+        let started = agent
+            .new_session(NewSessionRequest::new(dir.path()))
+            .await
+            .expect("a session");
+        agent
             .set_session_mode(agent_client_protocol::SetSessionModeRequest::new(
-                started.session_id,
-                "research",
+                started.session_id.clone(),
+                "agent",
             ))
             .await
-            .expect_err("no mode can be set");
-        assert_eq!(refused.code, ErrorCode::MethodNotFound);
+            .expect("agent is what every session already is");
+        let entry = agent
+            .get_session(&started.session_id.to_string())
+            .expect("the session");
+        let session = entry.session.lock().await;
+        assert!(session.tool_registry().get("write_file").is_some());
+    }
+
+    /// Fail closed: `plan` and `research` restrict tools, and a session
+    /// cannot change its mode after it opens. Accepting either would let the
+    /// editor believe tools are restricted when they are not, so both are
+    /// refused with the way to get the mode. A word that is no mode is refused
+    /// naming the modes; so is a session that does not exist.
+    #[tokio::test]
+    async fn setting_a_restricting_or_unknown_mode_is_refused() {
+        use agent_client_protocol::Agent as _;
+        let agent = mock_agent();
+        let dir = tempfile::tempdir().unwrap();
+        let started = agent
+            .new_session(NewSessionRequest::new(dir.path()))
+            .await
+            .expect("a session");
+        let set = |session: &str, mode: &str| {
+            agent.set_session_mode(agent_client_protocol::SetSessionModeRequest::new(
+                session.to_string(),
+                mode.to_string(),
+            ))
+        };
+        let id = started.session_id.to_string();
+
+        for mode in ["plan", "research"] {
+            let refused = set(&id, mode).await.expect_err("a restricting mode");
+            assert_eq!(refused.code, ErrorCode::InvalidParams, "{mode}");
+            let message = refused.data.expect("a reason").to_string();
+            assert!(message.contains(SESSION_MODE_META_KEY), "{message}");
+            assert!(message.contains("opens"), "{message}");
+        }
+
+        let unknown = set(&id, "chat").await.expect_err("not a mode");
+        assert_eq!(unknown.code, ErrorCode::InvalidParams);
+        let message = unknown.data.expect("a reason").to_string();
+        assert!(message.contains("research, plan, agent"), "{message}");
+
+        let missing = set("no-such-session", "agent")
+            .await
+            .expect_err("no session");
+        assert_eq!(missing.code, ErrorCode::InvalidParams);
     }
 
     /// N-1: an editor of the previous release sends `_meta` keys of its own on
