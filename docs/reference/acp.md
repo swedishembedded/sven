@@ -105,6 +105,10 @@ window) shares that host and its conversations; each may lend it tools
 (below), withdrawn when that client goes. The host keeps working with no
 client connected, until a client sends `sven/host/stop` or its server lets it
 go; a host that was never signed in ends a few seconds after its last client.
+`sven/host/stop` also ends a host that is not signed in: it stops listening at
+once and ends when its clients have the answer. A confined host cannot read a
+sign-in saved after it started, so a client that signed in with `sven auth
+login` stops it, and the next `sven rc --acp` starts a host that reads it.
 On Windows the host lives as long as the connection.
 
 | ACP | What the host does |

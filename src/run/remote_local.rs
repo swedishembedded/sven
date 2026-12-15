@@ -24,7 +24,9 @@
 //! (`sven/host/stop`), it is told to (SIGTERM, SIGHUP, SIGINT), or its server
 //! lets it go; it lets its server know as it goes, so the next host for the
 //! folder attaches at once. One never signed in ends a few seconds after its
-//! last client goes.
+//! last client goes, or at once when a client stops it: a confined host
+//! cannot read a sign-in saved after it started, so the client that made one
+//! stops it and the next start reads it.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -47,7 +49,8 @@ const IDLE_UNSIGNED: Duration = Duration::from_secs(5);
 const LAST_CLIENT_GRACE: Duration = Duration::from_secs(30);
 /// How long `sven rc --acp` waits for the host it started to listen.
 const STARTUP: Duration = Duration::from_secs(30);
-/// How long a host that did not start stays, so its clients hear why.
+/// How long a host that ends without running stays (it did not start, or a
+/// client stopped it before it signed in), so its clients hear why.
 const FAILED_LINGER: Duration = Duration::from_secs(2);
 
 /// Where the hosts' socket directory is: the temporary directory as this
@@ -174,12 +177,15 @@ fn running(shared: &Shared) -> Option<sven_remote::HostLink> {
 type Answering = Arc<Mutex<std::collections::HashSet<uuid::Uuid>>>;
 
 /// What the process keeps of its host, shared by its loop and its clients.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Hosting {
     /// The host, once one runs.
     shared: Shared,
     /// Which of its conversations are answering.
     answering: Answering,
+    /// A client's `sven/host/stop` when it has no host to stop: the loop
+    /// stops the process.
+    stop: tokio::sync::mpsc::UnboundedSender<()>,
 }
 
 /// Keeps a started host: its link for the clients, its end for the loop,
@@ -276,7 +282,13 @@ pub(crate) async fn serve(
     let listener = UnixListener::bind(&socket).with_context(|| socket.display().to_string())?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
 
-    let hosting = Hosting::default();
+    // A client's `sven/host/stop` when it has no host to stop, from its thread.
+    let (stop, mut stop_requests) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let hosting = Hosting {
+        shared: Shared::default(),
+        answering: Answering::default(),
+        stop,
+    };
     let (ends, mut ended_hosts) = tokio::sync::mpsc::unbounded_channel();
     // Signed in: the host connects to its server in the background, so a
     // client is answered at once (told it is connecting) and never waits on
@@ -297,6 +309,10 @@ pub(crate) async fn serve(
     let mut hangup = signal(SignalKind::hangup())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut stopping = false;
+    // Stopped with no host running: the socket is gone, so the next start
+    // makes a fresh host, and this process stays only until its clients have
+    // heard the answer.
+    let mut closed_at: Option<tokio::time::Instant> = None;
     let result = loop {
         tokio::select! {
             _ = terminate.recv() => match running(&hosting.shared) {
@@ -311,7 +327,14 @@ pub(crate) async fn serve(
                 Some(link) => { link.stop(); stopping = true; }
                 None => break Ok(()),
             },
-            accepted = listener.accept() => {
+            Some(()) = stop_requests.recv() => match running(&hosting.shared) {
+                Some(link) => { link.stop(); stopping = true; }
+                None => {
+                    let _ = std::fs::remove_file(&socket);
+                    closed_at.get_or_insert_with(tokio::time::Instant::now);
+                }
+            },
+            accepted = listener.accept(), if closed_at.is_none() => {
                 let (stream, _) = accepted?;
                 // Not signed in when it started: a sign-in made since
                 // (`sven auth login`, here or by an editor) starts the host
@@ -334,6 +357,12 @@ pub(crate) async fn serve(
                 break result.unwrap_or(Ok(()));
             }
             _ = check.tick() => {
+                if let Some(at) = closed_at {
+                    if clients.load(std::sync::atomic::Ordering::Acquire) == 0 || at.elapsed() >= FAILED_LINGER {
+                        break Ok(());
+                    }
+                    continue;
+                }
                 let busy = clients.load(std::sync::atomic::Ordering::Acquire) > 0
                     || matches!(*watching.borrow(), HostProgress::Starting)
                     || !hosting.answering.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty();
@@ -353,7 +382,10 @@ pub(crate) async fn serve(
             }
         }
     };
-    let _ = std::fs::remove_file(&socket);
+    // Closed early, the path may already be the next host's socket.
+    if closed_at.is_none() {
+        let _ = std::fs::remove_file(&socket);
+    }
     result
 }
 
@@ -406,6 +438,12 @@ fn serve_client(
                 },
                 running: Some(Box::new(move || running(&joined))),
                 progress: Some(progress),
+                stop: Some({
+                    let stop = hosting.stop.clone();
+                    Box::new(move || {
+                        let _ = stop.send(());
+                    })
+                }),
                 start: Box::new(move |login| {
                     let (plan, hosting, ends, runtime) =
                         (plan.clone(), hosting.clone(), ends.clone(), runtime.clone());

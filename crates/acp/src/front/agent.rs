@@ -462,8 +462,14 @@ impl agent_client_protocol::Agent for HostFront {
             }
             super::HOST_STOP_METHOD => {
                 // The host detaches from its server and ends, for every
-                // client that shares it.
-                self.host()?.stop();
+                // client that shares it. One that never signed in ends too,
+                // so the next start reads a sign-in made since.
+                let link = self.link.borrow().clone();
+                match (link, self.sign_in.as_ref().and_then(|s| s.stop.as_ref())) {
+                    (Some(link), _) => link.stop(),
+                    (None, Some(stop)) => stop(),
+                    (None, None) => return Err(Error::auth_required()),
+                }
                 return done();
             }
             super::VOICE_STOP_METHOD => {

@@ -48,6 +48,7 @@ fn front(base: String, progress: watch::Receiver<HostProgress>) -> tokio::io::Du
             machine_name: "box".into(),
             running: None,
             progress: Some(progress),
+            stop: None,
             store: Box::new(|_| Ok(())),
             start: Box::new(|_| Box::pin(async { anyhow::bail!("this test signs nobody in") })),
         };

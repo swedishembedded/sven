@@ -76,6 +76,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   a turn on a provider route that goes quiet mid-answer is retried minutes sooner. Before the first output the
   default still waits as long as the first-token limit (a model may think in silence), and
   `agent.stream_idle_timeout_secs` set to a value applies as set.
+- `sven/host/stop` ends a folder's host (`sven rc --serve-local`) that is
+  not signed in, instead of refusing it as signed out: confined, such a host
+  cannot read a sign-in saved after it started, so an editor that signed in
+  with `sven auth login` stops it and its next start reads the sign-in. The
+  host stops listening at once, so that start makes a fresh host.
 - A call that `--rerun-toolcalls` runs again and that fails is recorded as
   `error: <output>`, as a failure in a live session is; before, the prefix was
   dropped, so the model read the failure as a success.

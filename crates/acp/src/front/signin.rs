@@ -65,6 +65,11 @@ pub struct SignIn {
     /// How a shared host started with a saved sign-in is getting on, for a
     /// client that joins before it runs.
     pub progress: Option<tokio::sync::watch::Receiver<HostProgress>>,
+    /// Stops the process this front serves for, for every client, when this
+    /// client has no host of its own to stop: a shared host that never
+    /// signed in, or one another client started. Without it, a stop with no
+    /// host is refused as signed out.
+    pub stop: Option<Box<dyn Fn()>>,
 }
 
 impl SignIn {
