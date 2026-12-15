@@ -79,6 +79,15 @@ turn took of it. A turn that ends because the budget refused its next
 completion is no error: it stops with `max_tokens` (the token bound) or
 `max_turn_requests` (the completion bound).
 
+A session offers no modes and `session/set_mode` is not served. A client
+that must hold a session to fewer tools names its mode when it opens it:
+`session/new` with `_meta: {"sven.session_mode": "research" | "plan" |
+"agent"}` builds the session in that mode, and the response's `_meta` echoes
+`sven.session_mode` with the mode it was built in. Any other word is refused
+(`invalid_params`). sven's own `task` tool opens every sub-agent this way and
+stops one that does not echo the mode it asked for, so a sub-agent never has
+more tools than its parent allowed.
+
 ## Host front: `sven rc --acp`
 
 `sven acp serve` runs sessions of its own, in memory, for the one client
