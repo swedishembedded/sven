@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [9.0.0] - 2026-12-15
+
 ### Added
 
 - A goal can have no turn limit: `/goal --turns unlimited <objective>` (the
