@@ -17,7 +17,7 @@
 //!   │                            │
 //!   ├── initialize ─────────────►│
 //!   ├── new_session ────────────►│
-//!   ├── (set_session_mode) ─────►│
+//!   ├── (session/new, mode in _meta) ►│
 //!   ├── prompt ─────────────────►│
 //!   │                            │ ── session/update notifications ──►
 //!   │◄── SubagentEvent(TUI) ─────┤    (forwarded to parent TUI)
@@ -34,7 +34,7 @@
 //! `agent.child_run_timeout_secs`:
 //!
 //! - The child runs only in an ACP mode whose own policy stays within that
-//!   ceiling (`child_mode_allowed`); if the child refuses to switch to it,
+//!   ceiling (`child_mode_allowed`); if the child does not confirm it,
 //!   the run is abandoned and the child killed rather than left in its
 //!   default, wider mode.
 //! - A permission request the child sends names a tool; its capability is
@@ -137,6 +137,14 @@ pub use terms::{ParentTerms, TermsConfinement, TermsEndpoint};
 /// request, the capability the call exercises (`"WriteFile"`, ...), so the
 /// parent answering it knows what the call does.
 pub const CAPABILITY_META_KEY: &str = "sven.capability";
+
+/// `_meta` key of a `session/new` request by which a parent names the mode
+/// (`research`, `plan` or `agent`) its sub-agent's session is built in, so the
+/// mode's policy and tools apply from the first turn. `sven acp serve` echoes
+/// the mode it built under the same key in the response; a parent whose child
+/// did not echo what it asked for stops the run rather than leave the child
+/// wider than allowed. Editors are offered no modes and do not send it.
+pub const SESSION_MODE_META_KEY: &str = "sven.session_mode";
 
 /// `_meta` key under which `sven acp serve` names, on a finished tool call,
 /// the files the call made or names, by handle (`ArtifactRef`s), so the

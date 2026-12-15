@@ -25,8 +25,7 @@ use std::time::Duration;
 
 use agent_client_protocol::{
     Agent as AcpAgent, CancelNotification, ClientSideConnection, ContentBlock, InitializeRequest,
-    NewSessionRequest, PromptRequest, SessionId as AcpSessionId, SessionModeId,
-    SessionNotification, SetSessionModeRequest,
+    NewSessionRequest, PromptRequest, SessionId as AcpSessionId, SessionNotification,
 };
 use futures::StreamExt as _;
 use tokio::sync::mpsc;
@@ -238,8 +237,37 @@ where
             final_text,
         );
     }
-    let session_id: AcpSessionId = match agent.new_session(NewSessionRequest::new(workdir)).await {
-        Ok(r) => r.session_id,
+    // The child is built in the mode asked for: left in its default it would
+    // hold more than the parent allowed it. A child that does not confirm the
+    // mode (an older one ignores the request) ends the run.
+    let mode_meta: agent_client_protocol::Meta = [(
+        super::SESSION_MODE_META_KEY.to_string(),
+        serde_json::Value::from(mode.as_str()),
+    )]
+    .into_iter()
+    .collect();
+    let new_session = NewSessionRequest::new(workdir).meta(mode_meta);
+    let session_id: AcpSessionId = match agent.new_session(new_session).await {
+        Ok(r) => {
+            let confirmed = r
+                .meta
+                .as_ref()
+                .and_then(|meta| meta.get(super::SESSION_MODE_META_KEY))
+                .and_then(serde_json::Value::as_str);
+            if confirmed != Some(mode.as_str()) {
+                agent
+                    .cancel(CancelNotification::new(r.session_id))
+                    .await
+                    .ok();
+                return (
+                    SessionEnd::ModeRefused(format!(
+                        "the child did not confirm the mode (it reported {confirmed:?})"
+                    )),
+                    final_text,
+                );
+            }
+            r.session_id
+        }
         Err(e) => {
             return (
                 SessionEnd::Handshake(format!("ACP new_session failed: {e}")),
@@ -247,18 +275,6 @@ where
             )
         }
     };
-    // A child left in its default mode would hold more than the parent
-    // allowed it, so a refused switch ends the run.
-    if let Err(e) = agent
-        .set_session_mode(SetSessionModeRequest::new(
-            session_id.clone(),
-            SessionModeId::new(mode.as_str()),
-        ))
-        .await
-    {
-        agent.cancel(CancelNotification::new(session_id)).await.ok();
-        return (SessionEnd::ModeRefused(e.to_string()), final_text);
-    }
 
     let mut blocks = vec![ContentBlock::from(prompt.as_str())];
     blocks.extend(images.into_iter().map(|(mime, data)| {
@@ -700,9 +716,8 @@ mod tests {
 
     use agent_client_protocol::StopReason;
     use agent_client_protocol::{
-        AuthenticateRequest, AuthenticateResponse, Error as AcpError, InitializeResponse,
-        NewSessionResponse, PromptResponse, SetSessionModeResponse, ToolCallUpdate,
-        ToolCallUpdateFields,
+        AuthenticateRequest, AuthenticateResponse, InitializeResponse, NewSessionResponse,
+        PromptResponse, ToolCallUpdate, ToolCallUpdateFields,
     };
     use agent_client_protocol::{
         PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
@@ -1005,18 +1020,23 @@ mod tests {
         async fn authenticate(&self, _: AuthenticateRequest) -> AcpResult<AuthenticateResponse> {
             Ok(AuthenticateResponse::new())
         }
-        async fn new_session(&self, _: NewSessionRequest) -> AcpResult<NewSessionResponse> {
-            Ok(NewSessionResponse::new("s"))
-        }
-        async fn set_session_mode(
-            &self,
-            _: SetSessionModeRequest,
-        ) -> AcpResult<SetSessionModeResponse> {
-            if self.refuse_mode {
-                Err(AcpError::invalid_params())
+        async fn new_session(&self, request: NewSessionRequest) -> AcpResult<NewSessionResponse> {
+            let mut response = NewSessionResponse::new("s");
+            // A child that refuses the mode builds in its default one.
+            let built = if self.refuse_mode {
+                serde_json::Value::from("agent")
             } else {
-                Ok(SetSessionModeResponse::new())
-            }
+                request
+                    .meta
+                    .and_then(|meta| meta.get(super::super::SESSION_MODE_META_KEY).cloned())
+                    .unwrap_or_default()
+            };
+            response.meta = Some(
+                [(super::super::SESSION_MODE_META_KEY.to_string(), built)]
+                    .into_iter()
+                    .collect(),
+            );
+            Ok(response)
         }
         async fn prompt(&self, request: PromptRequest) -> AcpResult<PromptResponse> {
             self.prompted.set(true);

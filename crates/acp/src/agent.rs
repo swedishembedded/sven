@@ -7,8 +7,9 @@
 //! [`SessionController`], which maps the kernel's outward observation plane
 //! onto the same [`AgentEvent`](sven_machines::AgentEvent) stream every other
 //! surface consumes. The session is stored in a [`SessionEntry`] keyed by ACP
-//! [`SessionId`]. A session is always an agent session: no modes are offered
-//! and `set_session_mode` is not served.
+//! [`SessionId`]. An editor's session is always an agent session: no modes are
+//! offered and `set_session_mode` is not served. Only a parent starting a
+//! sub-agent names one, under [`SESSION_MODE_META_KEY`].
 //! `prompt` posts the user message through the session, drains the mapped
 //! `AgentEvent` stream, and bridges each event to an ACP `session/update`
 //! notification, returning when the turn completes or is cancelled.
@@ -61,6 +62,7 @@ use sven_vocab::{AgentMode, ApprovalMode};
 /// exercises, as the agent's kernel classed it (`"WriteFile"`, ...). A `task`
 /// parent answering its sub-agent reads it; a client may ignore it.
 pub use sven_bootstrap::task_tool::CAPABILITY_META_KEY;
+use sven_bootstrap::task_tool::SESSION_MODE_META_KEY;
 
 use crate::bridge::agent_event_to_session_update;
 
@@ -466,6 +468,21 @@ impl SvenAcpAgent {
 
 // ─── ACP Agent trait implementation ──────────────────────────────────────────
 
+/// The mode a parent asked its sub-agent's session to be built in, `Agent`
+/// when it named none. A name that is not a mode is refused: building the
+/// session in another mode would hold the child to a different policy than
+/// its parent decided.
+fn requested_mode(meta: Option<&agent_client_protocol::Meta>) -> AcpResult<AgentMode> {
+    let Some(name) = meta.and_then(|m| m.get(SESSION_MODE_META_KEY)) else {
+        return Ok(AgentMode::Agent);
+    };
+    name.as_str()
+        .and_then(|name| AgentMode::parse(name).ok())
+        .ok_or_else(|| {
+            Error::invalid_params().data(format!("{SESSION_MODE_META_KEY} is not a mode: {name}"))
+        })
+}
+
 #[async_trait::async_trait(?Send)]
 impl agent_client_protocol::Agent for SvenAcpAgent {
     async fn initialize(&self, args: InitializeRequest) -> AcpResult<InitializeResponse> {
@@ -491,12 +508,13 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
         debug!("ACP new_session: cwd={:?}", args.cwd);
 
         let session_id = uuid::Uuid::new_v4().to_string();
+        let mode = requested_mode(args.meta.as_ref())?;
 
         // The event receiver is drained one turn at a time by `prompt`; every
         // build of the session (a model switch rebuilds it) sends into it.
         let (event_tx, event_rx) = mpsc::channel::<AgentEvent>(256);
         let session = self
-            .open_session(&session_id, &args.cwd, AgentMode::Agent, event_tx)
+            .open_session(&session_id, &args.cwd, mode, event_tx)
             .await?;
 
         let entry = Arc::new(SessionEntry {
@@ -509,7 +527,19 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
 
         self.sessions.borrow_mut().insert(session_id.clone(), entry);
 
-        Ok(NewSessionResponse::new(session_id))
+        let mut response = NewSessionResponse::new(session_id);
+        if args
+            .meta
+            .as_ref()
+            .is_some_and(|m| m.contains_key(SESSION_MODE_META_KEY))
+        {
+            response.meta = Some(
+                [(SESSION_MODE_META_KEY.to_string(), mode.to_string().into())]
+                    .into_iter()
+                    .collect(),
+            );
+        }
+        Ok(response)
     }
 
     async fn prompt(&self, args: PromptRequest) -> AcpResult<PromptResponse> {
@@ -834,6 +864,41 @@ mod tests {
             .await
             .expect_err("no mode can be set");
         assert_eq!(refused.code, ErrorCode::MethodNotFound);
+    }
+
+    /// A parent starting a sub-agent names its mode when it opens the
+    /// session: the session is built in that mode (a research child cannot
+    /// write), the mode is echoed so the parent can tell the child took it,
+    /// and a name that is not a mode is refused rather than ignored.
+    #[tokio::test]
+    async fn a_parent_names_its_sub_agents_mode_when_it_opens_the_session() {
+        use agent_client_protocol::Agent as _;
+        let agent = mock_agent();
+        let dir = tempfile::tempdir().unwrap();
+        let open = |mode: &str| {
+            let meta: agent_client_protocol::Meta =
+                [(SESSION_MODE_META_KEY.to_string(), mode.into())]
+                    .into_iter()
+                    .collect();
+            agent.new_session(NewSessionRequest::new(dir.path()).meta(meta))
+        };
+
+        let started = open("research").await.expect("a research session");
+        let echoed = started
+            .meta
+            .as_ref()
+            .and_then(|m| m.get(SESSION_MODE_META_KEY));
+        assert_eq!(echoed, Some(&serde_json::json!("research")));
+        let entry = agent
+            .get_session(&started.session_id.to_string())
+            .expect("the session");
+        let session = entry.session.lock().await;
+        assert!(session.tool_registry().get("write_file").is_none());
+        assert!(session.tool_registry().get("read_file").is_some());
+        drop(session);
+
+        let refused = open("chat").await.expect_err("not a mode");
+        assert_eq!(refused.code, ErrorCode::InvalidParams);
     }
 
     /// Under manual approval a kernel approval goes to the client as a
