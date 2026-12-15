@@ -13,7 +13,7 @@
 //! at `PATH` ([`ControlServer`]); `sven attach PATH` connects to it
 //! ([`ControlClient`]). The wire is the control protocol of
 //! [`sven_control`], one JSON object per line (at most [`MAX_LINE`] bytes):
-//! [`ControlCommand`]s in, [`ControlEvent`]s out.
+//! [`ControlCommand`](sven_control::ControlCommand)s in, [`ControlEvent`](sven_control::ControlEvent)s out.
 //!
 //! * On connecting, the session says who it is: its first line is a
 //!   `session_list` naming exactly one session, its durable id, mode, state

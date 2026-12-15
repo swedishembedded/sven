@@ -116,7 +116,7 @@ impl std::fmt::Display for CapabilityName {
 /// Accepts both the shorthand form (`result: string`) and the explicit form
 /// (`result: {type: string, description: ...}`). An input may be optional
 /// (`required: false`, or a `default`), and a `json` input or output may name
-/// the JSON Schema its value must satisfy (`schema`); see [`crate::io_check`].
+/// the JSON Schema its value must satisfy (`schema`); see `io_check`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputValue {
     /// The value's type.

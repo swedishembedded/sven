@@ -150,7 +150,7 @@ impl ControlClient {
     }
 
     /// Connects again to the socket this client used, after its connection
-    /// dropped: tried for [`REATTACH_WINDOW`] while the socket is there, and
+    /// dropped: tried for `REATTACH_WINDOW` while the socket is there, and
     /// accepted only when it serves the same session.
     pub async fn reattach(&self) -> Reattach {
         reattach(&self.path, self.session.id, REATTACH_WINDOW).await

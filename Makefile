@@ -61,6 +61,10 @@ RELEASE_REMOTE ?= $(shell git remote -v | awk '$$3 == "(push)" && $$2 ~ /github\
 # bumps and tags without them, for a tree whose tests already passed: the
 # suites need a lot of memory and the bump itself changes only the version.
 RELEASE_TESTS ?= test test/e2e/basic
+# The static checks a release always runs, before its suites and also when
+# RELEASE_TESTS is empty: minutes, not the suites' hour, and each has let a
+# defect reach a tag when skipped (v9.0.0 shipped broken intra-doc links).
+RELEASE_CHECKS ?= check/fmt check/gates check/arch check/clippy check/doc
 
 # Every workspace package (root, crates, xtask, samples): one sed over the
 # manifests, so adding a crate adds its build/crate/<package> and
@@ -670,17 +674,17 @@ _release/preflight:
 		{ echo "error: CHANGELOG.md's '## [Unreleased]' section has no entries; there is nothing to release"; exit 1; }
 
 ## release/patch - bump the patch version, date the CHANGELOG section, commit and tag v<version> (local only; release/publish pushes)
-release/patch: _release/preflight $(RELEASE_TESTS)
+release/patch: _release/preflight $(RELEASE_CHECKS) $(RELEASE_TESTS)
 	bump2version --no-commit --no-tag patch
 	$(MAKE) _release/finalize
 
 ## release/minor - bump the minor version, date the CHANGELOG section, commit and tag v<version> (local only)
-release/minor: _release/preflight $(RELEASE_TESTS)
+release/minor: _release/preflight $(RELEASE_CHECKS) $(RELEASE_TESTS)
 	bump2version --no-commit --no-tag minor
 	$(MAKE) _release/finalize
 
 ## release/major - bump the major version, date the CHANGELOG section, commit and tag v<version> (local only)
-release/major: _release/preflight $(RELEASE_TESTS)
+release/major: _release/preflight $(RELEASE_CHECKS) $(RELEASE_TESTS)
 	bump2version --no-commit --no-tag major
 	$(MAKE) _release/finalize
 
