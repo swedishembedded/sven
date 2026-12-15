@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-12-15
+
 ### Added
 
 - `--control-socket PATH` serves a headless run's conversation on a local
