@@ -73,6 +73,15 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- `SVEN_MODE` (read by a headless single-prompt run) takes `research`, `plan`
+  or `agent`, as `--mode` does. Any other word, `chat` and `sdlc` included, is
+  refused with a message naming those modes; it used to run silently as an
+  agent. An empty `SVEN_MODE` counts as unset. `SVEN_MODE=verified-task` no
+  longer selects that machine (`sven task run` does). `/mode`, the `system`
+  tool's `switch_mode` and a workflow step's `mode=` name the three modes when
+  given another word, where `/mode` and the terminal's workflow queue ignored
+  it without a word.
+
 - A question the model asks that nobody answers (the host's handler dropped
   it, or no one holds the question channel) is answered "No user is available
   to answer this question. Proceed on your best judgement and state the

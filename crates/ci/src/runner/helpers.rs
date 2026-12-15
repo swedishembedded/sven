@@ -33,7 +33,7 @@ pub(crate) fn is_conversation_format(s: &str) -> bool {
 /// objects: every non-empty line must start with `{`.
 ///
 /// Used to detect when `--output-format jsonl` output from a prior sven run
-/// is piped into the next instance — each line is a standalone `TraceStep`
+/// is piped into the next instance - each line is a standalone `TraceStep`
 /// JSON object (see [`atif::persist::read_steps_ndjson`]), not the whole
 /// `Trajectory` document `--output-trace`/`--trace` write to a file.  We
 /// inspect at most the first 10 non-empty lines to keep detection fast on
@@ -165,13 +165,8 @@ pub(super) fn write_conversation_artifact(dir: &std::path::Path, messages: &[Mes
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-pub(super) fn parse_agent_mode(s: &str) -> Option<AgentMode> {
-    match s.trim() {
-        "research" => Some(AgentMode::Research),
-        "plan" => Some(AgentMode::Plan),
-        "agent" => Some(AgentMode::Agent),
-        _ => None,
-    }
+pub(super) fn parse_agent_mode(s: &str) -> Result<AgentMode, sven_vocab::UnknownMode> {
+    AgentMode::parse(s.trim())
 }
 
 /// Sanitize a `cache_key` value into a safe filesystem component.

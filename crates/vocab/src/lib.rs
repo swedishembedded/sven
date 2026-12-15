@@ -62,7 +62,7 @@ pub use tool_image::{ShownImages, ToolImage, MAX_IMAGES, MAX_IMAGE_BASE64_BYTES}
 pub use conclusion::announces_unfinished_work;
 pub use data_url::{DataUrl, DataUrlError};
 pub use link::{LinkToOpen, LINK_ACCEPT, LINK_DECLINE};
-pub use mode::AgentMode;
+pub use mode::{AgentMode, UnknownMode};
 pub use notice::{Notice, NoticeError, NoticeFrom};
 pub use reply::{ArgError, ContextRewrite, ReplyFinish, SampledCall, SampledReply};
 pub use request::{RequestFold, RequestRecord, Sampled, SamplerSupport, MAX_SAMPLER_SUPPORT};

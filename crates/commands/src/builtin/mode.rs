@@ -5,7 +5,7 @@
 
 use sven_vocab::AgentMode;
 
-use crate::{CommandContext, CommandResult, CompletionItem, SlashCommand};
+use crate::{CommandContext, CommandResult, CompletionItem, ImmediateAction, SlashCommand};
 
 pub struct ModeCommand;
 
@@ -55,15 +55,17 @@ impl SlashCommand for ModeCommand {
     fn execute(&self, args: Vec<String>) -> CommandResult {
         // Every mode named here is in `USAGE`.
         let mode_str = args.into_iter().next().unwrap_or_default();
-        let mode = match mode_str.as_str() {
-            "research" => Some(AgentMode::Research),
-            "plan" => Some(AgentMode::Plan),
-            "agent" => Some(AgentMode::Agent),
-            _ => None,
-        };
-        CommandResult {
-            mode_override: mode,
-            ..Default::default()
+        match AgentMode::parse(&mode_str) {
+            Ok(mode) => CommandResult {
+                mode_override: Some(mode),
+                ..Default::default()
+            },
+            Err(refusal) => CommandResult {
+                immediate_action: Some(ImmediateAction::Notice {
+                    text: format!("{refusal}\n\n{USAGE}"),
+                }),
+                ..Default::default()
+            },
         }
     }
 }
@@ -94,6 +96,21 @@ mod tests {
     fn execute_unknown_mode_returns_no_override() {
         let result = ModeCommand.execute(vec!["invalid".into()]);
         assert!(result.mode_override.is_none());
+    }
+
+    /// A word that is not a mode is answered with a notice naming the modes,
+    /// not ignored.
+    #[test]
+    fn a_word_that_is_not_a_mode_is_answered_naming_the_modes() {
+        for word in ["chat", "sdlc", "invalid", ""] {
+            let result = ModeCommand.execute(vec![word.into()]);
+            let Some(ImmediateAction::Notice { text }) = result.immediate_action else {
+                panic!("{word:?}: no notice");
+            };
+            for kept in ["research", "plan", "agent"] {
+                assert!(text.contains(kept), "{word:?}: {text}");
+            }
+        }
     }
 
     #[test]

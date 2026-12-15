@@ -857,13 +857,11 @@ impl CiRunner {
 
             // Apply per-step mode override
             if let Some(mode_str) = &step.options.mode {
-                if let Some(mode) = parse_agent_mode(mode_str) {
-                    agent.set_mode(mode);
-                } else {
-                    write_stderr(&format!(
-                        "[sven:warn] Unknown mode {:?} in step {step_idx}, continuing with current mode",
-                        mode_str
-                    ));
+                match parse_agent_mode(mode_str) {
+                    Ok(mode) => agent.set_mode(mode),
+                    Err(refusal) => write_stderr(&format!(
+                        "[sven:warn] Step {step_idx}: {refusal}; continuing with current mode"
+                    )),
                 }
             }
 

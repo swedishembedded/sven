@@ -10,6 +10,7 @@ use anyhow::Context;
 
 use crate::cli::{Cli, OutputFormatArg};
 use sven_ci::{find_project_root, CiOptions, CiRunner, OutputFormat};
+use sven_vocab::AgentMode;
 
 /// How long stdin may stay silent before the wait is announced. Long enough
 /// that an ordinary pipe never prints it, short enough that a stuck run is
@@ -203,7 +204,7 @@ pub(crate) async fn run_ci(
         .into());
     }
     if runs_on_runtime_runner {
-        let kernel_mode = std::env::var("SVEN_MODE").unwrap_or_else(|_| "agent".to_string());
+        let kernel_mode = kernel_mode_from_env(std::env::var("SVEN_MODE").ok())?;
         // Resolve the new prompt and any prior history to replay.
         //
         // When stdin is a prior sven conversation document, parse it into
@@ -353,4 +354,43 @@ pub(crate) async fn run_ci(
     };
 
     CiRunner::new(config).run(opts).await
+}
+
+/// The kernel mode a headless run asks for in `SVEN_MODE` (`agent` when it
+/// sets none): one of the modes `--mode` takes, or a refusal naming them.
+fn kernel_mode_from_env(value: Option<String>) -> anyhow::Result<String> {
+    // An empty variable is how a pipeline template says "not set".
+    let Some(name) = value.filter(|name| !name.is_empty()) else {
+        return Ok(AgentMode::Agent.to_string());
+    };
+    AgentMode::parse(&name)
+        .map(|mode| mode.to_string())
+        .map_err(|refusal| super::UsageError(format!("SVEN_MODE: {refusal}")).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_environment_names_one_of_the_modes_or_none() {
+        assert_eq!(kernel_mode_from_env(None).unwrap(), "agent");
+        assert_eq!(kernel_mode_from_env(Some(String::new())).unwrap(), "agent");
+        for mode in ["research", "plan", "agent"] {
+            assert_eq!(kernel_mode_from_env(Some(mode.into())).unwrap(), mode);
+        }
+    }
+
+    #[test]
+    fn a_word_that_is_not_a_mode_is_refused_naming_the_modes() {
+        for word in ["chat", "sdlc", "verified-task", "Agent"] {
+            let refusal = kernel_mode_from_env(Some(word.into()))
+                .unwrap_err()
+                .to_string();
+            assert!(refusal.contains("SVEN_MODE"), "{word}: {refusal}");
+            for kept in ["research", "plan", "agent"] {
+                assert!(refusal.contains(kept), "{word}: {refusal}");
+            }
+        }
+    }
 }

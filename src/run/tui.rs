@@ -217,8 +217,17 @@ pub(crate) async fn run_tui(
                             ModelDirective::SwitchTo(Box::new(cfg))
                         });
                         // Resolve per-step mode string into an AgentMode
-                        let mode_transition =
-                            step.options.mode.as_deref().and_then(AgentMode::from_name);
+                        let mode_transition = step.options.mode.as_deref().and_then(|name| {
+                            AgentMode::parse(name)
+                                .map_err(|refusal| {
+                                    eprintln!(
+                                        "[sven:warn] Workflow step {:?}: {refusal}; \
+                                         continuing with the current mode",
+                                        step.label.as_deref().unwrap_or("(unlabelled)")
+                                    );
+                                })
+                                .ok()
+                        });
                         q.push(QueuedMessage {
                             content: step.content,
                             model_transition,

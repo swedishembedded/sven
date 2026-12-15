@@ -108,11 +108,9 @@ impl SystemTool {
             None => return ToolOutput::err(&call.id, "missing 'mode' for action=switch_mode"),
         };
 
-        let target = match mode_str.as_str() {
-            "research" => AgentMode::Research,
-            "plan" => AgentMode::Plan,
-            "agent" => AgentMode::Agent,
-            other => return ToolOutput::err(&call.id, format!("unknown mode: {other}")),
+        let target = match AgentMode::parse(&mode_str) {
+            Ok(mode) => mode,
+            Err(refusal) => return ToolOutput::err(&call.id, refusal.to_string()),
         };
 
         if let Some(allowed) = &self.allowed_modes {
@@ -610,6 +608,19 @@ mod tests {
     }
 
     // ── switch_mode tests ─────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn a_word_that_is_not_a_mode_is_refused_naming_the_modes() {
+        let (tool, current, _rx) = make_tool(AgentMode::Agent);
+        for word in ["chat", "sdlc"] {
+            let out = tool.execute(&mode_call(word)).await;
+            assert!(out.is_error, "{word}");
+            for kept in ["research", "plan", "agent"] {
+                assert!(out.content.contains(kept), "{word}: {}", out.content);
+            }
+        }
+        assert_eq!(*current.lock().await, AgentMode::Agent);
+    }
 
     #[tokio::test]
     async fn agent_can_downgrade_to_plan() {
