@@ -1,0 +1,64 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- Copyright (c) 2026 Martin Schröder <info@swedishembedded.com> -->
+
+# Protocol compatibility
+
+Swedish Embedded AB implements agent runtimes that keep working while their
+parts are released on their own schedules. If your team needs expertise in
+evolving protocols between independently released components without lockstep
+upgrades then you can procure our services by sending an email to
+info@swedishembedded.com.
+
+Two repositories, or two releases of this one, are never upgraded together. So
+every protocol change that crosses that line is **additive** or **negotiated**,
+never a lockstep release; and the producer proves it in its own repository.
+
+## The rule
+
+A change to anything another repository or another release reads or writes is
+one of:
+
+- **Additive.** Existing messages, fields, keys, endpoints and files keep their
+  meaning and stay accepted. New fields are optional on read
+  (`#[serde(default)]`, `skip_serializing_if`) and are omitted on the wire when
+  unset; unknown fields and `_meta` keys are ignored, never refused. A field
+  an older peer still sends is parsed and ignored, not rejected, when its
+  feature is retired. Retiring a method or capability is a deprecation first
+  (served for at least one major, announced in CHANGELOG), then removal, and
+  the removal names what the old peer sees (`MethodNotFound`, an ignored
+  field) in its test.
+- **Negotiated.** Behaviour the other side may lack is switched on only when
+  the other side says it has it, and its absence is a supported path, not an
+  error: an `x-sven-capabilities` token the host advertises and the server
+  reads; a `protocol_version` of which each side speaks the lower; an endpoint
+  whose 404/405 ends the feature for the run. A producer never sends a new
+  message to a peer that did not offer it.
+
+A fail-closed refusal is allowed where continuing would widen authority (a
+sub-agent that does not confirm its mode ends the run), and is recorded below
+as a gap, not hidden.
+
+## N-1 tests
+
+Each protocol this repository **produces** has a test in this repository that
+replays what the previous release's consumers send and read against the
+current producer; where the producer is also a consumer of the same protocol
+(the task tool and `sven acp serve`, the host and its server client), it also
+shows the current consumer coping with the previous release of the other side.
+A test names the release it stands for (`v8.0.0`) and uses literal recorded
+JSON or files, never values built by the code under test. Add the test in the
+commit that changes the protocol; a protocol without one is a row below marked
+as a gap, with what would close it.
+
+## Protocols this repository produces
+
+| Protocol | Consumer | N-1 test | Gap |
+|----------|----------|----------|-----|
+| ACP agent (`sven acp serve`, `session/new`, `session/update`) | editors (sven-vscode, others) | `crates/acp/src/agent.rs`: `a_session_offers_no_modes_and_setting_one_is_refused`, `a_parent_names_its_sub_agents_mode_when_it_opens_the_session`, `an_editor_that_sends_meta_keys_sven_does_not_know_still_gets_an_agent_session` | v9 serves no `session/set_mode`: a v8 editor that calls it gets `MethodNotFound`; no recorded v8 editor session is replayed end to end |
+| ACP sub-agents (task tool to `sven acp serve`) | the same binary | `crates/bootstrap/src/task_tool/session.rs`: `a_child_that_refuses_its_mode_is_never_prompted` | A parent only ever spawns its own release, so no N-1 pairing exists; a configured older external child is refused fail-closed by design |
+| Remote host capabilities (`x-sven-capabilities`) | servers (remote-control hosts' server) | `crates/control/src/lib.rs`: `a_host_still_offers_every_capability_v8_offered_but_the_retired_ones` | The server's reading of the header is tested in the server's repository |
+| Remote command stream, events, `/api/workspace/*` | servers (remote-control hosts' server) | `crates/control/src/lib.rs`: `a_mode_an_older_client_names_is_ignored`; `crates/control/src/remote.rs`: `a_server_command_stream_parses` (a pre-`history` session still parses), `discovery_ignores_fields_it_does_not_know` | No recorded v8 server session replayed whole |
+| Usage report (`environment/usage`) | servers (remote-control hosts' server) | `crates/remote/src/usage.rs`: `a_server_with_no_such_endpoint_ends_the_reporting_for_the_run` (new host, older server) | none |
+| Harness work protocol (`sven harness work`) | a server's workers | `crates/control/src/work.rs`: `revision_2_requests_are_spelled_as_servers_read_them` (a revision-1 worker's requests unchanged), `revision_2_answers_parse_as_servers_write_them`, `revision_3_approvals_are_spelled_as_both_sides_read_them` | none |
+| Trajectories (ATIF), session store, goal records | the next sven, analysis tools | `crates/atif/tests/it/spec_roundtrip.rs`, `sven_records.rs` (round trips of the current writer) | No trajectory or session recorded by a released sven is stored as a fixture; add one from the next release's output and load it from then on |
+| Configuration files | users, the next sven | `make generate` config goldens pin the current schema | No previous-release config is loaded as a fixture |

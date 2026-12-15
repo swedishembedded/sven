@@ -866,6 +866,29 @@ mod tests {
         assert_eq!(refused.code, ErrorCode::MethodNotFound);
     }
 
+    /// N-1: an editor of the previous release sends `_meta` keys of its own on
+    /// `session/new`; they are ignored, the session is an agent session, and
+    /// no mode is echoed for a mode nobody asked for.
+    #[tokio::test]
+    async fn an_editor_that_sends_meta_keys_sven_does_not_know_still_gets_an_agent_session() {
+        use agent_client_protocol::Agent as _;
+        let agent = mock_agent();
+        let dir = tempfile::tempdir().unwrap();
+        let meta: agent_client_protocol::Meta = [("editor.example/trace".to_string(), 1.into())]
+            .into_iter()
+            .collect();
+        let started = agent
+            .new_session(NewSessionRequest::new(dir.path()).meta(meta))
+            .await
+            .expect("a session");
+        assert!(started.meta.is_none(), "{:?}", started.meta);
+        let entry = agent
+            .get_session(&started.session_id.to_string())
+            .expect("the session");
+        let session = entry.session.lock().await;
+        assert!(session.tool_registry().get("write_file").is_some());
+    }
+
     /// A parent starting a sub-agent names its mode when it opens the
     /// session: the session is built in that mode (a research child cannot
     /// write), the mode is echoed so the parent can tell the child took it,

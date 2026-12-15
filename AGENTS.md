@@ -77,6 +77,7 @@ exception is README.md, whose opening introduces sven's sibling projects.
 |------|-----------|
 | Any change to the kernel, machines, executors, surfaces or the SDK | `.agents/rules/architecture.md` |
 | A change that spans surfaces: new effect, tool, capability, machine, decision point, harness primitive, provider, event variant, config field | `.agents/rules/cross-cutting-changes.md` |
+| A change to anything another repository or release reads or writes: a wire message, capability, endpoint, file format | `.agents/rules/protocol-compatibility.md` |
 | Changing the public API or session lifecycle | `docs/adr/0003-agents-as-typed-objects.md` |
 | Touching HSM dispatch, submachines or the effect gate | `formal/README.md` |
 | Adding or renaming a make target | `.agents/rules/make-targets.md` |

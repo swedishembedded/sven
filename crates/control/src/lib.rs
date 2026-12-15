@@ -1179,6 +1179,24 @@ mod tests {
         assert!(!host_capabilities(terminal_only).contains("preview"));
     }
 
+    /// N-1: a server of the previous release keys features on these tokens, so a
+    /// capability v8.0.0 hosts advertised is still advertised unless it was
+    /// retired on purpose (and the retirement is listed here, with the
+    /// released versions that still read it ignoring its absence).
+    #[test]
+    fn a_host_still_offers_every_capability_v8_offered_but_the_retired_ones() {
+        const V8_0_0: &str =
+            "ask-every-tool,cancel-tool,mode,peer-notice,replace-history,steer,workspace-read";
+        const RETIRED: [&str; 1] = ["mode"];
+        let now = host_capabilities(HostOffers::default());
+        for token in V8_0_0.split(',').filter(|t| !RETIRED.contains(t)) {
+            assert!(
+                now.split(',').any(|c| c == token),
+                "capability {token} offered by v8.0.0 is gone: {now}"
+            );
+        }
+    }
+
     #[test]
     fn proxy_http_wire_shapes() {
         for json in [

@@ -9,6 +9,14 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Changed
+
+- Protocol changes between sven and another repository, or between two
+  releases of sven, are additive or negotiated, and each producer tests the
+  previous release against itself (`.agents/rules/protocol-compatibility.md`).
+  The host capabilities of v8.0.0 and an editor's unknown `session/new`
+  `_meta` keys are now pinned by tests.
+
 ## [9.0.0] - 2026-12-15
 
 ### Added
