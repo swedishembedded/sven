@@ -59,7 +59,12 @@ pub(crate) async fn run_ci(
     // Checked in `run_cli` before anything ran; read again for the runner.
     let goal = cli.goal_terms().map_err(anyhow::Error::msg)?;
     let decoding = cli.decoding().map_err(anyhow::Error::msg)?;
-    let mode = cli.agent_mode(config.agent.default_mode);
+    // `--mode`, else `SVEN_MODE`, else the configured default: the one mode
+    // the run's tools are held to, whichever runner takes it.
+    let mode = match mode_from_env(std::env::var("SVEN_MODE").ok())? {
+        Some(from_env) => cli.mode.unwrap_or(from_env),
+        None => cli.agent_mode(config.agent.default_mode),
+    };
 
     // ── --resume in headless mode ────────────────────────────────────────────
     // Maps onto the same semantics as an explicit `--trace PATH`: the
@@ -204,7 +209,6 @@ pub(crate) async fn run_ci(
         .into());
     }
     if runs_on_runtime_runner {
-        let kernel_mode = kernel_mode_from_env(std::env::var("SVEN_MODE").ok())?;
         // Resolve the new prompt and any prior history to replay.
         //
         // When stdin is a prior sven conversation document, parse it into
@@ -279,7 +283,7 @@ pub(crate) async fn run_ci(
         let runner = sven_ci::RuntimeRunner::new(kernel_config);
         let code = runner
             .run(sven_ci::RuntimeRunnerOptions {
-                mode: kernel_mode,
+                mode: AgentMode::Agent.to_string(),
                 agent_mode: mode,
                 prompt,
                 history,
@@ -356,16 +360,17 @@ pub(crate) async fn run_ci(
     CiRunner::new(config).run(opts).await
 }
 
-/// The kernel mode a headless run asks for in `SVEN_MODE` (`agent` when it
-/// sets none): one of the modes `--mode` takes, or a refusal naming them.
-fn kernel_mode_from_env(value: Option<String>) -> anyhow::Result<String> {
-    // An empty variable is how a pipeline template says "not set".
-    let Some(name) = value.filter(|name| !name.is_empty()) else {
-        return Ok(AgentMode::Agent.to_string());
-    };
-    AgentMode::parse(&name)
-        .map(|mode| mode.to_string())
-        .map_err(|refusal| super::UsageError(format!("SVEN_MODE: {refusal}")).into())
+/// The mode `SVEN_MODE` names, when it is set (an empty variable is how a
+/// pipeline template says "not set"): one of the modes `--mode` takes, or a
+/// refusal naming them.
+fn mode_from_env(value: Option<String>) -> anyhow::Result<Option<AgentMode>> {
+    value
+        .filter(|name| !name.is_empty())
+        .map(|name| {
+            AgentMode::parse(&name)
+                .map_err(|refusal| super::UsageError(format!("SVEN_MODE: {refusal}")).into())
+        })
+        .transpose()
 }
 
 #[cfg(test)]
@@ -374,19 +379,17 @@ mod tests {
 
     #[test]
     fn the_environment_names_one_of_the_modes_or_none() {
-        assert_eq!(kernel_mode_from_env(None).unwrap(), "agent");
-        assert_eq!(kernel_mode_from_env(Some(String::new())).unwrap(), "agent");
-        for mode in ["research", "plan", "agent"] {
-            assert_eq!(kernel_mode_from_env(Some(mode.into())).unwrap(), mode);
+        assert_eq!(mode_from_env(None).unwrap(), None);
+        assert_eq!(mode_from_env(Some(String::new())).unwrap(), None);
+        for mode in AgentMode::ALL {
+            assert_eq!(mode_from_env(Some(mode.to_string())).unwrap(), Some(mode));
         }
     }
 
     #[test]
     fn a_word_that_is_not_a_mode_is_refused_naming_the_modes() {
         for word in ["chat", "sdlc", "verified-task", "Agent"] {
-            let refusal = kernel_mode_from_env(Some(word.into()))
-                .unwrap_err()
-                .to_string();
+            let refusal = mode_from_env(Some(word.into())).unwrap_err().to_string();
             assert!(refusal.contains("SVEN_MODE"), "{word}: {refusal}");
             for kept in ["research", "plan", "agent"] {
                 assert!(refusal.contains(kept), "{word}: {refusal}");

@@ -376,7 +376,7 @@ by a bound, `4` cancelled, `5` infrastructure; `validate` and `inspect` exit
 
 | Variable | Used by |
 |----------|---------|
-| `SVEN_MODE` | A headless single-prompt run: `research`, `plan` or `agent`; any other word is refused, naming them. It does not narrow the tools; `--mode` does. |
+| `SVEN_MODE` | A headless run's mode when `--mode` is not given: `research`, `plan` or `agent`, holding the tools exactly as `--mode` does; any other word is refused, naming them. |
 | `SVEN_MODEL` | Default for `--model` / `-M` of the session, `map`, `reduce` and `acp serve`. |
 | `SVEN_PROVIDER` | Default for `sven acp serve --provider`. |
 | `SVEN_OAUTH_CALLBACK_PORT` | Port `sven oauth-callback` forwards to (default `5598`). |

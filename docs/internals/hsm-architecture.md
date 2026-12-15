@@ -392,8 +392,9 @@ How a mode string is chosen:
 1. `--mode` takes `research`, `plan` or `agent` (default). The frontend maps
    all three to the kernel mode `agent`; `plan` and `research` differ from
    `agent` only in that the host removes `WriteFile` from the policy.
-2. A headless single-prompt run reads the `SVEN_MODE` environment variable
-   and takes the same three names; any other word is refused naming them.
+2. A headless run reads the `SVEN_MODE` environment variable when `--mode` is
+   not given and takes the same three names, held to the same policy; any
+   other word is refused naming them.
 3. `sven task run` selects `verified-task`, `sven agent-dispatch` selects
    `ui-test`, and the SDK selects `predict` or `agent` from a method's strategy.
 

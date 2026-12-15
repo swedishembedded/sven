@@ -6,6 +6,10 @@
 //! message naming the modes there are, before a model is called, instead of
 //! running as an agent.
 //!
+//! The mode restricts tools exactly as `--mode` does: under `plan` or
+//! `research` a scripted write attempt is refused by the kernel and the file
+//! never appears; `--mode` wins over `SVEN_MODE`.
+//!
 //! The runs use the scripted mock model, so no real model is involved.
 //!
 //! Swedish Embedded AB implements solutions for configuring coding agents
@@ -16,11 +20,18 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-fn sven(dir: &Path, mode: &str) -> Output {
+/// A run of `prompt` with `SVEN_MODE=mode` and `args` on the command line.
+fn run(dir: &Path, mode: &str, prompt: &str, args: &[&str]) -> Output {
     let responses = dir.join("responses.yaml");
     std::fs::write(
         &responses,
-        "responses:\n  - match_type: equals\n    pattern: \"ping\"\n    reply: \"pong\"\n",
+        format!(
+            "responses:\n  - match_type: equals\n    pattern: \"ping\"\n    reply: \"pong\"\n  \
+             - match_type: equals\n    pattern: \"write the probe\"\n    tool_calls:\n      \
+             - id: tc-write\n        tool: write_file\n        args:\n          path: {}\n          \
+             text: written\n          append: false\n    after_tool_reply: \"done\"\n",
+            probe(dir).display()
+        ),
     )
     .unwrap();
     let config = dir.join("config.yaml");
@@ -43,9 +54,19 @@ fn sven(dir: &Path, mode: &str) -> Output {
         .env("SVEN_MODE", mode)
         .arg("--config")
         .arg(config)
-        .args(["--headless", "ping"])
+        .args(args)
+        .args(["--headless", prompt])
         .output()
         .unwrap()
+}
+
+fn sven(dir: &Path, mode: &str) -> Output {
+    run(dir, mode, "ping", &[])
+}
+
+/// The file the scripted model tries to write.
+fn probe(dir: &Path) -> std::path::PathBuf {
+    dir.join("probe.txt")
 }
 
 #[test]
@@ -77,4 +98,34 @@ fn a_mode_that_is_one_runs() {
             "{mode}"
         );
     }
+}
+
+#[test]
+fn plan_and_research_refuse_a_write_as_the_flag_does() {
+    for mode in ["plan", "research"] {
+        let dir = tempfile::tempdir().unwrap();
+        let out = run(dir.path(), mode, "write the probe", &[]);
+        assert!(out.status.success(), "{mode}");
+        assert!(!probe(dir.path()).exists(), "SVEN_MODE={mode} wrote a file");
+    }
+}
+
+#[test]
+fn agent_mode_performs_the_same_write() {
+    let dir = tempfile::tempdir().unwrap();
+    run(dir.path(), "agent", "write the probe", &[]);
+    assert_eq!(
+        std::fs::read_to_string(probe(dir.path())).unwrap(),
+        "written"
+    );
+}
+
+#[test]
+fn the_flag_wins_over_the_environment() {
+    let dir = tempfile::tempdir().unwrap();
+    run(dir.path(), "plan", "write the probe", &["--mode", "agent"]);
+    assert!(probe(dir.path()).exists());
+    let dir = tempfile::tempdir().unwrap();
+    run(dir.path(), "agent", "write the probe", &["--mode", "plan"]);
+    assert!(!probe(dir.path()).exists());
 }

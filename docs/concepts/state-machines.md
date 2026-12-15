@@ -458,8 +458,8 @@ approval mode.
   `agent` (default); all three run the `agent` machine. `plan` and `research`
   differ only by the host removing `WriteFile`. (`chat` and `sdlc` were
   removed.)
-- A headless single-prompt run reads `SVEN_MODE` and takes the same three names;
-  any other word is refused naming them.
+- A headless run reads `SVEN_MODE` when `--mode` is not given and takes the same
+  three names, held to the same policy; any other word is refused naming them.
 - `sven task run` selects `verified-task`, `sven agent-dispatch` selects `ui-test`,
   and the SDK selects `predict` or `agent` from the strategy of a typed method.
 

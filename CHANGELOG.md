@@ -84,8 +84,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
-- `SVEN_MODE` (read by a headless single-prompt run) takes `research`, `plan`
-  or `agent`, as `--mode` does. Any other word, `chat` and `sdlc` included, is
+- `SVEN_MODE` takes `research`, `plan` or `agent`, as `--mode` does, and a
+  headless run holds its tools to that mode exactly as `--mode` does (it used
+  to be accepted and change nothing); `--mode` wins when both are given. Any
+  other word, `chat` and `sdlc` included, is
   refused with a message naming those modes; it used to run silently as an
   agent. An empty `SVEN_MODE` counts as unset. `SVEN_MODE=verified-task` no
   longer selects that machine (`sven task run` does). `/mode`, the `system`
