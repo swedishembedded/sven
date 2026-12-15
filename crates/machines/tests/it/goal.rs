@@ -21,7 +21,7 @@ use sven_hsm::{
 use sven_machines::machines::goal_flow::{self, UPDATE_GOAL_TOOL};
 use sven_machines::machines::reactive_agent::{ReactiveState, CHAT_THREAD};
 use sven_machines::ReactiveAgentMachine;
-use sven_vocab::goal::{Goal, GoalCheck, GoalCommand, GoalStatus};
+use sven_vocab::goal::{Goal, GoalCheck, GoalCommand, GoalStatus, TurnBudget};
 use sven_vocab::verify::{VerifierSpec, VerifierVerdict};
 
 struct Session {
@@ -106,7 +106,7 @@ impl Session {
 fn set(objective: &str, max_turns: Option<u32>) -> GoalCommand {
     GoalCommand::Set {
         objective: objective.into(),
-        max_turns,
+        max_turns: max_turns.map(TurnBudget::Limited),
         check: None,
     }
 }
@@ -317,6 +317,51 @@ fn the_budget_stops_the_goal_and_resume_grants_another() {
     assert_eq!((goal.status, goal.turns_used), (GoalStatus::Active, 0));
 }
 
+fn set_unlimited(objective: &str) -> GoalCommand {
+    GoalCommand::Set {
+        objective: objective.into(),
+        max_turns: Some(TurnBudget::Unlimited),
+        check: None,
+    }
+}
+
+#[test]
+fn an_unlimited_goal_keeps_taking_turns_past_any_budget_and_resumes_unlimited() {
+    let mut s = Session::new();
+    let (goal, note) = goal_announced(&s.goal(set_unlimited("keep going"))).unwrap();
+    assert_eq!(goal.unwrap().max_turns, None);
+    assert!(note.contains("no turn limit"), "{note}");
+    // Well past the default budget of 20: it never ends out of turns.
+    for _ in 0..25 {
+        let effects = s.working_turn();
+        assert!(!ends_turn(&effects));
+        assert_eq!(s.status(), Some(GoalStatus::Active));
+    }
+    let goal = goal_flow::load(&s.ctx).unwrap();
+    assert_eq!((goal.turns_used, goal.max_turns), (25, None));
+    // It still stops as it does today: paused by the person, and resumed as
+    // unlimited.
+    s.goal(GoalCommand::Pause);
+    s.goal(GoalCommand::Resume);
+    let goal = goal_flow::load(&s.ctx).unwrap();
+    assert_eq!(
+        (goal.status, goal.turns_used, goal.max_turns),
+        (GoalStatus::Active, 0, None)
+    );
+}
+
+#[test]
+fn the_model_may_word_an_unlimited_goal() {
+    let mut s = Session::new();
+    s.send(Event::user_message("set a goal with no turn limit"));
+    s.call(
+        goal_flow::SET_GOAL_TOOL,
+        json!({"objective": "Every parser test passes", "max_turns": "unlimited"}),
+    );
+    s.reply("I set the goal.");
+    assert_eq!(goal_flow::load(&s.ctx).unwrap().max_turns, None);
+}
+
 #[test]
 fn the_same_blocker_three_turns_running_blocks_the_goal_with_the_report() {
     let mut s = Session::new();
@@ -378,7 +423,7 @@ fn a_goal_cannot_be_set_while_a_turn_runs() {
 #[test]
 fn a_restored_goal_that_was_active_comes_back_paused() {
     let mut s = Session::new();
-    let goal = Goal::new("goal-7".into(), "port the parser".into(), 20, None);
+    let goal = Goal::new("goal-7".into(), "port the parser".into(), Some(20), None);
     let effects = s.goal(GoalCommand::Restore {
         goal: Box::new(goal),
     });

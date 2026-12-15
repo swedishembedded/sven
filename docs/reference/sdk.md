@@ -405,14 +405,17 @@ and the run lasts until the goal is done, blocked, paused or out of turns
 (within the run's bounds, as `goal_with` takes them). `Pause`, `Resume`,
 `Clear` and `Check` steer it. The goal is kept with the agent's state, so
 `AgentState::goal()` reads it without running anything and a later run
-continues it.
+continues it. `max_turns` is `None` for the default of 20 turns,
+`Some(TurnBudget::Limited(n))` for `n` (1 to 500) or `Some(TurnBudget::Unlimited)`
+for no limit; the `Goal` it produces records `max_turns: Option<u32>`, `None`
+meaning unlimited (JSON `null`).
 
 ```rust,ignore
-use sven_sdk::{GoalCheck, GoalCommand, GoalStatus};
+use sven_sdk::{GoalCheck, GoalCommand, GoalStatus, TurnBudget};
 
 agent.goal(GoalCommand::Set {
     objective: "the parser tests pass".into(),
-    max_turns: Some(20),
+    max_turns: Some(TurnBudget::Limited(20)), // or Some(TurnBudget::Unlimited)
     check: Some(GoalCheck { argv: vec!["cargo".into(), "test".into()], timeout_secs: 600 }),
 }).await?;
 assert_eq!(agent.state().goal().map(|g| g.status), Some(GoalStatus::Completed));

@@ -1502,7 +1502,7 @@ mod tests {
     async fn replacing_history_drops_the_goal_the_place_kept() {
         let dir = tempfile::tempdir().unwrap();
         let mut actor = idle_session(dir.path(), mock_config(), 0);
-        let kept = Goal::new("goal-1".into(), "port the parser".into(), 20, None);
+        let kept = Goal::new("goal-1".into(), "port the parser".into(), Some(20), None);
         actor
             .context
             .sessions
@@ -1817,7 +1817,7 @@ mod tests {
             previews: Arc::default(),
         });
         let id = Uuid::new_v4();
-        let mut kept = Goal::new("goal-1".into(), "port the parser".into(), 20, None);
+        let mut kept = Goal::new("goal-1".into(), "port the parser".into(), Some(20), None);
         kept.status = GoalStatus::Paused;
         context.sessions.save_goal(id, Some(&kept)).unwrap();
 

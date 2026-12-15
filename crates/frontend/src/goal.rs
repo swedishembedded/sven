@@ -10,7 +10,7 @@
 //! `/goal` alone shows.
 
 use sven_vocab::goal::{
-    CheckResult, Goal, GoalCheck, GoalCommand, GoalStatus, DEFAULT_CHECK_TIMEOUT_SECS,
+    CheckResult, Goal, GoalCheck, GoalCommand, GoalStatus, TurnBudget, DEFAULT_CHECK_TIMEOUT_SECS,
     MAX_OBJECTIVE_CHARS, MAX_TURNS_LIMIT,
 };
 
@@ -64,17 +64,19 @@ pub fn check_from_line(line: &str) -> Result<GoalCheck, String> {
 /// word by word, losing its quotes and line breaks).
 ///
 /// # Errors
-/// When the turns are outside `1..=MAX_TURNS_LIMIT`, the objective is blank,
+/// When a numbered budget is outside `1..=MAX_TURNS_LIMIT`, the objective is blank,
 /// or it is longer than a goal keeps: truncating it would not be verbatim.
 pub fn verbatim_goal(
     objective: &str,
-    max_turns: u32,
+    max_turns: TurnBudget,
     check: Option<GoalCheck>,
 ) -> Result<GoalCommand, String> {
-    if !(1..=MAX_TURNS_LIMIT).contains(&max_turns) {
-        return Err(format!(
-            "--goal-turns takes a number from 1 to {MAX_TURNS_LIMIT}"
-        ));
+    if let TurnBudget::Limited(n) = max_turns {
+        if !(1..=MAX_TURNS_LIMIT).contains(&n) {
+            return Err(format!(
+                "--goal-turns takes a number from 1 to {MAX_TURNS_LIMIT}, or unlimited"
+            ));
+        }
     }
     if objective.trim().is_empty() {
         return Err("a goal needs an objective: the prompt is empty".to_string());
@@ -103,10 +105,9 @@ pub fn describe(goal: Option<&Goal>) -> String {
         return NO_GOAL.to_string();
     };
     let mut text = format!(
-        "Goal ({}, turn {} of {}):\n{}\n",
+        "Goal ({}, {}):\n{}\n",
         goal.status.label(),
-        goal.turns_used,
-        goal.max_turns,
+        goal.turn_label(goal.turns_used),
         goal.objective
     );
     match &goal.check {
@@ -164,10 +165,10 @@ mod tests {
         let prompt = "Fix \"the\" parser:\n\n  - keep   spaces\n/goal is text here";
         let check = check_from_line("cargo test --quiet").unwrap();
         assert_eq!(
-            verbatim_goal(prompt, 7, Some(check.clone())),
+            verbatim_goal(prompt, TurnBudget::Limited(7), Some(check.clone())),
             Ok(GoalCommand::Set {
                 objective: prompt.to_string(),
-                max_turns: Some(7),
+                max_turns: Some(TurnBudget::Limited(7)),
                 check: Some(check),
             })
         );
@@ -175,13 +176,15 @@ mod tests {
 
     #[test]
     fn a_verbatim_goal_refuses_what_a_goal_cannot_hold() {
+        let limited = TurnBudget::Limited;
         for turns in [0, MAX_TURNS_LIMIT + 1] {
-            assert!(verbatim_goal("x", turns, None).is_err(), "{turns}");
+            assert!(verbatim_goal("x", limited(turns), None).is_err(), "{turns}");
         }
-        assert!(verbatim_goal("x", MAX_TURNS_LIMIT, None).is_ok());
-        assert!(verbatim_goal(" \n ", 3, None).is_err());
-        assert!(verbatim_goal(&"x".repeat(MAX_OBJECTIVE_CHARS), 3, None).is_ok());
-        assert!(verbatim_goal(&"x".repeat(MAX_OBJECTIVE_CHARS + 1), 3, None).is_err());
+        assert!(verbatim_goal("x", limited(MAX_TURNS_LIMIT), None).is_ok());
+        assert!(verbatim_goal("x", TurnBudget::Unlimited, None).is_ok());
+        assert!(verbatim_goal(" \n ", limited(3), None).is_err());
+        assert!(verbatim_goal(&"x".repeat(MAX_OBJECTIVE_CHARS), limited(3), None).is_ok());
+        assert!(verbatim_goal(&"x".repeat(MAX_OBJECTIVE_CHARS + 1), limited(3), None).is_err());
     }
 
     #[test]
@@ -204,11 +207,29 @@ mod tests {
         assert!(matches!(
             goal_line("/goal --turns 5 port the parser"),
             Some(GoalLine::Command(GoalCommand::Set {
-                max_turns: Some(5),
+                max_turns: Some(TurnBudget::Limited(5)),
+                ..
+            }))
+        ));
+        assert!(matches!(
+            goal_line("/goal --turns unlimited port the parser"),
+            Some(GoalLine::Command(GoalCommand::Set {
+                max_turns: Some(TurnBudget::Unlimited),
                 ..
             }))
         ));
         assert!(matches!(goal_line("/goal check"), Some(GoalLine::Usage(_))));
+    }
+
+    #[test]
+    fn the_turns_taken_are_shown_against_the_limit_or_without_one() {
+        let mut goal = Goal::new("goal-1".into(), "keep going".into(), Some(20), None);
+        goal.turns_used = 3;
+        assert!(describe(Some(&goal)).contains("turn 3 of 20"));
+        goal.max_turns = None;
+        let text = describe(Some(&goal));
+        assert!(text.contains("turn 3, no turn limit"), "{text}");
+        assert!(!text.contains(" of "), "{text}");
     }
 
     #[test]
@@ -218,7 +239,7 @@ mod tests {
 
     #[test]
     fn a_blocked_goal_shows_what_is_needed_to_resume() {
-        let mut goal = Goal::new("goal-1".into(), "deploy staging".into(), 20, None);
+        let mut goal = Goal::new("goal-1".into(), "deploy staging".into(), Some(20), None);
         goal.status = GoalStatus::Blocked;
         goal.blocker = Some(BlockerReport {
             blocker: "Permission denied on /srv".into(),
@@ -237,7 +258,7 @@ mod tests {
         let mut goal = Goal::new(
             "goal-1".into(),
             "tests pass".into(),
-            20,
+            Some(20),
             Some(GoalCheck {
                 argv: vec!["cargo".into(), "test".into()],
                 timeout_secs: 60,

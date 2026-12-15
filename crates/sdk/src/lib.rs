@@ -96,7 +96,7 @@ pub use sven_hsm::ApprovalId;
 /// server on the user's own hardware). A host that bounds requests itself
 /// reads them here instead of keeping a copy.
 pub use sven_turn::{default_first_byte, default_stream_idle};
-pub use sven_vocab::goal::{Goal, GoalCheck, GoalCommand, GoalStatus};
+pub use sven_vocab::goal::{Goal, GoalCheck, GoalCommand, GoalStatus, TurnBudget};
 pub use sven_vocab::HarnessEvent;
 pub use transcript::{ToolCallRecord, Turn};
 

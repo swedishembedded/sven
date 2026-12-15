@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use sven_hsm::{context::Context, effect::Effect, event::Event, ProposedToolCall, UiEvent};
 use sven_vocab::goal::{
     bounded, BlockerReport, Goal, GoalCheck, GoalCommand, GoalReport, GoalStatus, GoalUpdate,
-    DEFAULT_MAX_TURNS, MAX_OBJECTIVE_CHARS, MAX_REPORT_FIELD_CHARS, MAX_TURNS_LIMIT,
+    TurnBudget, DEFAULT_MAX_TURNS, MAX_OBJECTIVE_CHARS, MAX_REPORT_FIELD_CHARS, MAX_TURNS_LIMIT,
 };
 use sven_vocab::verify::VerifierVerdict;
 
@@ -147,9 +147,11 @@ pub fn command(
             }
             let revision = ctx.fact(REVISION_FACT).and_then(Value::as_u64).unwrap_or(0) + 1;
             ctx.set_fact(REVISION_FACT, json!(revision));
-            let max_turns = max_turns
-                .unwrap_or(DEFAULT_MAX_TURNS)
-                .clamp(1, MAX_TURNS_LIMIT);
+            let max_turns = match *max_turns {
+                None => Some(DEFAULT_MAX_TURNS),
+                Some(TurnBudget::Limited(n)) => Some(n.clamp(1, MAX_TURNS_LIMIT)),
+                Some(TurnBudget::Unlimited) => None,
+            };
             let check = check
                 .as_ref()
                 .filter(|c| c.argv.first().is_some_and(|p| !p.is_empty()))
@@ -163,11 +165,12 @@ pub fn command(
                 max_turns,
                 check,
             );
+            let note = format!("Goal set ({}).", goal.budget_label());
             store(ctx, Some(&goal));
             ctx.activate_tools(&[UPDATE_GOAL_TOOL.to_string()]);
             begin_turn(ctx);
             Answer::Start {
-                announce: announce(Some(&goal), format!("Goal set ({max_turns} turns).")),
+                announce: announce(Some(&goal), note),
                 instruction: goal::instruction(&goal, true, &[]),
             }
         }
@@ -213,7 +216,7 @@ pub fn command(
                     Answer::Start {
                         announce: announce(
                             Some(&goal),
-                            format!("Goal resumed ({} turns).", goal.max_turns),
+                            format!("Goal resumed ({}).", goal.budget_label()),
                         ),
                         instruction: goal::instruction(&goal, false, &[]),
                     }
@@ -314,10 +317,14 @@ fn parse_proposal(args: &Value) -> Option<GoalCommand> {
     if objective.is_empty() {
         return None;
     }
-    let max_turns = args
-        .get("max_turns")
-        .and_then(Value::as_u64)
-        .and_then(|n| u32::try_from(n).ok());
+    let max_turns = args.get("max_turns").and_then(|turns| match turns {
+        Value::Number(n) => n
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .map(TurnBudget::Limited),
+        Value::String(word) => word.parse().ok(),
+        _ => None,
+    });
     let check = args
         .get("check")
         .and_then(Value::as_array)
@@ -415,7 +422,7 @@ pub fn settled(ctx: &mut Context) -> Option<(Effect, Next)> {
     }
     let note = match &next {
         Next::Check(_) => format!("Turn {} done; running the check.", goal.turns_used),
-        Next::Continue(_) => format!("Turn {} of {}.", goal.turns_used + 1, goal.max_turns),
+        Next::Continue(_) => capitalise(&format!("{}.", goal.turn_label(goal.turns_used + 1))),
         Next::Stop => stopped_note(&goal),
     };
     if matches!(next, Next::Continue(_)) {
@@ -434,10 +441,9 @@ pub fn checked(ctx: &mut Context, verdict: &VerifierVerdict) -> Option<(Effect, 
     say_refusal(ctx, &mut next);
     let note = match &next {
         Next::Continue(_) => format!(
-            "{}; turn {} of {}.",
+            "{}; {}.",
             capitalise(&check_summary(&goal)),
-            goal.turns_used + 1,
-            goal.max_turns
+            goal.turn_label(goal.turns_used + 1)
         ),
         _ => stopped_note(&goal),
     };
@@ -483,7 +489,7 @@ fn stopped_note(goal: &Goal) -> String {
         GoalStatus::BudgetExhausted => {
             format!(
                 "Goal stopped: {reason}. /goal resume grants another {}.",
-                goal.max_turns
+                goal.budget_label()
             )
         }
         GoalStatus::Paused => format!("Goal paused: {reason}. /goal resume continues it."),

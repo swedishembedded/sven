@@ -50,7 +50,7 @@ const CODING_CEILING: u32 = 5_460;
 /// `task`, from 2 850 for the same intent, from 3 070 for the same
 /// advice moved out of the system prompt, and from 3 095 for the same
 /// sub-agent policy.
-const RESEARCH_CEILING: u32 = 3_240;
+const RESEARCH_CEILING: u32 = 3_250;
 
 /// The definitions the model was offered on its first request.
 async fn offered(toolset: Toolset, home: &std::path::Path) -> Vec<ToolSchema> {

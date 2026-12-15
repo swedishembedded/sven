@@ -9,7 +9,28 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Added
+
+- A goal can have no turn limit: `/goal --turns unlimited <objective>` (the
+  word in any case), `sven --headless --goal-turns unlimited` and the agent's
+  `set_goal` tool with `"max_turns": "unlimited"`. An unlimited goal never
+  stops as out of turns; it still ends when it is met, blocked, idle, paused,
+  cleared or stopped, and `/goal resume` keeps it unlimited. Status lines and
+  `/goal status` read "turn 3, no turn limit".
+
 ### Changed
+
+- **sdk**: **BREAKING** `Goal::max_turns` is `Option<u32>` (`None`: no turn
+  limit, JSON `null`), `Goal::turns_left` returns `Option<u32>`, and
+  `Goal::new` takes `max_turns: Option<u32>`. `GoalCommand::Set::max_turns` is
+  `Option<TurnBudget>` (new, re-exported by `sven-sdk`: `Limited(n)` or
+  `Unlimited`; JSON a number or `"unlimited"`). A saved goal with a number
+  still loads; one without the field is refused as damaged. Migration: pass
+  `Some(n)` to `Goal::new`, read `goal.max_turns` as an option, write
+  `Some(TurnBudget::Limited(n))` (was `Some(n)`) in `GoalCommand::Set`, and
+  have consumers of `GoalUpdated` (for example whale) accept
+  `max_turns: null`. `GoalTerms::max_turns` (`sven-ci`) is a `TurnBudget` and
+  `sven_frontend::goal::verbatim_goal` takes one.
 
 - `sven rc` offers terminals by default: the server may open a shell in the
   folder from the browser, held to the host's confinement like the agent's own

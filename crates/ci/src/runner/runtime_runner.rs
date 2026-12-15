@@ -116,8 +116,8 @@ pub struct RuntimeRunnerOptions {
 /// The terms of a goal whose objective is a headless run's whole prompt.
 #[derive(Debug)]
 pub struct GoalTerms {
-    /// The goal turns it gets, `1..=500`.
-    pub max_turns: u32,
+    /// The goal turns it gets: `1..=500`, or no limit.
+    pub max_turns: sven_vocab::goal::TurnBudget,
     /// The command that decides it, if completion is not the agent's report.
     pub check: Option<sven_vocab::goal::GoalCheck>,
 }
@@ -480,6 +480,7 @@ fn exit_code_for_goal(goal: Option<&sven_vocab::goal::Goal>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sven_vocab::goal::TurnBudget;
 
     #[test]
     fn runtime_runner_options_debug() {
@@ -517,20 +518,31 @@ mod tests {
         assert!(matches!(goal_command("/goal check", None), Some(Err(_))));
 
         let terms = GoalTerms {
-            max_turns: 4,
+            max_turns: TurnBudget::Limited(4),
             check: None,
         };
         let task = "fix \"it\"\n\n  now";
         assert!(matches!(
             goal_command(task, Some(&terms)),
-            Some(Ok(GoalCommand::Set { objective, max_turns: Some(4), .. })) if objective == task
+            Some(Ok(GoalCommand::Set { objective, max_turns: Some(TurnBudget::Limited(4)), .. })) if objective == task
+        ));
+        let unlimited = GoalTerms {
+            max_turns: TurnBudget::Unlimited,
+            check: None,
+        };
+        assert!(matches!(
+            goal_command(task, Some(&unlimited)),
+            Some(Ok(GoalCommand::Set {
+                max_turns: Some(TurnBudget::Unlimited),
+                ..
+            }))
         ));
         assert!(matches!(
             goal_command("/goal fix it", Some(&terms)),
             Some(Err(_))
         ));
 
-        let mut goal = Goal::new("g".into(), "x".into(), 3, None);
+        let mut goal = Goal::new("g".into(), "x".into(), Some(3), None);
         for (status, code) in [
             (GoalStatus::Completed, EXIT_SUCCESS),
             (GoalStatus::BudgetExhausted, EXIT_BUDGET_EXHAUSTED),

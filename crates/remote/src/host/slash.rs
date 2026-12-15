@@ -79,6 +79,7 @@ pub(super) fn available(project_root: &Path) -> Vec<SlashCommandInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sven_vocab::goal::TurnBudget;
 
     fn project_with_command() -> tempfile::TempDir {
         let project = tempfile::tempdir().unwrap();
@@ -129,6 +130,14 @@ mod tests {
             Typed::Goal(GoalCommand::Set {
                 objective: "make the tests pass".into(),
                 max_turns: None,
+                check: None,
+            })
+        );
+        assert_eq!(
+            interpret("/goal --turns unlimited keep going", project.path()),
+            Typed::Goal(GoalCommand::Set {
+                objective: "keep going".into(),
+                max_turns: Some(TurnBudget::Unlimited),
                 check: None,
             })
         );

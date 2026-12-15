@@ -176,9 +176,9 @@ fn decide(goal: &mut Goal, turn: &TurnRecord, mut notes: Vec<String>) -> Next {
         goal.reason = Some(format!("{IDLE_AFTER} turns in a row took no action"));
         return Next::Stop;
     }
-    if goal.turns_used >= goal.max_turns {
+    if let Some(max) = goal.max_turns.filter(|max| goal.turns_used >= *max) {
         goal.status = GoalStatus::BudgetExhausted;
-        goal.reason = Some(format!("its {} turns are used up", goal.max_turns));
+        goal.reason = Some(format!("its {max} turns are used up"));
         return Next::Stop;
     }
     if let Some(blocker) = goal.blocker.as_ref().filter(|_| goal.blocked_turns > 0) {
@@ -246,14 +246,17 @@ pub fn blocker_key(blocker: &str) -> String {
 #[must_use]
 pub fn instruction(goal: &Goal, opening: bool, notes: &[String]) -> String {
     let turn = goal.turns_used.saturating_add(1);
+    let of_max = goal
+        .max_turns
+        .map(|max| format!(" of {max}"))
+        .unwrap_or_default();
     let mut text = format!(
-        "[Goal turn {turn} of {max}]\nThe standing goal the person set:\n<goal>\n{objective}\n</goal>\n\n{start}\n\
+        "[Goal turn {turn}{of_max}]\nThe standing goal the person set:\n<goal>\n{objective}\n</goal>\n\n{start}\n\
          - The workspace as it is now is your evidence: look at it rather than relying on what \
          you remember.\n\
          - Make concrete progress in this turn: change something, run something, or find out \
          what decides the next step. Restating the status, or a plan you do not carry out, is \
          not progress.\n",
-        max = goal.max_turns,
         objective = goal.objective,
         start = if opening {
             "Start working toward it now; the session keeps giving you turns until it is met."
@@ -283,7 +286,7 @@ pub fn instruction(goal: &Goal, opening: bool, notes: &[String]) -> String {
         text.push_str(note);
         text.push('\n');
     }
-    if goal.turns_left() == 1 {
+    if goal.turns_left() == Some(1) {
         text.push_str(
             "\nThis is the goal's last turn: finish if you can; otherwise leave the work so it \
              can be resumed and say what remains.\n",
@@ -298,6 +301,10 @@ mod tests {
     use sven_vocab::goal::GoalCheck;
 
     fn goal(max_turns: u32, check: bool) -> Goal {
+        limited_or_not(Some(max_turns), check)
+    }
+
+    fn limited_or_not(max_turns: Option<u32>, check: bool) -> Goal {
         Goal::new(
             "goal-1".into(),
             "make the parser tests pass".into(),
@@ -307,6 +314,24 @@ mod tests {
                 timeout_secs: 60,
             }),
         )
+    }
+
+    #[test]
+    fn an_unlimited_goal_is_never_out_of_turns_but_still_blocks_when_idle() {
+        let mut g = limited_or_not(None, false);
+        g.turns_used = 10_000;
+        assert!(matches!(after_turn(&mut g, &acted()), Next::Continue(_)));
+        assert_eq!(g.status, GoalStatus::Active);
+        assert!(!instruction(&g, false, &[]).contains("last turn"));
+        assert!(instruction(&g, false, &[]).starts_with("[Goal turn 10002]"));
+        let idle = TurnRecord {
+            acted: false,
+            report: None,
+        };
+        for _ in 0..IDLE_AFTER {
+            after_turn(&mut g, &idle);
+        }
+        assert_eq!(g.status, GoalStatus::Blocked);
     }
 
     fn acted() -> TurnRecord {
@@ -536,14 +561,18 @@ mod tests {
                                                     assert_eq!(c.verified, passed);
                                                     if matches!(n, Next::Continue(_)) {
                                                         assert_eq!(c.status, GoalStatus::Active);
-                                                        assert!(c.turns_used < c.max_turns);
+                                                        assert!(c
+                                                            .max_turns
+                                                            .is_none_or(|max| c.turns_used < max));
                                                     }
                                                 }
                                                 continue;
                                             }
                                             if matches!(next, Next::Continue(_)) {
                                                 assert_eq!(g.status, GoalStatus::Active);
-                                                assert!(g.turns_used < g.max_turns);
+                                                assert!(g
+                                                    .max_turns
+                                                    .is_none_or(|max| g.turns_used < max));
                                             }
                                             if g.status == GoalStatus::Completed {
                                                 assert!(matches!(

@@ -5,7 +5,8 @@
 
 A goal is an objective the session keeps working toward on its own: you set
 it once with `/goal`, and sven takes turn after turn until the goal is met,
-something blocks it, you pause it, or its turns run out. You see one answer
+something blocks it, you pause it, or its turns run out (a goal can also be
+given no turn limit). You see one answer
 for the whole run, which ends when the goal stops.
 
 The model does the work; it does not decide when the work is done. A check
@@ -18,12 +19,13 @@ sven then marks as unverified.
 |---------|--------------|
 | `/goal <objective>` | Set the goal and start working on it now, with 20 turns. Replaces any goal there was. Only at rest: while a turn runs, wait for it or stop it first. |
 | `/goal --turns N <objective>` | The same with `N` turns (at most 500). |
+| `/goal --turns unlimited <objective>` | The same with no turn limit (the word is read in any case). The goal never stops as out of turns; it still ends when it is met, blocked, paused, cleared or stopped. |
 | `/goal --check "<command>" <objective>` | The same, decided by that command (see `/goal check`). The flags go before the objective, in any order. |
 | `/goal` or `/goal status` | Show the goal: its status, turns, check and last result, and what blocks it. Without a goal: `No goal is set. Set one using /goal command`. |
 | `/goal check [--timeout SECS] <command...>` | Decide completion with a command from now on: the goal is met when it exits with status 0 within its time (default 600 seconds). It is a program and its arguments, run in the project without a shell of its own; quote an argument that holds spaces. |
 | `/goal check off` | Remove the check; the model's report decides again. |
 | `/goal pause` | Take no further turns. A turn that is running finishes. |
-| `/goal resume` | Continue a paused, blocked or out-of-turns goal, with a fresh set of turns. |
+| `/goal resume` | Continue a paused, blocked or out-of-turns goal, with a fresh set of turns (an unlimited goal stays unlimited). |
 | `/goal clear` | Drop the goal. A turn that is running finishes as an ordinary answer. |
 
 Stopping the running turn (`Esc`, `/abort`, or stopping the answer from a
@@ -59,6 +61,9 @@ every turn that settles:
 4. Three turns in a row without any action (no tool call, no report) stop the
    goal as **blocked** with a report sven writes itself.
 5. When its turns run out, the goal stops as **out of turns**, never as done.
+   A goal with no turn limit never does; it takes turns until one of the
+   other rules ends it, so give it a check, or watch `/goal status` (it shows
+   "turn 12, no turn limit").
 6. Otherwise the next turn starts, with what the check printed when it
    failed.
 
@@ -98,7 +103,7 @@ speaks to it with the same `/goal` line:
   runs: `echo '/goal --check "cargo test" fix the tests' | sven --headless`.
   A `/goal` line is read word by word (quotes dropped, spaces collapsed), so
   a program that must hand over a task as it is passes it with
-  `--goal-turns N` (1 to 500): the whole prompt, from the argument or stdin,
+  `--goal-turns N` (1 to 500, or `unlimited`): the whole prompt, from the argument or stdin,
   is then the objective verbatim, and the run is the same goal run.
   `--goal-check "<command>"` decides completion as `/goal --check` does and
   needs `--goal-turns`. The prompt must not itself be a `/goal` line, must
@@ -142,6 +147,12 @@ last received.
   "note": "The check fails; turn 3 of 20."
 }}
 ```
+
+`max_turns` is the turn budget, or `null` for a goal with no turn limit (the
+note then reads "Turn 3, no turn limit."). A goal saved before unlimited goals
+existed, with a number there, loads unchanged. To set one, `GoalCommand::Set`
+takes `max_turns` as a number, the string `"unlimited"`, or nothing for the
+default of 20 turns.
 
 `status` is one of `active`, `paused`, `blocked`, `completed` and
 `budget_exhausted`; a blocked goal carries `blocker` with the fields of the

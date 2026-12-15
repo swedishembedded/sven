@@ -840,7 +840,7 @@ mod tests {
             let mut goal = Goal::new(
                 "goal-1".into(),
                 "make the check pass".into(),
-                2,
+                Some(2),
                 Some(GoalCheck {
                     argv: vec![program.into()],
                     timeout_secs: 30,

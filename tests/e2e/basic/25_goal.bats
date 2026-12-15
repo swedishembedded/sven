@@ -81,3 +81,9 @@ sys.exit(0 if any(wanted in text for text in sent) else 1)
     [ -s "${trace}" ]
     grep -q '"schema_version": *"ATIF-' "${trace}"
 }
+
+@test "25.08 a goal can be set with no turn limit" {
+    run bash -c 'echo "/goal --turns unlimited tidy the readme" | "$BIN" --headless --model mock 2>&1'
+    [ "${status}" -eq 5 ]
+    assert_output_contains "[sven:goal] Goal set (no turn limit)."
+}

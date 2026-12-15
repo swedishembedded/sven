@@ -834,7 +834,7 @@ mod tests {
                 goal: Some(sven_vocab::goal::Goal::new(
                     "goal-1".into(),
                     "port the parser".into(),
-                    20,
+                    Some(20),
                     None,
                 )),
                 note: "Goal set.".into(),

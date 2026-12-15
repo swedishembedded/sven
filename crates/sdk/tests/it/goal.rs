@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use sven_model::ResponseEvent;
 use sven_model_mock::ScriptedMockProvider;
-use sven_sdk::{Engine, GoalCheck, GoalCommand, GoalStatus};
+use sven_sdk::{Engine, GoalCheck, GoalCommand, GoalStatus, TurnBudget};
 
 fn says(text: &str) -> Vec<ResponseEvent> {
     vec![
@@ -33,7 +33,7 @@ async fn a_goal_runs_until_its_check_decides_it_and_stays_with_the_agent() {
     agent
         .goal(GoalCommand::Set {
             objective: "make the check pass".into(),
-            max_turns: Some(3),
+            max_turns: Some(TurnBudget::Limited(3)),
             check: Some(GoalCheck {
                 argv: vec!["true".into()],
                 timeout_secs: 30,

@@ -349,13 +349,13 @@ pub struct Cli {
     pub token_ledger: bool,
 
     /// Run the whole headless prompt as a standing goal with this many turns
-    /// (1 to 500), taken verbatim as the objective: quotes, line breaks and
+    /// (1 to 500, or `unlimited` for no turn limit), taken verbatim as the objective: quotes, line breaks and
     /// spacing are kept, unlike a `/goal` line, which is read word by word.
     /// The run takes turns and exits as `/goal` does in a headless run (0
     /// completed, 4 out of turns, 5 blocked, 6 paused). A prompt that is
     /// itself a `/goal` line is refused. See docs/guides/goals.md.
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=500))]
-    pub goal_turns: Option<u32>,
+    #[arg(long, value_name = "N|unlimited", value_parser = parse_goal_turns)]
+    pub goal_turns: Option<sven_vocab::goal::TurnBudget>,
 
     /// The command that decides whether the `--goal-turns` goal is done: run
     /// in the project after each turn, it passes on exit status 0 (within 600
@@ -598,6 +598,17 @@ impl Cli {
     }
 }
 
+/// `--goal-turns`: a number from 1 to 500, or `unlimited` in any case.
+fn parse_goal_turns(text: &str) -> Result<sven_vocab::goal::TurnBudget, String> {
+    use sven_vocab::goal::{TurnBudget, MAX_TURNS_LIMIT};
+    match text.parse::<TurnBudget>()? {
+        TurnBudget::Limited(n) if n > MAX_TURNS_LIMIT => Err(format!(
+            "{n} is more than {MAX_TURNS_LIMIT} turns; use unlimited for no limit"
+        )),
+        budget => Ok(budget),
+    }
+}
+
 pub fn print_completions(shell: Shell) {
     let mut cmd = Cli::command();
     generate(shell, &mut cmd, "sven", &mut std::io::stdout());
@@ -788,8 +799,15 @@ mod tests {
         .goal_terms()
         .unwrap()
         .expect("terms");
-        assert_eq!(terms.max_turns, 9);
+        assert_eq!(terms.max_turns, sven_vocab::goal::TurnBudget::Limited(9));
         assert_eq!(terms.check.unwrap().argv, ["make", "test"]);
+        for word in ["unlimited", "Unlimited"] {
+            let terms = cli(&["--headless", "--goal-turns", word, "fix it"])
+                .goal_terms()
+                .unwrap()
+                .expect("terms");
+            assert_eq!(terms.max_turns, sven_vocab::goal::TurnBudget::Unlimited);
+        }
         // Refused before anything runs: out of range, a check without turns,
         // a blank check, or a run with no objective.
         for args in [

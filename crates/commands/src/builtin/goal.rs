@@ -14,13 +14,15 @@
 //! surface to show the goal it last heard of. Nothing here is sent to the
 //! model as a message, so `/goal pause` works whatever the model is doing.
 
-use sven_vocab::goal::{GoalCheck, GoalCommand, DEFAULT_CHECK_TIMEOUT_SECS};
+use sven_vocab::goal::{
+    GoalCheck, GoalCommand, TurnBudget, DEFAULT_CHECK_TIMEOUT_SECS, UNLIMITED_TURNS,
+};
 
 use crate::{CommandContext, CommandResult, CompletionItem, ImmediateAction, SlashCommand};
 
 /// How to use `/goal`, shown when it is used wrongly.
 pub const GOAL_USAGE: &str =
-    "Usage:\n  /goal [--turns N] [--check \"<command>\"] <objective>   set the goal and start working on it\n  \
+    "Usage:\n  /goal [--turns N|unlimited] [--check \"<command>\"] <objective>   set the goal and start working on it\n  \
 /goal                           show the goal\n  /goal pause | resume | clear\n  \
 /goal check [--timeout SECS] <command...>   decide completion with a command\n  \
 /goal check off                 decide on the agent's report again";
@@ -64,19 +66,23 @@ pub fn parse(args: &[String]) -> CommandResult {
     }
 }
 
-/// `/goal [--turns N] [--check "<command>"] <objective>`, the flags in any
+/// `/goal [--turns N|unlimited] [--check "<command>"] <objective>`, the flags in any
 /// order before the objective.
 fn parse_set(mut args: &[String]) -> CommandResult {
     let mut max_turns = None;
     let mut check = None;
     loop {
         match args {
-            [flag, turns, rest @ ..] if flag == "--turns" => match turns.parse::<u32>() {
-                Ok(n) if n > 0 => {
-                    max_turns = Some(n);
+            [flag, turns, rest @ ..] if flag == "--turns" => match turns.parse::<TurnBudget>() {
+                Ok(budget) => {
+                    max_turns = Some(budget);
                     args = rest;
                 }
-                _ => return usage("--turns takes a positive number."),
+                Err(_) => {
+                    return usage(&format!(
+                        "--turns takes a positive number or {UNLIMITED_TURNS}."
+                    ))
+                }
             },
             [flag, command, rest @ ..] if flag == "--check" => {
                 let argv = crate::parser::tokenise(command);
@@ -120,8 +126,12 @@ pub fn slash_text(command: &GoalCommand) -> Option<String> {
             check,
         } => {
             let mut line = "/goal".to_string();
-            if let Some(n) = max_turns {
-                line.push_str(&format!(" --turns {n}"));
+            match max_turns {
+                Some(TurnBudget::Limited(n)) => line.push_str(&format!(" --turns {n}")),
+                Some(TurnBudget::Unlimited) => {
+                    line.push_str(&format!(" --turns {UNLIMITED_TURNS}"));
+                }
+                None => {}
             }
             if let Some(check) = check {
                 let argv: Vec<String> = check.argv.iter().map(|a| quoted(a)).collect();
@@ -153,7 +163,11 @@ fn only_show(rest: &[String]) -> CommandResult {
     }
 }
 
-fn set(objective: &[String], max_turns: Option<u32>, check: Option<GoalCheck>) -> CommandResult {
+fn set(
+    objective: &[String],
+    max_turns: Option<TurnBudget>,
+    check: Option<GoalCheck>,
+) -> CommandResult {
     let objective = objective.join(" ");
     if objective.trim().is_empty() {
         return usage("A goal needs an objective.");
@@ -243,9 +257,35 @@ mod tests {
         ));
         assert!(matches!(
             run("--turns 40 port the parser"),
-            Some(ImmediateAction::Goal(GoalCommand::Set { ref objective, max_turns: Some(40), .. }))
+            Some(ImmediateAction::Goal(GoalCommand::Set { ref objective, max_turns: Some(TurnBudget::Limited(40)), .. }))
                 if objective == "port the parser"
         ));
+    }
+
+    #[test]
+    fn unlimited_turns_are_asked_for_by_the_word_in_any_case() {
+        for line in [
+            "--turns unlimited keep going",
+            "--turns UNLIMITED keep going",
+        ] {
+            assert!(
+                matches!(
+                    run(line),
+                    Some(ImmediateAction::Goal(GoalCommand::Set {
+                        ref objective,
+                        max_turns: Some(TurnBudget::Unlimited),
+                        ..
+                    })) if objective == "keep going"
+                ),
+                "{line}"
+            );
+        }
+        for line in ["--turns 0 x", "--turns forever x", "--turns unlimited"] {
+            assert!(
+                matches!(run(line), Some(ImmediateAction::Notice { .. })),
+                "{line}"
+            );
+        }
     }
 
     #[test]
@@ -305,7 +345,7 @@ mod tests {
                 check,
             })) => {
                 assert_eq!(objective, "make the parser tests pass");
-                assert_eq!(max_turns, Some(30));
+                assert_eq!(max_turns, Some(TurnBudget::Limited(30)));
                 assert_eq!(check.unwrap().argv, ["cargo", "test", "-p", "parser"]);
             }
             other => panic!("{other:?}"),
@@ -323,7 +363,7 @@ mod tests {
         let commands = [
             GoalCommand::Set {
                 objective: "port the parser".into(),
-                max_turns: Some(12),
+                max_turns: Some(TurnBudget::Limited(12)),
                 check: Some(GoalCheck {
                     argv: vec!["make".into(), "test".into()],
                     timeout_secs: DEFAULT_CHECK_TIMEOUT_SECS,
@@ -332,6 +372,11 @@ mod tests {
             GoalCommand::Set {
                 objective: "ship it".into(),
                 max_turns: None,
+                check: None,
+            },
+            GoalCommand::Set {
+                objective: "keep going".into(),
+                max_turns: Some(TurnBudget::Unlimited),
                 check: None,
             },
             GoalCommand::Pause,

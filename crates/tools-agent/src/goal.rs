@@ -27,6 +27,7 @@ use serde_json::{json, Value};
 use sven_hsm::ToolCapability;
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{Tool, ToolCall, ToolDisplay, ToolOutput};
+use sven_vocab::goal::TurnBudget;
 
 pub use sven_vocab::goal::{SET_GOAL_TOOL, UPDATE_GOAL_TOOL};
 
@@ -208,7 +209,10 @@ impl Tool for SetGoalTool {
             "type": "object",
             "properties": {
                 "objective": { "type": "string" },
-                "max_turns": { "type": "integer", "minimum": 1, "maximum": sven_vocab::goal::MAX_TURNS_LIMIT },
+                "max_turns": {
+                    "type": ["integer", "string"],
+                    "description": "1-500 or unlimited"
+                },
                 "check": {
                     "type": "array",
                     "items": { "type": "string" }
@@ -238,6 +242,14 @@ impl Tool for SetGoalTool {
         if objective.trim().is_empty() {
             return ToolOutput::err(&call.id, "`objective` is required");
         }
+        if let Some(word) = call.args.get("max_turns").and_then(Value::as_str) {
+            if word.parse::<TurnBudget>().is_err() {
+                return ToolOutput::err(
+                    &call.id,
+                    "`max_turns` is a number of turns or \"unlimited\"",
+                );
+            }
+        }
         ToolOutput::ok(
             &call.id,
             "The goal is set when this reply ends, and the session then works toward it. End \
@@ -263,5 +275,34 @@ impl ToolDisplay for SetGoalTool {
             .chars()
             .take(60)
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod set_goal_tests {
+    use super::*;
+
+    async fn set(args: Value) -> ToolOutput {
+        SetGoalTool
+            .execute(&ToolCall {
+                id: "c1".into(),
+                name: sven_vocab::goal::SET_GOAL_TOOL.into(),
+                args,
+            })
+            .await
+    }
+
+    #[tokio::test]
+    async fn the_turn_budget_is_a_number_or_the_word_unlimited() {
+        let schema = SetGoalTool.parameters_schema();
+        let types = &schema["properties"]["max_turns"]["type"];
+        assert_eq!(types, &json!(["integer", "string"]));
+        for turns in [json!(30), json!("unlimited"), json!("Unlimited")] {
+            let out = set(json!({"objective": "x", "max_turns": turns})).await;
+            assert!(!out.is_error, "{turns}");
+        }
+        let out = set(json!({"objective": "x", "max_turns": "forever"})).await;
+        assert!(out.is_error);
+        assert!(out.content.contains("unlimited"), "{}", out.content);
     }
 }

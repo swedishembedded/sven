@@ -454,6 +454,7 @@ async fn ask(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sven_vocab::goal::TurnBudget;
 
     fn message(id: &str, role: &str, state: &str, parts: Value) -> DocMessage {
         DocMessage {
@@ -847,10 +848,19 @@ mod tests {
     fn a_goal_goes_out_as_its_line_and_comes_back_as_the_goal() {
         let line = goal_line(&GoalCommand::Set {
             objective: "port the parser".into(),
-            max_turns: Some(10),
+            max_turns: Some(TurnBudget::Limited(10)),
             check: None,
         });
         assert_eq!(line.as_deref(), Some("/goal --turns 10 port the parser"));
+        let unlimited = goal_line(&GoalCommand::Set {
+            objective: "port the parser".into(),
+            max_turns: Some(TurnBudget::Unlimited),
+            check: None,
+        });
+        assert_eq!(
+            unlimited.as_deref(),
+            Some("/goal --turns unlimited port the parser")
+        );
 
         let goal = serde_json::json!({
             "id": "goal-1", "objective": "port the parser", "status": "active",

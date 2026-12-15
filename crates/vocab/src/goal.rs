@@ -26,6 +26,8 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_MAX_TURNS: u32 = 20;
 /// The most goal turns a person may grant at once.
 pub const MAX_TURNS_LIMIT: u32 = 500;
+/// The word that asks for a goal with no turn budget.
+pub const UNLIMITED_TURNS: &str = "unlimited";
 /// The tool the model sets the goal with when the person asks it to
 /// (`set_goal`). Named here because the machine that honours it and the
 /// tool that offers it live in crates that cannot depend on each other.
@@ -46,6 +48,70 @@ pub const MAX_OBJECTIVE_CHARS: usize = 4_000;
 /// The longest a field of a report may be, in characters: enough for an
 /// error message and a paragraph, not a log.
 pub const MAX_REPORT_FIELD_CHARS: usize = 2_000;
+
+/// The turns a person grants a goal: a number, or no limit.
+///
+/// Written as a number or as the word [`UNLIMITED_TURNS`], in a `/goal` line,
+/// a `--goal-turns` flag, a `set_goal` call and a [`GoalCommand`]'s JSON.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnBudget {
+    /// At most this many turns (a positive number; the machine keeps it in
+    /// `1..=`[`MAX_TURNS_LIMIT`]).
+    Limited(u32),
+    /// No turn budget: the goal never stops as out of turns.
+    Unlimited,
+}
+
+impl TurnBudget {
+    /// The budget a [`Goal`] records: `None` for no limit.
+    #[must_use]
+    pub fn max_turns(self) -> Option<u32> {
+        match self {
+            Self::Limited(n) => Some(n),
+            Self::Unlimited => None,
+        }
+    }
+}
+
+impl std::str::FromStr for TurnBudget {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        if text.eq_ignore_ascii_case(UNLIMITED_TURNS) {
+            return Ok(Self::Unlimited);
+        }
+        match text.parse::<u32>() {
+            Ok(n) if n > 0 => Ok(Self::Limited(n)),
+            _ => Err(format!(
+                "turns take a positive number or `{UNLIMITED_TURNS}`, not `{text}`"
+            )),
+        }
+    }
+}
+
+impl Serialize for TurnBudget {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Limited(n) => serializer.serialize_u32(*n),
+            Self::Unlimited => serializer.serialize_str(UNLIMITED_TURNS),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for TurnBudget {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Number(u32),
+            Word(String),
+        }
+        match Wire::deserialize(deserializer)? {
+            Wire::Number(n) => Ok(Self::Limited(n)),
+            Wire::Word(word) => word.parse().map_err(serde::de::Error::custom),
+        }
+    }
+}
 
 /// Where a goal stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,8 +246,11 @@ pub struct Goal {
     pub last_check: Option<CheckResult>,
     /// Goal turns taken since it was set or last resumed.
     pub turns_used: u32,
-    /// Goal turns it may take before it stops as out of turns.
-    pub max_turns: u32,
+    /// Goal turns it may take before it stops as out of turns; `null` (`None`)
+    /// when it has no limit. Always present in a record: a record without
+    /// the field is damaged, not unlimited.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub max_turns: Option<u32>,
     /// Completed because its check passed, not on the model's word.
     #[serde(default)]
     pub verified: bool,
@@ -206,7 +275,12 @@ pub struct Goal {
 impl Goal {
     /// A goal the session starts working toward now.
     #[must_use]
-    pub fn new(id: String, objective: String, max_turns: u32, check: Option<GoalCheck>) -> Self {
+    pub fn new(
+        id: String,
+        objective: String,
+        max_turns: Option<u32>,
+        check: Option<GoalCheck>,
+    ) -> Self {
         Self {
             id,
             objective,
@@ -224,10 +298,30 @@ impl Goal {
         }
     }
 
-    /// Goal turns left before it runs out.
+    /// Goal turns left before it runs out; `None` when it has no limit.
     #[must_use]
-    pub fn turns_left(&self) -> u32 {
-        self.max_turns.saturating_sub(self.turns_used)
+    pub fn turns_left(&self) -> Option<u32> {
+        self.max_turns
+            .map(|max| max.saturating_sub(self.turns_used))
+    }
+
+    /// The turn budget in words: "20 turns" or "no turn limit".
+    #[must_use]
+    pub fn budget_label(&self) -> String {
+        match self.max_turns {
+            Some(max) => format!("{max} turns"),
+            None => "no turn limit".to_string(),
+        }
+    }
+
+    /// The turn about to be taken against the budget: "turn 3 of 20" or
+    /// "turn 3, no turn limit". `turn` counts from 1.
+    #[must_use]
+    pub fn turn_label(&self, turn: u32) -> String {
+        match self.max_turns {
+            Some(max) => format!("turn {turn} of {max}"),
+            None => format!("turn {turn}, no turn limit"),
+        }
     }
 }
 
@@ -239,9 +333,10 @@ pub enum GoalCommand {
     Set {
         /// What to achieve.
         objective: String,
-        /// The goal turns it gets; [`DEFAULT_MAX_TURNS`] when absent.
+        /// The goal turns it gets; [`DEFAULT_MAX_TURNS`] when absent, and
+        /// none to run out of when [`TurnBudget::Unlimited`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_turns: Option<u32>,
+        max_turns: Option<TurnBudget>,
         /// The command that decides it, if completion is not to rest on the
         /// model's report.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -298,7 +393,7 @@ mod tests {
 
     #[test]
     fn a_goal_round_trips_and_older_records_without_counters_still_read() {
-        let goal = Goal::new("goal-1".into(), "fix the tests".into(), 20, None);
+        let goal = Goal::new("goal-1".into(), "fix the tests".into(), Some(20), None);
         let text = serde_json::to_string(&goal).unwrap();
         assert_eq!(serde_json::from_str::<Goal>(&text).unwrap(), goal);
         let minimal =
@@ -306,6 +401,65 @@ mod tests {
         let read: Goal = serde_json::from_str(minimal).unwrap();
         assert_eq!(read.status, GoalStatus::Paused);
         assert_eq!(read.idle_turns, 0);
+    }
+
+    #[test]
+    fn an_unlimited_goal_is_null_on_the_wire_and_a_saved_number_still_loads() {
+        let goal = Goal::new("goal-1".into(), "x".into(), None, None);
+        let json = serde_json::to_value(&goal).unwrap();
+        assert_eq!(json["max_turns"], serde_json::Value::Null);
+        assert_eq!(serde_json::from_value::<Goal>(json).unwrap(), goal);
+
+        let saved =
+            r#"{"id":"goal-1","objective":"x","status":"active","turns_used":2,"max_turns":20}"#;
+        assert_eq!(
+            serde_json::from_str::<Goal>(saved).unwrap().max_turns,
+            Some(20)
+        );
+        // A record that lost the field is damaged, not unlimited.
+        let damaged = r#"{"id":"goal-1","objective":"x","status":"active","turns_used":2}"#;
+        assert!(serde_json::from_str::<Goal>(damaged).is_err());
+    }
+
+    #[test]
+    fn an_unlimited_goal_never_runs_out_and_says_so() {
+        let mut goal = Goal::new("goal-1".into(), "x".into(), None, None);
+        goal.turns_used = 100_000;
+        assert_eq!(goal.turns_left(), None);
+        assert_eq!(goal.budget_label(), "no turn limit");
+        let limited = Goal::new("goal-1".into(), "x".into(), Some(20), None);
+        assert_eq!(limited.turns_left(), Some(20));
+        assert_eq!(limited.budget_label(), "20 turns");
+    }
+
+    #[test]
+    fn a_turn_budget_is_a_positive_number_or_the_word_unlimited_in_any_case() {
+        assert_eq!("12".parse(), Ok(TurnBudget::Limited(12)));
+        assert_eq!("unlimited".parse(), Ok(TurnBudget::Unlimited));
+        assert_eq!("UnLimited".parse(), Ok(TurnBudget::Unlimited));
+        for bad in ["0", "-1", "", "forever", "1.5"] {
+            assert!(bad.parse::<TurnBudget>().is_err(), "{bad}");
+        }
+        let set: GoalCommand =
+            serde_json::from_str(r#"{"action":"set","objective":"x","max_turns":"unlimited"}"#)
+                .unwrap();
+        assert_eq!(
+            set,
+            GoalCommand::Set {
+                objective: "x".into(),
+                max_turns: Some(TurnBudget::Unlimited),
+                check: None
+            }
+        );
+        let numbered: GoalCommand =
+            serde_json::from_str(r#"{"action":"set","objective":"x","max_turns":7}"#).unwrap();
+        assert!(matches!(
+            numbered,
+            GoalCommand::Set {
+                max_turns: Some(TurnBudget::Limited(7)),
+                ..
+            }
+        ));
     }
 
     #[test]

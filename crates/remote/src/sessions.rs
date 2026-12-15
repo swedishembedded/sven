@@ -321,7 +321,7 @@ mod tests {
         let store = SessionStore::new(&dir);
         let session = Uuid::new_v4();
         assert!(store.load_goal(session).is_none());
-        let goal = Goal::new("goal-1".into(), "ship the release".into(), 20, None);
+        let goal = Goal::new("goal-1".into(), "ship the release".into(), Some(20), None);
         store.save_goal(session, Some(&goal)).unwrap();
         assert_eq!(store.load_goal(session), Some(goal.clone()));
         store.save_goal(session, None).unwrap();

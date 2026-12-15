@@ -60,7 +60,7 @@ mod tests {
     fn a_kept_goal_comes_back_and_a_cleared_one_does_not() {
         let mut trajectory = trajectory();
         trajectory.extra = Some(serde_json::json!({ "other": 1 }));
-        let goal = Goal::new("goal-2".into(), "ship it".into(), 20, None);
+        let goal = Goal::new("goal-2".into(), "ship it".into(), Some(20), None);
         write_goal(&mut trajectory, Some(&goal));
         assert_eq!(read_goal(&trajectory), Some(goal));
         write_goal(&mut trajectory, None);
