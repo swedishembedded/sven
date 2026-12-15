@@ -25,7 +25,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   every 30 seconds it posts `cpu_millicores`, `cpu_capacity_millicores`,
   `memory_bytes`, `memory_capacity_bytes`, `disk_used_bytes` and
   `disk_capacity_bytes` to `environment/usage` (`sven_control::remote::UsageReport`,
-  `USAGE_ENDPOINT`) and advertises `usage-report` (`x-sven-capabilities`).
+  `USAGE_ENDPOINT`) and only a host that reports advertises `usage-report`
+  (`x-sven-capabilities`; `sven_control::HostOffers::usage`).
   Linux only; not for `--hosted` or `--login-file` hosts; a 404 or 405 ends the
   reporting for the run. `sven_remote::HostOptions` gains `report_usage`.
   See [Remote control](docs/guides/remote-control.md).

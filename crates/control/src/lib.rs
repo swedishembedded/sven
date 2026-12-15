@@ -678,11 +678,10 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// turn limit (`/goal --turns unlimited`, `GoalCommand::Set`'s
 /// `"max_turns": "unlimited"`) and reports it as `max_turns: null`, which a
 /// host without it refuses or cannot read; `workspace-read`, it answers
-/// [`ControlCommand::ReadWorkspace`]; `usage-report`, a host on a person's own
-/// computer posts the machine's load to [`remote::USAGE_ENDPOINT`] as a
-/// [`remote::UsageReport`] (a server that has no such endpoint is not
-/// reported to; a host in a server's container leaves it to the runner);
-/// `terminal` (only a host started with
+/// [`ControlCommand::ReadWorkspace`]; `usage-report` (only a host on a person's
+/// own computer that reports, never a hosted or `--login-file` one, whose
+/// runner measures it), it posts the machine's load to
+/// [`remote::USAGE_ENDPOINT`] as a [`remote::UsageReport`]; `terminal` (only a host started with
 /// `sven rc --terminal` or a hosted one), it runs the terminals of
 /// [`ControlCommand::TerminalOpen`]; `preview` (only a host started with
 /// `sven rc --preview` or a hosted one), it makes the requests of
@@ -690,11 +689,13 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
-    "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,replace-history,steer,usage-report,workspace-read";
+    "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,replace-history,steer,workspace-read";
 /// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
 pub const TERMINAL_CAPABILITY: &str = "terminal";
 /// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].
 pub const PREVIEW_CAPABILITY: &str = "preview";
+/// What a host that reports its machine's load adds to [`HOST_CAPABILITIES`].
+pub const USAGE_CAPABILITY: &str = "usage-report";
 
 /// What a host chooses to offer on top of [`HOST_CAPABILITIES`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -703,6 +704,8 @@ pub struct HostOffers {
     pub terminal: bool,
     /// Requests to the host's loopback web servers ([`PREVIEW_CAPABILITY`]).
     pub preview: bool,
+    /// Reports of the machine's load ([`USAGE_CAPABILITY`]).
+    pub usage: bool,
 }
 
 /// The value of [`HOST_CAPABILITIES_HEADER`] for a host, alphabetical.
@@ -713,6 +716,9 @@ pub fn host_capabilities(offers: HostOffers) -> String {
     }
     if offers.preview {
         all.push(PREVIEW_CAPABILITY);
+    }
+    if offers.usage {
+        all.push(USAGE_CAPABILITY);
     }
     all.sort_unstable();
     all.join(",")
@@ -1086,7 +1092,6 @@ mod tests {
                 "peer-notice",
                 "replace-history",
                 "steer",
-                "usage-report",
                 "workspace-read"
             ]
         );
@@ -1158,18 +1163,20 @@ mod tests {
     #[test]
     fn optional_offers_join_the_capabilities_in_alphabetical_place() {
         assert_eq!(host_capabilities(HostOffers::default()), HOST_CAPABILITIES);
-        let both = HostOffers {
+        let all = HostOffers {
             terminal: true,
             preview: true,
+            usage: true,
         };
         assert_eq!(
-            host_capabilities(both),
+            host_capabilities(all),
             "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,preview,replace-history,steer,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,
-            preview: false,
+            ..HostOffers::default()
         };
+        assert!(!host_capabilities(terminal_only).contains("usage-report"));
         assert!(!host_capabilities(terminal_only).contains("preview"));
     }
 

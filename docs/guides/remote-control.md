@@ -131,7 +131,8 @@ While `sven rc` serves a person's own computer (not `--hosted`, and not started
 from a `--login-file`, whose container the server's runner already measures) it
 reports the machine's load, so a conversation's panel shows CPU, memory and
 storage as it does for a server's own environments. `sven rc` says it does when
-it attaches (`x-sven-capabilities: usage-report`). Right after attaching, and
+it attaches (`x-sven-capabilities: usage-report`); a host that does not report
+never says so. Right after attaching, and
 then every 30 seconds, it posts to `{control_url}/environment/usage` with the
 same `environment` and `run` query parameters and bearer key as its other
 environment requests:

@@ -144,6 +144,8 @@ fn host_offers(options: &HostOptions) -> sven_control::HostOffers {
     sven_control::HostOffers {
         terminal: options.terminal,
         preview: options.preview,
+        // Only Linux can say what the machine's load is.
+        usage: options.report_usage && cfg!(target_os = "linux"),
     }
 }
 
@@ -966,6 +968,21 @@ mod tests {
             !header.contains("terminal") && !header.contains("preview"),
             "{header}"
         );
+    }
+
+    /// A server shows figures or "not measured" by this capability, so it is
+    /// said by a host that reports, and by no other.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn usage_report_is_advertised_by_a_host_that_reports_and_no_other() {
+        let says = |hosted: bool, report_usage: bool| {
+            let mut options = options_of(hosted, false, false);
+            options.report_usage = report_usage;
+            sven_control::host_capabilities(host_offers(&options)).contains("usage-report")
+        };
+        assert!(says(false, true));
+        assert!(!says(false, false), "a --login-file host does not report");
+        assert!(!says(true, false), "a hosted host does not report");
     }
 
     #[test]
