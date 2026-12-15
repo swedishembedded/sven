@@ -8,7 +8,8 @@
 //! scripts and the run's files out, and runs the harness (resuming the
 //! run's checkpoint when it has one). At every publishing task's boundary it
 //! uploads the task's files and the run's checkpoint and commits them
-//! together; a heartbeat tells it whether to go on, pause at the next
+//! together, and at every finished `for_each` item it commits the checkpoint,
+//! each before the run goes on; a heartbeat tells it whether to go on, pause at the next
 //! boundary, or stop. Every request carries the generation it was started
 //! for: once the server answers `409` another worker owns the run, and this
 //! one stops without committing or finishing anything more.
@@ -48,7 +49,7 @@ use sven_control::work::{
     TOKEN_REF_RUN, WORK_PROTOCOL_VERSION,
 };
 use sven_model::ModelProvider;
-use sven_sdk::{ApprovalPolicy, CancelToken, Engine, Publication, RunOptions, Toolset};
+use sven_sdk::{ApprovalPolicy, CancelToken, Engine, HarnessCheckpoint, RunOptions, Toolset};
 use sven_tools_exec::confine::CommandConfinement;
 
 /// How a worker's run ended.
@@ -447,40 +448,12 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     let suspend = CancelToken::new();
     let cancelled = Arc::new(AtomicBool::new(false));
 
-    // Publications are committed in order, off the run's own task.
-    let (publications, mut queue) = tokio::sync::mpsc::unbounded_channel::<Publication>();
-    let committer = {
-        let (client, workspace, superseded, cancel) = (
-            client.clone(),
-            options.workspace.clone(),
-            Arc::clone(&superseded),
-            cancel.clone(),
-        );
-        tokio::spawn(async move {
-            while let Some(publication) = queue.recv().await {
-                if superseded.load(Ordering::SeqCst) {
-                    continue;
-                }
-                let paths: Vec<String> = publication.files.iter().map(|f| f.path.clone()).collect();
-                if let Err(e) = commit(
-                    &client,
-                    &workspace,
-                    Some(publication.task),
-                    &paths,
-                    &publication.checkpoint,
-                    &[],
-                )
-                .await
-                {
-                    if e.is::<Superseded>() {
-                        superseded.store(true, Ordering::SeqCst);
-                        cancel.cancel();
-                    } else {
-                        tracing::warn!("a publication was not committed: {e:#}");
-                    }
-                }
-            }
-        })
+    let boundaries = Boundaries {
+        client: client.clone(),
+        workspace: options.workspace.clone(),
+        superseded: Arc::clone(&superseded),
+        cancel: cancel.clone(),
+        runtime: tokio::runtime::Handle::current(),
     };
     // The run's private directory, where its audit log is written.
     let scratchpad = options.scratch.join("scratchpad");
@@ -545,13 +518,15 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
         })
     };
 
-    let sink = publications.clone();
+    let at_item = boundaries.clone();
     let mut run = run
         .in_workspace(&options.workspace)?
         .with_scratchpad(scratchpad)
         .on_publish(move |publication| {
-            let _ = sink.send(publication);
-        });
+            let paths: Vec<String> = publication.files.iter().map(|f| f.path.clone()).collect();
+            boundaries.commit(publication.task, &paths, &publication.checkpoint);
+        })
+        .on_item_checkpoint(move |item| at_item.commit(item.task, &[], &item.checkpoint));
     if let Some(usage) = &descriptor.usage_record {
         run = run.with_usage_record(sven_sdk::UsageRecord {
             training: usage.training,
@@ -568,8 +543,6 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     }
     let outcome = run.execute(bounds).await;
     heartbeat.abort();
-    // The run holds the other end of the publication queue: once it is gone
-    // nothing more can be published, and the committer finishes the queue.
     let paused_at = run.checkpoint();
     // The records of a run that reached a verdict or paused; nothing is
     // reported for one that was cancelled or superseded.
@@ -582,8 +555,6 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
         _ => Vec::new(),
     };
     drop(run);
-    drop(publications);
-    let _ = committer.await;
 
     if superseded.load(Ordering::SeqCst) {
         return Ok(WorkEnd::Superseded);
@@ -656,6 +627,49 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     }
 }
 
+/// Commits each boundary of the run - a publication, a finished `for_each`
+/// item - before the run goes on. The run hands a boundary over on its
+/// dispatch barrier, off the runtime's threads, and holds the work after it
+/// until the sink returns; blocking here until the server has the commit
+/// means a worker killed later resumes past the boundary and repeats none of
+/// the work before it.
+#[derive(Clone)]
+struct Boundaries {
+    client: Client,
+    workspace: PathBuf,
+    superseded: Arc<AtomicBool>,
+    cancel: CancelToken,
+    runtime: tokio::runtime::Handle,
+}
+
+impl Boundaries {
+    /// Commits `paths` and `checkpoint` at the boundary of `task`. Once the
+    /// server answers 409 the run is stopped and nothing more is committed;
+    /// any other failure leaves the run at its previous commit and the run
+    /// goes on.
+    fn commit(&self, task: String, paths: &[String], checkpoint: &HarnessCheckpoint) {
+        if self.superseded.load(Ordering::SeqCst) {
+            return;
+        }
+        let committed = self.runtime.block_on(commit(
+            &self.client,
+            &self.workspace,
+            Some(task.clone()),
+            paths,
+            checkpoint,
+            &[],
+        ));
+        match committed {
+            Ok(()) => {}
+            Err(e) if e.is::<Superseded>() => {
+                self.superseded.store(true, Ordering::SeqCst);
+                self.cancel.cancel();
+            }
+            Err(e) => tracing::warn!("the boundary of task `{task}` was not committed: {e:#}"),
+        }
+    }
+}
+
 // A worker confines its agent's commands with Landlock and refuses to run
 // without it, so it runs, and is tested, on Linux alone.
 #[cfg(all(test, target_os = "linux"))]
@@ -673,7 +687,6 @@ mod tests {
 
     use super::super::work_client::digest;
     use super::*;
-    use sven_sdk::HarnessCheckpoint;
 
     const DOC: &str = r#"
 api_version: "2"
@@ -802,6 +815,23 @@ workflow:
     task: "Look it up."
 "#;
 
+    /// A run that files each document of a list through a tool of an HTTP
+    /// MCP server: every item has an effect outside the run.
+    const SWEEP_DOC: &str = r#"
+api_version: "2"
+name: sweep
+capabilities: [ReadFile, WriteFile, NetworkAccess, RunVerifier]
+inputs: { documents: json }
+agent: { tools: [records-lookup] }
+execution: { limits: { model_turns: 20 } }
+workflow:
+  - name: each
+    for_each: { source: { input: documents }, id: name, max_items: 10 }
+    task: "File {{ item.name }}."
+success:
+  work_items: { all_completed: true }
+"#;
+
     /// What the MCP server's `lookup` tool answers.
     const LOOKUP_ANSWER: &str = "record 17: approved";
 
@@ -897,18 +927,31 @@ workflow:
         streamed_audit: Vec<Value>,
         /// Heartbeats ask the run to pause once it has asked for an approval.
         pause_while_asked: bool,
+        /// The run is [`SWEEP_DOC`] over documents `a`, `b` and `c`.
+        sweep: bool,
+        /// Once this many commits were accepted, every run request is
+        /// answered 409: the worker is gone, as if killed right after it.
+        gone_after_commits: Option<usize>,
+        /// The task prompt of each [`SWEEP_DOC`] turn that called the tool.
+        filed_prompts: Vec<String>,
     }
 
     async fn serve(state: Arc<Mutex<Server>>) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let tar = state.lock().unwrap().tar;
-        let (scan, mcp) = {
+        let (scan, mcp, sweep) = {
             let state = state.lock().unwrap();
-            (state.scan, state.mcp)
+            (state.scan, state.mcp, state.sweep)
         };
         let package = if tar {
             tar_package()
+        } else if sweep {
+            serde_json::to_vec(&sven_harness_spec::HarnessBundle {
+                document: SWEEP_DOC.to_string(),
+                ..Default::default()
+            })
+            .unwrap()
         } else if mcp {
             serde_json::to_vec(&sven_harness_spec::HarnessBundle {
                 document: MCP_DOC.to_string(),
@@ -999,7 +1042,11 @@ workflow:
                                 "download": { "method": "GET", "url": format!("{base}/store/{key}") },
                             })
                         };
+                        let gone = state
+                            .gone_after_commits
+                            .is_some_and(|after| state.commits.len() >= after);
                         let (status, reply): (u16, Vec<u8>) = match (method, path) {
+                            (_, p) if gone && p.starts_with("/run/") => (409, b"{}".to_vec()),
                             ("GET", "/run/descriptor") => {
                                 let mut descriptor = json!({
                                     "protocol_version": state.revision.max(1), "run_id": "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10", "generation": 2,
@@ -1015,6 +1062,11 @@ workflow:
                                 if state.mcp {
                                     descriptor["mcp_servers"] = json!([{ "name": "records", "url": format!("{base}/mcp"), "token_ref": "run" }]);
                                     descriptor["inputs"] = json!({});
+                                    descriptor["files"] = json!([]);
+                                }
+                                if state.sweep {
+                                    descriptor["mcp_servers"] = json!([{ "name": "records", "url": format!("{base}/mcp"), "token_ref": "run" }]);
+                                    descriptor["inputs"] = json!({ "documents": [{ "name": "a" }, { "name": "b" }, { "name": "c" }] });
                                     descriptor["files"] = json!([]);
                                 }
                                 if let Some(approvals) = &state.approvals {
@@ -1190,6 +1242,9 @@ workflow:
         std::fs::write(&login_file, SECRET).unwrap();
         let recorded = Arc::clone(state);
         let provider: Arc<dyn ModelProvider> = Arc::new(CallbackProvider::new(move |request| {
+            if recorded.lock().unwrap().sweep {
+                return sweep_turn(&recorded, request);
+            }
             let users: Vec<String> = request
                 .messages
                 .iter()
@@ -1264,6 +1319,39 @@ workflow:
         // A tar package is read-only; make it removable with its directory.
         super::super::work_package::restore_write(scratch.path());
         end
+    }
+
+    /// A [`SWEEP_DOC`] turn: an item's prompt is answered by filing the
+    /// item through the MCP tool, the tool's answer by concluding.
+    fn sweep_turn(
+        state: &Arc<Mutex<Server>>,
+        request: &sven_model::CompletionRequest,
+    ) -> Vec<ResponseEvent> {
+        let last = request.messages.last().expect("a request has messages");
+        let Some(prompt) = last
+            .as_text()
+            .filter(|_| last.role == sven_model::Role::User)
+        else {
+            return vec![
+                ResponseEvent::TextDelta("filed".into()),
+                ResponseEvent::Done,
+            ];
+        };
+        let item = prompt
+            .strip_prefix("File ")
+            .and_then(|rest| rest.split('.').next())
+            .unwrap_or_default()
+            .to_string();
+        state.lock().unwrap().filed_prompts.push(prompt.to_string());
+        vec![
+            ResponseEvent::ToolCall {
+                index: 0,
+                id: format!("file-{item}"),
+                name: "records-lookup".into(),
+                arguments: json!({ "q": item }).to_string(),
+            },
+            ResponseEvent::Done,
+        ]
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1786,6 +1874,53 @@ workflow:
             uploaded[..streamed.len()],
             "each streamed line is the uploaded log's, in order"
         );
+    }
+
+    /// SVEN-014, E2E-010: each finished item of a list is committed, so a
+    /// worker that dies after item k leaves the run at item k, and the
+    /// worker that resumes it neither works on items 1..k again nor repeats
+    /// their tool calls.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_resumed_list_skips_the_items_committed_before_the_worker_died() {
+        let state = Arc::new(Mutex::new(Server {
+            sweep: true,
+            gone_after_commits: Some(2),
+            ..Server::default()
+        }));
+        assert_eq!(worker(&state).await, WorkEnd::Superseded);
+        {
+            let state = state.lock().unwrap();
+            assert_eq!(state.commits.len(), 2, "{:?}", state.calls);
+            for commit in &state.commits {
+                assert_eq!(commit["task"], "each", "the list's task, never a pause");
+                assert_eq!(commit["files"], json!([]));
+            }
+            assert!(state.finished.is_none());
+        }
+
+        // A new worker takes the run over from what was committed.
+        state.lock().unwrap().gone_after_commits = None;
+        assert_eq!(worker(&state).await, WorkEnd::Finished);
+        let state = state.lock().unwrap();
+        assert_eq!(state.finished.as_ref().unwrap()["outcome"]["ok"], true);
+        let filed = |item: &str| {
+            state
+                .mcp_calls
+                .iter()
+                .filter(|(method, _, params)| {
+                    method == "tools/call" && params["arguments"]["q"] == item
+                })
+                .count()
+        };
+        let prompted = |item: &str| {
+            let prompt = format!("File {item}.");
+            state.filed_prompts.iter().filter(|p| **p == prompt).count()
+        };
+        for item in ["a", "b"] {
+            assert_eq!(prompted(item), 1, "item {item} was worked on once");
+            assert_eq!(filed(item), 1, "item {item}'s tool call was not repeated");
+        }
+        assert!(filed("c") >= 1, "the item in flight was finished");
     }
 
     #[tokio::test(flavor = "multi_thread")]

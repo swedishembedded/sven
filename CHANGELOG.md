@@ -57,10 +57,14 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 - **BREAKING:** every finished item of a `for_each` is a checkpoint, whether
   or not the task says `checkpoint: each_item` (still accepted, now the
-  default): `sven harness run --checkpoint-out` keeps one after each item.
-  `HarnessRun::on_item_checkpoint` hands the sink an `ItemCheckpoint`
-  (`task`, `item`, `checkpoint`) instead of a bare `HarnessCheckpoint`, and
-  `PlanIteration::ForEach` loses `checkpoint_each_item`.
+  default): `sven harness run --checkpoint-out` keeps one after each item, and
+  `sven harness work` commits each to its server (work protocol revision 3,
+  the loop's task and no files) before the next item starts, as it now does
+  each publication, so a served run resumed after its worker died repeats no
+  finished item and none of their tool calls. `HarnessRun::on_item_checkpoint`
+  hands the sink an `ItemCheckpoint` (`task`, `item`, `checkpoint`) instead of
+  a bare `HarnessCheckpoint`, and `PlanIteration::ForEach` loses
+  `checkpoint_each_item`.
 - **BREAKING:** `sven rc` on a person's computer confines its whole process
   with Linux Landlock to the working directory, the directories named with
   the new `--allow-path` and `--allow-read`, and a declared list of system,

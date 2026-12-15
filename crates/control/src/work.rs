@@ -42,7 +42,10 @@
 //! 2. At every publishing task's boundary the worker asks
 //!    `POST {run_url}/uploads` ([`UploadsRequest`]) for where to put the
 //!    task's files and the run's checkpoint, uploads them, and commits them
-//!    together with `POST {run_url}/commit` ([`Commit`]). Nothing a worker
+//!    together with `POST {run_url}/commit` ([`Commit`]). Every finished item
+//!    of a `for_each` is a boundary too: its commit names the loop's task and
+//!    no files. The run goes on only once its commit is accepted, so a
+//!    resumed run never works on a committed item again. Nothing a worker
 //!    uploaded counts until its commit is accepted, so a worker that dies in
 //!    between leaves the run at its previous commit.
 //! 3. `POST {run_url}/heartbeat` ([`Heartbeat`]) every few seconds answers
@@ -393,12 +396,14 @@ pub struct UploadsGranted {
 }
 
 /// `POST {run_url}/commit`: a boundary's uploaded files and checkpoint,
-/// counted together or not at all. A pause commits its checkpoint with no
-/// task.
+/// counted together or not at all. A finished `for_each` item commits its
+/// checkpoint with the loop's task and no files; a pause commits its
+/// checkpoint with no task.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Commit {
     pub generation: u64,
-    /// The publishing task, or none for a pause.
+    /// The publishing task or the task of the loop whose item finished;
+    /// none for a pause.
     #[serde(default)]
     pub task: Option<String>,
     /// Each published file: its workspace path and the URI it was uploaded to.

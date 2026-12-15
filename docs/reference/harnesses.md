@@ -307,8 +307,9 @@ records `ItemFailed` with the reason.
 **Durable progress and a changed backlog.** Every finished item of a
 `for_each` (completed, or failed under `on_item_failure`) hands the host's
 sink a checkpoint (`HarnessRun::on_item_checkpoint(sink)`; `sven harness run
---checkpoint-out FILE` keeps the latest one in FILE, replaced atomically).
-`checkpoint: each_item` is accepted for compatibility and changes nothing. A crash loses at most
+--checkpoint-out FILE` keeps the latest one in FILE, replaced atomically; a
+served run commits it to its server). `checkpoint: each_item` is accepted for
+compatibility and changes nothing. A crash loses at most
 the item in flight; the checkpoint resumes like one a bound left. The host sees the
 machine after a dispatch, so the item that was in flight is settled as
 interrupted on resume. `for_each: {reconcile: frozen | refresh}` says what a
