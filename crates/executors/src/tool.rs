@@ -561,11 +561,7 @@ impl EffectExecutor for ToolExecutor {
                 let category = registry.output_category(&name);
                 let truncated =
                     sven_turn::smart_truncate(&output.content, category, tool_result_token_cap);
-                let mut stored = if output.is_error {
-                    format!("error: {truncated}")
-                } else {
-                    truncated
-                };
+                let mut stored = sven_vocab::tool_result_history_text(truncated, output.is_error);
                 if let Some(chunks) = &chunks {
                     chunks.record_result(&name, &tool_call.args, &stored);
                 }

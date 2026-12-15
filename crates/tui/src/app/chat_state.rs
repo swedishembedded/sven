@@ -251,11 +251,7 @@ impl ChatState {
     /// when that call is not in this chat), and return its index. Errors are
     /// recorded with the `error: ` prefix the renderers key on.
     pub fn insert_tool_result(&mut self, call_id: &str, output: &str, is_error: bool) -> usize {
-        let content = if is_error {
-            format!("error: {output}")
-        } else {
-            output.to_string()
-        };
+        let content = sven_vocab::tool_result_history_text(output.to_string(), is_error);
         let seg = ChatSegment::Message(sven_model::Message::tool_result(call_id, &content));
         match tool_result_insert_position(&self.segments, call_id) {
             Some(pos) => {

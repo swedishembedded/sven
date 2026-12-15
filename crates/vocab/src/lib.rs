@@ -101,6 +101,17 @@ pub enum ToolOutputPart {
     Audio(String),
 }
 
+/// The text a tool result takes in the conversation the model reads: a
+/// failure carries the `error: ` prefix that the model and every renderer
+/// key on, a success is `text` as it is.
+pub fn tool_result_history_text(text: String, is_error: bool) -> String {
+    if is_error {
+        format!("error: {text}")
+    } else {
+        text
+    }
+}
+
 /// The result of executing a tool.
 ///
 /// ## Backward compatibility

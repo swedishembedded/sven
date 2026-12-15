@@ -646,11 +646,7 @@ impl Engine {
             .await;
         let category = registry.output_category(&record.name);
         let truncated = sven_turn::smart_truncate(&output.content, category, cap);
-        let mut stored = if output.is_error {
-            format!("error: {truncated}")
-        } else {
-            truncated
-        };
+        let mut stored = sven_vocab::tool_result_history_text(truncated, output.is_error);
         if repeat_notes {
             let earlier = sven_model::repeat::earlier_identical_results(
                 replayed,
