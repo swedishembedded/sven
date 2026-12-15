@@ -52,7 +52,7 @@ mod trajectory;
 mod usage_record;
 
 pub use conversations::{read_conversations, NamedConversation};
-pub use handoff::Publication;
+pub use handoff::{ItemCheckpoint, Publication};
 pub use live_trajectory::ConversationUpdate;
 pub use record::{HarnessRecording, HarnessReplay};
 pub use run::{HarnessFailure, HarnessOutcome, HarnessRun};

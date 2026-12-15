@@ -177,7 +177,7 @@ pub(super) fn publish_trace(
     let state = HarnessRunState::load(ctx);
     let mut completed_loops = Vec::new();
     for record in state.trace.iter().skip(*emitted) {
-        if let Some(step) = finished_item_loop(record) {
+        if let Some((step, _)) = finished_item(record) {
             completed_loops.push(step.to_string());
         }
         let duration_ms = observed
@@ -235,10 +235,10 @@ pub(super) fn conclusion_of(state_label: &str) -> RunConclusion {
 
 /// The loop a record says finished one of its items (completed or failed):
 /// the moment a host is handed an item checkpoint.
-pub(super) fn finished_item_loop(record: &sven_harness_runtime::TraceRecord) -> Option<&str> {
+pub(super) fn finished_item(record: &sven_harness_runtime::TraceRecord) -> Option<(&str, &str)> {
     match record {
-        sven_harness_runtime::TraceRecord::ItemCompleted { step, .. }
-        | sven_harness_runtime::TraceRecord::ItemFailed { step, .. } => Some(step),
+        sven_harness_runtime::TraceRecord::ItemCompleted { step, item, .. }
+        | sven_harness_runtime::TraceRecord::ItemFailed { step, item, .. } => Some((step, item)),
         _ => None,
     }
 }

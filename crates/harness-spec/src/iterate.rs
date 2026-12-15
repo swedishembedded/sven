@@ -87,9 +87,6 @@ pub struct ForEachSpec {
     /// pending again whose files changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covers: Vec<String>,
-    /// Hand the host a durable checkpoint each time an item completes.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub checkpoint_each_item: bool,
 }
 
 fn default_max_items() -> u64 {

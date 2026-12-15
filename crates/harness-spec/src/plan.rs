@@ -129,10 +129,6 @@ pub enum PlanIteration {
         /// The files an item covers, as templates over the item.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         covers: Vec<Template>,
-        /// Whether each completed item is a point the host may persist a
-        /// checkpoint at.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        checkpoint_each_item: bool,
     },
     /// Until another step ends the loop, at most `max_iterations` times.
     Until {
@@ -612,7 +608,6 @@ fn compile_step(id: &str, step: &StepSpec) -> PlanStep {
                         .iter()
                         .map(|c| Template::parse(c).unwrap_or_else(|_| Template::empty()))
                         .collect(),
-                    checkpoint_each_item: f.checkpoint_each_item,
                 },
                 (_, Some(u)) => PlanIteration::Until {
                     max_iterations: u.max_iterations,

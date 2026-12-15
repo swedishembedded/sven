@@ -689,7 +689,6 @@ fn a_for_each_task_chooses_how_a_resume_treats_a_changed_backlog_and_when_it_che
         default,
         PlanIteration::ForEach {
             reconcile: Reconcile::Frozen,
-            checkpoint_each_item: false,
             ..
         }
     ));
@@ -705,7 +704,6 @@ fn a_for_each_task_chooses_how_a_resume_treats_a_changed_backlog_and_when_it_che
         loop_of(&plan),
         PlanIteration::ForEach {
             reconcile: Reconcile::Refresh,
-            checkpoint_each_item: true,
             ..
         }
     ));

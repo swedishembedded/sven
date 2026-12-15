@@ -431,7 +431,7 @@ reached from the UART module only). The workflow runs, in order:
    by the build, the pins and an artifact.
 2. **plan**: write `.hardening/backlog.json` and `plan.md`; nothing else.
 3. **modules**: a `for_each` over the backlog, frozen when the loop begins,
-   `checkpoint: each_item` and `covers` naming each module's files. Each module
+   each finished module a checkpoint, and `covers` naming each module's files. Each module
    passes the build and its own tests before the next starts.
 4. **coverage**: `until` the freshly measured line coverage reaches 90.
 5. **architecture** and **production**: layering, lint and a changelog entry,
@@ -522,8 +522,8 @@ Everything a run knows is in its run state, and a checkpoint is that state: a
 run stopped by a deadline, a budget, SIGINT or SIGTERM, or one that was killed,
 resumes where it stood.
 
-- `--checkpoint-out FILE` keeps the latest checkpoint (atomically) and, for a
-  loop marked `checkpoint: each_item`, a new one after every completed item.
+- `--checkpoint-out FILE` keeps the latest checkpoint (atomically), a new one
+  after every finished `for_each` item.
   `harness resume PATH --checkpoint FILE` continues; the plan digest (and the
   bundle digest, with imports) must be the same, or it is refused
   before anything runs. `harness status --checkpoint FILE` says where the run

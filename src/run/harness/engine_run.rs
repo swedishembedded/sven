@@ -362,7 +362,7 @@ async fn drive(
         run = run.with_scratchpad(dir);
     }
     if let Some(sink) = request.item_checkpoint {
-        run = run.on_item_checkpoint(move |checkpoint| sink(&checkpoint));
+        run = run.on_item_checkpoint(move |item| sink(&item.checkpoint));
     }
     if let Some(outputs) = request.outputs.clone() {
         run = run.on_publish(move |publication| {

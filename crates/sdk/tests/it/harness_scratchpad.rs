@@ -237,7 +237,6 @@ execution: { limits: { model_turns: 20 } }
 workflow:
   - name: each
     for_each: { source: { input: modules }, id: name, max_items: 10 }
-    checkpoint: each_item
     task: "Work on {{ item.name }} in {{ run.scratchpad }}."
 success:
   work_items: { all_completed: true }
@@ -271,7 +270,7 @@ async fn a_resumed_run_works_in_the_directory_its_checkpoint_recorded_unless_tol
         .in_workspace(workspace.path())
         .unwrap()
         .with_scratchpad(&first_pad)
-        .on_item_checkpoint(move |c| sink.lock().unwrap().push(c));
+        .on_item_checkpoint(move |c| sink.lock().unwrap().push(c.checkpoint));
     execute(&mut run).await;
     let checkpoint = checkpoints.lock().unwrap()[0].clone();
     let recorded = first_pad.canonicalize().unwrap();

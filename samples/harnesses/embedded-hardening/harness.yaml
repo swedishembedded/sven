@@ -76,7 +76,6 @@ workflow:
       id: module
       max_items: 20
       covers: ["src/{{ item.module }}.c", "src/{{ item.module }}.h"]
-    checkpoint: each_item
     task: |
       Make the given tests of the module {{ item.module }} pass by fixing the
       module (tests/test_{{ item.module }}.c is the specification; do not

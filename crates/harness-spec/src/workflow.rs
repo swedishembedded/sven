@@ -556,7 +556,8 @@ pub enum RetryPolicy {
     Never,
 }
 
-/// When a task hands the host a durable checkpoint.
+/// When a task hands the host a durable checkpoint. Every finished item of
+/// a `for_each` does, so the one policy names the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckpointPolicy {
@@ -663,8 +664,8 @@ pub struct TaskSpec {
     pub for_each: Option<ForEach>,
     /// Repeat the task until a metric holds.
     pub until: Option<Until>,
-    /// `each_item` (for a `for_each` task): the host is handed a checkpoint
-    /// every time an item completes.
+    /// `each_item` (for a `for_each` task): accepted for compatibility; the
+    /// host is handed a checkpoint at every finished item of every loop.
     pub checkpoint: Option<CheckpointPolicy>,
     /// A single model turn with no tools, for a planner or a supervisor, in
     /// a conversation of its own.

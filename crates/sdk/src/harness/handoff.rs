@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 //! What a harness run hands its host and requires of it: a checkpoint at
-//! each completed `for_each` item, each finished task's published files with
+//! each finished `for_each` item, each finished task's published files with
 //! a checkpoint taken right after, and, before a fresh run starts, the files
 //! its `file` inputs name.
 //!
@@ -23,10 +23,10 @@ use std::sync::Arc;
 use serde_json::Value;
 use sven_bootstrap::{BarrierWait, DispatchBarrier};
 use sven_harness_runtime::{TraceRecord, RUN_STATE_FACT};
-use sven_harness_spec::{HarnessPlan, PlanIteration, PlanPrimitive};
+use sven_harness_spec::HarnessPlan;
 use sven_hsm::{Context, Snapshot};
 
-use super::run_support::{checkpoint_at, finished_item_loop};
+use super::run_support::{checkpoint_at, finished_item};
 use super::HarnessCheckpoint;
 use crate::error::CallError;
 
@@ -47,8 +47,21 @@ pub struct Publication {
 
 pub(super) type PublicationSink = Arc<dyn Fn(Publication) + Send + Sync>;
 
-/// Receives the checkpoint a host asked for at each completed work item.
-pub(super) type ItemCheckpointSink = Arc<dyn Fn(HarnessCheckpoint) + Send + Sync>;
+/// The checkpoint of a run at the dispatch that finished an item of a
+/// `for_each`: keep it and a run killed later resumes at the item after it,
+/// never working on this one again.
+#[derive(Clone, Debug)]
+pub struct ItemCheckpoint {
+    /// The authored task the loop belongs to.
+    pub task: String,
+    /// The finished item's id.
+    pub item: String,
+    /// The run as it stands once the item finished.
+    pub checkpoint: HarnessCheckpoint,
+}
+
+/// Receives the checkpoint a host asked for at each finished work item.
+pub(super) type ItemCheckpointSink = Arc<dyn Fn(ItemCheckpoint) + Send + Sync>;
 
 /// The sinks a host keeps a run's progress with, and the run they are for.
 pub(super) struct Keepers {
@@ -89,16 +102,18 @@ impl Keepers {
             .iter()
             .filter_map(|record| serde_json::from_value(record.clone()).ok())
             .collect();
-        let item_done = self.item_checkpoint.is_some()
-            && records
-                .iter()
-                .filter_map(finished_item_loop)
-                .any(|step| self.checkpoints_each_item(step));
+        // One checkpoint covers every item the transition finished; it
+        // names the last of them.
+        let finished = self
+            .item_checkpoint
+            .as_ref()
+            .and_then(|_| records.iter().rev().find_map(finished_item))
+            .map(|(step, item)| (self.task_of(step), item.to_string()));
         let published = self.publication.is_some()
             && records
                 .iter()
                 .any(|r| matches!(r, TraceRecord::Published { .. }));
-        if !item_done && !published {
+        if finished.is_none() && !published {
             return None;
         }
         let snapshot = Snapshot {
@@ -117,8 +132,12 @@ impl Keepers {
                         self.spent.load(Ordering::SeqCst),
                     )
                 };
-                if let (true, Some(sink)) = (item_done, &self.item_checkpoint) {
-                    sink(checkpoint());
+                if let (Some((task, item)), Some(sink)) = (finished, &self.item_checkpoint) {
+                    sink(ItemCheckpoint {
+                        task,
+                        item,
+                        checkpoint: checkpoint(),
+                    });
                 }
                 if let (true, Some(sink)) = (published, &self.publication) {
                     for record in records {
@@ -143,18 +162,14 @@ impl Keepers {
         }))
     }
 
-    /// Whether `step` is a `for_each` that checkpoints each item.
-    fn checkpoints_each_item(&self, step: &str) -> bool {
-        matches!(
-            self.plan.step(step).map(|s| &s.primitive),
-            Some(PlanPrimitive::Iterate {
-                iteration: PlanIteration::ForEach {
-                    checkpoint_each_item: true,
-                    ..
-                },
-                ..
-            })
-        )
+    /// The authored task of the loop step `step`; the step itself for a
+    /// plan without a source map.
+    fn task_of(&self, step: &str) -> String {
+        self.plan
+            .source_map
+            .get(step)
+            .and_then(|source| source.task.clone())
+            .unwrap_or_else(|| step.to_string())
     }
 }
 

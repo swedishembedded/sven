@@ -4,8 +4,8 @@
 # embedded-hardening - test, simplify and harden an embedded C repository
 
 The full pipeline on a disposable firmware repository: **bootstrap**,
-**plan**, **modules** (a `for_each` over a frozen backlog with `checkpoint:
-each_item` and `covers`), **coverage** (`until` 90 percent), **architecture**,
+**plan**, **modules** (a `for_each` over a frozen backlog, each finished
+module a checkpoint, with `covers`), **coverage** (`until` 90 percent), **architecture**,
 **production**, and a success condition that re-measures everything.
 
 `repo/` is the fixture, a copy of which is the workspace:

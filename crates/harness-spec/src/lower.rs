@@ -91,7 +91,6 @@ pub(super) fn lower_loop(
                     max_items: each.max_items.unwrap_or(DEFAULT_MAX_ITEMS),
                     reconcile: each.reconcile,
                     covers,
-                    checkpoint_each_item: task.checkpoint.is_some(),
                 }),
                 until: None,
                 body: work.to_string(),

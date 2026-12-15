@@ -108,7 +108,6 @@ workflow:
       source: { variable: files }
       max_items: 10000
       on_item_failure: { verify: [rollback] }
-    checkpoint: each_item
     do:
       - name: audit
         tools: [read_file, find_file, grep]

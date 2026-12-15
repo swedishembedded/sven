@@ -63,7 +63,6 @@ workflow:
       playing order, of {"id": "<two-digit number: 01, 02, ...>", "prompt": "<the shot>"}.
   - name: render
     for_each: { source: { variable: shots }, id: id, max_items: 200 }
-    checkpoint: each_item
     tools: [run_model]
     task: |
       Render shot {{ item_id }} of the film: call run_model once with model

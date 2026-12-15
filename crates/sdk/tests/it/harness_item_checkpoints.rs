@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! Spec: a host that asks for it gets a durable checkpoint each time a
-//! `for_each` item completes, so a run killed without warning loses at most
-//! the item in flight: resuming the last checkpoint does not run completed
-//! items again.
+//! Spec: a host that asks for it gets a durable checkpoint each time an item
+//! of any `for_each` completes, naming the task and the item, so a run killed
+//! without warning loses at most the item in flight: resuming the last
+//! checkpoint does not run completed items again.
 //!
 //! Swedish Embedded AB implements verifiable, declarative agent workflows for
 //! its clients. If your team needs expertise in turning long-running agent
@@ -18,7 +18,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use sven_model::ResponseEvent;
 use sven_model_mock::CallbackProvider;
-use sven_sdk::{Engine, HarnessCheckpoint, RunOptions};
+use sven_sdk::{Engine, HarnessCheckpoint, ItemCheckpoint, RunOptions};
 
 const SWEEP: &str = r#"
 api_version: "2"
@@ -28,7 +28,6 @@ execution: { limits: { model_turns: 20 } }
 workflow:
   - name: each
     for_each: { source: { input: modules }, id: name, max_items: 10 }
-    checkpoint: each_item
     task: "Work on {{ item.name }}."
 success:
   work_items: { all_completed: true }
@@ -65,12 +64,12 @@ async fn each_completed_item_leaves_a_checkpoint_that_resumes_without_repeating_
     let harness = engine.load_harness_from_str(SWEEP).expect("loads");
     let inputs = json!({"modules": [{"name": "a"}, {"name": "b"}, {"name": "c"}]});
 
-    let checkpoints: Arc<Mutex<Vec<HarnessCheckpoint>>> = Arc::default();
-    let sink = Arc::clone(&checkpoints);
+    let handed: Arc<Mutex<Vec<ItemCheckpoint>>> = Arc::default();
+    let sink = Arc::clone(&handed);
     let mut run = harness
         .start(inputs)
         .expect("starts")
-        .on_item_checkpoint(move |checkpoint| sink.lock().unwrap().push(checkpoint));
+        .on_item_checkpoint(move |item| sink.lock().unwrap().push(item));
     let outcome = tokio::time::timeout(Duration::from_secs(30), run.execute(RunOptions::new()))
         .await
         .expect("the run ends")
@@ -82,8 +81,17 @@ async fn each_completed_item_leaves_a_checkpoint_that_resumes_without_repeating_
     );
     assert_eq!(requests.load(Ordering::SeqCst), 3, "one turn per item");
 
-    let taken = checkpoints.lock().unwrap().clone();
-    assert!(!taken.is_empty(), "completed items left checkpoints");
+    let handed = handed.lock().unwrap().clone();
+    let named: Vec<(&str, &str)> = handed
+        .iter()
+        .map(|h| (h.task.as_str(), h.item.as_str()))
+        .collect();
+    assert_eq!(
+        named,
+        [("each", "a"), ("each", "b"), ("each", "c")],
+        "one checkpoint per finished item, naming its task and item"
+    );
+    let taken: Vec<HarnessCheckpoint> = handed.into_iter().map(|h| h.checkpoint).collect();
     let counts: Vec<usize> = taken.iter().map(completed_items).collect();
     assert!(
         counts.windows(2).all(|pair| pair[0] < pair[1]),
@@ -112,18 +120,24 @@ async fn each_completed_item_leaves_a_checkpoint_that_resumes_without_repeating_
     );
 }
 
+/// `checkpoint: each_item` names what every loop now does; a document that
+/// still says it loads and checkpoints the same.
 #[tokio::test]
-async fn a_loop_not_marked_each_item_hands_the_sink_nothing() {
+async fn a_loop_that_still_names_each_item_checkpoints_the_same() {
     let requests = Arc::new(AtomicUsize::new(0));
     let engine = engine(&requests);
-    let unmarked = SWEEP.replace("    checkpoint: each_item\n", "");
-    let harness = engine.load_harness_from_str(&unmarked).expect("loads");
-    let taken: Arc<Mutex<Vec<HarnessCheckpoint>>> = Arc::default();
+    let marked = SWEEP.replace(
+        "    task: \"Work",
+        "    checkpoint: each_item\n    task: \"Work",
+    );
+    assert_ne!(marked, SWEEP);
+    let harness = engine.load_harness_from_str(&marked).expect("loads");
+    let taken: Arc<Mutex<Vec<ItemCheckpoint>>> = Arc::default();
     let sink = Arc::clone(&taken);
     let mut run = harness
         .start(json!({"modules": [{"name": "a"}, {"name": "b"}]}))
         .expect("starts")
-        .on_item_checkpoint(move |checkpoint| sink.lock().unwrap().push(checkpoint));
+        .on_item_checkpoint(move |item| sink.lock().unwrap().push(item));
     let outcome = tokio::time::timeout(Duration::from_secs(30), run.execute(RunOptions::new()))
         .await
         .expect("ends")
@@ -133,8 +147,5 @@ async fn a_loop_not_marked_each_item_hands_the_sink_nothing() {
         "{:?}",
         outcome.result
     );
-    assert!(
-        taken.lock().unwrap().is_empty(),
-        "the loop did not ask for checkpoints"
-    );
+    assert_eq!(taken.lock().unwrap().len(), 2, "one per item");
 }

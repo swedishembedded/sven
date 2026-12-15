@@ -965,7 +965,7 @@ language, the authorization model and the full API are in
 For a workflow the run adds: `in_workspace(dir)` roots one run's
 tools and gates in a directory (one engine serves many concurrent runs);
 `on_item_checkpoint(sink)` hands a durable checkpoint to the host each time an
-item of a `checkpoint: each_item` loop completes; `EngineBuilder::model_role`
+item of a `for_each` finishes (an `ItemCheckpoint`: task, item, checkpoint); `EngineBuilder::model_role`
 maps the roles a document names to providers; `corrections()`,
 `refused_messages()` and `trajectory()` read what the run did after it ends;
 `load_harness_from_str` takes a package (a bundle that carries imports) and

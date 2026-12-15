@@ -19,7 +19,7 @@ use sven_vocab::{HarnessEvent, SessionEvent};
 use tokio::sync::broadcast;
 
 use super::handoff::{
-    check_input_files, ItemCheckpointSink, Keepers, Publication, PublicationSink,
+    check_input_files, ItemCheckpoint, ItemCheckpointSink, Keepers, Publication, PublicationSink,
 };
 use super::live_trajectory;
 pub use super::outcome::{HarnessFailure, HarnessOutcome};
@@ -267,17 +267,18 @@ impl HarnessRun {
         self
     }
 
-    /// Hands `sink` a checkpoint each time a `for_each` item completes, so a
-    /// host can keep the latest one durable: a run killed without warning
-    /// then resumes at the item it was on ([`super::Harness::resume`]) and
-    /// never repeats a completed one. The checkpoint is taken at the step
-    /// that completes the item, which may already start the next one; the
-    /// run holds that step's work (the next model call) until `sink` has
-    /// returned, so what `sink` writes is kept before anything after it.
+    /// Hands `sink` a checkpoint each time an item of a `for_each`
+    /// finishes, so a host can keep the latest one durable: a run killed
+    /// without warning then resumes at the item it was on
+    /// ([`super::Harness::resume`]) and never repeats a finished one. The
+    /// checkpoint is taken at the step that finishes the item, which may
+    /// already start the next one; the run holds that step's work (the next
+    /// model call) until `sink` has returned, so what `sink` writes is kept
+    /// before anything after it.
     #[must_use]
     pub fn on_item_checkpoint(
         mut self,
-        sink: impl Fn(HarnessCheckpoint) + Send + Sync + 'static,
+        sink: impl Fn(ItemCheckpoint) + Send + Sync + 'static,
     ) -> Self {
         self.item_checkpoint = Some(Arc::new(sink));
         self

@@ -304,12 +304,12 @@ failed, pending, unfinished}`; `success.work_items.all_completed` needs every
 item completed, `all_settled` every item completed or failed. The trace
 records `ItemFailed` with the reason.
 
-**Durable progress and a changed backlog.** `checkpoint: each_item` on a
-`for_each` task hands the host's sink a checkpoint every time one of *its*
-items completes (`HarnessRun::on_item_checkpoint(sink)`; `sven harness run
---checkpoint-out FILE` keeps the latest one in FILE, replaced atomically); a
-loop without the key hands it nothing. A crash loses at most the item in
-flight; the checkpoint resumes like one a bound left. The host sees the
+**Durable progress and a changed backlog.** Every finished item of a
+`for_each` (completed, or failed under `on_item_failure`) hands the host's
+sink a checkpoint (`HarnessRun::on_item_checkpoint(sink)`; `sven harness run
+--checkpoint-out FILE` keeps the latest one in FILE, replaced atomically).
+`checkpoint: each_item` is accepted for compatibility and changes nothing. A crash loses at most
+the item in flight; the checkpoint resumes like one a bound left. The host sees the
 machine after a dispatch, so the item that was in flight is settled as
 interrupted on resume. `for_each: {reconcile: frozen | refresh}` says what a
 *resumed* run does with a backlog file that changed meanwhile. `frozen` (the
@@ -803,8 +803,9 @@ nothing a second time; `harness_checkpoint_interruptions.rs` holds these
 cases for each waiting state.
 
 **Item checkpoints.** A host that must survive a kill it cannot catch (an OOM
-kill, a power cut) asks for a checkpoint each time a `for_each` item completes:
-`HarnessRun::on_item_checkpoint(sink)`. The checkpoint is taken at the
+kill, a power cut) asks for a checkpoint each time a `for_each` item finishes:
+`HarnessRun::on_item_checkpoint(sink)` hands it an `ItemCheckpoint` (the
+loop's task, the item's id and the checkpoint). The checkpoint is taken at the
 dispatch that completes the item, not when the run next comes to rest, and
 that dispatch's effects - the next item's first model call, say - wait until
 `sink` has returned (`RuntimeBuilder::with_dispatch_barrier`), so what the
@@ -874,7 +875,7 @@ assert_eq!(replay.trace, outcome.trace);
 | `HarnessRun::execute(RunOptions)` | run to a verdict or a bound; once per run |
 | `RunOptions::{cancel, deadline, max_output_tokens}` | cancellation is a `CancelToken`; a bound suspends |
 | `HarnessRun::{events, subscribe_trace, run_id, checkpoint, with_recording, recording, trajectory, conversations}` | observation and export |
-| `HarnessRun::on_item_checkpoint(sink)` | a checkpoint each time a `for_each` item completes |
+| `HarnessRun::on_item_checkpoint(sink)` | an `ItemCheckpoint` (task, item, checkpoint) each time a `for_each` item finishes |
 | `HarnessRun::on_item_conversations(sink)` | the conversations that changed (`ConversationUpdate`: index, name, trajectory) each time a loop item finishes |
 | `HarnessRun::{with_scratchpad, scratchpad}` | choose the run's private directory; read it once the run executed |
 | `HarnessRun::steering()` | a `HarnessSteering` whose `steer(text)` hands a person's message to the run while it executes ([Steering](#agent-steps)); `false` when it is not executing or its queue is full |
