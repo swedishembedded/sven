@@ -318,7 +318,7 @@ pub(crate) async fn run_remote_host(
         working_dir: start.working_dir,
         sessions,
         wide_access: args.wide_access,
-        terminal: args.terminal,
+        terminal: args.offers_terminals(),
         preview: args.preview,
         confinement: start.confinement,
         // A container the server provisioned (`--login-file`) holds open

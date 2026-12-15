@@ -75,12 +75,17 @@ pub struct RcArgs {
     #[arg(long, value_name = "DIR", conflicts_with = "hosted")]
     pub allow_read: Vec<PathBuf>,
 
-    /// Let the server open a shell in this folder from the web. While this
-    /// is on, anyone who can use your sven account in the browser gets a
-    /// shell on this machine with your rights (at most 4 at once; one with
-    /// no input for 30 minutes is closed). Off by default; a hosted host
-    /// never offers terminals.
+    /// Do not let the server open a shell in this folder from the web. By
+    /// default it may: anyone who can use your sven account in the browser
+    /// then gets a shell in this folder with your rights, held to the same
+    /// confinement as the host (at most 4 at once; one with no input for 30
+    /// minutes is closed). A hosted host never offers terminals.
     #[arg(long, conflicts_with = "hosted")]
+    pub no_terminal: bool,
+
+    /// Accepted for command lines written when terminals were off by
+    /// default; terminals are offered without it.
+    #[arg(long, hide = true, conflicts_with_all = ["hosted", "no_terminal"])]
     pub terminal: bool,
 
     /// Let the server reach web servers on this machine's loopback, e.g.
@@ -127,6 +132,13 @@ pub struct RcArgs {
 
     #[command(subcommand)]
     pub action: Option<RcAction>,
+}
+
+impl RcArgs {
+    /// Whether the host offers terminals to the server: unless `--no-terminal`.
+    pub fn offers_terminals(&self) -> bool {
+        !self.no_terminal
+    }
 }
 
 #[derive(Subcommand, Debug)]

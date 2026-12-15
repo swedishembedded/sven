@@ -72,7 +72,7 @@ port, not address, so it cannot say "the public internet but not the LAN",
 and a developer's commands need the ports their tools use (package
 registries, git over SSH, a local database, a dev server). Network reach stays
 with the controls that already govern it: `web_fetch` public-only, the
-loopback relay only with `--preview`, terminals only with `--terminal`, and
+loopback relay only with `--preview`, terminals unless `--no-terminal`, and
 the tool allow list.
 
 **Declared paths come from the command line only.** A configuration file in

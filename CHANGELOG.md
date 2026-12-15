@@ -9,6 +9,16 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Changed
+
+- `sven rc` offers terminals by default: the server may open a shell in the
+  folder from the browser, held to the host's confinement like the agent's own
+  commands, so a person opens one from the web without restarting sven.
+  `--no-terminal` turns it off; `--terminal` is still accepted and changes
+  nothing. A hosted host still never offers terminals. Anyone who can use your
+  sven account in the browser gets that shell: start `sven rc --no-terminal`
+  on a machine or folder you would not hand them.
+
 ## [8.0.0] - 2026-12-15
 
 ### Added

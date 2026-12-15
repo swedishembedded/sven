@@ -141,12 +141,13 @@ diff programs or attribute files it configures, so a diff may differ from the
 one `git diff` prints in a terminal for files that a filter would rewrite.
 
 A server may open an interactive terminal on the host, a shell in the folder
-`sven rc` serves, to show a person in the browser. It is off unless you start
-`sven rc --terminal` (a hosted host never offers it), and a host that offers it
-says `terminal` among its capabilities (`x-sven-capabilities`). **While the flag
-is on, anyone who can use your sven account in the browser gets a shell in that
-folder with your rights**; use it only on a machine and folder you would hand
-them. The shell is your account's login shell (the passwd entry's, else `/bin/sh`;
+`sven rc` serves, to show a person in the browser. It is on unless you start
+`sven rc --no-terminal` (a hosted host never offers it; `--terminal`, which
+turned it on before 8.1.0, is still accepted), and a host that offers it says
+`terminal` among its capabilities (`x-sven-capabilities`). **Anyone who can use
+your sven account in the browser then gets a shell in that folder with your
+rights**, held to the host's confinement like the agent's own commands; start
+`sven rc --no-terminal` on a machine or folder you would not hand them. The shell is your account's login shell (the passwd entry's, else `/bin/sh`;
 on Windows `%COMSPEC%` or `cmd.exe`) with `TERM=xterm-256color`. On Linux and
 macOS it starts with a cleared environment (`TERM`, `PATH`, `LANG`, `HOME`,
 `USER`, `LOGNAME`, `SHELL` only; your login profile restores the rest), so the

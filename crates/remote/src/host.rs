@@ -103,8 +103,8 @@ pub struct HostOptions {
     pub shared_workdir: bool,
     /// Which files a session may share with its conversation.
     pub share_reach: ShareReach,
-    /// The server may open shells in the working directory (`sven rc
-    /// --terminal`; a hosted host never offers them).
+    /// The server may open shells in the working directory (`sven rc`
+    /// offers them unless `--no-terminal`; a hosted host never does).
     pub terminal: bool,
     /// The server may reach web servers on this machine's loopback (`sven rc
     /// --preview`; a hosted host never offers it).

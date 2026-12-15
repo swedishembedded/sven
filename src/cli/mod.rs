@@ -616,6 +616,26 @@ mod tests {
             .expect("the arguments parse")
     }
 
+    /// `sven rc` offers terminals to the person's browser unless told not
+    /// to; `--terminal`, which older command lines pass, still parses.
+    #[test]
+    fn rc_offers_terminals_unless_told_not_to() {
+        for (args, expected) in [
+            (&["rc"][..], true),
+            (&["rc", "--terminal"], true),
+            (&["rc", "--no-terminal"], false),
+        ] {
+            let Some(Commands::Rc(rc)) = cli(args).command else {
+                panic!("{args:?} is sven rc");
+            };
+            assert_eq!(rc.offers_terminals(), expected, "{args:?}");
+        }
+        assert!(
+            Cli::try_parse_from(["sven", "rc", "--terminal", "--no-terminal"]).is_err(),
+            "both at once is refused"
+        );
+    }
+
     /// `sven auth login` signs in to the hosted sven service unless told
     /// another server.
     #[cfg(feature = "network")]
