@@ -10,7 +10,10 @@
 //! token good for that run alone. Every request carries the token as a
 //! bearer token and the run's `generation`; the server answers `409` to a
 //! generation that is no longer the run's (another worker took it over, or
-//! it was cancelled), and the worker stops at once.
+//! it was cancelled), and the worker stops at once. Every request, the
+//! presigned transfers included, carries `User-Agent: sven/<version>` (the
+//! worker's own package version), so a server can check which sven it is
+//! talking to.
 //!
 //! 1. `GET {run_url}/descriptor` answers the [`RunDescriptor`]: the package,
 //!    the inputs, the files to lay out in the workspace before running (the

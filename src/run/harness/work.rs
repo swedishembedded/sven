@@ -290,7 +290,10 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     CommandConfinement::require_kernel_support().map_err(|e| anyhow!(e))?;
     sven_remote::sandbox::keep_memory_private()?;
     let client = Client {
-        http: sven_http::client(),
+        http: sven_http::client_builder()
+            .user_agent(concat!("sven/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .context("building the work protocol client")?,
         login: Arc::new(options.login),
     };
     let descriptor = match client.descriptor().await {
@@ -864,6 +867,8 @@ workflow:
         /// Each message the MCP server was sent: method, authorization, params.
         mcp_calls: Vec<(String, String, Value)>,
         calls: Vec<String>,
+        /// The User-Agent each request to the server carried (empty if none).
+        agents: Vec<String>,
         store: BTreeMap<String, Vec<u8>>,
         commits: Vec<Value>,
         finished: Option<Value>,
@@ -977,6 +982,15 @@ workflow:
                     let (status, reply) = {
                         let mut state = state.lock().unwrap();
                         state.calls.push(format!("{method} {path}"));
+                        let agent = head
+                            .lines()
+                            .find_map(|l| {
+                                let (name, value) = l.split_once(':')?;
+                                name.eq_ignore_ascii_case("user-agent").then(|| value.trim())
+                            })
+                            .unwrap_or_default()
+                            .to_string();
+                        state.agents.push(agent);
                         let file = |key: &str, bytes: &[u8]| {
                             json!({
                                 "uri": format!("mcp-file://files/{key}"), "name": key, "mimeType": "application/octet-stream",
@@ -1249,6 +1263,18 @@ workflow:
         // A tar package is read-only; make it removable with its directory.
         super::super::work_package::restore_write(scratch.path());
         end
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn every_work_protocol_request_names_the_workers_version() {
+        let state = Arc::new(Mutex::new(Server::default()));
+        assert_eq!(worker(&state).await, WorkEnd::Finished);
+        let state = state.lock().unwrap();
+        let expected = concat!("sven/", env!("CARGO_PKG_VERSION"));
+        assert!(state.agents.len() > 3, "{:?}", state.calls);
+        for (call, agent) in state.calls.iter().zip(&state.agents) {
+            assert_eq!(agent, expected, "{call}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
