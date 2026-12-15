@@ -309,6 +309,15 @@ pub struct Cli {
     #[arg(long)]
     pub rerun_toolcalls: bool,
 
+    /// With --rerun-toolcalls: a JSON array of `{call_id, content, is_error}`
+    /// results supplied for calls of the loaded trajectory. Those calls are not
+    /// run; the model reads the supplied result as the call's result, and the
+    /// trajectory marks it `extra.sven.pinned`. At most 1 MiB; a pin naming a
+    /// call the trajectory did not make, or one without a recorded result, is
+    /// refused.
+    #[arg(long, value_name = "FILE", requires = "rerun_toolcalls")]
+    pub pinned_results: Option<PathBuf>,
+
     /// When loading a conversation with --load-trace or --trace, regenerate
     /// the system prompt from the current skills and config instead of
     /// reusing a stored one.

@@ -23,6 +23,11 @@
 //! - `extra.sven.timing` ([`TimingRecord`]): how long each tool call the step
 //!   made took to run, in wall-clock milliseconds.
 //!
+//! One mark sits on an observation result instead of a step:
+//! `extra.sven.pinned: true` ([`ObservationEntry::is_pinned`]) says the
+//! result was supplied for a continuation instead of coming from running the
+//! call.
+//!
 //! A step can make several calls, so each record is an envelope holding one
 //! entry per call, and carries a `schema` string naming its version. A reader
 //! refuses a version it does not know instead of guessing at its shape.
@@ -30,6 +35,8 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use super::ObservationEntry;
 
 /// The `extra` key sven's records nest under.
 pub const SVEN_EXTRA_KEY: &str = "sven";
@@ -406,5 +413,46 @@ impl TimingRecord {
     pub fn from_extra(extra: &Value) -> Option<Self> {
         let value = extra.get(SVEN_EXTRA_KEY)?.get(Self::NAME)?;
         serde_json::from_value(value.clone()).ok()
+    }
+}
+
+// ── extra.sven.pinned (on an observation result) ─────────────────────────────
+
+impl ObservationEntry {
+    /// The name the pinned mark is filed under inside `extra.sven`.
+    pub const PINNED: &'static str = "pinned";
+
+    /// Whether this result was supplied for a continuation instead of coming
+    /// from running its call: `extra.sven.pinned` is `true`.
+    #[must_use]
+    pub fn is_pinned(&self) -> bool {
+        self.extra
+            .as_ref()
+            .and_then(|extra| extra.get(SVEN_EXTRA_KEY))
+            .and_then(|namespace| namespace.get(Self::PINNED))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    /// Marks this result as supplied (`extra.sven.pinned: true`), or removes
+    /// the mark, leaving everything else in `extra` as it was; an `extra`
+    /// left empty by the removal is dropped.
+    pub fn set_pinned(&mut self, pinned: bool) {
+        if pinned {
+            insert_record(&mut self.extra, Self::PINNED, Value::Bool(true));
+            return;
+        }
+        let Some(Value::Object(extra)) = self.extra.as_mut() else {
+            return;
+        };
+        if let Some(Value::Object(namespace)) = extra.get_mut(SVEN_EXTRA_KEY) {
+            namespace.remove(Self::PINNED);
+            if namespace.is_empty() {
+                extra.remove(SVEN_EXTRA_KEY);
+            }
+        }
+        if extra.is_empty() {
+            self.extra = None;
+        }
     }
 }

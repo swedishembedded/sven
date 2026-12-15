@@ -45,6 +45,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - A served run's heartbeats (work protocol revision 3) carry the lines of
   the worker's audit log as they are written (`audit: {from, records}`), so
   a worker that dies before its finish has delivered its episode's audit.
+- `--pinned-results FILE` (with `--rerun-toolcalls`) supplies the result of
+  calls in the loaded trajectory by call id (a JSON array of
+  `{call_id, content, is_error}`, at most 1 MiB). A pinned call is not run;
+  the model reads the supplied result as the call's result, a failure as an
+  executed failure, and the trajectory marks it `extra.sven.pinned: true`.
+  A pin naming a call the trajectory did not make, or one without a recorded
+  result, is refused (exit 2) before any call runs.
 
 ### Changed
 
@@ -59,6 +66,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   a turn on a provider route that goes quiet mid-answer is retried minutes sooner. Before the first output the
   default still waits as long as the first-token limit (a model may think in silence), and
   `agent.stream_idle_timeout_secs` set to a value applies as set.
+- A call that `--rerun-toolcalls` runs again and that fails is recorded as
+  `error: <output>`, as a failure in a live session is; before, the prefix was
+  dropped, so the model read the failure as a success.
 
 ## [7.10.0] - 2026-12-14
 

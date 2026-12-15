@@ -9,25 +9,161 @@
 //! matching observation result in-place before seeding the agent. The
 //! model's text and reasoning content are preserved so the re-run reflects
 //! the original reasoning with updated tool outputs.
+//!
+//! A call can be pinned (`--pinned-results`): it is not run, and the result
+//! supplied for it takes the place of its recorded one, rendered as an
+//! executed result is and marked `extra.sven.pinned` in the trajectory.
 
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use atif::{MessageBody, TraceStep};
+use serde::Deserialize;
 use sven_tool_registry::{ToolCall, ToolRegistry};
 
-/// Re-execute every tool call recorded across `steps` with fresh results.
+use crate::output::write_progress;
+
+/// The largest `--pinned-results` file accepted, in bytes.
+pub const MAX_PINNED_RESULTS_BYTES: u64 = 1024 * 1024;
+
+/// One supplied result: what the model reads as the result of `call_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinnedResult {
+    /// The `tool_call_id` of a call the loaded history made.
+    pub call_id: String,
+    /// The tool's output text.
+    pub content: String,
+    /// Whether the call failed; a failure reaches the model as an executed
+    /// failure does.
+    #[serde(default)]
+    pub is_error: bool,
+}
+
+/// The supplied results of a continuation, by call id.
+#[derive(Debug, Default)]
+pub struct PinnedResults(HashMap<String, PinnedResult>);
+
+impl PinnedResults {
+    /// Parses a `--pinned-results` document (a JSON array of
+    /// [`PinnedResult`]) and checks it against the loaded history: every pin
+    /// names a call one of `steps` made and holds a recorded result for, and
+    /// no call is pinned twice. A document over
+    /// [`MAX_PINNED_RESULTS_BYTES`] is refused.
+    pub fn parse(document: &[u8], steps: &[TraceStep]) -> Result<Self, String> {
+        if document.len() as u64 > MAX_PINNED_RESULTS_BYTES {
+            return Err(format!("is larger than {MAX_PINNED_RESULTS_BYTES} bytes"));
+        }
+        let pins: Vec<PinnedResult> =
+            serde_json::from_slice(document).map_err(|e| format!("is malformed: {e}"))?;
+        let mut by_call = HashMap::with_capacity(pins.len());
+        for pin in pins {
+            if !has_recorded_result(steps, &pin.call_id) {
+                return Err(format!(
+                    "pins call `{}`, which the loaded history did not make or holds no result for",
+                    pin.call_id
+                ));
+            }
+            if by_call.contains_key(&pin.call_id) {
+                return Err(format!("pins call `{}` twice", pin.call_id));
+            }
+            by_call.insert(pin.call_id.clone(), pin);
+        }
+        Ok(Self(by_call))
+    }
+
+    fn get(&self, call_id: &str) -> Option<&PinnedResult> {
+        self.0.get(call_id)
+    }
+}
+
+/// Whether one of `steps` made `call_id` and records a result for it.
+fn has_recorded_result(steps: &[TraceStep], call_id: &str) -> bool {
+    steps.iter().any(|step| {
+        let made = step
+            .tool_calls
+            .iter()
+            .flatten()
+            .any(|call| call.tool_call_id == call_id);
+        made && step.observation.as_ref().is_some_and(|observation| {
+            observation
+                .results
+                .iter()
+                .any(|r| r.source_call_id.as_deref() == Some(call_id))
+        })
+    })
+}
+
+/// `--rerun-toolcalls`: replays the calls of the loaded `steps` through
+/// `tools`, except those the `pinned` file supplies a result for, and reports
+/// what it did on stderr. The pins are read and checked before any call
+/// runs, so a refused pin (the error, a usage error of the run's) leaves
+/// nothing half replayed.
+pub async fn rerun(
+    steps: &mut [TraceStep],
+    tools: &Arc<ToolRegistry>,
+    pinned: Option<&Path>,
+) -> Result<(), String> {
+    let pins = match pinned {
+        Some(path) => read_pinned_results(path, steps)?,
+        None => PinnedResults::default(),
+    };
+    let summary = replay_tool_calls(steps, tools, &pins).await;
+    write_progress(&format!(
+        "[sven:info] Replayed {} tool call(s) with fresh results",
+        summary.replayed
+    ));
+    if summary.pinned > 0 {
+        write_progress(&format!(
+            "[sven:info] Pinned {} tool call(s) to supplied results",
+            summary.pinned
+        ));
+    }
+    Ok(())
+}
+
+/// Reads at most one byte over the limit, so an oversized file is refused
+/// without being read whole.
+fn read_pinned_results(path: &Path, steps: &[TraceStep]) -> Result<PinnedResults, String> {
+    use std::io::Read;
+    let refused = |why: String| format!("--pinned-results {}: {why}", path.display());
+    let mut document = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| {
+            file.take(MAX_PINNED_RESULTS_BYTES + 1)
+                .read_to_end(&mut document)
+        })
+        .map_err(|e| refused(format!("cannot be read: {e}")))?;
+    PinnedResults::parse(&document, steps).map_err(refused)
+}
+
+/// What [`replay_tool_calls`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ReplaySummary {
+    /// Calls run again whose recorded result was replaced by the fresh one.
+    pub replayed: usize,
+    /// Calls not run whose recorded result was replaced by a pinned one.
+    pub pinned: usize,
+}
+
+/// Re-execute every tool call recorded across `steps` with fresh results,
+/// except the calls `pins` supplies a result for.
 ///
 /// For each `TraceStep` that carries `tool_calls`, runs each invocation
 /// through `tools` and replaces the matching `observation.results` entry's
 /// `content` (matched by `source_call_id == tool_call_id`) with the fresh
 /// output. A tool call with no matching observation entry is still executed
 /// (for its side effects) but does not count toward the returned total,
-/// since there is nowhere to record its result.
-///
-/// Returns the number of tool calls that were replayed (i.e. had a matching
-/// observation entry updated).
-pub async fn replay_tool_calls(steps: &mut [TraceStep], tools: &Arc<ToolRegistry>) -> usize {
-    let mut replayed = 0;
+/// since there is nowhere to record its result. A pinned call is not run: its
+/// entry takes the pinned result and the `extra.sven.pinned` mark, which an
+/// executed entry never keeps.
+pub async fn replay_tool_calls(
+    steps: &mut [TraceStep],
+    tools: &Arc<ToolRegistry>,
+    pins: &PinnedResults,
+) -> ReplaySummary {
+    let mut summary = ReplaySummary::default();
 
     for step in steps.iter_mut() {
         let Some(tool_calls) = step.tool_calls.clone() else {
@@ -35,12 +171,20 @@ pub async fn replay_tool_calls(steps: &mut [TraceStep], tools: &Arc<ToolRegistry
         };
 
         for call in &tool_calls {
-            let tc = ToolCall {
-                id: call.tool_call_id.clone(),
-                name: call.function_name.clone(),
-                args: call.arguments.clone(),
+            let pin = pins.get(&call.tool_call_id);
+            let (text, is_error) = match pin {
+                Some(pin) => (pin.content.clone(), pin.is_error),
+                None => {
+                    let output = tools
+                        .execute(&ToolCall {
+                            id: call.tool_call_id.clone(),
+                            name: call.function_name.clone(),
+                            args: call.arguments.clone(),
+                        })
+                        .await;
+                    (output.content, output.is_error)
+                }
             };
-            let output = tools.execute(&tc).await;
 
             let Some(observation) = step.observation.as_mut() else {
                 continue;
@@ -52,12 +196,19 @@ pub async fn replay_tool_calls(steps: &mut [TraceStep], tools: &Arc<ToolRegistry
             else {
                 continue;
             };
-            entry.content = Some(MessageBody::text(output.content));
-            replayed += 1;
+            entry.content = Some(MessageBody::text(sven_vocab::tool_result_history_text(
+                text, is_error,
+            )));
+            entry.set_pinned(pin.is_some());
+            if pin.is_some() {
+                summary.pinned += 1;
+            } else {
+                summary.replayed += 1;
+            }
         }
     }
 
-    replayed
+    summary
 }
 
 #[cfg(test)]
@@ -139,7 +290,9 @@ mod tests {
             "old result",
         )];
 
-        let count = replay_tool_calls(&mut steps, &reg).await;
+        let count = replay_tool_calls(&mut steps, &reg, &PinnedResults::default())
+            .await
+            .replayed;
         assert_eq!(count, 1);
 
         let text = observation_text(&steps[0], "call-1");
@@ -160,7 +313,9 @@ mod tests {
             "stale",
         )];
 
-        let count = replay_tool_calls(&mut steps, &reg).await;
+        let count = replay_tool_calls(&mut steps, &reg, &PinnedResults::default())
+            .await
+            .replayed;
         // Tool execution produces an error result; the observation entry is
         // still updated.
         assert_eq!(count, 1);
@@ -190,7 +345,9 @@ mod tests {
         });
         let mut steps = vec![step];
 
-        let count = replay_tool_calls(&mut steps, &reg).await;
+        let count = replay_tool_calls(&mut steps, &reg, &PinnedResults::default())
+            .await
+            .replayed;
         assert_eq!(count, 2, "both tool calls should be replayed");
 
         let text1 = observation_text(&steps[0], "c1");
@@ -216,7 +373,9 @@ mod tests {
             TraceStep::new(2, StepOrigin::Agent, assistant_text),
         ];
 
-        let count = replay_tool_calls(&mut steps, &reg).await;
+        let count = replay_tool_calls(&mut steps, &reg, &PinnedResults::default())
+            .await
+            .replayed;
         assert_eq!(count, 0);
         // Steps should be completely unchanged.
         assert_eq!(steps[0].message.as_text(), Some(user_text));
@@ -235,7 +394,9 @@ mod tests {
             .with_arguments(serde_json::json!({"message":"hi"}))]);
         let mut steps = vec![step];
 
-        let count = replay_tool_calls(&mut steps, &reg).await;
+        let count = replay_tool_calls(&mut steps, &reg, &PinnedResults::default())
+            .await
+            .replayed;
         // No observation entry to update → not counted.
         assert_eq!(count, 0);
     }

@@ -166,3 +166,9 @@ the transcript like any other. Nested children are listed flat, each with its de
   prevented: the seed, the sampled token ids and their log-probabilities, the answering
   model, the base checkpoint and adapter digests, the backend and the engine build, each
   when the server reports it.
+- A continuation that runs the loaded trajectory's calls again (`--rerun-toolcalls`) can be
+  given a result for some of them instead (`--pinned-results`, see the
+  [CLI reference](../reference/cli.md#headless-output)): such a call is not run, and its
+  observation result carries `extra.sven.pinned: true`, so a supplied result (an injected
+  fault, say) is told apart from one the call produced. An executed result never carries
+  the mark.

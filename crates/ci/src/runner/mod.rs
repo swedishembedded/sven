@@ -193,6 +193,9 @@ pub struct CiOptions {
     /// results before submitting to the model.  Only meaningful when
     /// `load_trace` is set.
     pub rerun_toolcalls: bool,
+    /// With `rerun_toolcalls`: results supplied per recorded call id, which
+    /// are not run (`--pinned-results`, see `toolcall_replay`).
+    pub pinned_results: Option<PathBuf>,
     /// When loading a trajectory, regenerate the system prompt from current
     /// skills and config instead of reusing a stored one.
     ///
@@ -634,14 +637,11 @@ impl CiRunner {
         let seed_count = if !existing_steps.is_empty() {
             // Loaded ATIF trajectory (--load-trace/--trace path).
             if opts.rerun_toolcalls {
-                let replay_tools = agent.build_tool_registry()?;
-                let replayed =
-                    crate::toolcall_replay::replay_tool_calls(&mut existing_steps, &replay_tools)
-                        .await;
-                write_progress(&format!(
-                    "[sven:info] Replayed {} tool call(s) with fresh results",
-                    replayed
-                ));
+                let tools = agent.build_tool_registry()?;
+                let pins = opts.pinned_results.as_deref();
+                crate::toolcall_replay::rerun(&mut existing_steps, &tools, pins)
+                    .await
+                    .map_err(UsageError)?;
             }
             let history_msgs = trace_session::steps_to_messages(&existing_steps);
             let count = history_msgs.len();

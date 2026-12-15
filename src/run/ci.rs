@@ -355,6 +355,7 @@ pub(crate) async fn run_ci(
         load_trace,
         output_trace,
         rerun_toolcalls: cli.rerun_toolcalls,
+        pinned_results: cli.pinned_results,
         regen_system_prompt: cli.regen_system_prompt,
         max_tokens_budget: cli.max_tokens,
         attachments: cli.attach,
