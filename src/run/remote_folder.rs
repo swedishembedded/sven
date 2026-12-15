@@ -111,6 +111,15 @@ fn reach(
             .collect()
     };
     let mut host_dirs = Vec::new();
+    #[cfg(unix)]
+    if front == Front::ServeLocal {
+        // Found first, before `TMPDIR` moves below: where its clients
+        // (`sven rc --endpoint`, unconfined) look.
+        let socket = super::remote_local::endpoint(working_dir)?;
+        host_dirs.extend(socket.parent().map(Path::to_path_buf));
+    }
+    #[cfg(not(unix))]
+    let _ = front;
     if let Some(sessions) = sven_remote::sessions::default_dir() {
         std::fs::create_dir_all(&sessions).with_context(|| sessions.display().to_string())?;
         host_dirs.push(sessions);
@@ -124,14 +133,6 @@ fn reach(
         // SAFETY: nothing reads the environment while it changes.
         unsafe { std::env::set_var("TMPDIR", &temp) };
     }
-    #[cfg(unix)]
-    if front == Front::ServeLocal {
-        // Found now, before `TMPDIR` moves: where its clients look.
-        let socket = super::remote_local::endpoint(working_dir)?;
-        host_dirs.extend(socket.parent().map(Path::to_path_buf));
-    }
-    #[cfg(not(unix))]
-    let _ = front;
     let audit = sven_bootstrap::default_audit_log(Some(working_dir));
     if let Some(dir) = audit.parent() {
         std::fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;

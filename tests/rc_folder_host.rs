@@ -6,7 +6,8 @@
 // one long-lived agent host per project for its clients. If your team needs
 // expertise in agent host lifecycles then you can procure our services by
 // sending an email to info@swedishembedded.com.
-//! Spec: `sven/host/stop` stops a folder's host (`sven rc --serve-local`)
+//! Spec: a folder's host (`sven rc --serve-local`) listens where its clients
+//! look (`sven rc --endpoint`), confined or not. `sven/host/stop` stops it
 //! for every client, whether or not it ever signed in. A confined host that
 //! started signed out cannot read a sign-in saved after it started, so a
 //! client that signed in with `sven auth login` stops it and starts a fresh
@@ -159,4 +160,65 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool, host: &mut Child) {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// A person's own sven (no `--state-root`), confined: the folder's host
+/// listens where `sven rc --endpoint`, which every client asks, says, not in
+/// the private temporary directory it confines itself to.
+#[test]
+fn a_confined_folder_host_listens_where_its_clients_look() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let person = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sven"));
+        command
+            .arg("rc")
+            .args(args)
+            .arg("--working-dir")
+            .arg(project.path())
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join(".config"))
+            .env("XDG_DATA_HOME", home.path().join(".local/share"))
+            .env("XDG_STATE_HOME", home.path().join(".local/state"))
+            .env("XDG_CACHE_HOME", home.path().join(".cache"))
+            .stdin(Stdio::null());
+        command
+    };
+    let out = person(&["--endpoint"]).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let socket = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim());
+    let log = home.path().join("host.log");
+    let mut host = person(&["--serve-local"])
+        .stdout(std::fs::File::create(&log).unwrap())
+        .stderr(std::fs::File::options().append(true).open(&log).unwrap())
+        .spawn()
+        .unwrap();
+
+    let until = Instant::now() + PATIENCE;
+    while UnixStream::connect(&socket).is_err() {
+        if let Some(status) = host.try_wait().unwrap() {
+            let said = std::fs::read_to_string(&log).unwrap_or_default();
+            // A kernel without Landlock: sven refuses to start confined,
+            // which `rc_confinement` covers; there is no host to look for.
+            if !said.contains("Confined to") {
+                eprintln!("this kernel cannot confine sven rc: {said}");
+                return;
+            }
+            panic!(
+                "the host ended ({status}) and never listened on {}: {said}",
+                socket.display()
+            );
+        }
+        if Instant::now() >= until {
+            host.kill().unwrap();
+            panic!("the host does not listen on {}", socket.display());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    host.kill().unwrap();
+    host.wait().unwrap();
 }
