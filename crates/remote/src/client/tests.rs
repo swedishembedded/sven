@@ -378,3 +378,86 @@ async fn a_share_says_so_and_bytes_already_shared_are_not_sent_again() {
         "declared as a share, and nothing uploaded or completed"
     );
 }
+
+/// A host attached to a server that answers `usage` to its usage reports.
+async fn reporting_client(
+    usage: u16,
+) -> (
+    Server,
+    RemoteClient,
+    Uuid,
+    Uuid,
+    sven_control::remote::UsageReport,
+) {
+    let environment = Uuid::from_u128(7);
+    let server = Server::start(move |request| {
+        if request.path.starts_with("/api/environment/usage") {
+            Response::new(usage)
+        } else {
+            Response::json(200, format!(r#"{{"environment_id":"{environment}"}}"#))
+        }
+    });
+    let mut client = RemoteClient::new(&format!("{}/api", server.url()), "secret-token").unwrap();
+    let run = Uuid::from_u128(9);
+    client
+        .attach_environment("/work", run, sven_control::HostOffers::default())
+        .await
+        .unwrap();
+    let report = sven_control::remote::UsageReport {
+        cpu_millicores: 1500,
+        cpu_capacity_millicores: 8000,
+        memory_bytes: 3 << 30,
+        memory_capacity_bytes: 16 << 30,
+        disk_used_bytes: 40 << 30,
+        disk_capacity_bytes: 500 << 30,
+    };
+    (server, client, environment, run, report)
+}
+
+/// The contract with the server: a POST to `environment/usage` with the
+/// environment and run of the host's other requests, its bearer key, and the
+/// six figures as JSON.
+#[tokio::test]
+async fn a_usage_report_is_posted_as_the_server_reads_it() {
+    let (server, client, environment, run, report) = reporting_client(204).await;
+    assert_eq!(
+        client.report_usage(&report).await.unwrap(),
+        crate::usage::Delivery::Accepted
+    );
+    let request = server.requests().pop().unwrap();
+    assert_eq!(request.method, "POST");
+    assert_eq!(
+        request.path,
+        format!("/api/environment/usage?environment={environment}&run={run}")
+    );
+    assert_eq!(request.header("authorization"), Some("Bearer secret-token"));
+    let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "cpu_millicores": 1500,
+            "cpu_capacity_millicores": 8000,
+            "memory_bytes": 3_221_225_472_u64,
+            "memory_capacity_bytes": 17_179_869_184_u64,
+            "disk_used_bytes": 42_949_672_960_u64,
+            "disk_capacity_bytes": 536_870_912_000_u64,
+        })
+    );
+}
+
+/// An older server has no such route: that is a "no", not a failure.
+#[tokio::test]
+async fn a_server_without_the_route_is_told_apart_from_one_that_failed() {
+    for status in [404, 405] {
+        let (_server, client, _, _, report) = reporting_client(status).await;
+        assert_eq!(
+            client.report_usage(&report).await.unwrap(),
+            crate::usage::Delivery::Unsupported,
+            "{status}"
+        );
+    }
+    for status in [401, 500, 503] {
+        let (_server, client, _, _, report) = reporting_client(status).await;
+        assert!(client.report_usage(&report).await.is_err(), "{status}");
+    }
+}

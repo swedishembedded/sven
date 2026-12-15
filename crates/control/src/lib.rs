@@ -678,7 +678,11 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// turn limit (`/goal --turns unlimited`, `GoalCommand::Set`'s
 /// `"max_turns": "unlimited"`) and reports it as `max_turns: null`, which a
 /// host without it refuses or cannot read; `workspace-read`, it answers
-/// [`ControlCommand::ReadWorkspace`]; `terminal` (only a host started with
+/// [`ControlCommand::ReadWorkspace`]; `usage-report`, a host on a person's own
+/// computer posts the machine's load to [`remote::USAGE_ENDPOINT`] as a
+/// [`remote::UsageReport`] (a server that has no such endpoint is not
+/// reported to; a host in a server's container leaves it to the runner);
+/// `terminal` (only a host started with
 /// `sven rc --terminal` or a hosted one), it runs the terminals of
 /// [`ControlCommand::TerminalOpen`]; `preview` (only a host started with
 /// `sven rc --preview` or a hosted one), it makes the requests of
@@ -686,7 +690,7 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
-    "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,replace-history,steer,workspace-read";
+    "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,replace-history,steer,usage-report,workspace-read";
 /// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
 pub const TERMINAL_CAPABILITY: &str = "terminal";
 /// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].
@@ -1082,6 +1086,7 @@ mod tests {
                 "peer-notice",
                 "replace-history",
                 "steer",
+                "usage-report",
                 "workspace-read"
             ]
         );
@@ -1159,7 +1164,7 @@ mod tests {
         };
         assert_eq!(
             host_capabilities(both),
-            "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,preview,replace-history,steer,terminal,workspace-read"
+            "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,preview,replace-history,steer,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,

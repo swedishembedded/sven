@@ -255,6 +255,32 @@ pub struct Attached {
     pub environment_id: Uuid,
 }
 
+/// The endpoint, relative to `control_url`, a host on a person's own computer
+/// posts its [`UsageReport`] to, with the `environment` and `run` query of
+/// its other environment requests.
+pub const USAGE_ENDPOINT: &str = "environment/usage";
+
+/// The load of the machine a host runs on, as it posts it every 30 seconds
+/// while it serves (capability `usage-report`). A host on Linux only; one
+/// elsewhere reports nothing.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UsageReport {
+    /// CPU in use machine-wide, in thousandths of a core (1000: one core
+    /// busy), averaged since the previous report; the first report averages
+    /// since the machine started.
+    pub cpu_millicores: u64,
+    /// Online cores times 1000.
+    pub cpu_capacity_millicores: u64,
+    /// Memory in use: `MemTotal` less `MemAvailable`.
+    pub memory_bytes: u64,
+    /// `MemTotal`.
+    pub memory_capacity_bytes: u64,
+    /// Storage in use on the filesystem of the host's working directory.
+    pub disk_used_bytes: u64,
+    /// The size of that filesystem.
+    pub disk_capacity_bytes: u64,
+}
+
 /// The endpoint, relative to `control_url`, that lists and starts the
 /// conversations of the host's own environment.
 pub const CONVERSATIONS_ENDPOINT: &str = "conversations";

@@ -108,6 +108,10 @@ pub struct HostOptions {
     /// The server may reach web servers on this machine's loopback (`sven rc
     /// --preview`; a hosted host never offers it).
     pub preview: bool,
+    /// Report this machine's load to the server while attached (capability
+    /// `usage-report`). Off for a server's own hosts - hosted, or started
+    /// from a `--login-file` in a container - whose runner reports it.
+    pub report_usage: bool,
     /// Takes the link local fronts supervise the host through ([`HostLink`]).
     pub link: Option<tokio::sync::oneshot::Sender<HostLink>>,
 }
@@ -184,6 +188,12 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         )
     );
 
+    // The load of a person's own computer, for the conversation's panel.
+    let usage = options
+        .report_usage
+        .then(|| crate::usage::start(Arc::new(client.clone()), &options.working_dir))
+        .flatten();
+
     // Every command and event passes the fronts' taps on its way.
     let (taps, routed_rx) = link::wire(&options.login, &who, &client, &options.working_dir);
     let uploads = taps.uploads.clone();
@@ -237,6 +247,8 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         result = command_loop(&client, &taps.inbound, &uploads) => result,
         () = taps.stopped() => {
             crate::console::say!("Stopping. Sessions in progress end here.");
+            // No report goes out once the environment is let go.
+            drop(usage);
             if let Err(e) = client.detach_environment().await {
                 tracing::warn!("could not tell the server this host stopped: {e:#}");
             }
@@ -939,6 +951,7 @@ mod tests {
             share_reach: ShareReach::WorkingDirectory,
             terminal,
             preview,
+            report_usage: false,
             link: None,
         }
     }

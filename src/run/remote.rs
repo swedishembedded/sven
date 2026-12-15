@@ -280,9 +280,18 @@ pub(crate) async fn run_hosted_host(start: HostedStart) -> anyhow::Result<()> {
         // sandbox or container: no shell and no loopback relay for the web.
         terminal: false,
         preview: false,
+        // The runner of a server's own hosts reports their usage.
+        report_usage: false,
         link: None,
     })
     .await
+}
+
+/// Whether a folder host reports its machine's load to the server: a person's
+/// own computer does, a container the server provisioned (`--login-file`) is
+/// measured by its runner.
+fn reports_usage(args: &crate::cli::RcArgs) -> bool {
+    args.login_file.is_none()
 }
 
 /// Runs the host of a folder on a person's computer, prepared by
@@ -327,6 +336,7 @@ pub(crate) async fn run_remote_host(
             sven_remote::ShareReach::WorkingDirectory,
             sven_remote::ShareReach::provisioned,
         ),
+        report_usage: reports_usage(args),
     };
     match front {
         Front::None => {
@@ -415,6 +425,10 @@ pub(crate) struct HostPlan {
     /// How its sessions run (ADR 0008); `None` where it runs none.
     pub(crate) confinement: Option<sven_remote::sandbox::folder::FolderConfinement>,
     share_reach: sven_remote::ShareReach,
+    /// The host reports its machine's load: a person's own computer does, a
+    /// container the server provisioned (`--login-file`) is measured by its
+    /// runner.
+    report_usage: bool,
 }
 
 impl HostPlan {
@@ -440,6 +454,7 @@ impl HostPlan {
             share_reach: self.share_reach.clone(),
             terminal: self.terminal,
             preview: self.preview,
+            report_usage: self.report_usage,
             link,
         }
     }
@@ -526,4 +541,26 @@ async fn supervised_over_acp(
         }
     }
     result
+}
+
+#[cfg(all(test, feature = "network"))]
+mod tests {
+    use clap::Parser as _;
+
+    use crate::cli::{Cli, Commands};
+
+    fn reports(args: &[&str]) -> bool {
+        let cli = Cli::try_parse_from(std::iter::once("sven").chain(args.iter().copied()))
+            .expect("the arguments parse");
+        let Some(Commands::Rc(rc)) = cli.command else {
+            panic!("{args:?} is not `rc`");
+        };
+        super::reports_usage(&rc)
+    }
+
+    #[test]
+    fn a_host_on_a_persons_computer_reports_its_load_and_a_provisioned_container_does_not() {
+        assert!(reports(&["rc"]));
+        assert!(!reports(&["rc", "--login-file", "/run/login.yaml"]));
+    }
 }

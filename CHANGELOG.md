@@ -19,6 +19,16 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `/goal status` read "turn 3, no turn limit". A `sven rc` host advertises
   `goal-unlimited` (`x-sven-capabilities`) so a server offers the word only to
   a host that takes it.
+- A `sven rc` host on a person's own computer reports the machine's load to
+  the server while it serves, so a conversation's panel shows CPU, memory and
+  storage as it does for a server's own environments. Right after attaching and
+  every 30 seconds it posts `cpu_millicores`, `cpu_capacity_millicores`,
+  `memory_bytes`, `memory_capacity_bytes`, `disk_used_bytes` and
+  `disk_capacity_bytes` to `environment/usage` (`sven_control::remote::UsageReport`,
+  `USAGE_ENDPOINT`) and advertises `usage-report` (`x-sven-capabilities`).
+  Linux only; not for `--hosted` or `--login-file` hosts; a 404 or 405 ends the
+  reporting for the run. `sven_remote::HostOptions` gains `report_usage`.
+  See [Remote control](docs/guides/remote-control.md).
 
 ### Removed
 

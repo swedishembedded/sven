@@ -127,6 +127,33 @@ A goal may have no turn limit (`/goal --turns unlimited ...`, or `"max_turns":
 (`x-sven-capabilities: goal-unlimited`); a server offers "unlimited" only to a
 host that says so, since an older host refuses the word.
 
+While `sven rc` serves a person's own computer (not `--hosted`, and not started
+from a `--login-file`, whose container the server's runner already measures) it
+reports the machine's load, so a conversation's panel shows CPU, memory and
+storage as it does for a server's own environments. `sven rc` says it does when
+it attaches (`x-sven-capabilities: usage-report`). Right after attaching, and
+then every 30 seconds, it posts to `{control_url}/environment/usage` with the
+same `environment` and `run` query parameters and bearer key as its other
+environment requests:
+
+```json
+{"cpu_millicores": 1500, "cpu_capacity_millicores": 8000,
+ "memory_bytes": 3221225472, "memory_capacity_bytes": 17179869184,
+ "disk_used_bytes": 42949672960, "disk_capacity_bytes": 536870912000}
+```
+
+`cpu_millicores` is the whole machine's CPU in use, 1000 for one core busy,
+averaged since the previous report (the first averages since the machine
+started); `cpu_capacity_millicores` is the online cores times 1000. The memory
+figures are `MemTotal` less `MemAvailable`, and `MemTotal`; the storage figures
+are the used and total size of the filesystem of the folder `sven rc` serves
+(`statvfs`). Only Linux reports (it reads `/proc/stat`, `/proc/meminfo` and
+`statvfs`, all inside the kernel confinement below); other systems report
+nothing. One request is in flight at a time. A server that answers 404 or 405
+(one without the endpoint) ends the reporting for that run, noted once in the
+log; any other failure is tried again at the next report, never sooner.
+Reporting stops when the host stops, and never delays its other work.
+
 A server may also read the folder `sven rc` serves, to show a person its files
 and changes (`read_workspace`, answered by a `workspace_read` event with the
 request's `request_id`; `x-sven-capabilities: workspace-read`). The `read` is

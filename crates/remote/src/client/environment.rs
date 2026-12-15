@@ -8,12 +8,22 @@
 use std::time::Duration;
 
 use futures::{Stream, StreamExt};
-use sven_control::remote::{AttachRequest, Attached, CommandEnvelope, WhoAmI};
+use sven_control::remote::{
+    AttachRequest, Attached, CommandEnvelope, UsageReport, WhoAmI, USAGE_ENDPOINT,
+};
 use uuid::Uuid;
 
 use super::errors::{refusal_error, Subject, UnreadableCommand};
 use super::{RemoteClient, StreamLimits, COMMAND_STREAM, REQUEST_TIMEOUT};
 use crate::sse::SseDecoder;
+use crate::usage::{Delivery, UsageSink};
+
+#[async_trait::async_trait]
+impl UsageSink for RemoteClient {
+    async fn deliver(&self, report: &UsageReport) -> anyhow::Result<Delivery> {
+        self.report_usage(report).await
+    }
+}
 
 impl RemoteClient {
     /// Attaches this host to the environment of `path` for `run`, and from
@@ -81,6 +91,30 @@ impl RemoteClient {
             );
         }
         Ok(())
+    }
+
+    /// Posts the load of this machine to the server, which answers whether
+    /// it takes such reports at all (a server without the endpoint answers
+    /// 404 or 405).
+    ///
+    /// # Errors
+    ///
+    /// The server could not be reached or refused the report.
+    pub(crate) async fn report_usage(&self, report: &UsageReport) -> anyhow::Result<Delivery> {
+        let response = self
+            .http
+            .post(self.url(USAGE_ENDPOINT))
+            .query(&self.environment_query())
+            .bearer_auth(&self.token)
+            .timeout(REQUEST_TIMEOUT)
+            .json(report)
+            .send()
+            .await?;
+        match response.status().as_u16() {
+            200..=299 => Ok(Delivery::Accepted),
+            404 | 405 => Ok(Delivery::Unsupported),
+            _ => Err(refusal_error(response, Subject::Environment, "reporting usage").await),
+        }
     }
 
     /// `?environment=&run=` for the host's own requests, once attached.

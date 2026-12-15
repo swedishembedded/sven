@@ -33,6 +33,8 @@ pub struct Server {
     pub events: Arc<Mutex<Vec<serde_json::Value>>>,
     /// The model each posted message named, if any.
     pub models: Arc<Mutex<Vec<Option<String>>>>,
+    /// The usage reports the host posted: the request target and the body.
+    pub usage: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
 }
 
 impl Server {
@@ -45,6 +47,7 @@ impl Server {
             started: Arc::default(),
             events: Arc::default(),
             models: Arc::default(),
+            usage: Arc::default(),
         };
         let serving = server.clone();
         tokio::spawn(async move {
@@ -153,6 +156,10 @@ impl Server {
                 json("200 OK", serde_json::json!({"environment_id": ENVIRONMENT}))
             }
             ("DELETE", "/api/environment") => json("200 OK", serde_json::json!({})),
+            ("POST", "/api/environment/usage") => {
+                self.usage.lock().unwrap().push((target.clone(), body));
+                "HTTP/1.1 204 No Content\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into()
+            }
             ("POST", "/api/events") => {
                 let batch: EventBatch = serde_json::from_value(body).unwrap();
                 let mut events = self.events.lock().unwrap();
@@ -343,6 +350,17 @@ pub async fn start_host(
     work: std::path::PathBuf,
     kept: std::path::PathBuf,
 ) -> anyhow::Result<sven_remote::HostLink> {
+    start_host_reporting(login, work, kept, false).await
+}
+
+/// [`start_host`] for a host that does, or does not, report its machine's
+/// load.
+pub async fn start_host_reporting(
+    login: sven_remote::RemoteLogin,
+    work: std::path::PathBuf,
+    kept: std::path::PathBuf,
+    report_usage: bool,
+) -> anyhow::Result<sven_remote::HostLink> {
     let (hand, link) = tokio::sync::oneshot::channel();
     tokio::spawn(sven_remote::run_host(sven_remote::HostOptions {
         config: Arc::new(mock_config()),
@@ -355,6 +373,7 @@ pub async fn start_host(
         share_reach: sven_remote::ShareReach::WorkingDirectory,
         terminal: false,
         preview: false,
+        report_usage,
         link: Some(hand),
     }));
     Ok(tokio::time::timeout(Duration::from_secs(20), link).await??)

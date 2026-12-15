@@ -41,6 +41,7 @@ mod sse;
 pub mod start;
 mod stop;
 pub mod transcript;
+mod usage;
 
 pub use client::{
     normalize_server, Busy, ConversationNotFound, ConversationsUnavailable, Disconnected,
