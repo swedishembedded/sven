@@ -567,6 +567,195 @@ outputs:
         reported(parent).await
     }
 
+    /// A harness child that asks which tool to build with, then builds with
+    /// a shell call: the two things a child can need a person for.
+    const BUILDER: &str = r#"
+api_version: "2"
+name: builder
+capabilities: [ReadFile, ExecuteShell]
+agent: { tools: [ask_question, shell] }
+execution: { limits: { model_turns: 4, tool_calls: 3 } }
+workflow:
+  - name: build
+    task: Pick a build tool, then build.
+outputs:
+  built: { type: string, value: "{{ tasks.build.output }}" }
+"#;
+
+    /// A shell tool that needs approval and records how often it ran.
+    struct Shell(Arc<std::sync::atomic::AtomicUsize>);
+
+    #[async_trait::async_trait]
+    impl sven_tool_api::Tool for Shell {
+        fn name(&self) -> &str {
+            "shell"
+        }
+        fn description(&self) -> &str {
+            "runs a command"
+        }
+        fn parameters_schema(&self) -> Value {
+            json!({"type": "object"})
+        }
+        fn default_policy(&self) -> sven_tool_api::ApprovalPolicy {
+            sven_tool_api::ApprovalPolicy::Ask
+        }
+        fn kernel_capability(&self) -> sven_hsm::ToolCapability {
+            sven_hsm::ToolCapability::ExecuteShell
+        }
+        async fn execute(&self, call: &sven_tool_api::ToolCall) -> sven_tool_api::ToolOutput {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            sven_tool_api::ToolOutput::ok(&call.id, "built")
+        }
+    }
+
+    fn tool_call(id: &str, name: &str, args: Value) -> Vec<ResponseEvent> {
+        vec![
+            ResponseEvent::ToolCall {
+                index: 0,
+                id: id.into(),
+                name: name.into(),
+                arguments: args.to_string(),
+            },
+            ResponseEvent::Done,
+        ]
+    }
+
+    /// The model asks which build tool to use, runs the shell, and reports.
+    fn builder_model() -> ScriptedMockProvider {
+        ScriptedMockProvider::new(vec![
+            tool_call(
+                "q1",
+                "ask_question",
+                json!({"questions": [{"prompt": "Which build tool?", "options": ["make", "cargo"]}]}),
+            ),
+            tool_call("s1", "shell", json!({"command": "make"})),
+            vec![
+                ResponseEvent::TextDelta("built".into()),
+                ResponseEvent::Done,
+            ],
+        ])
+    }
+
+    /// A harness child's session as the parent's person sees it.
+    struct ChildSession {
+        /// Prompts of the questions the child put to the person.
+        questions: Vec<String>,
+        /// Tools of the approvals the child put to the person.
+        approvals: Vec<String>,
+        /// How often the shell ran.
+        shell_runs: usize,
+        /// What the child's model was last sent.
+        told: String,
+        result: Value,
+    }
+
+    /// Runs the `builder` harness as a child of a parent under `approval`,
+    /// the person answering a question `answer` and every approval
+    /// `approve`.
+    async fn child_session(approval: ApprovalMode, answer: &str, approve: bool) -> ChildSession {
+        let model = builder_model();
+        let last_request = Arc::clone(&model.last_request);
+        let shell_runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (question_tx, mut question_rx) = mpsc::channel::<sven_tools_agent::QuestionRequest>(4);
+        let mut tools = ToolRegistry::new();
+        tools.register(sven_tools_agent::AskQuestionTool::new_tui(question_tx));
+        tools.register(Shell(Arc::clone(&shell_runs)));
+        let (gate_questions, _gate_questions_rx) = mpsc::channel(4);
+        let (approvals, mut approval_rx) = mpsc::channel::<ApprovalRequest>(4);
+        let registry = sven_harness_runtime::HarnessRegistry::new();
+        registry.register(BUILDER).expect("the document registers");
+        let spawner = HarnessChildSpawner::new(
+            Arc::new(model),
+            Arc::new(Config::default()),
+            Arc::new(tools),
+        )
+        .with_harnesses(Arc::new(registry))
+        .with_gates(gate_questions, approvals, approval);
+
+        let parent = collecting_parent();
+        let run = ChildRun {
+            contract: ChildRunContract::inherit(
+                &crate::mode_policy::with_approval(
+                    ReactiveAgentMachine::permission_policy(),
+                    approval,
+                ),
+                &ReactiveState::Idle,
+            ),
+            cancel: parent.cancel_scope().child(),
+        };
+        spawner
+            .spawn_child(
+                MachineId::new(),
+                json!({"harness": "builder", "input": {}}),
+                run,
+                parent.sink(),
+            )
+            .await;
+
+        let person_answers = answer.to_string();
+        let person = tokio::spawn(async move {
+            let (mut questions, mut approvals) = (Vec::new(), Vec::new());
+            loop {
+                tokio::select! {
+                    Some(question) = question_rx.recv() => {
+                        questions.push(question.questions[0].prompt.clone());
+                        let _ = question.answer_tx.send(person_answers.clone());
+                    }
+                    Some(request) = approval_rx.recv() => {
+                        approvals.push(request.call.as_ref().map(|c| c.name.clone()).unwrap_or_default());
+                        let _ = request.reply_tx.send(approve);
+                    }
+                    else => break,
+                }
+            }
+            (questions, approvals)
+        });
+        let result = reported(parent).await;
+        drop(spawner);
+        let (questions, approvals) = tokio::time::timeout(Duration::from_secs(15), person)
+            .await
+            .expect("the gates close with the child")
+            .unwrap();
+        let told = format!("{:?}", last_request.lock().unwrap());
+        ChildSession {
+            questions,
+            approvals,
+            shell_runs: shell_runs.load(std::sync::atomic::Ordering::SeqCst),
+            told,
+            result,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_harness_childs_question_reaches_the_parents_person_and_the_answer_comes_back() {
+        let session = child_session(ApprovalMode::Auto, "cargo", true).await;
+        assert_eq!(session.questions.len(), 1);
+        assert!(session.questions[0].contains("Which build tool?"));
+        assert!(session.told.contains("cargo"), "{}", session.told);
+        assert_eq!(session.result["ok"], json!(true), "{}", session.result);
+    }
+
+    #[tokio::test]
+    async fn a_harness_child_of_an_auto_parent_runs_its_shell_call_without_asking() {
+        let session = child_session(ApprovalMode::Auto, "cargo", false).await;
+        assert_eq!((session.shell_runs, session.approvals.len()), (1, 0));
+    }
+
+    #[tokio::test]
+    async fn a_harness_child_of_a_manual_parent_runs_a_call_the_person_approves() {
+        let session = child_session(ApprovalMode::Manual, "cargo", true).await;
+        assert_eq!(session.approvals, ["shell"]);
+        assert_eq!(session.shell_runs, 1);
+        assert_eq!(session.result["ok"], json!(true), "{}", session.result);
+    }
+
+    #[tokio::test]
+    async fn a_harness_child_of_a_manual_parent_does_not_run_a_call_the_person_denies() {
+        let session = child_session(ApprovalMode::Manual, "cargo", false).await;
+        assert_eq!(session.approvals, ["shell"]);
+        assert_eq!(session.shell_runs, 0, "the denied call never ran");
+    }
+
     /// A child nobody can resolve reports, never hangs: an unknown harness
     /// name completes at once with an error result.
     #[tokio::test]
