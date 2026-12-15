@@ -71,9 +71,10 @@
 //! capabilities stay the ceiling, and no decision grants a call outside it.
 //! Revision 3 also prices: [`Models::token_prices`] prices a call the model
 //! endpoint reports no cost for against the plan's `execution.limits.cost_usd`.
-//! Revision 3 also streams: a heartbeat carries the trace records since the
-//! last answered one ([`TraceBatch`]), so a server can follow a run before
-//! its records are uploaded.
+//! Revision 3 also streams: a heartbeat carries the trace records and the
+//! audit log's lines since the last answered one ([`RecordBatch`]), so a
+//! server can follow a run, and keeps its audit even when the worker dies
+//! before its records are uploaded.
 //! Revision 3 also steers: a heartbeat's answer may carry
 //! [`SteeringMessage`]s, which the worker hands to the run once each (the
 //! next model turn of an agent step reads it, and the run's recording keeps
@@ -421,19 +422,26 @@ pub struct Heartbeat {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steered: Vec<String>,
     /// Revision 3: the run's trace records since the last answered
-    /// heartbeat, as they happen.
+    /// heartbeat, as they happen. Each is a record of `trace.jsonl`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trace: Option<TraceBatch>,
+    pub trace: Option<RecordBatch>,
+    /// Revision 3: the lines of the worker's audit log since the last
+    /// answered heartbeat, as they are written. Each is a line of
+    /// `audit.jsonl`, parsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit: Option<RecordBatch>,
 }
 
-/// Revision 3: trace records streamed during a run. Each is a record of
-/// `trace.jsonl`; that record stays the complete trace, the stream lets a
-/// server follow the run while it goes.
+/// Revision 3: records streamed during a run. The uploaded record file
+/// (`trace.jsonl`, `audit.jsonl`) stays the complete one; the stream lets a
+/// server follow the run while it goes and keep what a worker that dies
+/// before its upload had written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TraceBatch {
-    /// The index of the first record among those this worker generation
-    /// streamed: a server that already holds it ignores the repeat, and a
-    /// jump past what it holds is a gap (records the worker could not keep).
+pub struct RecordBatch {
+    /// The index of the first record among those of its kind this worker
+    /// generation streamed: a server that already holds it ignores the
+    /// repeat, and a jump past what it holds is a gap (records the worker
+    /// could not keep).
     pub from: u64,
     pub records: Vec<Value>,
 }
@@ -768,20 +776,28 @@ mod tests {
             serde_json::to_value(Heartbeat {
                 generation: 4,
                 steered: vec!["s-1".into()],
-                trace: Some(TraceBatch {
+                trace: Some(RecordBatch {
                     from: 7,
                     records: vec![serde_json::json!({ "event": "step_started", "step": "a" })],
+                }),
+                audit: Some(RecordBatch {
+                    from: 2,
+                    records: vec![
+                        serde_json::json!({ "effect": "CallTool", "outcome": "allowed" })
+                    ],
                 }),
             })
             .unwrap(),
             serde_json::json!({ "generation": 4, "steered": ["s-1"],
-                                "trace": { "from": 7, "records": [{ "event": "step_started", "step": "a" }] } })
+                                "trace": { "from": 7, "records": [{ "event": "step_started", "step": "a" }] },
+                                "audit": { "from": 2, "records": [{ "effect": "CallTool", "outcome": "allowed" }] } })
         );
         assert_eq!(
             serde_json::to_value(Heartbeat {
                 generation: 4,
                 steered: vec![],
                 trace: None,
+                audit: None,
             })
             .unwrap(),
             serde_json::json!({ "generation": 4 }),

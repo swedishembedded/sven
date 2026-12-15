@@ -479,6 +479,8 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
             }
         })
     };
+    // The run's private directory, where its audit log is written.
+    let scratchpad = options.scratch.join("scratchpad");
     let heartbeat = {
         let (client, superseded, suspend, cancel, cancelled, relay) = (
             client.clone(),
@@ -489,8 +491,9 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
             relay.clone(),
         );
         let mut steering = Steering::new(run.steering());
-        let mut trace = (descriptor.protocol_version >= 3)
-            .then(|| work_records::TraceStream::new(run.subscribe_trace()));
+        let streams = descriptor.protocol_version >= 3;
+        let mut trace = streams.then(|| work_records::TraceStream::new(run.subscribe_trace()));
+        let mut audit = streams.then(|| work_records::AuditStream::new(&scratchpad));
         let every = options.heartbeat;
         tokio::spawn(async move {
             loop {
@@ -498,6 +501,7 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
                     generation: client.login.generation,
                     steered: steering.unacknowledged(),
                     trace: trace.as_mut().and_then(work_records::TraceStream::batch),
+                    audit: audit.as_mut().and_then(work_records::AuditStream::batch),
                 };
                 let answer: Result<HeartbeatAnswer> = client.post("heartbeat", &beat).await;
                 match answer {
@@ -509,6 +513,9 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
                         steering.acknowledged(&beat.steered);
                         if let (Some(trace), Some(sent)) = (trace.as_mut(), &beat.trace) {
                             trace.delivered(sent);
+                        }
+                        if let (Some(audit), Some(sent)) = (audit.as_mut(), &beat.audit) {
+                            audit.delivered(sent);
                         }
                         steering.take(&messages);
                         if let Some(relay) = &relay {
@@ -538,7 +545,7 @@ pub(crate) async fn work(options: WorkOptions) -> Result<WorkEnd> {
     let sink = publications.clone();
     let mut run = run
         .in_workspace(&options.workspace)?
-        .with_scratchpad(options.scratch.join("scratchpad"))
+        .with_scratchpad(scratchpad)
         .on_publish(move |publication| {
             let _ = sink.send(publication);
         });
@@ -881,6 +888,8 @@ workflow:
         slow_first_turn: bool,
         /// Each trace batch the worker's heartbeats carried.
         streamed: Vec<Value>,
+        /// Each audit batch the worker's heartbeats carried.
+        streamed_audit: Vec<Value>,
         /// Heartbeats ask the run to pause once it has asked for an approval.
         pause_while_asked: bool,
     }
@@ -1079,6 +1088,9 @@ workflow:
                                 let beat: Value = serde_json::from_slice(&body).unwrap_or_default();
                                 if !beat["trace"].is_null() {
                                     state.streamed.push(beat["trace"].clone());
+                                }
+                                if !beat["audit"].is_null() {
+                                    state.streamed_audit.push(beat["audit"].clone());
                                 }
                                 for id in beat["steered"].as_array().into_iter().flatten() {
                                     state.steered.push(id.as_str().unwrap_or_default().to_string());
@@ -1711,6 +1723,42 @@ workflow:
             assert_eq!(batch["from"], next, "{:?}", state.streamed);
             next += batch["records"].as_array().unwrap().len() as u64;
         }
+    }
+
+    /// Revision 3: heartbeats carry the audit log's lines as the run writes
+    /// them, numbered from the first this worker streamed, never repeated,
+    /// each a line of the `audit.jsonl` uploaded at the finish; so a worker
+    /// killed before its finish has still delivered its episode's audit.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_revision_3_worker_streams_its_audit_log_while_it_runs() {
+        let state = Arc::new(Mutex::new(Server {
+            mcp: true,
+            revision: 3,
+            slow_first_turn: true,
+            ..Server::default()
+        }));
+        let first = ("records-lookup", json!({ "q": "17" }));
+        assert_eq!(worker_calling(&state, Some(first)).await, WorkEnd::Finished);
+        let state = state.lock().unwrap();
+        let mut streamed = Vec::new();
+        for batch in &state.streamed_audit {
+            assert_eq!(batch["from"], streamed.len(), "{:?}", state.streamed_audit);
+            streamed.extend(batch["records"].as_array().unwrap().iter().cloned());
+        }
+        assert!(
+            !streamed.is_empty(),
+            "the audit log was streamed: {:?}",
+            state.calls
+        );
+        let uploaded: Vec<Value> = String::from_utf8_lossy(&state.store["record-audit.jsonl"])
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("a JSON line"))
+            .collect();
+        assert_eq!(
+            streamed,
+            uploaded[..streamed.len()],
+            "each streamed line is the uploaded log's, in order"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -39,10 +39,9 @@ int8 KV).
   start it through `ChildSpawner::spawn_harness_child` within the caller's
   remaining budgets.
 - A cheaper per-file check than the project's full `make test`.
-- **Audit log of a served run mid-run** (SVEN-013). Heartbeats stream the
-  trace (revision 3), but the audit log and trajectory are uploaded at a
-  pause and at the finish only: a worker killed between them loses its
-  episode's audit log.
+- **Trajectory of a served run mid-run** (SVEN-013). Heartbeats stream the
+  trace and the audit log (revision 3); the trajectory is uploaded at a pause
+  and at the finish only.
 - **A served run refused before its first step reports nothing.** A
   precondition (a tool the document names that the worker does not offer, a
   server that does not connect) ends `harness work` with an error and no

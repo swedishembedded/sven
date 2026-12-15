@@ -42,6 +42,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   input event of the run, kept by its recording.
 - ACP forwards a harness run's events (steps, gate verdicts, verification, the
   run's end) as thought lines, each with the event under `_meta["sven.harness"]`.
+- A served run's heartbeats (work protocol revision 3) carry the lines of
+  the worker's audit log as they are written (`audit: {from, records}`), so
+  a worker that dies before its finish has delivered its episode's audit.
 
 ### Changed
 

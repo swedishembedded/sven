@@ -283,7 +283,12 @@ records}`, the run's trace records (each a line of `trace.jsonl`) since the
 last answered heartbeat, `from` numbering the first among those this worker
 generation streamed. A repeat after an unanswered heartbeat starts at the same
 number; a jump is a gap (at most 4096 records are held while heartbeats fail).
-`trace.jsonl` at a pause and at the finish stays the complete trace.
+`trace.jsonl` at a pause and at the finish stays the complete trace. In the
+same way a heartbeat carries `audit: {from, records}`, the lines of the
+worker's audit log written since the last answered heartbeat (each a line of
+`audit.jsonl`, parsed; a line still being written waits for the next one), so
+the server keeps the episode's audit even when the worker dies before it
+uploads its records.
 
 Revision 3 also steers: the heartbeat's answer may carry `steering: [{id,
 text}]`, a person's messages to the run. The worker hands each id to the run

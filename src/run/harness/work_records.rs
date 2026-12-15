@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! The records and summary a served run reports (work protocol revision 2):
+//! The records and summary a served run reports (work protocol revision 2),
+//! and the trace and audit log it streams while it runs (revision 3):
 //! its structured trace, its ATIF trajectory and the audit log of the
 //! worker's episode, and the plan and bundle digests with the last verdict of
 //! every gate, so the server can keep an execution record and a verification
@@ -12,10 +13,12 @@
 //! verifiable agent execution then you can procure our services by sending
 //! an email to info@swedishembedded.com.
 
-use std::path::Path;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use sven_control::work::{CommittedFile, GateResult, RunSummary, RECORD_NAMES};
+use serde_json::Value;
+use sven_control::work::{CommittedFile, GateResult, RecordBatch, RunSummary, RECORD_NAMES};
 use sven_sdk::harness_plan::HarnessPlan;
 use sven_sdk::{HarnessOutcome, TraceRecord};
 
@@ -117,61 +120,142 @@ fn gates(plan: &HarnessPlan, trace: &[TraceRecord]) -> Vec<GateResult> {
     gates
 }
 
-/// The most trace records a worker holds for the stream while heartbeats
-/// fail; older ones are dropped (the server sees the gap, `trace.jsonl` keeps
-/// them).
+/// The most records of one kind a worker holds for the stream while
+/// heartbeats fail; older ones are dropped (the server sees the gap, the
+/// uploaded record file keeps them).
 const STREAM_HELD: usize = 4096;
 
-/// The run's trace as a heartbeat streams it (revision 3): the records since
-/// the last answered heartbeat, numbered from the first this worker saw.
-pub(super) struct TraceStream {
-    feed: tokio::sync::broadcast::Receiver<TraceRecord>,
-    held: std::collections::VecDeque<serde_json::Value>,
+/// Records waiting for an answered heartbeat, numbered from the first of
+/// their kind this worker saw.
+#[derive(Default)]
+struct Held {
+    records: VecDeque<Value>,
     /// The number of the first held record.
     from: u64,
+}
+
+impl Held {
+    fn push(&mut self, record: Value) {
+        self.records.push_back(record);
+        while self.records.len() > STREAM_HELD {
+            self.records.pop_front();
+            self.from += 1;
+        }
+    }
+
+    /// `lost` records the feed could not keep: a gap the numbering shows.
+    fn lost(&mut self, lost: u64) {
+        self.from += self.records.len() as u64 + lost;
+        self.records.clear();
+    }
+
+    fn batch(&self) -> Option<RecordBatch> {
+        (!self.records.is_empty()).then(|| RecordBatch {
+            from: self.from,
+            records: self.records.iter().cloned().collect(),
+        })
+    }
+
+    /// The server has the records `sent` named.
+    fn delivered(&mut self, sent: &RecordBatch) {
+        let count = sent.records.len().min(self.records.len());
+        self.records.drain(..count);
+        self.from += count as u64;
+    }
+}
+
+/// The run's trace as a heartbeat streams it (revision 3): the records since
+/// the last answered heartbeat.
+pub(super) struct TraceStream {
+    feed: tokio::sync::broadcast::Receiver<TraceRecord>,
+    held: Held,
 }
 
 impl TraceStream {
     pub(super) fn new(feed: tokio::sync::broadcast::Receiver<TraceRecord>) -> Self {
         Self {
             feed,
-            held: std::collections::VecDeque::new(),
-            from: 0,
+            held: Held::default(),
         }
     }
 
     /// The records to send with the next heartbeat, none when nothing new.
-    pub(super) fn batch(&mut self) -> Option<sven_control::work::TraceBatch> {
+    pub(super) fn batch(&mut self) -> Option<RecordBatch> {
         use tokio::sync::broadcast::error::TryRecvError;
         loop {
             match self.feed.try_recv() {
                 Ok(record) => {
                     if let Ok(value) = serde_json::to_value(&record) {
-                        self.held.push_back(value);
+                        self.held.push(value);
                     }
                 }
-                // Records the feed could not keep: a gap the numbering shows.
-                Err(TryRecvError::Lagged(lost)) => {
-                    self.from += self.held.len() as u64 + lost;
-                    self.held.clear();
-                }
+                Err(TryRecvError::Lagged(lost)) => self.held.lost(lost),
                 Err(TryRecvError::Empty | TryRecvError::Closed) => break,
             }
         }
-        while self.held.len() > STREAM_HELD {
-            self.held.pop_front();
-            self.from += 1;
-        }
-        (!self.held.is_empty()).then(|| sven_control::work::TraceBatch {
-            from: self.from,
-            records: self.held.iter().cloned().collect(),
-        })
+        self.held.batch()
     }
 
     /// The server has the records `sent` named.
-    pub(super) fn delivered(&mut self, sent: &sven_control::work::TraceBatch) {
-        let count = sent.records.len().min(self.held.len());
-        self.held.drain(..count);
-        self.from += count as u64;
+    pub(super) fn delivered(&mut self, sent: &RecordBatch) {
+        self.held.delivered(sent);
+    }
+}
+
+/// The worker's audit log as a heartbeat streams it (revision 3): each line
+/// the run has finished writing since the last answered heartbeat, so the
+/// server keeps the episode's audit even when the worker dies before its
+/// records are uploaded.
+pub(super) struct AuditStream {
+    file: PathBuf,
+    /// How far into the file complete lines have been read.
+    read: u64,
+    held: Held,
+}
+
+impl AuditStream {
+    /// Follows the audit log the run writes in `scratchpad`.
+    pub(super) fn new(scratchpad: &Path) -> Self {
+        Self {
+            file: scratchpad.join(AUDIT_FILE),
+            read: 0,
+            held: Held::default(),
+        }
+    }
+
+    /// The lines to send with the next heartbeat, none when nothing new. A
+    /// line still being written waits for its newline; a line that is not
+    /// JSON is sent as a string.
+    pub(super) fn batch(&mut self) -> Option<RecordBatch> {
+        if let Err(e) = self.read_new() {
+            tracing::debug!("the audit log is not readable yet: {e}");
+        }
+        self.held.batch()
+    }
+
+    fn read_new(&mut self) -> std::io::Result<()> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = std::fs::File::open(&self.file)?;
+        file.seek(SeekFrom::Start(self.read))?;
+        let mut fresh = Vec::new();
+        file.read_to_end(&mut fresh)?;
+        let Some(end) = fresh.iter().rposition(|b| *b == b'\n') else {
+            return Ok(());
+        };
+        for line in fresh[..end].split(|b| *b == b'\n') {
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            let record = serde_json::from_slice(line)
+                .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(line).into_owned()));
+            self.held.push(record);
+        }
+        self.read += end as u64 + 1;
+        Ok(())
+    }
+
+    /// The server has the lines `sent` named.
+    pub(super) fn delivered(&mut self, sent: &RecordBatch) {
+        self.held.delivered(sent);
     }
 }
