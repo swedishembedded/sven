@@ -679,10 +679,9 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// `"max_turns": "unlimited"`) and reports it as `max_turns: null`, which a
 /// host without it refuses or cannot read; `workspace-read`, it answers
 /// [`ControlCommand::ReadWorkspace`]; `usage-report` (only a host on a person's
-/// own computer that reports, never a hosted or `--login-file` one, whose
-/// runner measures it), it posts the machine's load to
-/// [`remote::USAGE_ENDPOINT`] as a [`remote::UsageReport`]; `terminal` (only a host started with
-/// `sven rc --terminal` or a hosted one), it runs the terminals of
+/// own computer, never a hosted or `--login-file` one), it posts the machine's
+/// load to [`remote::USAGE_ENDPOINT`] as a [`remote::UsageReport`]; `terminal`
+/// (only a host started with `sven rc --terminal` or a hosted one), it runs the terminals of
 /// [`ControlCommand::TerminalOpen`]; `preview` (only a host started with
 /// `sven rc --preview` or a hosted one), it makes the requests of
 /// [`ControlCommand::ProxyHttp`].

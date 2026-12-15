@@ -21,8 +21,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   a host that takes it.
 - A `sven rc` host on a person's own computer reports the machine's load to
   the server while it serves, so a conversation's panel shows CPU, memory and
-  storage as it does for a server's own environments. Right after attaching and
-  every 30 seconds it posts `cpu_millicores`, `cpu_capacity_millicores`,
+  storage as it does for a server's own environments. Five seconds after attaching
+  and every 30 seconds it posts `cpu_millicores`, `cpu_capacity_millicores`,
   `memory_bytes`, `memory_capacity_bytes`, `disk_used_bytes` and
   `disk_capacity_bytes` to `environment/usage` (`sven_control::remote::UsageReport`,
   `USAGE_ENDPOINT`) and only a host that reports advertises `usage-report`

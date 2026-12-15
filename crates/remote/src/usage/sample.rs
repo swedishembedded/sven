@@ -154,28 +154,36 @@ pub(super) fn disk(path: &Path) -> anyhow::Result<(u64, u64)> {
 pub(crate) struct Sampler {
     proc_root: PathBuf,
     working_dir: PathBuf,
-    previous: CpuTimes,
+    /// The counters at the last reading: what the next sample averages from.
+    previous: Option<CpuTimes>,
 }
 
 impl Sampler {
-    /// A sampler of this machine, its storage that of `working_dir`.
+    /// A sampler of this machine, its storage that of `working_dir`, with
+    /// the CPU counters read now as the baseline.
     pub(crate) fn new(working_dir: &Path) -> Self {
         Self::reading(Path::new("/proc"), working_dir)
     }
 
+    /// Takes the baseline the first sample averages from.
     fn reading(proc_root: &Path, working_dir: &Path) -> Self {
+        let previous = std::fs::read_to_string(proc_root.join("stat"))
+            .ok()
+            .and_then(|stat| parse_cpu(&stat).ok())
+            .map(|cpu| cpu.times);
         Self {
             proc_root: proc_root.to_path_buf(),
             working_dir: working_dir.to_path_buf(),
-            previous: CpuTimes::default(),
+            previous,
         }
     }
 
-    /// The load now.
+    /// The load now, its CPU averaged since the reading before.
     ///
     /// # Errors
     ///
-    /// A source cannot be read or is not in the form the kernel writes it.
+    /// A source cannot be read or is not in the form the kernel writes it,
+    /// or there is no earlier CPU reading yet (this one becomes it).
     pub(crate) fn sample(&mut self) -> anyhow::Result<UsageReport> {
         let read = |name: &str| {
             let path = self.proc_root.join(name);
@@ -184,8 +192,9 @@ impl Sampler {
         let cpu = parse_cpu(&read("stat")?)?;
         let memory = parse_memory(&read("meminfo")?)?;
         let (disk_used_bytes, disk_capacity_bytes) = disk(&self.working_dir)?;
-        let cpu_millicores = millicores(self.previous, cpu);
-        self.previous = cpu.times;
+        let previous = self.previous.replace(cpu.times);
+        let previous = previous.context("no earlier CPU reading to average from yet")?;
+        let cpu_millicores = millicores(previous, cpu);
         Ok(UsageReport {
             cpu_millicores,
             cpu_capacity_millicores: cpu.online_cores * 1000,
@@ -249,11 +258,6 @@ mod tests {
     }
 
     #[test]
-    fn the_first_sample_averages_since_boot() {
-        assert_eq!(millicores(CpuTimes::default(), at_boot()), 200);
-    }
-
-    #[test]
     fn a_busy_machine_never_reports_more_than_it_has() {
         let before = at_boot();
         let all_busy =
@@ -310,20 +314,23 @@ mod tests {
         )
         .unwrap();
         let work = tempfile::tempdir().unwrap();
+        // The baseline is read when the sampler starts: the first report
+        // averages from there, never from the machine's boot.
+        write(stat([200, 0, 200, 3200, 400, 0, 0, 0, 0, 0], BOOT, BOOT));
         let mut sampler = Sampler::reading(proc.path(), work.path());
 
-        write(stat([200, 0, 200, 3200, 400, 0, 0, 0, 0, 0], BOOT, BOOT));
+        write(stat([1200, 0, 1200, 5200, 400, 0, 0, 0, 0, 0], BOOT, BOOT));
         let first = sampler.sample().unwrap();
-        assert_eq!(first.cpu_millicores, 200, "since boot");
+        assert_eq!(first.cpu_millicores, 1000, "since the baseline");
         assert_eq!(first.cpu_capacity_millicores, 2000);
         assert_eq!(first.memory_bytes, 2000 * 1024);
         assert_eq!(first.memory_capacity_bytes, 8000 * 1024);
         assert!(first.disk_capacity_bytes >= first.disk_used_bytes);
 
-        write(stat([1200, 0, 1200, 5200, 400, 0, 0, 0, 0, 0], BOOT, BOOT));
+        write(stat([1200, 0, 3200, 5200, 400, 0, 0, 0, 0, 0], BOOT, BOOT));
         assert_eq!(
             sampler.sample().unwrap().cpu_millicores,
-            1000,
+            2000,
             "since the first"
         );
     }
@@ -333,6 +340,26 @@ mod tests {
         let proc = tempfile::tempdir().unwrap();
         let work = tempfile::tempdir().unwrap();
         assert!(Sampler::reading(proc.path(), work.path()).sample().is_err());
+    }
+
+    /// With no baseline to average from (the counters could not be read when
+    /// the sampler started) the first sample is taken as the baseline and
+    /// reports nothing: it never averages since boot.
+    #[test]
+    fn a_sampler_without_a_baseline_takes_one_instead_of_averaging_since_boot() {
+        let proc = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let mut sampler = Sampler::reading(proc.path(), work.path());
+        std::fs::write(
+            proc.path().join("meminfo"),
+            "MemTotal: 8000 kB\nMemAvailable: 6000 kB\n",
+        )
+        .unwrap();
+        let write = |text: String| std::fs::write(proc.path().join("stat"), text).unwrap();
+        write(stat([200, 0, 200, 3200, 400, 0, 0, 0, 0, 0], BOOT, BOOT));
+        assert!(sampler.sample().is_err());
+        write(stat([1200, 0, 1200, 5200, 400, 0, 0, 0, 0, 0], BOOT, BOOT));
+        assert_eq!(sampler.sample().unwrap().cpu_millicores, 1000);
     }
 
     /// ADR 0008: a folder host's reach holds `/proc` (read) and its working

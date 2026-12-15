@@ -132,8 +132,8 @@ from a `--login-file`, whose container the server's runner already measures) it
 reports the machine's load, so a conversation's panel shows CPU, memory and
 storage as it does for a server's own environments. `sven rc` says it does when
 it attaches (`x-sven-capabilities: usage-report`); a host that does not report
-never says so. Right after attaching, and
-then every 30 seconds, it posts to `{control_url}/environment/usage` with the
+never says so. Five seconds after attaching (the interval its first CPU figure
+is measured over), and then every 30 seconds, it posts to `{control_url}/environment/usage` with the
 same `environment` and `run` query parameters and bearer key as its other
 environment requests:
 
@@ -144,8 +144,7 @@ environment requests:
 ```
 
 `cpu_millicores` is the whole machine's CPU in use, 1000 for one core busy,
-averaged since the previous report (the first averages since the machine
-started); `cpu_capacity_millicores` is the online cores times 1000. The memory
+averaged since the previous report (the first, since the host attached); `cpu_capacity_millicores` is the online cores times 1000. The memory
 figures are `MemTotal` less `MemAvailable`, and `MemTotal`; the storage figures
 are the used and total size of the filesystem of the folder `sven rc` serves
 (`statvfs`). Only Linux reports (it reads `/proc/stat`, `/proc/meminfo` and

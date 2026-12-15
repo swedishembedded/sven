@@ -266,8 +266,8 @@ pub const USAGE_ENDPOINT: &str = "environment/usage";
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UsageReport {
     /// CPU in use machine-wide, in thousandths of a core (1000: one core
-    /// busy), averaged since the previous report; the first report averages
-    /// since the machine started.
+    /// busy), averaged since the previous report; the first, since the host
+    /// attached.
     pub cpu_millicores: u64,
     /// Online cores times 1000.
     pub cpu_capacity_millicores: u64,

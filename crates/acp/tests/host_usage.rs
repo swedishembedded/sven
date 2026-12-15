@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 //! A host on a person's own computer reports its machine's load to the
-//! server as it attaches: a real host connected to a scripted server, which
+//! server once attached: a real host connected to a scripted server, which
 //! reads the report as the server's contract names it.
 //!
 //! Swedish Embedded AB implements solutions for showing what an agent's
@@ -12,7 +12,7 @@
 
 mod support;
 
-use support::{eventually, start_host_reporting, Server};
+use support::{start_host_reporting, Server};
 use uuid::Uuid;
 
 #[cfg(target_os = "linux")]
@@ -42,10 +42,15 @@ async fn an_attached_host_reports_the_load_of_its_machine() {
     .await
     .unwrap();
 
-    eventually("the host reports its load", || {
-        !server.usage.lock().unwrap().is_empty()
+    // The first report waits out its measuring interval (a few seconds, in
+    // real time: this host has no injected clock), so the deadline is wide.
+    tokio::time::timeout(std::time::Duration::from_secs(120), async {
+        while server.usage.lock().unwrap().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
     })
-    .await;
+    .await
+    .expect("the host reports its load");
     let (target, body) = server.usage.lock().unwrap()[0].clone();
     assert!(
         target.starts_with("/api/environment/usage?environment=") && target.contains("&run="),

@@ -5,7 +5,8 @@
 //! rc` serves it, so a conversation shows CPU, memory and storage as it does
 //! for a server's own environments.
 //!
-//! One report goes out when the host attaches and then every [`PERIOD`], one
+//! One report goes out [`FIRST_REPORT_DELAY`] after the host attaches (its CPU
+//! is measured from a baseline taken at attach) and then every [`PERIOD`], one
 //! request at a time: a request that outlasts a period delays the next, it
 //! never overlaps it. A server that has no such endpoint (404 or 405, an older
 //! one) ends the reporting for the run, said once; any other failure is tried
@@ -32,6 +33,11 @@ mod sample;
 /// How often the load is reported.
 pub(crate) const PERIOD: Duration = Duration::from_secs(30);
 
+/// How long after attaching the first report waits: CPU is an average between
+/// two readings, so it needs a short stretch to measure, and the first report
+/// never averages since the machine started. Memory and storage wait with it.
+pub(crate) const FIRST_REPORT_DELAY: Duration = Duration::from_secs(5);
+
 /// What the server made of a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Delivery {
@@ -52,14 +58,15 @@ pub(crate) trait UsageSink: Send + Sync {
     async fn deliver(&self, report: &UsageReport) -> anyhow::Result<Delivery>;
 }
 
-/// Reports what `sample` reads to `sink` every `period`, the first at once,
-/// until the sink says it does not take them.
+/// Reports what `sample` reads to `sink` every `period`, the first `first_in`
+/// from now, until the sink says it does not take them.
 pub(crate) async fn report_every(
+    first_in: Duration,
     period: Duration,
     mut sample: impl FnMut() -> anyhow::Result<UsageReport>,
     sink: &dyn UsageSink,
 ) {
-    let mut ticks = tokio::time::interval(period);
+    let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + first_in, period);
     // A request that outlasts a period is not made up for by a burst.
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut failing = false;
@@ -93,14 +100,16 @@ pub(crate) async fn report_every(
 pub(crate) struct Reporting(JoinHandle<()>);
 
 impl Reporting {
-    /// Starts reporting what `sample` reads to `sink` every `period`.
+    /// Starts reporting what `sample` reads to `sink`, the first report
+    /// `first_in` from now and then every `period`.
     pub(crate) fn spawn(
+        first_in: Duration,
         period: Duration,
         sample: impl FnMut() -> anyhow::Result<UsageReport> + Send + 'static,
         sink: Arc<dyn UsageSink>,
     ) -> Self {
         Self(tokio::spawn(async move {
-            report_every(period, sample, sink.as_ref()).await;
+            report_every(first_in, period, sample, sink.as_ref()).await;
         }))
     }
 }
@@ -118,7 +127,12 @@ pub(crate) fn start(sink: Arc<dyn UsageSink>, working_dir: &std::path::Path) -> 
     #[cfg(target_os = "linux")]
     {
         let mut sampler = sample::Sampler::new(working_dir);
-        Some(Reporting::spawn(PERIOD, move || sampler.sample(), sink))
+        Some(Reporting::spawn(
+            FIRST_REPORT_DELAY,
+            PERIOD,
+            move || sampler.sample(),
+            sink,
+        ))
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -214,8 +228,12 @@ mod tests {
         }
     }
 
+    /// When the requests came, in seconds after the first report's delay.
     fn seconds(times: &[Duration]) -> Vec<u64> {
-        times.iter().map(Duration::as_secs).collect()
+        times
+            .iter()
+            .map(|at| (*at - FIRST_REPORT_DELAY).as_secs())
+            .collect()
     }
 
     /// The `n` arrival times the server sees from a reporting that started
@@ -228,17 +246,28 @@ mod tests {
         times
     }
 
+    /// The first CPU figure is a measurement over a short interval from
+    /// attach, so nothing is sent before it has passed.
     #[tokio::test(start_paused = true)]
-    async fn the_first_report_goes_out_at_once_and_the_rest_every_period() {
+    async fn the_first_report_waits_for_the_measuring_interval() {
         let (server, mut seen) = FakeServer::new(vec![Answer::Accept]);
-        let _reporting = Reporting::spawn(PERIOD, || Ok(report()), server);
+        let _reporting = Reporting::spawn(FIRST_REPORT_DELAY, PERIOD, || Ok(report()), server);
+        tokio::time::sleep(FIRST_REPORT_DELAY - SECOND).await;
+        assert!(seen.try_recv().is_err(), "a report before the interval");
+        assert_eq!(arrivals(&mut seen, 1).await, [FIRST_REPORT_DELAY]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_reports_after_the_first_come_every_period() {
+        let (server, mut seen) = FakeServer::new(vec![Answer::Accept]);
+        let _reporting = Reporting::spawn(FIRST_REPORT_DELAY, PERIOD, || Ok(report()), server);
         assert_eq!(seconds(&arrivals(&mut seen, 4).await), [0, 30, 60, 90]);
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_server_with_no_such_endpoint_ends_the_reporting_for_the_run() {
         let (server, mut seen) = FakeServer::new(vec![Answer::Accept, Answer::Older]);
-        let reporting = Reporting::spawn(PERIOD, || Ok(report()), server);
+        let reporting = Reporting::spawn(FIRST_REPORT_DELAY, PERIOD, || Ok(report()), server);
         assert_eq!(seconds(&arrivals(&mut seen, 2).await), [0, 30]);
         tokio::time::sleep(PERIOD * 10).await;
         assert!(seen.try_recv().is_err(), "no report after it said no");
@@ -248,7 +277,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_failed_report_is_tried_again_at_the_next_tick_and_not_sooner() {
         let (server, mut seen) = FakeServer::new(vec![Answer::Fail, Answer::Fail, Answer::Accept]);
-        let _reporting = Reporting::spawn(PERIOD, || Ok(report()), server);
+        let _reporting = Reporting::spawn(FIRST_REPORT_DELAY, PERIOD, || Ok(report()), server);
         assert_eq!(seconds(&arrivals(&mut seen, 4).await), [0, 30, 60, 90]);
     }
 
@@ -257,6 +286,7 @@ mod tests {
         let (server, mut seen) = FakeServer::new(vec![Answer::Accept]);
         let reads = AtomicUsize::new(0);
         let _reporting = Reporting::spawn(
+            FIRST_REPORT_DELAY,
             PERIOD,
             move || {
                 if reads.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -272,7 +302,12 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn only_one_request_is_in_flight_and_a_slow_one_is_not_made_up_for() {
         let (server, mut seen) = FakeServer::new(vec![Answer::AcceptWhenReleased, Answer::Accept]);
-        let _reporting = Reporting::spawn(PERIOD, || Ok(report()), Arc::clone(&server) as _);
+        let _reporting = Reporting::spawn(
+            FIRST_REPORT_DELAY,
+            PERIOD,
+            || Ok(report()),
+            Arc::clone(&server) as _,
+        );
         assert_eq!(seconds(&arrivals(&mut seen, 1).await), [0]);
 
         // Three periods pass with the first request open: nothing else is sent.
@@ -292,7 +327,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_reporting_stops_with_the_host_that_held_it() {
         let (server, mut seen) = FakeServer::new(vec![Answer::Accept]);
-        let reporting = Reporting::spawn(PERIOD, || Ok(report()), server);
+        let reporting = Reporting::spawn(FIRST_REPORT_DELAY, PERIOD, || Ok(report()), server);
         assert_eq!(seconds(&arrivals(&mut seen, 2).await), [0, 30]);
         drop(reporting);
         tokio::time::sleep(PERIOD * 10).await;
