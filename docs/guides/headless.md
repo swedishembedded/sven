@@ -52,8 +52,7 @@ follows from the options.
 The **single-prompt runner** drives one agent turn to completion. It handles a
 fresh prompt and a prior conversation piped on stdin, and it is used when none
 of the workflow-only options below is present and stdin is not JSONL steps or
-a JSON trajectory. It also serves `--mode chat` and
-`--mode sdlc`.
+a JSON trajectory.
 
 The **workflow runner** runs the steps of a [workflow file](workflows.md) one
 after another and implements everything else. A run uses it as soon as any of

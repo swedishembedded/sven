@@ -4,7 +4,7 @@
 //! [`MachineRegistration`] naming its factory and the [`PermissionPolicy`] it
 //! runs under. The policy travels with the registration because a mode's
 //! permissions are facts about the machine, known where the machine is
-//! registered — not something the session assembler may guess. A mode the
+//! registered - not something the session assembler may guess. A mode the
 //! registry does not hold has no policy and cannot run: the assembler reports
 //! it instead of silently granting a default.
 //!
@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use sven_hsm::{dispatch::Hsm, submachine::ErasedMachine, PermissionPolicy};
 
 use crate::machines::{
-    predict::PredictMachine, reactive_agent::ReactiveAgentMachine, sdlc::SdlcMachine,
+    predict::PredictMachine, reactive_agent::ReactiveAgentMachine,
     verified_task::VerifiedTaskMachine,
 };
 
@@ -28,8 +28,8 @@ use crate::machines::{
 /// registry that decides which machine a mode builds rather than left to each
 /// caller to remember.
 ///
-/// Modes whose machines use per-phase threads of their own (`sdlc`) ignore the
-/// seed entirely, and fall through to the default.
+/// Modes whose machines use threads of their own ignore the seed entirely, and
+/// fall through to the default.
 #[must_use]
 pub fn primary_thread(mode: &str) -> &'static str {
     match mode {
@@ -62,7 +62,7 @@ pub struct MachineRegistration {
 ///
 /// ```rust,ignore
 /// let reg = ModeRegistry::default_registry();
-/// let registration = reg.get("chat").expect("chat mode must exist");
+/// let registration = reg.get("agent").expect("agent mode must exist");
 /// let mut machine = (registration.factory)();
 /// ```
 pub struct ModeRegistry {
@@ -78,10 +78,8 @@ impl Default for ModeRegistry {
 impl ModeRegistry {
     /// Builds the registry pre-loaded with the built-in machines that need no
     /// particular tool:
-    /// - `"agent"` / `"reactive"` / `"chat"` → [`ReactiveAgentMachine`]
-    ///   (streaming, native-tool-calling agent — ChatGPT-style)
-    /// - `"sdlc"` → [`SdlcMachine`]
-    ///   (multi-phase software-development lifecycle with in-state tool loops)
+    /// - `"agent"` / `"reactive"` → [`ReactiveAgentMachine`]
+    ///   (streaming, native-tool-calling agent)
     /// - `"verified-task"` → [`VerifiedTaskMachine`]
     ///   (freeze-before-attempt, externally-verified single task with retry)
     /// - `"predict"` → [`PredictMachine`]
@@ -100,18 +98,10 @@ impl ModeRegistry {
                 Box::new(Hsm::new(ReactiveAgentMachine::new()))
             })
         };
-        // agent, reactive, and chat all use the proven converse streaming engine.
-        // Chat is a natural-language conversation; the user invokes --mode sdlc
-        // explicitly when they want the structured SDLC workflow.
+        // agent and reactive both use the converse streaming engine.
         let reactive = ReactiveAgentMachine::permission_policy();
         reg.register("agent", reactive_factory(), reactive.clone());
-        reg.register("reactive", reactive_factory(), reactive.clone());
-        reg.register("chat", reactive_factory(), reactive);
-        reg.register(
-            "sdlc",
-            Box::new(|| -> Box<dyn ErasedMachine> { Box::new(Hsm::new(SdlcMachine::new())) }),
-            SdlcMachine::permission_policy(),
-        );
+        reg.register("reactive", reactive_factory(), reactive);
         reg.register(
             "verified-task",
             Box::new(|| -> Box<dyn ErasedMachine> {
@@ -155,10 +145,11 @@ mod tests {
     use sven_hsm::{Context, ToolCapability};
 
     #[test]
-    fn default_registry_has_chat_and_sdlc() {
+    fn default_registry_has_the_agent_modes_only() {
         let reg = ModeRegistry::default_registry();
-        assert!(reg.get("chat").is_some(), "chat mode must be registered");
-        assert!(reg.get("sdlc").is_some(), "sdlc mode must be registered");
+        assert!(reg.get("agent").is_some() && reg.get("reactive").is_some());
+        assert!(reg.get("chat").is_none(), "chat is no longer a mode");
+        assert!(reg.get("sdlc").is_none(), "sdlc is no longer a mode");
         assert!(reg.get("unknown").is_none());
     }
 
@@ -201,8 +192,6 @@ mod tests {
         let cases: Vec<(&str, PermissionPolicy)> = vec![
             ("agent", ReactiveAgentMachine::permission_policy()),
             ("reactive", ReactiveAgentMachine::permission_policy()),
-            ("chat", ReactiveAgentMachine::permission_policy()),
-            ("sdlc", SdlcMachine::permission_policy()),
             ("verified-task", VerifiedTaskMachine::permission_policy()),
             // Predict only talks to the model: no capability-gated effect, so
             // its honest policy allows nothing.
@@ -225,17 +214,12 @@ mod tests {
         let reg = ModeRegistry::default_registry();
         let agent = reg.get("agent").expect("agent is registered");
         assert!(agent.policy.allows_in_every_state(ToolCapability::ReadFile));
-        let sdlc = reg.get("sdlc").expect("sdlc is registered");
-        assert!(
-            !sdlc.policy.allows_in_every_state(ToolCapability::WriteFile),
-            "sdlc writes only in Execution, never in every state"
-        );
     }
 
     #[test]
-    fn chat_factory_produces_initializable_machine() {
+    fn agent_factory_produces_initializable_machine() {
         let reg = ModeRegistry::default_registry();
-        let registration = reg.get("chat").unwrap();
+        let registration = reg.get("agent").unwrap();
         let mut machine = (registration.factory)();
         let mut ctx = Context::new();
         // init() returns entry effects without panicking.
@@ -243,18 +227,9 @@ mod tests {
     }
 
     #[test]
-    fn sdlc_factory_produces_initializable_machine() {
-        let reg = ModeRegistry::default_registry();
-        let registration = reg.get("sdlc").unwrap();
-        let mut machine = (registration.factory)();
-        let mut ctx = Context::new();
-        let _ = machine.init(&mut ctx);
-    }
-
-    #[test]
     fn factories_produce_independent_instances() {
         let reg = ModeRegistry::default_registry();
-        let registration = reg.get("chat").unwrap();
+        let registration = reg.get("agent").unwrap();
         let m1 = (registration.factory)();
         let m2 = (registration.factory)();
         // Each call produces a distinct machine (different MachineId).

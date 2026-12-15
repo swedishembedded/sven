@@ -182,7 +182,7 @@ pub fn agent_event_to_session_update(event: &AgentEvent) -> Option<SessionUpdate
         }
 
         // Transition (the kernel's per-dispatch trace event) has no ACP
-        // representation; SDLC phase progress is not part of the ACP wire
+        // representation; a machine's state progress is not part of the ACP wire
         // contract.
         AgentEvent::Transition { .. } => None,
 

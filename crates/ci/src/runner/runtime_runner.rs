@@ -55,7 +55,7 @@ pub struct RuntimeRunner {
 /// Options for a single kernel-driven CI run.
 #[derive(Debug)]
 pub struct RuntimeRunnerOptions {
-    /// Mode string (e.g. `"agent"`, `"chat"`, `"sdlc"`) - selects which kernel
+    /// Mode string (e.g. `"agent"`, `"verified-task"`) - selects which kernel
     /// machine runs. `Self::kernel_mode` collapses `Plan`/`Research`/`Agent`
     /// to the same "agent" machine string; `agent_mode` below is what
     /// actually differentiates their PERMISSION policy.
@@ -131,8 +131,6 @@ impl RuntimeRunner {
     /// modes resolve to the reactive `agent` machine.
     fn kernel_mode(mode: &str) -> &'static str {
         match mode {
-            "chat" => "chat",
-            "sdlc" => "sdlc",
             "verified-task" => "verified-task",
             _ => "agent",
         }
@@ -284,7 +282,7 @@ impl RuntimeRunner {
 
         // `TurnExecutor` emits `UiEvent::TurnComplete` whenever a turn
         // produces neither tool calls nor an empty response - a heuristic
-        // that means "hand control back" for chat/agent/sdlc, but is a false
+        // that means "hand control back" for the agent, but is a false
         // positive for verified-task: a tool-free final turn there only
         // means the model *claims* to be done, and `Attempting` reacts by
         // emitting `Effect::Verify`, not by ending the run. Treating that
@@ -372,7 +370,7 @@ impl RuntimeRunner {
         let call_records = CallRecords::of(&session.handle());
 
         // The verified-task machine's `Done`/`Parked` states are terminal
-        // (unlike chat/agent/sdlc, which idle forever awaiting the next
+        // (unlike the agent, which idles forever awaiting the next
         // prompt), so its kernel task actually returns once the run
         // concludes and `join` is safe - it is also the only way to read the
         // verdict the machine recorded in its final `Context`, since neither
@@ -559,8 +557,7 @@ mod tests {
         assert_eq!(RuntimeRunner::kernel_mode("code"), "agent");
         assert_eq!(RuntimeRunner::kernel_mode("plan"), "agent");
         assert_eq!(RuntimeRunner::kernel_mode("research"), "agent");
-        assert_eq!(RuntimeRunner::kernel_mode("chat"), "chat");
-        assert_eq!(RuntimeRunner::kernel_mode("sdlc"), "sdlc");
+        assert_eq!(RuntimeRunner::kernel_mode("chat"), "agent");
         assert_eq!(RuntimeRunner::kernel_mode("verified-task"), "verified-task");
     }
 }

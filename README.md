@@ -52,7 +52,7 @@ lists them in order.
   headless runs, ACP and MCP all drive the same kernel.
 - **Interactive and headless.** A keyboard-driven terminal UI, or stdin and
   Markdown workflow files in CI, pipeable into one another.
-- **Modes.** `agent` (default), `chat`, `research`, `plan` and `sdlc`; see
+- **Modes.** `agent` (default), `research` and `plan`; see
   [Agents and modes](docs/concepts/agents.md) for what each may do and how
   approvals apply.
 - **Tools and delegation.** Files, search, shell, web, context, GDB, and sub-agents

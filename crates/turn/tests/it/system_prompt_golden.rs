@@ -109,13 +109,7 @@ fn cases() -> Vec<(String, String)> {
     let root = PathBuf::from("/proj");
     let file = PathBuf::from("/proj/AGENTS.md");
     let mut out = Vec::new();
-    for mode in [
-        AgentMode::Research,
-        AgentMode::Plan,
-        AgentMode::Agent,
-        AgentMode::Chat,
-        AgentMode::Sdlc,
-    ] {
+    for mode in [AgentMode::Research, AgentMode::Plan, AgentMode::Agent] {
         out.push((
             format!("empty/{mode}"),
             without_cwd(system_prompt(mode, None, PromptContext::default())),
@@ -219,11 +213,6 @@ const GOLDEN: &[(&str, usize, &str)] = &[
         "67ad50a474097c062e4f9792aaf57997bf813b4902b2a55478ea0254bdb9a6ee",
     ),
     (
-        "empty/chat",
-        1694,
-        "2c7f32dd97deb952a25ad07d0356e398cf80263d96ee2a2028ef88adad2c14ba",
-    ),
-    (
         "empty/plan",
         2004,
         "8874d62934b4175ececaf74d5d5871985c86213a4d9050659300e8d020a36466",
@@ -234,19 +223,9 @@ const GOLDEN: &[(&str, usize, &str)] = &[
         "e2bdc91b50ff9f0781fd609a392d0bfedc63d1623006d5b5db3229da7f7d609a",
     ),
     (
-        "empty/sdlc",
-        1799,
-        "3cdbb77a564799999f55d4f47f6f05328433f854487d1ec877be4b73d908308e",
-    ),
-    (
         "full/agent",
         3169,
         "6a51063963e74972f060eec8274b9076df34f65b6964e35de6a5511c6c49c1a7",
-    ),
-    (
-        "full/chat",
-        3178,
-        "2a97f021c20b33f013561f29ab8ad9c5ca3d33176ffdd43c7a1eae0d72d9b5a2",
     ),
     (
         "full/plan",
@@ -257,10 +236,5 @@ const GOLDEN: &[(&str, usize, &str)] = &[
         "full/research",
         3206,
         "de8a484c4a1009345511d16b661fe1e0dd971f9a1999499cf4bb9392ec3b3590",
-    ),
-    (
-        "full/sdlc",
-        3283,
-        "e031dff7ae9364813cd5e678bccb01466eb3fcaaa9d5e5f7ee02d43caa2b8bfe",
     ),
 ];

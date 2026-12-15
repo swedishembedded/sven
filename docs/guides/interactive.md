@@ -27,7 +27,7 @@ the full terminal width.
 **Status bar** - always visible at the top. From left to right:
 - A spinner while the agent is working
 - The model name
-- The current agent mode (`research`, `plan`, `agent`, `chat` or `sdlc`)
+- The current agent mode (`research`, `plan` or `agent`)
 - Context usage as a bar and a percentage
 - Cumulative input and output token counts, the cache-hit rate and the cost in
   USD once the provider has reported them
@@ -272,7 +272,7 @@ the buffer content as a message.
 ## Modes and approval
 
 The status bar shows the current mode. `F4` cycles
-`research → plan → agent → chat → sdlc`; `/mode <name>` sets one directly. The
+`research → plan → agent`; `/mode <name>` sets one directly. The
 change applies from the next message. Start with a mode using `--mode`.
 
 By default every call the mode allows runs without a prompt. Start the TUI with
@@ -359,7 +359,7 @@ open between turns.
 | Flag | Meaning |
 |------|---------|
 | `--state <file>` | Load from and write back to this file. Omit it for a one-off step that keeps nothing. |
-| `--mode <machine>` | Which machine to run (default `agent`; `chat`, `sdlc` and the other registered machines are accepted). Only used when starting fresh; a resumed agent keeps its own. |
+| `--mode <machine>` | Which machine to run (default `agent`; the other registered machines, such as `verified-task`, are accepted). Only used when starting fresh; a resumed agent keeps its own. |
 | `--role <text>` | A stable system prompt for the agent. |
 
 A step runs unattended, like every non-interactive run: every tool call the
@@ -425,7 +425,7 @@ names and arguments, and `Shift+Tab` cycles backwards.
 | `/goal <objective>` | Set a standing goal the agent keeps working toward, turn after turn, until a check you set passes, it is blocked or its turns run out. `/goal` shows it; `pause`, `resume`, `clear` and `check <command>` steer it. See [Goals](goals.md). |
 | `/model <provider/name>` | Switch the model (e.g. `/model anthropic/claude-opus-4-6`). Tab-completes over the models every configured provider lists now (`providers:` entries, the active provider, providers with a stored key or a sign-in, local servers), from the served-model cache; a model an endpoint does not list is not offered, and switching to one its provider does not list is refused. Empty: grouped by provider, then maker. Typed: fuzzy-ranked, best first. Each row shows name, maker, context window and `$in / $out` per million tokens when the endpoint reported them, and a green light for a model that keeps no data or an orange one for a model that may, where the endpoint says (the sven service does); `*` marks the current model. Each opening asks every provider for its list again in the background (at most once a minute each), and the models it adds appear in the open menu as soon as it answers. Takes effect on the next message. |
 | `/provider <name>` | Switch provider, keeping the current model name. Takes effect on the next message. |
-| `/mode <research\|plan\|agent\|chat\|sdlc>` | Switch the agent mode for this session. Takes effect on the next message. |
+| `/mode <research\|plan\|agent>` | Switch the agent mode for this session. Takes effect on the next message. |
 | `/abort` | Abort the current agent turn. Queued messages stay queued; partial output is kept. |
 | `/think-limit [<max_tokens> [<timeout_secs>]] \| off` | Show or set the watchdog that stops a model stuck in a thinking loop. With no argument, shows the current limit. |
 | `/refresh` | Re-apply the MCP server configuration and refresh skills. |

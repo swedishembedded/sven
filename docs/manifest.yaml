@@ -47,7 +47,6 @@ navigation:
     pages:
       - docs/concepts/agents.md
       - docs/concepts/state-machines.md
-      - docs/concepts/deliberation.md
       - docs/concepts/delegation.md
       - docs/concepts/orchestration.md
       - docs/concepts/memory.md

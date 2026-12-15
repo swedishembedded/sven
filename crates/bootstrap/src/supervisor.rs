@@ -1,7 +1,7 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! [`SessionSupervisor`] — a registry of concurrent kernel sessions.
+//! [`SessionSupervisor`] - a registry of concurrent kernel sessions.
 //!
 //! Each Sven surface (TUI sidebar tabs, node task executors, ACP sessions) may
 //! run several independent kernel sessions at once. The supervisor is the
@@ -244,7 +244,7 @@ mod tests {
     async fn a_supervised_session_never_waits_on_its_gates() {
         let mut sup = SessionSupervisor::new(mock_config());
         let id = sup
-            .spawn_session("chat", RuntimeContext::empty())
+            .spawn_session("agent", RuntimeContext::empty())
             .await
             .expect("session should spawn with mock provider");
         let bundle = sup.get_mut(id).expect("the session");
@@ -263,7 +263,7 @@ mod tests {
         let principal = Principal::new("acme", "alice");
 
         let id = sup
-            .spawn_session_for(principal.clone(), "chat", RuntimeContext::empty())
+            .spawn_session_for(principal.clone(), "agent", RuntimeContext::empty())
             .await
             .expect("session should spawn with mock provider");
 
@@ -284,7 +284,7 @@ mod tests {
         let mut sup = SessionSupervisor::new(mock_config());
 
         let id = sup
-            .spawn_session("chat", RuntimeContext::empty())
+            .spawn_session("agent", RuntimeContext::empty())
             .await
             .expect("session should spawn with mock provider");
 

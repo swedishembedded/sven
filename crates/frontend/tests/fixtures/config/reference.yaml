@@ -112,7 +112,7 @@ model:
 # ── Agent ──────────────────────────────────────────────────────────────────
 
 agent:
-  # Mode of a run without --mode: research, plan, agent, chat or sdlc.
+  # Mode of a run without --mode: research, plan or agent.
   default_mode: agent
 
   # Maximum number of tool-call rounds before sven stops and reports.
@@ -172,8 +172,8 @@ agent:
   # The run ends with exit code 124. The default is four hours.
   max_run_timeout_secs: 14400
 
-  # Wall-clock budget of each child agent run (a `task` sub-agent, a parallel
-  # SDLC task), in seconds (0 = no limit).
+  # Wall-clock budget of each child agent run (a `task` sub-agent, a
+  # harness child), in seconds (0 = no limit).
   child_run_timeout_secs: 3600
 
   # Thinking-loop watchdog. Defaults: 10% of the context window, 600 seconds.

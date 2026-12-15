@@ -1,16 +1,15 @@
 # Parallel Submachine Fan-out
 
-When the SDLC machine's approved plan decomposes into several independent tasks,
-sven runs them **concurrently** - each task in its own isolated child kernel -
-and merges the results back into the parent. This document describes the kernel
+When a harness's `delegate` and `parallel` steps start several children, sven
+runs them **concurrently** - each in its own isolated child kernel - and hands
+their results back to the parent. This document describes the kernel
 machinery that makes that possible (`ChildSpawner`, the contract every child
 runs under, the child registry, `spawn_with_children`, isolated child
-contexts, and the `SubmachineCompleted` result payload), the one-shot
-`TaskMachine`, the production `SdlcChildSpawner`, how a child reaches the
-parent's human gates, and the Execution fan-out/aggregation flow.
+contexts, and the `SubmachineCompleted` result payload), the production
+`HarnessChildSpawner`, and how a child reaches the parent's human gates.
 
 For the kernel basics this builds on, see [HSM Architecture](hsm-architecture.md);
-for the SDLC phases that drive it, see [Deliberation Engine](../concepts/deliberation.md).
+for the harnesses that drive it, see [Harnesses](../reference/harnesses.md).
 
 ---
 
@@ -106,7 +105,7 @@ optional `Arc<dyn ChildSpawner>`. Inside the consumer loop:
 
 If **no** spawner is configured, `InstantiateSubmachine` effects flow to the
 `EffectExecutor`, and the `CompositeExecutor` answers them with `EffectFailed`.
-The SDLC machine avoids this by fanning out only when the `parallel_execution`
+A harness machine avoids this by fanning out only when the `parallel_execution`
 fact is set, which the session builder does exactly when it installs a spawner.
 Aggregation itself lives in the *parent machine*, which owns the append-only
 thread; the kernel only tracks liveness.
@@ -122,63 +121,23 @@ synthesis turn to its own thread; it never reaches into a child's state.
 
 ```mermaid
 flowchart TD
-    subgraph Parent["Parent kernel (SdlcMachine, Execution state)"]
-      P1[Entry: plan has N tasks<br/>and parallel_execution set] --> P2[emit N x InstantiateSubmachine]
+    subgraph Parent["Parent kernel (a harness run)"]
+      P1[delegate / parallel step] --> P2[emit N x InstantiateSubmachine]
     end
     P2 -->|runtime validates effects| R[child registry:<br/>register + call spawner]
-    R --> S[SdlcChildSpawner.spawn_child<br/> one per task]
-    S --> C1[Child kernel 1<br/>fresh Context + store<br/>TaskMachine]
-    S --> C2[Child kernel 2<br/>fresh Context + store<br/>TaskMachine]
-    S --> C3[Child kernel N<br/>fresh Context + store<br/>TaskMachine]
-    C1 -->|SubmachineCompleted result| AGG[Parent Execution:<br/>collect results,<br/>decrement exec_remaining]
+    R --> S[HarnessChildSpawner.spawn_child<br/>one per child]
+    S --> C1[Child kernel 1<br/>fresh Context + store<br/>harness run]
+    S --> C2[Child kernel 2<br/>fresh Context + store<br/>harness run]
+    C1 -->|SubmachineCompleted result| AGG[Parent:<br/>collect results]
     C2 -->|SubmachineCompleted result| AGG
-    C3 -->|SubmachineCompleted result| AGG
-    AGG --> D{remaining == 0?}
-    D -- no --> AGG
-    D -- yes --> M[Append merged digest<br/>to execution thread append-only] --> RD[Re-deliberate execution<br/>integrate + confirm]
 ```
 
 ---
 
-## The `TaskMachine`
+## The production `HarnessChildSpawner`
 
-`TaskMachine` (`machines/src/machines/sdlc/task.rs`) is the one-shot child the
-SDLC parent fans out to. It uses the `loop_core` helpers to run a
-kernel-mediated multi-round turn loop for a single task on its own isolated
-`task` conversation thread, then completes:
-
-```
-Top
-├── Run   ← loop_core turn loop, tools and waits for a person in-state
-└── Done   ← terminal; stores the result fact "out"
-```
-
-On `Entry`, `Run` emits a `task` turn request (`prompts::task_request`, with the
-write/build tool subset) via `Effect::CallLlm { kind: "turn" }`, with at most
-40 tool rounds - fewer when the spawner seeds a smaller
-`agent.max_tool_rounds` fact from the child's contract. Tool calls come back
-through the kernel as `ToolSucceeded` / `ToolFailed` events, each gated by the
-child's permission policy, and are handled in-state by `loop_core`'s
-`handle_tool_event`. When the model produces a final tool-free turn,
-`TaskMachine` writes its result to the `out` fact (the `RESULT_FACT`):
-
-```json
-{ "task": "...", "summary": "...", "ok": true, "payload": { ... } }
-```
-
-`ok` is `true` only when the decision `status` is `proceed`. A decision of
-`need_user_input` or `need_approval` asks a person when the child can reach
-one (see [Children and the parent's human gates](#children-and-the-parents-human-gates))
-and ends the task with `ok: false` when it cannot. On `LlmFailed` it records
-`ok: false` and still transitions to `Done`.
-
----
-
-## The production `SdlcChildSpawner`
-
-`SdlcChildSpawner` (`bootstrap/src/child_spawner.rs`) is the production
-`ChildSpawner` for SDLC fan-out. For each task it builds a **fully isolated child
-kernel**:
+`HarnessChildSpawner` (`bootstrap/src/child_spawner.rs`) is the production
+`ChildSpawner`. For each child it builds a **fully isolated child kernel**:
 
 - a fresh `Context`,
 - a `TurnExecutor` with its own isolated `ThreadStore` and
@@ -186,28 +145,22 @@ kernel**:
 - a `CompositeExecutor` with `TurnExecutor` + `ToolExecutor` + timers (and a
   verifier jailed to the session's project root), and a `UserExecutor` on the
   parent's gate channels when the parent has them,
-- a one-shot `TaskMachine` (using `loop_core` state handlers) started with
+- the harness machine named by the descriptor, started with
   `ErasedRuntime::spawn_child_run`,
-- the inherited contract narrowed by the spawner's terms for a task: `ReadFile`,
-  `WriteFile`, `ExecuteShell`, `GitOperation` and `NetworkAccess`, each only if
-  the parent holds it in `Execution` (the SDLC policy grants no network there,
-  so children have none), at most `agent.max_tool_rounds` rounds, and a
-  wall-clock budget of `agent.child_run_timeout_secs` (default 3600, 0 = none).
-  An approval requirement of the parent's policy is kept in the child.
+- the inherited contract narrowed by the child's own declared capabilities: a
+  child holds only what both its parent and its own document allow.
 
 Cancelling the child - the parent is cancelled or shut down, or the deadline
 passes - stops its turn in flight and aborts its tool calls in flight.
 
 It spawns the child runtime and a **spawn-and-forget** harvester task that waits
-for the child to finish, reads the `out` fact, and posts
-`SubmachineCompleted { machine, result }` to the parent. A child stopped before
-it wrote `out` reports `ok: false` with the reason: its wall-clock budget ran
-out, or it was cancelled with its parent. Because the harvest runs on its own
-task, the parent loop is never blocked and siblings run concurrently.
+for the child to finish and posts `SubmachineCompleted { machine, result }` to
+the parent. Because the harvest runs on its own task, the parent loop is never
+blocked and siblings run concurrently.
 
-`RuntimeBuilder` installs an `SdlcChildSpawner` in `sdlc` mode and in a session
-with registered harness documents, and seeds the parent's `parallel_execution`
-fact when it does - so a runtime without a spawner never emits orphaned
+`RuntimeBuilder` installs a `HarnessChildSpawner` in a session with registered
+harness documents, and seeds the parent's `parallel_execution` fact when it
+does - so a runtime without a spawner never emits orphaned
 `InstantiateSubmachine` effects.
 
 ### What a descriptor names
@@ -216,61 +169,21 @@ fact when it does - so a runtime without a spawner never emits orphaned
 
 | Descriptor field | Child |
 |------------------|-------|
-| `task` (string) | A one-shot `TaskMachine` for that task. This is the SDLC fan-out path |
 | `harness` (name, with optional `entry`, `input`, `depth`) | A registered harness document run as an isolated child kernel; this is how a harness's `delegate` and `parallel` steps start children (see [Harnesses](../reference/harnesses.md)) |
-| `mode: "task"` with `input` | The same as a `task` child |
-| any other `mode`, or none of these | The child fails immediately with `ok: false` and says why, rather than hanging |
-
----
-
-## The Execution fan-out / aggregation flow
-
-Fan-out lives entirely in the `Execution` state of the `SdlcMachine`
-(`machines/src/machines/sdlc/mod.rs`):
-
-1. **Decide to fan out.** On `Entry`, Execution reads `plan_payload` and extracts
-   its `tasks` array (`tasks_of`). `should_fan_out` is true when there are **≥2
-   tasks** and the `parallel_execution` fact is set (i.e. a spawner is installed).
-2. **Fan out.** It seeds `exec_remaining = tasks.len()` and `exec_results = []`,
-   then emits one `Effect::InstantiateSubmachine { machine: new id, descriptor: {
-   index, task } }` per task. The runtime hands each to the `SdlcChildSpawner`.
-3. **Aggregate.** Each child completion arrives as
-   `InternalEvent::SubmachineCompleted { result }`. Execution pushes `result` into
-   `exec_results` and decrements `exec_remaining`. While `remaining > 0` it simply
-   `Reaction::handled()` (waits for more).
-4. **Synthesise.** When the last child reports, it merges the per-child summaries
-   into a single digest (`merge_child_results`), stores it as `execution_summary`,
-   and **appends one synthesis user turn** to the `execution` thread (append-only)
-   asking the model to integrate the results, resolve conflicts, and confirm
-   completion - i.e. it re-deliberates. From there the normal Execution decision
-   routing applies (`proceed` → Verification, etc.).
-
-If the plan is single-track (or no spawner is installed), Execution skips all of
-this and runs a single execution deliberation instead.
+| anything else | The child fails immediately with `ok: false` and says why, rather than hanging |
 
 ---
 
 ## Children and the parent's human gates
 
-`RuntimeBuilder` gives the `SdlcChildSpawner` the parent session's own question
-and approval channels (`with_gates`), the ones its `UserExecutor` answers
-through and that `KernelChannels` hands to the host. Each child gets a
-`UserExecutor` on those same channels and the `task.human_gate` fact, so:
+`RuntimeBuilder` gives the `HarnessChildSpawner` the parent session's own
+question and approval channels (`with_gates`), the ones its `UserExecutor`
+answers through and that `KernelChannels` hands to the host. Each child gets a
+`UserExecutor` on those same channels, so a question or an approval the child
+puts to a person reaches the host exactly as the parent's does: the person's
+answer in an interactive session, the no-user answer at once otherwise, and,
+under manual approval, the parent's approval channel.
 
-- a decision of `need_user_input` becomes `Effect::AskUser`; the child waits
-  in `Run`, and the answer arrives as `UserMessage` and goes to the model in a
-  follow-up turn - the person's answer in an interactive session, the
-  no-user answer at once otherwise;
-- a decision of `need_approval` becomes `Effect::RequestHumanApproval`;
-  under the parent's auto approval the child's `UserExecutor` approves it at
-  once, under manual approval it goes to the parent's approval channel.
-  `HumanApproved` continues the task and `HumanRejected` ends it with
-  `ok: false`;
-- a tool call the child's policy asks approval for (one the parent's policy
-  asks approval for) is put to the same approver through `loop_core`, exactly
-  as in the parent.
-
-The host sees a child's question or approval exactly as it sees the parent's.
 The wait is bounded by the child's contract: its deadline or its parent's
 cancellation stops the child whether or not the question was answered, and a
 question still pending then is withdrawn. The child's `UserExecutor` stops
@@ -278,11 +191,6 @@ waiting once the child's kernel is gone (`EventSink::closed`) and drops its
 reply receiver; the question bridge sees the kernel's reply channel close and
 drops the frontend's in turn; the TUI takes the prompt down when the reply
 channel it answers through closes (`overlay::question::watch_withdrawal`).
-
-A spawner built without gates seeds `task.human_gate = false`. A task that
-then needs a person ends with `ok: false` and a summary saying a person was
-needed and none could be reached; a tool call that needs approval is refused
-and the model is told so on its next turn.
 
 ---
 
@@ -302,13 +210,7 @@ and the model is told so on its next turn.
 - `kernel/tests/child_run_contract.rs` - a child never holds more than its
   parent, a state without `SpawnChild` cannot spawn, and a child is stopped
   by its parent's cancellation or shutdown and at its deadline.
-- `machines/src/machines/loop_core.rs` - the shared in-state model↔tool loop
-  helpers used by `TaskMachine` and `SdlcMachine`.
-- `machines/src/machines/sdlc/task.rs` - `TaskMachine`.
-- `machines/src/machines/sdlc/mod.rs` - the Execution fan-out/aggregation logic
-  (`tasks_of`, `should_fan_out`, `merge_child_results`).
-- `bootstrap/src/child_spawner.rs` - `SdlcChildSpawner` (the task terms, the
-  child executor, the gate channels); its tests show a child asking the
-  parent's gate and completing with the answer.
+- `bootstrap/src/child_spawner.rs` - `HarnessChildSpawner` (the child
+  executor, the gate channels).
 - `bootstrap/src/runtime_builder.rs` - installs the spawner and the
-  `parallel_execution` fact in `sdlc` mode.
+  `parallel_execution` fact.

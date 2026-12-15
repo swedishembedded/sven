@@ -88,7 +88,7 @@ async fn send(mode: CacheAware, root: &std::path::Path) -> Sent {
         ..RuntimeContext::default()
     };
     let (runtime, handle, _channels, _mcp, _mcp_events) =
-        RuntimeBuilder::new(Arc::new(config), "chat")
+        RuntimeBuilder::new(Arc::new(config), "agent")
             .with_runtime_context(ctx)
             .with_model_provider(Box::new(provider))
             .with_initial_history(old_session())

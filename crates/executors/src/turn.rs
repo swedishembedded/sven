@@ -42,9 +42,8 @@
 //! assistant message tagged `[aborted]` so the next turn knows it was cut
 //! off, and surfaced as `Event::UserCancelled` + `UiEvent::Aborted
 //! { partial_text }` rather than `Event::LlmFailed` + `UiEvent::Error`. This
-//! matters because `LlmFailed` drives `SdlcMachine` into `Recovery`/`Failed`,
-//! the right response to a *real* failure but the wrong one for a turn the
-//! user deliberately cut short. `UiEvent::Aborted` is terminal on its own
+//! matters because `LlmFailed` is handled as a *real* failure, the wrong
+//! response to a turn the user deliberately cut short. `UiEvent::Aborted` is terminal on its own
 //! (see every consumer: `RuntimeRunner`, `KernelAgent`, ACP's prompt loop),
 //! so unlike the error path it is not followed by a separate `TurnComplete`.
 //! A request that carries `machine_ends_turn` gets no `Aborted` from here
@@ -714,7 +713,7 @@ impl EffectExecutor for TurnExecutor {
         // A deliberate abort (this cancel channel, or stream_turn's own
         // thinking-token/time watchdog) is reported as `UserCancelled` +
         // `Aborted`, never as `LlmFailed` + `Error` - see the "Cancellation"
-        // module doc for why that distinction matters to `SdlcMachine`.
+        // module doc for why that distinction matters.
         if let Err(e) = &result {
             if let Some(aborted) = e.downcast_ref::<AbortedError>() {
                 // Reasoning that repeated itself is dropped and the turn asked

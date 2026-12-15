@@ -9,9 +9,9 @@
 /// trigger in this, and [`crate::stream_turn::stream_turn`]'s watchdog check does the same, so a
 /// single `downcast_ref::<AbortedError>()` after the turn's `tokio::select!`
 /// collapses both onto `Event::UserCancelled`/`UiEvent::Aborted` instead of
-/// `Event::LlmFailed`/`UiEvent::Error` - the latter drives `SdlcMachine` into
-/// `Recovery`/`Failed`, which is correct for a real failure but wrong for a
-/// turn the user (or the watchdog) deliberately cut short.
+/// `Event::LlmFailed`/`UiEvent::Error` - the latter is handled as a real failure,
+/// which is wrong for a turn the user (or the watchdog) deliberately cut
+/// short.
 ///
 /// The kernel still ends both with `UserCancelled` (so a machine returns to
 /// rest); `by_user` is what tells them apart. For a watchdog abort the turn

@@ -756,7 +756,7 @@ mod tests {
     /// than it has itself: the spawn is refused before any process starts.
     #[tokio::test]
     async fn a_read_only_parent_cannot_spawn_a_writing_child() {
-        for parent in [AgentMode::Research, AgentMode::Plan, AgentMode::Chat] {
+        for parent in [AgentMode::Research, AgentMode::Plan] {
             let task = make_task_in(parent, SharedAgents::empty());
             let out = task
                 .execute(&call(json!({"prompt": "edit main.rs", "mode": "agent"})))
@@ -814,15 +814,8 @@ mod tests {
                 child_mode_allowed(AgentMode::Agent, child).is_ok(),
                 "agent -> {child}"
             );
-            // An SDLC session holds only ReadFile in every state; every child
-            // mode can do more (a research child fetches the web), so none
-            // may be started from it.
-            assert!(
-                child_mode_allowed(AgentMode::Sdlc, child).is_err(),
-                "sdlc -> {child}"
-            );
         }
-        for parent in [AgentMode::Research, AgentMode::Plan, AgentMode::Chat] {
+        for parent in [AgentMode::Research, AgentMode::Plan] {
             assert!(child_mode_allowed(parent, "research").is_ok());
             assert!(child_mode_allowed(parent, "plan").is_ok());
             assert!(

@@ -88,7 +88,7 @@ turn cannot disagree.
 1. `hsm/src/permissions.rs`: the `ToolCapability` enum, `ALL`, `is_read_only`
    (what manual approval asks about) and the `classify` path.
 2. Every machine's `permission_policy()` in `sven-machines`
-   (`machines/src/machines/reactive_agent.rs`, `machines/src/machines/sdlc/mod.rs`):
+   (`machines/src/machines/reactive_agent.rs`, `machines/src/machines/verified_task.rs`):
    allow or ask, per state.
 3. The tool's own `kernel_capability()` in its `sven-tools-*` crate.
 

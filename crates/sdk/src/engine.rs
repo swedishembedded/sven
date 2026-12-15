@@ -109,8 +109,7 @@ impl Toolset {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ApprovalPolicy {
     /// Every call the agent's mode allows runs without asking anyone, and a
-    /// decision a machine puts to a person (an SDLC `need_approval`) is
-    /// approved. The default.
+    /// decision a machine puts to a person is approved. The default.
     #[default]
     Auto,
     /// Every call that is not read-only - the agent's and its children's - is
@@ -141,7 +140,7 @@ impl Engine {
     /// Creates a fresh agent that runs `mode`, with no history.
     ///
     /// `mode` names a machine in the kernel's mode registry - `"agent"` for
-    /// the conversational coding agent, `"sdlc"` for the structured workflow.
+    /// the conversational coding agent, `"verified-task"` for a task graded by an external verifier.
     /// An unregistered mode is reported when the agent first runs, not here,
     /// so that constructing an agent is infallible and cheap.
     #[must_use]

@@ -11,7 +11,6 @@
 //! notices.
 
 use sven_control::SessionState;
-use sven_frontend::RequestError;
 use sven_model::Message;
 use sven_vocab::goal::{Goal, GoalCommand};
 use sven_vocab::Notice;
@@ -66,10 +65,6 @@ impl SessionActor {
         };
         match controller.compact().await {
             Ok(()) => Ok(()),
-            Err(e @ RequestError::Unsupported { .. }) => {
-                self.reply(&format!("{e}.")).await;
-                Ok(())
-            }
             Err(e) => Err(e.into()),
         }
     }
@@ -189,7 +184,6 @@ impl SessionActor {
                 self.reply("The goal is changed; the running answer goes on.")
                     .await
             }
-            Err(e @ RequestError::Unsupported { .. }) => self.reply(&format!("{e}.")).await,
             Err(e) => self.fail(&format!("{e:#}")).await,
         }
     }

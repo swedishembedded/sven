@@ -6,11 +6,9 @@
 //!
 //! # Why this machine exists
 //!
-//! Every other machine's "done" comes from parsing the model's own text as a
-//! decision (`SdlcMachine`/`TaskMachine` both call `parse_sdlc_decision` on
-//! the model's final turn and trust its `status` field). That is
-//! self-grading: an agent that says "Done!" is treated as evidence the task
-//! is done. [`VerifiedTaskMachine`] never does this. The model's final turn
+//! A machine whose "done" comes from parsing the model's own text as a
+//! decision, trusting its `status` field, is self-grading: an agent that says
+//! "Done!" is treated as evidence the task is done. [`VerifiedTaskMachine`] never does this. The model's final turn
 //! means exactly one thing here - "I believe I am finished" - and nothing
 //! else; whether that belief is correct is decided entirely by
 //! `Event::VerificationComplete`, which only an executor that actually ran a
@@ -77,6 +75,19 @@ use sven_hsm::{
     status::Reaction,
 };
 use sven_vocab::verify::{FrozenVerifier, VerifiedTaskSeed, VerifierVerdict};
+
+/// The tools an attempt may call: read, search, write, edit and the shell.
+/// Every name must be a tool the agent is actually offered: unknown names are
+/// skipped silently when schemas are resolved, so a stale entry is a
+/// capability that quietly is not there (bootstrap pins this in a test).
+pub const ATTEMPT_TOOLS: &[&str] = &[
+    "read_file",
+    "find_file",
+    "grep",
+    "write_file",
+    "edit_file",
+    "shell",
+];
 
 use super::loop_core::{
     build_turn_effect, handle_tool_event, init_loop, mark_calls_pending, on_llm_turn_complete,
@@ -145,7 +156,7 @@ impl VerifiedTaskMachine {
 
     /// Permission policy: `RunVerifier` only where verification actually
     /// happens, plus the ordinary read/write/shell set an attempt
-    /// needs to do real work - identical in spirit to `SdlcMachine::Execution`.
+    /// needs to do real work - the ordinary tool loop.
     #[must_use]
     pub fn permission_policy() -> PermissionPolicy {
         use ToolCapability::{ExecuteShell, GitOperation, ReadFile, RunVerifier, WriteFile};
@@ -222,10 +233,7 @@ fn attempt_request(
          decision yourself, an external verifier decides that.\n\n\
          Task:\n\"{prompt}\"{retry_note}"
     );
-    let tools: Vec<String> = super::sdlc::prompts::WRITE_TOOLS
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let tools: Vec<String> = ATTEMPT_TOOLS.iter().map(|s| s.to_string()).collect();
     build_turn_effect(
         THREAD,
         &tools,
@@ -312,7 +320,7 @@ impl Machine for VerifiedTaskMachine {
                     init_loop(
                         ctx,
                         THREAD,
-                        &super::sdlc::prompts::WRITE_TOOLS
+                        &ATTEMPT_TOOLS
                             .iter()
                             .map(|s| s.to_string())
                             .collect::<Vec<_>>(),

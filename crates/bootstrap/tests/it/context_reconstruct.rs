@@ -91,7 +91,7 @@ async fn resume(mode: AssemblyMode, root: &std::path::Path) -> Resumed {
         ..RuntimeContext::default()
     };
     let (runtime, handle, _channels, _mcp, _mcp_events) =
-        RuntimeBuilder::new(Arc::new(config), "chat")
+        RuntimeBuilder::new(Arc::new(config), "agent")
             .with_runtime_context(ctx)
             .with_model_provider(Box::new(provider))
             .with_initial_history(interrupted_session())

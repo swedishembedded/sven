@@ -11,7 +11,7 @@
 //!
 //! ```rust,ignore
 //! let (runtime, channels) = RuntimeBuilder::new(config)
-//!     .with_mode("chat")
+//!     .with_mode("agent")
 //!     .build()
 //!     .await?;
 //!
@@ -135,13 +135,13 @@ pub struct RuntimeBuilder {
 impl RuntimeBuilder {
     /// Create a builder with the given configuration.
     ///
-    /// `mode` selects the machine from [`crate::mode_registry`] (e.g. `"chat"`
-    /// or `"sdlc"`). Defaults to `"chat"` if empty.
+    /// `mode` selects the machine from [`crate::mode_registry`] (e.g.
+    /// `"agent"` or `"verified-task"`). Defaults to `"agent"` if empty.
     pub fn new(config: Arc<Config>, mode: impl Into<String>) -> Self {
         let mode = {
             let s = mode.into();
             if s.is_empty() {
-                "chat".to_string()
+                "agent".to_string()
             } else {
                 s
             }
@@ -202,8 +202,7 @@ impl RuntimeBuilder {
 
     /// Register the named harness documents this session's `delegate` and
     /// `parallel` steps may resolve their children against. A session with
-    /// a non-empty registry installs the child spawner, the same one SDLC
-    /// sessions use for their task children.
+    /// a non-empty registry installs the child spawner.
     pub fn with_harnesses(mut self, harnesses: Arc<sven_harness_runtime::HarnessRegistry>) -> Self {
         self.harnesses = harnesses;
         self
@@ -792,7 +791,6 @@ impl RuntimeBuilder {
             park_approvals: self.park_approvals,
         };
         let child_spawner = session_executor::child_spawner(
-            &self.mode,
             &self.harnesses,
             &model,
             &self.config,
@@ -834,7 +832,7 @@ impl RuntimeBuilder {
         );
 
         // ── Spawn runtime ─────────────────────────────────────────────────────
-        // The SDLC machine fans out only when a child spawner is installed
+        // A harness fans out only when a child spawner is installed
         // (`parallel_execution`), never emitting orphaned submachine effects.
         let mut machine = machine;
         let init_ctx = crate::session_start::initial_context(
@@ -946,7 +944,7 @@ mod tests {
         let (tx, mut rx) = mpsc::unbounded_channel::<Effect>();
 
         let (runtime, handle, _channels, _mcp_manager, _mcp_event_rx) =
-            RuntimeBuilder::new(Arc::new(config), "chat")
+            RuntimeBuilder::new(Arc::new(config), "agent")
                 .with_effect_executor(Box::new(RecordingExecutor { tx }))
                 .build()
                 .await
@@ -1075,7 +1073,7 @@ mod tests {
         let last_request = provider.last_request.clone();
 
         let (runtime, handle, _channels, _mcp_manager, _mcp_event_rx) =
-            RuntimeBuilder::new(Arc::new(config), "chat")
+            RuntimeBuilder::new(Arc::new(config), "agent")
                 .with_model_provider(Box::new(provider))
                 .with_tool_executor_override(Box::new(|_store, _call_id_to_thread| {
                     Box::new(MockToolExecutor { tx })
@@ -1120,7 +1118,7 @@ mod tests {
         let config = Arc::new(config);
 
         assert!(
-            RuntimeBuilder::new(Arc::clone(&config), "chat")
+            RuntimeBuilder::new(Arc::clone(&config), "agent")
                 .build()
                 .await
                 .is_err(),
@@ -1128,7 +1126,7 @@ mod tests {
         );
 
         let (runtime, _handle, _channels, _mcp_manager, _mcp_event_rx) =
-            RuntimeBuilder::new(config, "chat")
+            RuntimeBuilder::new(config, "agent")
                 .with_model_provider(Box::new(sven_model_mock::MockProvider))
                 .build()
                 .await
@@ -1147,7 +1145,7 @@ mod tests {
         let (tx, mut rx) = mpsc::unbounded_channel::<Effect>();
 
         let (runtime, handle, _channels, _mcp_manager, _mcp_event_rx) =
-            RuntimeBuilder::new(Arc::new(config), "chat")
+            RuntimeBuilder::new(Arc::new(config), "agent")
                 .with_principal(sven_hsm::Principal::new("acme", "alice"))
                 .with_effect_executor(Box::new(RecordingExecutor { tx }))
                 .build()
@@ -1181,7 +1179,7 @@ mod tests {
         config.model.name = "mock-model".into();
 
         let (runtime, handle, _channels, _mcp_manager, _mcp_event_rx) =
-            RuntimeBuilder::new(Arc::new(config), "chat")
+            RuntimeBuilder::new(Arc::new(config), "agent")
                 .with_runtime_context(RuntimeContext {
                     memory_home: Some(home.path().to_path_buf()),
                     ..RuntimeContext::empty()
@@ -1215,7 +1213,7 @@ mod tests {
         let last_request = provider.last_request.clone();
 
         let (runtime, handle, _channels, _mcp_manager, _mcp_event_rx) =
-            RuntimeBuilder::new(Arc::new(config), "chat")
+            RuntimeBuilder::new(Arc::new(config), "agent")
                 .with_runtime_context(runtime_ctx)
                 .with_model_provider(Box::new(provider))
                 .build()

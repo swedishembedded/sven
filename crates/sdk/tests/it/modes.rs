@@ -39,14 +39,7 @@ fn the_ui_test_mode_is_offered_exactly_when_its_tool_is_compiled_in() {
 #[test]
 fn the_modes_that_need_no_particular_tool_are_always_offered() {
     let engine = Engine::builder().build().expect("an engine builds");
-    for mode in [
-        "agent",
-        "chat",
-        "reactive",
-        "sdlc",
-        "verified-task",
-        "predict",
-    ] {
+    for mode in ["agent", "reactive", "verified-task", "predict"] {
         assert!(offers(&engine, mode), "{mode}: {:?}", engine.modes());
     }
 }

@@ -22,8 +22,7 @@ use sven_workspace::AgentInfo;
 /// The child mode's own policy - including what its tools do without asking
 /// anyone - must stay within what the parent holds in every state (the
 /// contract's ceiling, `mode_policy::session_ceiling`). An `agent` child
-/// writes, so only an `agent` parent may start one; an SDLC parent holds only
-/// reads in every state, so it may start no child at all. This check is what
+/// writes, so only an `agent` parent may start one. This check is what
 /// makes the tool's `ReadFile` kernel capability honest: the kernel admits a
 /// `task` call wherever reads are allowed, so the tool itself must not turn a
 /// read into more.

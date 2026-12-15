@@ -4,8 +4,8 @@
 //! injected [`ChildSpawner`] which runs each child **concurrently on its own
 //! task with an isolated [`Context`]**, and that each child's terminal result
 //! flows back to the parent as `Event::Internal(SubmachineCompleted { result })`
-//! so the parent can aggregate it. This is the substrate the SDLC
-//! `DecomposeIntoTasks` fan-out rides on.
+//! so the parent can aggregate it. This is the substrate a harness's
+//! `delegate` and `parallel` steps ride on.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

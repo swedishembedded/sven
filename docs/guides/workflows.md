@@ -106,7 +106,7 @@ The `sven:` prefix may be left out when every word of the comment is a
 
 | Option | Values | Description |
 |--------|--------|-------------|
-| `mode` | `research`, `plan`, `agent` | Agent mode, from this step on. Another value is ignored with a warning |
+| `mode` | `research`, `plan`, `agent` | Agent mode, from this step on. Another value, `chat` and `sdlc` included (they are no longer modes), is ignored with a warning |
 | `model` | `anthropic/claude-sonnet-4-5`, or a bare name with `provider` | Model, from this step on |
 | `provider` | e.g. `anthropic` | Provider for `model=`; use with a bare model name |
 | `timeout` | seconds | Time limit of this step only; overrides `--step-timeout`; `0` removes the step limit |

@@ -18,9 +18,8 @@ impl Agent {
     /// system message the session seeds. The observation broadcast can lag
     /// and drop events under load; the store cannot.
     ///
-    /// A machine that keeps its conversation on threads of its own (`sdlc`
-    /// runs one per phase) leaves the primary thread at its seed; its folded
-    /// history is kept. Compactions of the primary thread are recorded so the
+    /// A machine that keeps its conversation on threads of its own leaves the
+    /// primary thread at its seed; its folded history is kept. Compactions of the primary thread are recorded so the
     /// trajectory can say the history is not the whole conversation.
     ///
     /// `record_base` is the length of the record before this run added to

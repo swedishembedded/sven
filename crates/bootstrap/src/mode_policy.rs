@@ -7,13 +7,12 @@ use std::sync::Arc;
 
 use sven_hsm::submachine::ErasedMachine;
 use sven_hsm::{PermissionPolicy, ToolCapability};
-use sven_machines::{ModeRegistry, ReactiveAgentMachine, SdlcMachine};
+use sven_machines::{ModeRegistry, ReactiveAgentMachine};
 use sven_vocab::{AgentMode, ApprovalMode};
 
 /// The policy a session running `kernel_mode` enforces: the mode's
-/// registered machine policy (so, say, SDLC disallows writes outside
-/// Execution), narrowed by the host for the read-only `AgentMode`s, under
-/// `approval`.
+/// registered machine policy, narrowed by the host for the read-only
+/// `AgentMode`s, under `approval`.
 ///
 /// The mode's own policy comes from its registry registration, never from
 /// this name: a mode nobody registered has no policy, and is refused here
@@ -22,7 +21,7 @@ use sven_vocab::{AgentMode, ApprovalMode};
 /// # Errors
 ///
 /// An unregistered `kernel_mode`; and manual approval of a `ui-test`
-/// session — its machine drives a device step by step and does not hold a
+/// session - its machine drives a device step by step and does not hold a
 /// call for a person's answer, and it runs only dispatched, where nobody
 /// could give one.
 pub(crate) fn session_policy(
@@ -97,7 +96,7 @@ pub(crate) fn supplied_machine_policy(
 /// What the host withholds from a machine's registered policy for the
 /// session's interactive mode: the read-only planning modes (`Plan` /
 /// `Research`) never write files, whatever machine runs beneath them. The
-/// registration's policy stays untouched; this only narrows it — the first
+/// registration's policy stays untouched; this only narrows it - the first
 /// intersection of the authorization model (host ∩ machine).
 fn host_narrowing(policy: PermissionPolicy, agent_mode: AgentMode) -> PermissionPolicy {
     match agent_mode {
@@ -158,30 +157,19 @@ pub(crate) fn reactive_policy(mode: AgentMode) -> PermissionPolicy {
 /// authority a tool that runs inside the session can hand on, since it
 /// cannot tell which state the session is in.
 ///
-/// `chat` runs under the full reactive policy, but its tools are read-only
-/// (the writing tools run only in `agent` mode), so what it can hand on is
-/// the read-only policy.
 // The ceilings below restate each mode's registered policy by machine, not
 // by registry lookup, because they answer "what may a *kind* of session
-// hand on" for every session of that kind, including hypothetical ones —
+// hand on" for every session of that kind, including hypothetical ones -
 // a registry lookup would answer only for the modes this build registers.
 pub(crate) fn session_ceiling(mode: AgentMode) -> PermissionPolicy {
-    match mode {
-        AgentMode::Sdlc => SdlcMachine::permission_policy().ceiling_in_every_state(),
-        AgentMode::Chat => reactive_policy(AgentMode::Plan).ceiling_in_every_state(),
-        mode => reactive_policy(mode).ceiling_in_every_state(),
-    }
+    reactive_policy(mode).ceiling_in_every_state()
 }
 
 /// The most a session in `mode` can ever do, in whichever state: its
 /// machine's policy across all states, as [`session_ceiling`] maps it. A
 /// reactive session also starts sub-agents through its `task` tool (which
-/// the kernel admits as a read), so it holds `SpawnChild` as an SDLC
-/// session's Execution state does.
+/// the kernel admits as a read), so it holds `SpawnChild`.
 pub(crate) fn mode_authority(mode: AgentMode) -> PermissionPolicy {
-    if mode == AgentMode::Sdlc {
-        return SdlcMachine::permission_policy().ceiling_in_any_state();
-    }
     let reactive = session_ceiling(mode);
     PermissionPolicy::builder()
         .allow_globally(ToolCapability::ALL.into_iter().filter(|&cap| {
@@ -192,20 +180,13 @@ pub(crate) fn mode_authority(mode: AgentMode) -> PermissionPolicy {
 
 /// The modes a session that started in `start` may switch itself to: those
 /// that can do nothing, in any of their states, that `start` cannot do in
-/// one of its own. Comparing only what every state may do would let a
-/// read-only session switch to `sdlc` and write in its Execution state.
+/// one of its own.
 pub(crate) fn modes_within(start: AgentMode) -> Vec<AgentMode> {
     let authority = mode_authority(start);
-    [
-        AgentMode::Research,
-        AgentMode::Plan,
-        AgentMode::Agent,
-        AgentMode::Chat,
-        AgentMode::Sdlc,
-    ]
-    .into_iter()
-    .filter(|&mode| exceeds(&mode_authority(mode), &authority).is_none())
-    .collect()
+    [AgentMode::Research, AgentMode::Plan, AgentMode::Agent]
+        .into_iter()
+        .filter(|&mode| exceeds(&mode_authority(mode), &authority).is_none())
+        .collect()
 }
 
 /// The first capability `child` grants beyond `ceiling`: one `ceiling` does
@@ -225,7 +206,7 @@ pub(crate) fn exceeds(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sven_machines::{ModeRegistry, ReactiveAgentMachine, SdlcMachine};
+    use sven_machines::{ModeRegistry, ReactiveAgentMachine, VerifiedTaskMachine};
 
     /// A tool of the given name, MCP or not, running without asking or not.
     struct Policied {
@@ -295,28 +276,22 @@ mod tests {
     /// its states, that the starting mode cannot do in one of its own.
     #[test]
     fn a_mode_switch_never_gains_what_any_state_of_the_start_lacks() {
-        for start in [AgentMode::Research, AgentMode::Plan, AgentMode::Chat] {
+        for start in [AgentMode::Research, AgentMode::Plan] {
             assert!(
-                !modes_within(start).contains(&AgentMode::Sdlc),
-                "{start:?} -> sdlc would gain Execution's writes"
+                !modes_within(start).contains(&AgentMode::Agent),
+                "{start:?} -> agent would gain writes"
             );
         }
-        assert!(modes_within(AgentMode::Agent).contains(&AgentMode::Sdlc));
-        for target in modes_within(AgentMode::Sdlc) {
+        for target in [AgentMode::Research, AgentMode::Plan, AgentMode::Agent] {
             assert!(
-                exceeds(&mode_authority(target), &mode_authority(AgentMode::Sdlc)).is_none(),
-                "sdlc -> {target:?}"
+                modes_within(AgentMode::Agent).contains(&target),
+                "{target:?}"
             );
         }
-        assert!(
-            !modes_within(AgentMode::Sdlc).contains(&AgentMode::Agent),
-            "agent reaches the network, which no sdlc state does"
-        );
-        assert!(modes_within(AgentMode::Sdlc).contains(&AgentMode::Sdlc));
     }
 
     /// A mode nobody registered has no policy: building the session is
-    /// refused, and nothing falls back to the reactive policy — a silent
+    /// refused, and nothing falls back to the reactive policy - a silent
     /// default grant is how an unknown mode would get away with everything
     /// the reactive agent may do.
     #[test]
@@ -331,23 +306,18 @@ mod tests {
     }
 
     /// The policy a session runs is the mode's *registered* policy under the
-    /// session's approval mode — per-state grants intact (sdlc writes in
-    /// Execution, not in Planning).
+    /// session's approval mode.
     #[test]
     fn a_session_runs_its_registered_policy_under_its_approval_mode() {
         let registry = ModeRegistry::default_registry();
-        let policy = session_policy(&registry, "sdlc", AgentMode::Sdlc, ApprovalMode::Auto)
-            .expect("sdlc is registered");
-        assert_eq!(policy, SdlcMachine::permission_policy());
-        use sven_machines::machines::sdlc::SdlcState;
-        assert!(
-            policy.allows(&SdlcState::Execution, ToolCapability::WriteFile),
-            "the Execution state writes"
-        );
-        assert!(
-            !policy.allows(&SdlcState::Planning, ToolCapability::WriteFile),
-            "Planning does not"
-        );
+        let policy = session_policy(
+            &registry,
+            "verified-task",
+            AgentMode::Agent,
+            ApprovalMode::Auto,
+        )
+        .expect("verified-task is registered");
+        assert_eq!(policy, VerifiedTaskMachine::permission_policy());
     }
 
     /// The host narrows, never widens: a `plan` session on the reactive
@@ -396,28 +366,28 @@ mod tests {
         }
     }
 
-    /// The registered policy of a mode is its machine's own — pinned for the
+    /// The registered policy of a mode is its machine's own - pinned for the
     /// reactive pair here, per-mode in `sven-machines`.
     #[test]
     fn the_registry_policy_comes_from_the_registration_not_the_name() {
         let mut registry = ModeRegistry::default_registry();
-        // A mode named "chat" with a different machine is that machine's
-        // policy, not what "chat" used to grant: the name carries nothing.
+        // A mode named "custom" with a different machine is that machine's
+        // policy: the name carries nothing.
         registry.register(
-            "chat",
+            "custom",
             Box::new(|| -> Box<dyn sven_hsm::submachine::ErasedMachine> {
-                Box::new(sven_hsm::dispatch::Hsm::new(SdlcMachine::new()))
+                Box::new(sven_hsm::dispatch::Hsm::new(VerifiedTaskMachine::new()))
             }),
-            SdlcMachine::permission_policy(),
+            VerifiedTaskMachine::permission_policy(),
         );
-        let policy = session_policy(&registry, "chat", AgentMode::Agent, ApprovalMode::Auto)
-            .expect("chat is registered");
-        assert_eq!(policy, SdlcMachine::permission_policy());
+        let policy = session_policy(&registry, "custom", AgentMode::Agent, ApprovalMode::Auto)
+            .expect("custom is registered");
+        assert_eq!(policy, VerifiedTaskMachine::permission_policy());
         assert_ne!(
             policy,
             ReactiveAgentMachine::permission_policy(),
-            "what a mode named \"chat\" grants is its machine's, not what the \
-             reactive machine used to grant every unmatched name"
+            "what a mode grants is its machine's, not what the reactive machine \
+             grants every unmatched name"
         );
     }
 }

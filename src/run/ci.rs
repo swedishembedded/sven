@@ -10,7 +10,6 @@ use anyhow::Context;
 
 use crate::cli::{Cli, OutputFormatArg};
 use sven_ci::{find_project_root, CiOptions, CiRunner, OutputFormat};
-use sven_vocab::AgentMode;
 
 /// How long stdin may stay silent before the wait is announced. Long enough
 /// that an ordinary pipe never prints it, short enough that a stuck run is
@@ -149,8 +148,6 @@ pub(crate) async fn run_ci(
     //
     // A run that uses any of those workflow features falls through to `CiRunner`
     // to preserve them; everything else takes the `RuntimeRunner` path.
-    // `sdlc`/`chat` modes always use `RuntimeRunner` (no `CiRunner` path exists).
-    let mode_forces_runtime_runner = matches!(mode, AgentMode::Sdlc | AgentMode::Chat);
 
     // Piped stdin that itself looks like a prior sven conversation document is
     // replayed as history (parsed into prior messages + a trailing pending
@@ -169,8 +166,7 @@ pub(crate) async fn run_ci(
     // `--artifacts-dir`, `--dry-run`, JSON/JSONL/compact output, chat I/O,
     // `--system-prompt-file`, `--output-last-message`, piped JSONL steps or a
     // piped JSON trajectory) live in `CiRunner`; a run using any of them falls
-    // through to preserve those features. `sdlc`/`chat`
-    // modes always use `RuntimeRunner`.
+    // through to preserve those features.
     let workflow_features_absent = cli.file.is_none()
         && matches!(cli.output_format, OutputFormatArg::Conversation)
         && cli.artifacts_dir.is_none()
@@ -193,8 +189,7 @@ pub(crate) async fn run_ci(
         // A goal run writes its trajectory itself (`RuntimeRunnerOptions::output_trace`).
         && (cli.effective_output_trace().is_none() || goal.is_some());
 
-    let runs_on_runtime_runner =
-        load_trace.is_none() && (mode_forces_runtime_runner || workflow_features_absent);
+    let runs_on_runtime_runner = load_trace.is_none() && workflow_features_absent;
     if goal.is_some() && !runs_on_runtime_runner {
         // The workflow runner has no goal run: refuse rather than run the
         // prompt as a plain message and ignore the goal.
@@ -208,14 +203,7 @@ pub(crate) async fn run_ci(
         .into());
     }
     if runs_on_runtime_runner {
-        let kernel_mode = std::env::var("SVEN_MODE").unwrap_or_else(|_| {
-            match mode {
-                AgentMode::Chat => "chat",
-                AgentMode::Sdlc => "sdlc",
-                _ => "agent",
-            }
-            .to_string()
-        });
+        let kernel_mode = std::env::var("SVEN_MODE").unwrap_or_else(|_| "agent".to_string());
         // Resolve the new prompt and any prior history to replay.
         //
         // When stdin is a prior sven conversation document, parse it into

@@ -188,8 +188,6 @@ impl SessionSpec {
 #[must_use]
 pub fn machine_for(mode: AgentMode) -> &'static str {
     match mode {
-        AgentMode::Chat => "chat",
-        AgentMode::Sdlc => "sdlc",
         AgentMode::Agent | AgentMode::Plan | AgentMode::Research => "agent",
     }
 }
@@ -218,14 +216,6 @@ impl std::error::Error for SubmitError {}
 /// could not be made.
 #[derive(Debug, PartialEq, Eq)]
 pub enum RequestError {
-    /// The session's machine does not do this (only the conversational
-    /// machines do); the mode and what was asked are named.
-    Unsupported {
-        /// The machine the session runs.
-        machine: String,
-        /// What was asked, as "cannot `<request>`" reads.
-        request: &'static str,
-    },
     /// The kernel's event queue is closed: the session is over.
     QueueClosed,
 }
@@ -233,9 +223,6 @@ pub enum RequestError {
 impl fmt::Display for RequestError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unsupported { machine, request } => {
-                write!(f, "the {machine} mode cannot {request}")
-            }
             Self::QueueClosed => f.write_str("kernel queue closed"),
         }
     }
@@ -422,13 +409,11 @@ impl SessionController {
             let restore = sven_vocab::goal::GoalCommand::Restore {
                 goal: Box::new(goal),
             };
-            if self.conversational("work toward a goal").is_ok() {
-                let event = sven_hsm::Event::Goal {
-                    command: restore,
-                    awaits_answer: false,
-                };
-                self.session.handle().sink().emit(event).await;
-            }
+            let event = sven_hsm::Event::Goal {
+                command: restore,
+                awaits_answer: false,
+            };
+            self.session.handle().sink().emit(event).await;
         }
         Ok(())
     }
@@ -547,11 +532,8 @@ impl SessionController {
     ///
     /// # Errors
     ///
-    /// [`RequestError::Unsupported`] when the session's machine does not
-    /// compact on request, so nothing would ever answer;
     /// [`RequestError::QueueClosed`] when the session is over.
     pub async fn compact(&self) -> Result<(), RequestError> {
-        self.conversational("compact the conversation")?;
         if self.session.compact().await {
             Ok(())
         } else {
@@ -566,15 +548,12 @@ impl SessionController {
     ///
     /// # Errors
     ///
-    /// [`RequestError::Unsupported`] when the session's machine holds no
-    /// conversation to put it in; [`RequestError::QueueClosed`] when the
-    /// session is over.
+    /// [`RequestError::QueueClosed`] when the session is over.
     pub async fn notify(
         &self,
         notice: sven_vocab::Notice,
         start_turn: bool,
     ) -> Result<(), RequestError> {
-        self.conversational("take a notice")?;
         if self.session.notify(notice, start_turn).await {
             Ok(())
         } else {
@@ -591,15 +570,12 @@ impl SessionController {
     ///
     /// # Errors
     ///
-    /// [`RequestError::Unsupported`] when the session's machine keeps no
-    /// goal, so nothing would ever answer; [`RequestError::QueueClosed`]
-    /// when the session is over.
+    /// [`RequestError::QueueClosed`] when the session is over.
     pub async fn goal(
         &self,
         command: sven_vocab::goal::GoalCommand,
         awaits_answer: bool,
     ) -> Result<(), RequestError> {
-        self.conversational("work toward a goal")?;
         let event = sven_hsm::Event::Goal {
             command,
             awaits_answer,
@@ -609,17 +585,6 @@ impl SessionController {
         } else {
             Err(RequestError::QueueClosed)
         }
-    }
-
-    /// Refuses a request only the conversational machines answer.
-    fn conversational(&self, request: &'static str) -> Result<(), RequestError> {
-        if self.spec.machine == machine_for(AgentMode::Sdlc) {
-            return Err(RequestError::Unsupported {
-                machine: self.spec.machine.clone(),
-                request,
-            });
-        }
-        Ok(())
     }
 
     /// Replaces the conversation with `messages`, for the next turn.
@@ -789,8 +754,6 @@ mod tests {
         for mode in [AgentMode::Agent, AgentMode::Plan, AgentMode::Research] {
             assert_eq!(machine_for(mode), "agent", "{mode}");
         }
-        assert_eq!(machine_for(AgentMode::Chat), "chat");
-        assert_eq!(machine_for(AgentMode::Sdlc), "sdlc");
     }
 
     #[tokio::test]

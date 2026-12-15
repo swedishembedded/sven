@@ -51,7 +51,7 @@ fn ids(c: &sven_turn::prompts::ComposedPrompt) -> Vec<&str> {
 #[test]
 fn the_sections_tile_the_text_that_system_prompt_returns() {
     let root = PathBuf::from("/proj");
-    for mode in [AgentMode::Research, AgentMode::Agent, AgentMode::Sdlc] {
+    for mode in [AgentMode::Research, AgentMode::Agent, AgentMode::Plan] {
         let composed = compose_system_prompt(mode, None, full(&root));
         assert_eq!(composed.text, system_prompt(mode, None, full(&root)));
 

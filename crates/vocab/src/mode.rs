@@ -29,25 +29,15 @@ pub enum AgentMode {
     Plan,
     /// Full agent with read/write tools
     Agent,
-    /// Conversational chat mode (HSM ReactiveAgentMachine in chat mode)
-    Chat,
-    /// Software development lifecycle mode (HSM SdlcMachine)
-    Sdlc,
 }
 
 impl AgentMode {
     /// The mode whose [`Display`](std::fmt::Display) form is `name`.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
-        [
-            Self::Research,
-            Self::Plan,
-            Self::Agent,
-            Self::Chat,
-            Self::Sdlc,
-        ]
-        .into_iter()
-        .find(|mode| mode.to_string() == name)
+        [Self::Research, Self::Plan, Self::Agent]
+            .into_iter()
+            .find(|mode| mode.to_string() == name)
     }
 }
 
@@ -57,8 +47,23 @@ impl std::fmt::Display for AgentMode {
             AgentMode::Research => write!(f, "research"),
             AgentMode::Plan => write!(f, "plan"),
             AgentMode::Agent => write!(f, "agent"),
-            AgentMode::Chat => write!(f, "chat"),
-            AgentMode::Sdlc => write!(f, "sdlc"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A workflow step's `mode=` directive names one of the three modes; the
+    /// removed `chat` and `sdlc` (and any other word) select nothing.
+    #[test]
+    fn a_step_mode_names_research_plan_or_agent_only() {
+        assert_eq!(AgentMode::from_name("research"), Some(AgentMode::Research));
+        assert_eq!(AgentMode::from_name("plan"), Some(AgentMode::Plan));
+        assert_eq!(AgentMode::from_name("agent"), Some(AgentMode::Agent));
+        for removed in ["chat", "sdlc", "Research", ""] {
+            assert_eq!(AgentMode::from_name(removed), None, "{removed}");
         }
     }
 }

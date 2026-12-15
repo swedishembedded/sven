@@ -43,10 +43,8 @@ do.
 | Mode | What the agent can do |
 |------|----------------------|
 | `agent` | Read and write files, run shell commands, use the network. **Default.** |
-| `chat` | The same machine and permissions as `agent`, prompted as a conversational assistant; its sub-agents are read-only. |
 | `research` | Read-only tools: no shell, no file writes. |
 | `plan` | Reads and runs commands, produces a plan; the file-write tools are refused. |
-| `sdlc` | A phased lifecycle: Intake, Discovery, Planning, Execution, Verification, Delivery, with a Recovery path. Writes and shell are available only in the phases that need them. |
 
 Approval is a separate switch. By default (`--approval auto`) every call a mode
 permits runs without asking; `--approval manual` asks you before each call that
@@ -86,19 +84,15 @@ every effect against the session's permission policy, hands it to an executor, a
 records every transition to an append-only audit log, so a session can be replayed
 exactly and tests can assert on whole traces without a model or network.
 
-Executors are the only code that performs I/O. In `agent`, `chat` and each `sdlc`
-phase, an executor runs a model and tool loop: the model streams text and makes
-native tool calls that are executed and fed back. The loop runs inside one
-`CallLlm` effect and reports a single completion event when the step settles; in
-`sdlc` that completion is a structured decision (proceed, need user input, need
-approval, re-deliberate, failed) which drives the next transition.
+Executors are the only code that performs I/O. In `agent`, an executor runs a model and tool loop: the model streams text and
+makes native tool calls that are executed and fed back. The loop runs inside one
+`CallLlm` effect and reports a single completion event when the step settles.
 
 When a question or approval needs a person, the user executor asks in the TUI. With
 nobody there (headless), a question is answered at once with "no user is
 available" and the run continues; manual approval is refused at start-up.
 
-For the design, see the [HSM architecture](internals/hsm-architecture.md), the
-[Deliberation engine](concepts/deliberation.md) and
+For the design, see the [HSM architecture](internals/hsm-architecture.md) and
 [Parallel submachine fan-out](internals/parallel-submachines.md).
 
 ---

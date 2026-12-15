@@ -163,21 +163,17 @@ async fn an_answer_to_another_question_is_refused() {
 }
 
 /// A handler that drops a question without replying does not leave the run
-/// waiting: the machine gets the no-user answer and goes on.
+/// waiting: the question is cancelled and the run goes on.
 #[tokio::test]
-async fn a_question_the_handler_ignores_gets_the_no_user_answer() {
-    let decision =
-        |d: serde_json::Value| vec![ResponseEvent::TextDelta(d.to_string()), ResponseEvent::Done];
-    let model = ScriptedMockProvider::new(vec![
-        decision(serde_json::json!({"status": "need_user_input", "message": "Which database?"})),
-        decision(serde_json::json!({"status": "failed", "message": "stopping"})),
-    ]);
+async fn a_question_the_handler_ignores_is_cancelled_and_the_run_goes_on() {
+    let model = ScriptedMockProvider::new(vec![asks(), concludes()]);
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let model = Recording(model, Arc::clone(&requests));
     let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let seen = Arc::clone(&asked);
     let engine = Engine::builder()
         .model_provider(Arc::new(model))
+        .toolset(Toolset::research())
         .human_gates(move |gate| {
             if let sven_sdk::HumanGate::Question { .. } = gate {
                 seen.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -185,7 +181,7 @@ async fn a_question_the_handler_ignores_gets_the_no_user_answer() {
         })
         .build()
         .expect("an engine builds");
-    let mut agent = engine.agent("sdlc");
+    let mut agent = engine.agent("agent");
     tokio::time::timeout(
         std::time::Duration::from_secs(30),
         agent.send("add a user store"),
@@ -199,8 +195,10 @@ async fn a_question_the_handler_ignores_gets_the_no_user_answer() {
     );
     let requests = requests.lock().unwrap();
     assert!(
-        requests.iter().any(|r| r.contains("No user is available")),
-        "the machine got the no-user answer: {requests:?}"
+        requests
+            .iter()
+            .any(|r| r.contains("Question was cancelled")),
+        "the model was told the question was cancelled: {requests:?}"
     );
 }
 

@@ -79,7 +79,7 @@ mod tests {
             mode_registry().get(UI_TEST_MODE).is_some(),
             cfg!(feature = "android")
         );
-        for mode in ["agent", "chat", "sdlc", "verified-task", "predict"] {
+        for mode in ["agent", "verified-task", "predict"] {
             assert!(mode_registry().get(mode).is_some(), "{mode}");
         }
     }

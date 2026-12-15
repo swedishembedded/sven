@@ -17,7 +17,7 @@
 //!   [`ApprovalMode::Auto`] (the default) nobody is asked: it posts
 //!   `Event::HumanApproved` at once. A tool call never asks under auto - the
 //!   session's policy requires no approval - so what arrives here is a
-//!   decision a machine puts to a person (an SDLC `need_approval`).
+//!   decision a machine puts to a person.
 //! * A question dropped unanswered gets [`sven_vocab::NO_USER_ANSWER`]; an
 //!   approval dropped unanswered is refused, with the reason
 //!   [`GATE_DROPPED`], so the model and a trajectory can tell a lost gate from

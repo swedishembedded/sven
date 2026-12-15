@@ -66,7 +66,7 @@ A session is an agent session and offers no modes (`session/set_mode` is answere
 from the session's next turn.
 
 ACP carries no question from the agent to the client, so an explicit question
-(an SDLC `need_user_input`) is answered at once: "No user is available to
+is answered at once: "No user is available to
 answer this question. Proceed on your best judgement and state the assumption
 you made."
 

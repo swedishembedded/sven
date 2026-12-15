@@ -545,15 +545,6 @@ pub fn compose_system_prompt(
             "You are a capable coding agent.  Complete the task the user asked for, including \
              every todo you created, before ending your turn."
         }
-        AgentMode::Chat => {
-            "You are a conversational assistant. Answer questions and respond naturally to user \
-             messages; the ReactiveAgentMachine drives the chat loop."
-        }
-        AgentMode::Sdlc => {
-            "You are a software development lifecycle agent. You manage the full development \
-             workflow from planning to delivery. The SdlcMachine drives the process through \
-             Intake → Discovery → Planning → Execution → Verification → Delivery phases."
-        }
     };
 
     let project_section = if let Some(root) = ctx.project_root {

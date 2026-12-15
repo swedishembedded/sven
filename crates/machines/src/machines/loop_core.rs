@@ -580,7 +580,7 @@ pub fn on_llm_turn_complete(ctx: &mut Context, event: &Event) -> GeneratingActio
 /// handle decision-level approvals (advancing to the next phase).
 ///
 /// `make_turn` is a closure that builds the continuation `CallLlm` effect.
-/// SDLC phases pass a closure that includes the decision schema; the reactive
+/// A machine may pass a closure that adds its own request fields; the reactive
 /// agent passes a plain `continuation_turn`. Either receives the armed stall
 /// redirect (if any) as part of the state.
 pub fn handle_tool_event<S>(
@@ -642,8 +642,8 @@ pub fn handle_tool_event<S>(
             // must be pure for event-sourced replay to reproduce state. A
             // random id makes the recorded `HumanApproved { approval_id }`
             // fail the guard below on replay, after which the event falls
-            // through to the SDLC phase transition and the replayed machine
-            // advances a phase the original never did.
+            // through to the machine's own transitions and the replayed machine
+            // advances where the original never did.
             let approval_id = ApprovalId::from_uuid(call_id.as_uuid());
             ls.awaiting_tool_approval = Some(approval_id);
             ctx.set_pending_approval(PendingApproval {

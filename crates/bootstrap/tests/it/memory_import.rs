@@ -82,7 +82,7 @@ async fn start_session(home: &Path) {
     let mut config = Config::default();
     config.model.provider = "mock".into();
     config.model.name = "mock-model".into();
-    let (runtime, ..) = RuntimeBuilder::new(Arc::new(config), "chat")
+    let (runtime, ..) = RuntimeBuilder::new(Arc::new(config), "agent")
         .with_runtime_context(RuntimeContext {
             memory_home: Some(home.to_path_buf()),
             ..RuntimeContext::empty()

@@ -11,16 +11,13 @@ mode is for see [Agents and modes](agents.md).
 
 ## Overview
 
-Sven ships six machines. Four are selected by a mode name through the
-[`ModeRegistry`](#the-moderegistry); `TaskMachine` only ever runs as a child of
-`SdlcMachine`, and `UiTestMachine` is registered only when its tool is compiled
-in.
+Sven ships four machines. Three are selected by a mode name through the
+[`ModeRegistry`](#the-moderegistry); `UiTestMachine` is registered only when
+its tool is compiled in.
 
 | Machine | Mode name(s) | Role |
 |---------|--------------|------|
-| [`ReactiveAgentMachine`](#reactiveagentmachine) | `agent`, `reactive`, `chat` | Streaming coding assistant; one turn per user message |
-| [`SdlcMachine`](#sdlcmachine) | `sdlc` | Software-development lifecycle; drives many turns across phases |
-| [`TaskMachine`](#taskmachine) | none (child of `SdlcMachine`) | One-shot worker for a single decomposed plan task |
+| [`ReactiveAgentMachine`](#reactiveagentmachine) | `agent`, `reactive` | Streaming coding assistant; one turn per user message |
 | [`PredictMachine`](#predictmachine) | `predict` | One schema-constrained, tool-free turn per message (SDK) |
 | [`VerifiedTaskMachine`](#verifiedtaskmachine) | `verified-task` | Attempts a task that an external verifier grades (`sven task run`) |
 | [`UiTestMachine`](#uitestmachine) | `ui-test` (`android` feature) | Runs a fixed list of UI test steps on an Android device (`sven agent-dispatch`) |
@@ -33,7 +30,7 @@ Every machine obeys the same rules:
   `PermissionPolicy`, executes allowed effects on separate tasks, and posts
   result `Event`s back into the queue.
 - The machines that let the model call tools (`ReactiveAgentMachine`,
-  `SdlcMachine`, `TaskMachine`, `VerifiedTaskMachine`) share the
+  `VerifiedTaskMachine`) share the
   [loop core](#the-shared-loop-core) for the in-state model-and-tool loop.
   There are no separate "running tools" or "awaiting approval" states: a state
   emits `CallTool` effects and stays where it is until the results arrive, so
@@ -134,9 +131,6 @@ Every `CallLlm` request carries `kind = "turn"` and is handled by
   all carry it, because a reply can still be followed by a clarification
   question, a transient retry or a goal's next step.
 
-The request fields are described in the
-[Deliberation Engine](deliberation.md#the-turnrequest).
-
 ---
 
 ## Tool Capability Buckets
@@ -165,7 +159,7 @@ What a state allows runs without anyone being asked unless the session runs
 under **manual approval**, which is selected with `--approval manual` on the
 interactive TUI. The default is `--approval auto`.
 
-| Approval mode | Tool calls | A machine's own decision approval (`SdlcMachine` `need_approval`) |
+| Approval mode | Tool calls | A decision a machine puts to a person |
 |---------------|------------|--------------------------------------------------------------------|
 | `auto` (default) | Every call the mode and state allow runs; nobody is asked | Approved at once by `UserExecutor` |
 | `manual` | Every call whose capability is not read-only is put to the user, one call at a time, and runs only after a `HumanApproved` for that very call | Put to the user |
@@ -179,7 +173,7 @@ Under manual approval a `shell` call is not asked about when its command matches
 
 ## ReactiveAgentMachine
 
-Used by modes `agent`, `reactive` and `chat`
+Used by modes `agent` and `reactive`
 (`crates/machines/src/machines/reactive_agent.rs`).
 
 ### State Hierarchy
@@ -303,265 +297,6 @@ UserMessage("fix the bug")
 
 ---
 
-## SdlcMachine
-
-Used by mode `sdlc` (`crates/machines/src/machines/sdlc/`). Every phase is a
-*deliberation*: one instruction on the phase's own conversation thread, a
-phase-scoped tool subset, and a structured decision that picks the transition.
-The [Deliberation Engine](deliberation.md) page explains the model-facing side;
-this section is the transition reference.
-
-### State Hierarchy
-
-```
-Top (root, never active leaf)
-├── Idle          <- waits for the first UserMessage
-├── Intake        <- classify the request; clarify or confirm scope
-├── Discovery     <- read-only exploration of the project
-├── Planning      <- produce a plan and get it approved
-├── Execution     <- implement the plan (write/shell tools); may fan out
-├── Verification  <- independent build and test run
-├── Delivery      <- summarise and get sign-off
-├── Recovery      <- diagnose a failure; retry or give up
-├── Done          <- terminal: work delivered
-├── Failed        <- terminal: unrecoverable
-└── Cancelled     <- terminal: user cancelled
-```
-
-All states are flat children of `Top`. `Top` handles `UserCancelled` for every
-non-terminal state by moving to `Cancelled`. Terminal states ignore all events.
-
-### Permission Policy (per state)
-
-| Capability | `Idle` | `Intake` | `Discovery` | `Planning` | `Execution` | `Verification` | `Delivery` | `Recovery` |
-|------------|--------|----------|-------------|------------|-------------|----------------|------------|------------|
-| `ReadFile` | yes | yes | yes | yes | yes | yes | yes | yes |
-| `GitOperation` | - | - | yes | yes | yes | - | yes | - |
-| `WriteFile` | - | - | - | - | yes | - | - | - |
-| `ExecuteShell` | - | - | - | - | yes | yes | - | - |
-| `SpawnChild` | - | - | - | - | yes | - | - | - |
-| `NetworkAccess`, `DeleteFile`, `ControlDevice` | - | - | - | - | - | - | - | - |
-
-A call outside the current state's set is answered with `ToolFailed`
-("permission denied") and never reaches the tool.
-
-### Threads, Tools and Round Budgets (per phase)
-
-| Phase | Thread | Tool subset | Max tool rounds |
-|-------|--------|-------------|-----------------|
-| `Intake` | `intake` | `read_file`, `find_file`, `grep` | 6 |
-| `Discovery` | `discovery` | `read_file`, `find_file`, `grep` | 20 |
-| `Planning` | `planning` | `read_file`, `find_file`, `grep` | 16 |
-| `Execution` | `execution` | `read_file`, `find_file`, `grep`, `write_file`, `edit_file`, `shell` | 40 |
-| `Verification` | `verification` | `read_file`, `find_file`, `grep`, `shell` | 20 |
-| `Delivery` | `delivery` | `read_file`, `find_file`, `grep` | 12 |
-| `Recovery` | `recovery` | `read_file`, `find_file`, `grep` | 12 |
-| `TaskMachine` child | `task` | same as `Execution` | 40, lowered to `agent.max_tool_rounds` when that is smaller |
-
-A model that exhausts a phase's round budget is told to stop calling tools and
-answer; that answer is then parsed as the phase's decision like any other.
-
-### Decision Schema
-
-Every phase asks the model to answer with a JSON object (all fields except
-`status` are optional):
-
-```json
-{
-  "status": "proceed | need_user_input | need_approval | need_tools | failed",
-  "summary": "one-sentence summary",
-  "message": "user-facing text",
-  "questions": ["clarifying questions"],
-  "approval_prompt": "what the developer is asked to approve",
-  "payload": { }
-}
-```
-
-The machine maps `status` to a transition:
-
-| `status` | Transition |
-|----------|------------|
-| `proceed` | store the phase result; advance to the next phase |
-| `need_user_input` | emit `AskUser` (built from `message` and `questions`); stay in the phase |
-| `need_approval` | store the phase result; emit `RequestHumanApproval` (capability `GitOperation`); stay until the answer |
-| `need_tools` | emit another continuation `CallLlm`; stay in the phase |
-| `failed` | go to `Recovery` |
-
-Parsing is fail-safe. A missing or unknown `status` counts as `failed`, text that
-is not parseable as a JSON object sends the phase to `Recovery`, and a model that
-wraps the JSON in code fences or prose is tolerated.
-
-### State Transitions
-
-#### `Idle`
-
-| Event | -> State | Effects emitted |
-|-------|----------|-----------------|
-| `UserMessage { text }` | `Intake` | - (stores `user_request`; `Intake` issues its `CallLlm` on entry) |
-| _(any other)_ | `Top` (super) | - |
-
-#### Standard phases: `Intake`, `Discovery`, `Planning`, `Verification`, `Delivery`
-
-| Event | Condition | -> State | Effects emitted |
-|-------|-----------|----------|-----------------|
-| `Internal(Entry)` | - | _(stay)_ | `CallLlm` with the phase's instruction |
-| `LlmTurnComplete`, tool calls | within budget | _(stay)_ | one `CallTool` per call |
-| `LlmTurnComplete`, no tool calls | `status` per the schema table | see above | see above |
-| `ToolSucceeded` / `ToolFailed` | last pending call | _(stay)_ | continuation `CallLlm` with the decision schema |
-| `ToolApprovalRequired` | - | _(stay)_ | `RequestHumanApproval` for the call |
-| `HumanApproved` | for a held tool call | _(stay)_ | `CallTool` for the held call |
-| `HumanApproved` | for the phase decision | next phase | - |
-| `HumanRejected` | for a held tool call | _(stay)_ | continuation `CallLlm` |
-| `HumanRejected` | for the phase decision | see table below | see table below |
-| `UserMessage { text }` | - | _(stay)_ | follow-up `CallLlm` carrying the answer |
-| `LlmFailed`, `EffectFailed` | - | `Recovery` | - |
-
-| Phase | `proceed` / approved target | Rejected decision approval |
-|-------|-----------------------------|----------------------------|
-| `Intake` | `Discovery` | stay; revision turn |
-| `Discovery` | `Planning` | `Recovery` |
-| `Planning` | `Execution` | stay; revision turn |
-| `Verification` | `Delivery` | `Recovery` |
-| `Delivery` | `Done` | stay; revision turn |
-
-The phase prompts steer the model so the approval gates fall where a person
-should decide: `Intake` asks for confirmation of the scope, `Planning` asks for
-approval of the plan, and `Delivery` asks for acceptance of the delivered work.
-`Discovery` and `Verification` normally answer `proceed` (or `failed`).
-Under `--approval auto` (the default) the kernel approves these gates at once;
-under `--approval manual` they go to the user. Headless runs are always auto.
-
-#### `Execution`
-
-| Event | Condition | -> State | Effects emitted |
-|-------|-----------|----------|-----------------|
-| `Internal(Entry)` | plan has 2 or more tasks and a child spawner is installed | _(stay)_ | one `InstantiateSubmachine` per task |
-| `Internal(Entry)` | otherwise | _(stay)_ | `CallLlm` with the execution instruction |
-| `Internal(SubmachineCompleted)` | children still running | _(stay)_ | - |
-| `Internal(SubmachineCompleted)` | last child done | _(stay)_ | follow-up `CallLlm` listing every child's summary, asking the model to integrate and confirm |
-| `LlmTurnComplete`, no tool calls | `proceed` | `Verification` | - |
-| `HumanApproved` | - | _(stay)_ | follow-up `CallLlm` ("Approved. Continue implementing.") |
-| `HumanRejected` | decision approval | `Recovery` | - |
-| `LlmFailed`, `EffectFailed` | - | `Recovery` | - |
-
-Other events (tool results, `UserMessage`, the remaining `status` values) behave
-as in the standard phases. A task list entry in the plan's `payload.tasks` is a
-string or an object with a `title`, `task` or `description` field (the planning
-prompt asks for `{"id", "description"}` objects). Fan-out is described in
-[Parallel Submachine Fan-out](../internals/parallel-submachines.md).
-
-#### `Recovery`
-
-`Recovery` diagnoses the failure that sent the machine there. `to_recovery`
-records the failing phase as `failed_phase` and the reason as `failure_context`.
-
-| Event | Condition | -> State | Effects emitted |
-|-------|-----------|----------|-----------------|
-| `Internal(Entry)` | recovery counter 1 to 3 | _(stay)_ | `CallLlm` with the failure context |
-| `Internal(Entry)` | recovery counter above 3 | `Failed` | - |
-| `LlmTurnComplete`, no tool calls | `proceed` | the failed phase | - (the phase starts over from its entry) |
-| `LlmTurnComplete`, no tool calls | `need_user_input` | _(stay)_ | `AskUser` |
-| `LlmTurnComplete`, no tool calls | any other status, or unparseable | `Failed` | - |
-| `LlmTurnComplete`, tool calls | within budget | _(stay)_ | one `CallTool` per call |
-| `LlmTurnComplete`, tool calls | over budget | `Failed` | - |
-| `UserMessage { text }` | - | _(stay)_ | follow-up `CallLlm` |
-| `LlmFailed`, `EffectFailed` | - | `Failed` | - |
-
-The recovery counter is the context's `retry_counters["recovery"]`. It counts
-entries over the whole session and is never reset, so one session recovers at
-most three times in total (`MAX_RECOVERY`).
-
-#### Terminal states
-
-| State | Reached by |
-|-------|------------|
-| `Done` | `Delivery` accepted |
-| `Failed` | `Recovery` gave up or exhausted its counter |
-| `Cancelled` | `UserCancelled` in any non-terminal state |
-
-### Round-Trip Trace
-
-```
-UserMessage("add JSON logging")
-  -> [Idle] -> Intake                       (user_request stored)
-  -> [Intake/entry] + CallLlm(thread="intake")
-  <- LlmTurnComplete(tool_calls=[{read_file, "Cargo.toml"}])
-  -> [Intake] + CallTool(A, read_file)
-  <- ToolSucceeded(A)
-  -> [Intake] + CallLlm(thread="intake")
-  <- LlmTurnComplete(text='{"status":"need_approval","approval_prompt":"Add JSON logging to X?"}')
-  -> [Intake] + RequestHumanApproval(GitOperation)
-  <- HumanApproved
-  -> [Intake] -> Discovery + CallLlm(thread="discovery")
-  <- LlmTurnComplete(text='{"status":"proceed",...}')
-  -> [Discovery] -> Planning + CallLlm(thread="planning")
-  <- LlmTurnComplete(text='{"status":"need_approval","payload":{"tasks":[...]}}')
-  -> [Planning] + RequestHumanApproval
-  <- HumanApproved
-  -> [Planning] -> Execution               (write/shell tool rounds in-state)
-  <- LlmTurnComplete(text='{"status":"proceed",...}')
-  -> [Execution] -> Verification -> Delivery
-  <- LlmTurnComplete(text='{"status":"need_approval",...}')
-  <- HumanApproved
-  -> [Delivery] -> Done
-```
-
----
-
-## TaskMachine
-
-A one-shot child run started by `SdlcMachine` in `Execution` to implement a single
-decomposed task (`crates/machines/src/machines/sdlc/task.rs`). It runs in its own
-kernel with a fresh `Context`, so its thread and facts are isolated from the parent.
-
-### State Hierarchy
-
-```
-Top (root)
-├── Run  <- the task's turn loop, tool calls and any wait for a person
-└── Done <- terminal; the result is stored in the context fact "out"
-```
-
-### Permission Policy
-
-None of its own. The child runs under the contract its parent's state hands down
-(what the parent's policy allows in `Execution`), narrowed by the spawner to
-`ReadFile`, `WriteFile`, `ExecuteShell`, `GitOperation` and `NetworkAccess`. A
-task never holds `SpawnChild`. A call outside the contract resolves as
-`ToolFailed`. See [Parallel Submachine Fan-out](../internals/parallel-submachines.md).
-
-### State Transitions
-
-| Event | Condition | -> State | Effects emitted |
-|-------|-----------|----------|-----------------|
-| `Internal(Entry)` | - | _(stay)_ | `CallLlm` on thread `task` with the task text |
-| `LlmTurnComplete`, no tool calls | `proceed`, `need_tools` or `failed` | `Done` | - (`ok` is true only for `proceed`) |
-| `LlmTurnComplete`, no tool calls | `need_user_input` / `need_approval`, parent's gates reachable | _(stay)_ | `AskUser` / `RequestHumanApproval` |
-| `LlmTurnComplete`, no tool calls | `need_user_input` / `need_approval`, no gates | `Done` | - (`ok: false`, summary says a person was needed) |
-| `LlmTurnComplete`, no tool calls | unparseable | `Done` | - (`ok: false`) |
-| `LlmTurnComplete`, tool calls | within budget | _(stay)_ | one `CallTool` per call |
-| `LlmTurnComplete`, tool calls | over budget | `Done` | - (`ok: false`, "max tool rounds reached") |
-| `ToolSucceeded` / `ToolFailed` / `ToolApprovalRequired` | - | _(stay)_ | as in the loop core |
-| `UserMessage` | task was waiting for an answer | _(stay)_ | follow-up `CallLlm` |
-| `HumanApproved` | - | _(stay)_ | follow-up `CallLlm` |
-| `HumanRejected` | - | `Done` | - (`ok: false`) |
-| `LlmFailed`, `EffectFailed` | - | `Done` | - (`ok: false`) |
-
-### Result format (`out`)
-
-```json
-{
-  "task":    "implement the read_file tool",
-  "summary": "Added read_file.rs and registered it in the registry",
-  "ok":      true,
-  "payload": { }
-}
-```
-
-The parent harvests it from `SubmachineCompleted { result }`.
-
----
-
 ## PredictMachine
 
 Mode `predict` (`crates/machines/src/machines/predict.rs`) runs one
@@ -651,8 +386,7 @@ Its policy allows `ReadFile` and `ControlDevice` and asks no approval, so
 
 ## The Shared Loop Core
 
-`ReactiveAgentMachine`, `SdlcMachine`, `TaskMachine` and `VerifiedTaskMachine`
-compose `machines::loop_core` instead of duplicating the model-and-tool loop
+`ReactiveAgentMachine` and `VerifiedTaskMachine` compose `machines::loop_core` instead of duplicating the model-and-tool loop
 (`crates/machines/src/machines/loop_core.rs`).
 
 | Helper | Purpose |
@@ -666,7 +400,7 @@ compose `machines::loop_core` instead of duplicating the model-and-tool loop
 
 | Variant | Condition | Machine action |
 |---------|-----------|----------------|
-| `FinalAnswer` | no tool calls, non-empty text | end the turn: `Idle` (reactive), parse the decision (SDLC, task) |
+| `FinalAnswer` | no tool calls, non-empty text | end the turn: `Idle` (reactive) |
 | `CallTools` | tool calls, round within budget | emit the `CallTool` effects; stay |
 | `EmptyTurn` | no tool calls, empty text | emit a nudge `CallLlm`; stay |
 | `MaxRoundsReached` | tool calls over budget, or more than 3 consecutive empty turns | emit a wrap-up `CallLlm` without tools; stay |
@@ -705,8 +439,7 @@ tool:
 
 | Mode string | Machine | Registered policy |
 |-------------|---------|-------------------|
-| `agent`, `reactive`, `chat` | `ReactiveAgentMachine` | read, write, network, git, shell in every state |
-| `sdlc` | `SdlcMachine` | per-state, see [above](#permission-policy-per-state) |
+| `agent`, `reactive` | `ReactiveAgentMachine` | read, write, network, git, shell in every state |
 | `verified-task` | `VerifiedTaskMachine` | as described above |
 | `predict` | `PredictMachine` | nothing |
 
@@ -721,10 +454,10 @@ approval mode.
 
 ### How a mode name is chosen
 
-- Interactive and headless sessions: `--mode` takes `research`, `plan`, `agent`
-  (default), `chat` or `sdlc`. `sdlc` runs `SdlcMachine`, `chat` runs the `chat`
-  mode, and `agent`, `plan` and `research` all run the `agent` machine. `plan` and
-  `research` differ only by the host removing `WriteFile`.
+- Interactive and headless sessions: `--mode` takes `research`, `plan` or
+  `agent` (default); all three run the `agent` machine. `plan` and `research`
+  differ only by the host removing `WriteFile`. (`chat` and `sdlc` were
+  removed.)
 - A headless run reads `SVEN_MODE` as the kernel mode name and so can select any
   registered mode, such as `verified-task`.
 - `sven task run` selects `verified-task`, `sven agent-dispatch` selects `ui-test`,
@@ -742,18 +475,11 @@ Kernel runtime ------------------------------------------------+
    |                                                           |
    |  dispatches the event to the machine the mode selected    |
    v                                                           |
-ReactiveAgentMachine          SdlcMachine                      |
-  Top -> Session                Top (flat)                     |
-    Idle                          Idle                         |
-    Generating                    Intake                       |
-    (tool loop in-state)          Discovery                    |
-                                  Planning                     |
-                                  Execution --InstantiateSubmachine--> TaskMachine
-                                  Verification                 |        (child kernel)
-                                  Delivery                     |          Run -> Done
-                                  Recovery                     |
-                                  Done / Failed / Cancelled    |
-   |
+ReactiveAgentMachine                                       |
+  Top -> Session                                           |
+    Idle                                                   |
+    Generating                                             |
+    (tool loop in-state)                                   |
    |  returns Vec<Effect>
    v
 PermissionPolicy (CallTool is classified per call)

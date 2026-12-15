@@ -231,8 +231,8 @@ impl ToolRegistry {
 
     /// Produce schemas only for the named subset of tools.
     ///
-    /// Used by the SDLC deliberation engine to give each state a *state-scoped*
-    /// tool subset (e.g. discovery may read/grep but not write).  Unknown names
+    /// Used by a machine to give each state a *state-scoped* tool subset
+    /// (e.g. one state may read/grep but not write).  Unknown names
     /// are silently skipped so a state can request a superset without erroring.
     /// Ordering follows `schemas_filtered`: core tools first (sorted), then
     /// MCP tools (sorted), preserving stable cache breakpoints.

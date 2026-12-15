@@ -14,7 +14,6 @@ use sven_frontend::agent::AgentRequest;
 use sven_machines::AgentEvent;
 use sven_model::Message;
 use sven_vocab::goal::{GoalCommand, GoalUpdate};
-use sven_vocab::AgentMode;
 
 use crate::app::App;
 use crate::chat::segment::ChatSegment;
@@ -26,11 +25,6 @@ impl App {
     /// goal's end for one that does. While busy it only changes what
     /// follows, and ends nothing.
     pub(crate) async fn goal_command(&mut self, command: GoalCommand) {
-        if self.session.mode == AgentMode::Sdlc {
-            self.agent.notice =
-                Some("warning: the sdlc mode keeps no goal; switch with /mode agent first".into());
-            return;
-        }
         let Some(tx) = self.agent.tx.clone() else {
             return;
         };

@@ -61,7 +61,7 @@ tiers unless an edge is listed there.
 |-------|---------|
 | `sven-hsm` | Pure HSM dispatch (Super walk + LCA), typed `Effect`/`Event`, `PermissionPolicy`, audit, replay, outward observation plane |
 | `sven-kernel` | tokio Active Object runtime that drives a `sven-hsm` machine: `Runtime`/`ErasedRuntime`, `EffectExecutor`, `ChildSpawner`, `Clock` |
-| `sven-machines` | Pure `Machine` impls: `ReactiveAgentMachine`, `SdlcMachine`, `TaskMachine`, `UiTestMachine`, `VerifiedTaskMachine`; `ModeRegistry`; shared `loop_core` |
+| `sven-machines` | Pure `Machine` impls: `ReactiveAgentMachine`, `UiTestMachine`, `VerifiedTaskMachine`; `ModeRegistry`; shared `loop_core` |
 | `sven-executors` | Effect executors (the only I/O layer): turn, tool, user, timer, audit, internal, verify, composite; the `ThreadStore` |
 | `sven-turn` | Turn primitives: `stream_turn`, context compaction, tool-argument JSON repair, system-prompt assembly |
 | `sven-vocab` | Shared data vocabulary (`ToolCall`, `ToolOutput`, `SessionEvent`, ...); zero sven deps |

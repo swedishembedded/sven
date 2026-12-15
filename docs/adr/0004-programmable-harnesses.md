@@ -1,4 +1,4 @@
-# ADR 0004: Programmable harnesses — YAML agent definitions that compile through the HSM kernel
+# ADR 0004: Programmable harnesses - YAML agent definitions that compile through the HSM kernel
 
 ## Status
 
@@ -13,8 +13,8 @@ the authorization model described here remain.
 ADR 0001 deleted the graph-machine DSL and recorded a revisit trigger: a
 **shipping requirement for user-authored, non-Rust-authored control flow**.
 That requirement has arrived. Teams building on the sven SDK want to define,
-review, version, test and ship complete agent harnesses — multi-step programs
-of model calls, tool calls, verifiers and child delegation — as data, without
+review, version, test and ship complete agent harnesses - multi-step programs
+of model calls, tool calls, verifiers and child delegation - as data, without
 recompiling sven or writing a Rust `Machine` impl for each one. The concrete
 drivers:
 
@@ -22,7 +22,7 @@ drivers:
   review YAML; they cannot subclass `Machine`.
 - A harness definition must be **a reviewable artifact**: diffable in git,
   hash-pinned at run time, validatable offline (`sven harness validate`) and
-  testable standalone against mock models — none of which is true of a
+  testable standalone against mock models - none of which is true of a
   compiled `Machine` impl.
 - The same harness definition must run unchanged against a local model, a
   mock model in CI and a frontier model in production, with authorization
@@ -45,12 +45,12 @@ kernel**. There is no second execution engine, no second event vocabulary, no
 second policy evaluator and no second tool-dispatch path. A YAML harness
 document is parsed and compiled by `sven-harness-spec` into a deterministic,
 content-hashed `HarnessPlan`; `sven-harness-runtime` implements one generic
-`Machine` — `HarnessMachine` over a fixed `HarnessState` hierarchy — that
+`Machine` - `HarnessMachine` over a fixed `HarnessState` hierarchy - that
 interprets the plan by emitting the kernel's existing typed `Effect`s and
 consuming the kernel's existing `Event`s, exactly as the hardcoded machines
 do. The kernel, the active-object runtime, the executors and the permission
 checker are all reused untouched; a harness gains nothing at a trust boundary
-that `sdlc` or `verified-task` does not already have.
+that `verified-task` does not already have.
 
 ### The two crates, and the dependency wall
 
@@ -58,13 +58,13 @@ that `sdlc` or `verified-task` does not already have.
   document format, its typed AST (`HarnessSpec`, `StepSpec` with twelve
   primitives), the expression/template system, static validation, and the
   compiler to `HarnessPlan` with a canonical content digest. It knows nothing
-  about models, tools, the kernel, or execution — it is a pure data-plus-
+  about models, tools, the kernel, or execution - it is a pure data-plus-
   compiler crate, testable with no I/O.
 - **`sven-harness-runtime`** (machines tier, depends on `sven-hsm` +
   `sven-vocab` only): `HarnessMachine`, durable run state, primitive dispatch
   to kernel effects, child-run contracts, correlation and outcomes. It is
   forbidden (by `architecture.toml`) from depending on any model, tool,
-  turn or executor crate — the same `[[forbidden]]` wall sven-machines sits
+  turn or executor crate - the same `[[forbidden]]` wall sven-machines sits
   behind.
 
 ### The language
@@ -81,8 +81,8 @@ behavior, authorization rules, structured tracing, unit and integration tests,
 and a runnable sample.
 
 Expressions are a small, explicitly-bounded grammar over run inputs, step
-results and the transcript — string interpolation (`{{ path.to.value }}`)
-plus comparisons and boolean combinators — with no user-defined functions;
+results and the transcript - string interpolation (`{{ path.to.value }}`)
+plus comparisons and boolean combinators - with no user-defined functions;
 the `transform` primitive runs sandboxed WASM helpers for anything richer
 (versioned ABI, no filesystem or network, fuel- and memory-capped).
 
@@ -115,7 +115,7 @@ surfaces an explicit indeterminate outcome instead of re-running itself.
 
 Registration becomes policy-bearing: `MachineRegistration { factory, policy }`
 in the `ModeRegistry`, removing `mode_policy.rs`'s unknown-mode fallback to
-the reactive policy — an unregistered mode is a construction error, never a
+the reactive policy - an unregistered mode is a construction error, never a
 silent grant. A harness session's effective permissions are the intersection
 `P_host ∩ P_machine ∩ P_harness ∩ P_parent`, evaluated against the plan's
 declared capabilities; a harness may narrow what its delegate children inherit
@@ -125,13 +125,13 @@ a new one.
 ### What this deliberately is not
 
 - Not a second engine: the kernel dispatches, executors perform I/O, the
-  permission checker gates — all as before.
-- Not a replacement for native Rust machines: `sdlc`, `verified-task`,
+  permission checker gates - all as before.
+- Not a replacement for native Rust machines: `verified-task`,
   `reactive_agent`, `predict` and friends stay; a harness *delegates* to them
   through the existing child-run mechanism.
 - Not a general-purpose programming language: no loops beyond bounded retry,
   no unbounded recursion, no arbitrary code outside the WASM `transform`
-  sandbox, no dynamic step dispatch — the compiler rejects unbounded cycles
+  sandbox, no dynamic step dispatch - the compiler rejects unbounded cycles
   and dangling targets up front.
 - Not an RL/evaluation substrate: no reward signal, no training loop.
 
@@ -158,7 +158,7 @@ a new one.
 ## Revisit trigger
 
 Revisit if a harness requirement cannot be expressed as one of the twelve
-primitives composed with delegation and WASM transforms — the correct next
+primitives composed with delegation and WASM transforms - the correct next
 step is then a *typed* extension to the `StepSpec` enum plus its full-stack
 checklist, never an interpreter escape hatch that bypasses the kernel's
 effect, permission or audit planes.

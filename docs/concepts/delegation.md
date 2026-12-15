@@ -233,8 +233,8 @@ A `task` sub-agent never holds more than the session that started it:
 
 - It runs in an ACP mode whose own policy - what its tools do without asking
   included - stays within what the parent may do in every state: an `agent`
-  session may start any child, a `research`, `plan` or `chat` session only
-  `research`/`plan` children, and an SDLC session none. If the child will not
+  session may start any child, a `research` or `plan` session only
+  `research`/`plan` children. If the child will not
   switch to that mode, it is stopped rather than left in its default mode.
 - A permission request it sends is held to what the parent may do: the
   request names the capability the sub-agent classed the call under (a

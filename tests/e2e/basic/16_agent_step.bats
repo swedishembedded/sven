@@ -66,8 +66,8 @@ teardown() {
 }
 
 @test "16.06 --mode selects the machine and is remembered" {
-    sven_mock agent step --state "${STATE_DIR}/a.json" --mode chat "ping" >/dev/null
-    run grep -q '"mode":"chat"' "${STATE_DIR}/a.json"
+    sven_mock agent step --state "${STATE_DIR}/a.json" --mode reactive "ping" >/dev/null
+    run grep -q '"mode":"reactive"' "${STATE_DIR}/a.json"
     [ "${status}" -eq 0 ]
 }
 

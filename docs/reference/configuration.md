@@ -290,7 +290,7 @@ model:
 # ── Agent ──────────────────────────────────────────────────────────────────
 
 agent:
-  # Mode of a run without --mode: research, plan, agent, chat or sdlc.
+  # Mode of a run without --mode: research, plan or agent.
   default_mode: agent
 
   # Maximum number of tool-call rounds before sven stops and reports.
@@ -352,8 +352,8 @@ agent:
   # The run ends with exit code 124. The default is four hours.
   max_run_timeout_secs: 14400
 
-  # Wall-clock budget of each child agent run (a `task` sub-agent, a parallel
-  # SDLC task), in seconds (0 = no limit).
+  # Wall-clock budget of each child agent run (a `task` sub-agent, a
+  # harness child), in seconds (0 = no limit).
   child_run_timeout_secs: 3600
 
   # Whether the agent is offered `plan_tasks` (off | plan) and the bounds of
@@ -781,7 +781,7 @@ Controls the agent's autonomy and defaults.
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `default_mode` | `"agent"` | The mode of an interactive or headless run that gets no `--mode`: `research`, `plan`, `agent`, `chat` or `sdlc` |
+| `default_mode` | `"agent"` | The mode of an interactive or headless run that gets no `--mode`: `research`, `plan` or `agent` |
 | `max_tool_rounds` | `200` | Maximum autonomous tool-call rounds before stopping |
 | `max_completion_tokens` | none | Most completion (output) tokens, reasoning included, that all model completions of the run may produce together; see [Run budget](#run-budget) |
 | `max_turns` | none | Most model completions of the run; see [Run budget](#run-budget) |
@@ -804,7 +804,7 @@ Controls the agent's autonomy and defaults.
 | `transient_retry_delay_ms` | `5000` | Pause before the first such repeat; each next pause is three times longer |
 | `max_step_timeout_secs` | `0` | Wall-clock limit of one headless workflow step; `0` = no limit. `--step-timeout` overrides it |
 | `max_run_timeout_secs` | `14400` (4 hours) | Wall-clock limit of a whole headless run, covering every wait in it: model, tools, approvals and questions. The run ends with exit code `124`. `0` = no limit. `--run-timeout` overrides it; see [CI pipeline](../guides/headless.md#timeouts). While a limit applies, each model request ends with a line stating the minutes used and left |
-| `child_run_timeout_secs` | `3600` | Wall-clock budget of each child agent run (a parallel SDLC task, a `task` sub-agent); the child is stopped when it runs out. `0` = no limit |
+| `child_run_timeout_secs` | `3600` | Wall-clock budget of each child agent run (a harness child, a `task` sub-agent); the child is stopped when it runs out. `0` = no limit |
 | `profile` | `default` | `compact` sends a fixed short system prompt and the compact definitions of `read_file`, `write_file` and `shell`, with no other built-in tool, no MCP server and no skills, memory or project knowledge, and records `compact/3` in the trajectory; see [Run profiles](../guides/run-profiles.md). `--profile` overrides it |
 | `orchestration` | `off` | `plan` offers the agent `plan_tasks`, which runs a task graph it submits as parallel isolated sub-agents; see [Orchestration](../concepts/orchestration.md). `--orchestration` overrides it |
 | `orchestration_max_parallel` | `4` | Most `plan_tasks` children running at once |

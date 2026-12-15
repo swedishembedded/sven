@@ -39,7 +39,7 @@ result `Event`s back into the queue. This gives deterministic, auditable,
 testable control flow with intelligence injected at well-defined points.
 
 > **Where does the LLM "decide to call a tool"?** In the **unified
-> kernel-mediated model** (both `ReactiveAgentMachine` and `SdlcMachine`), the
+> kernel-mediated model** (`ReactiveAgentMachine`), the
 > model *proposes* tool calls inside a single streaming pass run by `TurnExecutor`
 > (`kind: "turn"`). Those proposals are returned as `ProposedToolCall`s in
 > `Event::LlmTurnComplete`; the machine emits one `Effect::CallTool` per proposal;
@@ -165,13 +165,13 @@ asked about again. A `PermissionPolicy` is assembled with a builder
 A session's **approval mode** (`sven_vocab::ApprovalMode`, set with
 `RuntimeBuilder::with_approval_mode`) decides which of the two it runs:
 
-| Mode | Tool calls | A machine's decision approval (SDLC `need_approval`) |
-|------|------------|------------------------------------------------------|
+| Mode | Tool calls | A decision a machine puts to a person |
+|------|------------|---------------------------------------|
 | `auto` (default) | every call the mode allows runs; nothing is asked | the `UserExecutor` approves it at once |
 | `manual` | every call that is not read-only goes to the session's approval channel, one call at a time | goes to the approval channel |
 
 Either way the mode's policy decides what may run at all: approval only
-narrows it. The mode is carried to children - an SDLC task child's policy is
+narrows it. The mode is carried to children - a harness child's policy is
 the parent's narrowed and its `UserExecutor` shares the parent's approval
 mode; a `task` sub-agent's contract carries it, so the parent answers the
 child's permission requests from it (`task_tool::session::answer_permission`).
@@ -375,8 +375,7 @@ mode string and builds an `ErasedRuntime` around it.
 
 | Mode string | Machine | Registered by |
 |-------------|---------|---------------|
-| `"agent"`, `"reactive"`, `"chat"` | `ReactiveAgentMachine` | `ModeRegistry::default_registry()` |
-| `"sdlc"` | `SdlcMachine` | `default_registry()` |
+| `"agent"`, `"reactive"` | `ReactiveAgentMachine` | `ModeRegistry::default_registry()` |
 | `"verified-task"` | `VerifiedTaskMachine` | `default_registry()` |
 | `"predict"` | `PredictMachine` | `default_registry()` |
 | `"ui-test"` | `UiTestMachine` | `sven_bootstrap::mode_registry()`, with the `android` feature |
@@ -387,21 +386,18 @@ that does not exist. The full state and transition tables of every machine are i
 the [State Machine Reference](../concepts/state-machines.md).
 
 All modes use `TurnExecutor` (`kind: "turn"`) as the single LLM call engine.
-`SdlcMachine` parses a structured JSON decision from the final tool-free text of
-each phase.
 
 How a mode string is chosen:
 
-1. `--mode` takes `research`, `plan`, `agent` (default), `chat` or `sdlc`. The
-   frontend maps it to a kernel mode (`chat` runs `chat`, `sdlc` runs `sdlc`,
-   the other three run `agent`); `plan` and `research` differ from `agent` only
-   in that the host removes `WriteFile` from the policy.
+1. `--mode` takes `research`, `plan` or `agent` (default). The frontend maps
+   all three to the kernel mode `agent`; `plan` and `research` differ from
+   `agent` only in that the host removes `WriteFile` from the policy.
 2. A headless run reads the `SVEN_MODE` environment variable as the kernel mode
    name instead, so it can select any registered mode.
 3. `sven task run` selects `verified-task`, `sven agent-dispatch` selects
    `ui-test`, and the SDK selects `predict` or `agent` from a method's strategy.
 
-### `ReactiveAgentMachine` (modes `agent` / `reactive` / `chat`)
+### `ReactiveAgentMachine` (modes `agent` / `reactive`)
 
 The default streaming coding agent (`machines/src/machines/reactive_agent.rs`).
 A turn-lifecycle machine driven by the shared `loop_core` state handlers:
@@ -421,33 +417,6 @@ the machine emits one `Effect::CallTool` per call **and stays in `Generating`**
 when all pending calls are settled the machine emits a continuation `CallLlm` and
 stays in `Generating`. A final tool-call-free turn stores the response and
 returns to `Idle`.
-
-### `SdlcMachine` (mode `sdlc`)
-
-The deliberation-driven software-development lifecycle machine
-(`machines/src/machines/sdlc/`). Every phase is a *deliberation*: the state
-issues one comprehensive instruction on its own append-only conversation thread
-with a state-scoped tool subset, and the model returns a structured decision
-whose `status` drives the transition.
-
-```
-Top
-├── Idle          ← waits for the first UserMessage (the "hi" intake guard)
-├── Intake        ← classify intent; chit-chat/clarify or confirm scope
-├── Discovery     ← explore the repo (read-only tools)
-├── Planning      ← produce + get approval for a plan
-├── Execution     ← implement (write/build tools); may fan out per task
-├── Verification  ← independent build/test verification
-├── Delivery      ← summarise + final sign-off
-├── Recovery      ← diagnose failures and retry/escalate
-├── Done / Failed / Cancelled  ← terminal
-```
-
-**Each phase owns its tool loop in-state** - there are no separate
-`RunningTools` or `AwaitingApproval` states. See
-**[State Machine Reference](../concepts/state-machines.md)** for the full transition tables.
-The parallel fan-out used by `Execution` is documented in **[Parallel Submachine
-Fan-out](parallel-submachines.md)**.
 
 ---
 
@@ -537,8 +506,8 @@ runs with the contract's policy, and its scope is cancelled at the contract's
 deadline. The turn budgets belong to the child's own context and executor, and
 the spawner applies them.
 
-The full design, the `TaskMachine`, the `SdlcChildSpawner`, how a child
-reaches the parent's human gates, and the Execution fan-out/aggregation flow
+The full design, the `HarnessChildSpawner`, how a child
+reaches the parent's human gates, and the fan-out/aggregation flow
 are in **[Parallel Submachine Fan-out](parallel-submachines.md)**.
 
 ---
@@ -568,11 +537,11 @@ calls, tool results), `ResponseEvent` (the streamed `TextDelta` /
 
 `ToolRegistry` (`tool-registry/src/registry.rs`) holds all available tools behind a
 `RwLock` (so MCP tools can be swapped at runtime). Beyond execution it provides
-the **tool-subset API** the `SdlcMachine` relies on:
+the **tool-subset API** a machine uses to scope its tools:
 
 - `schemas()` / `schemas_for_mode(mode)` - all tools, or those for a mode.
 - `schemas_for_names(&[String])` - only the named subset (unknown names are
-  silently skipped), used to give each SDLC state a *state-scoped* tool set.
+  silently skipped), used to give a state a *state-scoped* tool set.
 - `known_names(&[String])` - which requested names are actually registered.
 
 Schemas are always ordered core-tools-first (sorted), then MCP tools (sorted),
@@ -588,13 +557,13 @@ to keep provider cache breakpoints stable. `execute` honours an optional
 factory. It looks up the machine from the `ModeRegistry`, builds the model
 provider, tool registry, and MCP manager, assembles the `CompositeExecutor`
 (wiring `TurnExecutor` for all modes), and spawns an `ErasedRuntime` via
-`spawn_with_children`. It installs an `SdlcChildSpawner` in `sdlc` mode and in a
+`spawn_with_children`. It installs a `HarnessChildSpawner` in a
 session with registered harness documents. When a spawner is installed it seeds
-the `parallel_execution` fact so the SDLC machine only fans out when a spawner is
+the `parallel_execution` fact so a machine only fans out when a spawner is
 actually present.
 
 ```rust,ignore
-let bundle = RuntimeBuilder::new(config, "sdlc")
+let bundle = RuntimeBuilder::new(config, "agent")
     .with_runtime_context(ctx)
     .with_tool_question_tx(question_tx)   // TUI question modal
     .with_permission_requester(perm)      // ACP IDE approval
@@ -629,7 +598,7 @@ event source:
 
 `RuntimeRunner` (`ci/src/runner/runtime_runner.rs`) drives the kernel with
 no UI. It builds a `SessionBundle` (mapping the caller's mode to a registered
-kernel mode - `chat`→`chat`, `sdlc`→`sdlc`, `verified-task`→`verified-task`,
+kernel mode - `verified-task`→`verified-task`,
 every other mode, including plan and research, resolves to `agent`), **answers every human gate at once** - nobody is there to ask
 (`KernelChannels::answer_unattended`: a question gets `NO_USER_ANSWER`, "no user
 is available; proceed on your best judgement and state the assumption"; a
@@ -674,10 +643,10 @@ E2E bats tests use `--model mock` so no real API key is required.
 | `sven-tool-api` | `Tool` trait, `ToolCall` / `ToolOutput`, approval policy / `PermissionRequester`, tool events and display |
 | `sven-tool-registry` | `ToolRegistry` (incl. tool-subset API), `ToolSchema`, `SharedTools`, `ToolPolicy` |
 | `sven-tools-*` | Concrete tool implementations by domain: `fs`, `exec`, `web`, `ctx`, `agent`, `gdb`, `android` |
-| `sven-machines` | Concrete machines (`ReactiveAgentMachine`, `SdlcMachine` + `TaskMachine`, `VerifiedTaskMachine`, `UiTestMachine`), `loop_core` shared state handlers, `ModeRegistry`. Depends only on `sven-hsm` and `sven-vocab` |
+| `sven-machines` | Concrete machines (`ReactiveAgentMachine`, `VerifiedTaskMachine`, `UiTestMachine`), `loop_core` shared state handlers, `ModeRegistry`. Depends only on `sven-hsm` and `sven-vocab` |
 | `sven-turn` | Impure turn primitives: `stream_turn`, compaction, system-prompt assembly, `AgentRuntimeContext` |
 | `sven-executors` | Effect executors: `TurnExecutor`, tool, user, timer, audit, internal, verify, and the `CompositeExecutor` router |
-| `sven-bootstrap` | `RuntimeBuilder` (per-session factory), `SessionSupervisor`, `SdlcChildSpawner` |
+| `sven-bootstrap` | `RuntimeBuilder` (per-session factory), `SessionSupervisor`, `HarnessChildSpawner` |
 | `sven-frontend` | Shared agent wiring for frontends: the kernel session task, request queue, tool-call view and markdown block parser |
 | `sven-ci` | `RuntimeRunner` - headless kernel driver for batch/CI runs |
 | `sven-acp` | ACP server backed by a per-session kernel |
@@ -690,12 +659,11 @@ E2E bats tests use `--model mock` so no real API key is required.
   effects, transition tables, loop-core API, and `LoopState` struct for every
   machine in sven. Start here for machine-level details.
 - **[Parallel Submachine Fan-out](parallel-submachines.md)** - `ChildSpawner`,
-  isolated child kernels, `TaskMachine`, `SdlcChildSpawner`, and the Execution
-  fan-out/aggregation flow.
+  isolated child kernels, `HarnessChildSpawner`, and the fan-out/aggregation
+  flow.
 - Miro Samek, *Practical UML Statecharts in C/C++, 2nd ed.* - the dispatch
   algorithm in `hsm/src/dispatch.rs` follows its two-phase design.
 - [sven-hsm tests](../../crates/hsm/tests) - LCA ordering, permission
   rejection and replay equality; [sven-kernel tests](../../crates/kernel/tests) -
   virtual-time timeouts and child-spawner fan-out.
-- [SdlcMachine source](../../crates/machines/src/machines/sdlc) ·
-  [ReactiveAgentMachine source](../../crates/machines/src/machines/reactive_agent.rs)
+- [ReactiveAgentMachine source](../../crates/machines/src/machines/reactive_agent.rs)

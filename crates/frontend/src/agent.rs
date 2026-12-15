@@ -15,9 +15,7 @@ use sven_bootstrap::{McpManager, RuntimeContext};
 use sven_model_drivers::ModelConfig;
 use sven_vocab::{AgentMode, ApprovalMode};
 
-use crate::controller::{
-    Gates, ProviderFactory, RequestError, SessionController, SessionOptions, SessionSpec,
-};
+use crate::controller::{Gates, ProviderFactory, SessionController, SessionOptions, SessionSpec};
 use sven_machines::AgentEvent;
 use sven_mcp_client::McpEvent;
 use sven_model::{CompletionRequest, Message, ModelProvider};
@@ -331,33 +329,19 @@ pub(crate) async fn run_kernel_session_task(
                 });
             }
 
-            AgentRequest::Compact => {
-                match session.compact().await {
-                    Ok(()) => {}
-                    // Nothing in the kernel will answer: say so, and end the
-                    // answer the way a compaction would.
-                    Err(e @ RequestError::Unsupported { .. }) => {
-                        let _ = tx.send(AgentEvent::Warning(e.to_string())).await;
-                        let _ = tx.send(AgentEvent::TurnComplete).await;
-                    }
-                    Err(e) => {
-                        end_with_error(&tx, e.to_string()).await;
-                        break;
-                    }
+            AgentRequest::Compact => match session.compact().await {
+                Ok(()) => {}
+                Err(e) => {
+                    end_with_error(&tx, e.to_string()).await;
+                    break;
                 }
-            }
+            },
 
             AgentRequest::Goal {
                 command,
                 awaits_answer,
             } => match session.goal(command, awaits_answer).await {
                 Ok(()) => {}
-                Err(e @ RequestError::Unsupported { .. }) => {
-                    let _ = tx.send(AgentEvent::Warning(e.to_string())).await;
-                    if awaits_answer {
-                        let _ = tx.send(AgentEvent::TurnComplete).await;
-                    }
-                }
                 Err(e) => {
                     end_with_error(&tx, e.to_string()).await;
                     break;

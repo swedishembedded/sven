@@ -189,10 +189,8 @@ changing the batch rule cannot happen silently.
 Reachability: `Effect::InstantiateSubmachine` carries
 `ToolCapability::SpawnChild`, so a state whose policy lacks it has its spawn
 refused and answered with `EffectFailed` - the `refusedNonTool` case. The same
-answer is what an executor gives an effect it has no slot for. The SDLC
-machine spawns only from `Execution`, which holds `SpawnChild`, so its own
-fan-out is never refused; an SDLC task child's terms never grant it, so a
-child that tried to spawn would be.
+answer is what an executor gives an effect it has no slot for. A child's
+terms never grant it, so a child that tried to spawn would be refused.
 
 Cancelling a run is outside this model on purpose: it stops the consumer loop
 and drops the effects in flight, but nothing is left waiting on them - the

@@ -856,10 +856,15 @@ mod tests {
         let agent = contract_for(AgentMode::Agent);
         let outcome = answer_permission(&agent, None, &request("github-create_issue")).await;
         assert_eq!(chosen(&outcome), "allow");
-        let sdlc = contract_for(AgentMode::Sdlc);
+        let no_network = sven_hsm::ChildRunContract::new(
+            sven_hsm::PermissionPolicy::builder()
+                .allow_globally([sven_hsm::ToolCapability::ReadFile])
+                .build(),
+        );
         let gate = approver(true);
         let child = ChildApprover::Gate(gate.clone());
-        let outcome = answer_permission(&sdlc, Some(&child), &request("github-create_issue")).await;
+        let outcome =
+            answer_permission(&no_network, Some(&child), &request("github-create_issue")).await;
         assert_eq!(chosen(&outcome), "reject");
         assert!(
             asked(&gate).is_empty(),

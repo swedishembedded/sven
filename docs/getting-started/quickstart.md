@@ -131,7 +131,7 @@ Switch back with `Ctrl+W` then `J`.
 | Key | Action |
 |-----|--------|
 | `F1` | Toggle help overlay |
-| `F4` | Cycle the agent mode: research → plan → agent → chat → sdlc |
+| `F4` | Cycle the agent mode: research → plan → agent |
 | `Ctrl+T` | Open the full-screen pager (review chat history) |
 
 To quit, type `/quit` in the input box, or use `:q` in the Neovim buffer
@@ -271,9 +271,6 @@ sven --mode plan "Design a caching layer for the database module."
 
 # Agent (default) - full read/write access
 sven "Implement the caching layer we just designed."
-
-# SDLC - phased Intake to Delivery workflow
-sven --mode sdlc "Add a caching layer to the database module."
 ```
 
 By default every call a mode permits runs without asking. Start the TUI with

@@ -10,7 +10,7 @@ use crate::{CommandContext, CommandResult, CompletionItem, SlashCommand};
 pub struct ModeCommand;
 
 /// How `/mode` is used, for a surface that says so when it is used wrongly.
-pub const USAGE: &str = "Use /mode with one of: agent, plan, research, chat, sdlc.";
+pub const USAGE: &str = "Use /mode with one of: agent, plan, research.";
 
 /// All supported mode names with their descriptions.
 static MODES: &[(&str, &str)] = &[
@@ -59,8 +59,6 @@ impl SlashCommand for ModeCommand {
             "research" => Some(AgentMode::Research),
             "plan" => Some(AgentMode::Plan),
             "agent" => Some(AgentMode::Agent),
-            "chat" => Some(AgentMode::Chat),
-            "sdlc" => Some(AgentMode::Sdlc),
             _ => None,
         };
         CommandResult {

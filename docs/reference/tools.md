@@ -42,8 +42,7 @@ Tools are added to or removed from the set by:
 the tool. The reactive machines behind `agent`, `plan`, `research` and `chat`
 all request the `agent` listing; plan and research are kept read-only by the
 kernel permission policy (and, for research, by the smaller tool set), not by
-hiding definitions. SDLC phases name their tools explicitly (see
-[Per-phase tools in `sdlc`](#per-phase-tools-in-sdlc)). "Disclosure" is `core`
+hiding definitions. A harness agent step names its tools explicitly. "Disclosure" is `core`
 for the tools always sent in full under deferred disclosure and `deferred` for
 the rest ([Core and deferred disclosure](#core-and-deferred-disclosure)).
 
@@ -709,9 +708,8 @@ The kernel checks every call against the capability it is gated under:
 
 | Mode | Allowed capabilities |
 |------|----------------------|
-| `agent`, `chat` | read, write, shell, network, git |
+| `agent` | read, write, shell, network, git |
 | `plan`, `research` | read, shell, network, git (never write) |
-| `sdlc` | read everywhere; write and shell only in Execution, shell in Verification (see below) |
 | `ui-test` | device control for the `android` tool |
 
 ### Default behaviour: `--approval auto`
@@ -735,7 +733,7 @@ calls (`read_file`, `grep`, `find_file`, `todo`, `skill`, `tools`, `task`, the
 read actions of `memory`, `semantic_memory` and `context`) and sub-agent spawns
 are not asked about; write, shell, network, git and device calls are,
 including `web_fetch`, `web_search`, `write_file`, `edit_file`, `gdb`, and the
-`query` and `reduce` actions of `context`. A sub-agent's and an SDLC task's calls come to the same prompt.
+`query` and `reduce` actions of `context`. A sub-agent's calls come to the same prompt.
 Manual approval needs the interactive TUI; sven refuses to start it headless, in
 a pipe, as a subcommand or as a team member. Key bindings and the prompt are in
 [Agents and modes](../concepts/agents.md#approval).
@@ -769,19 +767,6 @@ directly, without a model: the tools an agent session is offered, except those
 that act on the session's own state (its mode, sub-agents, background jobs,
 loaded context, or the person answering it). Their `shell` runs no background
 commands.
-
-## Per-phase tools in `sdlc`
-
-Each phase of the `sdlc` machine names its tools, in place of the mode listing:
-
-| Phase | Tools |
-|-------|-------|
-| Intake, Discovery, Planning, Delivery, Recovery | `read_file`, `find_file`, `grep` |
-| Execution | `read_file`, `find_file`, `grep`, `write_file`, `edit_file`, `shell` |
-| Verification | `read_file`, `find_file`, `grep`, `shell` |
-
-The kernel allows write only in Execution, shell in Execution and Verification,
-and git operations in Discovery, Planning, Execution and Delivery.
 
 ## Tool definition size
 

@@ -122,8 +122,6 @@ session, a change of mode or model) comes back **paused**: the work it was
 doing may or may not have taken effect, so nothing runs again until you say
 `/goal resume`.
 
-The `sdlc` mode keeps no goal.
-
 ## For integrators
 
 Every change of the goal is a `GoalUpdated` session event: the goal as it

@@ -197,7 +197,7 @@ only whether an allowed call waits for a person:
 
 - `ApprovalPolicy::Auto` (the default): every call the mode allows runs
   without asking anyone - shell and deletes included - and a decision a
-  machine puts to a person (an SDLC `need_approval`) is approved.
+  machine puts to a person is approved.
 - `ApprovalPolicy::Manual`: every call that is not read-only - the agent's and
   its children's - is put to a human-gate handler as a `HumanGate::Approval`
   carrying the tool and its arguments, one call at a time. An engine under

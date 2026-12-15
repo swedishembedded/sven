@@ -28,7 +28,7 @@ use sven_kernel::{ChildSpawner, EffectExecutor, SystemClock};
 use sven_vocab::ApprovalMode;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::child_spawner::SdlcChildSpawner;
+use crate::child_spawner::HarnessChildSpawner;
 use crate::Config;
 
 /// Builds the executor installed in the composite's **tool slot** (`CallTool`),
@@ -85,13 +85,12 @@ pub(crate) struct ChildSetup<'a> {
     pub records: Option<crate::child_records::ChildRecords>,
 }
 
-/// Parallel-execution fan-out: in SDLC mode, and in a session with
-/// registered harness documents, the kernel can service
+/// Parallel-execution fan-out: in a session with registered harness
+/// documents, the kernel can service
 /// `Effect::InstantiateSubmachine` by running each child as an isolated
 /// concurrent kernel. A harness's `delegate` and `parallel` steps emit the
 /// same effect, and their children resolve through the session's registry.
 pub(crate) fn child_spawner(
-    mode: &str,
     harnesses: &Arc<sven_harness_runtime::HarnessRegistry>,
     model: &Arc<dyn sven_model::ModelProvider>,
     config: &Arc<Config>,
@@ -99,10 +98,10 @@ pub(crate) fn child_spawner(
     gates: &UserGates,
     setup: ChildSetup<'_>,
 ) -> Option<Arc<dyn ChildSpawner>> {
-    if mode != "sdlc" && harnesses.is_empty() {
+    if harnesses.is_empty() {
         return None;
     }
-    let spawner = SdlcChildSpawner::new(
+    let spawner = HarnessChildSpawner::new(
         Arc::clone(model),
         Arc::clone(config),
         Arc::clone(tool_registry),

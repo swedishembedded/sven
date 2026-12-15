@@ -33,8 +33,8 @@ application's own tools stay in every request unless it opts in.
 Deferral takes effect only while the registry holds the `tools` tool. A
 registry without it (an embedding application that built its own, a
 `--no-tools` session) offers everything it has, because tools nobody can load
-must not be withheld. A state of a machine that names its tools explicitly (an
-SDLC phase, a harness agent step) is offered exactly those, in full: it has
+must not be withheld. A state of a machine that names its tools explicitly (a
+harness agent step) is offered exactly those, in full: it has
 already decided what it needs.
 
 A [run profile](../guides/run-profiles.md) that fixes the request (`compact`)

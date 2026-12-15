@@ -16,7 +16,39 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `set_goal` tool with `"max_turns": "unlimited"`. An unlimited goal never
   stops as out of turns; it still ends when it is met, blocked, idle, paused,
   cleared or stopped, and `/goal resume` keeps it unlimited. Status lines and
-  `/goal status` read "turn 3, no turn limit".
+  `/goal status` read "turn 3, no turn limit". A `sven rc` host advertises
+  `goal-unlimited` (`x-sven-capabilities`) so a server offers the word only to
+  a host that takes it.
+
+### Removed
+
+- **BREAKING** the `chat` and `sdlc` modes. `--mode chat`, `--mode sdlc`,
+  `/mode chat|sdlc`, `agent.default_mode: chat|sdlc`, a per-step `mode=chat` in
+  a workflow, and the `chat` and `sdlc` mode names of the SDK (`Engine::agent`,
+  `sven agent step --mode`, `RuntimeBuilder::new`) are gone: `--mode` and
+  `agent.default_mode` take `research`, `plan` or `agent` and refuse anything
+  else, naming those three. `sven-machines` no longer has `SdlcMachine` and
+  `TaskMachine` (nothing but the `sdlc` mode started them), `AgentMode` loses
+  its `Chat` and `Sdlc` variants, `sven_bootstrap::SdlcChildSpawner` is renamed
+  `HarnessChildSpawner` and serves harness children only (a `{"task": ...}`
+  descriptor is now refused with `ok: false`), `sven_frontend::RequestError::Unsupported`
+  is gone (nothing else refused a goal or a compaction), and the Deliberation
+  engine page of the documentation with them. Migration: use `--mode agent`
+  (what `chat` ran, with a conversational prompt) or a harness (`delegate` and
+  `parallel` steps) for phased work; replace `"chat"` and `"sdlc"` passed to the
+  SDK by `"agent"`; the `sdlc` tool-scoping lists are now
+  `sven_machines::machines::verified_task::ATTEMPT_TOOLS`. A headless run with
+  workflow features and `--mode chat` or `sdlc` used to take the single-prompt
+  runner whatever else it was given; it now follows the same rule as every
+  other mode.
+- **BREAKING** the mode picker of remote and editor clients. A `sven rc` host no
+  longer advertises the `mode` capability (`x-sven-capabilities`), ignores a
+  `mode` an older client sends on `new_session` or `send_input` (the fields are
+  gone from `ControlCommand::NewSession` and `SendInput`; an unknown field is
+  ignored on the wire), and no longer offers `/mode` in a conversation; its
+  sessions run as an agent's. ACP sessions advertise no `modes`, answer
+  `session/set_mode` as an unknown method and send no `current_mode_update`
+  (`ModeChanged` is not told to editors). The terminal's `--mode` is unchanged.
 
 ### Changed
 
@@ -31,7 +63,6 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   have consumers of `GoalUpdated` (for example whale) accept
   `max_turns: null`. `GoalTerms::max_turns` (`sven-ci`) is a `TurnBudget` and
   `sven_frontend::goal::verbatim_goal` takes one.
-
 - `sven rc` offers terminals by default: the server may open a shell in the
   folder from the browser, held to the host's confinement like the agent's own
   commands, so a person opens one from the web without restarting sven.

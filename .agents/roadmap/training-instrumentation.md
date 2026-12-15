@@ -45,7 +45,7 @@ turn caps are the run budget. Sven records; applications consume.
   `extra.is_error` `true`, for every surface that saves a session.
 - Per-tool duration and time to first token on the step.
 - A mid-session model change recorded per step, not only as a notice.
-- `Agent::trajectory()` embedding an SDLC run's children (collected by
+- `Agent::trajectory()` embedding a run's children (collected by
   `ChildRecords`, exported only by harness runs).
 - A per-request cost on `extra.sven.requests`.
 - File tools rooted in a given directory, so an application can run an agent

@@ -22,7 +22,7 @@ async fn offers_semantic_memory(context: RuntimeContext) -> bool {
     let mut config = Config::default();
     config.model.provider = "mock".into();
     config.model.name = "mock-model".into();
-    let (runtime, handle, ..) = RuntimeBuilder::new(Arc::new(config), "chat")
+    let (runtime, handle, ..) = RuntimeBuilder::new(Arc::new(config), "agent")
         .with_runtime_context(context)
         .build()
         .await

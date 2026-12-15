@@ -8,7 +8,7 @@ adds questions inside that ceiling.
 
 ## Modes
 
-There are five modes. Select one with `--mode` (`-m`), with `/mode` in the TUI, or
+There are three modes. Select one with `--mode` (`-m`), with `/mode` in the TUI, or
 cycle with `F4`. The default is `agent`.
 
 | Mode | Machine | File-write tools | Shell | Use it for |
@@ -16,20 +16,17 @@ cycle with `F4`. The default is `agent`.
 | `research` | reactive agent | refused | none (read-only tool set) | Reading and answering questions without touching anything |
 | `plan` | reactive agent | refused | available | Producing a written plan before making changes |
 | `agent` | reactive agent | allowed | available | General-purpose agentic work (**default**) |
-| `chat` | reactive agent | allowed | available | Conversation; same permissions as `agent`, delegation limited to read-only sub-agents |
-| `sdlc` | SDLC | Execution phase only | Execution and Verification phases only | Feature work with explicit phases and gates |
 
 `research`, `plan` and `agent` run the same machine (the streaming,
 native-tool-calling `ReactiveAgentMachine`); what separates them is what the kernel
-permits and which tools the session is given. `chat` runs that machine too, under
-its own registration and a conversational system prompt. `sdlc` runs the
-`SdlcMachine`.
+permits and which tools the session is given. The `chat` and `sdlc` modes of
+earlier releases were removed: `--mode chat`, `--mode sdlc` and
+`agent.default_mode: chat` are refused, naming the three modes that remain.
 
 ```sh
 sven --mode research "What does the authentication module do?"
 sven --mode plan "Design a rate-limiting layer for the API."
 sven "Implement the rate-limiting layer described in the plan."   # agent
-sven --mode sdlc "Add rate limiting to the API."
 ```
 
 In a terminal a positional prompt opens the TUI with the prompt as its first
@@ -60,63 +57,18 @@ held to read-only modes.
 Full coding tool set with read, write, shell, network and git capabilities
 granted. This is the default mode.
 
-### `chat`
-
-`chat` is registered under its own name and prompts the model as a conversational
-assistant. The kernel grants the same capabilities as `agent`. The difference that
-is enforced is delegation: a `chat` session cannot start a `task` sub-agent with
-more authority than read-only, and it cannot switch itself to `agent` or `sdlc`
-with the `system` tool.
-
-### `sdlc`
-
-`sdlc` encodes the engineering lifecycle as phases, each running its own scoped
-model and tool deliberation on an append-only thread and returning a structured
-decision that drives the next transition:
-
-```
-Idle → Intake → Discovery → Planning → Execution → Verification → Delivery
-                   │                                                  │
-                   └──────────────── Recovery ◀──────────────────────┘
-```
-
-The kernel grants capabilities per phase:
-
-| Phase | Capabilities |
-|-------|--------------|
-| Intake, Discovery, Planning, Delivery | read; Discovery, Planning and Delivery also git |
-| Execution | read, write files, shell, git, start child runs |
-| Verification | read, shell |
-| Recovery | read |
-
-No phase has network access, so `web_fetch` and `web_search` are refused in `sdlc`.
-
-- **Intake** classifies the request. Chit-chat or under-specified requests stay in
-  `Intake` and ask clarifying questions; only a confirmed, actionable scope
-  advances.
-- **Execution** decomposes the plan and fans out one concurrent child per task,
-  then merges the child summaries back into the parent thread. See
-  [Parallel submachine fan-out](../internals/parallel-submachines.md).
-- **Recovery** is entered when a phase reports failure, and decides whether to
-  retry or abort.
-- A phase that needs your input asks you; a decision of `need_approval` is put to
-  you only under `--approval manual` and is approved at once under `auto`.
-
-The decision envelope, per-state tools and the thread invariant are described in
-[Deliberation engine](deliberation.md).
-
 ### Other machines
 
 `sven task run` drives the `verified-task` machine, and `sven agent step --mode`
-takes any machine name this build registers (`agent`, `chat`, `sdlc`,
-`verified-task`, `predict`; also `reactive` as an alias of the reactive agent
-machine). `--mode` on the main command accepts only the five modes above.
+takes any machine name this build registers (`agent`, `verified-task`,
+`predict`; also `reactive` as an alias of the reactive agent machine). `--mode`
+on the main command accepts only the three modes above.
 
 ## Switching modes
 
 - `--mode <name>` (`-m`) sets the starting mode.
-- `/mode <research|plan|agent|chat|sdlc>` stages a mode for the next message.
-- `F4` cycles `research → plan → agent → chat → sdlc → research`.
+- `/mode <research|plan|agent>` stages a mode for the next message.
+- `F4` cycles `research → plan → agent → research`.
 - A new session started with `/new` starts in `agent`.
 
 Switching rebuilds the session's machine and permissions for the next turn. The
@@ -137,8 +89,7 @@ the TUI.
 Every call whose capability is not read-only is put to you before it runs. Reading
 files, delegating to a `task` sub-agent and running a verifier are read-only;
 file writes, shell, network access (`web_fetch`, `web_search`, MCP tools), git
-operations and device control all ask. The calls of a `task` sub-agent and of an
-SDLC task child come to the same prompt. Each call is asked about on its own:
+operations and device control all ask. The calls of a `task` sub-agent come to the same prompt. Each call is asked about on its own:
 approving one `shell` command does not approve the next.
 
 Manual approval only adds prompts. It never grants what the mode refuses, so

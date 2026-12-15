@@ -1,28 +1,28 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! Production [`ChildSpawner`] for the SDLC deliberation engine.
+//! Production [`ChildSpawner`] for harness children.
 //!
-//! [`SdlcChildSpawner`] services `Effect::InstantiateSubmachine` (emitted by
-//! [`SdlcMachine`](sven_machines::SdlcMachine) when an approved plan decomposes into
-//! independent tasks). For each task it builds a **fully isolated** child
-//! kernel: a fresh [`Context`], a fresh [`TurnExecutor`] (hence a fresh
-//! append-only conversation store), running a one-shot
-//! [`TaskMachine`]. The children run concurrently on
-//! their own tokio tasks; when one ends, its structured result is posted back
-//! to the parent as `Event::Internal(SubmachineCompleted { result })` so the
-//! parent can aggregate it (append-only) on the execution thread.
+//! [`HarnessChildSpawner`] services `Effect::InstantiateSubmachine` (emitted
+//! by a harness's `delegate` and `parallel` steps). For each child it builds
+//! a **fully isolated** child kernel: a fresh [`Context`], a fresh
+//! [`TurnExecutor`] (hence a fresh append-only conversation store), running
+//! the registered harness document the descriptor names. The children run
+//! concurrently on their own tokio tasks; when one ends, its structured
+//! result is posted back to the parent as
+//! `Event::Internal(SubmachineCompleted { result })` so the parent can
+//! aggregate it.
 //!
 //! # The child's contract
 //!
 //! A child runs under the contract the kernel hands down - what the parent
 //! holds in the state that spawned it - narrowed by this spawner's own terms
-//! for a task:
+//! for a child:
 //!
 //! - capabilities: read, write, git, shell and network, each only if the
 //!   parent holds it. Under a parent's manual approval, every call of the
 //!   child that is not read-only is asked about, as the parent's are.
-//! - tool rounds: the task's own cap, lowered to the session's
+//! - tool rounds: the child's own cap, lowered to the session's
 //!   `agent.max_tool_rounds` when that is smaller.
 //! - wall clock: `agent.child_run_timeout_secs`, never later than the
 //!   parent's own deadline.
@@ -33,13 +33,13 @@
 //! # Reaching a person
 //!
 //! When the parent session has question and approval channels (see
-//! [`SdlcChildSpawner::with_gates`]), a child's questions go to the same
+//! [`HarnessChildSpawner::with_gates`]), a child's questions go to the same
 //! question channel, answered as the parent's are - by the person in an
 //! interactive session, at once with the no-user answer otherwise. Its
 //! approvals follow the parent's approval mode: under auto a decision that
 //! needs approval is approved at once, under manual it - and each tool call
 //! that is not read-only - goes to the parent's approval channel, and the
-//! child waits for the answer within its deadline. Without gates, a task that
+//! child waits for the answer within its deadline. Without gates, a child that
 //! needs a person ends with `ok: false` and says so.
 
 use std::collections::HashMap;
@@ -59,10 +59,10 @@ use sven_executors::{
 };
 use sven_hsm::{
     event::InternalEvent, submachine::ErasedMachine, ChildRunContract, Context, Event, Hsm,
-    MachineId, PermissionPolicy, ToolCallId, ToolCapability,
+    MachineId, ToolCallId,
 };
 use sven_kernel::{ChildRun, ChildSpawner, ErasedRuntime, EventSink, SystemClock};
-use sven_machines::{TaskMachine, MAX_TOOL_ROUNDS_FACT};
+use sven_machines::MAX_TOOL_ROUNDS_FACT;
 use sven_tool_registry::ToolRegistry;
 use sven_vocab::ApprovalMode;
 
@@ -75,10 +75,10 @@ struct Gates {
     approval_mode: ApprovalMode,
 }
 
-/// Spawns isolated child kernels: parallel SDLC task children, and the
-/// harness children a session's `delegate` and `parallel` steps name.
+/// Spawns the isolated harness child kernels a session's `delegate` and
+/// `parallel` steps name.
 #[derive(Clone)]
-pub struct SdlcChildSpawner {
+pub struct HarnessChildSpawner {
     default_model: Arc<dyn sven_model::ModelProvider>,
     config: Arc<Config>,
     tool_registry: Arc<ToolRegistry>,
@@ -95,7 +95,7 @@ pub struct SdlcChildSpawner {
     records: Option<ChildRecords>,
 }
 
-impl SdlcChildSpawner {
+impl HarnessChildSpawner {
     /// Create a spawner sharing the parent's model, config, and tool registry.
     #[must_use]
     pub fn new(
@@ -164,49 +164,15 @@ impl SdlcChildSpawner {
         self
     }
 
-    /// What a task child may ever do, whatever its parent holds: basic
-    /// read/write/shell/git/network work, and not starting children of its
-    /// own. The kernel gates every `CallTool` effect against the narrowed
-    /// policy and answers a call outside it with `ToolFailed`.
-    fn child_terms(&self, now: Instant) -> ChildRunContract {
-        let policy = PermissionPolicy::builder()
-            .allow_globally([
-                ToolCapability::ReadFile,
-                ToolCapability::WriteFile,
-                ToolCapability::GitOperation,
-                ToolCapability::ExecuteShell,
-                ToolCapability::NetworkAccess,
-            ])
-            .build();
-        let mut terms =
-            ChildRunContract::new(policy).with_max_tool_rounds(self.config.agent.max_tool_rounds);
-        // A child never writes more per response than the session is
-        // configured to, whatever model a state switches it to.
-        terms.max_output_tokens = self.config.model.max_output_tokens;
-        match self.config.agent.child_run_timeout() {
-            Some(budget) => terms.with_deadline_after(now, budget),
-            None => terms,
-        }
-    }
-
-    /// The contract a task child runs under: what it inherited, narrowed by
-    /// this spawner's terms.
-    fn contract_for(&self, inherited: &ChildRunContract, now: Instant) -> ChildRunContract {
-        inherited.narrow(&self.child_terms(now))
-    }
-
     /// The child's executor: its own turn loop and tool slot, the parent's
     /// gates when there are any, all stopped with the child's run.
-    /// `reconcile_capabilities` holds the child's tool calls to their
-    /// registered capability (see
+    /// The child's tool calls are held to their registered capability (see
     /// [`ToolExecutor::with_capability_reconciliation`]): a harness child
-    /// derives a call's capability from the tool's name, a task child states
-    /// it itself.
+    /// derives a call's capability from the tool's name.
     fn executor(
         &self,
         contract: &ChildRunContract,
         run: &ChildRun,
-        reconcile_capabilities: bool,
     ) -> (
         sven_executors::CompositeExecutor,
         Arc<std::sync::Mutex<ThreadStore>>,
@@ -256,12 +222,8 @@ impl SdlcChildSpawner {
             call_id_to_thread,
             conv_store,
         )
-        .with_cancel(run.cancel.clone());
-        let tool_executor = if reconcile_capabilities {
-            tool_executor.with_capability_reconciliation()
-        } else {
-            tool_executor
-        };
+        .with_cancel(run.cancel.clone())
+        .with_capability_reconciliation();
 
         let mut builder = CompositeExecutorBuilder::default()
             .with_turn(turn_executor)
@@ -287,17 +249,8 @@ impl SdlcChildSpawner {
 /// child of a top-level run, which itself runs at depth 1.
 const DEFAULT_CHILD_DEPTH: u64 = 2;
 
-/// What a child that was stopped before finishing reports.
-fn stopped_result(task: &str, contract: &ChildRunContract) -> Value {
-    let reason = match contract.remaining(Instant::now()) {
-        Some(left) if left.is_zero() => "the task ran out of its wall-clock budget",
-        _ => "the task was cancelled with the run that started it",
-    };
-    json!({"task": task, "summary": reason, "ok": false})
-}
-
 #[async_trait]
-impl ChildSpawner for SdlcChildSpawner {
+impl ChildSpawner for HarnessChildSpawner {
     async fn spawn_child(
         &self,
         machine: MachineId,
@@ -305,21 +258,16 @@ impl ChildSpawner for SdlcChildSpawner {
         run: ChildRun,
         parent: EventSink,
     ) {
-        // What the descriptor names decides what the child is: a task (the
-        // SDLC decomposition contract, and the one native agent machine
-        // with an explicit child contract), a registered harness document
-        // (a delegate step), or nothing anyone can interpret
-        // - which reports, it never hangs.
-        if let Some(task) = descriptor.get("task").and_then(Value::as_str) {
-            self.spawn_task_child(machine, task.to_string(), run, parent)
-                .await;
-        } else if let Some(name) = descriptor.get("harness").and_then(Value::as_str) {
+        // What the descriptor names decides what the child is: a registered
+        // harness document (a delegate step), or nothing anyone can
+        // interpret - which reports, it never hangs.
+        if let Some(name) = descriptor.get("harness").and_then(Value::as_str) {
             self.spawn_harness_child(machine, name, &descriptor, run, parent)
                 .await;
         } else {
             self.report_failure(
                 machine,
-                json!({"ok": false, "error": "the child descriptor names no task or harness"}),
+                json!({"ok": false, "error": "the child descriptor names no harness"}),
                 parent,
             )
             .await;
@@ -327,7 +275,7 @@ impl ChildSpawner for SdlcChildSpawner {
     }
 }
 
-impl SdlcChildSpawner {
+impl HarnessChildSpawner {
     /// Reports a child's failure to start as its completion: a parent
     /// waiting on the child gets a result shaped like the other failure
     /// results, immediately, rather than a hang.
@@ -338,53 +286,6 @@ impl SdlcChildSpawner {
                 result,
             }))
             .await;
-    }
-
-    /// The SDLC decomposition path, unchanged: a task child runs one-shot
-    /// `TaskMachine` under the parent state's narrowed contract.
-    async fn spawn_task_child(
-        &self,
-        machine: MachineId,
-        task: String,
-        run: ChildRun,
-        parent: EventSink,
-    ) {
-        let contract = self.contract_for(&run.contract, Instant::now());
-        let run = ChildRun {
-            contract: contract.clone(),
-            cancel: run.cancel,
-        };
-
-        let mut ctx = child_context(&contract);
-        ctx.set_fact(TaskMachine::HUMAN_GATE_FACT, self.gates.is_some());
-
-        let (executor, store) = self.executor(&contract, &run, false);
-        let rt = ErasedRuntime::spawn_child_run(
-            Box::new(Hsm::new(TaskMachine::new(task.clone()))) as Box<dyn ErasedMachine>,
-            ctx,
-            executor,
-            64,
-            None,
-            run,
-        );
-        let record = json!({"task": task});
-        self.report_when_done(
-            rt,
-            machine,
-            store,
-            record,
-            parent,
-            move |ended| match ended {
-                Ok(report) => report
-                    .ctx
-                    .fact(TaskMachine::RESULT_FACT)
-                    .cloned()
-                    .unwrap_or_else(|| stopped_result(&task, &contract)),
-                Err(e) => {
-                    json!({"task": task, "summary": format!("task run failed: {e}"), "ok": false})
-                }
-            },
-        );
     }
 
     /// A harness child runs a registered harness document as an isolated
@@ -429,7 +330,7 @@ impl SdlcChildSpawner {
             contract: contract.clone(),
             cancel: run.cancel,
         };
-        let (executor, store) = self.executor(&contract, &run, true);
+        let (executor, store) = self.executor(&contract, &run);
         let rt = ErasedRuntime::spawn_child_run(
             Box::new(Hsm::new(sven_harness_runtime::HarnessMachine::new(data)))
                 as Box<dyn ErasedMachine>,
@@ -505,79 +406,29 @@ fn child_context(contract: &ChildRunContract) -> Context {
 mod tests {
     use std::time::Duration;
 
+    use sven_hsm::PermissionPolicy;
     use sven_hsm::{Machine, Reaction};
-    use sven_machines::machines::sdlc::SdlcState;
-    use sven_machines::SdlcMachine;
+    use sven_machines::machines::reactive_agent::ReactiveState;
+    use sven_machines::ReactiveAgentMachine;
     use sven_model::ResponseEvent;
     use sven_model_mock::ScriptedMockProvider;
 
     use super::*;
 
-    fn spawner(model: ScriptedMockProvider, config: Config) -> SdlcChildSpawner {
-        SdlcChildSpawner::new(
+    fn spawner(model: ScriptedMockProvider, config: Config) -> HarnessChildSpawner {
+        HarnessChildSpawner::new(
             Arc::new(model),
             Arc::new(config),
             Arc::new(ToolRegistry::new()),
         )
     }
 
-    #[test]
-    fn a_task_child_holds_no_more_than_the_parent_state_that_spawned_it() {
-        let spawner = spawner(ScriptedMockProvider::new(vec![]), Config::default());
-        let parent = SdlcMachine::permission_policy();
-        let now = Instant::now();
-
-        let planning = spawner.contract_for(
-            &ChildRunContract::inherit(&parent, &SdlcState::Planning),
-            now,
-        );
-        for cap in [
-            ToolCapability::WriteFile,
-            ToolCapability::ExecuteShell,
-            ToolCapability::NetworkAccess,
-            ToolCapability::SpawnChild,
-        ] {
-            assert!(!planning.policy.allows_in_every_state(cap), "{cap:?}");
-        }
-
-        let execution = spawner.contract_for(
-            &ChildRunContract::inherit(&parent, &SdlcState::Execution),
-            now,
-        );
-        assert!(execution
-            .policy
-            .allows_in_every_state(ToolCapability::WriteFile));
-        assert!(execution
-            .policy
-            .allows_in_every_state(ToolCapability::ExecuteShell));
-        assert!(
-            !execution
-                .policy
-                .allows_in_every_state(ToolCapability::NetworkAccess),
-            "the parent holds no network, so neither does the child"
-        );
-        assert!(!execution
-            .policy
-            .allows_in_every_state(ToolCapability::SpawnChild));
-        assert_eq!(
-            execution.remaining(now),
-            Some(Duration::from_secs(
-                Config::default().agent.child_run_timeout_secs
-            ))
-        );
-    }
-
-    #[test]
-    fn a_task_child_writes_no_more_per_response_than_the_session() {
-        let mut config = Config::default();
-        config.model.max_output_tokens = Some(2048);
-        let spawner = spawner(ScriptedMockProvider::new(vec![]), config);
-        let parent = SdlcMachine::permission_policy();
-        let child = spawner.contract_for(
-            &ChildRunContract::inherit(&parent, &SdlcState::Execution),
-            Instant::now(),
-        );
-        assert_eq!(child.max_output_tokens, Some(2048));
+    /// The parent a test child inherits from: the ordinary agent's policy.
+    fn parent_contract() -> ChildRunContract {
+        ChildRunContract::inherit(
+            &ReactiveAgentMachine::permission_policy(),
+            &ReactiveState::Idle,
+        )
     }
 
     /// Records the one child result it is sent.
@@ -634,192 +485,6 @@ mod tests {
         report.ctx.fact("child").cloned().unwrap()
     }
 
-    fn decision(decision: Value) -> Vec<ResponseEvent> {
-        vec![
-            ResponseEvent::TextDelta(decision.to_string()),
-            ResponseEvent::Done,
-        ]
-    }
-
-    #[tokio::test]
-    async fn a_child_asks_the_parent_gate_and_completes_with_the_answer() {
-        let model = ScriptedMockProvider::new(vec![
-            decision(json!({"status": "need_user_input", "message": "Which database?"})),
-            decision(json!({"status": "proceed", "message": "used the answer"})),
-        ]);
-        let last_request = Arc::clone(&model.last_request);
-        let (questions, mut asked) = mpsc::channel(4);
-        let (approvals, _approvals_rx) = mpsc::channel(4);
-        let records = ChildRecords::default();
-        let spawner = spawner(model, Config::default())
-            .with_gates(questions, approvals, ApprovalMode::Auto)
-            .with_records(records.clone());
-
-        let parent = collecting_parent();
-        spawner
-            .spawn_child(
-                MachineId::new(),
-                json!({"task": "store users"}),
-                child_run(&parent),
-                parent.sink(),
-            )
-            .await;
-
-        let question = tokio::time::timeout(Duration::from_secs(15), asked.recv())
-            .await
-            .expect("the child asks")
-            .expect("question channel open");
-        assert!(
-            question.prompt.contains("Which database?"),
-            "{}",
-            question.prompt
-        );
-        question.reply_tx.send("Postgres".into()).unwrap();
-
-        let result = reported(parent).await;
-        assert_eq!(result["ok"], json!(true), "{result}");
-        let sent = format!("{:?}", last_request.lock().unwrap());
-        assert!(
-            sent.contains("Postgres"),
-            "the answer reached the child's model"
-        );
-        let kept = records.finished();
-        assert_eq!(kept.len(), 1, "the finished child is recorded");
-        assert_eq!(kept[0].descriptor, json!({"task": "store users"}));
-        assert!(!kept[0].trajectories.is_empty());
-    }
-    #[tokio::test]
-    async fn a_cancelled_child_withdraws_its_pending_question() {
-        let model = ScriptedMockProvider::new(vec![decision(
-            json!({"status": "need_user_input", "message": "Which database?"}),
-        )]);
-        let (questions, mut asked) = mpsc::channel(4);
-        let (approvals, _approvals_rx) = mpsc::channel(4);
-        let spawner =
-            spawner(model, Config::default()).with_gates(questions, approvals, ApprovalMode::Auto);
-        let parent = collecting_parent();
-        let run = child_run(&parent);
-        let cancel = run.cancel.clone();
-        spawner
-            .spawn_child(MachineId::new(), json!({"task": "t"}), run, parent.sink())
-            .await;
-        let mut question = tokio::time::timeout(Duration::from_secs(15), asked.recv())
-            .await
-            .expect("the child asks")
-            .expect("question channel open");
-        assert!(!question.reply_tx.is_closed());
-
-        cancel.cancel();
-        tokio::time::timeout(Duration::from_secs(15), question.reply_tx.closed())
-            .await
-            .expect("the question is withdrawn with the child");
-        let result = reported(parent).await;
-        assert_eq!(result["ok"], json!(false), "{result}");
-    }
-
-    /// A tool that records how often it ran.
-    struct Shell(Arc<std::sync::atomic::AtomicUsize>);
-
-    #[async_trait::async_trait]
-    impl sven_tool_api::Tool for Shell {
-        fn name(&self) -> &str {
-            "shell"
-        }
-        fn description(&self) -> &str {
-            "runs a command"
-        }
-        fn parameters_schema(&self) -> Value {
-            json!({"type": "object"})
-        }
-        fn default_policy(&self) -> sven_tool_api::ApprovalPolicy {
-            sven_tool_api::ApprovalPolicy::Ask
-        }
-        fn kernel_capability(&self) -> ToolCapability {
-            ToolCapability::ExecuteShell
-        }
-        async fn execute(&self, call: &sven_tool_api::ToolCall) -> sven_tool_api::ToolOutput {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            sven_tool_api::ToolOutput::ok(&call.id, "built")
-        }
-    }
-
-    /// Runs a task child that makes one shell call under the parent's
-    /// `approval`, with the person answering `answer`. Returns how often the
-    /// call ran and how many approvals reached the parent's gate.
-    async fn child_shell_call(approval: ApprovalMode, answer: bool) -> (usize, usize) {
-        let model = ScriptedMockProvider::new(vec![
-            vec![
-                ResponseEvent::ToolCall {
-                    index: 0,
-                    id: "s1".into(),
-                    name: "shell".into(),
-                    arguments: json!({"command": "make"}).to_string(),
-                },
-                ResponseEvent::Done,
-            ],
-            decision(json!({"status": "proceed", "message": "built"})),
-        ]);
-        let ran = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let mut registry = ToolRegistry::new();
-        registry.register(Shell(Arc::clone(&ran)));
-        let (questions, _asked) = mpsc::channel(4);
-        let (approvals, mut gate) = mpsc::channel::<ApprovalRequest>(4);
-        let spawner = SdlcChildSpawner::new(
-            Arc::new(model),
-            Arc::new(Config::default()),
-            Arc::new(registry),
-        )
-        .with_gates(questions, approvals, approval);
-        let parent_policy =
-            crate::mode_policy::with_approval(SdlcMachine::permission_policy(), approval);
-        let parent = collecting_parent();
-        let run = ChildRun {
-            contract: ChildRunContract::inherit(&parent_policy, &SdlcState::Execution),
-            cancel: parent.cancel_scope().child(),
-        };
-        spawner
-            .spawn_child(
-                MachineId::new(),
-                json!({"task": "build"}),
-                run,
-                parent.sink(),
-            )
-            .await;
-        let person = tokio::spawn(async move {
-            let mut asked = 0;
-            while let Some(request) = gate.recv().await {
-                asked += 1;
-                assert_eq!(
-                    request.call.as_ref().map(|c| c.name.as_str()),
-                    Some("shell")
-                );
-                let _ = request.reply_tx.send(answer);
-            }
-            asked
-        });
-        tokio::time::timeout(Duration::from_secs(15), parent.wait_done())
-            .await
-            .expect("the child finishes without waiting for anyone else");
-        drop(parent.join().await);
-        drop(spawner);
-        let asked = tokio::time::timeout(Duration::from_secs(15), person)
-            .await
-            .expect("the gate closes")
-            .unwrap();
-        (ran.load(std::sync::atomic::Ordering::SeqCst), asked)
-    }
-
-    #[tokio::test]
-    async fn a_task_child_runs_a_shell_call_without_asking_by_default() {
-        assert_eq!(child_shell_call(ApprovalMode::Auto, false).await, (1, 0));
-    }
-
-    #[tokio::test]
-    async fn a_task_child_of_a_manual_parent_asks_the_parent_gate() {
-        assert_eq!(child_shell_call(ApprovalMode::Manual, true).await, (1, 1));
-        assert_eq!(child_shell_call(ApprovalMode::Manual, false).await, (0, 1));
-    }
-
     /// The one-task workflow the harness children of these tests run: a
     /// single model turn whose answer the workflow returns.
     const THINKER: &str = r#"
@@ -843,10 +508,7 @@ outputs:
 
     fn child_run(parent: &ErasedRuntime) -> ChildRun {
         ChildRun {
-            contract: ChildRunContract::inherit(
-                &SdlcMachine::permission_policy(),
-                &SdlcState::Execution,
-            ),
+            contract: parent_contract(),
             cancel: parent.cancel_scope().child(),
         }
     }

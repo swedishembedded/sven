@@ -1,7 +1,7 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! [`MachineProjection`] — UI-relevant snapshot of kernel machine state.
+//! [`MachineProjection`] - UI-relevant snapshot of kernel machine state.
 //!
 //! The kernel publishes [`sven_hsm::RuntimeStatus`] after every dispatch, but
 //! that gives only the current state label. `MachineProjection` enriches it
@@ -23,7 +23,7 @@
 //! | `last_response` | latest `Event::LlmProposedResponse` text |
 //! | `audit_tail` | last N [`AuditRecord`]s serialised to JSON |
 //!
-//! Pure data + derivation only — the broadcast channel that carries these
+//! Pure data + derivation only - the broadcast channel that carries these
 //! between the kernel task and a frontend is tokio-based plumbing and stays
 //! in `sven-frontend` (`ProjectionTx`/`ProjectionRx`/`projection_channel`).
 
@@ -38,7 +38,7 @@ use sven_hsm::RuntimeStatus;
 /// approvals arrive.
 #[derive(Clone, Debug, Default)]
 pub struct MachineProjection {
-    /// The mode string used to select the machine (e.g. `"chat"`, `"sdlc"`).
+    /// The mode string used to select the machine (e.g. `"agent"`, `"verified-task"`).
     pub mode: String,
     /// Human-readable label of the current machine state (e.g. `"Responding"`).
     pub phase: String,

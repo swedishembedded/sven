@@ -808,7 +808,7 @@ mod tests {
         config.model.provider = "mock".into();
         config.model.name = "mock-model".into();
 
-        let bundle = RuntimeBuilder::new(Arc::new(config), "chat")
+        let bundle = RuntimeBuilder::new(Arc::new(config), "agent")
             .with_model_provider(Box::new(ScriptedMockProvider::always_text("hello there")))
             .build_session()
             .await

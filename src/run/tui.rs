@@ -217,14 +217,8 @@ pub(crate) async fn run_tui(
                             ModelDirective::SwitchTo(Box::new(cfg))
                         });
                         // Resolve per-step mode string into an AgentMode
-                        let mode_transition = step.options.mode.as_deref().and_then(|m| match m {
-                            "research" => Some(AgentMode::Research),
-                            "plan" => Some(AgentMode::Plan),
-                            "agent" => Some(AgentMode::Agent),
-                            "chat" => Some(AgentMode::Chat),
-                            "sdlc" => Some(AgentMode::Sdlc),
-                            _ => None,
-                        });
+                        let mode_transition =
+                            step.options.mode.as_deref().and_then(AgentMode::from_name);
                         q.push(QueuedMessage {
                             content: step.content,
                             model_transition,

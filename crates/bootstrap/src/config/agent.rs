@@ -258,7 +258,7 @@ pub struct AgentConfig {
     pub transient_retry_delay_ms: Option<u64>,
 
     /// Wall-clock budget, in seconds, of every child agent run this session
-    /// starts: a parallel SDLC task, a `task` sub-agent. The child is stopped
+    /// starts: a harness child, a `task` sub-agent. The child is stopped
     /// when it runs out, and never outlives its parent. 0 = no limit.
     #[serde(default = "default_child_run_timeout_secs")]
     pub child_run_timeout_secs: u64,
@@ -424,6 +424,21 @@ mod tests {
     fn the_mode_is_written_in_lowercase() {
         let a: AgentConfig = serde_yaml::from_str("default_mode: plan\n").unwrap();
         assert_eq!(a.default_mode, AgentMode::Plan);
+    }
+
+    /// `chat` and `sdlc` are gone as modes: a configuration that still names
+    /// one is refused, and the refusal lists the modes that remain.
+    #[test]
+    fn a_removed_default_mode_is_refused_naming_the_remaining_ones() {
+        for removed in ["chat", "sdlc"] {
+            let error = serde_yaml::from_str::<AgentConfig>(&format!("default_mode: {removed}\n"))
+                .expect_err(removed)
+                .to_string();
+            assert!(error.contains(removed), "{error}");
+            for kept in ["research", "plan", "agent"] {
+                assert!(error.contains(kept), "{removed}: {error}");
+            }
+        }
     }
 
     #[test]
