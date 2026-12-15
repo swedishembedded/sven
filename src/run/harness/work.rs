@@ -986,7 +986,8 @@ workflow:
                             .lines()
                             .find_map(|l| {
                                 let (name, value) = l.split_once(':')?;
-                                name.eq_ignore_ascii_case("user-agent").then(|| value.trim())
+                                name.eq_ignore_ascii_case("user-agent")
+                                    .then(|| value.trim())
                             })
                             .unwrap_or_default()
                             .to_string();
