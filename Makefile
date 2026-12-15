@@ -386,6 +386,7 @@ check/fmt:
 # -D warnings, through cargo_no_warnings.
 CLIPPY_LOG = $(or $(CARGO_TARGET_DIR),target)/clippy-warnings.log
 define cargo_no_warnings
+mkdir -p $(dir $(CLIPPY_LOG)); \
 $(RUSTUP_RUN) $(CARGO) $(1) $(CARGO_FLAGS) --message-format=short $(2) >$(CLIPPY_LOG) 2>&1; st=$$?; \
 cat $(CLIPPY_LOG); [ $$st -eq 0 ] || exit $$st; \
 w=$$(scripts/gates/cargo-warnings.sh $(CLIPPY_LOG)); \
