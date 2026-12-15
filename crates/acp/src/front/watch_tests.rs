@@ -4,7 +4,6 @@
 //! The rules of what an ACP client is told of a running host.
 
 use super::*;
-use sven_vocab::AgentMode;
 
 fn input(session: Uuid, text: &str, answer: &str) -> Observed {
     Observed::Command(ControlCommand::SendInput {
@@ -16,7 +15,6 @@ fn input(session: Uuid, text: &str, answer: &str) -> Observed {
         ask_every_tool: false,
         ocr_model: None,
         mentioned_connectors: Vec::new(),
-        mode: None,
     })
 }
 
@@ -112,7 +110,6 @@ fn a_session_from_elsewhere_is_announced_once_and_not_reported_in_detail() {
     let s = Uuid::new_v4();
     let first = watch.observe(Observed::Command(ControlCommand::NewSession {
         id: s,
-        mode: AgentMode::Agent,
         working_dir: None,
         history: Vec::new(),
         replace_history: false,

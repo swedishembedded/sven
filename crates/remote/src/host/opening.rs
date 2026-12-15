@@ -129,7 +129,7 @@ impl SessionActor {
             self.context.uploads.clone(),
             super::questions::ANSWER_WITHIN,
         );
-        let spec = SessionSpec::for_mode(self.mode, model);
+        let spec = SessionSpec::for_mode(sven_vocab::AgentMode::Agent, model);
         let history = std::mem::take(&mut self.history);
         let (controller, _notices) = SessionController::open(options, spec, history).await?;
         controller.follow_mcp_tools();

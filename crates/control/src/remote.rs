@@ -359,7 +359,7 @@ pub fn conversation_doc_endpoint(id: Uuid) -> String {
 mod tests {
     use super::*;
     use crate::{HistoryEntry, HistoryRole, SlashCommandInfo};
-    use sven_vocab::{AgentMode, SessionEvent, ToolCall};
+    use sven_vocab::{SessionEvent, ToolCall};
 
     const SESSION: &str = "6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10";
 
@@ -402,14 +402,13 @@ mod tests {
     #[test]
     fn a_server_command_stream_parses() {
         let open: CommandEnvelope = serde_json::from_str(&format!(
-            r#"{{"seq":7,"command":{{"type":"new_session","id":"{SESSION}","mode":"agent",
+            r#"{{"seq":7,"command":{{"type":"new_session","id":"{SESSION}",
                 "working_dir":null,"history":[{{"role":"user","text":"hi"}},{{"role":"assistant","text":"hello"}}]}}}}"#
         ))
         .unwrap();
         assert_eq!(open.seq, 7);
         match open.command {
-            ControlCommand::NewSession { mode, history, .. } => {
-                assert_eq!(mode, AgentMode::Agent);
+            ControlCommand::NewSession { history, .. } => {
                 assert_eq!(
                     history,
                     vec![
@@ -430,7 +429,7 @@ mod tests {
         }
         // A session opened before `history` existed still parses.
         let bare: CommandEnvelope = serde_json::from_str(&format!(
-            r#"{{"seq":8,"command":{{"type":"new_session","id":"{SESSION}","mode":"agent","working_dir":null}}}}"#
+            r#"{{"seq":8,"command":{{"type":"new_session","id":"{SESSION}","working_dir":null}}}}"#
         ))
         .unwrap();
         assert!(

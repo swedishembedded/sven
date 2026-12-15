@@ -169,14 +169,12 @@ async fn route(
     let (session_id, message) = match command {
         ControlCommand::NewSession {
             id,
-            mode,
             history,
             replace_history,
             ..
         } => (
             id,
             SessionCommand::Open {
-                mode,
                 history,
                 replace: replace_history,
             },
@@ -193,7 +191,6 @@ async fn route(
             ask_every_tool,
             ocr_model,
             mentioned_connectors,
-            mode,
         } => (
             session_id,
             SessionCommand::Input(Input {
@@ -204,7 +201,6 @@ async fn route(
                 ask_every_tool,
                 ocr_model,
                 mentioned_connectors,
-                mode,
             }),
         ),
         ControlCommand::Notify {

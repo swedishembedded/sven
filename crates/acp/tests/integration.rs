@@ -7,32 +7,11 @@
 //! without requiring a real LLM provider.
 
 use agent_client_protocol::SessionUpdate;
-use sven_acp::bridge::{
-    acp_mode_id_to_sven_mode, agent_event_to_session_update, sven_mode_to_acp_mode_id,
-};
+use sven_acp::bridge::agent_event_to_session_update;
 use sven_machines::AgentEvent;
 use sven_vocab::AgentMode;
 
 // ─── Bridge unit tests ────────────────────────────────────────────────────────
-
-#[test]
-fn agent_mode_round_trip() {
-    for mode in [AgentMode::Agent, AgentMode::Plan, AgentMode::Research] {
-        let id = sven_mode_to_acp_mode_id(mode);
-        assert_eq!(
-            acp_mode_id_to_sven_mode(&id),
-            mode,
-            "round-trip failed for {mode:?}"
-        );
-    }
-}
-
-#[test]
-fn unknown_mode_falls_back_to_agent() {
-    use agent_client_protocol::SessionModeId;
-    let unknown = SessionModeId::new("totally-unknown");
-    assert_eq!(acp_mode_id_to_sven_mode(&unknown), AgentMode::Agent);
-}
 
 #[test]
 fn text_delta_becomes_agent_message_chunk() {
@@ -119,12 +98,9 @@ fn todo_update_becomes_plan() {
 }
 
 #[test]
-fn mode_changed_becomes_current_mode_update() {
+fn a_mode_change_is_not_told_to_an_editor() {
     let ev = AgentEvent::ModeChanged(AgentMode::Research);
-    assert!(matches!(
-        agent_event_to_session_update(&ev),
-        Some(SessionUpdate::CurrentModeUpdate(_))
-    ));
+    assert!(agent_event_to_session_update(&ev).is_none());
 }
 
 #[test]

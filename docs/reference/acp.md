@@ -8,7 +8,7 @@ The server runs in-process, as a single stdio JSON-RPC 2.0 endpoint:
 
 ```mermaid
 flowchart TD
-    IDE["ACP client\n(IDE plugin)\ninitialize / new_session / prompt\ncancel / set_session_mode"]
+    IDE["ACP client\n(IDE plugin)\ninitialize / new_session / prompt\ncancel"]
 
     IDE <-->|"stdio\nJSON-RPC 2.0"| LOCAL
 
@@ -62,12 +62,7 @@ tool starts its sub-agents with the parent's approval mode and command
 patterns, so a manual parent sees every call of its sub-agent that is not
 read-only.
 
-`session/set_mode` rebuilds the session in the new mode, carrying the
-conversation, its working directory, its model and its MCP servers: the
-mode's policy and tools apply, so a session switched to `research` has no
-writing tools. It is refused with an `Invalid request` error while a prompt
-turn is running on the session; wait for the turn to end or cancel it
-first. A model the agent switches to (`system` switch_model) takes effect
+A session is an agent session and offers no modes (`session/set_mode` is answered as an unknown method). A model the agent switches to (`system` switch_model) takes effect
 from the session's next turn.
 
 ACP carries no question from the agent to the client, so an explicit question
@@ -121,7 +116,6 @@ On Windows the host lives as long as the connection.
 | `session/prompt` | Posts the text (text blocks, embedded text resources as `<file uri=...>`, links to anything but a local file as `@uri`) to the server as the person's message, with a request id so a retry starts nothing twice; pictures (at most 20 MiB each) and `file://` links are uploaded to the conversation first and go with the message as its attachments. The server orders the message with messages from anywhere else and asks the host to answer. Resolves when that turn ends, after every event of the turn has been sent: `end_turn`, or `cancelled` |
 | `available_commands_update` (to the client) | The slash commands the host's sessions run, for every open conversation, when a conversation is opened |
 | `session/cancel` | Stops the turn this client started (`cancel_session` with its answer id) |
-| `session/set_mode` | Sends `/mode <mode>` as a message, as the server's interface does |
 | `session/request_permission` (to the client) | A call waiting for a decision; the answer goes to the server, so every place the conversation is open shows it. A decision made elsewhere first is announced with `sven/permission_resolved` |
 
 The host's state changes are told with `sven/status` (the same object as
@@ -256,15 +250,11 @@ Add to `~/.config/zed/settings.json`:
 
 ## Session modes
 
-A new session starts in `agent`. Each session advertises three modes that map 1-to-1 to sven's internal `AgentMode`:
-
-| ACP mode ID  | Sven `AgentMode` | Behaviour                                               |
-|-------------|------------------|---------------------------------------------------------|
-| `agent`     | `Agent`          | Full agentic mode: reads, writes, executes tools autonomously |
-| `plan`      | `Plan`           | Proposes changes without writing files                  |
-| `research`  | `Research`       | Reads and searches; no file writes                      |
-
-Clients switch modes with the `session/set_mode` request, which rebuilds the session as described above; an unknown mode id selects `agent`. A mode change the agent makes itself is reported with a `CurrentModeUpdate` notification.
+None are offered. A session always runs as an agent: `new_session` and
+`load_session` answer without `modes`, `session/set_mode` is refused as an
+unknown method, and no `CurrentModeUpdate` is sent, so a client shows no mode
+picker. A mode picked in the terminal (`--mode research`, `plan` or `agent`)
+does not reach an editor.
 
 ## Event mapping
 
@@ -277,7 +267,7 @@ The bridge layer in `crates/acp/src/bridge.rs` translates sven's internal `Agent
 | `ToolCallStarted(tc)`            | `ToolCall` (status: InProgress) |
 | `ToolCallFinished { ... }`         | `ToolCall` (status: Completed/Failed) |
 | `TodoUpdate(todos)`              | `Plan`                          |
-| `ModeChanged(mode)`              | `CurrentModeUpdate`             |
+| `ModeChanged(mode)`              | none (editors are offered no modes) |
 | `Error(msg)`                     | `AgentMessageChunk` (prefixed `[error]`) |
 | `ToolProgress` / `ModelWaiting { ... }` | `Plan` (empty heartbeat; resets the client's inactivity timer) |
 | `ServedModelChanged { ... }` / `Warning(msg)` | `AgentThoughtChunk` (`[sven] ...`, a warning prefixed `warning:`; a notice, not answer text) |

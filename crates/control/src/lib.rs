@@ -64,7 +64,6 @@ pub enum ControlCommand {
     NewSession {
         /// Caller-supplied session UUID. The node echoes it back in events.
         id: Uuid,
-        mode: AgentMode,
         /// Working directory for the agent (absolute path or relative to the
         /// server's CWD). `None` keeps the server's current directory.
         working_dir: Option<String>,
@@ -124,14 +123,6 @@ pub enum ControlCommand {
         /// what skills they serve. Only ever adds; an older host ignores it.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         mentioned_connectors: Vec<MentionedConnector>,
-        /// The mode this message's turn runs in, and the session's from then
-        /// on (`/mode` without the message): research, plan, agent or chat.
-        /// Absent leaves the session's mode as it was. A host that honours it
-        /// says so when it attaches (`mode`, [`HOST_CAPABILITIES_HEADER`]); an
-        /// older one ignores it. A steering input does not change the mode
-        /// of the turn it steers.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        mode: Option<AgentMode>,
     },
 
     /// Tell a session something the system hosting it says: a job finished,
@@ -683,8 +674,10 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 /// `steer`, it hands [`ControlCommand::SendInput`]'s `steer` to the running
 /// turn at its next safe point, ends the answer it was writing there and
 /// continues as the steering input's answer (a server sends a steering input
-/// only to a host that says so); `mode`, it runs a turn in the mode
-/// [`ControlCommand::SendInput`]'s `mode` names; `workspace-read`, it answers
+/// only to a host that says so); `goal-unlimited`, it takes a goal with no
+/// turn limit (`/goal --turns unlimited`, `GoalCommand::Set`'s
+/// `"max_turns": "unlimited"`) and reports it as `max_turns: null`, which a
+/// host without it refuses or cannot read; `workspace-read`, it answers
 /// [`ControlCommand::ReadWorkspace`]; `terminal` (only a host started with
 /// `sven rc --terminal` or a hosted one), it runs the terminals of
 /// [`ControlCommand::TerminalOpen`]; `preview` (only a host started with
@@ -693,7 +686,7 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
-    "ask-every-tool,cancel-tool,mode,peer-notice,replace-history,steer,workspace-read";
+    "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,replace-history,steer,workspace-read";
 /// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
 pub const TERMINAL_CAPABILITY: &str = "terminal";
 /// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].
@@ -849,7 +842,7 @@ mod tests {
     fn new_session_replace_history_is_off_by_default_and_omitted_when_off() {
         let id = Uuid::nil();
         let bare: ControlCommand = serde_json::from_str(&format!(
-            r#"{{"type":"new_session","id":"{id}","mode":"agent","working_dir":null}}"#
+            r#"{{"type":"new_session","id":"{id}","working_dir":null}}"#
         ))
         .unwrap();
         assert!(matches!(
@@ -863,7 +856,7 @@ mod tests {
         assert!(json.get("replace_history").is_none(), "{json}");
 
         let replace: ControlCommand = serde_json::from_str(&format!(
-            r#"{{"type":"new_session","id":"{id}","mode":"agent","working_dir":null,
+            r#"{{"type":"new_session","id":"{id}","working_dir":null,
                 "history":[],"replace_history":true}}"#
         ))
         .unwrap();
@@ -903,7 +896,6 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
-            mode: None,
         };
         match control_command_to_kernel_event(&cmd) {
             Some(sven_hsm::Event::UserMessage { text }) => assert_eq!(text, "do the thing"),
@@ -935,7 +927,6 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
-            mode: None,
         })
         .unwrap();
         assert!(plain.get("ocr_model").is_none());
@@ -978,7 +969,6 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
-            mode: None,
         })
         .unwrap();
         assert!(plain.get("mentioned_connectors").is_none());
@@ -1029,7 +1019,6 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
-            mode: None,
         })
         .unwrap();
         assert!(plain.get("attachments").is_none());
@@ -1089,13 +1078,33 @@ mod tests {
             [
                 "ask-every-tool",
                 "cancel-tool",
-                "mode",
+                "goal-unlimited",
                 "peer-notice",
                 "replace-history",
                 "steer",
                 "workspace-read"
             ]
         );
+    }
+
+    /// The mode picker is gone: a client that still names a mode is not
+    /// refused (an older server or editor sends one with every message), the
+    /// field is read and dropped, and nothing writes it back.
+    #[test]
+    fn a_mode_an_older_client_names_is_ignored() {
+        let id = Uuid::nil();
+        for mode in ["plan", "chat", "sdlc"] {
+            let input = format!(
+                r#"{{"type":"send_input","session_id":"{id}","text":"hi","mode":"{mode}"}}"#
+            );
+            let command: ControlCommand = serde_json::from_str(&input).unwrap();
+            let written = serde_json::to_value(&command).unwrap();
+            assert!(written.get("mode").is_none(), "{written}");
+            let open = format!(r#"{{"type":"new_session","id":"{id}","mode":"{mode}"}}"#);
+            let command: ControlCommand = serde_json::from_str(&open).unwrap();
+            let written = serde_json::to_value(&command).unwrap();
+            assert!(written.get("mode").is_none(), "{written}");
+        }
     }
 
     #[test]
@@ -1150,7 +1159,7 @@ mod tests {
         };
         assert_eq!(
             host_capabilities(both),
-            "ask-every-tool,cancel-tool,mode,peer-notice,preview,replace-history,steer,terminal,workspace-read"
+            "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,preview,replace-history,steer,terminal,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,
@@ -1286,37 +1295,6 @@ mod tests {
         }
     }
 
-    /// Spec: a message may name the mode its turn runs in, by its lowercase
-    /// name; one that names none leaves it out on the wire.
-    #[test]
-    fn send_input_names_the_mode_its_turn_runs_in() {
-        let id = Uuid::nil();
-        let wire = format!(
-            r#"{{"type":"send_input","session_id":"{id}","text":"plan it","mode":"plan"}}"#
-        );
-        let cmd: ControlCommand = serde_json::from_str(&wire).unwrap();
-        assert!(matches!(
-            cmd,
-            ControlCommand::SendInput {
-                mode: Some(AgentMode::Plan),
-                ..
-            }
-        ));
-        let plain = serde_json::to_value(ControlCommand::SendInput {
-            session_id: id,
-            text: "go".into(),
-            answer_id: None,
-            attachments: Vec::new(),
-            steer: false,
-            ask_every_tool: false,
-            ocr_model: None,
-            mentioned_connectors: Vec::new(),
-            mode: None,
-        })
-        .unwrap();
-        assert!(plain.get("mode").is_none());
-    }
-
     /// Spec: a notice is its own command on the wire, with an optional ask
     /// for a turn that defaults to none, and it reaches the kernel as a
     /// notice, never as a user message.
@@ -1387,6 +1365,7 @@ mod tests {
             Some(sven_hsm::Event::Notice { notice, .. }) if notice.from == sven_vocab::NoticeFrom::System
         ));
         assert!(HOST_CAPABILITIES.split(',').any(|c| c == "peer-notice"));
+        assert!(HOST_CAPABILITIES.split(',').any(|c| c == "goal-unlimited"));
     }
 
     #[test]
@@ -1502,14 +1481,12 @@ mod tests {
                 ask_every_tool: false,
                 ocr_model: None,
                 mentioned_connectors: Vec::new(),
-                mode: None,
             }),
             Some(sid)
         );
         assert_eq!(
             control_command_session_id(&ControlCommand::NewSession {
                 id: sid,
-                mode: AgentMode::Agent,
                 working_dir: None,
                 history: Vec::new(),
                 replace_history: false,

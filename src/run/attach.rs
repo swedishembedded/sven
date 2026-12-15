@@ -36,7 +36,6 @@ fn message(session_id: Uuid, text: &str) -> ControlCommand {
         ask_every_tool: false,
         ocr_model: None,
         mentioned_connectors: Vec::new(),
-        mode: None,
     }
 }
 

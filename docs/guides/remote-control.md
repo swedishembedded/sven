@@ -117,10 +117,15 @@ One `sven rc` runs every conversation of its directory at once, each a
 session of its own with its own history, model, mode and tool approvals,
 as if each were a separate `sven`.
 
-A server may name the mode a message's turn runs in (`mode` on `send_input`:
-`research`, `plan`, `agent` or `chat`); the session keeps it for the turns
-after, as `/mode` would set it, and `sven rc` says it takes the field
-(`x-sven-capabilities: mode`).
+A conversation has no mode to choose: its turns run as an agent's, and `sven rc`
+no longer lists `mode` among its capabilities or offers `/mode`. A `mode` an
+older server still sends on `new_session` or `send_input` is ignored.
+
+A goal may have no turn limit (`/goal --turns unlimited ...`, or `"max_turns":
+"unlimited"` in a goal command); the host reports it as `max_turns: null` in
+`GoalUpdated`. `sven rc` says it takes this when it attaches
+(`x-sven-capabilities: goal-unlimited`); a server offers "unlimited" only to a
+host that says so, since an older host refuses the word.
 
 A server may also read the folder `sven rc` serves, to show a person its files
 and changes (`read_workspace`, answered by a `workspace_read` event with the

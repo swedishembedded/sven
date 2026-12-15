@@ -629,6 +629,20 @@ mod tests {
 
     /// `sven rc` offers terminals to the person's browser unless told not
     /// to; `--terminal`, which older command lines pass, still parses.
+    /// `chat` and `sdlc` are no longer modes: the refusal names what is left.
+    #[test]
+    fn a_removed_mode_is_refused_naming_the_remaining_ones() {
+        for removed in ["chat", "sdlc"] {
+            let error = Cli::try_parse_from(["sven", "--mode", removed, "x"])
+                .expect_err(removed)
+                .to_string();
+            for kept in ["research", "plan", "agent"] {
+                assert!(error.contains(kept), "{removed}: {error}");
+            }
+        }
+        assert!(Cli::try_parse_from(["sven", "--mode", "research", "x"]).is_ok());
+    }
+
     #[test]
     fn rc_offers_terminals_unless_told_not_to() {
         for (args, expected) in [

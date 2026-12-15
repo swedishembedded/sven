@@ -73,7 +73,6 @@ impl Server {
     pub fn open(&self, session: Uuid) {
         self.send(ControlCommand::NewSession {
             id: session,
-            mode: sven_vocab::AgentMode::Agent,
             working_dir: None,
             history: Vec::new(),
             replace_history: false,
@@ -230,7 +229,6 @@ impl Server {
                     ask_every_tool: false,
                     ocr_model: None,
                     mentioned_connectors: Vec::new(),
-                    mode: None,
                 });
                 json("202 Accepted", serde_json::json!({"message_id": answer}))
             }

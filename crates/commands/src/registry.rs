@@ -16,7 +16,7 @@ use crate::{CommandContext, ParsedCommand, SlashCommand};
 /// The built-in commands a session driven from elsewhere (`sven rc`) can
 /// carry out whole: none needs a terminal, and none changes what the
 /// controlling side owns (the model is chosen there).
-pub const REMOTE_BUILTINS: &[&str] = &["clear", "compact", "goal", "mode"];
+pub const REMOTE_BUILTINS: &[&str] = &["clear", "compact", "goal"];
 
 /// Central registry of all available slash commands.
 pub struct CommandRegistry {
@@ -196,7 +196,7 @@ mod tests {
         .unwrap();
 
         let reg = CommandRegistry::for_remote(Some(project.path()));
-        assert!(reg.get("mode").is_some());
+        assert!(reg.get("mode").is_none(), "no mode is chosen remotely");
         assert!(reg.get("clear").is_some());
         assert!(reg.get("compact").is_some());
         assert!(reg.get("goal").is_some(), "a goal is steered from anywhere");

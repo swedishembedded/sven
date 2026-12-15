@@ -8,52 +8,13 @@
 //! unit-tested trivially.
 
 use agent_client_protocol::{
-    ContentBlock, ContentChunk, Cost, CurrentModeUpdate, Meta, Plan, PlanEntry, PlanEntryPriority,
-    PlanEntryStatus, SessionModeId, SessionUpdate, ToolCall as AcpToolCall, ToolCallStatus,
-    ToolKind, UsageUpdate,
+    ContentBlock, ContentChunk, Cost, Meta, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus,
+    SessionUpdate, ToolCall as AcpToolCall, ToolCallStatus, ToolKind, UsageUpdate,
 };
 use sven_hsm::UiEvent;
 use sven_machines::AgentEvent;
 use sven_tool_api::events::{TodoItem, TodoStatus};
-use sven_vocab::{AgentMode, STEP_METRICS_EXTRA_KEY};
-
-// ─── Mode mapping ─────────────────────────────────────────────────────────────
-
-/// Convert a sven [`AgentMode`] to the matching ACP [`SessionModeId`].
-pub fn sven_mode_to_acp_mode_id(mode: AgentMode) -> SessionModeId {
-    match mode {
-        AgentMode::Research => SessionModeId::new("research"),
-        AgentMode::Plan => SessionModeId::new("plan"),
-        AgentMode::Agent => SessionModeId::new("agent"),
-        AgentMode::Chat => SessionModeId::new("chat"),
-        AgentMode::Sdlc => SessionModeId::new("sdlc"),
-    }
-}
-
-/// Convert an ACP [`SessionModeId`] back to a sven [`AgentMode`].
-///
-/// Unknown mode IDs fall back to [`AgentMode::Agent`].
-pub fn acp_mode_id_to_sven_mode(mode_id: &SessionModeId) -> AgentMode {
-    match mode_id.0.as_ref() {
-        "research" => AgentMode::Research,
-        "plan" => AgentMode::Plan,
-        _ => AgentMode::Agent,
-    }
-}
-
-/// The modes a session offers a client.
-pub fn advertised_modes() -> Vec<agent_client_protocol::SessionMode> {
-    use agent_client_protocol::SessionMode;
-    vec![
-        SessionMode::new(SessionModeId::new("agent"), "Agent").description(
-            "Full agentic mode: reads, writes, executes tools autonomously".to_string(),
-        ),
-        SessionMode::new(SessionModeId::new("plan"), "Plan")
-            .description("Planning mode: proposes changes without writing files".to_string()),
-        SessionMode::new(SessionModeId::new("research"), "Research")
-            .description("Research mode: reads and searches, no file writes".to_string()),
-    ]
-}
+use sven_vocab::STEP_METRICS_EXTRA_KEY;
 
 // ─── Event bridge ─────────────────────────────────────────────────────────────
 
@@ -130,12 +91,8 @@ pub fn agent_event_to_session_update(event: &AgentEvent) -> Option<SessionUpdate
             ContentChunk::new(ContentBlock::from(format!("[goal] {}\n", update.note).as_str())),
         )),
 
-        AgentEvent::ModeChanged(mode) => {
-            let mode_id = sven_mode_to_acp_mode_id(*mode);
-            Some(SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new(
-                mode_id,
-            )))
-        }
+        // Editors are offered no modes, so they are told of no change.
+        AgentEvent::ModeChanged(_) => None,
 
         AgentEvent::Error(msg) => Some(SessionUpdate::AgentMessageChunk(ContentChunk::new(
             ContentBlock::from(format!("[error] {msg}").as_str()),
@@ -295,14 +252,6 @@ fn todo_item_to_plan_entry(item: &TodoItem) -> PlanEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn round_trip_agent_mode() {
-        for mode in [AgentMode::Research, AgentMode::Plan, AgentMode::Agent] {
-            let id = sven_mode_to_acp_mode_id(mode);
-            assert_eq!(acp_mode_id_to_sven_mode(&id), mode);
-        }
-    }
 
     #[test]
     fn a_request_ledger_rides_a_usage_update_with_the_record_under_meta() {

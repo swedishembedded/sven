@@ -5,16 +5,15 @@
 //!
 //! The same registry the terminal uses, cut to what works remotely
 //! ([`CommandRegistry::for_remote`]): a project's own command becomes the
-//! message it stands for, `/mode` switches the session's mode, and anything
+//! message it stands for, and anything
 //! else that only looks like a command (`/etc/hosts?`) is an ordinary message.
 
 use std::path::Path;
 
 use sven_control::SlashCommandInfo;
-use sven_frontend::commands::{builtin::mode, CommandRegistry, ImmediateAction};
+use sven_frontend::commands::{CommandRegistry, ImmediateAction};
 use sven_frontend::slash::{Slash, SlashAction};
 use sven_vocab::goal::GoalCommand;
-use sven_vocab::AgentMode;
 
 /// What a line typed at a session means to this host.
 #[derive(Debug, PartialEq, Eq)]
@@ -24,8 +23,6 @@ pub(super) enum Typed {
     /// A command that stands for a message: send this instead. A model the
     /// command names (a subagent's) is not switched to here.
     Expanded(String),
-    /// `/mode <mode>`: the session's mode from the next turn.
-    Mode(AgentMode),
     /// `/clear`: the session starts over with no conversation.
     Clear,
     /// `/compact`: the session summarises its conversation now.
@@ -46,10 +43,6 @@ pub(super) fn interpret(text: &str, project_root: &Path) -> Typed {
     };
     match action {
         SlashAction::Send { text, .. } => Typed::Expanded(text),
-        SlashAction::Switch {
-            model: None,
-            mode: Some(mode),
-        } => Typed::Mode(mode),
         SlashAction::Act(ImmediateAction::ClearChat | ImmediateAction::NewConversation) => {
             Typed::Clear
         }
@@ -57,7 +50,6 @@ pub(super) fn interpret(text: &str, project_root: &Path) -> Typed {
         SlashAction::Act(ImmediateAction::Goal(command)) => Typed::Goal(command),
         SlashAction::Act(ImmediateAction::ShowGoal) => Typed::ShowGoal,
         SlashAction::Act(ImmediateAction::Notice { text }) => Typed::Usage(text),
-        SlashAction::Nothing if name == "mode" => Typed::Usage(mode::USAGE.to_string()),
         _ => Typed::Usage(format!("/{name} cannot be run here.")),
     }
 }
@@ -103,19 +95,6 @@ mod tests {
     }
 
     #[test]
-    fn mode_switches_the_session_and_says_how_when_used_wrongly() {
-        let project = project_with_command();
-        assert_eq!(
-            interpret("/mode plan", project.path()),
-            Typed::Mode(AgentMode::Plan)
-        );
-        assert!(matches!(
-            interpret("/mode", project.path()),
-            Typed::Usage(_)
-        ));
-    }
-
-    #[test]
     fn clear_and_compact_are_commands_the_host_runs_itself() {
         let project = project_with_command();
         assert_eq!(interpret("/clear", project.path()), Typed::Clear);
@@ -158,7 +137,6 @@ mod tests {
         match interpret(line, project_root) {
             Typed::Message(text) => format!("send {text:?}"),
             Typed::Expanded(text) => format!("send {text:?}"),
-            Typed::Mode(mode) => format!("mode {mode}"),
             Typed::Clear => "clear".to_string(),
             Typed::Compact => "compact".to_string(),
             Typed::Goal(command) => format!("goal {command:?}"),
@@ -191,15 +169,8 @@ mod tests {
                 r#"send "Review the pull request carefully.\n\nTask: 42""#,
             ),
             ("/auditor now", r#"send "Audit the code.\n\nTask: now""#),
-            ("/mode plan", "mode plan"),
-            (
-                "/mode",
-                r#"reply "Use /mode with one of: agent, plan, research, chat, sdlc.""#,
-            ),
-            (
-                "/mode bogus",
-                r#"reply "Use /mode with one of: agent, plan, research, chat, sdlc.""#,
-            ),
+            // No mode is chosen in a conversation: the line is a message.
+            ("/mode plan", r#"send "/mode plan""#),
             ("/clear", "clear"),
             ("/compact", "compact"),
             (
@@ -247,7 +218,7 @@ mod tests {
             .map(|c| c.name)
             .collect();
         assert!(names.contains(&"review-pr".to_string()));
-        assert!(names.contains(&"mode".to_string()));
+        assert!(!names.contains(&"mode".to_string()));
         assert!(names.contains(&"compact".to_string()));
         assert!(!names.contains(&"quit".to_string()));
     }

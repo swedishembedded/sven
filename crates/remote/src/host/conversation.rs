@@ -25,7 +25,7 @@ impl SessionActor {
     /// kept copy is replaced too, so a restart does not bring the old turns
     /// back, and so is its goal. Events the cancelled turn had not delivered yet are dropped: they
     /// would otherwise end the answer started next.
-    pub(super) async fn replace_conversation(&mut self, mode: AgentMode, history: Vec<Message>) {
+    pub(super) async fn replace_conversation(&mut self, history: Vec<Message>) {
         if let Some(controller) = self.controller.take() {
             controller.cancel().await;
         }
@@ -43,7 +43,6 @@ impl SessionActor {
         if self.working {
             self.state(SessionState::Idle).await;
         }
-        self.mode = mode;
         self.unfinished = None;
         self.history = history;
         // The goal belongs to the place that heard it: a conversation that
@@ -81,13 +80,13 @@ impl SessionActor {
             let mut parts = vec![sven_model::ContentPart::text(input.text)];
             parts.extend(input.images);
             controller
-                .submit_parts(parts, Some(self.mode), Some(model))
+                .submit_parts(parts, Some(AgentMode::Agent), Some(model))
                 .await?;
         } else if opened {
             controller.post(input.text).await?;
         } else {
             controller
-                .submit(input.text, Some(self.mode), Some(model))
+                .submit(input.text, Some(AgentMode::Agent), Some(model))
                 .await?;
         }
         Ok(())

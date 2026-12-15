@@ -16,20 +16,18 @@ use agent_client_protocol::{
     InitializeResponse, ListSessionsRequest, ListSessionsResponse, LoadSessionRequest,
     LoadSessionResponse, NewSessionRequest, NewSessionResponse, PromptCapabilities, PromptRequest,
     PromptResponse, Result as AcpResult, SessionCapabilities, SessionInfo, SessionListCapabilities,
-    SessionModeState, SetSessionModeRequest, SetSessionModeResponse, StopReason,
+    StopReason,
 };
 use sven_bootstrap::task_tool::{CancelToolParams, CANCEL_TOOL_METHOD};
 use sven_control::remote::NewConversation;
 use sven_control::ControlCommand;
 use sven_remote::HostLink;
-use sven_vocab::AgentMode;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use super::signin::{SignIn, SIGN_IN_METHOD};
 use super::watch::{Ending, Watch};
 use super::{ToClient, MODELS_METHOD, SET_MODEL_METHOD, SVEN_EVENTS_META_KEY};
-use crate::bridge::{acp_mode_id_to_sven_mode, sven_mode_to_acp_mode_id};
 
 const SVEN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -80,13 +78,6 @@ impl HostFront {
     /// The running host; a client that has not signed in is told to.
     fn host(&self) -> AcpResult<HostLink> {
         self.link.borrow().clone().ok_or_else(Error::auth_required)
-    }
-
-    fn modes(mode: AgentMode) -> SessionModeState {
-        SessionModeState::new(
-            sven_mode_to_acp_mode_id(mode),
-            crate::bridge::advertised_modes(),
-        )
     }
 
     fn session(id: &agent_client_protocol::SessionId) -> AcpResult<Uuid> {
@@ -215,12 +206,10 @@ impl agent_client_protocol::Agent for HostFront {
             })
             .await
             .map_err(|e| super::refusal::error_of(&e))?;
-        let mode = AgentMode::Agent;
         self.shared.borrow_mut().watch.open(started.id);
         self.host()?
             .send(ControlCommand::NewSession {
                 id: started.id,
-                mode,
                 working_dir: None,
                 history: Vec::new(),
                 replace_history: false,
@@ -228,7 +217,7 @@ impl agent_client_protocol::Agent for HostFront {
             .await
             .map_err(|e| super::refusal::error_of(&e))?;
         self.announce_commands().await;
-        Ok(NewSessionResponse::new(started.id.to_string()).modes(Self::modes(mode)))
+        Ok(NewSessionResponse::new(started.id.to_string()))
     }
 
     async fn list_sessions(&self, args: ListSessionsRequest) -> AcpResult<ListSessionsResponse> {
@@ -280,7 +269,7 @@ impl agent_client_protocol::Agent for HostFront {
             .map_err(|e| super::refusal::error_of(&e))?;
         self.shared.borrow_mut().watch.open(session);
         self.announce_commands().await;
-        Ok(LoadSessionResponse::new().modes(Self::modes(AgentMode::Agent)))
+        Ok(LoadSessionResponse::new())
     }
 
     async fn prompt(&self, args: PromptRequest) -> AcpResult<PromptResponse> {
@@ -331,19 +320,6 @@ impl agent_client_protocol::Agent for HostFront {
             })
             .await
             .map_err(|e| super::refusal::error_of(&e))
-    }
-
-    async fn set_session_mode(
-        &self,
-        args: SetSessionModeRequest,
-    ) -> AcpResult<SetSessionModeResponse> {
-        let session = Self::session(&args.session_id)?;
-        let mode = acp_mode_id_to_sven_mode(&args.mode_id);
-        // As the server's interface does it: the mode command, which the
-        // session runs and every place the conversation is open sees.
-        self.post(session, &format!("/mode {}", mode_word(mode)), &[])
-            .await?;
-        Ok(SetSessionModeResponse::new())
     }
 
     async fn ext_method(&self, args: ExtRequest) -> AcpResult<ExtResponse> {
@@ -533,16 +509,5 @@ impl agent_client_protocol::Agent for HostFront {
             })
             .await
             .map_err(|e| super::refusal::error_of(&e))
-    }
-}
-
-/// The word `/mode` takes for `mode`.
-fn mode_word(mode: AgentMode) -> &'static str {
-    match mode {
-        AgentMode::Research => "research",
-        AgentMode::Plan => "plan",
-        AgentMode::Agent => "agent",
-        AgentMode::Chat => "chat",
-        AgentMode::Sdlc => "sdlc",
     }
 }

@@ -28,7 +28,6 @@ use sven_machines::AgentEvent;
 use sven_model::Message;
 use sven_tool_api::Permission;
 use sven_vocab::goal::Goal;
-use sven_vocab::AgentMode;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -288,7 +287,6 @@ const MCP_TOOLS_WAIT_MS: u64 = 20_000;
 
 enum SessionCommand {
     Open {
-        mode: AgentMode,
         history: Vec<HistoryEntry>,
         /// The server took turns back: `history` replaces the conversation
         /// of a session already running, instead of being ignored.
@@ -328,7 +326,6 @@ type SkillList = Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>;
 struct SessionActor {
     id: Uuid,
     context: Arc<SessionContext>,
-    mode: AgentMode,
     model: Option<String>,
     /// The OCR model the person prefers, as the server says it with each
     /// input; shared with the session's `document_convert`.
@@ -417,7 +414,6 @@ impl SessionActor {
         Self {
             id,
             context,
-            mode: AgentMode::Agent,
             model: None,
             ocr_model: sven_tool_api::preference::PreferredModel::default(),
             mentioned: sven_tool_api::mentions::MentionedTools::default(),
@@ -485,17 +481,12 @@ impl SessionActor {
 
     async fn handle(&mut self, command: SessionCommand) {
         match command {
-            SessionCommand::Open {
-                mode,
-                history,
-                replace,
-            } => {
+            SessionCommand::Open { history, replace } => {
                 if replace {
-                    self.replace_conversation(mode, sven_executors::history_messages(history))
+                    self.replace_conversation(sven_executors::history_messages(history))
                         .await;
                 } else if self.controller.is_none() {
                     // Idempotent: a running session keeps its own conversation.
-                    self.mode = mode;
                     // Its own record when this host ran it before (tool calls
                     // included), else the server's flat text.
                     let opened = opening(
@@ -593,11 +584,6 @@ impl SessionActor {
                         }
                     }
                 }
-                slash::Typed::Mode(mode) => {
-                    self.mode = mode;
-                    self.reply(&format!("Mode is now {mode}.")).await;
-                    return;
-                }
                 slash::Typed::Usage(message) => {
                     self.reply(&message).await;
                     return;
@@ -655,11 +641,6 @@ impl SessionActor {
     async fn take(&mut self, input: answers::Input) {
         if let Some(model) = &input.ocr_model {
             self.ocr_model.set(Some(model));
-        }
-        // The mode the server asks this message's turn to run in; a steering
-        // input joins a turn already running in its own.
-        if let (Some(mode), false) = (input.mode, input.steer && self.working) {
-            self.mode = mode;
         }
         let prefixes: Vec<String> = input
             .mentioned_connectors
@@ -1333,37 +1314,6 @@ mod tests {
     /// included: only the skills the connected server serves are described to
     /// the agent as the app's, never the project's own. The first message of
     /// a session names an app before the session has a controller, so before
-    /// Spec: a message the server sends in a mode runs its turn in that mode,
-    /// and the session keeps it; one sent without a mode leaves it as it was.
-    #[tokio::test]
-    async fn a_message_sent_in_a_mode_runs_in_it_and_the_session_keeps_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut actor = idle_session(dir.path(), mock_config(), 0);
-        actor.scripted_model = Some(ModelConfig {
-            provider: "mock".into(),
-            name: "mock-model".into(),
-            ..ModelConfig::default()
-        });
-        let input = |mode| answers::Input {
-            text: "plan the release".into(),
-            answer_id: Some("a".into()),
-            attachments: Vec::new(),
-            steer: false,
-            ask_every_tool: false,
-            ocr_model: None,
-            mentioned_connectors: Vec::new(),
-            mode,
-        };
-        actor.take(input(Some(AgentMode::Plan))).await;
-        assert_eq!(actor.mode, AgentMode::Plan);
-        actor.take(input(None)).await;
-        assert_eq!(
-            actor.mode,
-            AgentMode::Plan,
-            "no mode named keeps the session's"
-        );
-    }
-
     /// its skills are known: the note is written once they are.
     #[tokio::test]
     async fn a_project_skill_with_an_apps_prefix_is_not_named_as_the_apps() {
@@ -1394,7 +1344,6 @@ mod tests {
                     account: "main".into(),
                     tool_prefix: "notes_main__".into(),
                 }],
-                mode: None,
             })
             .await;
         let controller = actor.controller.as_ref().expect("the session opened");
@@ -1436,7 +1385,6 @@ mod tests {
         ];
         actor
             .handle(SessionCommand::Open {
-                mode: AgentMode::Agent,
                 history: replacement,
                 replace: true,
             })
@@ -1481,7 +1429,6 @@ mod tests {
 
         actor
             .handle(SessionCommand::Open {
-                mode: AgentMode::Agent,
                 history: vec![
                     turn(HistoryRole::User, "moved question"),
                     turn(HistoryRole::Assistant, "moved answer"),
@@ -1512,7 +1459,6 @@ mod tests {
 
         actor
             .handle(SessionCommand::Open {
-                mode: AgentMode::Agent,
                 history: vec![turn(HistoryRole::User, "moved question")],
                 replace: true,
             })
@@ -1535,7 +1481,6 @@ mod tests {
         let mut actor = running_session(dir.path()).await;
         actor
             .handle(SessionCommand::Open {
-                mode: AgentMode::Agent,
                 history: vec![turn(HistoryRole::User, "other")],
                 replace: false,
             })
@@ -1676,7 +1621,6 @@ mod tests {
         let mut again = SessionActor::new(actor.id, Arc::clone(&actor.context), Arc::default());
         again
             .handle(SessionCommand::Open {
-                mode: AgentMode::Agent,
                 history: Vec::new(),
                 replace: false,
             })
@@ -1882,7 +1826,6 @@ mod tests {
                 ask_every_tool: false,
                 ocr_model: None,
                 mentioned_connectors: Vec::new(),
-                mode: None,
             })
         };
         commands
@@ -1996,7 +1939,6 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
-            mode: None,
         })
     }
 
@@ -2127,7 +2069,6 @@ mod tests {
             ask_every_tool: true,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
-            mode: None,
         })
     }
 

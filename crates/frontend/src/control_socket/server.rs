@@ -256,7 +256,6 @@ impl Shared {
                 ask_every_tool,
                 ocr_model,
                 mentioned_connectors,
-                mode,
             } => {
                 if session_id != self.info.id {
                     return Answer::refused(NOT_FOUND, not_served(session_id));
@@ -265,7 +264,6 @@ impl Shared {
                     || ask_every_tool
                     || ocr_model.is_some()
                     || !mentioned_connectors.is_empty()
-                    || mode.is_some()
                 {
                     return Answer::refused(
                         REFUSED,

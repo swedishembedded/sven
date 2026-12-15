@@ -45,8 +45,6 @@ pub(super) struct Input {
     pub ocr_model: Option<String>,
     /// The connected apps the person named in it.
     pub mentioned_connectors: Vec<sven_control::MentionedConnector>,
-    /// The mode its turn runs in, and the session's from then on.
-    pub mode: Option<sven_vocab::AgentMode>,
 }
 
 #[derive(Debug)]
@@ -194,7 +192,6 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
-            mode: None,
         }
     }
 

@@ -7,9 +7,8 @@
 //! [`SessionController`], which maps the kernel's outward observation plane
 //! onto the same [`AgentEvent`](sven_machines::AgentEvent) stream every other
 //! surface consumes. The session is stored in a [`SessionEntry`] keyed by ACP
-//! [`SessionId`]; `set_session_mode` rebuilds it in the new mode, so the
-//! mode's policy and tools - not only its label - apply; it is refused while a
-//! prompt turn runs.
+//! [`SessionId`]. A session is always an agent session: no modes are offered
+//! and `set_session_mode` is not served.
 //! `prompt` posts the user message through the session, drains the mapped
 //! `AgentEvent` stream, and bridges each event to an ACP `session/update`
 //! notification, returning when the turn completes or is cancelled.
@@ -29,9 +28,8 @@ use agent_client_protocol::{
     ErrorCode, InitializeRequest, InitializeResponse, NewSessionRequest, NewSessionResponse,
     PermissionOption, PermissionOptionKind, PromptCapabilities, PromptRequest, PromptResponse,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    Result as AcpResult, SelectedPermissionOutcome, SessionModeState, SessionNotification,
-    SetSessionModeRequest, SetSessionModeResponse, StopReason, ToolCallUpdate,
-    ToolCallUpdateFields,
+    Result as AcpResult, SelectedPermissionOutcome, SessionNotification, StopReason,
+    ToolCallUpdate, ToolCallUpdateFields,
 };
 use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, warn};
@@ -64,9 +62,7 @@ use sven_vocab::{AgentMode, ApprovalMode};
 /// parent answering its sub-agent reads it; a client may ignore it.
 pub use sven_bootstrap::task_tool::CAPABILITY_META_KEY;
 
-use crate::bridge::{
-    acp_mode_id_to_sven_mode, agent_event_to_session_update, sven_mode_to_acp_mode_id,
-};
+use crate::bridge::agent_event_to_session_update;
 
 // ─── Version string ───────────────────────────────────────────────────────────
 
@@ -269,21 +265,18 @@ impl SessionEntry {
         TurnInFlight(&self.turns_in_flight)
     }
 
-    /// What `session` runs next: in `mode` where given, on the model the
-    /// agent last switched to, if it has switched.
-    fn next_spec(&self, session: &SessionController, mode: Option<AgentMode>) -> SessionSpec {
+    /// What `session` runs next: on the model the agent last switched to, if
+    /// it has switched.
+    fn next_spec(&self, session: &SessionController) -> SessionSpec {
         let model = self
             .switched_model
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .unwrap_or_else(|| session.spec().model.clone());
-        match mode {
-            Some(mode) => SessionSpec::for_mode(mode, model),
-            None => SessionSpec {
-                model,
-                ..session.spec().clone()
-            },
+        SessionSpec {
+            model,
+            ..session.spec().clone()
         }
     }
 }
@@ -498,13 +491,12 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
         debug!("ACP new_session: cwd={:?}", args.cwd);
 
         let session_id = uuid::Uuid::new_v4().to_string();
-        let initial_mode = AgentMode::Agent;
 
         // The event receiver is drained one turn at a time by `prompt`; every
-        // build of the session (a mode change rebuilds it) sends into it.
+        // build of the session (a model switch rebuilds it) sends into it.
         let (event_tx, event_rx) = mpsc::channel::<AgentEvent>(256);
         let session = self
-            .open_session(&session_id, &args.cwd, initial_mode, event_tx)
+            .open_session(&session_id, &args.cwd, AgentMode::Agent, event_tx)
             .await?;
 
         let entry = Arc::new(SessionEntry {
@@ -517,12 +509,7 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
 
         self.sessions.borrow_mut().insert(session_id.clone(), entry);
 
-        let mode_state = SessionModeState::new(
-            sven_mode_to_acp_mode_id(initial_mode),
-            crate::bridge::advertised_modes(),
-        );
-
-        Ok(NewSessionResponse::new(session_id).modes(mode_state))
+        Ok(NewSessionResponse::new(session_id))
     }
 
     async fn prompt(&self, args: PromptRequest) -> AcpResult<PromptResponse> {
@@ -584,7 +571,7 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .is_some()
             {
-                let spec = entry.next_spec(&session, None);
+                let spec = entry.next_spec(&session);
                 self.rebuild_session(&entry, &mut session, spec).await?;
             }
             // A `/goal` line is the session's goal command, read as the
@@ -750,38 +737,6 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
         }
         Ok(())
     }
-
-    async fn set_session_mode(
-        &self,
-        args: SetSessionModeRequest,
-    ) -> AcpResult<SetSessionModeResponse> {
-        let session_id = args.session_id.to_string();
-        debug!(
-            "ACP set_session_mode: session={session_id} mode={:?}",
-            args.mode_id
-        );
-
-        let entry = self
-            .get_session(&session_id)
-            .ok_or_else(Error::invalid_params)?;
-
-        // The mode decides the kernel's policy and the session's tools, both
-        // fixed when a session is built: switching rebuilds it with the
-        // session's settings, carrying the conversation so far. Never under
-        // a running turn, which would be left waiting on the old session.
-        let mut session = entry.session.lock().await;
-        if entry.turns_in_flight.load(Ordering::SeqCst) > 0 {
-            return Err(Error::new(
-                i32::from(ErrorCode::InvalidRequest),
-                "the session mode cannot change while a prompt turn is running: \
-                 wait for the turn to end, or cancel it, then set the mode",
-            ));
-        }
-        let spec = entry.next_spec(&session, Some(acp_mode_id_to_sven_mode(&args.mode_id)));
-        self.rebuild_session(&entry, &mut session, spec).await?;
-
-        Ok(SetSessionModeResponse::new())
-    }
 }
 
 #[cfg(test)]
@@ -850,43 +805,6 @@ mod tests {
             .ok()
     }
 
-    /// A mode is not a label: switching an ACP session to research rebuilds
-    /// it with the research tools and policy, so a sub-agent started in
-    /// research mode cannot write.
-    #[tokio::test]
-    async fn a_mode_switch_rebuilds_the_session_in_that_mode() {
-        use agent_client_protocol::Agent as _;
-        let mut config = Config::default();
-        config.model.provider = "mock".into();
-        config.model.name = "mock-model".into();
-        let (conn_tx, _conn_rx) = mpsc::unbounded_channel();
-        let agent = SvenAcpAgent::new(Arc::new(config), conn_tx);
-        let dir = tempfile::tempdir().unwrap();
-        let id = agent
-            .new_session(NewSessionRequest::new(dir.path()))
-            .await
-            .expect("a session")
-            .session_id
-            .to_string();
-        let offers = |tool: &'static str| {
-            let entry = agent.get_session(&id).expect("the session");
-            async move {
-                let session = entry.session.lock().await;
-                session.tool_registry().get(tool).is_some()
-            }
-        };
-        assert!(offers("write_file").await, "an agent session writes");
-        agent
-            .set_session_mode(SetSessionModeRequest::new(
-                id.clone(),
-                agent_client_protocol::SessionModeId::new("research"),
-            ))
-            .await
-            .expect("the mode switches");
-        assert!(!offers("write_file").await, "a research session does not");
-        assert!(offers("read_file").await);
-    }
-
     fn mock_agent() -> SvenAcpAgent {
         let mut config = Config::default();
         config.model.provider = "mock".into();
@@ -895,69 +813,27 @@ mod tests {
         SvenAcpAgent::new(Arc::new(config), conn_tx)
     }
 
-    /// A mode change while a turn runs would pull the session out from under
-    /// it: it is refused, telling the client why, and the turn completes.
+    /// Editors are offered no modes: a session is an agent session, so no
+    /// client shows a picker, and a client that sets one anyway is refused
+    /// as an unknown method.
     #[tokio::test]
-    async fn a_mode_change_during_a_turn_is_refused() {
+    async fn a_session_offers_no_modes_and_setting_one_is_refused() {
         use agent_client_protocol::Agent as _;
         let agent = mock_agent();
         let dir = tempfile::tempdir().unwrap();
-        let id = agent
+        let started = agent
             .new_session(NewSessionRequest::new(dir.path()))
             .await
-            .expect("a session")
-            .session_id;
-        let set_mode =
-            || agent.set_session_mode(SetSessionModeRequest::new(id.clone(), "research"));
-        let (turn, during) = tokio::join!(
-            tokio::time::timeout(
-                Duration::from_secs(30),
-                agent.prompt(PromptRequest::new(id.clone(), vec!["hello".into()])),
-            ),
-            set_mode(),
-        );
-        let refused = during.expect_err("refused while the turn runs");
-        assert!(refused.message.contains("turn is running"), "{refused:?}");
-        let turn = turn
-            .expect("the turn is not stranded")
-            .expect("the turn ends");
-        assert_eq!(turn.stop_reason, StopReason::EndTurn);
-        set_mode().await.expect("allowed once the turn is over");
-    }
-
-    /// A mode change rebuilds the session with everything the old one was
-    /// set up with: its directory, and the model the agent switched to.
-    #[tokio::test]
-    async fn a_mode_change_keeps_the_session_settings() {
-        use agent_client_protocol::Agent as _;
-        let agent = mock_agent();
-        let dir = tempfile::tempdir().unwrap();
-        let id = agent
-            .new_session(NewSessionRequest::new(dir.path()))
+            .expect("a session");
+        assert!(started.modes.is_none(), "{:?}", started.modes);
+        let refused = agent
+            .set_session_mode(agent_client_protocol::SetSessionModeRequest::new(
+                started.session_id,
+                "research",
+            ))
             .await
-            .expect("a session")
-            .session_id
-            .to_string();
-        let entry = agent.get_session(&id).expect("the session");
-        agent.note_turn_event(
-            &entry,
-            &AgentEvent::ModelChanged("mock/second-model".into()),
-        );
-        agent
-            .set_session_mode(SetSessionModeRequest::new(id.clone(), "research"))
-            .await
-            .expect("the mode switches");
-        let session = entry.session.lock().await;
-        let spec = session.spec();
-        assert_eq!(spec.permissions, AgentMode::Research);
-        assert_eq!(
-            session.options().runtime.project_root.as_deref(),
-            Some(dir.path())
-        );
-        assert_eq!(
-            (spec.model.provider.as_str(), spec.model.name.as_str()),
-            ("mock", "second-model")
-        );
+            .expect_err("no mode can be set");
+        assert_eq!(refused.code, ErrorCode::MethodNotFound);
     }
 
     /// Under manual approval a kernel approval goes to the client as a
