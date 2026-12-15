@@ -266,7 +266,8 @@ impl Tool for AskQuestionTool {
             answer_tx,
         };
         if tx.send(req).await.is_err() {
-            return ToolOutput::err(&call.id, "TUI question channel closed unexpectedly");
+            // Nobody holds the other end, so nobody can answer.
+            return ToolOutput::ok(&call.id, NO_USER_ANSWER);
         }
         match answer_rx.await {
             // The user answered. This tool writes nothing itself - it
@@ -276,7 +277,10 @@ impl Tool for AskQuestionTool {
                 let source = choice_or_stated(&call.id, &questions_for_provenance, &answer);
                 ToolOutput::ok(&call.id, answer).with_provenance(source)
             }
-            Err(_) => ToolOutput::err(&call.id, "Question was cancelled by the user"),
+            // Dropped unanswered: whoever held the question ignored it or is
+            // gone. A person who cancels sends an answer saying so, so this
+            // is not a user's decision and is not reported as one.
+            Err(_) => ToolOutput::ok(&call.id, NO_USER_ANSWER),
         }
     }
 }
@@ -478,6 +482,54 @@ mod tests {
         let out = execute.await.expect("execute task joins");
         assert!(!out.is_error);
         assert_eq!(out.provenance, Some(Box::new(FactSource::UserStated)));
+    }
+
+    /// A question whose answering end is dropped unanswered - its holder
+    /// ignores questions, or is gone - has no person behind it. The model is
+    /// told that, not that a user cancelled (a person who cancels sends an
+    /// answer saying so), so it proceeds on its own judgement or stops.
+    #[tokio::test]
+    async fn a_question_dropped_unanswered_gets_the_no_user_answer() {
+        use serde_json::json;
+        use sven_tool_api::tool::ToolCall;
+
+        let (tx, mut rx) = mpsc::channel(1);
+        let t = AskQuestionTool::new_tui(tx);
+        let call = ToolCall {
+            id: "1".into(),
+            name: "ask_question".into(),
+            args: json!({
+                "questions": [{ "prompt": "Which framework?", "options": ["Axum", "Actix"] }]
+            }),
+        };
+        let execute = tokio::spawn(async move { t.execute(&call).await });
+        drop(rx.recv().await.expect("question request sent"));
+
+        let out = execute.await.expect("execute task joins");
+        assert!(!out.is_error);
+        assert_eq!(out.content, NO_USER_ANSWER);
+        assert_eq!(out.provenance, None, "nobody answered, so nobody is cited");
+    }
+
+    /// With no one holding the question channel, nobody can answer either.
+    #[tokio::test]
+    async fn a_question_nobody_can_receive_gets_the_no_user_answer() {
+        use serde_json::json;
+        use sven_tool_api::tool::ToolCall;
+
+        let (tx, rx) = mpsc::channel(1);
+        drop(rx);
+        let t = AskQuestionTool::new_tui(tx);
+        let call = ToolCall {
+            id: "1".into(),
+            name: "ask_question".into(),
+            args: json!({
+                "questions": [{ "prompt": "Which framework?", "options": ["Axum", "Actix"] }]
+            }),
+        };
+        let out = t.execute(&call).await;
+        assert!(!out.is_error);
+        assert_eq!(out.content, NO_USER_ANSWER);
     }
 
     /// A genuine pick between offered alternatives - the answer names exactly

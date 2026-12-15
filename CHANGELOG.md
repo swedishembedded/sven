@@ -71,6 +71,15 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   sven account in the browser gets that shell: start `sven rc --no-terminal`
   on a machine or folder you would not hand them.
 
+### Fixed
+
+- A question the model asks that nobody answers (the host's handler dropped
+  it, or no one holds the question channel) is answered "No user is available
+  to answer this question. Proceed on your best judgement and state the
+  assumption you made." The agent used to be told "Question was cancelled by
+  the user", which is false in a headless or unattended run; a person who
+  cancels in the terminal still sends their own answer saying so.
+
 ## [8.0.0] - 2026-12-15
 
 ### Added

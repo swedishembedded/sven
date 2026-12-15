@@ -163,9 +163,10 @@ async fn an_answer_to_another_question_is_refused() {
 }
 
 /// A handler that drops a question without replying does not leave the run
-/// waiting: the question is cancelled and the run goes on.
+/// waiting: nobody answered, so the model is told no one is available and
+/// the run goes on.
 #[tokio::test]
-async fn a_question_the_handler_ignores_is_cancelled_and_the_run_goes_on() {
+async fn a_question_the_handler_ignores_gets_the_no_user_answer() {
     let model = ScriptedMockProvider::new(vec![asks(), concludes()]);
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let model = Recording(model, Arc::clone(&requests));
@@ -195,10 +196,8 @@ async fn a_question_the_handler_ignores_is_cancelled_and_the_run_goes_on() {
     );
     let requests = requests.lock().unwrap();
     assert!(
-        requests
-            .iter()
-            .any(|r| r.contains("Question was cancelled")),
-        "the model was told the question was cancelled: {requests:?}"
+        requests.iter().any(|r| r.contains("No user is available")),
+        "the model was told no one is available: {requests:?}"
     );
 }
 
