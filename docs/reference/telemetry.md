@@ -11,7 +11,8 @@ what its sessions are doing, so the server can count its users and its load.
 sven only reports; the server decides. Nothing here opens a port on the
 person's machine: every report rides a request the client already makes, with
 the key it already holds. No report carries a prompt, an answer, a tool's
-name or arguments, a command, a path or an error's wording.
+name or arguments, a command, a path or an error's wording. The
+[terminology](terminology.md) defines the words used here.
 
 ## Client kinds
 

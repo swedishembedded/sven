@@ -106,4 +106,5 @@ For the design, see the [HSM architecture](internals/hsm-architecture.md) and
 - **[Agents and modes](concepts/agents.md)**: what each mode may do and how approvals apply
 - **[Configuration](reference/configuration.md)**, **[Providers](reference/providers.md)** and **[Tools](reference/tools.md)**: the reference
 - **[SDK](reference/sdk.md)**: embed the agent kernel in your own application
+- **[Telemetry](reference/telemetry.md)** and **[Terminology](reference/terminology.md)**: what sven reports to its server, and the words for clients, people, agents and recovery
 - **[Troubleshooting](guides/troubleshooting.md)**: common problems and fixes

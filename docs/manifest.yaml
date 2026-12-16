@@ -67,6 +67,8 @@ navigation:
         description: "The Agent Client Protocol server sven speaks to editors: capabilities, sessions and permissions."
       - source: docs/reference/telemetry.md
         description: "What sven reports to the server it is signed in to: the presence of the person at the CLI or an editor, what its sessions are doing, and what its processes use."
+      - source: docs/reference/terminology.md
+        description: "The words for clients, people, agents and recovery that sven's telemetry and the capacity specification share."
   - title: Examples
     pages:
       - docs/examples/index.md
