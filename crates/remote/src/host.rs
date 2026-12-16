@@ -114,7 +114,8 @@ pub struct HostOptions {
     /// `usage-report`). Off for a server's own hosts - hosted, or started
     /// from a `--login-file` in a container - whose runner reports it.
     pub report_usage: bool,
-    /// What this host is to the server ([`ClientKind::of`]): a person's
+    /// What this host is to the server
+    /// ([`ClientKind::of`](sven_control::presence::ClientKind::of)): a person's
     /// computer, a server's environment, or a server's hosted host. A
     /// person's computer says its interactive clients report presence.
     pub client: sven_control::presence::ClientKind,

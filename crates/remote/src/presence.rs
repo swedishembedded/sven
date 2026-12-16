@@ -31,8 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
-use sven_control::presence::{PresenceClient, PresenceGrant, PresenceRenewal};
+use sven_control::presence::{PresenceClient, PresenceRenewal};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
@@ -41,6 +40,8 @@ mod slot;
 
 pub use reader::ActivityReader;
 pub(crate) use slot::Slot;
+
+use crate::client::presence::{Answer, PresenceSink};
 
 /// The wait before the first renewal's answer says otherwise, and after a
 /// renewal that failed to reach the server.
@@ -54,32 +55,6 @@ const LONGEST_RENEW: Duration = Duration::from_secs(600);
 const MOST_OBSOLETE_IN_A_ROW: u32 = 3;
 /// How long ending waits for the `disconnect` to be heard.
 pub(crate) const DISCONNECT_WAIT: Duration = Duration::from_secs(3);
-
-/// What the server made of a renewal.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Answer {
-    Granted(PresenceGrant),
-    /// `409 obsolete_generation`: a newer connection of the instance holds it.
-    Obsolete,
-    /// `429`, with the `Retry-After` it gave.
-    RateLimited(Duration),
-    /// 404 or 405: a server without presence.
-    Unsupported,
-    /// A refusal retrying cannot change (401 `not_a_machine_key`, 400), by
-    /// its code.
-    Refused(String),
-}
-
-/// Where renewals go.
-#[async_trait]
-pub(crate) trait PresenceSink: Send + Sync {
-    /// Posts `renewal`.
-    ///
-    /// # Errors
-    ///
-    /// The server could not be reached, or failed (5xx): worth trying again.
-    async fn renew(&self, renewal: &PresenceRenewal) -> anyhow::Result<Answer>;
-}
 
 /// The instance a client renews as, and its generations.
 pub(crate) trait Generations: Send {
@@ -212,7 +187,7 @@ impl Presence {
     }
 
     /// Stops renewing and tells the server the client is gone, waiting at
-    /// most [`DISCONNECT_WAIT`] for it to hear that.
+    /// most a few seconds for it to hear that.
     pub async fn end(mut self) {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());

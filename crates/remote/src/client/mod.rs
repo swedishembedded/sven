@@ -18,7 +18,7 @@ mod discovery;
 mod environment;
 mod errors;
 mod manage;
-mod presence;
+pub(crate) mod presence;
 mod upload;
 
 pub use discovery::{discover, normalize_server};

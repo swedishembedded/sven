@@ -7,12 +7,39 @@
 
 use std::time::Duration;
 
+use async_trait::async_trait;
+
 use sven_control::presence::{
     PresenceGrant, PresenceRefusal, PresenceRenewal, OBSOLETE_GENERATION, PRESENCE_ENDPOINT,
 };
 
 use super::RemoteClient;
-use crate::presence::{Answer, PresenceSink};
+
+/// What the server made of a renewal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Answer {
+    Granted(PresenceGrant),
+    /// `409 obsolete_generation`: a newer connection of the instance holds it.
+    Obsolete,
+    /// `429`, with the `Retry-After` it gave.
+    RateLimited(Duration),
+    /// 404 or 405: a server without presence.
+    Unsupported,
+    /// A refusal retrying cannot change (401 `not_a_machine_key`, 400), by
+    /// its code.
+    Refused(String),
+}
+
+/// Where renewals go.
+#[async_trait]
+pub(crate) trait PresenceSink: Send + Sync {
+    /// Posts `renewal`.
+    ///
+    /// # Errors
+    ///
+    /// The server could not be reached, or failed (5xx): worth trying again.
+    async fn renew(&self, renewal: &PresenceRenewal) -> anyhow::Result<Answer>;
+}
 
 /// How long one renewal may take: far less than a lease, so a slow one is
 /// given up and the next one is on time.
@@ -21,7 +48,7 @@ const RENEWAL_TIMEOUT: Duration = Duration::from_secs(10);
 /// What a `429` without a readable `Retry-After` waits.
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(60);
 
-#[async_trait::async_trait]
+#[async_trait]
 impl PresenceSink for RemoteClient {
     async fn renew(&self, renewal: &PresenceRenewal) -> anyhow::Result<Answer> {
         let response = self
