@@ -11,6 +11,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- `make test/formal` gives every TLC run a temporary directory of its own.
+  TLC unpacks its standard modules into the shared `/tmp` and parses them from
+  there, so a run that read a module while another model check on the machine
+  wrote it failed to parse, with no defect in a model.
+
 - `sven acp serve` answers `session/set_mode` again, as negotiated
   compatibility for one major with editors of v8 (sven-vscode 1.4.0 calls it
   when the person picks a mode; since 9.0 it got `MethodNotFound`). `agent`

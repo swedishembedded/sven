@@ -94,8 +94,12 @@ for entry in "${suite[@]}"; do
     IFS='|' read -r module cfg expect what <<<"$entry"
     log="${work}/${module}.${cfg}.log"
 
+    # TLC unpacks its standard modules (Integers.tla, ...) into java.io.tmpdir
+    # and parses them from there: in a shared /tmp a run reads a module another
+    # run (anyone's) is writing and fails to parse. Each run has its own.
+    mkdir -p "${work}/${module}.${cfg}.tmp"
     set +e
-    ( cd "$specs" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC \
+    ( cd "$specs" && java -XX:+UseParallelGC -Djava.io.tmpdir="${work}/${module}.${cfg}.tmp" -cp "$jar" tlc2.TLC \
         -config "$cfg" -workers "$workers" -cleanup \
         -metadir "${work}/${module}.${cfg}.states" "$module" ) >"$log" 2>&1
     status=$?
