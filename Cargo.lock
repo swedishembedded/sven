@@ -5085,6 +5085,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "clap",
+ "futures 0.3.34",
  "hex",
  "libc",
  "reqwest",

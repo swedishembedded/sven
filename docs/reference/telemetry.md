@@ -247,6 +247,18 @@ make test/capacity/clients CAPACITY_PROFILE=WK-004 CAPACITY_INSTANCES=4 CAPACITY
 make test/capacity/clients SELF_TEST=1 [CAPACITY_OUT=<file>]
 ```
 
+**Pacing** (WK-004, WK-006). Without `CAPACITY_RATE` (`--rate-per-minute`)
+each instance runs a closed loop: its next turn starts when its last ended.
+With it, turns start on a fixed schedule whatever the others' latency (an
+open loop, as independent people arrive): the rate is spread evenly over the
+instances, instance `n` of `N` at `R` a minute starting its `k`-th turn at
+`(k * N + n) * 60 / R` seconds into the hold, so one instance may run several
+turns at once, each measured. `CAPACITY_TURNS` (`--turns`) has each instance
+run that many turns; the hold then ends as soon as every connected instance
+has run them, and `CAPACITY_SECONDS` only bounds it. Either is refused for
+WK-003 and WK-005, which run no turns. A turn that outlasts the hold by two
+minutes is cut off (`failed`, "cut off") and its processes stopped.
+
 | profile | an instance is |
 |---------|----------------|
 | WK-003 `sven_presence` | a `sven rc --login-file` host, connected, doing no work |
@@ -264,6 +276,7 @@ standard input (`server`, `control_url`, `openai_base_url`, `token`,
 A file's content is never printed.
 
 **Result.** Schema 1: `profile`, `operation`, `server`, `instances`, `seconds`,
+`arrival_rate_per_minute` and `turns_per_instance` (each only when asked for),
 `started_at`/`ended_at` (RFC 3339), one `instance_results` entry per instance
 and `totals`. An instance is `held` (connected and alive the whole duration),
 `refused` (the server answered 403, 409 or 429 and said why: `reason` is
@@ -299,11 +312,15 @@ tool, so the profile's expected artifact cannot come from one). The self-test
 exercises WK-006 through a scripted server that sends the turns.
 
 **Self-test.** `SELF_TEST=1` runs all four profiles with the real `sven`
-against a scripted server on loopback (two or three instances, a one-second
-hold): shape and counts of every result, a refused instance, the pinned
-`hello.sh` digest of every WK-004 turn, the guard and the refusals, and that
-SIGTERM leaves no process behind. It waits for what the server and the tool
-report, never for a clock.
+against a scripted server on loopback (two or three instances): shape and
+counts of every result, a refused instance, two closed-loop WK-004 turns per
+instance with the pinned `hello.sh` digest, two open-loop WK-006 turns per
+instance, the guard and the refusals, and that SIGTERM leaves no process
+behind. The profiles with turns hold until every instance has run its turns;
+the others hold one second, which no assertion depends on. It waits for what
+the server and the tool report, never for a clock, so a machine many times
+slower passes it too. The open loop's schedule is tested on tokio's paused
+clock (`crates/capacity/src/pacing.rs`).
 
 ## Compatibility
 

@@ -21,6 +21,7 @@ serde        = { workspace = true }
 serde_json   = { workspace = true }
 toml         = { workspace = true }
 tokio        = { workspace = true }
+futures      = { workspace = true }
 
 [[bin]]
 name = "sven-capacity-clients"
@@ -33,3 +34,4 @@ sha2        = { workspace = true }
 hex         = { workspace = true }
 tempfile    = { workspace = true }
 uuid        = { workspace = true }
+tokio       = { workspace = true, features = ["test-util"] }

@@ -311,6 +311,8 @@ CAPACITY_TARGET = $(or $(CARGO_TARGET_DIR),target)/debug
 ## test/capacity/clients - launch CAPACITY_INSTANCES sven instances of CAPACITY_PROFILE (WK-003..006) against CAPACITY_SERVER for CAPACITY_SECONDS, write the JSON result to CAPACITY_OUT (SE-CAP-001)
 ##   make test/capacity/clients CAPACITY_PROFILE=WK-004 CAPACITY_INSTANCES=4 CAPACITY_SECONDS=600 \
 ##     CAPACITY_SERVER=http://127.0.0.1:3000 CAPACITY_LOGINS=<dir of sign-ins> CAPACITY_OUT=<result.json> [CAPACITY_TASK=<bench task dir>]
+##   WK-004/WK-006: CAPACITY_RATE=<turns a minute> starts turns on schedule (open loop; closed loop without it);
+##   CAPACITY_TURNS=<n> ends the hold once every instance has run n turns (CAPACITY_SECONDS is then the most).
 ##   CAPACITY_LOGINS holds one sign-in YAML per instance (docs/reference/telemetry.md, Capacity verification);
 ##   fewer than CAPACITY_INSTANCES is refused before anything starts. The tool never loads the company's servers.
 ##   make test/capacity/clients SELF_TEST=1 [CAPACITY_OUT=<file>] runs the offline self-test of all four profiles
@@ -329,7 +331,8 @@ test/capacity/clients: build
 	$(CARGO) build $(CARGO_FLAGS) -p sven-capacity
 	$(CAPACITY_TARGET)/sven-capacity-clients --profile "$(CAPACITY_PROFILE)" --instances "$(CAPACITY_INSTANCES)" \
 		--seconds "$(CAPACITY_SECONDS)" --server "$(CAPACITY_SERVER)" --logins "$(CAPACITY_LOGINS)" \
-		--out "$(CAPACITY_OUT)" --sven "$(CAPACITY_TARGET)/sven" $(if $(filter WK-004,$(CAPACITY_PROFILE)),--task "$(CAPACITY_TASK)")
+		--out "$(CAPACITY_OUT)" --sven "$(CAPACITY_TARGET)/sven" $(if $(filter WK-004,$(CAPACITY_PROFILE)),--task "$(CAPACITY_TASK)") \
+		$(if $(CAPACITY_RATE),--rate-per-minute "$(CAPACITY_RATE)") $(if $(CAPACITY_TURNS),--turns "$(CAPACITY_TURNS)")
 endif
 
 ## test/e2e/basic/deferred - the basic suite with every invocation run under --tool-disclosure deferred (requires bats-core)

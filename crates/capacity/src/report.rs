@@ -22,6 +22,13 @@ pub struct Report {
     pub server: String,
     pub instances: usize,
     pub seconds: u64,
+    /// The open loop's rate, turns a minute across the run; absent for a
+    /// closed loop (and from a result of an older tool).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival_rate_per_minute: Option<f64>,
+    /// The turns each instance ran before the hold ended, when limited.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turns_per_instance: Option<usize>,
     /// RFC 3339, UTC.
     pub started_at: String,
     pub ended_at: String,

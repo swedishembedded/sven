@@ -29,12 +29,14 @@ mod instance;
 pub mod logins;
 mod meter;
 mod os;
+mod pacing;
 mod profile;
 mod report;
 mod run;
 mod task;
 mod turns;
 
+pub use pacing::Pacing;
 pub use profile::Profile;
 pub use report::{
     write_atomic, InstanceResult, ProcessTree, Report, State, Totals, Turn, TurnStatus,

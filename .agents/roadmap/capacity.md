@@ -39,6 +39,10 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   always, one JSON result with each instance's process tree measured from
   outside by `sven_remote::process_tree`. `SELF_TEST=1` runs all four
   against a scripted loopback server, offline.
+  Open loop (`--rate-per-minute`: turns on a fixed schedule spread over the
+  instances, tested on a paused clock in `pacing.rs`) and `--turns` (the hold
+  ends once every instance has run them, so the self-test ends on events, not
+  on a hold of real time).
 
 ## Finish for release
 
@@ -71,9 +75,6 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   so each WK-004 instance is a connected `sven rc` host plus the headless
   turns beside it; the host's idle cost is part of every WK-004 figure. If
   bench means the turn client alone, the host is dropped from the profile.
-- **Arrival rates.** WK-006 names arrival rates per minute; the tool runs a
-  closed loop (the next turn when the last finished). An open-loop driver is
-  the capacity driver's.
 
 ## Not started (outside this release)
 

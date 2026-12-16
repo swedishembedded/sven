@@ -22,6 +22,7 @@ use tokio::task::JoinHandle;
 
 use crate::logins::{Login, LoginKind};
 use crate::meter::Meter;
+use crate::pacing::Schedule;
 use crate::report::{InstanceResult, ProcessTree, State, Turn, TurnStatus};
 use crate::turns::{InstanceRef, Source, TurnOutcome};
 
@@ -47,6 +48,20 @@ pub struct Spec {
     pub dir: PathBuf,
     pub connect_timeout: Duration,
     pub turns: Source,
+    /// When its turns start.
+    pub pacing: InstancePacing,
+    /// The turns it runs before it waits for the hold to end; `None`: as
+    /// many as the hold allows.
+    pub turn_limit: Option<usize>,
+}
+
+/// When one instance starts its turns ([`crate::pacing`]).
+#[derive(Debug, Clone, Copy)]
+pub enum InstancePacing {
+    /// The next when the last ended.
+    Closed,
+    /// On this schedule from the hold's start, whatever the others' latency.
+    Open(Schedule),
 }
 
 /// What the run tells every instance, and how they tell it.
@@ -54,8 +69,11 @@ pub struct Spec {
 pub struct Control {
     /// Limits how many hosts are starting at once.
     pub starting: Arc<Semaphore>,
-    /// One message when this instance is connected, refused or failed.
-    pub settled: mpsc::UnboundedSender<()>,
+    /// One message when this instance is connected (true), refused or
+    /// failed (false).
+    pub settled: mpsc::UnboundedSender<bool>,
+    /// One message when a connected instance has run its turn limit.
+    pub done: mpsc::UnboundedSender<()>,
     /// True once every instance has settled: the hold begins.
     pub go: watch::Receiver<bool>,
     /// True once the hold is over: no new turn starts.
@@ -263,7 +281,7 @@ pub async fn drive(spec: Spec, mut control: Control, meter: Arc<Meter>) -> Insta
         _ = flagged(&mut control.abort) => None,
     };
     let Some(starting) = starting else {
-        let _ = control.settled.send(());
+        let _ = control.settled.send(false);
         return result.ended(
             State::Failed,
             Some("interrupted before it started".into()),
@@ -273,14 +291,14 @@ pub async fn drive(spec: Spec, mut control: Control, meter: Arc<Meter>) -> Insta
     let mut host = match Host::start(&spec).await {
         Ok(host) => host,
         Err(reason) => {
-            let _ = control.settled.send(());
+            let _ = control.settled.send(false);
             return result.ended(State::Failed, Some(reason), &meter);
         }
     };
     meter.set_host(host.pid);
     let settled = settle(&mut host, spec.connect_timeout, &mut control.abort).await;
     drop(starting);
-    let _ = control.settled.send(());
+    let _ = control.settled.send(matches!(settled, Settled::Connected));
     let ending = match settled {
         Settled::Connected => {
             result.connected = true;
@@ -333,45 +351,110 @@ async fn hold(
         status = host.child.wait() => return lost(host, status).await,
         _ = flagged(&mut abort) => return Ending::Failed("interrupted".into()),
     }
-    let mut next = 0usize;
-    loop {
-        if *control.over.borrow() {
-            return Ending::Held;
-        }
-        if matches!(spec.turns, Source::None) {
-            tokio::select! {
-                _ = flagged(&mut control.over) => return Ending::Held,
-                status = host.child.wait() => return lost(host, status).await,
-                _ = flagged(&mut abort) => return Ending::Failed("interrupted".into()),
+    if !matches!(spec.turns, Source::None) {
+        let ran = match spec.pacing {
+            InstancePacing::Closed => closed_loop(spec, control, host, meter, result).await,
+            InstancePacing::Open(schedule) => {
+                open_loop(spec, schedule, control, host, meter, result).await
             }
+        };
+        if let Some(ending) = ran {
+            return ending;
+        }
+        // Its turn limit is run: the run hears so, and it is held to the end.
+        let _ = control.done.send(());
+    }
+    tokio::select! {
+        _ = flagged(&mut control.over) => Ending::Held,
+        status = host.child.wait() => lost(host, status).await,
+        _ = flagged(&mut abort) => Ending::Failed("interrupted".into()),
+    }
+}
+
+/// Runs turns one after another until the hold is over or the turn limit is
+/// run (`None`), or the instance ends (`Some`).
+async fn closed_loop(
+    spec: &Spec,
+    control: &mut Control,
+    host: &mut Host,
+    meter: &Arc<Meter>,
+    result: &mut Outcome,
+) -> Option<Ending> {
+    let mut abort = control.abort.clone();
+    for next in 0.. {
+        if *control.over.borrow() || spec.turn_limit.is_some_and(|limit| next >= limit) {
+            return None;
         }
         let turn_id = format!("{}-t{next}", spec.id);
-        next += 1;
         let started = Instant::now();
-        let turn = run_turn(spec, &turn_id, meter);
+        let turn = guarded_turn(spec, &turn_id, meter, control);
         tokio::pin!(turn);
-        let mut over = control.over.clone();
-        let cut_off = async {
-            let _ = flagged(&mut over).await;
-            tokio::time::sleep(TURN_GRACE).await;
-        };
         let (outcome, ending) = tokio::select! {
             outcome = &mut turn => (outcome, None),
             status = host.child.wait() => {
                 (TurnOutcome::failed("its host ended during the turn", None, None), Some(lost(host, status).await))
             }
-            () = cut_off => (TurnOutcome::failed("cut off: it outlasted the hold", None, None), None),
             _ = flagged(&mut abort) => {
                 (TurnOutcome::failed("interrupted", None, None), Some(Ending::Failed("interrupted".into())))
             }
         };
-        // A turn that did not finish by itself takes its processes with it.
-        crate::os::kill_group(meter.turn());
-        meter.set_turn(0);
         result.record(&turn_id, started.elapsed(), outcome);
-        if let Some(ending) = ending {
+        if ending.is_some() {
             return ending;
         }
+    }
+    None
+}
+
+/// Starts turns on `schedule` until the hold is over or the turn limit is
+/// started, and waits for all of them (`None`), or the instance ends
+/// (`Some`; its running turns are stopped).
+async fn open_loop(
+    spec: &Spec,
+    schedule: Schedule,
+    control: &mut Control,
+    host: &mut Host,
+    meter: &Arc<Meter>,
+    result: &mut Outcome,
+) -> Option<Ending> {
+    let mut abort = control.abort.clone();
+    let shared: &Control = control;
+    let turns = crate::pacing::open_loop(schedule, spec.turn_limit, shared.over.clone(), |k| {
+        let turn_id = format!("{}-t{k}", spec.id);
+        async move {
+            let started = Instant::now();
+            let outcome = guarded_turn(spec, &turn_id, meter, shared).await;
+            (turn_id, started.elapsed(), outcome)
+        }
+    });
+    let (ended, ending) = tokio::select! {
+        ended = turns => (ended, None),
+        status = host.child.wait() => (Vec::new(), Some(lost(host, status).await)),
+        _ = flagged(&mut abort) => (Vec::new(), Some(Ending::Failed("interrupted".into()))),
+    };
+    for (turn_id, took, outcome) in ended {
+        result.record(&turn_id, took, outcome);
+    }
+    ending
+}
+
+/// One turn, cut off when it outlasts the hold by [`TURN_GRACE`] or the run
+/// is interrupted; a cut-off turn's processes end with it.
+async fn guarded_turn(
+    spec: &Spec,
+    turn_id: &str,
+    meter: &Arc<Meter>,
+    control: &Control,
+) -> TurnOutcome {
+    let (mut over, mut abort) = (control.over.clone(), control.abort.clone());
+    let cut_off = async {
+        let _ = flagged(&mut over).await;
+        tokio::time::sleep(TURN_GRACE).await;
+    };
+    tokio::select! {
+        outcome = run_turn(spec, turn_id, meter) => outcome,
+        () = cut_off => TurnOutcome::failed("cut off: it outlasted the hold", None, None),
+        _ = flagged(&mut abort) => TurnOutcome::failed("interrupted", None, None),
     }
 }
 

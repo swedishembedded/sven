@@ -16,8 +16,9 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, watch, Semaphore};
 
-use crate::instance::{drive, Control, Spec};
+use crate::instance::{drive, Control, InstancePacing, Spec};
 use crate::meter::{self, Meter};
+use crate::pacing::{Pacing, Schedule};
 use crate::profile::Profile;
 use crate::report::{InstanceResult, Report, Totals};
 use crate::task::Task;
@@ -32,8 +33,14 @@ const STARTING_AT_ONCE: usize = 16;
 pub struct Plan {
     pub profile: Profile,
     pub instances: usize,
-    /// How long the instances are held, from the moment all are connected.
+    /// How long the instances are held, from the moment all are connected:
+    /// the most, when `turns_per_instance` ends the hold first.
     pub seconds: u64,
+    /// When the turns of WK-004 and WK-006 start ([`Pacing`]).
+    pub pacing: Pacing,
+    /// Each instance runs this many turns, then waits; the hold ends once
+    /// every connected instance has run them (or `seconds` passed).
+    pub turns_per_instance: Option<usize>,
     /// The remote-control server, as the sign-ins name it.
     pub server: String,
     /// The directory of sign-ins ([`crate::logins`]).
@@ -101,9 +108,11 @@ pub async fn run(
     let (go_tx, go) = watch::channel(false);
     let (over_tx, over) = watch::channel(false);
     let (abort_tx, abort) = watch::channel(false);
+    let (done_tx, mut done_rx) = mpsc::unbounded_channel();
     let control = Control {
         starting: Arc::new(Semaphore::new(STARTING_AT_ONCE)),
         settled: settled_tx,
+        done: done_tx,
         go,
         over,
         abort,
@@ -119,10 +128,14 @@ pub async fn run(
 
     // Every instance connects (or is refused, or fails) before the hold begins.
     let mut settled = 0;
+    let mut connected = 0;
     let mut interrupted = false;
     while settled < instances && !interrupted {
         tokio::select! {
-            Some(()) = settled_rx.recv() => settled += 1,
+            Some(is_connected) = settled_rx.recv() => {
+                settled += 1;
+                connected += usize::from(is_connected);
+            }
             () = &mut stop => interrupted = true,
         }
     }
@@ -138,8 +151,23 @@ pub async fn run(
                 }
             })
         };
+        // With a turn limit the hold ends as soon as every connected
+        // instance has run its turns: an event, not a length of time.
+        let all_done = async {
+            if plan.turns_per_instance.is_none() {
+                return std::future::pending().await;
+            }
+            let mut done = 0;
+            while done < connected {
+                if done_rx.recv().await.is_none() {
+                    return std::future::pending().await;
+                }
+                done += 1;
+            }
+        };
         tokio::select! {
             () = tokio::time::sleep(Duration::from_secs(plan.seconds)) => {}
+            () = all_done => {}
             () = &mut stop => interrupted = true,
         }
         sampling.abort();
@@ -186,6 +214,8 @@ pub async fn run(
         server: plan.server.clone(),
         instances,
         seconds: plan.seconds,
+        arrival_rate_per_minute: plan.pacing.per_minute(),
+        turns_per_instance: plan.turns_per_instance,
         started_at,
         ended_at: now(),
         instance_results: results,
@@ -213,6 +243,16 @@ fn prepare(plan: &Plan, hosted_turns: Option<Arc<dyn HostedTurns>>) -> Result<Ve
         return Err(usage(format!(
             "the sven to run, {}, is not a file",
             plan.sven.display()
+        )));
+    }
+    if plan.turns_per_instance == Some(0) {
+        return Err(usage("a turn limit is at least one turn".into()));
+    }
+    let runs_turns = matches!(plan.profile, Profile::Wk004 | Profile::Wk006);
+    if !runs_turns && (plan.turns_per_instance.is_some() || plan.pacing != Pacing::Closed) {
+        return Err(usage(format!(
+            "{} runs no turns: an arrival rate or a turn limit is for WK-004 and WK-006",
+            plan.profile.id()
         )));
     }
     let source = match plan.profile {
@@ -257,6 +297,13 @@ fn prepare(plan: &Plan, hosted_turns: Option<Arc<dyn HostedTurns>>) -> Result<Ve
             dir: work_dir.join(format!("i-{n}")),
             connect_timeout: plan.connect_timeout,
             turns: source.clone(),
+            pacing: match plan.pacing {
+                Pacing::Closed => InstancePacing::Closed,
+                Pacing::Open { per_minute } => {
+                    InstancePacing::Open(Schedule::of_instance(per_minute, plan.instances, n))
+                }
+            },
+            turn_limit: plan.turns_per_instance,
         })
         .collect();
     Ok(specs)

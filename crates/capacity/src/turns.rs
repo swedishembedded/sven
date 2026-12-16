@@ -104,9 +104,9 @@ impl LocalTurns {
         }
         match self.start(workspace, home, log).await {
             Ok(mut child) => {
-                meter.set_turn(child.id().unwrap_or(0));
+                let process = TurnProcess::of(&child, meter);
                 let waited = child.wait().await;
-                meter.set_turn(0);
+                drop(process);
                 match waited {
                     Ok(status) if status.success() => {
                         TurnOutcome::completed(0, Some(workspace.to_path_buf()))
@@ -156,6 +156,29 @@ impl LocalTurns {
                 .map_err(|e| format!("sending the prompt: {e}"))?;
         }
         Ok(child)
+    }
+}
+
+/// A running turn's process group, measured while it runs. Whatever is left
+/// of the group when the turn is over (it ended, or was cut off, interrupted
+/// or lost its host) is stopped, so no turn's processes outlive it.
+struct TurnProcess<'a> {
+    pid: u32,
+    meter: &'a Meter,
+}
+
+impl<'a> TurnProcess<'a> {
+    fn of(child: &tokio::process::Child, meter: &'a Meter) -> Self {
+        let pid = child.id().unwrap_or(0);
+        meter.add_turn(pid);
+        Self { pid, meter }
+    }
+}
+
+impl Drop for TurnProcess<'_> {
+    fn drop(&mut self) {
+        crate::os::kill_group(self.pid);
+        self.meter.remove_turn(self.pid);
     }
 }
 

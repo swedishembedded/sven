@@ -17,7 +17,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
-use sven_capacity::{run, write_atomic, Error, Plan, Profile};
+use sven_capacity::{run, write_atomic, Error, Pacing, Plan, Profile};
 
 /// Launch N sven instances of a capacity profile and hold them.
 #[derive(Parser)]
@@ -29,9 +29,18 @@ struct Args {
     /// How many instances to launch.
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..=100_000))]
     instances: u64,
-    /// How long to hold them, from the moment all are connected.
+    /// How long to hold them, from the moment all are connected (the most,
+    /// with --turns).
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     seconds: u64,
+    /// Open loop (WK-004, WK-006): start turns at this many a minute across
+    /// the run, on schedule whatever their latency. Closed loop without it.
+    #[arg(long)]
+    rate_per_minute: Option<f64>,
+    /// WK-004, WK-006: each instance runs this many turns; the hold ends once
+    /// every connected instance has run them, or after --seconds.
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..=1_000_000))]
+    turns: Option<u64>,
     /// The remote-control server to load. Never one of the company's.
     #[arg(long)]
     server: String,
@@ -70,10 +79,17 @@ async fn main() -> ExitCode {
         name.push(".work");
         PathBuf::from(name)
     });
+    let pacing = match args.rate_per_minute.map(Pacing::open) {
+        None => Pacing::Closed,
+        Some(Ok(pacing)) => pacing,
+        Some(Err(e)) => return fail(&e, 2),
+    };
     let plan = Plan {
         profile: args.profile,
         instances: usize::try_from(args.instances).unwrap_or(usize::MAX),
         seconds: args.seconds,
+        pacing,
+        turns_per_instance: args.turns.map(|n| usize::try_from(n).unwrap_or(usize::MAX)),
         server: args.server,
         logins: args.logins,
         task: args.task,

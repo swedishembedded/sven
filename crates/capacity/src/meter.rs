@@ -26,14 +26,16 @@ pub const EVERY: Duration = Duration::from_secs(1);
 /// What one instance's measurement keeps between samples.
 pub struct Meter {
     host_pid: AtomicU32,
-    turn_pid: AtomicU32,
+    /// The processes whose trees are the instance's running turns (several
+    /// at once under an open loop).
+    turn_pids: Mutex<Vec<u32>>,
     kept: Mutex<Kept>,
 }
 
 #[derive(Default)]
 struct Kept {
     host: Option<(u32, Sampler, Instant)>,
-    turn: Option<(u32, Sampler, Instant)>,
+    turns: std::collections::HashMap<u32, Option<(u32, Sampler, Instant)>>,
     first: Option<Instant>,
     last: Option<Instant>,
     cpu_seconds: f64,
@@ -47,7 +49,7 @@ impl Meter {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             host_pid: AtomicU32::new(0),
-            turn_pid: AtomicU32::new(0),
+            turn_pids: Mutex::default(),
             kept: Mutex::default(),
         })
     }
@@ -57,15 +59,20 @@ impl Meter {
         self.host_pid.store(pid, Ordering::SeqCst);
     }
 
-    /// The process whose tree is the instance's running turn; 0 when none runs.
-    pub fn set_turn(&self, pid: u32) {
-        self.turn_pid.store(pid, Ordering::SeqCst);
+    /// A turn of the instance runs as the tree of `pid`.
+    pub fn add_turn(&self, pid: u32) {
+        self.turn_pids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(pid);
     }
 
-    /// The process whose tree is the running turn; 0 when none runs.
-    #[must_use]
-    pub fn turn(&self) -> u32 {
-        self.turn_pid.load(Ordering::SeqCst)
+    /// The turn that ran as `pid` has ended.
+    pub fn remove_turn(&self, pid: u32) {
+        self.turn_pids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|p| *p != pid);
     }
 
     /// Measures the instance in `table`, read just now.
@@ -84,20 +91,22 @@ impl Meter {
                 return;
             }
         };
-        let seen = [
-            measure(
-                &mut kept.host,
-                self.host_pid.load(Ordering::SeqCst),
-                table,
-                now,
-            ),
-            measure(
-                &mut kept.turn,
-                self.turn_pid.load(Ordering::SeqCst),
-                table,
-                now,
-            ),
-        ];
+        let turn_pids = self
+            .turn_pids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        // A sampler per running turn, kept with its process.
+        kept.turns.retain(|pid, _| turn_pids.contains(pid));
+        let mut seen = vec![measure(
+            &mut kept.host,
+            self.host_pid.load(Ordering::SeqCst),
+            table,
+            now,
+        )];
+        for pid in turn_pids {
+            seen.push(measure(kept.turns.entry(pid).or_default(), pid, table, now));
+        }
         let mut memory = 0;
         let mut measured = false;
         for slot in seen {

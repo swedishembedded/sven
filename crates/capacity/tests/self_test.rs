@@ -10,8 +10,10 @@
 //! The self-test of `sven-capacity-clients` (`make test/capacity/clients
 //! SELF_TEST=1`): the real `sven` binary and the real tool against a scripted
 //! server on loopback, for all four profiles. Every wait is for a fact the
-//! scripted server or the tool reports; the only time that passes is the
-//! hold the tool is asked for (one second).
+//! scripted server or the tool reports. The profiles with turns hold until
+//! every instance has run its turns (`--turns`), an event, with a generous
+//! `--seconds` only as the bound of a run that never gets there; the ones
+//! without hold one second, which no assertion depends on.
 
 mod support;
 
@@ -24,7 +26,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use support::Server;
-use sven_capacity::{HostedTurns, InstanceRef, Plan, Profile, TurnOutcome};
+use sven_capacity::{HostedTurns, InstanceRef, Pacing, Plan, Profile, TurnOutcome};
 use sven_control::ControlCommand;
 use uuid::Uuid;
 
@@ -114,10 +116,26 @@ async fn run_tool(
     instances: usize,
     extra: &[&str],
 ) -> Run {
+    run_tool_for(server, logins, profile, instances, 1, extra).await
+}
+
+/// How long a hold that ends on its turns may take at most: only a run that
+/// never gets there waits this long.
+const TURNS_WITHIN_SECONDS: u64 = 600;
+
+/// [`run_tool`] with a hold of at most `seconds`.
+async fn run_tool_for(
+    server: &Server,
+    logins: &Path,
+    profile: &str,
+    instances: usize,
+    seconds: u64,
+    extra: &[&str],
+) -> Run {
     let out = tempfile::tempdir().unwrap();
     let result_path = out.path().join("result.json");
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_sven-capacity-clients"))
-        .args(["--profile", profile, "--seconds", "1"])
+        .args(["--profile", profile, "--seconds", &seconds.to_string()])
         .args(["--instances", &instances.to_string()])
         .args(["--server", &server.base])
         .arg("--logins")
@@ -168,6 +186,18 @@ fn publish(profile: &str, result: &Value) {
 
 /// The shape every profile's result shares; the result itself.
 fn checked(run: &Run, profile: &str, operation: &str, server: &Server, instances: usize) -> Value {
+    checked_for(run, profile, operation, server, instances, 1)
+}
+
+/// [`checked`] of a run held at most `seconds`.
+fn checked_for(
+    run: &Run,
+    profile: &str,
+    operation: &str,
+    server: &Server,
+    instances: usize,
+    seconds: u64,
+) -> Value {
     assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
     let result = run.result.clone().expect("a result was written");
     publish(profile, &result);
@@ -177,7 +207,7 @@ fn checked(run: &Run, profile: &str, operation: &str, server: &Server, instances
     assert_eq!(result["operation"], operation);
     assert_eq!(result["server"], server.base.as_str());
     assert_eq!(result["instances"], instances);
-    assert_eq!(result["seconds"], 1);
+    assert_eq!(result["seconds"], seconds);
     let at = |field: &str| {
         chrono::DateTime::parse_from_rfc3339(result[field].as_str().unwrap())
             .unwrap_or_else(|e| panic!("{field} is RFC 3339: {e}"))
@@ -242,15 +272,25 @@ async fn wk_004_every_turn_is_accepted_once_and_leaves_the_pinned_artifact() {
     let server = Server::start().await;
     let logins = start_logins(&server, 2, &[]);
     let task = task_dir();
-    let run = run_tool(
+    let run = run_tool_for(
         &server,
         logins.path(),
         "WK-004",
         2,
-        &["--task", task.to_str().unwrap()],
+        TURNS_WITHIN_SECONDS,
+        &["--task", task.to_str().unwrap(), "--turns", "2"],
     )
     .await;
-    let result = checked(&run, "WK-004", "sven_turn", &server, 2);
+    let result = checked_for(
+        &run,
+        "WK-004",
+        "sven_turn",
+        &server,
+        2,
+        TURNS_WITHIN_SECONDS,
+    );
+    assert_eq!(result["turns_per_instance"], 2);
+    assert_eq!(result.get("arrival_rate_per_minute"), None, "a closed loop");
 
     let mut ids = std::collections::HashSet::new();
     let mut dirs = std::collections::HashSet::new();
@@ -260,7 +300,7 @@ async fn wk_004_every_turn_is_accepted_once_and_leaves_the_pinned_artifact() {
         assert_eq!(instance["connected"], true);
         assert_measured(instance);
         let turns = instance["turns"].as_array().unwrap();
-        assert!(!turns.is_empty(), "the closed loop ran at least one turn");
+        assert_eq!(turns.len(), 2, "the closed loop ran its turns: {instance}");
         assert_eq!(instance["accepted_turns"], turns.len());
         assert_eq!(instance["completed_turns"], turns.len());
         assert_eq!(instance["failed_turns"], 0);
@@ -376,7 +416,10 @@ async fn wk_006_hosted_turns_are_answered_when_the_server_can_send_them() {
     let plan = Plan {
         profile: Profile::Wk006,
         instances: 2,
-        seconds: 1,
+        seconds: TURNS_WITHIN_SECONDS,
+        // An open loop: 120 turns a minute across the two, two each.
+        pacing: Pacing::open(120.0).unwrap(),
+        turns_per_instance: Some(2),
         server: server.base.clone(),
         logins: logins.path().to_path_buf(),
         task: None,
@@ -392,11 +435,12 @@ async fn wk_006_hosted_turns_are_answered_when_the_server_can_send_them() {
         .expect("the run");
 
     publish("WK-006", &serde_json::to_value(&report).unwrap());
+    assert_eq!(report.arrival_rate_per_minute, Some(120.0));
     assert_eq!(report.instance_results.len(), 2);
     let mut ids = std::collections::HashSet::new();
     for instance in &report.instance_results {
         assert_eq!(serde_json::to_value(instance.state).unwrap(), "held");
-        assert!(!instance.turns.is_empty());
+        assert_eq!(instance.turns.len(), 2, "{instance:?}");
         assert_eq!(instance.failed_turns, 0);
         assert_eq!(instance.accepted_turns, instance.completed_turns);
         for turn in &instance.turns {
@@ -424,6 +468,27 @@ async fn a_run_that_cannot_start_is_refused_before_anything_starts() {
     let run = run_tool(&server, logins.path(), "WK-003", 3, &[]).await;
     assert_eq!(run.status.code(), Some(2), "{}", run.stderr);
     assert!(run.stderr.contains("2 sign-ins"), "{}", run.stderr);
+
+    // Turns asked of a profile that runs none, or at no rate at all.
+    for (asked, says) in [
+        (&["--turns", "1"][..], "runs no turns"),
+        (&["--rate-per-minute", "30"][..], "runs no turns"),
+    ] {
+        let run = run_tool(&server, logins.path(), "WK-003", 2, asked).await;
+        assert_eq!(run.status.code(), Some(2), "{}", run.stderr);
+        assert!(run.stderr.contains(says), "{}", run.stderr);
+    }
+    let task = task_dir();
+    let run = run_tool(
+        &server,
+        logins.path(),
+        "WK-004",
+        2,
+        &["--task", task.to_str().unwrap(), "--rate-per-minute", "0"],
+    )
+    .await;
+    assert_eq!(run.status.code(), Some(2), "{}", run.stderr);
+    assert!(run.stderr.contains("arrival rate"), "{}", run.stderr);
 
     // A server of the company's, staging or production, is never loaded.
     for host in [
