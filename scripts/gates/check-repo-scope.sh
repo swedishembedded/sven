@@ -22,7 +22,7 @@
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
-OUT_OF_SCOPE='\b(splinter|whale)\b'
+OUT_OF_SCOPE='\b(splinter|whale|stasi)\b'
 
 if [ "$#" -gt 0 ]; then
     files=("$@")
