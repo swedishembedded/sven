@@ -19,7 +19,8 @@ pub struct Report {
     pub tool: &'static str,
     pub profile: String,
     pub operation: String,
-    pub server: String,
+    /// The server loaded; none for a profile that connects to none.
+    pub server: Option<String>,
     pub instances: usize,
     pub seconds: u64,
     /// The open loop's rate, turns a minute across the run; absent for a

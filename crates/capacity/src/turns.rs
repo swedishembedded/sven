@@ -85,6 +85,21 @@ pub trait HostedTurns: Send + Sync {
 pub struct LocalTurns {
     pub sven: PathBuf,
     pub task: Task,
+    /// What the turn's `sven` is configured with beyond the task.
+    pub surroundings: TurnSurroundings,
+    /// Whether the turn leaves `tool-results.txt` ([`crate::tool_results`]).
+    pub records_tool_results: bool,
+}
+
+/// What a headless turn is given beyond its task: the egress policy that
+/// confines it to a stub web, an MCP configuration.
+#[derive(Debug, Clone, Default)]
+pub struct TurnSurroundings {
+    /// `sven --allow-host <host> --egress-proxy <url>`: the only host it may
+    /// fetch from, through the stub that serves it.
+    pub stub_web: Option<(String, String)>,
+    /// `sven --config <file>`.
+    pub config: Option<PathBuf>,
 }
 
 impl LocalTurns {
@@ -107,6 +122,21 @@ impl LocalTurns {
                 let process = TurnProcess::of(&child, meter);
                 let waited = child.wait().await;
                 drop(process);
+                if self.records_tool_results {
+                    let record = crate::tool_results::of_run(
+                        &std::fs::read_to_string(log).unwrap_or_default(),
+                        &std::fs::read_to_string(requests_of(log)).unwrap_or_default(),
+                    );
+                    if let Err(e) =
+                        std::fs::write(workspace.join(crate::tool_results::FILE), record)
+                    {
+                        return TurnOutcome::failed(
+                            format!("recording the tool results: {e}"),
+                            None,
+                            Some(workspace.to_path_buf()),
+                        );
+                    }
+                }
                 match waited {
                     Ok(status) if status.success() => {
                         TurnOutcome::completed(0, Some(workspace.to_path_buf()))
@@ -127,20 +157,45 @@ impl LocalTurns {
         }
     }
 
+    /// The turn's script: the task's, with the mock model asked to record
+    /// its requests ([`requests_of`]) when the turn records its tool results.
+    /// A sub-agent is a process of its own that reads the same script from
+    /// the environment, so its requests are recorded too.
+    fn script_of(&self, log: &Path) -> Result<PathBuf, String> {
+        if !self.records_tool_results {
+            return Ok(self.task.mock_responses.clone());
+        }
+        let script = std::fs::read_to_string(&self.task.mock_responses)
+            .map_err(|e| format!("the script {}: {e}", self.task.mock_responses.display()))?;
+        let derived = log.with_extension("script.yaml");
+        let requests = serde_json::to_string(&requests_of(log).display().to_string())
+            .map_err(|e| e.to_string())?;
+        std::fs::write(&derived, format!("request_log: {requests}\n{script}"))
+            .map_err(|e| format!("the turn's script {}: {e}", derived.display()))?;
+        Ok(derived)
+    }
+
     async fn start(
         &self,
         workspace: &Path,
         home: &Path,
         log: &Path,
     ) -> Result<tokio::process::Child, String> {
+        let script = self.script_of(log)?;
         let log = std::fs::File::create(log)
             .map_err(|e| format!("the turn's log {}: {e}", log.display()))?;
         let mut command = Command::new(&self.sven);
+        if let Some((host, proxy)) = &self.surroundings.stub_web {
+            command.args(["--allow-host", host, "--egress-proxy", proxy]);
+        }
+        if let Some(config) = &self.surroundings.config {
+            command.arg("--config").arg(config);
+        }
         command
             .args(["--headless", "--model", "mock"])
             .current_dir(workspace)
             .env("HOME", home)
-            .env("SVEN_MOCK_RESPONSES", &self.task.mock_responses)
+            .env("SVEN_MOCK_RESPONSES", &script)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(log);
@@ -157,6 +212,12 @@ impl LocalTurns {
         }
         Ok(child)
     }
+}
+
+/// Where the mock model of the turn whose standard error is `log` records the
+/// requests it is sent (every process of the turn appends to it).
+fn requests_of(log: &Path) -> PathBuf {
+    log.with_extension("requests.jsonl")
 }
 
 /// A running turn's process group, measured while it runs. Whatever is left

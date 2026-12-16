@@ -16,13 +16,15 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, watch, Semaphore};
 
-use crate::instance::{drive, Control, InstancePacing, Spec};
+use crate::instance::{drive, Control, InstancePacing, SignIn, Spec};
+use crate::iris::{IrisConfig, IrisMcp};
 use crate::meter::{self, Meter};
 use crate::pacing::{Pacing, Schedule};
-use crate::profile::Profile;
+use crate::profile::{Profile, Shape, Surroundings};
 use crate::report::{InstanceResult, Report, Totals};
 use crate::task::Task;
-use crate::turns::{HostedTurns, LocalTurns, Source};
+use crate::turns::{HostedTurns, LocalTurns, Source, TurnSurroundings};
+use crate::webstub::WebStub;
 
 /// How many hosts start at once: the rest wait their turn, so a run of
 /// hundreds does not begin with hundreds of processes starting together.
@@ -36,17 +38,20 @@ pub struct Plan {
     /// How long the instances are held, from the moment all are connected:
     /// the most, when `turns_per_instance` ends the hold first.
     pub seconds: u64,
-    /// When the turns of WK-004 and WK-006 start ([`Pacing`]).
+    /// When the turns of the profiles that run them start ([`Pacing`]).
     pub pacing: Pacing,
     /// Each instance runs this many turns, then waits; the hold ends once
     /// every connected instance has run them (or `seconds` passed).
     pub turns_per_instance: Option<usize>,
-    /// The remote-control server, as the sign-ins name it.
-    pub server: String,
-    /// The directory of sign-ins ([`crate::logins`]).
-    pub logins: PathBuf,
-    /// The bench task WK-004 runs.
+    /// The remote-control server, as the sign-ins name it. Needed by the
+    /// profiles that connect to one; a headless agent profile has none.
+    pub server: Option<String>,
+    /// The directory of sign-ins ([`crate::logins`]); needed with `server`.
+    pub logins: Option<PathBuf>,
+    /// The bench task or capacity fixture the local turns run.
     pub task: Option<PathBuf>,
+    /// The iris WK-008's turns consult over MCP.
+    pub iris: Option<IrisMcp>,
     /// The `sven` the instances run.
     pub sven: PathBuf,
     /// Where the instances live and leave their turns' artifacts; empty or
@@ -75,19 +80,23 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// What WK-006 needs and was not given.
-const HOSTED_TURNS_REFUSED: &str = "WK-006 needs to know how to send its turns: a hosted agent takes a turn only \
+/// What WK-005 needs and was not given.
+const HOSTED_TURNS_REFUSED: &str = "WK-005 needs to know how to send its turns: a hosted agent takes a turn only \
 from the server it is signed in to, when a person writes in one of its conversations, so each turn is a message \
 sent through the server's own chat interface. The server must provide, for each instance, a person signed in to \
 it and a conversation of theirs on their hosted environment (--conversations: one JSON file per instance with \
 chat_url, conversation_id, model and cookie), and a mock model on its model API that answers with the task's script (mock-responses.yaml); an \
 isolated test deployment of the server provides both. Without a server, \
-WK-006 is verified against the scripted server: make test/capacity/clients SELF_TEST=1";
+WK-005 is verified against the scripted server: make test/capacity/clients SELF_TEST=1";
+
+/// What WK-008 needs and was not given.
+const IRIS_REFUSED: &str = "WK-008 consults an iris over MCP: name the isolated iris' MCP endpoint with --iris-mcp \
+(CAPACITY_IRIS_MCP) and a file holding an API key of its seeded dataset with --iris-key-file (CAPACITY_IRIS_KEY_FILE)";
 
 /// Runs `plan`: launches its instances, holds them for `plan.seconds`, stops
 /// every process it started (also when it fails or `stop` completes) and
-/// reports. `hosted_turns` sends WK-006's turns ([`HostedTurns`]); without it
-/// WK-006 is refused.
+/// reports. `hosted_turns` sends WK-005's turns ([`HostedTurns`]); without it
+/// WK-005 is refused.
 ///
 /// # Errors
 ///
@@ -99,7 +108,8 @@ pub async fn run(
     hosted_turns: Option<Arc<dyn HostedTurns>>,
     stop: impl Future<Output = ()> + Send,
 ) -> Result<Report, Error> {
-    let specs = prepare(plan, hosted_turns)?;
+    // What the specs rely on (the stub web, the key file) lives as long as the run.
+    let (specs, _surroundings) = prepare(plan, hosted_turns).await?;
     let instances = specs.len();
     let meters: Vec<Arc<Meter>> = (0..instances).map(|_| Meter::new()).collect();
 
@@ -226,50 +236,96 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-/// Checks `plan` and makes the specs of its instances; nothing is started.
-fn prepare(plan: &Plan, hosted_turns: Option<Arc<dyn HostedTurns>>) -> Result<Vec<Spec>, Error> {
+/// What a prepared run keeps alive while it runs.
+struct Surrounded {
+    _web: Option<WebStub>,
+    _iris: Option<IrisConfig>,
+}
+
+/// Checks `plan` and makes the specs of its instances; nothing is started
+/// but the stub web a research turn fetches from.
+async fn prepare(
+    plan: &Plan,
+    hosted_turns: Option<Arc<dyn HostedTurns>>,
+) -> Result<(Vec<Spec>, Surrounded), Error> {
     let usage = |message: String| Error::Usage(message);
+    let profile = plan.profile;
     if plan.instances == 0 || plan.seconds == 0 {
         return Err(usage(
             "a run needs at least one instance and one second".into(),
         ));
     }
-    crate::guard::check_server(&plan.server).map_err(usage)?;
-    let kind = plan.profile.login_kind();
-    let logins =
-        crate::logins::select(&plan.logins, plan.instances, kind, &plan.server).map_err(usage)?;
+    if let Some(server) = &plan.server {
+        crate::guard::check_server(server).map_err(usage)?;
+    }
+    let logins = match profile.login_kind() {
+        None => None,
+        Some(kind) => {
+            let (Some(server), Some(dir)) = (&plan.server, &plan.logins) else {
+                return Err(usage(format!(
+                    "{} runs against a server: name it with --server (CAPACITY_SERVER) and its \
+                     sign-ins with --logins (CAPACITY_LOGINS)",
+                    profile.id()
+                )));
+            };
+            let logins = crate::logins::select(dir, plan.instances, kind, server).map_err(usage)?;
+            Some((kind, logins))
+        }
+    };
     if !plan.sven.is_file() {
         return Err(usage(format!(
             "the sven to run, {}, is not a file",
             plan.sven.display()
         )));
     }
+    // Turns run in their own directories: a relative path would not lead there.
+    let sven = std::path::absolute(&plan.sven)
+        .map_err(|e| Error::Tool(format!("the sven {}: {e}", plan.sven.display())))?;
     if plan.turns_per_instance == Some(0) {
         return Err(usage("a turn limit is at least one turn".into()));
     }
-    let runs_turns = matches!(plan.profile, Profile::Wk004 | Profile::Wk006);
-    if !runs_turns && (plan.turns_per_instance.is_some() || plan.pacing != Pacing::Closed) {
+    if !profile.runs_turns() && (plan.turns_per_instance.is_some() || plan.pacing != Pacing::Closed)
+    {
         return Err(usage(format!(
-            "{} runs no turns: an arrival rate or a turn limit is for WK-004 and WK-006",
-            plan.profile.id()
+            "{} runs no turns: an arrival rate or a turn limit is for the profiles that do",
+            profile.id()
         )));
     }
-    let source = match plan.profile {
-        Profile::Wk003 | Profile::Wk005 => Source::None,
-        Profile::Wk004 => {
-            let dir = plan
-                .task
-                .as_deref()
-                .ok_or_else(|| usage("WK-004 runs a bench task: name it with --task".into()))?;
+    // What each kind of instance runs, checked before anything is created.
+    let local_task = match profile.shape() {
+        Shape::HostedResident | Shape::HostedTurns => None,
+        Shape::ClientWithTurns | Shape::HeadlessTurns => {
+            let dir = plan.task.as_deref().ok_or_else(|| {
+                usage(format!(
+                    "{} runs a bench task or capacity fixture: name it with --task (CAPACITY_TASK)",
+                    profile.id()
+                ))
+            })?;
             let task = Task::load(dir).map_err(usage)?;
-            Source::Local(Arc::new(LocalTurns {
-                sven: plan.sven.clone(),
-                task,
-            }))
+            if profile.surroundings() == Surroundings::StubWeb && task.web.is_none() {
+                return Err(usage(format!(
+                    "{} fetches from a stub web: {} has no web.toml",
+                    profile.id(),
+                    dir.display()
+                )));
+            }
+            Some(task)
         }
-        Profile::Wk006 => {
-            Source::Hosted(hosted_turns.ok_or_else(|| usage(HOSTED_TURNS_REFUSED.into()))?)
+    };
+    let hosted = match profile.shape() {
+        Shape::HostedTurns => Some(hosted_turns.ok_or_else(|| usage(HOSTED_TURNS_REFUSED.into()))?),
+        _ => None,
+    };
+    let iris = match profile.surroundings() {
+        Surroundings::IrisMcp => {
+            let iris = plan
+                .iris
+                .as_ref()
+                .ok_or_else(|| usage(IRIS_REFUSED.into()))?;
+            crate::guard::check_server(&iris.url).map_err(usage)?;
+            Some(iris)
         }
+        _ => None,
     };
     if std::fs::read_dir(&plan.work_dir).is_ok_and(|mut entries| entries.next().is_some()) {
         return Err(usage(format!(
@@ -285,14 +341,45 @@ fn prepare(plan: &Plan, hosted_turns: Option<Arc<dyn HostedTurns>>) -> Result<Ve
     })?;
     std::fs::create_dir_all(&work_dir)
         .map_err(|e| Error::Tool(format!("{}: {e}", work_dir.display())))?;
-    let specs = logins
-        .into_iter()
-        .enumerate()
-        .map(|(n, login)| Spec {
+
+    let mut surrounded = Surrounded {
+        _web: None,
+        _iris: None,
+    };
+    let source = match (local_task, hosted) {
+        (Some(task), _) => {
+            let mut surroundings = TurnSurroundings::default();
+            if let (Surroundings::StubWeb, Some(web)) = (profile.surroundings(), &task.web) {
+                let stub = WebStub::start(web)
+                    .await
+                    .map_err(|e| Error::Tool(format!("the stub web: {e}")))?;
+                surroundings.stub_web = Some((web.host.clone(), stub.proxy_url()));
+                surrounded._web = Some(stub);
+            }
+            if let Some(iris) = iris {
+                // The key is read now: a bad one is refused before any instance starts.
+                let config = IrisConfig::write(iris, &work_dir).map_err(usage)?;
+                surroundings.config = Some(config.path().to_path_buf());
+                surrounded._iris = Some(config);
+            }
+            Source::Local(Arc::new(LocalTurns {
+                sven: sven.clone(),
+                task,
+                surroundings,
+                records_tool_results: profile.records_tool_results(),
+            }))
+        }
+        (None, Some(hosted)) => Source::Hosted(hosted),
+        (None, None) => Source::None,
+    };
+    let mut logins = logins.map(|(kind, logins)| (kind, logins.into_iter()));
+    let specs = (0..plan.instances)
+        .map(|n| Spec {
             id: format!("i-{n}"),
-            login,
-            kind,
-            sven: plan.sven.clone(),
+            sign_in: logins.as_mut().and_then(|(kind, logins)| {
+                logins.next().map(|login| SignIn { login, kind: *kind })
+            }),
+            sven: sven.clone(),
             dir: work_dir.join(format!("i-{n}")),
             connect_timeout: plan.connect_timeout,
             turns: source.clone(),
@@ -305,5 +392,5 @@ fn prepare(plan: &Plan, hosted_turns: Option<Arc<dyn HostedTurns>>) -> Result<Ve
             turn_limit: plan.turns_per_instance,
         })
         .collect();
-    Ok(specs)
+    Ok((specs, surrounded))
 }

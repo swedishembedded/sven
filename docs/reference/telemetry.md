@@ -233,47 +233,90 @@ matters when the process is killed outright or the machine stops
 ## Capacity verification
 
 `sven-capacity-clients` (`crates/capacity`) answers "how many sven clients can
-this machine host against a server?". It launches N instances of one of four
-workload profiles against a remote-control server, holds them for a duration,
-stops every process it started and writes one JSON result. It measures each
-instance's process tree from outside with the same measurement a host reports
-in its status (`sven_remote::process_tree`), so the figures mean what the
-server's `sven_*` metrics mean.
+this machine host against a server?". It launches N instances of one of seven
+workload profiles, holds them for a duration, stops every process it started
+and writes one JSON result. The profiles are the ones of SE-CAP-001 appendix C
+(`capacity/profiles` of the bench repository); the three that connect to a
+server hold a `sven rc` host against it, the four agent profiles run
+headless turns only (the agent runtime's own cost). It measures each
+instance's process tree from outside with the same measurement a host
+reports in its status (`sven_remote::process_tree`), so the figures mean what
+the server's `sven_*` metrics mean.
 
 ```
-make test/capacity/clients CAPACITY_PROFILE=WK-004 CAPACITY_INSTANCES=4 CAPACITY_SECONDS=600 \
+make test/capacity/clients CAPACITY_PROFILE=WK-003 CAPACITY_INSTANCES=4 CAPACITY_SECONDS=600 \
   CAPACITY_SERVER=http://127.0.0.1:3000 CAPACITY_LOGINS=<dir> CAPACITY_OUT=<result.json> \
   [CAPACITY_TASK=<bench task dir>] [CAPACITY_CONVERSATIONS=<dir>]
+make test/capacity/clients CAPACITY_PROFILE=WK-007 CAPACITY_INSTANCES=4 CAPACITY_SECONDS=600 \
+  CAPACITY_OUT=<result.json> [CAPACITY_TASK=<bench capacity fixture dir>]
+make test/capacity/clients CAPACITY_PROFILE=WK-008 ... CAPACITY_IRIS_MCP=<url> CAPACITY_IRIS_KEY_FILE=<file>
 make test/capacity/clients SELF_TEST=1 [CAPACITY_OUT=<file>]
 ```
 
-**Pacing** (WK-004, WK-006). Without `CAPACITY_RATE` (`--rate-per-minute`)
-each instance runs a closed loop: its next turn starts when its last ended.
-With it, turns start on a fixed schedule whatever the others' latency (an
-open loop, as independent people arrive): the rate is spread evenly over the
-instances, instance `n` of `N` at `R` a minute starting its `k`-th turn at
-`(k * N + n) * 60 / R` seconds into the hold, so one instance may run several
-turns at once, each measured. `CAPACITY_TURNS` (`--turns`) has each instance
-run that many turns; the hold then ends as soon as every connected instance
-has run them, and `CAPACITY_SECONDS` only bounds it. Either is refused for
-WK-003 and WK-005, which run no turns. A turn that outlasts the hold by two
-minutes is cut off (`failed`, "cut off") and its processes stopped.
+**Pacing** (every profile with turns). Without `CAPACITY_RATE`
+(`--rate-per-minute`) each instance runs a closed loop: its next turn starts
+when its last ended. With it, turns start on a fixed schedule whatever the
+others' latency (an open loop, as independent people arrive): the rate is
+spread evenly over the instances, instance `n` of `N` at `R` a minute
+starting its `k`-th turn at `(k * N + n) * 60 / R` seconds into the hold, so
+one instance may run several turns at once, each measured. `CAPACITY_TURNS`
+(`--turns`) has each instance run that many turns; the hold then ends as soon
+as every connected instance has run them, and `CAPACITY_SECONDS` only bounds
+it. Either is refused for WK-004, which runs no turns. A turn that outlasts
+the hold by two minutes is cut off (`failed`, "cut off") and its processes
+stopped.
 
 | profile | an instance is |
 |---------|----------------|
-| WK-003 `sven_presence` | a `sven rc --login-file` host, connected, doing no work |
-| WK-004 `sven_turn` | such a host, and a closed loop of headless `sven --model mock` turns of the bench task (`tasks/smoke/hello-world`), each in a fresh copy of its repository |
-| WK-005 `hosted_agent_resident` | a `sven rc --hosted --sandbox DIR` host with a sandbox of its own, resident |
-| WK-006 `hosted_agent_turn` | such a host answering messages the server sends it |
+| WK-003 `sven_turn` | a `sven rc --login-file` host, connected, and a closed loop of headless `sven --model mock` turns of the bench task (`tasks/smoke/hello-world`), each in a fresh copy of its repository; the host's idle cost is part of every figure |
+| WK-004 `hosted_agent_resident` | a `sven rc --hosted --sandbox DIR` host with a sandbox of its own, resident |
+| WK-005 `hosted_agent_turn` | such a host answering messages the server sends it |
+| WK-007 `agent_web_research` | no host; headless mock-model turns of the capacity fixture `wk-007-web-research`: three `web_fetch` calls served by a stub web, notes committed |
+| WK-008 `agent_iris_mcp` | no host; such turns of `wk-008-iris-mcp`: two knowledge tools of an isolated iris called over MCP |
+| WK-009 `agent_documents` | no host; such turns of `wk-009-documents`: three documents read and searched, a summary committed |
+| WK-010 `agent_subagents` | no host; such turns of `wk-010-subagents`: four sub-agents delegated at once, each writing its part |
 
-**Sign-ins.** `CAPACITY_LOGINS` holds one YAML file per instance; the first N
-of its `*.yaml` and `*.yml` files in name order are `i-0`, `i-1`, ... and fewer
-than N is refused before anything starts. For WK-003 and WK-004 a file is what
-`sven rc --login-file` reads (`server:` and a single-use `start_credential:`).
-For WK-005 and WK-006 it is the sign-in the server writes to a hosted host's
-standard input (`server`, `control_url`, `openai_base_url`, `token`,
-`workspace_id`, `workspace_name`, `account`). Each must name `CAPACITY_SERVER`.
-A file's content is never printed.
+**Sign-ins** (WK-003, WK-004, WK-005). `CAPACITY_LOGINS` holds one YAML file
+per instance; the first N of its `*.yaml` and `*.yml` files in name order are
+`i-0`, `i-1`, ... and fewer than N is refused before anything starts. For
+WK-003 a file is what `sven rc --login-file` reads (`server:` and a
+single-use `start_credential:`). For WK-004 and WK-005 it is the sign-in the
+server writes to a hosted host's standard input (`server`, `control_url`,
+`openai_base_url`, `token`, `workspace_id`, `workspace_name`, `account`).
+Each must name `CAPACITY_SERVER`. A file's content is never printed. WK-007
+.. WK-010 need neither a server nor sign-ins; the result's `server` is then
+`null`.
+
+**Agent profiles** (WK-007 .. WK-010). `CAPACITY_TASK` (`--task`) is a bench
+capacity fixture, laid out as a bench task (`instruction.md`,
+`mock-responses.yaml`, `workspace.toml` and its `workspace/` tree); the
+default is the profile's own in the sibling bench checkout
+(`CAPACITY_BENCH`, `../bench`). Every turn runs in a fresh copy of the
+fixture's workspace, as its own `sven --headless --model mock` with the
+fixture's script, and leaves in that copy (its `artifact_dir`) the files the
+script writes and `tool-results.txt`: one line per scripted tool call of the
+turn, its sub-agents' included, `<tool call id> ok` or `<tool call id>
+error`, sorted. The calls are those the mock model's request log shows
+answered (the log is shared by the turn's sub-agent processes); an `error` is
+what the run's own standard error reported. Bench verifies the files by
+digest.
+
+- WK-007 serves the fixture's `pages/` for the host of its `web.toml`
+  (`research.capacity.invalid`) from an in-process stub on loopback that
+  acts as the HTTP proxy of every turn (`--egress-proxy`), and allows that
+  host alone (`--allow-host`): `web_fetch` reaches the pinned pages, answers
+  404 for any other path, and nothing else, the internet included.
+- WK-008 gives each turn an MCP server named `iris` (`--iris-mcp`, the
+  isolated iris' MCP endpoint, with the API key in `--iris-key-file` as a
+  bearer token). sven names an MCP server's tool `<server>-<tool>`, so the
+  script calls `iris-knowledge_search` and `iris-knowledge_context`. The key
+  is written to a private configuration file in the work directory for the
+  run and removed when it ends; it is never printed. Without both options
+  the run is refused (status 2) with a message naming them
+  (`CAPACITY_IRIS_MCP`, `CAPACITY_IRIS_KEY_FILE` for `make`).
+- WK-009 reads and searches the fixture's `documents/`.
+- WK-010's parent delegates four `task` calls in one round; the children are
+  `sven` processes that read the same script.
 
 **Result.** Schema 1: `profile`, `operation`, `server`, `instances`, `seconds`,
 `arrival_rate_per_minute` and `turns_per_instance` (each only when asked for),
@@ -283,13 +326,16 @@ and `totals`. An instance is `held` (connected and alive the whole duration),
 `HTTP <status>: <its sentence>`; a host says so on standard error as
 `[sven:refused] <status>: <reason>`) or `failed` (it exited, crashed or did not
 connect; `reason` has the host's last words). Every accepted turn is listed
-once with a unique `turn_id` (`i-<n>-t<k>`), `completed` or `failed`; for WK-004
+once with a unique `turn_id` (`i-<n>-t<k>`), `completed` or `failed`; for WK-003
 its `artifact_dir` is its own copy of the task's repository. `process_tree` is
-the instance's host plus its running turn, sampled once a second and at the
+the instance's host (none for an agent profile) plus its running turns, sampled once a second and at the
 hold's start and end: `cpu_seconds` and `cpu_fraction_mean` are lower bounds
 (a short-lived child between two samples is not seen), `memory_bytes_max` is
-the largest resident sum. The hold begins when every instance has connected,
-was refused or failed.
+the largest resident sum; an agent profile's turns last well under a sample,
+so what they measure is only as much as a sample happens to see. The hold
+begins when every instance has connected (an agent profile's is ready at
+once), was refused or failed. `server` is `null` for a profile that connects
+to none.
 
 **Exit status** of `sven-capacity-clients`: 0 the result was written (whatever
 the instances did), 1 the tool failed outside the workload or was interrupted
@@ -300,37 +346,43 @@ the instances did), 1 the tool failed outside the workload or was interrupted
 `swedishembedded.net`, `agentsven.com`, `vemulator.com` and `home.arpa` are
 refused; infrastructure's capacity driver holds the real guard.
 
-**WK-006 against a live server.** A hosted host takes a turn only from the
+**WK-005 against a live server.** A hosted host takes a turn only from the
 server it is signed in to, as a command on its command stream when a person
 writes in a conversation, and answers it with the server's own model API.
 So each turn is a message sent through the server's own chat interface, as
 its web application sends it: `CAPACITY_CONVERSATIONS` (`--conversations`)
 holds one JSON file per instance, named as its sign-in (`i-00000.yaml`,
 `i-00000.json`), with `chat_url` (on `CAPACITY_SERVER`), `conversation_id`
-(a conversation of the person's that runs on their hosted environment), `model` and `cookie` (the person's
-session; never printed). Each turn sends the task's instruction
-(`CAPACITY_TASK`) as a new message there, follows the answer until the
-server says it is done, and keeps the answer's text as the turn's artifact
-(`answer.txt` in `<work>/answers/<turn id>/`). The server must also answer
-with a mock model that follows the task's `mock-responses.yaml`. A hosted
-agent has no shell or file tool, so the script's shell call is refused in its
-sandbox and the answer is the script's after-tool reply; bench's WK-006
-verifies that answer by digest. The server's isolated test deployment
-provides all of it and runs this tool against itself. Without
-`CAPACITY_CONVERSATIONS` the live tool refuses WK-006 and says what is
-needed. The self-test exercises WK-006 through a scripted server that sends
-the turns.
+(a conversation of the person's that runs on their hosted environment),
+`model` and `cookie` (the person's session; never printed). Each turn sends
+the task's instruction (`CAPACITY_TASK`) as a new message there, follows the
+answer until the server says it is done, and keeps the answer's text as the
+turn's artifact (`answer.txt` in `<work>/answers/<turn id>/`). The server must
+also answer with a mock model that follows the task's `mock-responses.yaml`.
+A hosted agent has no shell or file tool, so the script's shell call is
+refused in its sandbox and the answer is the script's after-tool reply;
+bench's WK-005 verifies that answer by digest. The server's isolated test
+deployment provides all of it and runs this tool against itself. Without
+`CAPACITY_CONVERSATIONS` the live tool refuses WK-005 and says what is
+needed.
 
-**Self-test.** `SELF_TEST=1` runs all four profiles with the real `sven`
-against a scripted server on loopback (two or three instances): shape and
-counts of every result, a refused instance, two closed-loop WK-004 turns per
-instance with the pinned `hello.sh` digest, two open-loop WK-006 turns per
-instance, the guard and the refusals, and that SIGTERM leaves no process
-behind. The profiles with turns hold until every instance has run its turns;
-the others hold one second, which no assertion depends on. It waits for what
-the server and the tool report, never for a clock, so a machine many times
-slower passes it too. The open loop's schedule is tested on tokio's paused
-clock (`crates/capacity/src/pacing.rs`).
+**Self-test.** `SELF_TEST=1` runs every profile with the real `sven`
+(two or three instances each) against a scripted server on loopback, the
+tool's own stub web and a scripted MCP server on loopback, all offline: shape
+and counts of every result, a refused instance, two closed-loop WK-003 turns
+per instance with the pinned `hello.sh` digest, two open-loop WK-005 turns
+per instance sent by the scripted server's person, two WK-005 turns per
+instance through the chat interface (`--conversations`: the scripted server
+serves `POST /api/chat/messages` and the conversation read, and cuts one
+answer's stream short so the tool reads it from the conversation), two turns
+per instance of each agent profile whose artifacts, `tool-results.txt`
+included, are compared byte for byte with the fixture's `expected/`, the
+MCP calls and key the scripted server saw, the guard and the refusals, and
+that SIGTERM leaves no process behind. The profiles with turns hold until
+every instance has run its turns; WK-004 holds one second, which no assertion
+depends on. It waits for what the server and the tool report, never for a
+clock, so a machine many times slower passes it too. The open loop's schedule
+is tested on tokio's paused clock (`crates/capacity/src/pacing.rs`).
 
 ## Compatibility
 

@@ -304,20 +304,36 @@ test/e2e/recovery:
 test/capacity:
 	@bash scripts/make-help.sh test/capacity
 
-# test/capacity/clients: the bench task WK-004 runs, and where the binaries are.
-CAPACITY_TASK ?= ../bench/tasks/smoke/hello-world
+# test/capacity/clients: the bench task or capacity fixture a profile's turns run (the sibling
+# bench checkout's), and where the binaries are.
+CAPACITY_BENCH ?= ../bench
+CAPACITY_TASK_OF_WK-003 = $(CAPACITY_BENCH)/tasks/smoke/hello-world
+CAPACITY_TASK_OF_WK-005 = $(CAPACITY_BENCH)/tasks/smoke/hello-world
+CAPACITY_TASK_OF_WK-007 = $(CAPACITY_BENCH)/capacity/fixtures/wk-007-web-research
+CAPACITY_TASK_OF_WK-008 = $(CAPACITY_BENCH)/capacity/fixtures/wk-008-iris-mcp
+CAPACITY_TASK_OF_WK-009 = $(CAPACITY_BENCH)/capacity/fixtures/wk-009-documents
+CAPACITY_TASK_OF_WK-010 = $(CAPACITY_BENCH)/capacity/fixtures/wk-010-subagents
+CAPACITY_TASK ?= $(CAPACITY_TASK_OF_$(CAPACITY_PROFILE))
 CAPACITY_TARGET = $(or $(CARGO_TARGET_DIR),target)/debug
+# WK-003 .. WK-005 run against a server; WK-007 .. WK-010 are headless turns and need none.
+CAPACITY_SERVER_PROFILES = WK-003 WK-004 WK-005
 
-## test/capacity/clients - launch CAPACITY_INSTANCES sven instances of CAPACITY_PROFILE (WK-003..006) against CAPACITY_SERVER for CAPACITY_SECONDS, write the JSON result to CAPACITY_OUT (SE-CAP-001)
-##   make test/capacity/clients CAPACITY_PROFILE=WK-004 CAPACITY_INSTANCES=4 CAPACITY_SECONDS=600 \
+## test/capacity/clients - launch CAPACITY_INSTANCES sven instances of CAPACITY_PROFILE (WK-003 WK-004 WK-005 WK-007..WK-010) for CAPACITY_SECONDS, write the JSON result to CAPACITY_OUT (SE-CAP-001)
+##   make test/capacity/clients CAPACITY_PROFILE=WK-003 CAPACITY_INSTANCES=4 CAPACITY_SECONDS=600 \
 ##     CAPACITY_SERVER=http://127.0.0.1:3000 CAPACITY_LOGINS=<dir of sign-ins> CAPACITY_OUT=<result.json> [CAPACITY_TASK=<bench task dir>]
-##   WK-004/WK-006: CAPACITY_RATE=<turns a minute> starts turns on schedule (open loop; closed loop without it);
+##   WK-003, WK-004, WK-005 connect to CAPACITY_SERVER with one sign-in YAML per instance in CAPACITY_LOGINS
+##   (docs/reference/telemetry.md, Capacity verification); fewer than CAPACITY_INSTANCES is refused before
+##   anything starts. The tool never loads the company's servers.
+##   WK-007, WK-008, WK-009, WK-010 run headless mock-model turns only: no CAPACITY_SERVER, no CAPACITY_LOGINS;
+##   CAPACITY_TASK is the bench capacity fixture (default: the profile's, in CAPACITY_BENCH=../bench).
+##   WK-008 also needs CAPACITY_IRIS_MCP=<the isolated iris' MCP endpoint> and CAPACITY_IRIS_KEY_FILE=<file with an API key
+##   of its seeded dataset>; without them it is refused (status 2).
+##   Profiles with turns: CAPACITY_RATE=<turns a minute> starts turns on schedule (open loop; closed loop without it);
 ##   CAPACITY_TURNS=<n> ends the hold once every instance has run n turns (CAPACITY_SECONDS is then the most).
-##   WK-006 live: CAPACITY_CONVERSATIONS=<dir> says how each instance's person sends a message (one JSON per sign-in).
-##   CAPACITY_LOGINS holds one sign-in YAML per instance (docs/reference/telemetry.md, Capacity verification);
-##   fewer than CAPACITY_INSTANCES is refused before anything starts. The tool never loads the company's servers.
-##   make test/capacity/clients SELF_TEST=1 [CAPACITY_OUT=<file>] runs the offline self-test of all four profiles
-##   against a scripted server on loopback (the bench task is the sibling checkout's) and copies its results to CAPACITY_OUT. make reports any failed recipe as status 2; run
+##   WK-005 live: CAPACITY_CONVERSATIONS=<dir> says how each instance's person sends a message (one JSON per sign-in).
+##   make test/capacity/clients SELF_TEST=1 [CAPACITY_OUT=<file>] runs the offline self-test of every profile
+##   (scripted server, stub web and scripted MCP server on loopback; the bench task and fixtures are the sibling
+##   checkout's) and copies its results to CAPACITY_OUT. make reports any failed recipe as status 2; run
 ##   target/debug/sven-capacity-clients itself for its own statuses (0 written, 1 tool failed, 2 refused).
 ifeq ($(SELF_TEST),1)
 test/capacity/clients: build
@@ -326,13 +342,17 @@ test/capacity/clients: build
 	$(CARGO) test $(CARGO_FLAGS) -p sven-capacity --test self_test
 	$(if $(CAPACITY_OUT),mkdir -p $(dir $(CAPACITY_OUT)) && cp $(CAPACITY_TARGET)/capacity-self-test.json $(CAPACITY_OUT))
 else
-CAPACITY_REQUIRED = CAPACITY_PROFILE CAPACITY_INSTANCES CAPACITY_SECONDS CAPACITY_SERVER CAPACITY_LOGINS CAPACITY_OUT
+CAPACITY_SERVER_REQUIRED = $(if $(filter $(CAPACITY_PROFILE),$(CAPACITY_SERVER_PROFILES)),CAPACITY_SERVER CAPACITY_LOGINS)
+CAPACITY_IRIS_REQUIRED = $(if $(filter WK-008,$(CAPACITY_PROFILE)),CAPACITY_IRIS_MCP CAPACITY_IRIS_KEY_FILE)
+CAPACITY_REQUIRED = CAPACITY_PROFILE CAPACITY_INSTANCES CAPACITY_SECONDS CAPACITY_OUT $(CAPACITY_SERVER_REQUIRED) $(CAPACITY_IRIS_REQUIRED)
 test/capacity/clients: build
 	@$(foreach v,$(CAPACITY_REQUIRED),$(if $($(v)),,echo "test/capacity/clients: $(v) is required (or SELF_TEST=1)" >&2; exit 2;))
 	$(CARGO) build $(CARGO_FLAGS) -p sven-capacity
 	$(CAPACITY_TARGET)/sven-capacity-clients --profile "$(CAPACITY_PROFILE)" --instances "$(CAPACITY_INSTANCES)" \
-		--seconds "$(CAPACITY_SECONDS)" --server "$(CAPACITY_SERVER)" --logins "$(CAPACITY_LOGINS)" \
-		--out "$(CAPACITY_OUT)" --sven "$(CAPACITY_TARGET)/sven" $(if $(filter WK-004 WK-006,$(CAPACITY_PROFILE)),--task "$(CAPACITY_TASK)") \
+		--seconds "$(CAPACITY_SECONDS)" --out "$(CAPACITY_OUT)" --sven "$(CAPACITY_TARGET)/sven" \
+		$(if $(CAPACITY_SERVER),--server "$(CAPACITY_SERVER)") $(if $(CAPACITY_LOGINS),--logins "$(CAPACITY_LOGINS)") \
+		$(if $(CAPACITY_TASK),--task "$(CAPACITY_TASK)") \
+		$(if $(CAPACITY_IRIS_MCP),--iris-mcp "$(CAPACITY_IRIS_MCP)") $(if $(CAPACITY_IRIS_KEY_FILE),--iris-key-file "$(CAPACITY_IRIS_KEY_FILE)") \
 		$(if $(CAPACITY_CONVERSATIONS),--conversations "$(CAPACITY_CONVERSATIONS)") \
 		$(if $(CAPACITY_RATE),--rate-per-minute "$(CAPACITY_RATE)") $(if $(CAPACITY_TURNS),--turns "$(CAPACITY_TURNS)")
 endif

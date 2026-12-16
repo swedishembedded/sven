@@ -32,13 +32,18 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   kills a headless run's process group mid-call and continues it.
 
 - WP-H, `make test/capacity/clients` (`crates/capacity`,
-  `docs/reference/telemetry.md` "Capacity verification"): N instances of
-  WK-003 (connected `sven rc` hosts), WK-004 (hosts plus closed-loop mock
-  turns of the bench hello-world task), WK-005 (resident hosted hosts) and
-  WK-006 (hosted turns) against a server, held for a duration, stopped
-  always, one JSON result with each instance's process tree measured from
-  outside by `sven_remote::process_tree`. `SELF_TEST=1` runs all four
-  against a scripted loopback server, offline.
+  `docs/reference/telemetry.md` "Capacity verification"), the profiles under
+  the ids of SE-CAP-001 appendix C: N instances of WK-003 (a connected `sven rc`
+  host plus closed-loop mock turns of the bench hello-world task), WK-004
+  (resident hosted hosts) and WK-005 (hosted turns) against a server, and of
+  WK-007 (web research through a stub web), WK-008 (iris' knowledge tools
+  over MCP), WK-009 (documents) and WK-010 (four sub-agents at once), headless
+  mock-model turns of a bench capacity fixture that need no server. Held for
+  a duration, stopped always, one JSON result with each instance's process
+  tree measured from outside by `sven_remote::process_tree`; the agent
+  profiles' turns leave `tool-results.txt` for bench's digest check.
+  `SELF_TEST=1` runs every profile offline (scripted server, stub web and
+  scripted MCP server on loopback), WK-005's chat path included.
   Open loop (`--rate-per-minute`: turns on a fixed schedule spread over the
   instances, tested on a paused clock in `pacing.rs`) and `--turns` (the hold
   ends once every instance has run them, so the self-test ends on events, not
@@ -57,19 +62,18 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   unit-tested; no test yet stops a running `SessionActor` mid-call and opens
   the session again. Acceptance: a test in `crates/remote/src/host.rs` that
   sees the `interrupted` event and the safe/unsafe call results.
-
-- **WK-006's live driver has no scripted-server test.** `ChatTurns`
-  (`--conversations`) sends turns through the server's chat interface and was
-  verified end to end against the server's isolated test stack (2 instances, 2 turns
-  each, every answer the pinned one); the self-test's scripted server does not
-  serve the chat routes, so only SSE framing is unit-tested here. Acceptance:
-  the scripted server answers `POST /api/chat/messages` and the conversation
-  read, and a self-test runs WK-006 through `ChatTurns`.
-- **WK-004 clients do not connect by themselves.** A headless run holds no
-  server connection (only the full-screen UI and an editor report presence),
-  so each WK-004 instance is a connected `sven rc` host plus the headless
-  turns beside it; the host's idle cost is part of every WK-004 figure. If
-  bench means the turn client alone, the host is dropped from the profile.
+- **The agent profiles' turns are shorter than a sample.** A mock turn lasts
+  well under the one-second process-tree sample, so WK-007 .. WK-010 report
+  only what a sample happens to see (`cpu_seconds` a lower bound, possibly
+  `never_measured`); a measurement of the children's accounted CPU
+  (`wait4`) would not depend on sampling.
+- **A sub-agent's failure is known only from the parent.** `tool-results.txt`
+  lists a sub-agent's calls from the shared mock request log, but whether one
+  failed comes from the parent's standard error, which the task tool's
+  relay does not complete (the ACP session's notifications are handled in
+  tasks of their own and the prompt's response can overtake the last of them,
+  `crates/bootstrap/src/task_tool/session.rs`). A failed child call still
+  shows in the artifacts bench verifies by digest.
 
 ## Not started (outside this release)
 

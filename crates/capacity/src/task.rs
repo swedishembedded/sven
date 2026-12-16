@@ -9,7 +9,9 @@
 //! A bench task's fixture, as a workspace a turn works in: the task's
 //! starting repository (its `workspace.toml`: the committed fixture tree as
 //! one root commit), on the branch the task's instruction names for the
-//! agent's work, and the task's prompt and mock-provider script.
+//! agent's work, and the task's prompt and mock-provider script. A capacity
+//! fixture is a task with a `web.toml` when its turns fetch pages from a
+//! stub web server ([`Web`]).
 
 use std::path::{Path, PathBuf};
 
@@ -31,6 +33,16 @@ struct WorkspaceToml {
     message: String,
 }
 
+/// The stub web a fixture's turns fetch from (`web.toml`): the one host its
+/// pages answer for, and the directory they are served from.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Web {
+    /// The host name the pages are served for (`research.capacity.invalid`).
+    pub host: String,
+    /// The pages' directory, relative to the fixture's own.
+    pub root: PathBuf,
+}
+
 /// A bench task a turn runs.
 #[derive(Debug, Clone)]
 pub struct Task {
@@ -38,6 +50,8 @@ pub struct Task {
     pub prompt: String,
     /// The mock provider's script (`mock-responses.yaml`).
     pub mock_responses: PathBuf,
+    /// The stub web the turns fetch from, with the pages' directory made absolute.
+    pub web: Option<Web>,
     fixture: PathBuf,
     branch: String,
     author: (String, String),
@@ -69,6 +83,22 @@ impl Task {
                 dir.display()
             ));
         }
+        let web = match std::fs::read_to_string(dir.join("web.toml")) {
+            Ok(text) => {
+                let web: Web =
+                    toml::from_str(&text).map_err(|e| format!("the task's web.toml: {e}"))?;
+                let root = dir.join(&web.root);
+                if !root.is_dir() {
+                    return Err(format!(
+                        "the task's web root {} is not a directory",
+                        root.display()
+                    ));
+                }
+                Some(Web { root, ..web })
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("the task's web.toml: {e}")),
+        };
         let fixture = dir
             .ancestors()
             .map(|above| above.join(&workspace.tree))
@@ -93,6 +123,7 @@ impl Task {
         Ok(Self {
             prompt: read("instruction.md")?,
             mock_responses,
+            web,
             fixture,
             branch: workspace.branch,
             author: (name, email),

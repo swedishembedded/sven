@@ -14,10 +14,15 @@
 //!
 //! A start credential that begins with `refuse` is answered `429` (a server
 //! at its limit); every other one is traded for the token `tok-<credential>`.
+//!
+//! It also serves the chat interface a person's message reaches a hosted
+//! agent through (`POST /api/chat/messages`, the answer read from
+//! `GET /api/chat/conversations/<id>`), always with the same pinned answer,
+//! and [`McpServer`] is a scripted MCP server over Streamable HTTP.
 #![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -39,7 +44,24 @@ struct State {
     completed: Mutex<HashSet<Uuid>>,
     requests: AtomicUsize,
     model_calls: AtomicUsize,
+    /// Whether answers to chat messages end their stream before the answer does.
+    cut_chat_streams: AtomicBool,
+    chat_messages: Mutex<Vec<ChatMessage>>,
+    /// Chat answers still being written: how many more reads say so, by message id.
+    streaming: Mutex<HashMap<String, usize>>,
     changed: Notify,
+}
+
+/// What the answer of the scripted chat interface says.
+pub const CHAT_ANSWER: &str =
+    "Implemented the optional name, extended tests/test-hello.sh, and committed on agent-work.";
+
+/// A message a person sent through the chat interface.
+#[derive(Debug, Clone)]
+pub struct ChatMessage {
+    pub cookie: String,
+    pub conversation_id: String,
+    pub text: String,
 }
 
 #[derive(Clone)]
@@ -75,6 +97,17 @@ impl Server {
 
     pub fn model_calls(&self) -> usize {
         self.state.model_calls.load(Ordering::SeqCst)
+    }
+
+    /// Every chat message sent, in the order they arrived.
+    pub fn chat_messages(&self) -> Vec<ChatMessage> {
+        self.state.chat_messages.lock().unwrap().clone()
+    }
+
+    /// From now on a chat answer's stream ends before the answer does: the
+    /// reader finds it STREAMING once, then done.
+    pub fn cut_chat_streams(&self) {
+        self.state.cut_chat_streams.store(true, Ordering::SeqCst);
     }
 
     /// The `path` each host that attached said it works in, by token.
@@ -124,7 +157,7 @@ impl Server {
         let target = parts.next().unwrap_or_default().to_string();
         let (path, query) = target.split_once('?').unwrap_or((&target, ""));
         let (path, query) = (path.to_string(), query.to_string());
-        let (mut length, mut bearer) = (0usize, String::new());
+        let (mut length, mut bearer, mut cookie) = (0usize, String::new(), String::new());
         loop {
             line.clear();
             reader.read_line(&mut line).await.unwrap();
@@ -136,6 +169,8 @@ impl Server {
                     length = v.parse().unwrap();
                 } else if k.eq_ignore_ascii_case("authorization") {
                     bearer = v.trim_start_matches("Bearer ").to_string();
+                } else if k.eq_ignore_ascii_case("cookie") {
+                    cookie = v.to_string();
                 }
             }
         }
@@ -228,9 +263,79 @@ impl Server {
                     "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{frames}"
                 )
             }
+            ("POST", "/api/chat/messages") if cookie.starts_with("session=") => {
+                self.chat_message(&cookie, &body)
+            }
+            ("GET", chat)
+                if chat.starts_with("/api/chat/conversations/")
+                    && cookie.starts_with("session=") =>
+            {
+                let conversation = chat.trim_start_matches("/api/chat/conversations/");
+                json("200 OK", self.conversation_read(conversation))
+            }
+            ("POST" | "GET", chat) if chat.starts_with("/api/chat/") => {
+                json("401 Unauthorized", serde_json::json!({"error": "sign in"}))
+            }
             _ => json("404 Not Found", serde_json::json!({})),
         };
         let _ = write.write_all(reply.as_bytes()).await;
+    }
+
+    /// Takes a person's message: a `started` frame naming the answer and,
+    /// unless streams are cut, its `done`.
+    fn chat_message(&self, cookie: &str, body: &serde_json::Value) -> String {
+        let conversation_id = body["conversationId"].as_str().unwrap_or_default();
+        let mut messages = self.state.chat_messages.lock().unwrap();
+        messages.push(ChatMessage {
+            cookie: cookie.to_string(),
+            conversation_id: conversation_id.to_string(),
+            text: body["text"].as_str().unwrap_or_default().to_string(),
+        });
+        let message_id = format!("m-{}", messages.len());
+        drop(messages);
+        let cut = self.state.cut_chat_streams.load(Ordering::SeqCst);
+        self.state
+            .streaming
+            .lock()
+            .unwrap()
+            .insert(message_id.clone(), usize::from(cut));
+        let started =
+            serde_json::json!({"conversationId": conversation_id, "messageId": message_id});
+        let mut frames = format!("event: started\ndata: {started}\n\n");
+        if !cut {
+            frames.push_str("event: done\ndata: {}\n\n");
+        }
+        self.state.changed.notify_waiters();
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{frames}"
+        )
+    }
+
+    /// The conversation's messages, each answered with [`CHAT_ANSWER`] once
+    /// it is no longer being written.
+    fn conversation_read(&self, conversation: &str) -> serde_json::Value {
+        let sent = self.state.chat_messages.lock().unwrap().clone();
+        let mut streaming = self.state.streaming.lock().unwrap();
+        let messages: Vec<serde_json::Value> = sent
+            .iter()
+            .enumerate()
+            .filter(|(_, message)| message.conversation_id == conversation)
+            .map(|(n, _)| {
+                let id = format!("m-{}", n + 1);
+                let waiting = streaming.get_mut(&id);
+                let still_writing = waiting.is_some_and(|reads| {
+                    let more = *reads > 0;
+                    *reads = reads.saturating_sub(1);
+                    more
+                });
+                serde_json::json!({
+                    "id": id,
+                    "state": if still_writing { "STREAMING" } else { "DONE" },
+                    "parts": [{"type": "text", "text": CHAT_ANSWER}],
+                })
+            })
+            .collect();
+        serde_json::json!({"messages": messages})
     }
 
     /// The commands of `token` after `after`, then each as it is sent, with a
@@ -278,5 +383,142 @@ impl Server {
                 return;
             }
         }
+    }
+}
+
+/// One call a scripted MCP server answered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct McpCall {
+    pub tool: String,
+    pub arguments: serde_json::Value,
+}
+
+/// A scripted MCP server over Streamable HTTP on loopback: iris' two
+/// knowledge tools, answered the same way every time, for whoever presents
+/// its key as a bearer token. It keeps the calls it answered.
+pub struct McpServer {
+    /// The endpoint, as a client's configuration names it.
+    pub url: String,
+    calls: Arc<Mutex<Vec<McpCall>>>,
+}
+
+impl McpServer {
+    pub async fn start(key: &str) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = Self {
+            url: format!("http://{}/api/mcp", listener.local_addr().unwrap()),
+            calls: Arc::default(),
+        };
+        let (key, calls) = (key.to_string(), Arc::clone(&server.calls));
+        tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    return;
+                };
+                let (key, calls) = (key.clone(), Arc::clone(&calls));
+                tokio::spawn(async move { mcp_exchange(stream, &key, &calls).await });
+            }
+        });
+        server
+    }
+
+    /// Every tool call answered, in the order they arrived.
+    pub fn calls(&self) -> Vec<McpCall> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+async fn mcp_exchange(stream: tokio::net::TcpStream, key: &str, calls: &Mutex<Vec<McpCall>>) {
+    let (read, mut write) = stream.into_split();
+    let mut reader = BufReader::new(read);
+    let mut line = String::new();
+    if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
+        return;
+    }
+    let method = line
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let (mut length, mut bearer) = (0usize, String::new());
+    loop {
+        line.clear();
+        if reader.read_line(&mut line).await.unwrap_or(0) == 0 || line.trim().is_empty() {
+            break;
+        }
+        if let Some((k, v)) = line.trim().split_once(": ") {
+            if k.eq_ignore_ascii_case("content-length") {
+                length = v.parse().unwrap_or(0);
+            } else if k.eq_ignore_ascii_case("authorization") {
+                bearer = v.trim_start_matches("Bearer ").to_string();
+            }
+        }
+    }
+    let mut body = vec![0u8; length];
+    let _ = reader.read_exact(&mut body).await;
+    let empty = |status: &str| {
+        format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+    };
+    let reply = if bearer != key {
+        empty("401 Unauthorized")
+    } else if method != "POST" {
+        // No server-initiated stream, no session to end.
+        empty(if method == "DELETE" {
+            "200 OK"
+        } else {
+            "405 Method Not Allowed"
+        })
+    } else {
+        let request: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        match request.get("id") {
+            // A notification is accepted and not answered.
+            None => empty("202 Accepted"),
+            Some(id) => {
+                let result = mcp_result(&request, calls);
+                let text =
+                    serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string();
+                format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+                    text.len()
+                )
+            }
+        }
+    };
+    let _ = write.write_all(reply.as_bytes()).await;
+}
+
+fn mcp_result(request: &serde_json::Value, calls: &Mutex<Vec<McpCall>>) -> serde_json::Value {
+    match request["method"].as_str().unwrap_or_default() {
+        "initialize" => serde_json::json!({
+            "protocolVersion": request["params"]["protocolVersion"],
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "scripted-iris", "version": "1"},
+        }),
+        "tools/list" => {
+            let tools: Vec<serde_json::Value> = ["knowledge_search", "knowledge_context"]
+                .iter()
+                .map(|name| {
+                    serde_json::json!({
+                        "name": name,
+                        "description": format!("The scripted {name}."),
+                        "inputSchema": {"type": "object", "properties": {}},
+                    })
+                })
+                .collect();
+            serde_json::json!({ "tools": tools })
+        }
+        "tools/call" => {
+            let tool = request["params"]["name"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let arguments = request["params"]["arguments"].clone();
+            calls.lock().unwrap().push(McpCall {
+                tool: tool.clone(),
+                arguments,
+            });
+            serde_json::json!({"content": [{"type": "text", "text": format!("{tool}: 3 items")}]})
+        }
+        _ => serde_json::json!({}),
     }
 }

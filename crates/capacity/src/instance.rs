@@ -6,8 +6,8 @@
 // machine can host for its clients. If your team needs expertise in agent
 // capacity testing then you can procure our services by sending an email to
 // info@swedishembedded.com.
-//! One instance: its `sven rc` host, supervised for the whole run, and the
-//! turns it completes while it is held.
+//! One instance: its `sven rc` host, supervised for the whole run (a headless
+//! agent profile has none), and the turns it completes while it is held.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -41,8 +41,9 @@ const REFUSED_MARKER: &str = "[sven:refused] ";
 /// What an instance is told about the run.
 pub struct Spec {
     pub id: String,
-    pub login: Login,
-    pub kind: LoginKind,
+    /// The server sign-in of its host; none for an instance that runs
+    /// headless turns only.
+    pub sign_in: Option<SignIn>,
     pub sven: PathBuf,
     /// The instance's own directory: its home, its work, its turns.
     pub dir: PathBuf,
@@ -53,6 +54,12 @@ pub struct Spec {
     /// The turns it runs before it waits for the hold to end; `None`: as
     /// many as the hold allows.
     pub turn_limit: Option<usize>,
+}
+
+/// How an instance's host signs in to the server.
+pub struct SignIn {
+    pub login: Login,
+    pub kind: LoginKind,
 }
 
 /// When one instance starts its turns ([`crate::pacing`]).
@@ -90,7 +97,8 @@ struct Seen {
 }
 
 struct Host {
-    child: Child,
+    /// None for the host of an instance that has no host: a headless one.
+    child: Option<Child>,
     pid: u32,
     seen: watch::Receiver<Seen>,
     tail: Arc<Mutex<VecDeque<String>>>,
@@ -98,16 +106,16 @@ struct Host {
 }
 
 impl Host {
-    async fn start(spec: &Spec) -> Result<Self, String> {
+    async fn start(spec: &Spec, sign_in: &SignIn) -> Result<Self, String> {
         let home = spec.dir.join("home");
         let mut command = Command::new(&spec.sven);
-        let hosted_login = match spec.kind {
+        let hosted_login = match sign_in.kind {
             LoginKind::StartCredential => {
                 let work = spec.dir.join("work");
                 std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
                 command
                     .args(["rc", "--login-file"])
-                    .arg(&spec.login.path)
+                    .arg(&sign_in.login.path)
                     .arg("--working-dir")
                     .arg(&work);
                 None
@@ -118,18 +126,18 @@ impl Host {
                 std::fs::create_dir_all(sandbox.join("home"))
                     .map_err(|e| format!("{}: {e}", sandbox.display()))?;
                 command.args(["rc", "--hosted", "--sandbox"]).arg(&sandbox);
-                let text = std::fs::read(&spec.login.path)
-                    .map_err(|e| format!("the sign-in {}: {e}", spec.login.path.display()))?;
+                let text = std::fs::read(&sign_in.login.path)
+                    .map_err(|e| format!("the sign-in {}: {e}", sign_in.login.path.display()))?;
                 if text.len() > MAX_LOGIN_BYTES {
                     return Err(format!(
                         "the sign-in {} is larger than 64 KiB",
-                        spec.login.path.display()
+                        sign_in.login.path.display()
                     ));
                 }
                 Some(text)
             }
         };
-        let home = if spec.kind == LoginKind::Hosted {
+        let home = if sign_in.kind == LoginKind::Hosted {
             spec.dir.join("sandbox/home")
         } else {
             home
@@ -170,12 +178,25 @@ impl Host {
             readers.push(read_lines(err, tell, Arc::clone(&tail)));
         }
         Ok(Self {
-            child,
+            child: Some(child),
             pid,
             seen,
             tail,
             readers,
         })
+    }
+
+    /// The stand-in for the host of an instance that runs headless turns
+    /// only: it never connects, never ends and has nothing to stop.
+    fn absent() -> Self {
+        let (_, seen) = watch::channel(Seen::default());
+        Self {
+            child: None,
+            pid: 0,
+            seen,
+            tail: Arc::default(),
+            readers: Vec::new(),
+        }
     }
 
     /// The host's last words, for the reason it ended.
@@ -189,13 +210,16 @@ impl Host {
 
     /// Ends the host and everything it started: asked, then forced.
     async fn stop(&mut self) {
+        let Some(child) = &mut self.child else {
+            return;
+        };
         crate::os::terminate_group(self.pid);
-        if tokio::time::timeout(STOP_GRACE, self.child.wait())
+        if tokio::time::timeout(STOP_GRACE, child.wait())
             .await
             .is_err()
         {
             crate::os::kill_group(self.pid);
-            let _ = self.child.wait().await;
+            let _ = child.wait().await;
         }
         // Whatever is left of the group is ended too.
         crate::os::kill_group(self.pid);
@@ -233,6 +257,15 @@ fn read_lines(
     })
 }
 
+/// Completes when the process of a host has ended; never for an absent one.
+/// Takes the field, not the host, so a caller can wait on its output too.
+async fn exited(child: &mut Option<Child>) -> std::io::Result<ExitStatus> {
+    match child {
+        Some(child) => child.wait().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// Completes once the flag `rx` carries is true (or its sender is gone). The
 /// guard `wait_for` returns is dropped here, never held across another await.
 async fn flagged(rx: &mut watch::Receiver<bool>) {
@@ -258,13 +291,13 @@ async fn settle(host: &mut Host, within: Duration, abort: &mut watch::Receiver<b
             changed = host.seen.changed() => {
                 // The readers ended: the host's output is closed; its exit follows.
                 if changed.is_err() {
-                    return match host.child.wait().await {
+                    return match exited(&mut host.child).await {
                         Ok(status) => Settled::Exited(status),
                         Err(_) => Settled::Aborted,
                     };
                 }
             }
-            status = host.child.wait() => {
+            status = exited(&mut host.child) => {
                 return status.map_or(Settled::Aborted, Settled::Exited);
             }
             () = &mut deadline => return Settled::TimedOut,
@@ -276,6 +309,9 @@ async fn settle(host: &mut Host, within: Duration, abort: &mut watch::Receiver<b
 /// Runs the instance for the whole run and says what became of it.
 pub async fn drive(spec: Spec, mut control: Control, meter: Arc<Meter>) -> InstanceResult {
     let mut result = Outcome::new(&spec.id);
+    let Some(sign_in) = &spec.sign_in else {
+        return drive_headless(&spec, control, &meter, result).await;
+    };
     let starting = tokio::select! {
         permit = Arc::clone(&control.starting).acquire_owned() => permit.ok(),
         _ = flagged(&mut control.abort) => None,
@@ -288,7 +324,7 @@ pub async fn drive(spec: Spec, mut control: Control, meter: Arc<Meter>) -> Insta
             &meter,
         );
     };
-    let mut host = match Host::start(&spec).await {
+    let mut host = match Host::start(&spec, sign_in).await {
         Ok(host) => host,
         Err(reason) => {
             let _ = control.settled.send(false);
@@ -331,6 +367,23 @@ pub async fn drive(spec: Spec, mut control: Control, meter: Arc<Meter>) -> Insta
     }
 }
 
+/// An instance with no host: it is ready at once and runs its turns for the hold.
+async fn drive_headless(
+    spec: &Spec,
+    mut control: Control,
+    meter: &Arc<Meter>,
+    mut result: Outcome,
+) -> InstanceResult {
+    let _ = control.settled.send(true);
+    result.connected = true;
+    let ending = hold(spec, &mut control, &mut Host::absent(), meter, &mut result).await;
+    match ending {
+        Ending::Held => result.ended(State::Held, None, meter),
+        Ending::Refused(reason) => result.ended(State::Refused, Some(reason), meter),
+        Ending::Failed(reason) => result.ended(State::Failed, Some(reason), meter),
+    }
+}
+
 enum Ending {
     Held,
     Refused(String),
@@ -348,7 +401,7 @@ async fn hold(
     let mut abort = control.abort.clone();
     tokio::select! {
         _ = flagged(&mut control.go) => {}
-        status = host.child.wait() => return lost(host, status).await,
+        status = exited(&mut host.child) => return lost(host, status).await,
         _ = flagged(&mut abort) => return Ending::Failed("interrupted".into()),
     }
     if !matches!(spec.turns, Source::None) {
@@ -366,7 +419,7 @@ async fn hold(
     }
     tokio::select! {
         _ = flagged(&mut control.over) => Ending::Held,
-        status = host.child.wait() => lost(host, status).await,
+        status = exited(&mut host.child) => lost(host, status).await,
         _ = flagged(&mut abort) => Ending::Failed("interrupted".into()),
     }
 }
@@ -391,7 +444,7 @@ async fn closed_loop(
         tokio::pin!(turn);
         let (outcome, ending) = tokio::select! {
             outcome = &mut turn => (outcome, None),
-            status = host.child.wait() => {
+            status = exited(&mut host.child) => {
                 (TurnOutcome::failed("its host ended during the turn", None, None), Some(lost(host, status).await))
             }
             _ = flagged(&mut abort) => {
@@ -429,7 +482,7 @@ async fn open_loop(
     });
     let (ended, ending) = tokio::select! {
         ended = turns => (ended, None),
-        status = host.child.wait() => (Vec::new(), Some(lost(host, status).await)),
+        status = exited(&mut host.child) => (Vec::new(), Some(lost(host, status).await)),
         _ = flagged(&mut abort) => (Vec::new(), Some(Ending::Failed("interrupted".into()))),
     };
     for (turn_id, took, outcome) in ended {
@@ -487,7 +540,10 @@ async fn run_turn(spec: &Spec, turn_id: &str, meter: &Arc<Meter>) -> TurnOutcome
         Source::Hosted(hosted) => {
             let instance = InstanceRef {
                 id: spec.id.clone(),
-                login: spec.login.name.clone(),
+                login: spec
+                    .sign_in
+                    .as_ref()
+                    .map_or_else(String::new, |sign_in| sign_in.login.name.clone()),
             };
             hosted.run_turn(&instance, turn_id).await
         }
