@@ -18,6 +18,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use base64::Engine as _;
+use futures::StreamExt as _;
 use rmcp::model::{ReadResourceRequestParams, ResourceContents};
 
 use crate::connection::Connection;
@@ -28,6 +29,8 @@ pub const SKILL_SCHEME: &str = "skill://";
 pub const MAX_FILES: usize = 512;
 /// The most bytes a server's skills hold together.
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
+/// The most files read from the server at once.
+const CONCURRENT_READS: usize = 8;
 
 /// The relative path `uri` names, when it is a served skill file whose path
 /// is plain names.
@@ -48,27 +51,43 @@ pub fn skill_path(uri: &str) -> Option<&str> {
 /// Writes every skill file the server behind `connection` offers into
 /// `dest`, replacing what was there. Answers how many files it wrote.
 pub async fn sync(connection: &Connection, dest: &Path) -> Result<usize> {
-    let resources = connection.list_resources().await?;
+    let offered: Vec<_> = connection
+        .list_resources()
+        .await?
+        .into_iter()
+        .filter_map(|resource| {
+            let path = skill_path(&resource.uri)?.to_string();
+            Some((path, resource.uri))
+        })
+        .collect();
+    if offered.len() > MAX_FILES {
+        bail!("the server offers more than {MAX_FILES} skill files");
+    }
+    // Together, a few at a time: a session waits for these before its first
+    // turn, and a server with hundreds of files answers each in its own time.
+    // `buffered` keeps the server's order, so the first failure reported is
+    // the same as one at a time would have met.
+    let reads: Vec<_> = futures::stream::iter(offered.into_iter().map(|(path, uri)| async move {
+        let read = connection
+            .read_resource(ReadResourceRequestParams::new(uri.clone()))
+            .await
+            .with_context(|| format!("reading {uri}"))?;
+        Ok::<_, anyhow::Error>((path, uri, read))
+    }))
+    .buffered(CONCURRENT_READS)
+    .collect()
+    .await;
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut total = 0usize;
-    for resource in resources {
-        let Some(path) = skill_path(&resource.uri) else {
-            continue;
-        };
-        if files.len() >= MAX_FILES {
-            bail!("the server offers more than {MAX_FILES} skill files");
-        }
-        let read = connection
-            .read_resource(ReadResourceRequestParams::new(resource.uri.clone()))
-            .await
-            .with_context(|| format!("reading {}", resource.uri))?;
+    for read in reads {
+        let (path, uri, read) = read?;
         for contents in read.contents {
             let bytes = match contents {
                 ResourceContents::TextResourceContents { text, .. } => text.into_bytes(),
                 ResourceContents::BlobResourceContents { blob, .. } => {
                     base64::engine::general_purpose::STANDARD
                         .decode(blob.as_bytes())
-                        .with_context(|| format!("{} is not base64", resource.uri))?
+                        .with_context(|| format!("{uri} is not base64"))?
                 }
                 _ => continue,
             };
@@ -76,7 +95,7 @@ pub async fn sync(connection: &Connection, dest: &Path) -> Result<usize> {
             if total > MAX_BYTES {
                 bail!("the server's skills are larger than {MAX_BYTES} bytes");
             }
-            files.push((path.to_string(), bytes));
+            files.push((path.clone(), bytes));
         }
     }
     // Written beside the old set and swapped in, so a session reading the

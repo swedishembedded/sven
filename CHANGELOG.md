@@ -11,6 +11,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- A new hosted conversation's first turn no longer waits minutes for the
+  server's skills. The session reads them before its first turn, and read one
+  file at a time, so a server offering hundreds of files held the host's
+  conversation loop (and every message sent meanwhile) for the sum of its
+  answers; they are now read eight at a time.
 - `make test/formal` gives every TLC run a temporary directory of its own.
   TLC unpacks its standard modules into the shared `/tmp` and parses them from
   there, so a run that read a module while another model check on the machine
