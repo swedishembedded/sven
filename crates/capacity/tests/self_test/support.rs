@@ -44,12 +44,31 @@ struct State {
     completed: Mutex<HashSet<Uuid>>,
     requests: AtomicUsize,
     model_calls: AtomicUsize,
+    /// How many times a host attached (told the server where it works).
+    attaches: AtomicUsize,
+    /// Every event any host uploaded, in the order they arrived.
+    events: Mutex<Vec<ControlEvent>>,
+    /// What the model API answers, when the last message of the person says so.
+    model_rules: Mutex<Vec<(String, ModelReply)>>,
     /// Whether answers to chat messages end their stream before the answer does.
     cut_chat_streams: AtomicBool,
     chat_messages: Mutex<Vec<ChatMessage>>,
     /// Chat answers still being written: how many more reads say so, by message id.
     streaming: Mutex<HashMap<String, usize>>,
     changed: Notify,
+}
+
+/// What the scripted model API answers a request with.
+#[derive(Debug, Clone)]
+pub enum ModelReply {
+    Text(String),
+    /// One tool call of the agent's own tools, once; after its result the
+    /// model answers as it does without a rule.
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: serde_json::Value,
+    },
 }
 
 /// What the answer of the scripted chat interface says.
@@ -97,6 +116,33 @@ impl Server {
 
     pub fn model_calls(&self) -> usize {
         self.state.model_calls.load(Ordering::SeqCst)
+    }
+
+    /// From now on the model API answers a request whose last message from the
+    /// person contains `when` with `reply` (the first rule that fits; a
+    /// tool call only while its result is not yet in the conversation).
+    pub fn model_says(&self, when: &str, reply: ModelReply) {
+        self.state
+            .model_rules
+            .lock()
+            .unwrap()
+            .push((when.to_string(), reply));
+    }
+
+    /// How many times a host attached, a restarted one again.
+    pub fn attaches(&self) -> usize {
+        self.state.attaches.load(Ordering::SeqCst)
+    }
+
+    /// Every event hosts uploaded, in the order they arrived.
+    pub fn events(&self) -> Vec<ControlEvent> {
+        self.state.events.lock().unwrap().clone()
+    }
+
+    /// Forgets the commands sent to the host of `token`: a host that starts
+    /// again asks the stream from its start and must not be sent them anew.
+    pub fn forget_commands(&self, token: &str) {
+        self.state.commands.lock().unwrap().remove(token);
     }
 
     /// Every chat message sent, in the order they arrived.
@@ -217,6 +263,7 @@ impl Server {
             ("POST", "/api/environment") => {
                 let at = body["path"].as_str().unwrap_or_default().to_string();
                 self.state.attached.lock().unwrap().insert(bearer, at);
+                self.state.attaches.fetch_add(1, Ordering::SeqCst);
                 self.state.changed.notify_waiters();
                 json("200 OK", serde_json::json!({"environment_id": ENVIRONMENT}))
             }
@@ -224,7 +271,9 @@ impl Server {
             ("POST", "/api/events") => {
                 let batch: EventBatch = serde_json::from_value(body).unwrap();
                 let mut completed = self.state.completed.lock().unwrap();
+                let mut events = self.state.events.lock().unwrap();
                 for envelope in batch.events {
+                    events.push(envelope.event.clone());
                     if let ControlEvent::Session {
                         session_id,
                         event: sven_vocab::SessionEvent::TurnComplete,
@@ -234,7 +283,7 @@ impl Server {
                         completed.insert(session_id);
                     }
                 }
-                drop(completed);
+                drop((completed, events));
                 self.state.changed.notify_waiters();
                 "HTTP/1.1 204 No Content\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into()
             }
@@ -249,19 +298,7 @@ impl Server {
             }
             ("POST", "/v1/chat/completions") => {
                 self.state.model_calls.fetch_add(1, Ordering::SeqCst);
-                let mut frames = String::new();
-                for word in ["Hello", " from", " the", " scripted", " model."] {
-                    let chunk = serde_json::json!({"id": "c", "object": "chat.completion.chunk",
-                        "choices": [{"index": 0, "delta": {"content": word}}]});
-                    frames.push_str(&format!("data: {chunk}\n\n"));
-                }
-                let last = serde_json::json!({"id": "c", "object": "chat.completion.chunk",
-                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                    "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}});
-                frames.push_str(&format!("data: {last}\n\ndata: [DONE]\n\n"));
-                format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{frames}"
-                )
+                self.model_answer(&body)
             }
             ("POST", "/api/chat/messages") if cookie.starts_with("session=") => {
                 self.chat_message(&cookie, &body)
@@ -279,6 +316,61 @@ impl Server {
             _ => json("404 Not Found", serde_json::json!({})),
         };
         let _ = write.write_all(reply.as_bytes()).await;
+    }
+
+    /// The model API's answer to `request`: the first rule that fits, else
+    /// a short text.
+    fn model_answer(&self, request: &serde_json::Value) -> String {
+        let messages = request["messages"].as_array().cloned().unwrap_or_default();
+        let last_user = messages.iter().rposition(|m| m["role"] == "user");
+        let said = last_user.map_or_else(String::new, |at| messages[at]["content"].to_string());
+        let answered_by_a_tool =
+            last_user.is_some_and(|at| messages[at + 1..].iter().any(|m| m["role"] == "tool"));
+        let reply = self
+            .state
+            .model_rules
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(when, reply)| {
+                said.contains(when.as_str())
+                    && !(answered_by_a_tool && matches!(reply, ModelReply::ToolCall { .. }))
+            })
+            .map(|(_, reply)| reply.clone())
+            .unwrap_or_else(|| ModelReply::Text("Hello from the scripted model.".into()));
+        let chunk = |delta: serde_json::Value, finish: Option<&str>| {
+            serde_json::json!({"id": "c", "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]})
+        };
+        let mut frames = String::new();
+        let finish = match reply {
+            ModelReply::Text(text) => {
+                for word in text.split_inclusive(' ') {
+                    frames.push_str(&format!(
+                        "data: {}\n\n",
+                        chunk(serde_json::json!({"content": word}), None)
+                    ));
+                }
+                "stop"
+            }
+            ModelReply::ToolCall {
+                id,
+                name,
+                arguments,
+            } => {
+                let call = serde_json::json!({"tool_calls": [{"index": 0, "id": id, "type": "function",
+                    "function": {"name": name, "arguments": arguments.to_string()}}]});
+                frames.push_str(&format!("data: {}\n\n", chunk(call, None)));
+                "tool_calls"
+            }
+        };
+        let mut last = chunk(serde_json::json!({}), Some(finish));
+        last["usage"] =
+            serde_json::json!({"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15});
+        frames.push_str(&format!("data: {last}\n\ndata: [DONE]\n\n"));
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{frames}"
+        )
     }
 
     /// Takes a person's message: a `started` frame naming the answer and,

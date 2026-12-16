@@ -30,6 +30,12 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   keep the same record beside their trajectory, answer cut-off calls as
   interrupted on reopening and tell the person; `tests/local_recovery.rs`
   kills a headless run's process group mid-call and continues it.
+- The host-level restart (SVEN-045/046): `crates/capacity/tests/host_recovery.rs`
+  kills a real `sven rc` host mid-shell-call against the scripted server,
+  starts it again and reopens the session; the interrupted model request and
+  call (not resumable), the warning and a side effect that ran once are
+  asserted (`make test/e2e/recovery`). Its safe-call half (a read the host
+  may repeat) is unit-tested in `sven-session-store`, not at host level.
 
 - WP-H, `make test/capacity/clients` (`crates/capacity`,
   `docs/reference/telemetry.md` "Capacity verification"), the profiles under
@@ -58,10 +64,6 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
 - **The server consumes it** (the remote-control server's capacity work): the `activity`
   events, `status` and the four `sven_*` metrics as
   `docs/reference/telemetry.md` names them. Acceptance: the server's own tests.
-- **A host-level restart test.** The in-flight store and its reading are
-  unit-tested; no test yet stops a running `SessionActor` mid-call and opens
-  the session again. Acceptance: a test in `crates/remote/src/host.rs` that
-  sees the `interrupted` event and the safe/unsafe call results.
 - **The agent profiles' turns are shorter than a sample.** A mock turn lasts
   well under the one-second process-tree sample, so WK-007 .. WK-010 report
   only what a sample happens to see (`cpu_seconds` a lower bound, possibly

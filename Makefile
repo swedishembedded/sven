@@ -292,13 +292,16 @@ test/e2e/presence:
 	$(CARGO) test $(LOCKED) -p sven-remote --lib -- presence:: client::presence:: host::upload:: process_tree:: host::tests::presence_is_said host::router::tests::the_servers_subagent_limit
 
 ## test/e2e/recovery - what a host, the full-screen UI and a headless run keep in flight, what a restart finds cut off, and which calls may run again (SE-CAP-001)
+##   Includes a real `sven rc` host killed outright in the middle of a shell call against a scripted server, started again and told to open the session.
 test/e2e/recovery:
+	$(CARGO) build $(CARGO_FLAGS) -p sven
 	$(CARGO) test $(LOCKED) -p sven-hsm --lib -- capability::retry_tests
 	$(CARGO) test $(LOCKED) -p sven-session-store --lib -- inflight::
 	$(CARGO) test $(LOCKED) -p sven-frontend --lib -- inflight::
 	$(CARGO) test $(LOCKED) -p sven-tui --lib -- session_lifecycle::tests::a_session_cut_off
 	$(CARGO) test $(LOCKED) -p sven-remote --lib -- sessions:: host::upload::tests::an_upload_carries
 	$(CARGO) test $(LOCKED) --test local_recovery
+	$(CARGO) test $(LOCKED) -p sven-capacity --test host_recovery
 
 ## test/capacity - lists the capacity-verification targets; tests nothing
 test/capacity:

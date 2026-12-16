@@ -211,6 +211,13 @@ server opens a session again after a restart, the host reads what it kept:
   its `operation` and `resumable`, and, when a call may have taken effect, the
   conversation shows a warning saying so.
 
+`make test/e2e/recovery` kills a real `sven rc` host outright while a shell
+call runs (`crates/capacity/tests/host_recovery.rs`, against the capacity
+self-test's scripted server), starts it again, opens the session and has it
+continue the answer: the model request and the call are reported interrupted
+(the call not `resumable`), the warning is shown, and the command's side
+effect is there exactly once.
+
 ### The full-screen UI and headless runs
 
 They keep the same in-flight record (`sven_session_store::inflight`) beside
