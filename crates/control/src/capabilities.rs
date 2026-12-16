@@ -35,11 +35,12 @@
 /// `presence` (only a host on a person's own computer), the interactive CLI
 /// and editor of this sven on that computer report their person's presence
 /// themselves ([`crate::presence`]), so the server stops counting the
-/// computer as a client it cannot see.
+/// computer as a client it cannot see; `limits`, it keeps the limits of
+/// [`ControlCommand::SetLimits`](crate::ControlCommand::SetLimits) ([`crate::limits`]).
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
-    "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,replace-history,steer,workspace-read";
+    "ask-every-tool,cancel-tool,goal-unlimited,limits,peer-notice,replace-history,steer,workspace-read";
 /// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
 pub const TERMINAL_CAPABILITY: &str = "terminal";
 /// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].

@@ -25,6 +25,7 @@ pub mod path_scope;
 pub mod policy;
 pub mod preference;
 pub mod search_hint;
+pub mod subagent_slots;
 pub mod summary;
 pub mod tool;
 pub mod tool_summary;

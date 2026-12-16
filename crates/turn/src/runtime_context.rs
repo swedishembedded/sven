@@ -103,6 +103,11 @@ pub struct AgentRuntimeContext {
     /// tool registry a table of its own.
     #[cfg(not(target_arch = "wasm32"))]
     pub background_jobs: Option<std::sync::Arc<sven_tool_api::jobs::JobTable>>,
+    /// The slots every session of the host shares for its sub-agents, when
+    /// the host keeps a limit on them (`sven rc`,
+    /// [`sven_tool_api::subagent_slots`]); `None`: no limit beyond the
+    /// session's own policy.
+    pub subagent_slots: Option<std::sync::Arc<sven_tool_api::subagent_slots::SubagentSlots>>,
     /// Ids of system-prompt sections left out of every system prompt this
     /// context builds (`append`, `knowledge`, ...): a session forked without
     /// a named context block. See `docs/guides/request-replay.md`.

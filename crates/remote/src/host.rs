@@ -44,7 +44,9 @@ mod activity;
 mod answers;
 mod attachments;
 mod commands;
+mod context;
 mod conversation;
+use context::SessionContext;
 mod conversation_files;
 pub use conversation_files::ShareReach;
 mod describe;
@@ -224,6 +226,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         questions: Arc::default(),
         terminals: Arc::new(terminal::Terminals::new(offers.terminal)),
         previews: Arc::new(preview::Previews::new(offers.preview)),
+        subagent_slots: Arc::default(),
     });
 
     // What a session here can run, so the server can offer it as it is typed.
@@ -248,37 +251,6 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
     // No shell outlives the host.
     context.terminals.shutdown();
     result
-}
-
-/// What every session shares.
-struct SessionContext {
-    config: Arc<Config>,
-    working_dir: PathBuf,
-    /// Run by a site for its own web conversations (`sven rc --hosted`).
-    hosted: bool,
-    /// See [`HostOptions::shared_workdir`].
-    shared_workdir: bool,
-    /// See [`HostOptions::share_reach`].
-    share_reach: ShareReach,
-    openai_base_url: String,
-    token: String,
-    /// The server, for the files a session's tools publish to its
-    /// conversation.
-    client: RemoteClient,
-    uploads: mpsc::Sender<Upload>,
-    /// Where each session's own conversation is kept between turns.
-    sessions: SessionStore,
-    /// Where a session's tool calls that need permission are asked about.
-    asks: mpsc::Sender<ControlEvent>,
-    /// How long a session opening waits for its MCP servers' tools.
-    mcp_tools_wait_ms: u64,
-    /// What the host's environment lends its sessions (an editor's tools).
-    environment: Arc<environment::Environment>,
-    questions: Arc<questions::Questions>,
-    /// The shells the server opened here.
-    terminals: Arc<terminal::Terminals>,
-    /// The loopback web requests relayed for the server.
-    previews: Arc<preview::Previews>,
 }
 
 /// How long a session opening waits for its MCP servers to list their tools
@@ -1172,6 +1144,7 @@ mod tests {
             questions: Arc::default(),
             terminals: Arc::default(),
             previews: Arc::default(),
+            subagent_slots: Arc::default(),
         });
         SessionActor::new(Uuid::new_v4(), context, Arc::default())
     }
@@ -1711,6 +1684,7 @@ mod tests {
             questions: Arc::default(),
             terminals: Arc::default(),
             previews: Arc::default(),
+            subagent_slots: Arc::default(),
         });
         let activity = Arc::new(router::Activity::default());
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::clone(&activity));
@@ -1764,6 +1738,7 @@ mod tests {
             questions: Arc::default(),
             terminals: Arc::default(),
             previews: Arc::default(),
+            subagent_slots: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         actor
@@ -1817,6 +1792,7 @@ mod tests {
             questions: Arc::default(),
             terminals: Arc::default(),
             previews: Arc::default(),
+            subagent_slots: Arc::default(),
         });
         let id = Uuid::new_v4();
         let mut kept = Goal::new("goal-1".into(), "port the parser".into(), Some(20), None);
@@ -1865,6 +1841,7 @@ mod tests {
             questions: Arc::default(),
             terminals: Arc::default(),
             previews: Arc::default(),
+            subagent_slots: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
@@ -1974,6 +1951,7 @@ mod tests {
             questions: Arc::default(),
             terminals: Arc::default(),
             previews: Arc::default(),
+            subagent_slots: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {

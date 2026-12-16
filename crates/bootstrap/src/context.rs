@@ -107,6 +107,9 @@ pub struct RuntimeContext {
     /// The session's background commands, held by the session's owner (see
     /// [`sven_turn::AgentRuntimeContext::background_jobs`]).
     pub background_jobs: Option<std::sync::Arc<sven_tool_api::jobs::JobTable>>,
+    /// The sub-agent slots every session of the host shares (`sven rc`; see
+    /// [`sven_turn::AgentRuntimeContext::subagent_slots`]).
+    pub subagent_slots: Option<std::sync::Arc<sven_tool_api::subagent_slots::SubagentSlots>>,
 }
 
 impl RuntimeContext {
@@ -188,6 +191,7 @@ impl RuntimeContext {
             preferred_ocr_model: None,
             mentioned_tools: None,
             background_jobs: None,
+            subagent_slots: None,
         }
     }
 
@@ -227,6 +231,7 @@ impl RuntimeContext {
             preferred_ocr_model: self.preferred_ocr_model.clone(),
             mentioned_tools: self.mentioned_tools.clone(),
             background_jobs: self.background_jobs.clone(),
+            subagent_slots: self.subagent_slots.clone(),
             ..AgentRuntimeContext::default()
         }
     }

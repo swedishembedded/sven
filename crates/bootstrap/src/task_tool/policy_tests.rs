@@ -235,3 +235,64 @@ async fn the_tool_changes_only_what_it_names_and_resets_to_the_configuration() {
     tool.execute(&set(json!({"reset": true}))).await;
     assert_eq!(subagents.policy(), configured);
 }
+
+/// Spec (SE-CAP-001 11.1): the limit the host's server set holds across all
+/// the host's sessions; past it a delegation waits its turn and starts when
+/// one ends, never failing for it, and only a sub-agent that runs is shown
+/// (and so counted in the host's `subagents_active`).
+#[tokio::test(start_paused = true)]
+async fn the_hosts_limit_holds_across_its_sessions_and_waiting_ones_are_not_shown() {
+    use sven_tool_api::events::ToolEvent;
+    use sven_tool_api::subagent_slots::SubagentSlots;
+    use tokio::sync::{mpsc, Mutex};
+
+    let slots = Arc::new(SubagentSlots::default());
+    slots.set_limit(Some(1));
+    let runner = Arc::new(Counting::default());
+    let (events, mut shown) = mpsc::channel::<ToolEvent>(64);
+    let session = || {
+        Arc::new(
+            crate::task_tool::TaskTool::new(
+                Arc::new(Mutex::new(sven_tools_fs::OutputBufferStore::new())),
+                events.clone(),
+                None,
+                sven_workspace::SharedAgents::empty(),
+                Arc::new(Mutex::new(sven_vocab::AgentMode::Agent)),
+            )
+            .with_runner(runner.clone())
+            .with_host_slots(Some(slots.clone())),
+        )
+    };
+    let sessions = [session(), session()];
+    let calls = (0..4).map(|n| {
+        let task = sessions[n % 2].clone();
+        async move {
+            task.execute(&spawn_call(
+                n,
+                json!({"prompt": format!("independent part {n}: list the files of src/{n}"), "mode": "research"}),
+            ))
+            .await
+        }
+    });
+    let all = tokio::spawn(futures::future::join_all(calls));
+
+    // The first child runs (60 ms on the paused clock); the others wait.
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let mut started = 0;
+    while let Ok(event) = shown.try_recv() {
+        started += usize::from(matches!(event, ToolEvent::SubagentStarted { .. }));
+    }
+    assert_eq!(started, 1, "only the running sub-agent is shown");
+    assert_eq!((slots.active(), slots.waiting()), (1, 3));
+
+    let outputs = all.await.unwrap();
+    assert!(outputs.iter().all(|o| !o.is_error), "{outputs:?}");
+    assert_eq!(runner.done.load(Ordering::SeqCst), 4);
+    assert_eq!(runner.most.load(Ordering::SeqCst), 1);
+    let waited = outputs
+        .iter()
+        .filter(|o| o.content.contains("the server's limit"))
+        .count();
+    assert_eq!(waited, 3, "{outputs:?}");
+    assert_eq!(slots.active(), 0);
+}

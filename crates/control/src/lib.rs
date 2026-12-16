@@ -26,6 +26,7 @@
 
 pub mod activity;
 mod capabilities;
+pub mod limits;
 pub mod presence;
 pub mod remote;
 pub mod work;
@@ -303,6 +304,11 @@ pub enum ControlCommand {
         id: String,
         answer: String,
     },
+
+    /// The host's limits, as the server decides them ([`limits`]): sent only
+    /// to a host that says [`limits::LIMITS_CAPABILITY`]; the latest taken
+    /// applies to the whole host.
+    SetLimits(limits::HostLimits),
 }
 
 // ── Agent → Operator events ───────────────────────────────────────────────────
@@ -1044,6 +1050,7 @@ mod tests {
                 "ask-every-tool",
                 "cancel-tool",
                 "goal-unlimited",
+                "limits",
                 "peer-notice",
                 "replace-history",
                 "steer",
@@ -1126,7 +1133,7 @@ mod tests {
         };
         assert_eq!(
             host_capabilities(all),
-            "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
+            "ask-every-tool,cancel-tool,goal-unlimited,limits,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,

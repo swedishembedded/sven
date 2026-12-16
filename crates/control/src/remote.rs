@@ -68,7 +68,9 @@
 //!    another agent session of the same person sent: the host files it as a
 //!    peer's (its own first line says so) and the turn it starts is not the
 //!    person's. A host that does this says `peer-notice` among its
-//!    capabilities; a server tells no other host such a notice.
+//!    capabilities; a server tells no other host such a notice. To a host
+//!    that says `limits` the server sends `set_limits` with the host's limits
+//!    after it attaches and whenever they change ([`crate::limits`]).
 //! 5. **Events.** `POST {control_url}/events` with an [`EventBatch`]: the
 //!    host's events in order, numbered from 1 within the host's `run` (a
 //!    fresh id each time the host starts), plus the highest command `seq` it

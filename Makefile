@@ -283,11 +283,13 @@ test/e2e/capture:
 	$(CARGO) build $(CARGO_FLAGS) -p sven-sdk --example capture_run
 	scripts/e2e/capture.sh "$(BRAIN_BIN)" "$${CARGO_TARGET_DIR:-target}/debug/examples/capture_run" "$(MODELS_DIR)" "$(or $(DEVICE),cpu)"
 
-## test/e2e/presence - client kinds, presence leases against a scripted server, activity events and status (SE-CAP-001)
+## test/e2e/presence - client kinds, presence leases against a scripted server, activity events and status, the server's sub-agent limit (SE-CAP-001)
 ##   The renewal loop runs on tokio's paused clock; the presence route and event uploads go over loopback HTTP.
 test/e2e/presence:
-	$(CARGO) test $(LOCKED) -p sven-control --lib -- presence:: activity:: capabilities remote::tests::an_upload_of_v9
-	$(CARGO) test $(LOCKED) -p sven-remote --lib -- presence:: client::presence:: host::upload:: process_tree:: host::tests::presence_is_said
+	$(CARGO) test $(LOCKED) -p sven-control --lib -- presence:: activity:: capabilities limits:: remote::tests::an_upload_of_v9
+	$(CARGO) test $(LOCKED) -p sven-tool-api --lib -- subagent_slots::
+	$(CARGO) test $(LOCKED) -p sven-bootstrap --lib -- task_tool::policy::tests::the_hosts_limit
+	$(CARGO) test $(LOCKED) -p sven-remote --lib -- presence:: client::presence:: host::upload:: process_tree:: host::tests::presence_is_said host::router::tests::the_servers_subagent_limit
 
 ## test/e2e/recovery - what a host, the full-screen UI and a headless run keep in flight, what a restart finds cut off, and which calls may run again (SE-CAP-001)
 test/e2e/recovery:

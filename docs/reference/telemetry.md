@@ -150,6 +150,35 @@ Every batch carries `status`, the host as it is when the batch is sent:
 The process figures are per host and fit a gauge per host; the reasons are the
 bounded set above.
 
+## Limits the server sets
+
+The server decides how much a host takes on; the host keeps to it locally
+(SE-CAP-001 11.1). Every host that keeps limits says `limits` among its
+capabilities (`x-sven-capabilities`). The server then sends, on the host's
+command stream, after the host attaches and again whenever a limit changes:
+
+```json
+{"seq": 12, "command": {"type": "set_limits", "subagents_max": 4}}
+```
+
+- `subagents_max`: the most sub-agents (`task` delegations) running at once
+  on the host, all its sessions together. Past it a delegation waits in line,
+  first come first served across the host's sessions, and starts when one
+  ends or the limit rises; it never fails for waiting, and its result says it
+  waited for the server's limit. `0` refuses every delegation, waiting ones
+  included, with a reason the agent reads. Lowering it stops no running
+  sub-agent. Absent or `null`: no limit (a host starts with none).
+- The latest command taken applies until another comes or the host stops; a
+  command sent again is harmless. A field the host does not know is ignored,
+  so a server may add limits.
+- A waiting sub-agent is neither started nor shown: `subagent_started` and
+  the status's `subagents_active` count only the ones that run.
+
+An older host never says `limits` and the server sends it nothing (no limit,
+as before); an older server never sends the command and the host keeps no
+limit. The session's own policy (`set_subagent_policy`, the person's
+`max_parallel`) applies first, then the host's slot.
+
 ## Recovery
 
 What a `sven rc` host keeps so that a restart (a crash, a reboot, a stopped

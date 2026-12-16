@@ -49,6 +49,19 @@ pub(super) async fn router(mut rx: mpsc::Receiver<ControlCommand>, context: Arc<
     }
 }
 
+/// Keeps the limits the server set for this host: the latest taken applies
+/// to every session here ([`sven_control::limits`]).
+fn set_limits(context: &SessionContext, limits: sven_control::limits::HostLimits) {
+    let max = limits.subagents_max;
+    if context.subagent_slots.limit() != max {
+        match max {
+            Some(n) => crate::console::say!("The server allows {n} sub-agent(s) at once here."),
+            None => crate::console::say!("The server sets no limit on sub-agents here."),
+        }
+    }
+    context.subagent_slots.set_limit(max);
+}
+
 /// How long a session nobody has written to stays connected.
 const RELEASE_AFTER: Duration = Duration::from_secs(10 * 60);
 
@@ -323,6 +336,10 @@ async fn route(
             context.terminals.close(&terminal_id);
             return;
         }
+        ControlCommand::SetLimits(limits) => {
+            set_limits(context, limits);
+            return;
+        }
         ControlCommand::CloseSession { session_id } => {
             // A session this run started ends itself; one it never started
             // has only what an earlier run kept.
@@ -526,8 +543,30 @@ mod tests {
             questions: Arc::default(),
             terminals: Arc::default(),
             previews: Arc::default(),
+            subagent_slots: Arc::default(),
         });
         (dir, context, uploaded)
+    }
+
+    /// The server's limit reaches every session's sub-agent slots: set,
+    /// changed and lifted by the latest `set_limits` taken. A host whose
+    /// server never sends one (an older server) keeps no limit.
+    #[tokio::test]
+    async fn the_servers_subagent_limit_applies_to_the_whole_host() {
+        let (_dir, context, _uploaded) = test_context();
+        assert_eq!(context.subagent_slots.limit(), None);
+        let mut sessions = HashMap::new();
+        let wire = |json: &str| -> ControlCommand { serde_json::from_str(json).unwrap() };
+        route(
+            wire(r#"{"type":"set_limits","subagents_max":3}"#),
+            &mut sessions,
+            &context,
+        )
+        .await;
+        assert_eq!(context.subagent_slots.limit(), Some(3));
+        route(wire(r#"{"type":"set_limits"}"#), &mut sessions, &context).await;
+        assert_eq!(context.subagent_slots.limit(), None);
+        assert!(sessions.is_empty(), "no session is started for it");
     }
 
     /// A workspace read is answered by an uploaded event carrying its id,

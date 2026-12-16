@@ -27,6 +27,8 @@ pub(crate) struct SessionTaskParts {
     pub approver: Option<ChildApprover>,
     pub approval_mode: ApprovalMode,
     pub subagents: Arc<SessionSubagents>,
+    /// The host's sub-agent slots, when it keeps a limit across sessions.
+    pub host_slots: Option<Arc<sven_tool_api::subagent_slots::SubagentSlots>>,
 }
 
 impl TaskTool {
@@ -54,6 +56,7 @@ impl TaskTool {
         .with_confinement(cfg.tools.confine.clone())
         .with_executable(cfg.agent.child_executable.clone())
         .with_subagents(parts.subagents)
+        .with_host_slots(parts.host_slots)
     }
 }
 
@@ -92,7 +95,19 @@ impl TaskTool {
             delegation: crate::config::DelegationConfig::default(),
             is_subagent: std::env::var(SUBAGENT_DEPTH_ENV).is_ok(),
             subagents: Arc::default(),
+            host_slots: None,
         }
+    }
+
+    /// Holds every sub-agent to the host's slots too, shared by all its
+    /// sessions.
+    #[must_use]
+    pub fn with_host_slots(
+        mut self,
+        slots: Option<Arc<sven_tool_api::subagent_slots::SubagentSlots>>,
+    ) -> Self {
+        self.host_slots = slots;
+        self
     }
 
     /// Holds every sub-agent to the session's `subagents` policy.

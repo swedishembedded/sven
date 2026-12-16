@@ -21,6 +21,11 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
 - SVEN-041..050: the in-flight record beside each kept conversation,
   `interrupted` events with `resumable`, retry-safe calls only for tools that
   only read, a warning to the person.
+- Spec requirement 052, sven side (11.1): a host says `limits` and keeps the
+  server's `set_limits` `subagents_max` across its sessions
+  (`sven_tool_api::subagent_slots`, FIFO, never failing a waiting
+  delegation); `subagents_active` counts only running ones
+  (`docs/reference/telemetry.md` "Limits the server sets").
 - Local surfaces (AT-084, sven side): the full-screen UI and headless runs
   keep the same record beside their trajectory, answer cut-off calls as
   interrupted on reopening and tell the person; `tests/local_recovery.rs`
@@ -36,6 +41,10 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   against a scripted loopback server, offline.
 
 ## Finish for release
+
+- **The server sends the sub-agent limit** (spec requirement 052): `set_limits` to a
+  host that says `limits`, after each attach and on change. Acceptance: the
+  server's own tests; sven's are `make test/e2e/presence`.
 
 - **The server consumes it** (the remote-control server's capacity work): the `activity`
   events, `status` and the four `sven_*` metrics as

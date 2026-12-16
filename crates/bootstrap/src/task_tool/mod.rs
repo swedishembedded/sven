@@ -233,6 +233,9 @@ pub struct TaskTool {
     worktree_root: PathBuf,
     /// The person's sub-agent policy, and the sub-agents running under it.
     subagents: Arc<SessionSubagents>,
+    /// The host's slots, shared by all its sessions, when the host keeps a
+    /// limit its server set (`sven rc`).
+    host_slots: Option<Arc<sven_tool_api::subagent_slots::SubagentSlots>>,
 }
 
 #[async_trait]
@@ -524,6 +527,28 @@ impl Tool for TaskTool {
             weigh::Verdict::Decline(answer) => return answer,
         };
 
+        // Within the person's limit on how many run at once, then the host's
+        // (all its sessions together, as its server set it), before anything
+        // of the child exists: a waiting child is neither started nor shown,
+        // and the host counts only the sub-agents that run.
+        let permit = match self.subagents.permit().await {
+            Ok(permit) => permit,
+            Err(e) => {
+                leader.finish(None);
+                return ToolOutput::err(&call.id, e);
+            }
+        };
+        let host_slot = match &self.host_slots {
+            Some(slots) => match slots.acquire().await {
+                Ok(slot) => Some(slot),
+                Err(e) => {
+                    leader.finish(None);
+                    return ToolOutput::err(&call.id, e);
+                }
+            },
+            None => None,
+        };
+
         // An isolated child runs in a private worktree of the parent's
         // current state; its change is merged back once it has finished.
         let mut workdir = workdir;
@@ -634,22 +659,19 @@ impl Tool for TaskTool {
             calls: sven_tool_api::nested_calls::current(),
             budget,
         };
-        // Within the person's limit on how many run at once.
-        let permit = match self.subagents.permit().await {
-            Ok(permit) => permit,
-            Err(e) => {
-                leader.finish(None);
-                return ToolOutput::err(&call.id, e);
-            }
-        };
         let mut output = self.runner.run(args).await;
         if permit.waited {
             output.content = format!(
                 "(started once another sub-agent finished: the person's limit on how many run at once)\n{}",
                 output.content
             );
+        } else if host_slot.as_ref().is_some_and(|slot| slot.waited) {
+            output.content = format!(
+                "(started once another sub-agent on this computer finished: the server's limit on how many run at once)\n{}",
+                output.content
+            );
         }
-        drop(permit);
+        drop((permit, host_slot));
         if let Some(worktree) = isolated {
             output = isolation::settle(worktree, output, &call.id).await;
         }
