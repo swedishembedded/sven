@@ -62,6 +62,10 @@ pub(super) fn register_document_tools(
                 if let Some(pages) = cfg.ocr.confirm_above_pages {
                     convert = convert.asking_above(pages);
                 }
+                // A host's budget, shared by its sessions (`sven rc`).
+                if let Some(budget) = &runtime.document_budget {
+                    convert = convert.with_budget(Arc::clone(budget));
+                }
                 reg.register_with_display(convert);
             }
             // Documents that must be read confined are not read at all
@@ -115,10 +119,14 @@ pub(super) fn document_access(
 ) -> Result<sven_tools_document::DocumentAccess, String> {
     let mut access = sven_tools_document::DocumentAccess::local(scope.clone());
     if cfg.ocr.isolate == Some(true) {
-        let workers = crate::document_worker::ProcessWorkers::of_this_program(
+        let mut workers = crate::document_worker::ProcessWorkers::of_this_program(
             crate::document_worker::WORKER_MEMORY_MB,
             crate::document_worker::WORKER_CPU_SECONDS,
         )?;
+        // The server's worker memory, when it sets one, lowers the host's.
+        if let Some(budget) = &runtime.document_budget {
+            workers = workers.with_budget(Arc::clone(budget));
+        }
         access = access.with_backend(Arc::new(sven_document::IsolatedBackend::new(
             Arc::new(workers),
             sven_document::WorkerLimits::default(),

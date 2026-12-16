@@ -19,6 +19,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use sven_document::{manifest_path, ConvertOptions, Converter, DocumentError, OcrMode, Report};
 use sven_hsm::ToolCapability;
+use sven_tool_api::document_budget::DocumentBudget;
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{Tool, ToolCall, ToolDisplay, ToolOutput};
 use sven_tool_api::ToolEvent;
@@ -51,6 +52,9 @@ pub struct DocumentConvertTool {
     /// More pages than this to OCR are paid requests the person agrees to
     /// first (`confirmed`).
     ask_above: usize,
+    /// The host's document processing budget, shared by all its sessions;
+    /// `None`: no limit.
+    budget: Option<Arc<DocumentBudget>>,
 }
 
 impl DocumentConvertTool {
@@ -66,7 +70,16 @@ impl DocumentConvertTool {
             commands: true,
             progress: None,
             ask_above: DEFAULT_ASK_ABOVE_PAGES,
+            budget: None,
         }
+    }
+
+    /// Holds every conversion to the host's document processing budget: one
+    /// over it is refused before anything is read.
+    #[must_use]
+    pub fn with_budget(mut self, budget: Arc<DocumentBudget>) -> Self {
+        self.budget = Some(budget);
+        self
     }
 
     /// Asks the person before OCRing more than `pages` pages in one call.
@@ -153,6 +166,12 @@ impl Tool for DocumentConvertTool {
         let arg = |name: &str| call.args.get(name).and_then(Value::as_str);
         let Some(source_arg) = arg("source") else {
             return ToolOutput::err(&call.id, "Missing required parameter: source.");
+        };
+        // The budget's place is held until the conversion ends, before any
+        // byte of the document is fetched or read.
+        let _place = match self.budget.as_ref().map(DocumentBudget::begin).transpose() {
+            Ok(place) => place,
+            Err(refused) => return ToolOutput::err(&call.id, refused),
         };
         let ocr = match arg("ocr").map(str::parse::<OcrMode>).transpose() {
             Ok(mode) => mode.unwrap_or_default(),
@@ -744,6 +763,37 @@ mod tests {
             spec: "mock/ocr".into(),
             providers: vec![Arc::new(MockProvider)],
         })
+    }
+
+    #[tokio::test]
+    async fn past_the_hosts_document_budget_a_conversion_is_refused_before_it_reads() {
+        use sven_tool_api::document_budget::{DocumentBudget, DOCUMENT_BUDGET_REFUSED};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("a.pdf"),
+            build_pdf(&[FixturePage::Text(PROSE.to_vec())]),
+        )
+        .unwrap();
+        let budget = Arc::new(DocumentBudget::default());
+        budget.set(Some(1), None);
+        let tool = tool(dir.path(), model()).with_budget(Arc::clone(&budget));
+        let convert = json!({"source": "a.pdf", "ocr": "never"});
+        // Another session's conversion holds the only place.
+        let other = budget.begin().unwrap();
+        let out = tool.execute(&call(convert.clone())).await;
+        assert!(out.is_error);
+        assert!(
+            out.content.starts_with(DOCUMENT_BUDGET_REFUSED),
+            "{}",
+            out.content
+        );
+        assert!(!dir.path().join("a.md").exists());
+        drop(other);
+        let out = tool.execute(&call(convert)).await;
+        assert!(!out.is_error, "{}", out.content);
+        assert!(dir.path().join("a.md").exists());
+        // Its place was given back when it ended.
+        assert_eq!(budget.active(), 0);
     }
 
     #[tokio::test]

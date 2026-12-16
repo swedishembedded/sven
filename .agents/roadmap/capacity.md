@@ -26,6 +26,13 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   (`sven_tool_api::subagent_slots`, FIFO, never failing a waiting
   delegation); `subagents_active` counts only running ones
   (`docs/reference/telemetry.md` "Limits the server sets").
+- The document processing budget a server sends in `set_limits`
+  (`documents_max`, `document_memory_mb`): conversions at once across the
+  host's sessions, refused past it before anything is read with the activity
+  reason `document_budget` (`sven_tool_api::document_budget`); each document
+  worker started after it limits its address space to the smaller of the
+  host's 1024 MiB and the server's. A server that sends neither leaves both
+  unbounded as before (N-1 test in the host's router).
 - Local surfaces (AT-084, sven side): the full-screen UI and headless runs
   keep the same record beside their trajectory, answer cut-off calls as
   interrupted on reopening and tell the person; `tests/local_recovery.rs`
@@ -57,13 +64,11 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
 
 ## Finish for release
 
-- **The server sends the sub-agent limit** (spec requirement 052): `set_limits` to a
-  host that says `limits`, after each attach and on change. Acceptance: the
-  server's own tests; sven's are `make test/e2e/presence`.
-
-- **The server consumes it** (the remote-control server's capacity work): the `activity`
-  events, `status` and the four `sven_*` metrics as
-  `docs/reference/telemetry.md` names them. Acceptance: the server's own tests.
+- **Delegated sub-agents' conversions are outside the document budget.** A
+  sub-agent is a `sven` process of its own: its `document_convert` calls are
+  not counted against `documents_max`, and its workers keep the host's own
+  memory limit. Counting them needs the budget shared across the host's
+  processes (or passed to the child).
 - **The agent profiles' turns are shorter than a sample.** A mock turn lasts
   well under the one-second process-tree sample, so WK-007 .. WK-010 report
   only what a sample happens to see (`cpu_seconds` a lower bound, possibly

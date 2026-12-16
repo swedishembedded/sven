@@ -93,7 +93,7 @@ Among the batch's events, after the event that caused each:
 | `execution_ended` | it ends (the session goes `idle`, `completed` or `cancelled`) | `outcome`, `reason` when failed, `duration_ms` |
 | `model_request_started` | the turn opens, or the tool results go back to the model | |
 | `model_request_ended` | the model's response ends (its usage, a tool call, an error, or the turn's end) | `outcome`, `reason`, `duration_ms` |
-| `tool_started`, `tool_ended` | a tool call starts and finishes | `outcome` (`failed` with `tool_error` when it ended in error), `duration_ms` |
+| `tool_started`, `tool_ended` | a tool call starts and finishes | `outcome` (`failed` with `tool_error` when it ended in error, `document_budget` when the host's document budget refused a conversion), `duration_ms` |
 | `subagent_started`, `subagent_ended` | a sub-agent starts and finishes | `outcome`, `reason` `subagent_error`, `duration_ms` |
 | `awaiting_input` | the turn asks the person a question, or waits for a tool call to be allowed | |
 | `interrupted` | a restart of the host cut off an operation, found as its session opens again ([Recovery](#recovery)) | `operation` (`model_request`, `tool`), `resumable`, `outcome` `interrupted`, `reason` `host_restart` |
@@ -101,7 +101,7 @@ Among the batch's events, after the event that caused each:
 `outcome` is `completed`, `cancelled` (the person stopped it), `failed` or
 `interrupted` (it never ended: its execution ended first). `reason` is a
 stable code: `model_error`, `tool_error`, `agent_error`, `subagent_error`,
-`host_restart`. A reader takes a value it does not know as `unknown`.
+`host_restart`, `document_budget`. A reader takes a value it does not know as `unknown`.
 
 An execution is named by the batch's `run`, `session_id` and `execution`,
 which grows with every execution of the run. The event's own `seq` grows with
@@ -159,7 +159,8 @@ capabilities (`x-sven-capabilities`). The server then sends, on the host's
 command stream, after the host attaches and again whenever a limit changes:
 
 ```json
-{"seq": 12, "command": {"type": "set_limits", "subagents_max": 4}}
+{"seq": 12, "command": {"type": "set_limits", "subagents_max": 4,
+                        "documents_max": 2, "document_memory_mb": 1024}}
 ```
 
 - `subagents_max`: the most sub-agents (`task` delegations) running at once
@@ -169,6 +170,23 @@ command stream, after the host attaches and again whenever a limit changes:
   waited for the server's limit. `0` refuses every delegation, waiting ones
   included, with a reason the agent reads. Lowering it stops no running
   sub-agent. Absent or `null`: no limit (a host starts with none).
+- `documents_max`: the most document conversions (`document_convert`)
+  running at once on the host, all its sessions together: the document
+  processing budget. A conversion past it is refused at once, before it
+  reads anything (a conversion can run for hours, so it does not wait): its
+  result begins "Refused by the document processing budget:" and says why,
+  and its `tool_ended` fails with the reason `document_budget`. `0` refuses
+  every conversion. Lowering it stops no running conversion. Absent or
+  `null`: no limit.
+- `document_memory_mb`: the memory, in MiB, of one document worker (the
+  confined `sven document worker` process a hosted host parses a document
+  in): the address space the worker limits itself to (`setrlimit`) before it
+  reads. It only ever lowers the host's own limit (1024 MiB), never raises
+  it, and applies to workers started after it arrives; a running worker
+  keeps the limit it started with. Absent or `null`: the host's own.
+- Conversions a delegated sub-agent runs are its own `sven` process's and
+  are not counted against `documents_max`; their workers keep the host's own
+  memory limit.
 - The latest command taken applies until another comes or the host stops; a
   command sent again is harmless. A field the host does not know is ignored,
   so a server may add limits.
@@ -177,7 +195,8 @@ command stream, after the host attaches and again whenever a limit changes:
 
 An older host never says `limits` and the server sends it nothing (no limit,
 as before); an older server never sends the command and the host keeps no
-limit. The session's own policy (`set_subagent_policy`, the person's
+limit, and a server from before the document budget sends only
+`subagents_max`: the host then keeps no document budget, as before. The session's own policy (`set_subagent_policy`, the person's
 `max_parallel`) applies first, then the host's slot.
 
 ## Recovery

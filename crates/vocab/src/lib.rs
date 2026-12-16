@@ -174,6 +174,12 @@ pub struct ToolOutput {
 pub const NO_USER_ANSWER: &str = "No user is available to answer this question. \
 Proceed on your best judgement and state the assumption you made.";
 
+/// How the result of a `document_convert` call that the host's document
+/// processing budget refused begins (`sven_tool_api::document_budget`). The
+/// tool writes it before it reads anything, so a host's activity reports the
+/// refusal by its stable reason (`document_budget`), never by its wording.
+pub const DOCUMENT_BUDGET_REFUSED: &str = "Refused by the document processing budget: ";
+
 /// Whether a tool call waits for a person's approval before it runs.
 ///
 /// The mode's capability ceiling (what a mode allows at all) is not affected:

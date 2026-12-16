@@ -48,4 +48,8 @@ pub(super) struct SessionContext {
     /// The sub-agent slots of every session here, held to the limit the
     /// server sets (`set_limits`, [`sven_control::limits`]).
     pub(super) subagent_slots: Arc<sven_tool_api::subagent_slots::SubagentSlots>,
+    /// The document processing budget of every session here: conversions
+    /// at once and a document worker's memory, as the server sets it
+    /// (`set_limits`, [`sven_control::limits`]).
+    pub(super) document_budget: Arc<sven_tool_api::document_budget::DocumentBudget>,
 }

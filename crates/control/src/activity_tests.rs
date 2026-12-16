@@ -193,6 +193,45 @@ fn failures_carry_stable_reasons_never_the_errors_words() {
 }
 
 #[test]
+fn a_conversion_the_document_budget_refused_fails_with_its_own_reason() {
+    let convert = |output: &str| {
+        said(SessionEvent::ToolCallFinished {
+            call_id: "d1".into(),
+            tool_name: "document_convert".into(),
+            output: output.into(),
+            is_error: true,
+            images: Vec::new(),
+            artifacts: Vec::new(),
+        })
+    };
+    let failed = Some(Outcome::Failed);
+    for (output, reason) in [
+        (
+            format!(
+                "{}the server allows 1 at once",
+                sven_vocab::DOCUMENT_BUDGET_REFUSED
+            ),
+            FailureReason::DocumentBudget,
+        ),
+        (
+            "The conversion failed: cannot read a.pdf".to_string(),
+            FailureReason::ToolError,
+        ),
+    ] {
+        let mut tracker = ActivityTracker::new();
+        let kinds = feed(
+            &mut tracker,
+            &[state(SessionState::Running), call("d1"), convert(&output)],
+        );
+        assert_eq!(kinds[4], (ActivityKind::ToolEnded, failed, Some(reason)));
+    }
+    assert_eq!(
+        serde_json::to_string(&FailureReason::DocumentBudget).unwrap(),
+        r#""document_budget""#
+    );
+}
+
+#[test]
 fn sub_agents_and_waits_for_the_person_are_reported() {
     let mut tracker = ActivityTracker::new();
     let started = said(SessionEvent::SubagentStarted {

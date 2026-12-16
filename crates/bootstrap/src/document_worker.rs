@@ -20,8 +20,10 @@
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use sven_document::{WorkerProcess, WorkerSpawner};
+use sven_tool_api::document_budget::DocumentBudget;
 use sven_tools_exec::confine::CommandConfinement;
 
 /// Address space a worker may use: a page rendered at the largest size is
@@ -37,6 +39,9 @@ pub struct ProcessWorkers {
     program: PathBuf,
     max_memory_mb: u64,
     max_cpu_seconds: u64,
+    /// The host's document processing budget (`sven rc`): its worker memory
+    /// lowers `max_memory_mb` for every worker started after it is set.
+    budget: Option<Arc<DocumentBudget>>,
 }
 
 impl ProcessWorkers {
@@ -59,7 +64,25 @@ impl ProcessWorkers {
             program,
             max_memory_mb,
             max_cpu_seconds,
+            budget: None,
         }
+    }
+
+    /// Workers held to the host's document processing budget as well.
+    #[must_use]
+    pub fn with_budget(mut self, budget: Arc<DocumentBudget>) -> Self {
+        self.budget = Some(budget);
+        self
+    }
+
+    /// The memory, in MiB, a worker started now limits itself to: the
+    /// host's own, lowered to the server's budget, never raised. It is the
+    /// worker's own address-space limit (`setrlimit`), set before it reads.
+    #[must_use]
+    pub fn memory_mb(&self) -> u64 {
+        self.budget.as_ref().map_or(self.max_memory_mb, |budget| {
+            budget.worker_memory_within(self.max_memory_mb)
+        })
     }
 
     fn confinement(&self) -> CommandConfinement {
@@ -82,7 +105,7 @@ impl WorkerSpawner for ProcessWorkers {
         let mut command = Command::new(&self.program);
         command
             .args(["document", "worker", "--max-memory-mb"])
-            .arg(self.max_memory_mb.to_string())
+            .arg(self.memory_mb().to_string())
             .arg("--max-cpu-seconds")
             .arg(self.max_cpu_seconds.to_string())
             .env_clear()
@@ -100,5 +123,29 @@ impl WorkerSpawner for ProcessWorkers {
             .restrict(&mut command)
             .map_err(std::io::Error::other)?;
         WorkerProcess::from_child(command.spawn()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use sven_tool_api::document_budget::DocumentBudget;
+
+    use super::*;
+
+    #[test]
+    fn a_worker_started_now_takes_the_servers_memory_budget_when_it_is_lower() {
+        let workers = ProcessWorkers::new("/bin/sven".into(), WORKER_MEMORY_MB, 600);
+        assert_eq!(workers.memory_mb(), WORKER_MEMORY_MB);
+        let budget = Arc::new(DocumentBudget::default());
+        let workers = workers.with_budget(Arc::clone(&budget));
+        // An older server (N-1) sets none: the host's own limit.
+        assert_eq!(workers.memory_mb(), WORKER_MEMORY_MB);
+        budget.set(Some(2), Some(256));
+        assert_eq!(workers.memory_mb(), 256);
+        // Never above the host's own.
+        budget.set(Some(2), Some(4 * WORKER_MEMORY_MB));
+        assert_eq!(workers.memory_mb(), WORKER_MEMORY_MB);
     }
 }

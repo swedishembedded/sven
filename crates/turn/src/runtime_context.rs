@@ -108,6 +108,10 @@ pub struct AgentRuntimeContext {
     /// [`sven_tool_api::subagent_slots`]); `None`: no limit beyond the
     /// session's own policy.
     pub subagent_slots: Option<std::sync::Arc<sven_tool_api::subagent_slots::SubagentSlots>>,
+    /// The document processing budget every session of the host shares,
+    /// when the host keeps one (`sven rc`,
+    /// [`sven_tool_api::document_budget`]); `None`: no limit.
+    pub document_budget: Option<std::sync::Arc<sven_tool_api::document_budget::DocumentBudget>>,
     /// Ids of system-prompt sections left out of every system prompt this
     /// context builds (`append`, `knowledge`, ...): a session forked without
     /// a named context block. See `docs/guides/request-replay.md`.

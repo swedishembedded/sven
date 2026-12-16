@@ -110,6 +110,9 @@ pub struct RuntimeContext {
     /// The sub-agent slots every session of the host shares (`sven rc`; see
     /// [`sven_turn::AgentRuntimeContext::subagent_slots`]).
     pub subagent_slots: Option<std::sync::Arc<sven_tool_api::subagent_slots::SubagentSlots>>,
+    /// The document processing budget every session of the host shares
+    /// (`sven rc`; see [`sven_turn::AgentRuntimeContext::document_budget`]).
+    pub document_budget: Option<std::sync::Arc<sven_tool_api::document_budget::DocumentBudget>>,
 }
 
 impl RuntimeContext {
@@ -192,6 +195,7 @@ impl RuntimeContext {
             mentioned_tools: None,
             background_jobs: None,
             subagent_slots: None,
+            document_budget: None,
         }
     }
 
@@ -232,6 +236,7 @@ impl RuntimeContext {
             mentioned_tools: self.mentioned_tools.clone(),
             background_jobs: self.background_jobs.clone(),
             subagent_slots: self.subagent_slots.clone(),
+            document_budget: self.document_budget.clone(),
             ..AgentRuntimeContext::default()
         }
     }

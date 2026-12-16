@@ -50,7 +50,8 @@ pub(super) async fn router(mut rx: mpsc::Receiver<ControlCommand>, context: Arc<
 }
 
 /// Keeps the limits the server set for this host: the latest taken applies
-/// to every session here ([`sven_control::limits`]).
+/// to every session here ([`sven_control::limits`]): the sub-agent slots
+/// and the document processing budget.
 fn set_limits(context: &SessionContext, limits: sven_control::limits::HostLimits) {
     let max = limits.subagents_max;
     if context.subagent_slots.limit() != max {
@@ -60,6 +61,22 @@ fn set_limits(context: &SessionContext, limits: sven_control::limits::HostLimits
         }
     }
     context.subagent_slots.set_limit(max);
+    let budget = &context.document_budget;
+    let documents = (limits.documents_max, limits.document_memory_mb);
+    if (budget.documents_max(), budget.worker_memory_mb()) != documents {
+        match documents {
+            (None, None) => crate::console::say!("The server sets no document budget here."),
+            (most, memory) => crate::console::say!(
+                "The server's document budget here: {} conversion(s) at once, {} a worker.",
+                most.map_or_else(|| "any".to_string(), |n| n.to_string()),
+                memory.map_or_else(
+                    || "the host's own memory limit".to_string(),
+                    |mb| format!("{mb} MiB")
+                ),
+            ),
+        }
+    }
+    budget.set(limits.documents_max, limits.document_memory_mb);
 }
 
 /// How long a session nobody has written to stays connected.
@@ -544,6 +561,7 @@ mod tests {
             terminals: Arc::default(),
             previews: Arc::default(),
             subagent_slots: Arc::default(),
+            document_budget: Arc::default(),
         });
         (dir, context, uploaded)
     }
@@ -567,6 +585,43 @@ mod tests {
         route(wire(r#"{"type":"set_limits"}"#), &mut sessions, &context).await;
         assert_eq!(context.subagent_slots.limit(), None);
         assert!(sessions.is_empty(), "no session is started for it");
+    }
+
+    /// The server's document processing budget reaches the host's document
+    /// budget, which every session's conversions and workers keep to; a
+    /// server before it (N-1) sends only `subagents_max`, and the host keeps
+    /// no document budget, as before.
+    #[tokio::test]
+    async fn the_servers_document_budget_applies_to_the_whole_host() {
+        let (_dir, context, _uploaded) = test_context();
+        let budget = &context.document_budget;
+        assert_eq!(
+            (budget.documents_max(), budget.worker_memory_mb()),
+            (None, None)
+        );
+        let mut sessions = HashMap::new();
+        let wire = |json: &str| -> ControlCommand { serde_json::from_str(json).unwrap() };
+        route(
+            wire(r#"{"type":"set_limits","subagents_max":3,"documents_max":2,"document_memory_mb":512}"#),
+            &mut sessions,
+            &context,
+        )
+        .await;
+        assert_eq!(
+            (budget.documents_max(), budget.worker_memory_mb()),
+            (Some(2), Some(512))
+        );
+        route(
+            wire(r#"{"type":"set_limits","subagents_max":3}"#),
+            &mut sessions,
+            &context,
+        )
+        .await;
+        assert_eq!(
+            (budget.documents_max(), budget.worker_memory_mb()),
+            (None, None)
+        );
+        assert_eq!(context.subagent_slots.limit(), Some(3));
     }
 
     /// A workspace read is answered by an uploaded event carrying its id,

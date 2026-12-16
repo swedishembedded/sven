@@ -104,6 +104,8 @@ impl SessionActor {
         runtime.background_jobs = Some(Arc::clone(&self.jobs));
         // Its sub-agents take the host's slots, shared by every session here.
         runtime.subagent_slots = Some(Arc::clone(&self.context.subagent_slots));
+        // Its documents keep to the host's budget, shared likewise.
+        runtime.document_budget = Some(Arc::clone(&self.context.document_budget));
         let mut options = SessionOptions::new(
             attachments::for_session(&config, self.id, &dir),
             runtime,

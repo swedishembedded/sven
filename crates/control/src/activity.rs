@@ -98,6 +98,9 @@ pub enum FailureReason {
     SubagentError,
     /// The host restarted while it ran.
     HostRestart,
+    /// The host's document processing budget refused a document conversion
+    /// (the limit a server sets, [`crate::limits`]).
+    DocumentBudget,
     #[serde(other)]
     Unknown,
 }
@@ -518,7 +521,11 @@ impl ActivityTracker {
                 }
             }
             S::ToolCallFinished {
-                call_id, is_error, ..
+                call_id,
+                tool_name,
+                output,
+                is_error,
+                ..
             } => {
                 let started = execution.tools.remove(call_id);
                 let subagent = execution.subagents.remove(call_id);
@@ -542,7 +549,7 @@ impl ActivityTracker {
                     ));
                 }
                 if let Some(since) = started {
-                    let (outcome, reason) = failed_if(*is_error, FailureReason::ToolError);
+                    let (outcome, reason) = failed_if(*is_error, tool_failure(tool_name, output));
                     out.push(self.ended(
                         At {
                             session,
@@ -639,6 +646,17 @@ impl ActivityTracker {
             S::Aborted { .. } => execution.cancelled = true,
             _ => {}
         }
+    }
+}
+
+/// Why a tool call that ended in error failed: a conversion the document
+/// budget refused says so by the stable start of its result, which the tool
+/// writes before it reads anything; any other is a tool error.
+fn tool_failure(tool_name: &str, output: &str) -> FailureReason {
+    if tool_name == "document_convert" && output.starts_with(sven_vocab::DOCUMENT_BUDGET_REFUSED) {
+        FailureReason::DocumentBudget
+    } else {
+        FailureReason::ToolError
     }
 }
 

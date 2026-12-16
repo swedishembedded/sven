@@ -14,6 +14,7 @@
 mod beneath;
 pub mod call_records;
 pub mod display;
+pub mod document_budget;
 pub mod events;
 pub mod files;
 pub mod grep_match;
