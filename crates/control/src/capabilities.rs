@@ -1,0 +1,71 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for agent hosts and servers that
+// are released on their own schedules and still agree on what each can do,
+// for its clients. If your team needs expertise in negotiated protocol
+// features then you can procure our services by sending an email to
+// info@swedishembedded.com.
+//! What a host says it can do when it attaches to its server: the
+//! `x-sven-capabilities` header, the capabilities every host has, and the
+//! ones its owner chooses to offer.
+
+/// The header a host sends when it attaches to an environment, naming what
+/// it can do (comma-separated): `ask-every-tool`, it honours
+/// [`ControlCommand::SendInput`](crate::ControlCommand::SendInput)'s `ask_every_tool`; `cancel-tool`, it stops
+/// one tool call on [`ControlCommand::CancelTool`](crate::ControlCommand::CancelTool) (a server offers that only
+/// for a host that says so); `replace-history`, it replaces the conversation
+/// (and drops the goal) it kept for a session on
+/// [`ControlCommand::NewSession`](crate::ControlCommand::NewSession)'s `replace_history`, and names its answers;
+/// `steer`, it hands [`ControlCommand::SendInput`](crate::ControlCommand::SendInput)'s `steer` to the running
+/// turn at its next safe point, ends the answer it was writing there and
+/// continues as the steering input's answer (a server sends a steering input
+/// only to a host that says so); `goal-unlimited`, it takes a goal with no
+/// turn limit (`/goal --turns unlimited`, `GoalCommand::Set`'s
+/// `"max_turns": "unlimited"`) and reports it as `max_turns: null`, which a
+/// host without it refuses or cannot read; `workspace-read`, it answers
+/// [`ControlCommand::ReadWorkspace`](crate::ControlCommand::ReadWorkspace); `usage-report` (only a host on a person's
+/// own computer, never a hosted or `--login-file` one), it posts the machine's
+/// load to [`remote::USAGE_ENDPOINT`](crate::remote::USAGE_ENDPOINT) as a [`remote::UsageReport`](crate::remote::UsageReport); `terminal`
+/// (only a host started with `sven rc --terminal` or a hosted one), it runs the terminals of
+/// [`ControlCommand::TerminalOpen`](crate::ControlCommand::TerminalOpen); `preview` (only a host started with
+/// `sven rc --preview` or a hosted one), it makes the requests of
+/// [`ControlCommand::ProxyHttp`](crate::ControlCommand::ProxyHttp).
+pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
+/// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
+pub const HOST_CAPABILITIES: &str =
+    "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,replace-history,steer,workspace-read";
+/// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
+pub const TERMINAL_CAPABILITY: &str = "terminal";
+/// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].
+pub const PREVIEW_CAPABILITY: &str = "preview";
+/// What a host that reports its machine's load adds to [`HOST_CAPABILITIES`].
+pub const USAGE_CAPABILITY: &str = "usage-report";
+
+/// What a host chooses to offer on top of [`HOST_CAPABILITIES`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HostOffers {
+    /// Shells for the server ([`TERMINAL_CAPABILITY`]).
+    pub terminal: bool,
+    /// Requests to the host's loopback web servers ([`PREVIEW_CAPABILITY`]).
+    pub preview: bool,
+    /// Reports of the machine's load ([`USAGE_CAPABILITY`]).
+    pub usage: bool,
+}
+
+/// The value of [`HOST_CAPABILITIES_HEADER`] for a host, alphabetical.
+pub fn host_capabilities(offers: HostOffers) -> String {
+    let mut all: Vec<&str> = HOST_CAPABILITIES.split(',').collect();
+    if offers.terminal {
+        all.push(TERMINAL_CAPABILITY);
+    }
+    if offers.preview {
+        all.push(PREVIEW_CAPABILITY);
+    }
+    if offers.usage {
+        all.push(USAGE_CAPABILITY);
+    }
+    all.sort_unstable();
+    all.join(",")
+}
