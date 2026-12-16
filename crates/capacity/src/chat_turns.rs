@@ -97,8 +97,7 @@ impl ChatTurns {
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             conversations.insert(login, conversation);
         }
-        sven_http::ensure_crypto_provider();
-        let client = reqwest::Client::builder()
+        let client = sven_http::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("the HTTP client: {e}"))?;
