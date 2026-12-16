@@ -3,7 +3,7 @@
 
 # capacity
 
-Scope: sven's part of the capacity specification SE-CAP-001 (infrastructure repository, `doc/capacity/se-cap-001.md`, section 11, milestones M4 and M8): client kinds and presence, activity and status in the event uploads, sven's own process resources, and recovery of a `sven rc` host after a restart.
+Scope: sven's part of the capacity specification SE-CAP-001 (infrastructure repository, `doc/capacity/se-cap-001.md`, section 11, milestones M4 and M8): client kinds and presence, activity and status in the event uploads, sven's own process resources, recovery of a `sven rc` host after a restart, and the load entry point of work package H (capacity verification).
 
 ## Status
 
@@ -22,6 +22,15 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   `interrupted` events with `resumable`, retry-safe calls only for tools that
   only read, a warning to the person.
 
+- WP-H, `make test/capacity/clients` (`crates/capacity`,
+  `docs/reference/telemetry.md` "Capacity verification"): N instances of
+  WK-003 (connected `sven rc` hosts), WK-004 (hosts plus closed-loop mock
+  turns of the bench hello-world task), WK-005 (resident hosted hosts) and
+  WK-006 (hosted turns) against a server, held for a duration, stopped
+  always, one JSON result with each instance's process tree measured from
+  outside by `sven_remote::process_tree`. `SELF_TEST=1` runs all four
+  against a scripted loopback server, offline.
+
 ## Finish for release
 
 - **The server consumes it** (the remote-control server's capacity work): the `activity`
@@ -31,6 +40,27 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   unit-tested; no test yet stops a running `SessionActor` mid-call and opens
   the session again. Acceptance: a test in `crates/remote/src/host.rs` that
   sees the `interrupted` event and the safe/unsafe call results.
+
+- **WK-006 against a live server.** A hosted host takes a turn only from its
+  server's own conversation interface (the one its web application uses), so
+  the live tool refuses it and names what that server must provide: a driver-facing way to send a message to
+  a given hosted agent, a deterministic mock model on its model API that
+  follows the task's `mock-responses.yaml`, and a way to leave `hello.sh` as
+  the artifact. The profile expects `hello.sh` (sha256 87fde67a...), which a
+  `--sandbox` hosted agent cannot write (no shell or file tool,
+  `HOSTED_TOOLS`): the profile's owner and the server decide whether WK-006's artifact check
+  moves to the answer's text or to a container-mode hosted agent. Verified
+  only against the scripted server. Acceptance: the server's side exists, the
+  refusal in `crates/capacity/src/run.rs` goes, the self-test's scripted
+  driver becomes a live one.
+- **WK-004 clients do not connect by themselves.** A headless run holds no
+  server connection (only the full-screen UI and an editor report presence),
+  so each WK-004 instance is a connected `sven rc` host plus the headless
+  turns beside it; the host's idle cost is part of every WK-004 figure. If
+  bench means the turn client alone, the host is dropped from the profile.
+- **Arrival rates.** WK-006 names arrival rates per minute; the tool runs a
+  closed loop (the next turn when the last finished). An open-loop driver is
+  the capacity driver's.
 
 ## Not started (outside this release)
 

@@ -5079,6 +5079,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sven-capacity"
+version = "9.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "clap",
+ "hex",
+ "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sven-control",
+ "sven-remote",
+ "sven-vocab",
+ "tempfile",
+ "tokio",
+ "toml",
+ "uuid",
+]
+
+[[package]]
 name = "sven-chain"
 version = "9.0.0"
 dependencies = [

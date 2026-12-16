@@ -1,0 +1,35 @@
+# Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+#
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name        = "sven-capacity"
+version.workspace = true
+edition     = "2021"
+publish     = false
+description = "Capacity verification of sven's clients (SE-CAP-001): launch N sven instances against a remote-control server, hold them, and write a machine-readable result. Development tooling, not part of the product."
+license     = "Apache-2.0"
+
+[dependencies]
+sven-control = { path = "../control" }
+sven-remote  = { path = "../remote" }
+async-trait  = { workspace = true }
+chrono       = { workspace = true }
+clap         = { workspace = true }
+libc         = { workspace = true }
+reqwest      = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+toml         = { workspace = true }
+tokio        = { workspace = true }
+
+[[bin]]
+name = "sven-capacity-clients"
+path = "src/main.rs"
+
+[dev-dependencies]
+sven-vocab  = { path = "../vocab" }
+chrono      = { workspace = true }
+sha2        = { workspace = true }
+hex         = { workspace = true }
+tempfile    = { workspace = true }
+uuid        = { workspace = true }

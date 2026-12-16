@@ -139,6 +139,10 @@ xtask = "foundation"
 # and reads the same vocabulary the product writes.
 sven-ablation = "composite"
 
+# capacity verification tooling: nothing depends on it; it drives the sven binary
+# and measures it from outside with sven-remote's own process-tree measurement.
+sven-capacity = "composite"
+
 # samples: standalone applications under samples/, on the topmost tier because
 # nothing in this repository may depend on one. The tier does NOT enforce the
 # rule that matters for a sample -- that it depends on `sven-sdk` and nothing

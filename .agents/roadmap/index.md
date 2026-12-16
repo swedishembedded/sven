@@ -27,7 +27,7 @@ heading and a `Scope: <one sentence>` line under it, then run
 | ledger | title | scope |
 |---|---|---|
 | [`android-ui-test`](android-ui-test.md) | android-ui-test | Android UI-test workflows: the `android` tool (`sven-tools-android`), the `ui-test` mode and `sven agent-dispatch`. |
-| [`capacity`](capacity.md) | capacity | sven's part of the capacity specification SE-CAP-001 (infrastructure repository, `doc/capacity/se-cap-001.md`, section 11, milestones M4 and M8): client kinds and presence, activity and status in the event uploads, sven's own process resources, and recovery of a `sven rc` host after a restart. |
+| [`capacity`](capacity.md) | capacity | sven's part of the capacity specification SE-CAP-001 (infrastructure repository, `doc/capacity/se-cap-001.md`, section 11, milestones M4 and M8): client kinds and presence, activity and status in the event uploads, sven's own process resources, recovery of a `sven rc` host after a restart, and the load entry point of work package H (capacity verification). |
 | [`delegation`](delegation.md) | delegation | what a person controls about the agents a session starts and reaches: who started a turn, the subagent policy, the lifetime of every agent under a live root, and messages between a person's own sessions. |
 | [`document-conversion`](document-conversion.md) | document-conversion | PDF and picture to Markdown conversion (`sven document`, `document_convert`), reading documents through the sven service's models, and PDF pages as attachments. |
 | [`engineering-cleanup`](engineering-cleanup.md) | engineering-cleanup | configuration that is declared once and checked strictly (the section schemas, a strict check for embedding applications), and the file-size gate that `make check` fails on. |

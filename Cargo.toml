@@ -76,6 +76,8 @@ members = [
     "xtask",
     # The ablation benchmark: variant matrix, seeded tasks, scorers, runner, report
     "crates/ablation",
+    # Capacity verification of sven's clients (SE-CAP-001)
+    "crates/capacity",
     # Standalone applications built on the SDK facade - see samples/README.md.
     # Members on purpose: a sample depends only on the facade, so building and
     # testing it with everything else costs almost nothing, and excluding it is

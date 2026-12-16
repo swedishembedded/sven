@@ -294,6 +294,38 @@ test/e2e/recovery:
 	$(CARGO) test $(LOCKED) -p sven-hsm --lib -- capability::retry_tests
 	$(CARGO) test $(LOCKED) -p sven-remote --lib -- sessions:: host::upload::tests::an_upload_carries
 
+## test/capacity - lists the capacity-verification targets; tests nothing
+test/capacity:
+	@bash scripts/make-help.sh test/capacity
+
+# test/capacity/clients: the bench task WK-004 runs, and where the binaries are.
+CAPACITY_TASK ?= ../bench/tasks/smoke/hello-world
+CAPACITY_TARGET = $(or $(CARGO_TARGET_DIR),target)/debug
+
+## test/capacity/clients - launch CAPACITY_INSTANCES sven instances of CAPACITY_PROFILE (WK-003..006) against CAPACITY_SERVER for CAPACITY_SECONDS, write the JSON result to CAPACITY_OUT (SE-CAP-001)
+##   make test/capacity/clients CAPACITY_PROFILE=WK-004 CAPACITY_INSTANCES=4 CAPACITY_SECONDS=600 \
+##     CAPACITY_SERVER=http://127.0.0.1:3000 CAPACITY_LOGINS=<dir of sign-ins> CAPACITY_OUT=<result.json> [CAPACITY_TASK=<bench task dir>]
+##   CAPACITY_LOGINS holds one sign-in YAML per instance (docs/reference/telemetry.md, Capacity verification);
+##   fewer than CAPACITY_INSTANCES is refused before anything starts. The tool never loads the company's servers.
+##   make test/capacity/clients SELF_TEST=1 [CAPACITY_OUT=<file>] runs the offline self-test of all four profiles
+##   against a scripted server on loopback (the bench task is the sibling checkout's) and copies its results to CAPACITY_OUT. make reports any failed recipe as status 2; run
+##   target/debug/sven-capacity-clients itself for its own statuses (0 written, 1 tool failed, 2 refused).
+ifeq ($(SELF_TEST),1)
+test/capacity/clients: build
+	$(CARGO) build $(CARGO_FLAGS) -p sven-capacity
+	rm -f $(CAPACITY_TARGET)/capacity-self-test.json
+	$(CARGO) test $(CARGO_FLAGS) -p sven-capacity --test self_test
+	$(if $(CAPACITY_OUT),mkdir -p $(dir $(CAPACITY_OUT)) && cp $(CAPACITY_TARGET)/capacity-self-test.json $(CAPACITY_OUT))
+else
+CAPACITY_REQUIRED = CAPACITY_PROFILE CAPACITY_INSTANCES CAPACITY_SECONDS CAPACITY_SERVER CAPACITY_LOGINS CAPACITY_OUT
+test/capacity/clients: build
+	@$(foreach v,$(CAPACITY_REQUIRED),$(if $($(v)),,echo "test/capacity/clients: $(v) is required (or SELF_TEST=1)" >&2; exit 2;))
+	$(CARGO) build $(CARGO_FLAGS) -p sven-capacity
+	$(CAPACITY_TARGET)/sven-capacity-clients --profile "$(CAPACITY_PROFILE)" --instances "$(CAPACITY_INSTANCES)" \
+		--seconds "$(CAPACITY_SECONDS)" --server "$(CAPACITY_SERVER)" --logins "$(CAPACITY_LOGINS)" \
+		--out "$(CAPACITY_OUT)" --sven "$(CAPACITY_TARGET)/sven" $(if $(filter WK-004,$(CAPACITY_PROFILE)),--task "$(CAPACITY_TASK)")
+endif
+
 ## test/e2e/basic/deferred - the basic suite with every invocation run under --tool-disclosure deferred (requires bats-core)
 test/e2e/basic/deferred: build
 	SVEN_E2E_TOOL_DISCLOSURE=deferred bats tests/e2e/basic/
@@ -853,7 +885,7 @@ generate/roadmap/index:
 # Declared last so every generated list above is already defined.
 .PHONY: all install build build/debug build/release build/profiling $(BUILD_CRATE_TARGETS) build/crate \
         test test/features test/gates test/package test/e2e test/e2e/basic/deferred test/e2e/basic/instructions-deferred test/e2e/basic/demote $(E2E_SUITE_TARGETS) $(E2E_TEST_TARGETS) \
-        test/benchmarks test/e2e/delegation test/e2e/delegation/local-model test/e2e/presence test/e2e/recovery test/harness $(HARNESS_TARGETS) \
+        test/benchmarks test/e2e/delegation test/e2e/delegation/local-model test/e2e/presence test/e2e/recovery test/capacity test/capacity/clients test/harness $(HARNESS_TARGETS) \
         generate \
         generate/config generate/config/golden generate/roadmap generate/roadmap/index \
         test/crate $(TEST_CRATE_TARGETS) test/formal test/formal/tla test/formal/lean test/wasm test/wasm/browser build/wasm \

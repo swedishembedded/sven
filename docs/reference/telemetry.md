@@ -182,6 +182,81 @@ server opens a session again after a restart, the host reads what it kept:
   its `operation` and `resumable`, and, when a call may have taken effect, the
   conversation shows a warning saying so.
 
+## Capacity verification
+
+`sven-capacity-clients` (`crates/capacity`) answers "how many sven clients can
+this machine host against a server?". It launches N instances of one of four
+workload profiles against a remote-control server, holds them for a duration,
+stops every process it started and writes one JSON result. It measures each
+instance's process tree from outside with the same measurement a host reports
+in its status (`sven_remote::process_tree`), so the figures mean what the
+server's `sven_*` metrics mean.
+
+```
+make test/capacity/clients CAPACITY_PROFILE=WK-004 CAPACITY_INSTANCES=4 CAPACITY_SECONDS=600 \
+  CAPACITY_SERVER=http://127.0.0.1:3000 CAPACITY_LOGINS=<dir> CAPACITY_OUT=<result.json> \
+  [CAPACITY_TASK=<bench task dir>]
+make test/capacity/clients SELF_TEST=1 [CAPACITY_OUT=<file>]
+```
+
+| profile | an instance is |
+|---------|----------------|
+| WK-003 `sven_presence` | a `sven rc --login-file` host, connected, doing no work |
+| WK-004 `sven_turn` | such a host, and a closed loop of headless `sven --model mock` turns of the bench task (`tasks/smoke/hello-world`), each in a fresh copy of its repository |
+| WK-005 `hosted_agent_resident` | a `sven rc --hosted --sandbox DIR` host with a sandbox of its own, resident |
+| WK-006 `hosted_agent_turn` | such a host answering messages the server sends it |
+
+**Sign-ins.** `CAPACITY_LOGINS` holds one YAML file per instance; the first N
+of its `*.yaml` and `*.yml` files in name order are `i-0`, `i-1`, ... and fewer
+than N is refused before anything starts. For WK-003 and WK-004 a file is what
+`sven rc --login-file` reads (`server:` and a single-use `start_credential:`).
+For WK-005 and WK-006 it is the sign-in the server writes to a hosted host's
+standard input (`server`, `control_url`, `openai_base_url`, `token`,
+`workspace_id`, `workspace_name`, `account`). Each must name `CAPACITY_SERVER`.
+A file's content is never printed.
+
+**Result.** Schema 1: `profile`, `operation`, `server`, `instances`, `seconds`,
+`started_at`/`ended_at` (RFC 3339), one `instance_results` entry per instance
+and `totals`. An instance is `held` (connected and alive the whole duration),
+`refused` (the server answered 403, 409 or 429 and said why: `reason` is
+`HTTP <status>: <its sentence>`; a host says so on standard error as
+`[sven:refused] <status>: <reason>`) or `failed` (it exited, crashed or did not
+connect; `reason` has the host's last words). Every accepted turn is listed
+once with a unique `turn_id` (`i-<n>-t<k>`), `completed` or `failed`; for WK-004
+its `artifact_dir` is its own copy of the task's repository. `process_tree` is
+the instance's host plus its running turn, sampled once a second and at the
+hold's start and end: `cpu_seconds` and `cpu_fraction_mean` are lower bounds
+(a short-lived child between two samples is not seen), `memory_bytes_max` is
+the largest resident sum. The hold begins when every instance has connected,
+was refused or failed.
+
+**Exit status** of `sven-capacity-clients`: 0 the result was written (whatever
+the instances did), 1 the tool failed outside the workload or was interrupted
+(SIGINT, SIGTERM: every process it started is stopped, no result is written),
+2 refused before anything started. `make` reports any failed recipe as 2.
+
+**Never a company server.** Hosts under `swedishembedded.com`,
+`swedishembedded.net`, `agentsven.com`, `vemulator.com` and `home.arpa` are
+refused; infrastructure's capacity driver holds the real guard.
+
+**WK-006 is refused against a live server.** A hosted host takes a turn only
+from the server it is signed in to, as a command on its command stream when a
+person writes in a conversation, and answers it with the server's own model
+API. Nothing a client holds can start one, so the live tool refuses WK-006 and
+names what the server must provide: a way to send a message to a given hosted agent
+from outside its web application, a deterministic mock model on its model API
+that follows the task's `mock-responses.yaml`, and a way for the agent to leave
+`hello.sh` as the turn's artifact (a sandbox-hosted agent has no shell or file
+tool, so the profile's expected artifact cannot come from one). The self-test
+exercises WK-006 through a scripted server that sends the turns.
+
+**Self-test.** `SELF_TEST=1` runs all four profiles with the real `sven`
+against a scripted server on loopback (two or three instances, a one-second
+hold): shape and counts of every result, a refused instance, the pinned
+`hello.sh` digest of every WK-004 turn, the guard and the refusals, and that
+SIGTERM leaves no process behind. It waits for what the server and the tool
+report, never for a clock.
+
 ## Compatibility
 
 Every field and capability here is additive. An older server ignores the

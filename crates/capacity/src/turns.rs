@@ -1,0 +1,178 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for knowing how many agents a
+// machine can host for its clients. If your team needs expertise in agent
+// capacity testing then you can procure our services by sending an email to
+// info@swedishembedded.com.
+//! The turns an instance completes during the hold.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use tokio::io::AsyncWriteExt as _;
+use tokio::process::Command;
+
+use crate::meter::Meter;
+use crate::report::TurnStatus;
+use crate::task::Task;
+
+/// How a turn ended.
+#[derive(Debug, Clone)]
+pub struct TurnOutcome {
+    pub status: TurnStatus,
+    pub exit_code: Option<i32>,
+    /// Where the turn's artifacts are, when it has any.
+    pub artifact_dir: Option<PathBuf>,
+    pub reason: Option<String>,
+}
+
+impl TurnOutcome {
+    #[must_use]
+    pub fn completed(exit_code: i32, artifact_dir: Option<PathBuf>) -> Self {
+        Self {
+            status: TurnStatus::Completed,
+            exit_code: Some(exit_code),
+            artifact_dir,
+            reason: None,
+        }
+    }
+
+    #[must_use]
+    pub fn failed(
+        reason: impl Into<String>,
+        exit_code: Option<i32>,
+        artifact_dir: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            status: TurnStatus::Failed,
+            exit_code,
+            artifact_dir,
+            reason: Some(reason.into()),
+        }
+    }
+}
+
+/// A running instance, as a turn driver names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceRef {
+    /// `i-<n>`.
+    pub id: String,
+    /// The name of the instance's sign-in file without its extension.
+    pub login: String,
+}
+
+/// Sends a hosted agent a conversation's message and waits for its answer
+/// (WK-006).
+///
+/// A hosted host takes a turn only from the server it is signed in to, as a
+/// command on its command stream that the server sends when a person writes
+/// in a conversation; nothing a client of that server holds can start one.
+/// So the tool cannot send it: the server's own conversation interface can.
+/// A caller that has such a driver (the self-test's scripted server does)
+/// passes it to [`crate::run`]; without one, WK-006 is refused.
+#[async_trait]
+pub trait HostedTurns: Send + Sync {
+    /// Sends one turn to `instance` and returns when it has ended, however it
+    /// ended. `turn_id` is the id the turn is reported under.
+    async fn run_turn(&self, instance: &InstanceRef, turn_id: &str) -> TurnOutcome;
+}
+
+/// What a local turn needs: the sven to run and where it keeps its own files.
+pub struct LocalTurns {
+    pub sven: PathBuf,
+    pub task: Task,
+}
+
+impl LocalTurns {
+    /// Runs the task once as headless `sven` with the mock provider, in a
+    /// fresh copy of the task's repository at `workspace` (a directory of
+    /// the turn's own, which is its artifact directory), with `home` as its
+    /// home so no two turns share a configuration or a kept session.
+    pub async fn run(
+        &self,
+        workspace: &Path,
+        home: &Path,
+        log: &Path,
+        meter: &Meter,
+    ) -> TurnOutcome {
+        if let Err(reason) = self.task.prepare(workspace).await {
+            return TurnOutcome::failed(reason, None, Some(workspace.to_path_buf()));
+        }
+        match self.start(workspace, home, log).await {
+            Ok(mut child) => {
+                meter.set_turn(child.id().unwrap_or(0));
+                let waited = child.wait().await;
+                meter.set_turn(0);
+                match waited {
+                    Ok(status) if status.success() => {
+                        TurnOutcome::completed(0, Some(workspace.to_path_buf()))
+                    }
+                    Ok(status) => TurnOutcome::failed(
+                        format!("sven ended with {status}: {}", tail(log)),
+                        status.code(),
+                        Some(workspace.to_path_buf()),
+                    ),
+                    Err(e) => TurnOutcome::failed(
+                        format!("waiting for sven: {e}"),
+                        None,
+                        Some(workspace.to_path_buf()),
+                    ),
+                }
+            }
+            Err(reason) => TurnOutcome::failed(reason, None, Some(workspace.to_path_buf())),
+        }
+    }
+
+    async fn start(
+        &self,
+        workspace: &Path,
+        home: &Path,
+        log: &Path,
+    ) -> Result<tokio::process::Child, String> {
+        let log = std::fs::File::create(log)
+            .map_err(|e| format!("the turn's log {}: {e}", log.display()))?;
+        let mut command = Command::new(&self.sven);
+        command
+            .args(["--headless", "--model", "mock"])
+            .current_dir(workspace)
+            .env("HOME", home)
+            .env("SVEN_MOCK_RESPONSES", &self.task.mock_responses)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(log);
+        crate::os::contain(&mut command);
+        let mut child = command
+            .spawn()
+            .map_err(|e| format!("starting {}: {e}", self.sven.display()))?;
+        // The prompt is the whole of standard input; closing it ends the prompt.
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(self.task.prompt.as_bytes())
+                .await
+                .map_err(|e| format!("sending the prompt: {e}"))?;
+        }
+        Ok(child)
+    }
+}
+
+/// The last lines of a turn's log, for the reason a turn failed.
+fn tail(log: &Path) -> String {
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().rev().take(3).collect();
+    lines.into_iter().rev().collect::<Vec<_>>().join(" | ")
+}
+
+/// Where turns come from for a profile.
+#[derive(Clone)]
+pub enum Source {
+    /// Instances only hold a connection.
+    None,
+    /// Headless mock-model turns of a task.
+    Local(Arc<LocalTurns>),
+    /// Turns the server sends to hosted agents.
+    Hosted(Arc<dyn HostedTurns>),
+}
