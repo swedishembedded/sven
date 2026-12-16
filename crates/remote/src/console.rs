@@ -8,6 +8,10 @@
 use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// The line a host says once it is attached and waits for conversations: what
+/// a program that supervises hosts (a capacity test) takes as "connected".
+pub const WAITING_LINE: &str = "Waiting for conversations.";
+
 static TO_STDERR: AtomicBool = AtomicBool::new(false);
 
 /// From now on the host's lines go to standard error.

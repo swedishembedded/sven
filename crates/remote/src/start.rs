@@ -265,9 +265,23 @@ async fn attempt(http: &reqwest::Client, url: &str, credential: &str) -> Result<
         return Err(Attempt::Transient(format!("{url} answered {status}")));
     }
     if !status.is_success() {
-        return Err(Attempt::Final(anyhow::anyhow!(
-            "{url} answered {status} to the start request"
-        )));
+        // The server's own reason when it gave one: a refusal to admit the
+        // host (429, 403) is told apart from a failure by its status.
+        let body = response.json::<serde_json::Value>().await.ok();
+        let said = body
+            .as_ref()
+            .and_then(|body| body.get("error")?.as_str().map(str::to_string));
+        return Err(Attempt::Final(
+            crate::client::ServerRefused {
+                status: status.as_u16(),
+                code: body
+                    .as_ref()
+                    .and_then(|body| body.get("code")?.as_str().map(str::to_string)),
+                message: said
+                    .unwrap_or_else(|| format!("{url} answered {status} to the start request")),
+            }
+            .into(),
+        ));
     }
     response.json().await.map_err(|e| {
         Attempt::Final(anyhow::anyhow!(

@@ -129,6 +129,34 @@ impl std::fmt::Display for UnreadableCommand {
 
 impl std::error::Error for UnreadableCommand {}
 
+/// A server's answer that it will not admit this host (`409`, `429` or a
+/// `403` with a reason), as a program that supervises hosts reads it from the
+/// error that ended one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdmissionRefusal {
+    pub status: u16,
+    /// The server's own sentence.
+    pub reason: String,
+}
+
+/// The admission answer in `error`'s chain, if it ended with one: another
+/// live host holds the environment (409), or the server refused with
+/// `403`/`409`/`429` and said why. A revoked token is not one.
+#[must_use]
+pub fn admission_refusal(error: &anyhow::Error) -> Option<AdmissionRefusal> {
+    if let Some(taken) = error.downcast_ref::<EnvironmentTaken>() {
+        return Some(AdmissionRefusal {
+            status: 409,
+            reason: taken.to_string(),
+        });
+    }
+    let refused = error.downcast_ref::<ServerRefused>()?;
+    matches!(refused.status, 403 | 409 | 429).then(|| AdmissionRefusal {
+        status: refused.status,
+        reason: refused.message.clone(),
+    })
+}
+
 /// What the request a refused response answers was about, which decides what
 /// a 404 and a 409 mean.
 #[derive(Clone, Copy)]
@@ -230,4 +258,36 @@ fn token_refused(refusal: Refusal) -> anyhow::Error {
         server_said: refusal.error,
     }
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_admission_answer_is_an_admission_refusal() {
+        let refused = |status| -> anyhow::Error {
+            ServerRefused {
+                status,
+                code: None,
+                message: "no room".into(),
+            }
+            .into()
+        };
+        for status in [403, 409, 429] {
+            assert_eq!(
+                admission_refusal(&refused(status)),
+                Some(AdmissionRefusal {
+                    status,
+                    reason: "no room".into()
+                })
+            );
+        }
+        assert_eq!(admission_refusal(&refused(400)), None);
+        assert_eq!(admission_refusal(&refused(404)), None);
+        let taken: anyhow::Error = EnvironmentTaken("held elsewhere".into()).into();
+        assert_eq!(admission_refusal(&taken).map(|a| a.status), Some(409));
+        let revoked: anyhow::Error = TokenRefused::default().into();
+        assert_eq!(admission_refusal(&revoked), None);
+    }
 }

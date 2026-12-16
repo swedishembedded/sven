@@ -116,6 +116,18 @@ pub(crate) fn attached_agent(conversation: uuid::Uuid) -> anyhow::Result<sven_tu
     }))
 }
 
+/// Passes a host's end through, after a line for a program that supervises
+/// hosts (a capacity test) when the server refused to admit it:
+/// `[sven:refused] <status>: <the server's reason>` on standard error.
+pub(crate) fn announce_refusal(result: anyhow::Result<()>) -> anyhow::Result<()> {
+    if let Err(error) = &result {
+        if let Some(refusal) = sven_remote::admission_refusal(error) {
+            eprintln!("[sven:refused] {}: {}", refusal.status, refusal.reason);
+        }
+    }
+    result
+}
+
 /// A hosted host, confined and ready to run: what it read before the
 /// confinement, and where it runs.
 pub(crate) struct HostedStart {

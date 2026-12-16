@@ -73,14 +73,74 @@ pub(crate) fn tree(root: u32, all: &[ProcStat]) -> Vec<ProcStat> {
     found
 }
 
+/// Every process the system lists, read once, so one reading serves the
+/// trees of many roots (a tool that measures the instances it launched reads
+/// `/proc` once per tick, not once per instance).
+pub struct ProcessTable(Vec<ProcStat>);
+
+impl ProcessTable {
+    /// Reads the processes now.
+    ///
+    /// # Errors
+    ///
+    /// Why they cannot be read: `unsupported_platform` or `unreadable`.
+    #[cfg(target_os = "linux")]
+    pub fn read() -> Result<Self, &'static str> {
+        let entries = std::fs::read_dir("/proc").map_err(|_| "unreadable")?;
+        let all = entries
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            })
+            .filter_map(|e| std::fs::read_to_string(e.path().join("stat")).ok())
+            .filter_map(|line| parse_stat(&line))
+            .collect();
+        Ok(Self(all))
+    }
+
+    /// Not measured on this platform.
+    ///
+    /// # Errors
+    ///
+    /// Always `unsupported_platform`.
+    #[cfg(not(target_os = "linux"))]
+    pub fn read() -> Result<Self, &'static str> {
+        Err("unsupported_platform")
+    }
+}
+
 /// Measures the tree of one process between calls.
-pub(crate) struct Sampler {
+pub struct Sampler {
+    /// The process whose tree is measured; this one when none is named.
+    root: Option<u32>,
     previous: Option<(u64, std::time::Instant)>,
 }
 
+impl Default for Sampler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Sampler {
-    pub(crate) fn new() -> Self {
-        Self { previous: None }
+    /// Measures this process's own tree.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            root: None,
+            previous: None,
+        }
+    }
+
+    /// Measures the tree of process `pid` (a child this process started).
+    #[must_use]
+    pub fn of_process(pid: u32) -> Self {
+        Self {
+            root: Some(pid),
+            previous: None,
+        }
     }
 
     /// The tree's figures from `stats` (this process's tree read now), with
@@ -113,23 +173,18 @@ impl Sampler {
         }
     }
 
-    /// This process's tree now.
+    /// The measured process's tree now.
+    pub fn sample(&mut self) -> ProcessResources {
+        match ProcessTable::read() {
+            Ok(table) => self.sample_in(&table),
+            Err(reason) => unavailable(reason),
+        }
+    }
+
+    /// The measured process's tree in `table`, which was read just now.
     #[cfg(target_os = "linux")]
-    pub(crate) fn sample(&mut self) -> ProcessResources {
-        let Ok(entries) = std::fs::read_dir("/proc") else {
-            return unavailable("unreadable");
-        };
-        let all: Vec<ProcStat> = entries
-            .flatten()
-            .filter(|e| {
-                e.file_name()
-                    .to_str()
-                    .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
-            })
-            .filter_map(|e| std::fs::read_to_string(e.path().join("stat")).ok())
-            .filter_map(|line| parse_stat(&line))
-            .collect();
-        let stats = tree(std::process::id(), &all);
+    pub fn sample_in(&mut self, table: &ProcessTable) -> ProcessResources {
+        let stats = tree(self.root.unwrap_or_else(std::process::id), &table.0);
         if stats.is_empty() {
             return unavailable("unreadable");
         }
@@ -150,7 +205,7 @@ impl Sampler {
 
     /// Not measured on this platform.
     #[cfg(not(target_os = "linux"))]
-    pub(crate) fn sample(&mut self) -> ProcessResources {
+    pub fn sample_in(&mut self, _table: &ProcessTable) -> ProcessResources {
         unavailable("unsupported_platform")
     }
 }
@@ -249,6 +304,23 @@ mod tests {
         assert!(
             matches!(sampled, ProcessResources::Available { processes, memory_bytes, .. } if processes >= 1 && memory_bytes > 0),
             "{sampled:?}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_child_is_measured_by_its_pid_and_never_as_this_process() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("sleep starts");
+        let table = ProcessTable::read().expect("the processes are readable");
+        let sampled = Sampler::of_process(child.id()).sample_in(&table);
+        child.kill().expect("the child is stopped");
+        child.wait().expect("the child is reaped");
+        assert!(
+            matches!(sampled, ProcessResources::Available { processes: 1, .. }),
+            "the tree of a sleeping child is that child alone: {sampled:?}"
         );
     }
 }

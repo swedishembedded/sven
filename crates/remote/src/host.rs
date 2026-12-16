@@ -33,6 +33,7 @@ use uuid::Uuid;
 
 use crate::approvals::{PendingApprovals, Turn, TurnAuthority};
 use crate::client::RemoteClient;
+use crate::console::WAITING_LINE;
 use crate::login::RemoteLogin;
 use crate::sessions::{opening, SessionStore, CONTINUE_INTERRUPTED};
 use answers::{sleep_until, Answers};
@@ -230,7 +231,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
 
     tokio::spawn(router(routed_rx, Arc::clone(&context)));
     taps.hand_to(options.link);
-    crate::console::say!("Waiting for conversations. To write to one, run `sven rc attach <id>`.");
+    crate::console::say!("{WAITING_LINE} To write to one, run `sven rc attach <id>`.");
 
     let result = tokio::select! {
         result = command_loop(&client, &taps.inbound, &uploads) => result,

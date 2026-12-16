@@ -110,6 +110,24 @@ async fn a_refused_credential_says_so_and_is_not_retried() {
 }
 
 #[tokio::test]
+async fn a_server_that_will_not_admit_the_host_says_why_and_is_not_retried() {
+    let m = mock(HashMap::from([(
+        "/api/start",
+        VecDeque::from([json(
+            429,
+            r#"{"error":"the server holds all the hosts it admits","code":"capacity"}"#,
+        )]),
+    )]));
+    let result = exchange(&m).await;
+    assert_secret_free(&result);
+    let refusal =
+        crate::client::admission_refusal(&result.unwrap_err()).expect("an admission answer");
+    assert_eq!(refusal.status, 429);
+    assert_eq!(refusal.reason, "the server holds all the hosts it admits");
+    assert_eq!(start_requests(&m), 1);
+}
+
+#[tokio::test]
 async fn a_discovery_document_on_another_origin_is_refused_before_the_credential_is_sent() {
     let m = mock(HashMap::from([(
         "/.well-known/sven-remote",

@@ -38,7 +38,7 @@ pub mod host;
 pub mod login;
 pub mod presence;
 pub mod printable;
-mod process_tree;
+pub mod process_tree;
 pub mod sandbox;
 pub mod sessions;
 mod sse;
@@ -48,9 +48,11 @@ pub mod transcript;
 mod usage;
 
 pub use client::{
-    normalize_server, Busy, ConversationNotFound, ConversationsUnavailable, Disconnected,
-    EnvironmentTaken, RemoteClient, ServerRefused, TokenRefused, UnreadableCommand,
+    admission_refusal, normalize_server, AdmissionRefusal, Busy, ConversationNotFound,
+    ConversationsUnavailable, Disconnected, EnvironmentTaken, RemoteClient, ServerRefused,
+    TokenRefused, UnreadableCommand,
 };
+pub use console::WAITING_LINE;
 pub use host::{
     restrict_to_hosted, run_host, EnvironmentTools, HostIdentity, HostLink, HostOptions, Observed,
     ShareReach, HOSTED_TOOLS,

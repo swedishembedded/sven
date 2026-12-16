@@ -233,10 +233,12 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
             Commands::Rc(args) => {
                 match rc_start {
                     Some(run::remote::RcStart::Hosted(hosted)) => {
-                        return run::remote::run_hosted_host(hosted).await;
+                        return run::remote::announce_refusal(
+                            run::remote::run_hosted_host(hosted).await,
+                        );
                     }
                     Some(run::remote::RcStart::Folder(folder)) => {
-                        return run_remote_host(args, folder).await;
+                        return run::remote::announce_refusal(run_remote_host(args, folder).await);
                     }
                     None => {}
                 }
