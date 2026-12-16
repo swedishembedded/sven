@@ -170,9 +170,12 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         .flatten();
 
     // Every command and event passes the fronts' taps on its way.
+    // What sven's own process tree uses: its own processes only, nothing
+    // of the machine's or the host's, so a hosted host reports it too.
+    let mut sampler = crate::process_tree::Sampler::new();
     let telemetry = upload::Telemetry {
         client: options.client,
-        process: None,
+        process: Some(Box::new(move || sampler.sample())),
     };
     let (taps, routed_rx) = link::wire(
         &options.login,

@@ -1,0 +1,254 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for measuring what an agent and
+// the commands it runs really cost a machine, for its clients. If your team
+// needs expertise in process accounting on Linux then you can procure our
+// services by sending an email to info@swedishembedded.com.
+//! What sven's own process tree uses: this process and every process it
+//! started that still runs, read from `/proc` on Linux.
+//!
+//! Each process is counted once, by its own `utime + stime` and resident
+//! set: a parent's `cutime`/`cstime` (the time of children it already
+//! reaped) is never added, so a child's time is not counted twice. CPU is
+//! the tree's time since the previous measurement over the wall time
+//! between them; time of processes that ended in between is not seen, so a
+//! busy, short-lived child may be under-counted, never over-counted. Only
+//! the process's own descendants are read, never another user's or the
+//! host's processes. Elsewhere, or where `/proc` cannot be read, the
+//! measurement says it is unavailable and why.
+
+use std::collections::HashMap;
+
+use sven_control::activity::ProcessResources;
+
+/// One process as `/proc/<pid>/stat` describes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ProcStat {
+    pub pid: u32,
+    pub ppid: u32,
+    /// `utime + stime`, in clock ticks.
+    pub cpu_ticks: u64,
+    /// Resident set, in pages.
+    pub rss_pages: u64,
+}
+
+/// Reads a `/proc/<pid>/stat` line. The command name (field 2) is in
+/// parentheses and may hold spaces and parentheses itself, so the fields are
+/// counted from the last `)`.
+pub(crate) fn parse_stat(line: &str) -> Option<ProcStat> {
+    let pid = line.split_whitespace().next()?.parse().ok()?;
+    let rest = &line[line.rfind(')')? + 1..];
+    // After the name: state(3) ppid(4) ... utime(14) stime(15) ... rss(24).
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    let field = |n: usize| fields.get(n - 3).and_then(|f| f.parse::<u64>().ok());
+    Some(ProcStat {
+        pid,
+        ppid: u32::try_from(field(4)?).ok()?,
+        cpu_ticks: field(14)?.saturating_add(field(15)?),
+        rss_pages: field(24)?,
+    })
+}
+
+/// `root` and its descendants among `all`, each once.
+pub(crate) fn tree(root: u32, all: &[ProcStat]) -> Vec<ProcStat> {
+    let mut children: HashMap<u32, Vec<&ProcStat>> = HashMap::new();
+    for stat in all {
+        if stat.pid != stat.ppid {
+            children.entry(stat.ppid).or_default().push(stat);
+        }
+    }
+    let mut found: Vec<ProcStat> = all.iter().filter(|s| s.pid == root).copied().collect();
+    let mut next = 0;
+    while next < found.len() {
+        let pid = found[next].pid;
+        next += 1;
+        for child in children.get(&pid).into_iter().flatten() {
+            if !found.iter().any(|f| f.pid == child.pid) {
+                found.push(**child);
+            }
+        }
+    }
+    found
+}
+
+/// Measures the tree of one process between calls.
+pub(crate) struct Sampler {
+    previous: Option<(u64, std::time::Instant)>,
+}
+
+impl Sampler {
+    pub(crate) fn new() -> Self {
+        Self { previous: None }
+    }
+
+    /// The tree's figures from `stats` (this process's tree read now), with
+    /// `ticks_per_second` and `page_bytes` of the system. The first call has
+    /// no interval to average CPU over and says 0.
+    pub(crate) fn figures(
+        &mut self,
+        stats: &[ProcStat],
+        now: std::time::Instant,
+        ticks_per_second: u64,
+        page_bytes: u64,
+    ) -> ProcessResources {
+        let ticks: u64 = stats.iter().map(|s| s.cpu_ticks).sum();
+        let cpu_millicores = match self.previous {
+            Some((before, at)) if ticks_per_second > 0 => {
+                let wall_ms = now.saturating_duration_since(at).as_millis() as u64;
+                let busy_ms = ticks.saturating_sub(before) * 1000 / ticks_per_second;
+                busy_ms
+                    .saturating_mul(1000)
+                    .checked_div(wall_ms)
+                    .unwrap_or(0)
+            }
+            _ => 0,
+        };
+        self.previous = Some((ticks, now));
+        ProcessResources::Available {
+            cpu_millicores,
+            memory_bytes: stats.iter().map(|s| s.rss_pages).sum::<u64>() * page_bytes,
+            processes: u32::try_from(stats.len()).unwrap_or(u32::MAX),
+        }
+    }
+
+    /// This process's tree now.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn sample(&mut self) -> ProcessResources {
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return unavailable("unreadable");
+        };
+        let all: Vec<ProcStat> = entries
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            })
+            .filter_map(|e| std::fs::read_to_string(e.path().join("stat")).ok())
+            .filter_map(|line| parse_stat(&line))
+            .collect();
+        let stats = tree(std::process::id(), &all);
+        if stats.is_empty() {
+            return unavailable("unreadable");
+        }
+        // SAFETY: sysconf reads a constant of the system; no memory is touched.
+        let (ticks, page) = unsafe {
+            (
+                libc::sysconf(libc::_SC_CLK_TCK),
+                libc::sysconf(libc::_SC_PAGESIZE),
+            )
+        };
+        self.figures(
+            &stats,
+            std::time::Instant::now(),
+            u64::try_from(ticks).unwrap_or(0),
+            u64::try_from(page).unwrap_or(4096),
+        )
+    }
+
+    /// Not measured on this platform.
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn sample(&mut self) -> ProcessResources {
+        unavailable("unsupported_platform")
+    }
+}
+
+fn unavailable(reason: &str) -> ProcessResources {
+    ProcessResources::Unavailable {
+        reason: reason.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    fn stat(pid: u32, ppid: u32, cpu_ticks: u64, rss_pages: u64) -> ProcStat {
+        ProcStat {
+            pid,
+            ppid,
+            cpu_ticks,
+            rss_pages,
+        }
+    }
+
+    #[test]
+    fn a_stat_line_is_read_past_a_name_with_spaces_and_parentheses() {
+        // Recorded from Linux 6.x, the name changed to one that tries hard.
+        let line = "4242 (sven (rc) x) S 4000 4242 4000 0 -1 4194304 2381 0 0 0 150 25 7 3 20 0 9 0 1234 123456789 812 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 3 0 0 0 0 0";
+        assert_eq!(parse_stat(line), Some(stat(4242, 4000, 175, 812)));
+        assert_eq!(parse_stat("garbage"), None);
+    }
+
+    #[test]
+    fn the_tree_is_this_process_and_its_descendants_each_once() {
+        let all = [
+            stat(1, 0, 1000, 1000),
+            stat(10, 1, 5, 10),   // this process
+            stat(11, 10, 7, 20),  // its shell
+            stat(12, 11, 9, 30),  // a command the shell runs
+            stat(13, 1, 100, 99), // a stranger
+        ];
+        let mut pids: Vec<u32> = tree(10, &all).iter().map(|s| s.pid).collect();
+        pids.sort_unstable();
+        assert_eq!(pids, [10, 11, 12]);
+    }
+
+    #[test]
+    fn cpu_is_the_trees_time_over_the_wall_time_between_measurements() {
+        let mut sampler = Sampler::new();
+        let start = Instant::now();
+        let first = sampler.figures(&[stat(10, 1, 100, 2)], start, 100, 4096);
+        assert_eq!(
+            first,
+            ProcessResources::Available {
+                cpu_millicores: 0,
+                memory_bytes: 8192,
+                processes: 1
+            }
+        );
+        // 2 s later the tree used 300 more ticks (3 s of CPU): 1.5 cores.
+        let later = sampler.figures(
+            &[stat(10, 1, 250, 2), stat(11, 10, 150, 1)],
+            start + Duration::from_secs(2),
+            100,
+            4096,
+        );
+        assert_eq!(
+            later,
+            ProcessResources::Available {
+                cpu_millicores: 1500,
+                memory_bytes: 3 * 4096,
+                processes: 2
+            }
+        );
+        // A child that ended takes its time with it: never negative.
+        let after = sampler.figures(
+            &[stat(10, 1, 260, 2)],
+            start + Duration::from_secs(3),
+            100,
+            4096,
+        );
+        assert!(matches!(
+            after,
+            ProcessResources::Available {
+                cpu_millicores: 0,
+                ..
+            }
+        ));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn this_process_is_measured_on_linux() {
+        let sampled = Sampler::new().sample();
+        assert!(
+            matches!(sampled, ProcessResources::Available { processes, memory_bytes, .. } if processes >= 1 && memory_bytes > 0),
+            "{sampled:?}"
+        );
+    }
+}
