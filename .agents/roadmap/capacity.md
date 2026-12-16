@@ -21,6 +21,10 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
 - SVEN-041..050: the in-flight record beside each kept conversation,
   `interrupted` events with `resumable`, retry-safe calls only for tools that
   only read, a warning to the person.
+- Local surfaces (AT-084, sven side): the full-screen UI and headless runs
+  keep the same record beside their trajectory, answer cut-off calls as
+  interrupted on reopening and tell the person; `tests/local_recovery.rs`
+  kills a headless run's process group mid-call and continues it.
 
 - WP-H, `make test/capacity/clients` (`crates/capacity`,
   `docs/reference/telemetry.md` "Capacity verification"): N instances of
@@ -67,10 +71,6 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
 - **Presence from an ACP editor signed in after it started**: `sven rc --acp`
   and `sven acp serve` start presence only when a sign-in is saved at their
   start.
-- **Recovery for local surfaces.** The full-screen UI and headless runs keep
-  their trajectory (`--resume`) but no in-flight record; a resumed local
-  session shows no interrupted state. The harness has its own (`retry:
-  never`).
 - **A call noted strictly before it runs.** The record is written as the
   kernel reports the call starting; a kernel hook before dispatch would close
   the remaining window.

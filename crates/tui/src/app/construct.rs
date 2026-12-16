@@ -48,12 +48,19 @@ impl App {
         let initial_segments: Vec<ChatSegment> = if let Some(ref path) = trace_load_path {
             if path.exists() {
                 match sven_session_store::load_session_from(path) {
-                    Ok(trajectory) => {
-                        let segs =
+                    Ok(mut trajectory) => {
+                        // A run of it cut off mid-turn: its cut-off calls are
+                        // answered as interrupted and the person is told.
+                        let interrupted = sven_frontend::inflight::reopen_interrupted(
+                            path,
+                            &mut trajectory.steps,
+                        );
+                        let mut segs: Vec<ChatSegment> =
                             sven_session_store::steps_to_conversation_records(&trajectory.steps)
                                 .into_iter()
                                 .filter_map(conversation_record_to_chat_segment)
                                 .collect();
+                        segs.extend(interrupted.map(ChatSegment::Error));
                         loaded_trajectory = Some(trajectory);
                         segs
                     }

@@ -45,6 +45,7 @@ pub mod context_usage;
 pub mod control_socket;
 pub mod controller;
 pub mod goal;
+pub mod inflight;
 pub mod isolation;
 pub mod markdown;
 pub mod printable;

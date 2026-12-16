@@ -182,6 +182,25 @@ server opens a session again after a restart, the host reads what it kept:
   its `operation` and `resumable`, and, when a call may have taken effect, the
   conversation shows a warning saying so.
 
+### The full-screen UI and headless runs
+
+They keep the same in-flight record (`sven_session_store::inflight`) beside
+the session's trajectory, as `<trajectory>.inflight`: the full-screen UI for
+every session it runs here, a headless run for the trajectory it writes
+(`--trace`, which `--resume` maps onto, else its automatic log). A turn is
+noted with its first event, each call as it starts and finishes; a headless
+run writes its trajectory as each call starts and finishes, so a call it was
+running is in it. When the session is opened again (`sven --resume`, choosing
+it in the full-screen UI, a headless run continuing the trajectory), what is
+left was interrupted: each call kept without a result is answered as
+interrupted (safe to run again only when it only reads), the person is told
+which calls may have taken effect (a line in the conversation, or
+`[sven:warn] interrupted: ...` on standard error), and nothing runs again on
+its own. The record is taken once. A run stopped by a signal it can handle
+ends its calls itself (their result says how they were stopped); the record
+matters when the process is killed outright or the machine stops
+(`tests/local_recovery.rs`).
+
 ## Capacity verification
 
 `sven-capacity-clients` (`crates/capacity`) answers "how many sven clients can

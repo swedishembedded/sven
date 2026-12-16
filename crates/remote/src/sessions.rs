@@ -196,8 +196,7 @@ pub fn opening(kept: Option<Vec<Message>>, from_server: Vec<Message>) -> Reopene
 }
 
 /// What a tool call cut off by the host stopping answers.
-pub const INTERRUPTED_CALL: &str = "interrupted: the agent's host stopped before this call \
-finished; it may or may not have taken effect. Check before doing it again.";
+pub use sven_session_store::inflight::INTERRUPTED_CALL;
 
 /// What the host sends instead of a request it was already answering when
 /// it stopped: the work above is that answer's, so far.

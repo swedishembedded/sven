@@ -9,6 +9,7 @@ mod attachment;
 mod deadline;
 mod event;
 mod helpers;
+mod inflight;
 mod intervention;
 mod outcome;
 mod run_budget;
@@ -600,6 +601,7 @@ impl CiRunner {
             },
             _ => (Vec::new(), None, None, Vec::new()),
         };
+        inflight::reopen(opts.load_trace.as_deref(), &mut existing_steps);
 
         // Resolve timeouts (CLI > config)
         // Frontmatter no longer carries timeout fields (removed in redesign).
@@ -669,6 +671,7 @@ impl CiRunner {
         // always the fallback so there is always a trace record of the run.
         let effective_output_trace: Option<PathBuf> =
             opts.output_trace.clone().or_else(resolve_auto_log_path);
+        let mut inflight = inflight::RunInFlight::new(effective_output_trace.as_deref());
 
         // ── Turn assembler for this run's new steps ──────────────────────────
         // Continues the step_id sequence from whatever was loaded above, so
@@ -822,6 +825,16 @@ impl CiRunner {
                 );
             }
         };
+        // The run's trajectory so far, the turn in progress included, with
+        // `$outcome` (`None` mid-run).
+        macro_rules! flush_partial {
+            ($outcome:expr) => {
+                if let Some(ref path) = effective_output_trace {
+                    let steps = assembler.snapshot_including_pending();
+                    flush_trace(path, &steps, &completed_subagents, $outcome);
+                }
+            };
+        }
 
         // Consumed by the first step only: `--attach` decorates the initial
         // user turn, not every step.
@@ -843,14 +856,7 @@ impl CiRunner {
                     // Record the timed-out run rather than exiting with no
                     // document: the previous step's flush left the trajectory
                     // unstamped, which would otherwise read as "still running".
-                    if let Some(ref path) = effective_output_trace {
-                        flush_trace(
-                            path,
-                            &assembler.snapshot_including_pending(),
-                            &completed_subagents,
-                            Some(&outcome_fold.conclude(RunConclusion::Timeout, None)),
-                        );
-                    }
+                    flush_partial!(Some(&outcome_fold.conclude(RunConclusion::Timeout, None)));
                     std::process::exit(EXIT_TIMEOUT);
                 }
             }
@@ -1051,14 +1057,7 @@ impl CiRunner {
                                     "[sven:error] Step {step_idx} ({label:?}) timed out after {}s",
                                     step_timeout_secs.unwrap_or(0)
                                 ));
-                                if let Some(ref path) = effective_output_trace {
-                                    flush_trace(
-                                        path,
-                                        &assembler.snapshot_including_pending(),
-                                        &completed_subagents,
-                                        Some(&outcome_fold.conclude(RunConclusion::Timeout, None)),
-                                    );
-                                }
+                                flush_partial!(Some(&outcome_fold.conclude(RunConclusion::Timeout, None)));
                                 std::process::exit(EXIT_TIMEOUT);
                             }
                             continue;
@@ -1068,14 +1067,7 @@ impl CiRunner {
                             write_stderr(
                                 "[sven:interrupted] Ctrl+C or SIGTERM received - saving partial conversation",
                             );
-                            if let Some(ref path) = effective_output_trace {
-                                flush_trace(
-                                    path,
-                                    &assembler.snapshot_including_pending(),
-                                    &completed_subagents,
-                                    Some(&outcome_fold.conclude(RunConclusion::Cancelled, None)),
-                                );
-                            }
+                            flush_partial!(Some(&outcome_fold.conclude(RunConclusion::Cancelled, None)));
                             std::process::exit(EXIT_INTERRUPT);
                         }
 
@@ -1098,20 +1090,14 @@ impl CiRunner {
                                 let (conclusion, code) = run_budget::failure(&format!(
                                     "[sven:fatal] Step {step_idx} ({label:?}) failed: {e:#}"
                                 ));
-                                if let Some(ref path) = effective_output_trace {
-                                    flush_trace(
-                                        path,
-                                        &assembler.snapshot_including_pending(),
-                                        &completed_subagents,
-                                        Some(&outcome_fold.conclude(conclusion, None)),
-                                    );
-                                }
+                                flush_partial!(Some(&outcome_fold.conclude(conclusion, None)));
                                 std::process::exit(code);
                             }
                             submitted = true;
                             continue;
                         }
                     };
+                    let noted = inflight.before(&event);
                     handle_event(
                         event,
                         &mut StepState {
@@ -1139,20 +1125,20 @@ impl CiRunner {
                         },
                     );
 
+                    if let Some(event) = noted {
+                        flush_partial!(None);
+                        inflight.after_keeping(&event);
+                    }
+
                     // Abort if the `--max-tokens` budget was exhausted.
                     // Flushing here (rather than in `handle_event`) is
                     // what makes `--output-trace` still get a valid
                     // partial document when this fires - see
                     // `StepState::budget_exhausted`'s doc comment.
                     if budget_exhausted {
-                        if let Some(ref path) = effective_output_trace {
-                            flush_trace(
-                                path,
-                                &assembler.snapshot_including_pending(),
-                                &completed_subagents,
-                                Some(&outcome_fold.conclude(RunConclusion::BudgetExhausted, None)),
-                            );
-                        }
+                        flush_partial!(Some(
+                            &outcome_fold.conclude(RunConclusion::BudgetExhausted, None)
+                        ));
                         std::process::exit(EXIT_BUDGET_EXHAUSTED);
                     }
 
@@ -1165,14 +1151,9 @@ impl CiRunner {
                              This often indicates the model is using wrong parameter names \
                              or is confused. Consider using a more capable model."
                         ));
-                        if let Some(ref path) = effective_output_trace {
-                            flush_trace(
-                                path,
-                                &assembler.snapshot_including_pending(),
-                                &completed_subagents,
-                                Some(&outcome_fold.conclude(RunConclusion::AgentError, None)),
-                            );
-                        }
+                        flush_partial!(Some(
+                            &outcome_fold.conclude(RunConclusion::AgentError, None)
+                        ));
                         std::process::exit(EXIT_AGENT_ERROR);
                     }
                 }
@@ -1217,14 +1198,7 @@ impl CiRunner {
             // ── Flush the trace after every step ─────────────────────────────
             // Mid-run, so deliberately unstamped: the run has not concluded and
             // later steps may still fail.
-            if let Some(ref path) = effective_output_trace {
-                flush_trace(
-                    path,
-                    &assembler.snapshot_including_pending(),
-                    &completed_subagents,
-                    None,
-                );
-            }
+            flush_partial!(None);
 
             // ── Write step output to stdout ──────────────────────────────────
             match opts.output_format {
@@ -1286,14 +1260,7 @@ impl CiRunner {
                 let (conclusion, code) = run_budget::failure(&format!(
                     "[sven:error] Step {step_idx} ({label:?}) reported an error. Aborting."
                 ));
-                if let Some(ref path) = effective_output_trace {
-                    flush_trace(
-                        path,
-                        &assembler.snapshot_including_pending(),
-                        &completed_subagents,
-                        Some(&outcome_fold.conclude(conclusion, None)),
-                    );
-                }
+                flush_partial!(Some(&outcome_fold.conclude(conclusion, None)));
                 std::process::exit(code);
             }
 

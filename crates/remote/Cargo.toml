@@ -24,6 +24,7 @@ sven-model-drivers = { path = "../model-drivers" }
 sven-tools-web     = { path = "../tools-web" }
 sven-tools-media   = { path = "../tools-media" }
 sven-session-sync  = { path = "../session-sync" }
+sven-session-store = { path = "../session-store" }
 sven-tool-api      = { path = "../tool-api" }
 sven-tools-agent   = { path = "../tools-agent" }
 sven-tools-exec    = { path = "../tools-exec" }

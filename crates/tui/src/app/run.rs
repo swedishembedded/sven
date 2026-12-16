@@ -59,9 +59,22 @@ impl App {
         // Set up a forwarding task: per-session events → (SessionId, AgentEvent) mux.
         let active_id = self.sessions.active_id.clone();
         let mux_tx = self.sessions.multi_event_tx.clone();
+        // What a session this process runs has in flight is noted beside its
+        // trajectory as its events pass; one running elsewhere keeps its own.
+        let mut inflight = self.agent_task.is_none().then(|| {
+            sven_frontend::inflight::InFlightTap::beside(
+                &self
+                    .session_path
+                    .clone()
+                    .unwrap_or_else(|| sven_session_store::session_path(active_id.as_str())),
+            )
+        });
         tokio::spawn(async move {
             let mut rx = event_rx;
             while let Some(event) = rx.recv().await {
+                if let Some(inflight) = inflight.as_mut() {
+                    inflight.observe(&event);
+                }
                 if mux_tx.send((active_id.clone(), event)).await.is_err() {
                     break;
                 }

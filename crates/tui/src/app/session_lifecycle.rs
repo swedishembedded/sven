@@ -270,8 +270,17 @@ impl App {
         target_id: &sven_session_store::SessionId,
     ) -> Option<(ChatState, Vec<sven_model::Message>)> {
         let entry = self.sessions.get(target_id)?;
+        let mut interrupted = None;
         let trajectory = if let Some(path) = entry.session_path.clone() {
-            sven_session_store::load_session_from(&path).ok()
+            sven_session_store::load_session_from(&path)
+                .ok()
+                .map(|mut trajectory| {
+                    // A run of it cut off mid-turn: its cut-off calls are
+                    // answered as interrupted and the person is told.
+                    interrupted =
+                        sven_frontend::inflight::reopen_interrupted(&path, &mut trajectory.steps);
+                    trajectory
+                })
         } else if let Some(legacy_path) = entry.legacy_path.clone() {
             let doc = sven_session_store::load_chat_from(&legacy_path).ok()?;
             Some(sven_session_store::import_legacy_chat_document(&doc))
@@ -279,11 +288,12 @@ impl App {
             None
         }?;
 
-        let segments: Vec<crate::chat::segment::ChatSegment> =
+        let mut segments: Vec<crate::chat::segment::ChatSegment> =
             sven_session_store::steps_to_conversation_records(&trajectory.steps)
                 .into_iter()
                 .filter_map(conversation_record_to_chat_segment)
                 .collect();
+        segments.extend(interrupted.map(crate::chat::segment::ChatSegment::Error));
         let messages = sven_session_store::steps_to_messages(&trajectory.steps);
 
         // Refresh entry metadata from the full trajectory.
@@ -398,12 +408,21 @@ impl App {
             entry.agent_cancel = cancel.clone();
         }
 
-        // Forwarding task.
+        // Forwarding task. What the session has in flight is noted beside
+        // its trajectory as its events pass.
         let mux_tx = self.sessions.multi_event_tx.clone();
         let session_id = id.clone();
+        let mut inflight = sven_frontend::inflight::InFlightTap::beside(
+            &self
+                .sessions
+                .get(id)
+                .and_then(|e| e.session_path.clone())
+                .unwrap_or_else(|| sven_session_store::session_path(id.as_str())),
+        );
         tokio::spawn(async move {
             let mut rx = evt_rx;
             while let Some(event) = rx.recv().await {
+                inflight.observe(&event);
                 if mux_tx.send((session_id.clone(), event)).await.is_err() {
                     break;
                 }
@@ -484,6 +503,55 @@ mod tests {
             before, after,
             "switch_session must not touch a file for an id it never registered"
         );
+    }
+
+    #[tokio::test]
+    async fn a_session_cut_off_mid_call_reopens_interrupted_and_its_call_answered() {
+        let (mut app, _rx) = App::for_testing();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cut.json");
+        let id = SessionId::from_string("cut-session".to_string());
+        let mut entry = SessionEntry::new_blank("Cut session");
+        entry.id = id.clone();
+        let mut chat = ChatState::new();
+        chat.set_segments(vec![
+            crate::chat::segment::ChatSegment::Message(sven_model::Message::user("deploy")),
+            crate::chat::segment::ChatSegment::Message(sven_model::Message::tool_call(
+                "c1", "shell", "{}",
+            )),
+        ]);
+        atif::persist::write_trajectory_atomic(
+            &path,
+            &entry.to_trajectory(&chat, None, None),
+            None,
+        )
+        .unwrap();
+        // The process stopped while the call ran.
+        let record = sven_session_store::inflight::InFlightRecord::beside(&path);
+        record.note_turn();
+        record.note_call_started("c1", "shell");
+        entry.session_path = Some(path);
+        app.sessions.register(entry);
+
+        let (chat, messages) = app.load_chat_and_history_from_disk(&id).unwrap();
+
+        assert_eq!(
+            messages.last().and_then(|m| match &m.content {
+                sven_model::MessageContent::ToolResult { content, .. } => content.as_text(),
+                _ => None,
+            }),
+            Some(sven_session_store::inflight::INTERRUPTED_CALL),
+            "the model continues knowing the call may have taken effect"
+        );
+        assert!(
+            chat.segments().iter().any(|s| matches!(
+                s,
+                crate::chat::segment::ChatSegment::Error(text)
+                    if text.starts_with("interrupted") && text.contains("shell")
+            )),
+            "the person is told"
+        );
+        assert!(!record.path().exists(), "taken once");
     }
 
     #[tokio::test]

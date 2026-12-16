@@ -5307,6 +5307,7 @@ version = "9.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "atif",
  "chrono",
  "clap",
  "libc",
@@ -5668,6 +5669,7 @@ dependencies = [
  "sven-model",
  "sven-model-drivers",
  "sven-roots",
+ "sven-session-store",
  "sven-session-sync",
  "sven-test-support",
  "sven-tool-api",
