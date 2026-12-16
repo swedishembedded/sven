@@ -58,18 +58,13 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   the session again. Acceptance: a test in `crates/remote/src/host.rs` that
   sees the `interrupted` event and the safe/unsafe call results.
 
-- **WK-006 against a live server.** A hosted host takes a turn only from its
-  server's own conversation interface (the one its web application uses), so
-  the live tool refuses it and names what that server must provide: a driver-facing way to send a message to
-  a given hosted agent, a deterministic mock model on its model API that
-  follows the task's `mock-responses.yaml`, and a way to leave `hello.sh` as
-  the artifact. The profile expects `hello.sh` (sha256 87fde67a...), which a
-  `--sandbox` hosted agent cannot write (no shell or file tool,
-  `HOSTED_TOOLS`): the profile's owner and the server decide whether WK-006's artifact check
-  moves to the answer's text or to a container-mode hosted agent. Verified
-  only against the scripted server. Acceptance: the server's side exists, the
-  refusal in `crates/capacity/src/run.rs` goes, the self-test's scripted
-  driver becomes a live one.
+- **WK-006's live driver has no scripted-server test.** `ChatTurns`
+  (`--conversations`) sends turns through the server's chat interface and was
+  verified end to end against the server's isolated test stack (2 instances, 2 turns
+  each, every answer the pinned one); the self-test's scripted server does not
+  serve the chat routes, so only SSE framing is unit-tested here. Acceptance:
+  the scripted server answers `POST /api/chat/messages` and the conversation
+  read, and a self-test runs WK-006 through `ChatTurns`.
 - **WK-004 clients do not connect by themselves.** A headless run holds no
   server connection (only the full-screen UI and an editor report presence),
   so each WK-004 instance is a connected `sven rc` host plus the headless

@@ -75,15 +75,14 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// What WK-006 needs from a live server and does not get.
-const HOSTED_TURNS_REFUSED: &str = "WK-006 cannot run against a live server: a hosted agent takes a turn only \
-from the server it is signed in to, when a person writes in one of its conversations, so the turns have to \
-come through the server's own conversation interface (the one its web application uses), which this tool does not call. That server must provide: a way \
-to start a conversation on a given hosted agent and send it a message from outside its web application (for \
-the capacity driver); a mock model on the hosted agents' model API that answers with the task's script \
-(mock-responses.yaml) deterministically; and a way for the agent to leave the profile's hello.sh as the \
-turn's artifact (a sandbox-hosted agent has no shell or file tool). WK-006 is verified only against the \
-scripted server: make test/capacity/clients SELF_TEST=1";
+/// What WK-006 needs and was not given.
+const HOSTED_TURNS_REFUSED: &str = "WK-006 needs to know how to send its turns: a hosted agent takes a turn only \
+from the server it is signed in to, when a person writes in one of its conversations, so each turn is a message \
+sent through the server's own chat interface. The server must provide, for each instance, a person signed in to \
+it and a conversation of theirs on their hosted environment (--conversations: one JSON file per instance with \
+chat_url, conversation_id, model and cookie), and a mock model on its model API that answers with the task's script (mock-responses.yaml); an \
+isolated test deployment of the server provides both. Without a server, \
+WK-006 is verified against the scripted server: make test/capacity/clients SELF_TEST=1";
 
 /// Runs `plan`: launches its instances, holds them for `plan.seconds`, stops
 /// every process it started (also when it fails or `stop` completes) and

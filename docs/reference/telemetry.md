@@ -243,7 +243,7 @@ server's `sven_*` metrics mean.
 ```
 make test/capacity/clients CAPACITY_PROFILE=WK-004 CAPACITY_INSTANCES=4 CAPACITY_SECONDS=600 \
   CAPACITY_SERVER=http://127.0.0.1:3000 CAPACITY_LOGINS=<dir> CAPACITY_OUT=<result.json> \
-  [CAPACITY_TASK=<bench task dir>]
+  [CAPACITY_TASK=<bench task dir>] [CAPACITY_CONVERSATIONS=<dir>]
 make test/capacity/clients SELF_TEST=1 [CAPACITY_OUT=<file>]
 ```
 
@@ -300,16 +300,26 @@ the instances did), 1 the tool failed outside the workload or was interrupted
 `swedishembedded.net`, `agentsven.com`, `vemulator.com` and `home.arpa` are
 refused; infrastructure's capacity driver holds the real guard.
 
-**WK-006 is refused against a live server.** A hosted host takes a turn only
-from the server it is signed in to, as a command on its command stream when a
-person writes in a conversation, and answers it with the server's own model
-API. Nothing a client holds can start one, so the live tool refuses WK-006 and
-names what the server must provide: a way to send a message to a given hosted agent
-from outside its web application, a deterministic mock model on its model API
-that follows the task's `mock-responses.yaml`, and a way for the agent to leave
-`hello.sh` as the turn's artifact (a sandbox-hosted agent has no shell or file
-tool, so the profile's expected artifact cannot come from one). The self-test
-exercises WK-006 through a scripted server that sends the turns.
+**WK-006 against a live server.** A hosted host takes a turn only from the
+server it is signed in to, as a command on its command stream when a person
+writes in a conversation, and answers it with the server's own model API.
+So each turn is a message sent through the server's own chat interface, as
+its web application sends it: `CAPACITY_CONVERSATIONS` (`--conversations`)
+holds one JSON file per instance, named as its sign-in (`i-00000.yaml`,
+`i-00000.json`), with `chat_url` (on `CAPACITY_SERVER`), `conversation_id`
+(a conversation of the person's that runs on their hosted environment), `model` and `cookie` (the person's
+session; never printed). Each turn sends the task's instruction
+(`CAPACITY_TASK`) as a new message there, follows the answer until the
+server says it is done, and keeps the answer's text as the turn's artifact
+(`answer.txt` in `<work>/answers/<turn id>/`). The server must also answer
+with a mock model that follows the task's `mock-responses.yaml`. A hosted
+agent has no shell or file tool, so the script's shell call is refused in its
+sandbox and the answer is the script's after-tool reply; bench's WK-006
+verifies that answer by digest. The server's isolated test deployment
+provides all of it and runs this tool against itself. Without
+`CAPACITY_CONVERSATIONS` the live tool refuses WK-006 and says what is
+needed. The self-test exercises WK-006 through a scripted server that sends
+the turns.
 
 **Self-test.** `SELF_TEST=1` runs all four profiles with the real `sven`
 against a scripted server on loopback (two or three instances): shape and

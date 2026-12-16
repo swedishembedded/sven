@@ -5093,6 +5093,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sven-control",
+ "sven-http",
  "sven-remote",
  "sven-vocab",
  "tempfile",

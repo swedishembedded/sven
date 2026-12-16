@@ -17,7 +17,11 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
-use sven_capacity::{run, write_atomic, Error, Pacing, Plan, Profile};
+use std::sync::Arc;
+
+use sven_capacity::{
+    run, write_atomic, ChatTurns, Error, HostedTurns, Pacing, Plan, Profile, Task,
+};
 
 /// Launch N sven instances of a capacity profile and hold them.
 #[derive(Parser)]
@@ -50,9 +54,15 @@ struct Args {
     /// Where the JSON result is written.
     #[arg(long)]
     out: PathBuf,
-    /// The bench task WK-004 runs (tasks/smoke/hello-world).
+    /// The bench task WK-004 runs, and whose instruction WK-006 sends
+    /// (tasks/smoke/hello-world).
     #[arg(long)]
     task: Option<PathBuf>,
+    /// WK-006 against a live server: one JSON file per instance, named as its
+    /// sign-in, saying how its person sends a message through the server's
+    /// chat interface (docs/reference/telemetry.md, Capacity verification).
+    #[arg(long)]
+    conversations: Option<PathBuf>,
     /// The sven to run; the one beside this program by default.
     #[arg(long)]
     sven: Option<PathBuf>,
@@ -97,8 +107,34 @@ async fn main() -> ExitCode {
         work_dir,
         connect_timeout: Duration::from_secs(args.connect_timeout_seconds),
     };
-    // Hosted turns can only be sent by the server itself: none is passed.
-    match run(&plan, None, interrupted()).await {
+    // Hosted turns go through the server's chat interface, when the run is
+    // told how each instance's person reaches it.
+    let hosted_turns: Option<Arc<dyn HostedTurns>> = match (&args.conversations, plan.profile) {
+        (None, _) => None,
+        (Some(dir), Profile::Wk006) => {
+            let Some(task) = plan.task.as_deref() else {
+                return fail(
+                    "WK-006 sends a bench task's instruction: name it with --task",
+                    2,
+                );
+            };
+            let prompt = match Task::load(task) {
+                Ok(task) => task.prompt,
+                Err(e) => return fail(&e, 2),
+            };
+            match ChatTurns::load(dir, &plan.server, prompt, plan.work_dir.join("answers")) {
+                Ok(turns) => Some(Arc::new(turns)),
+                Err(e) => return fail(&e, 2),
+            }
+        }
+        (Some(_), profile) => {
+            return fail(
+                &format!("--conversations is for WK-006, not {}", profile.id()),
+                2,
+            )
+        }
+    };
+    match run(&plan, hosted_turns, interrupted()).await {
         Ok(report) => match write_atomic(&args.out, &report) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => fail(&format!("writing {}: {e}", args.out.display()), 1),

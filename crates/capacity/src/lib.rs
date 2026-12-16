@@ -24,6 +24,7 @@
 //! | WK-005 | `hosted_agent_resident` | a `sven rc --hosted --sandbox DIR` host of its own, resident |
 //! | WK-006 | `hosted_agent_turn` | such a host answering messages the server sends it; see [`HostedTurns`] |
 
+mod chat_turns;
 pub mod guard;
 mod instance;
 pub mod logins;
@@ -36,10 +37,12 @@ mod run;
 mod task;
 mod turns;
 
+pub use chat_turns::ChatTurns;
 pub use pacing::Pacing;
 pub use profile::Profile;
 pub use report::{
     write_atomic, InstanceResult, ProcessTree, Report, State, Totals, Turn, TurnStatus,
 };
 pub use run::{run, Error, Plan};
+pub use task::Task;
 pub use turns::{HostedTurns, InstanceRef, TurnOutcome};
