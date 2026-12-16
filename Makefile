@@ -283,6 +283,17 @@ test/e2e/capture:
 	$(CARGO) build $(CARGO_FLAGS) -p sven-sdk --example capture_run
 	scripts/e2e/capture.sh "$(BRAIN_BIN)" "$${CARGO_TARGET_DIR:-target}/debug/examples/capture_run" "$(MODELS_DIR)" "$(or $(DEVICE),cpu)"
 
+## test/e2e/presence - client kinds, presence leases against a scripted server, activity events and status (SE-CAP-001)
+##   The renewal loop runs on tokio's paused clock; the presence route and event uploads go over loopback HTTP.
+test/e2e/presence:
+	$(CARGO) test $(LOCKED) -p sven-control --lib -- presence:: activity:: capabilities remote::tests::an_upload_of_v9
+	$(CARGO) test $(LOCKED) -p sven-remote --lib -- presence:: client::presence:: host::upload:: process_tree:: host::tests::presence_is_said
+
+## test/e2e/recovery - what a host keeps in flight, what a restart finds cut off, and which calls may run again (SE-CAP-001)
+test/e2e/recovery:
+	$(CARGO) test $(LOCKED) -p sven-hsm --lib -- capability::retry_tests
+	$(CARGO) test $(LOCKED) -p sven-remote --lib -- sessions:: host::upload::tests::an_upload_carries
+
 ## test/e2e/basic/deferred - the basic suite with every invocation run under --tool-disclosure deferred (requires bats-core)
 test/e2e/basic/deferred: build
 	SVEN_E2E_TOOL_DISCLOSURE=deferred bats tests/e2e/basic/
@@ -842,7 +853,7 @@ generate/roadmap/index:
 # Declared last so every generated list above is already defined.
 .PHONY: all install build build/debug build/release build/profiling $(BUILD_CRATE_TARGETS) build/crate \
         test test/features test/gates test/package test/e2e test/e2e/basic/deferred test/e2e/basic/instructions-deferred test/e2e/basic/demote $(E2E_SUITE_TARGETS) $(E2E_TEST_TARGETS) \
-        test/benchmarks test/e2e/delegation test/e2e/delegation/local-model test/harness $(HARNESS_TARGETS) \
+        test/benchmarks test/e2e/delegation test/e2e/delegation/local-model test/e2e/presence test/e2e/recovery test/harness $(HARNESS_TARGETS) \
         generate \
         generate/config generate/config/golden generate/roadmap generate/roadmap/index \
         test/crate $(TEST_CRATE_TARGETS) test/formal test/formal/tla test/formal/lean test/wasm test/wasm/browser build/wasm \
