@@ -95,7 +95,7 @@ Among the batch's events, after the event that caused each:
 | `tool_started`, `tool_ended` | a tool call starts and finishes | `outcome` (`failed` with `tool_error` when it ended in error), `duration_ms` |
 | `subagent_started`, `subagent_ended` | a sub-agent starts and finishes | `outcome`, `reason` `subagent_error`, `duration_ms` |
 | `awaiting_input` | the turn asks the person a question, or waits for a tool call to be allowed | |
-| `interrupted` | a restart of the host cut off an operation, found as its session opens again | `operation` (`model_request`, `tool`), `resumable`, `outcome` `interrupted`, `reason` `host_restart` |
+| `interrupted` | a restart of the host cut off an operation, found as its session opens again ([Recovery](#recovery)) | `operation` (`model_request`, `tool`), `resumable`, `outcome` `interrupted`, `reason` `host_restart` |
 
 `outcome` is `completed`, `cancelled` (the person stopped it), `failed` or
 `interrupted` (it never ended: its execution ended first). `reason` is a
@@ -149,6 +149,38 @@ Every batch carries `status`, the host as it is when the batch is sent:
 
 The process figures are per host and fit a gauge per host; the reasons are the
 bounded set above.
+
+## Recovery
+
+What a `sven rc` host keeps so that a restart (a crash, a reboot, a stopped
+process) neither loses work nor does anything twice. It recovers
+conversations and the operations it knows of, never arbitrary processes: a
+command a tool call had started dies with the host.
+
+| kept | where | when |
+|---|---|---|
+| the conversation, tool calls and results included | `<data dir>/sven/remote/sessions/<session>.json` | after each finished turn, each finished call, each notice, and as each call starts |
+| the standing goal | `<session>.goal.json` | when it changes |
+| what is in flight: the turn being answered, each call started and not finished, and whether running it again is safe | `<session>.inflight.json` | at a turn's start, as each call starts and finishes; removed when the turn ends |
+| commands taken from the server | the server, until the host acknowledges them | a command not acknowledged is sent again; the host drops a `seq` it already took |
+| events not yet stored | the host's upload queue | sent again until the server stores them; `(run, seq)` makes a resend harmless |
+
+All three files are the owner's alone and replaced atomically. When the
+server opens a session again after a restart, the host reads what it kept:
+
+- A turn that was being answered is continued when the server asks for its
+  request again, from the work it had done, rather than started over. A model
+  request is safe to repeat (it changes nothing outside the run), so it is
+  `resumable`.
+- A tool call left without a result gets one saying it was interrupted. Only a
+  call to a tool that only reads (`read_*`, `grep`, `search_*`, `list_*` and
+  the like: `is_retry_safe_tool`) is said to be safe to run again. Every other
+  call (a command, a write, a web or MCP call, a sub-agent) is said to have
+  maybe taken effect, so the agent checks before doing it again. The host
+  never runs any call again on its own.
+- Each cut-off operation is reported as an `interrupted` activity event with
+  its `operation` and `resumable`, and, when a call may have taken effect, the
+  conversation shows a warning saying so.
 
 ## Compatibility
 

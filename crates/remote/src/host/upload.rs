@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use sven_control::activity::{ActivityTracker, ProcessResources};
+use sven_control::activity::{ActivityTracker, Operation, ProcessResources};
 use sven_control::presence::ClientKind;
 use sven_control::remote::{EventBatch, EventEnvelope};
 use sven_control::{ControlEvent, SessionState};
@@ -45,6 +45,13 @@ pub(super) enum Upload {
     Background {
         session: Uuid,
         running: bool,
+    },
+    /// A restart of the host cut off an operation of a session, found as
+    /// it opened again.
+    Interrupted {
+        session: Uuid,
+        operation: Operation,
+        resumable: bool,
     },
 }
 
@@ -92,7 +99,7 @@ fn payload_bytes(upload: &Upload) -> usize {
             }
             _ => 0,
         },
-        Upload::Ack(_) | Upload::Background { .. } => 0,
+        Upload::Ack(_) | Upload::Background { .. } | Upload::Interrupted { .. } => 0,
     }
 }
 
@@ -151,6 +158,19 @@ pub(super) async fn upload_loop(
                 Upload::Background { session, running } => {
                     tracker.background(session, running, now_ms());
                 }
+                Upload::Interrupted {
+                    session,
+                    operation,
+                    resumable,
+                } => push(
+                    batch,
+                    ControlEvent::Activity(tracker.interrupted(
+                        session,
+                        operation,
+                        resumable,
+                        now_ms(),
+                    )),
+                ),
             }
         };
         let mut payload = 0;
@@ -289,6 +309,13 @@ mod tests {
         })
         .await
         .unwrap();
+        tx.send(Upload::Interrupted {
+            session,
+            operation: Operation::Tool,
+            resumable: false,
+        })
+        .await
+        .unwrap();
         drop(tx);
         let telemetry = Telemetry {
             client: ClientKind::Hosted,
@@ -322,6 +349,7 @@ mod tests {
                 (1, "session_state"),
                 (2, "execution_started"),
                 (3, "model_request_started"),
+                (4, "interrupted"),
             ]
         );
         let status = &batch["status"];

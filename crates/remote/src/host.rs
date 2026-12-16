@@ -489,10 +489,15 @@ impl SessionActor {
                     // Idempotent: a running session keeps its own conversation.
                     // Its own record when this host ran it before (tool calls
                     // included), else the server's flat text.
-                    let opened = opening(
+                    let interrupted = self.context.sessions.take_interrupted(self.id);
+                    let mut opened = opening(
                         self.context.sessions.load(self.id),
                         sven_executors::history_messages(history),
                     );
+                    if let Some(interrupted) = &interrupted {
+                        crate::sessions::mark_retry_safe(&mut opened.history, interrupted);
+                        self.report_interrupted(interrupted).await;
+                    }
                     self.history = opened.history;
                     self.unfinished = opened.unfinished;
                     self.goal = self.context.sessions.load_goal(self.id);
@@ -748,6 +753,7 @@ impl SessionActor {
             }
             _ => {}
         }
+        let settled_call = self.note_in_flight(&event);
         let finished = matches!(event, AgentEvent::TurnComplete | AgentEvent::Aborted { .. });
         // Kept after every finished call too, so a host stopped mid-answer
         // loses none of the work it did.
@@ -767,6 +773,9 @@ impl SessionActor {
         }
         if checkpoint {
             self.keep();
+        }
+        if let Some(call_id) = settled_call {
+            self.context.sessions.note_call_finished(self.id, &call_id);
         }
         if finished {
             self.rest_since = None;
@@ -821,6 +830,14 @@ impl SessionActor {
 
     async fn state(&mut self, state: SessionState) {
         self.working = state == SessionState::Running;
+        // What is in flight is kept from a turn's start to its end.
+        if !self.closed {
+            if self.working {
+                self.context.sessions.note_turn(self.id);
+            } else {
+                self.context.sessions.note_settled(self.id);
+            }
+        }
         self.activity.set_working(self.working);
         self.note_jobs_running();
         self.send(ControlEvent::SessionState {

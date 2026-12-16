@@ -17,9 +17,15 @@
 //! reports a call that was cut off as interrupted (it may or may not have
 //! taken effect, so it is never run again on its own), and names the
 //! request the turn was answering, so the server asking again continues
-//! that turn instead of starting it over.
+//! that turn instead of starting it over. What was in flight (the turn,
+//! each call started and not finished) is kept beside it ([`InFlight`]), so
+//! a call cut off before any checkpoint held it is still known, and one that
+//! only read is said to be safe to run again.
 
 use std::path::{Path, PathBuf};
+
+mod inflight;
+pub use inflight::{mark_retry_safe, InFlight, InFlightCall, INTERRUPTED_SAFE_CALL};
 
 use sven_model::{Message, MessageContent, Role};
 use sven_vocab::goal::Goal;
@@ -123,6 +129,7 @@ impl SessionStore {
     /// The file exists but cannot be removed.
     pub fn forget(&self, session: Uuid) -> anyhow::Result<()> {
         remove(&self.file(session))?;
+        remove(&self.inflight_file(session))?;
         remove(&self.goal_file(session))
     }
 
@@ -142,7 +149,11 @@ impl SessionStore {
                     .file_stem()
                     .and_then(|stem| stem.to_str())
                     .is_some_and(|stem| {
-                        Uuid::parse_str(stem.strip_suffix(".goal").unwrap_or(stem)).is_ok()
+                        let id = stem
+                            .strip_suffix(".goal")
+                            .or_else(|| stem.strip_suffix(".inflight"))
+                            .unwrap_or(stem);
+                        Uuid::parse_str(id).is_ok()
                     });
             let stale = entry
                 .metadata()

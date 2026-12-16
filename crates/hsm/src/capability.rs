@@ -87,6 +87,20 @@ impl ToolCapability {
     }
 }
 
+/// Whether a call of the tool named `name`, cut off before it finished, may
+/// be run again on its own: only a tool whose naming convention places it
+/// among the capabilities that read and change nothing (files read, a
+/// read-only verifier). A child agent (which may have written), anything
+/// that writes, runs commands or reaches the network, and a name no
+/// convention covers are never repeated without someone checking first.
+#[must_use]
+pub fn is_retry_safe_tool(name: &str) -> bool {
+    matches!(
+        known_capability_for_tool_name(name),
+        Some(ToolCapability::ReadFile | ToolCapability::RunVerifier)
+    )
+}
+
 /// Infers a [`ToolCapability`] from a tool name using naming conventions.
 ///
 /// Used by machines that do not have access to a `ToolRegistry` (e.g.
@@ -126,4 +140,28 @@ pub fn known_capability_for_tool_name(name: &str) -> Option<ToolCapability> {
         _ => return None,
     };
     Some(capability)
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_tool_that_only_reads_is_safe_to_run_again() {
+        for safe in ["read_file", "grep", "search_codebase", "list_dir"] {
+            assert!(is_retry_safe_tool(safe), "{safe}");
+        }
+        for unsafe_ in [
+            "shell",
+            "write_file",
+            "edit_file",
+            "delete_file",
+            "web_fetch",
+            "git_commit",
+            "task",
+            "github__create_issue",
+        ] {
+            assert!(!is_retry_safe_tool(unsafe_), "{unsafe_}");
+        }
+    }
 }
