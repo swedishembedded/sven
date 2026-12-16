@@ -381,6 +381,10 @@ conversation that returns to a place it was once at does not bring back the
 goal it left there. The new place reads the whole conversation again, so the
 first answer there can take longer and cost more.
 
+The host of a person's own computer also says `presence`: the full-screen UI
+and the editors on that computer report the presence of the person at them
+themselves ([Presence and telemetry](../reference/telemetry.md)).
+
 ### From an editor
 
 An editor runs the host itself with `sven rc --acp`: the same host, whose

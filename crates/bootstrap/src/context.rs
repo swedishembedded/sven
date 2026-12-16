@@ -239,6 +239,14 @@ impl RuntimeContext {
 /// set, so a second literal could not let the two disagree.
 pub(crate) const SUBAGENT_DEPTH_ENV: &str = "SVEN_SUBAGENT_DEPTH";
 
+/// Whether this process is a sub-agent another sven started (the task tool
+/// sets [`SUBAGENT_DEPTH_ENV`] on every child it spawns): no person is at
+/// it, whatever surface it serves.
+#[must_use]
+pub fn running_as_subagent() -> bool {
+    std::env::var(SUBAGENT_DEPTH_ENV).is_ok()
+}
+
 // ─── BuiltinTools ─────────────────────────────────────────────────────────────
 
 /// Which built-in tools a session registers. Tools a caller registers itself
@@ -391,7 +399,7 @@ impl ToolSetProfile {
         buffer_store: Arc<Mutex<OutputBufferStore>>,
     ) -> Self {
         let profile = Self::detect(
-            std::env::var(SUBAGENT_DEPTH_ENV).is_ok(),
+            running_as_subagent(),
             agent_mode,
             project_root,
             question_tx,

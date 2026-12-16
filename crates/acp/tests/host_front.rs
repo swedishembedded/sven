@@ -51,6 +51,7 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
         terminal: false,
         preview: false,
         report_usage: false,
+        client: sven_control::presence::ClientKind::Machine,
         link: Some(hand),
     }));
     let link = tokio::time::timeout(Duration::from_secs(20), link)

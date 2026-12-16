@@ -282,6 +282,12 @@ pub(crate) async fn run_hosted_host(start: HostedStart) -> anyhow::Result<()> {
         preview: false,
         // The runner of a server's own hosts reports their usage.
         report_usage: false,
+        client: sven_control::presence::ClientKind::of(
+            sven_control::presence::Surface::RemoteHost {
+                hosted: true,
+                provisioned: true,
+            },
+        ),
         link: None,
     })
     .await
@@ -337,6 +343,12 @@ pub(crate) async fn run_remote_host(
             sven_remote::ShareReach::provisioned,
         ),
         report_usage: reports_usage(args),
+        client: sven_control::presence::ClientKind::of(
+            sven_control::presence::Surface::RemoteHost {
+                hosted: false,
+                provisioned: login_file.is_some(),
+            },
+        ),
     };
     match front {
         Front::None => {
@@ -429,6 +441,8 @@ pub(crate) struct HostPlan {
     /// container the server provisioned (`--login-file`) is measured by its
     /// runner.
     report_usage: bool,
+    /// A person's computer, or an environment the server provisioned.
+    client: sven_control::presence::ClientKind,
 }
 
 impl HostPlan {
@@ -455,6 +469,7 @@ impl HostPlan {
             terminal: self.terminal,
             preview: self.preview,
             report_usage: self.report_usage,
+            client: self.client,
             link,
         }
     }

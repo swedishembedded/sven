@@ -164,6 +164,7 @@ impl App {
             approval: opts.approval,
             agent_task: opts.agent_task,
             launch: opts.launch,
+            presence_activity: opts.presence_activity,
             session: crate::state::SessionState::new(initial_model_cfg, opts.mode),
             command_registry: registry,
             completion_manager,

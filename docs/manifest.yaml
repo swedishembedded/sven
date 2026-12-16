@@ -65,6 +65,8 @@ navigation:
         description: "Connect sven to MCP servers, sign in to them with OAuth, or serve sven tools to another MCP host."
       - source: docs/reference/acp.md
         description: "The Agent Client Protocol server sven speaks to editors: capabilities, sessions and permissions."
+      - source: docs/reference/telemetry.md
+        description: "What sven reports to the server it is signed in to: the presence of the person at the CLI or an editor, what its sessions are doing, and what its processes use."
   - title: Examples
     pages:
       - docs/examples/index.md

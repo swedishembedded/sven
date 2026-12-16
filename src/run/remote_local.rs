@@ -109,14 +109,28 @@ pub(crate) async fn relay(
         }
     };
     let (mut from_host, mut to_host) = stream.into_split();
-    let mut stdin = tokio::io::stdin();
+    // This relay is one editor's connection: the person at it is present,
+    // told with the computer's sign-in (one made later in the editor counts
+    // from the editor's next start).
+    let presence = sven_remote::presence::start_signed_in(sven_control::presence::ClientKind::of(
+        sven_control::presence::Surface::EditorRelay,
+    ));
+    let mut stdin = sven_remote::presence::ActivityReader::new(
+        tokio::io::stdin(),
+        presence
+            .as_ref()
+            .map(sven_remote::presence::Presence::activity),
+    );
     let mut stdout = tokio::io::stdout();
     // Either side closing ends the relay; the host keeps running.
-    tokio::select! {
-        result = tokio::io::copy(&mut stdin, &mut to_host) => { result?; }
-        result = tokio::io::copy(&mut from_host, &mut stdout) => { result?; }
+    let relayed = tokio::select! {
+        result = tokio::io::copy(&mut stdin, &mut to_host) => result.map(drop),
+        result = tokio::io::copy(&mut from_host, &mut stdout) => result.map(drop),
+    };
+    if let Some(presence) = presence {
+        presence.end().await;
     }
-    Ok(())
+    Ok(relayed?)
 }
 
 /// Starts `sven ... rc --serve-local` detached, in `folder` (the workspace

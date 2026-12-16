@@ -53,6 +53,7 @@ mod inbox;
 mod keeping;
 mod link;
 mod mentions;
+mod offers;
 mod opening;
 mod preview;
 mod questions;
@@ -68,6 +69,7 @@ mod workspace_read;
 pub use hosted::{restrict_remote_session, restrict_to_hosted, HOSTED_SYSTEM_PROMPT, HOSTED_TOOLS};
 use inbox::command_loop;
 pub use link::{EnvironmentTools, HostIdentity, HostLink, Observed};
+use offers::{connected_line, host_offers};
 use router::{list_slash_commands, router};
 use services::use_server_services;
 
@@ -112,41 +114,12 @@ pub struct HostOptions {
     /// `usage-report`). Off for a server's own hosts - hosted, or started
     /// from a `--login-file` in a container - whose runner reports it.
     pub report_usage: bool,
+    /// What this host is to the server ([`ClientKind::of`]): a person's
+    /// computer, a server's environment, or a server's hosted host. A
+    /// person's computer says its interactive clients report presence.
+    pub client: sven_control::presence::ClientKind,
     /// Takes the link local fronts supervise the host through ([`HostLink`]).
     pub link: Option<tokio::sync::oneshot::Sender<HostLink>>,
-}
-
-/// The console line a host writes once it is connected. A hosted host's
-/// console is relayed into its operator's archived log, so it never names the
-/// account (an email address); a host on its owner's own machine does.
-fn connected_line(
-    hosted: bool,
-    server: &str,
-    workspace_name: &str,
-    account: &str,
-    working_dir: &std::path::Path,
-) -> String {
-    let for_account = if hosted {
-        String::new()
-    } else {
-        format!(" for {account}")
-    };
-    format!(
-        "Connected to {server} as \"{workspace_name}\"{for_account}. Sessions work in {}. Ctrl-C stops.",
-        working_dir.display()
-    )
-}
-
-/// What this host says it offers: only what its owner asked for. A hosted
-/// host's owner asks for neither, so its sessions get no shell and no
-/// loopback relay.
-fn host_offers(options: &HostOptions) -> sven_control::HostOffers {
-    sven_control::HostOffers {
-        terminal: options.terminal,
-        preview: options.preview,
-        // Only Linux can say what the machine's load is.
-        usage: options.report_usage && cfg!(target_os = "linux"),
-    }
 }
 
 /// Runs until interrupted, or until the server stops accepting the token.
@@ -929,6 +902,7 @@ mod tests {
 
     use super::hosted::session_runtime;
     use super::*;
+    use sven_control::presence::ClientKind;
 
     fn options_of(hosted: bool, terminal: bool, preview: bool) -> HostOptions {
         HostOptions {
@@ -954,6 +928,11 @@ mod tests {
             terminal,
             preview,
             report_usage: false,
+            client: if hosted {
+                ClientKind::Hosted
+            } else {
+                ClientKind::Machine
+            },
             link: None,
         }
     }
@@ -983,6 +962,23 @@ mod tests {
         assert!(says(false, true));
         assert!(!says(false, false), "a --login-file host does not report");
         assert!(!says(true, false), "a hosted host does not report");
+    }
+
+    /// A server stops counting a person's computer as a client it cannot
+    /// see once its host says its interactive clients report presence; no
+    /// server's own host says so.
+    #[test]
+    fn presence_is_said_by_the_host_of_a_persons_computer_and_no_other() {
+        let says = |client: ClientKind| {
+            let mut options = options_of(client == ClientKind::Hosted, false, false);
+            options.client = client;
+            sven_control::host_capabilities(host_offers(&options))
+                .split(',')
+                .any(|c| c == "presence")
+        };
+        assert!(says(ClientKind::Machine));
+        assert!(!says(ClientKind::Environment));
+        assert!(!says(ClientKind::Hosted));
     }
 
     #[test]

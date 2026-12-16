@@ -315,14 +315,32 @@ pub async fn run_acp_command(cmd: &AcpCommands) -> anyhow::Result<()> {
                 crate::agent::DEFAULT_PERMISSION_TIMEOUT,
                 std::time::Duration::from_secs,
             );
-            let serving =
-                crate::serve_stdio_with(std::sync::Arc::new(config), permission_timeout, *approval);
-            match wall_clock_secs {
+            // A person's editor reports their presence with the computer's
+            // sign-in; a sub-agent another sven started has nobody at it.
+            let kind =
+                sven_control::presence::ClientKind::of(sven_control::presence::Surface::AcpServe {
+                    sub_agent: *parent_terms_stdin
+                        || sven_bootstrap::context::running_as_subagent(),
+                });
+            let presence = sven_remote::presence::start_signed_in(kind);
+            let serving = crate::serve_stdio_with(
+                std::sync::Arc::new(config),
+                permission_timeout,
+                *approval,
+                presence
+                    .as_ref()
+                    .map(sven_remote::presence::Presence::activity),
+            );
+            let served = match wall_clock_secs {
                 Some(secs) => tokio::time::timeout(std::time::Duration::from_secs(*secs), serving)
                     .await
                     .unwrap_or_else(|_| Err(anyhow::anyhow!("wall-clock budget of {secs}s spent"))),
                 None => serving.await,
+            };
+            if let Some(presence) = presence {
+                presence.end().await;
             }
+            served
         }
     }
 }

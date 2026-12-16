@@ -37,6 +37,11 @@ impl App {
     // ── Terminal event handler ────────────────────────────────────────────────
 
     pub(crate) async fn handle_term_event(&mut self, event: Event) -> bool {
+        if matches!(event, Event::Key(_) | Event::Paste(_) | Event::Mouse(_)) {
+            if let Some(used) = &self.presence_activity {
+                used.store(true, std::sync::atomic::Ordering::Release);
+            }
+        }
         match event {
             Event::Key(k) if k.kind == KeyEventKind::Press => {
                 // Raw-event trace: the single place to look when a terminal's

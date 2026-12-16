@@ -32,6 +32,7 @@ impl App {
             approval: sven_vocab::ApprovalMode::Auto,
             agent_task: None,
             launch: Default::default(),
+            presence_activity: None,
         };
         let (tx, rx) = tokio::sync::mpsc::channel(64);
         let mut app = Self::new(sven_frontend::Settings::default(), opts);

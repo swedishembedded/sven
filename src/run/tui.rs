@@ -287,10 +287,27 @@ pub(crate) async fn run_tui(
         open_resume_picker,
         agent_task,
         launch,
+        presence_activity: None,
+    };
+    // The person at this CLI is present, told with the computer's sign-in.
+    #[cfg(feature = "network")]
+    let presence = sven_remote::presence::start_signed_in(sven_control::presence::ClientKind::of(
+        sven_control::presence::Surface::Tui,
+    ));
+    #[cfg(feature = "network")]
+    let opts = AppOptions {
+        presence_activity: presence
+            .as_ref()
+            .map(sven_remote::presence::Presence::activity),
+        ..opts
     };
 
     let app = App::new(settings, opts);
     let result = app.run(terminal).await;
+    #[cfg(feature = "network")]
+    if let Some(presence) = presence {
+        presence.end().await;
+    }
 
     if KEYBOARD_ENHANCEMENT_ACTIVE.load(std::sync::atomic::Ordering::SeqCst) {
         let _ = execute!(std::io::stdout(), PopKeyboardEnhancementFlags);

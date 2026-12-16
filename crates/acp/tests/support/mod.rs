@@ -374,6 +374,7 @@ pub async fn start_host_reporting(
         terminal: false,
         preview: false,
         report_usage,
+        client: sven_control::presence::ClientKind::Machine,
         link: Some(hand),
     }));
     Ok(tokio::time::timeout(Duration::from_secs(20), link).await??)

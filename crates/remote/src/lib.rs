@@ -18,6 +18,8 @@
 //!   the agent session the full-screen UI shows.
 //! * [`sandbox`] - `sven rc --hosted`: the kernel confines a hosted host to
 //!   its own directory.
+//! * [`presence`] - the presence of the person at the CLI or an editor,
+//!   renewed with the server they signed in to.
 //! * [`transcript`] - `sven rc show` and `sven rc attach`: a conversation the
 //!   server keeps, synced as a replica of its shared document and read (and,
 //!   attached, written to through the server) in the terminal.
@@ -34,6 +36,7 @@ pub mod container;
 pub mod device;
 pub mod host;
 pub mod login;
+pub mod presence;
 pub mod printable;
 pub mod sandbox;
 pub mod sessions;

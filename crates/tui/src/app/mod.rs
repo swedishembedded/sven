@@ -107,6 +107,10 @@ pub struct AppOptions {
     /// What the command line says about the requests every local session of
     /// this TUI sends (appended system text, sampling, the run's time limit).
     pub launch: sven_frontend::agent::SessionLaunch,
+    /// Set on every key press, paste and mouse action: the person's use of
+    /// the UI, which the presence this CLI reports to its server carries
+    /// (`sven_remote::presence`). None without presence.
+    pub presence_activity: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// A block of text for the pager, with an address the person can copy with
@@ -131,6 +135,8 @@ pub struct App {
     pub(crate) agent_task: Option<AgentTask>,
     /// Given to every local session this TUI starts.
     pub(crate) launch: sven_frontend::agent::SessionLaunch,
+    /// See [`AppOptions::presence_activity`].
+    pub(crate) presence_activity: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) session: crate::state::SessionState,
     pub(crate) command_registry: Arc<CommandRegistry>,
     pub(crate) completion_manager: CompletionManager,

@@ -45,17 +45,21 @@ pub async fn serve_stdio(config: Arc<Config>) -> Result<()> {
         config,
         agent::DEFAULT_PERMISSION_TIMEOUT,
         sven_vocab::ApprovalMode::Auto,
+        None,
     )
     .await
 }
 
 /// [`serve_stdio`] with a chosen wait for the client's permission answers,
 /// after which a call is denied, and a chosen approval mode (see
-/// `SvenAcpAgent::with_approval_mode`).
+/// `SvenAcpAgent::with_approval_mode`). Whatever the client sends sets
+/// `activity`, when given: the person's use of the editor, for presence
+/// (`sven_remote::presence`).
 pub async fn serve_stdio_with(
     config: Arc<Config>,
     permission_timeout: std::time::Duration,
     approval: sven_vocab::ApprovalMode,
+    activity: Option<Arc<std::sync::atomic::AtomicBool>>,
 ) -> Result<()> {
     debug!("Starting ACP local server");
 
@@ -68,7 +72,8 @@ pub async fn serve_stdio_with(
     local
         .run_until(async move {
             let outgoing = tokio::io::stdout().compat_write();
-            let incoming = tokio::io::stdin().compat();
+            let incoming =
+                sven_remote::presence::ActivityReader::new(tokio::io::stdin(), activity).compat();
 
             let (conn, handle_io) =
                 AgentSideConnection::new(acp_agent, outgoing, incoming, |fut| {

@@ -25,6 +25,7 @@
 //! bloating the interactive binaries.
 
 mod capabilities;
+pub mod presence;
 pub mod remote;
 pub mod work;
 
@@ -1113,16 +1114,18 @@ mod tests {
             terminal: true,
             preview: true,
             usage: true,
+            presence: true,
         };
         assert_eq!(
             host_capabilities(all),
-            "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,preview,replace-history,steer,terminal,usage-report,workspace-read"
+            "ask-every-tool,cancel-tool,goal-unlimited,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,
             ..HostOffers::default()
         };
         assert!(!host_capabilities(terminal_only).contains("usage-report"));
+        assert!(!host_capabilities(terminal_only).contains("presence"));
         assert!(!host_capabilities(terminal_only).contains("preview"));
     }
 

@@ -31,7 +31,11 @@
 /// (only a host started with `sven rc --terminal` or a hosted one), it runs the terminals of
 /// [`ControlCommand::TerminalOpen`](crate::ControlCommand::TerminalOpen); `preview` (only a host started with
 /// `sven rc --preview` or a hosted one), it makes the requests of
-/// [`ControlCommand::ProxyHttp`](crate::ControlCommand::ProxyHttp).
+/// [`ControlCommand::ProxyHttp`](crate::ControlCommand::ProxyHttp);
+/// `presence` (only a host on a person's own computer), the interactive CLI
+/// and editor of this sven on that computer report their person's presence
+/// themselves ([`crate::presence`]), so the server stops counting the
+/// computer as a client it cannot see.
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
@@ -52,6 +56,9 @@ pub struct HostOffers {
     pub preview: bool,
     /// Reports of the machine's load ([`USAGE_CAPABILITY`]).
     pub usage: bool,
+    /// Its interactive clients report presence
+    /// ([`crate::presence::PRESENCE_CAPABILITY`]).
+    pub presence: bool,
 }
 
 /// The value of [`HOST_CAPABILITIES_HEADER`] for a host, alphabetical.
@@ -65,6 +72,9 @@ pub fn host_capabilities(offers: HostOffers) -> String {
     }
     if offers.usage {
         all.push(USAGE_CAPABILITY);
+    }
+    if offers.presence {
+        all.push(crate::presence::PRESENCE_CAPABILITY);
     }
     all.sort_unstable();
     all.join(",")
