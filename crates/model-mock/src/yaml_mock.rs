@@ -288,7 +288,8 @@ impl YamlMockProvider {
 }
 
 /// One JSON line of the request log: `{"request": n, "pid", "tools": [names],
-/// "messages": [{"role", "kind": text|tool_call|tool_result, "name"?, "text"}]}`.
+/// "messages": [{"role", "kind": text|tool_call|tool_result, "id"?, "name"?, "text"}]}`;
+/// `id` is the id of the tool call a `tool_call` makes or a `tool_result` answers.
 fn append_request_log(path: &Path, call_num: u32, req: &CompletionRequest) -> anyhow::Result<()> {
     use std::io::Write;
 
@@ -311,12 +312,18 @@ fn append_request_log(path: &Path, call_num: u32, req: &CompletionRequest) -> an
                         .collect();
                     serde_json::json!({"role": role, "kind": "text", "text": text.join("\n")})
                 }
-                sven_model::MessageContent::ToolCall { function, .. } => serde_json::json!({
-                    "role": role, "kind": "tool_call",
+                sven_model::MessageContent::ToolCall {
+                    tool_call_id,
+                    function,
+                } => serde_json::json!({
+                    "role": role, "kind": "tool_call", "id": tool_call_id,
                     "name": function.name, "text": function.arguments,
                 }),
-                sven_model::MessageContent::ToolResult { content, .. } => serde_json::json!({
-                    "role": role, "kind": "tool_result",
+                sven_model::MessageContent::ToolResult {
+                    tool_call_id,
+                    content,
+                } => serde_json::json!({
+                    "role": role, "kind": "tool_result", "id": tool_call_id,
                     "text": content.as_text().unwrap_or("[non-text content]"),
                 }),
             }
@@ -521,6 +528,10 @@ responses:
         assert_eq!(lines[1]["request"], 2);
         assert_eq!(lines[1]["messages"][1]["kind"], "tool_result");
         assert_eq!(lines[1]["messages"][1]["text"], "ok");
+        assert_eq!(
+            lines[1]["messages"][1]["id"], "tc-1",
+            "a result names the call it answers"
+        );
     }
 
     #[tokio::test]
