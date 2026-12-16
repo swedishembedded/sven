@@ -293,3 +293,71 @@ async fn reasoning_that_is_never_sent_does_not_fill_the_context() {
     rt.abort();
     assert_eq!(*calls.lock().unwrap(), 4, "a turn was refused as too large");
 }
+
+/// A hosted model whose endpoint served its window and its output cap.
+struct ServedHostedModel {
+    last: Arc<Mutex<Option<sven_model::CompletionRequest>>>,
+}
+
+#[async_trait::async_trait]
+impl sven_model::ModelProvider for ServedHostedModel {
+    fn name(&self) -> &str {
+        "hosted"
+    }
+    fn model_name(&self) -> &str {
+        "hosted"
+    }
+    fn catalog_context_window(&self) -> Option<u32> {
+        Some(1_048_576)
+    }
+    fn catalog_max_output_tokens(&self) -> Option<u32> {
+        Some(943_718)
+    }
+    async fn complete(
+        &self,
+        req: sven_model::CompletionRequest,
+    ) -> anyhow::Result<
+        std::pin::Pin<
+            Box<dyn futures::Stream<Item = anyhow::Result<sven_model::ResponseEvent>> + Send>,
+        >,
+    > {
+        *self.last.lock().unwrap() = Some(req);
+        let events: Vec<anyhow::Result<sven_model::ResponseEvent>> = vec![
+            Ok(sven_model::ResponseEvent::TextDelta("pong".into())),
+            Ok(sven_model::ResponseEvent::Done),
+        ];
+        Ok(Box::pin(futures::stream::iter(events)))
+    }
+}
+
+/// A hosted model's served output cap stays a limit however full the window
+/// gets: once the prompt leaves less than the cap, the request still names
+/// the room as its limit. Sent without one, a gateway applies its own small
+/// default (4096), so a long conversation's replies were cut short while
+/// a short one's were not.
+#[tokio::test(start_paused = true)]
+async fn a_hosted_models_served_output_cap_is_sent_as_a_limit_in_a_long_conversation() {
+    let last = Arc::new(Mutex::new(None));
+    let model = || {
+        Arc::new(ServedHostedModel {
+            last: Arc::clone(&last),
+        })
+    };
+    // Room exceeds the cap: the cap is the limit.
+    let short = first_request(model(), &last, Default::default(), "ping".into()).await;
+    assert_eq!(short.max_output_tokens_override, Some(943_718));
+    assert!(!short.output_limit_is_room);
+    // ~180 000 tokens (sized half as large again for a thread no server has
+    // counted): the window leaves less than the cap.
+    let long = first_request(model(), &last, Default::default(), "word ".repeat(144_000)).await;
+    assert!(
+        long.max_output_tokens_override
+            .is_some_and(|n| n > 4096 && n < 943_718),
+        "{:?}",
+        long.max_output_tokens_override
+    );
+    assert!(
+        !long.output_limit_is_room,
+        "the cap is the endpoint's own limit: the request must carry a max_tokens"
+    );
+}

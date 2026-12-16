@@ -538,7 +538,15 @@ impl EffectExecutor for TurnExecutor {
         let sizing = self
             .prompt_counts
             .sizing_estimate(&thread_id, &messages, estimate);
-        let output_limit = limits.output_limit(context_window, configured_max_output, sizing);
+        let mut output_limit = limits.output_limit(context_window, configured_max_output, sizing);
+        // A hosted endpoint that served this model's output cap has given the
+        // limit a request carries; the room the prompt leaves only narrows it.
+        // Left unsent, a gateway applies its own small default to the reply
+        // (4096 at one), which a thinking model spends before it answers.
+        // Only a local server, whose context ends a reply, is left to do so.
+        if !model.is_local() && configured_max_output.is_some() {
+            output_limit.is_room = false;
+        }
         // The server's count can exceed the estimate the gate above used, and
         // then nothing is left: a request asking for no tokens is refused by
         // every server, so it fails here, saying why, instead.

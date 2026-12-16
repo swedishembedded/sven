@@ -11,6 +11,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- A hosted model whose endpoint served its output cap always gets a
+  `max_tokens` on its requests. Once a conversation grew until the window left
+  less than the cap (about 100k tokens of a 1M window with a 943k cap), the
+  request was marked "only the room" and sent with no limit, so a gateway
+  applied its own default (4096 at one): a thinking model spent it before
+  answering, and the turn was compacted and retried for it ("134k to 4.7k").
+  A local server, whose context ends a reply, is still sent none.
 - A new hosted conversation's first turn no longer waits minutes for the
   server's skills. The session reads them before its first turn, and read one
   file at a time, so a server offering hundreds of files held the host's
@@ -345,7 +352,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 - **remote**: `new_session` with `replace_history` drops the goal the host kept for the session, as it replaces the conversation; before, a conversation moved back to a place that never heard it closed got the old goal back when the session opened.
-- **remote**: a hosted host's console header (`Connected to … as …`) no longer names the account, which the server shows as an email address and which whale's gateway log relays and archives; it is still shown by a host on its owner's own machine.
+- **remote**: a hosted host's console header (`Connected to … as …`) no longer names the account, which the server shows as an email address and which a gateway log relays and archives; it is still shown by a host on its owner's own machine.
 - **rc**, **tools**, **executors**: what a host writes to standard output, standard error and its tracing output, at any level, never carries a tool's arguments or result, a prompt or any message content; a hosted host's output is relayed into its operator's log, which is archived. A call's lines name its tool, its call id (which finds it in the stored conversation), how long it ran, whether it ended `ok` or in `error`, and the sizes of its arguments and result; a message, a host's answer, a failure, a goal note and a notice show only their size. Before, a call's line showed its first arguments (a search query, the start of a sub-agent's prompt, a command), a failed call its error text, and each message its first line, and at `debug` level the tools, the task tool and the mock model logged their arguments and the prompt. A kept conversation or goal that cannot be read is reported with where it failed, not the parser's quote of it. The wording of an error (which can echo the input) stays in the stored conversation.
 - **cli**: the `minimal` build (`--no-default-features --features minimal`) and a build with no features compile again, with `sven tool`, `--orchestration` and the confinement flags (`--state-root`, `--allow-host`, `--deny-egress`, `--egress-proxy`, `--ca-bundle`, `--resolve`); before, all three were tied to the `network` feature by mistake. The confinement flags now live in `sven_frontend::isolation` (were `sven_acp::isolation`), and `make check/features` lints the `minimal` profile.
 - **memory-sqlite**: a store waits up to 60 seconds for another writer's lock, and every transaction that writes takes that lock when it begins; before, the wait was 5 seconds, and ingesting, deleting a source and storing embeddings began as reads and failed with `database is locked` at once when another session committed in between, so sessions starting together on a busy disk could fail to open the store.
