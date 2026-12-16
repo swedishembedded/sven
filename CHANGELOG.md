@@ -44,6 +44,21 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   nothing when one fails; `make check/clippy` works in a fresh checkout; the
   control socket documentation's links resolve.
 
+### Added
+
+- `sven rc` hosts report more to their server: who is present at the CLI or
+  an editor (presence, renewed on a bounded rate), what the host's sessions
+  are doing in every upload, and what sven's own process tree uses in the
+  status. A host keeps the server's limits on sub-agents running at once and
+  on document processing across its sessions.
+- Recovery: an `rc` host killed in the middle of a call reports the work it
+  cut off and never repeats a side effect after a restart; the full-screen UI
+  and headless runs keep what is in flight and say what a stop cut off.
+- Capacity testing: `sven-capacity-clients` launches many instances of a
+  capacity profile, drives turns at an arrival rate, and runs the profiles
+  under their specification ids; a supervisor can measure a child's process
+  tree and tell a refused host from a failed one.
+
 ### Changed
 
 - Protocol changes between sven and another repository, or between two
