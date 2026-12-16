@@ -402,7 +402,7 @@ impl App {
                 );
                 self.chat
                     .push_segment(crate::chat::segment::ChatSegment::Error(
-                        "Agent session has stopped — check the error above for details.\n\
+                        "Agent session has stopped - check the error above for details.\n\
                      Verify your model config (provider / base_url) and restart sven."
                             .into(),
                     ));
@@ -452,7 +452,7 @@ impl App {
                 );
                 self.chat
                     .push_segment(crate::chat::segment::ChatSegment::Error(
-                        "Agent session has stopped — check the error above for details.\n\
+                        "Agent session has stopped - check the error above for details.\n\
                      Verify your model config (provider / base_url) and restart sven."
                             .into(),
                     ));
@@ -1499,8 +1499,14 @@ mod submit_integration_tests {
         ("/context", r#"inspector; chat ["earlier"]"#),
         ("/tools", r#"inspector; chat ["earlier"]"#),
         ("/mode plan", r#"next mode plan; chat ["earlier"]"#),
-        ("/mode", r#"chat ["earlier"]"#),
-        ("/mode bogus", r#"chat ["earlier"]"#),
+        (
+            "/mode",
+            r#"pager "Use /mode with one of: agent, plan, research."; chat ["earlier"]"#,
+        ),
+        (
+            "/mode bogus",
+            r#"pager "unknown mode \"bogus\": the modes are research, plan, agent"; chat ["earlier"]"#,
+        ),
         (
             "/model openai/gpt-4o",
             r#"next model openai/gpt-4o; chat ["earlier"]"#,

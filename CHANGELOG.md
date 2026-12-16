@@ -19,6 +19,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   when the session opens (`_meta["sven.session_mode"]`), because accepting
   them would let the editor believe tools are restricted when they are not;
   any other word is refused naming the modes. Sessions still offer no modes.
+- `/mode` alone in the terminal says how it is used instead of
+  `unknown mode ""`; `/mode` with a word that is not a mode names the modes
+  (since 9.0.0), and the terminal's golden test of every command says so.
 - `make release/patch|minor|major` run the static checks first
   (`RELEASE_CHECKS`: fmt, gates, architecture, clippy, rustdoc) and bump
   nothing when one fails; `make check/clippy` works in a fresh checkout; the

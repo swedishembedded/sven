@@ -53,8 +53,16 @@ impl SlashCommand for ModeCommand {
     }
 
     fn execute(&self, args: Vec<String>) -> CommandResult {
-        // Every mode named here is in `USAGE`.
-        let mode_str = args.into_iter().next().unwrap_or_default();
+        // Every mode named here is in `USAGE`. `/mode` alone names no word to
+        // refuse: it is told how the command is used.
+        let Some(mode_str) = args.into_iter().next() else {
+            return CommandResult {
+                immediate_action: Some(ImmediateAction::Notice {
+                    text: USAGE.to_string(),
+                }),
+                ..Default::default()
+            };
+        };
         match AgentMode::parse(&mode_str) {
             Ok(mode) => CommandResult {
                 mode_override: Some(mode),
