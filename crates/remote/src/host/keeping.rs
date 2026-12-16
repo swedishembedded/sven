@@ -29,7 +29,20 @@ impl SessionActor {
 
     /// Tells the router whether background commands of this session still
     /// run: they end with it, so it is not to be released while one does.
+    /// The server's accounting hears of it too, when it changed.
     pub(super) fn note_jobs_running(&self) {
-        self.activity.set_jobs_running(self.jobs.running() > 0);
+        let running = self.jobs.running() > 0;
+        if self.activity.set_jobs_running(running) {
+            let told = self.context.uploads.try_send(super::Upload::Background {
+                session: self.id,
+                running,
+            });
+            if told.is_err() {
+                tracing::debug!(
+                    "session {}: the uploader is full; background state not told",
+                    self.id
+                );
+            }
+        }
     }
 }

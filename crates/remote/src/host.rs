@@ -170,7 +170,17 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         .flatten();
 
     // Every command and event passes the fronts' taps on its way.
-    let (taps, routed_rx) = link::wire(&options.login, &who, &client, &options.working_dir);
+    let telemetry = upload::Telemetry {
+        client: options.client,
+        process: None,
+    };
+    let (taps, routed_rx) = link::wire(
+        &options.login,
+        &who,
+        &client,
+        &options.working_dir,
+        telemetry,
+    );
     let uploads = taps.uploads.clone();
     // Permission requests travel with the sessions' events, in order.
     let (asks, mut asks_rx) = mpsc::channel::<ControlEvent>(SESSION_QUEUE);

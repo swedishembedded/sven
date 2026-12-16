@@ -70,6 +70,86 @@ capabilities when it attaches (`x-sven-capabilities`): the server then knows
 the interactive clients of that computer report their own presence. A host of
 an environment or a hosted host never says it.
 
+## What a host's sessions are doing
+
+A `sven rc` host (on a person's computer, in a server's environment, or
+hosted) adds to its event uploads (`POST {control_url}/events`) what a server
+needs to count executions and their load. Version 1 of the contract.
+
+### Activity events
+
+Among the batch's events, after the event that caused each:
+
+```json
+{"seq": 42, "event": {"type": "activity", "session_id": "6f1c...", "execution": 7,
+  "seq": 19, "at_ms": 1765900000000, "kind": "tool_ended", "outcome": "failed",
+  "reason": "tool_error", "duration_ms": 1830}}
+```
+
+| `kind` | when | extra fields |
+|---|---|---|
+| `execution_started` | a turn starts (the session goes `running`) | |
+| `execution_ended` | it ends (the session goes `idle`, `completed` or `cancelled`) | `outcome`, `reason` when failed, `duration_ms` |
+| `model_request_started` | the turn opens, or the tool results go back to the model | |
+| `model_request_ended` | the model's response ends (its usage, a tool call, an error, or the turn's end) | `outcome`, `reason`, `duration_ms` |
+| `tool_started`, `tool_ended` | a tool call starts and finishes | `outcome` (`failed` with `tool_error` when it ended in error), `duration_ms` |
+| `subagent_started`, `subagent_ended` | a sub-agent starts and finishes | `outcome`, `reason` `subagent_error`, `duration_ms` |
+| `awaiting_input` | the turn asks the person a question, or waits for a tool call to be allowed | |
+| `interrupted` | a restart of the host cut off an operation, found as its session opens again | `operation` (`model_request`, `tool`), `resumable`, `outcome` `interrupted`, `reason` `host_restart` |
+
+`outcome` is `completed`, `cancelled` (the person stopped it), `failed` or
+`interrupted` (it never ended: its execution ended first). `reason` is a
+stable code: `model_error`, `tool_error`, `agent_error`, `subagent_error`,
+`host_restart`. A reader takes a value it does not know as `unknown`.
+
+An execution is named by the batch's `run`, `session_id` and `execution`,
+which grows with every execution of the run. The event's own `seq` grows with
+every activity event of the run, so it grows strictly within a session too
+(with gaps); with `run` it tells an event sent again after a reconnect from a
+new one, as the batch's envelope `seq` does.
+
+### Status
+
+Every batch carries `status`, the host as it is when the batch is sent:
+
+```json
+"status": {"contract": 1, "version": "9.1.0", "client": "machine",
+  "observed_at_ms": 1765900000000, "last_meaningful_activity_ms": 1765899990000,
+  "active": {"agent_task": true, "tool": false, "terminal": false, "background": true},
+  "executions_active": 1, "subagents_active": 0,
+  "process": {"state": "available", "cpu_millicores": 420, "memory_bytes": 183500800, "processes": 4}}
+```
+
+- `active`: an execution runs (`agent_task`), a tool call runs (`tool`), a
+  terminal the server opened is open (`terminal`), a background command of a
+  session runs (`background`).
+- `last_meaningful_activity_ms`: the last activity event, message from the
+  person in another client, terminal output, or background command starting
+  or ending. Uploads, heartbeats, this status, usage reports and presence
+  renewals never move it, so a server's idle timer can trust it.
+- `process`: what sven's own process tree uses: this process and every
+  process it started that still runs, each counted once by its own CPU time
+  and resident memory (a parent's time for children it already reaped is not
+  added). CPU is the tree's time since the previous measurement over the wall
+  time between them. Measured from `/proc` on Linux at most every 15 s; on
+  other platforms `{"state": "unavailable", "reason": "unsupported_platform"}`,
+  and `"unreadable"` where `/proc` cannot be read. It is what sven sees of
+  itself: the host's container or cgroup accounting, where there is one, is
+  the authority. A hosted host reports it too: it is its own process tree,
+  nothing of the host's.
+
+### What a server computes from them
+
+| metric | from |
+|---|---|
+| `sven_sessions_active` | `status.executions_active`, the latest per host (a gauge per host; sum over hosts) |
+| `sven_subagents_active` | `status.subagents_active`, the same way |
+| `sven_execution_duration_seconds` | `duration_ms` / 1000 of each `execution_ended`, counted once per (`run`, `session_id`, `execution`) |
+| `sven_execution_failures_total{reason}` | each `execution_ended` with `outcome: failed`, by its `reason`, once per (`run`, `session_id`, `execution`) |
+
+The process figures are per host and fit a gauge per host; the reasons are the
+bounded set above.
+
 ## Compatibility
 
 Every field and capability here is additive. An older server ignores the

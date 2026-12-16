@@ -227,6 +227,12 @@ pub struct EventBatch {
     /// once it has been silent too long.
     #[serde(default)]
     pub working: Vec<Uuid>,
+    /// The host as it is when the batch is sent: what is active, its last
+    /// meaningful activity, what its own processes use
+    /// ([`crate::activity::HostStatus`]). Absent from an older host; a
+    /// server that predates it drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<crate::activity::HostStatus>,
 }
 
 /// `control_url` joined with one of its endpoints, without a doubled slash.
@@ -602,6 +608,7 @@ mod tests {
             ],
             acked_through: Some(11),
             working: vec![session],
+            status: None,
         };
         assert_eq!(
             serde_json::to_value(&batch).unwrap(),
@@ -620,6 +627,32 @@ mod tests {
                 "acked_through": 11,
                 "working": [SESSION]
             })
+        );
+    }
+
+    /// N-1: an upload as v9.0.0 hosts send it (no status, no activity
+    /// events) still parses, and this release's status rides along without
+    /// changing anything else a server reads.
+    #[test]
+    fn an_upload_of_v9_parses_and_status_is_only_added() {
+        let v9_0_0 = format!(
+            r#"{{"run":"0b5f3c2e-1d4a-4e8b-9f10-2a3b4c5d6e7f","events":[{{"seq":1,"event":{{"type":"session_state","session_id":"{SESSION}","state":"running"}}}}],"working":["{SESSION}"]}}"#
+        );
+        let mut batch: EventBatch = serde_json::from_str(&v9_0_0).unwrap();
+        assert!(batch.status.is_none());
+        assert_eq!(serde_json::to_string(&batch).unwrap(), v9_0_0);
+        batch.status = Some(crate::activity::ActivityTracker::new().status(
+            crate::presence::ClientKind::Hosted,
+            "9.1.0",
+            1,
+            None,
+        ));
+        let mut with_status = serde_json::to_value(&batch).unwrap();
+        assert_eq!(with_status["status"]["client"], "hosted");
+        with_status.as_object_mut().unwrap().remove("status");
+        assert_eq!(
+            with_status,
+            serde_json::from_str::<serde_json::Value>(&v9_0_0).unwrap()
         );
     }
 

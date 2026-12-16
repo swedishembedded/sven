@@ -145,6 +145,7 @@ pub(super) fn wire(
     who: &sven_control::remote::WhoAmI,
     client: &RemoteClient,
     working_dir: &std::path::Path,
+    telemetry: super::upload::Telemetry,
 ) -> (LinkTaps, mpsc::Receiver<ControlCommand>) {
     let (environment_id, run) = client.attached().unwrap_or_default();
     let identity = HostIdentity {
@@ -156,7 +157,12 @@ pub(super) fn wire(
         working_dir: working_dir.to_path_buf(),
     };
     let (to_uploader, upload_rx) = mpsc::channel(super::UPLOAD_QUEUE);
-    tokio::spawn(super::upload::upload_loop(client.clone(), upload_rx, run));
+    tokio::spawn(super::upload::upload_loop(
+        client.clone(),
+        upload_rx,
+        run,
+        telemetry,
+    ));
     let (routed, routed_rx) = mpsc::channel(super::SESSION_QUEUE);
     let models = (login.openai_base_url.clone(), login.token.clone());
     let taps = tap(

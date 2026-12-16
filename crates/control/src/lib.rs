@@ -24,6 +24,7 @@
 //! That is what lets `sven-frontend` reuse the protocol and mappings without
 //! bloating the interactive binaries.
 
+pub mod activity;
 mod capabilities;
 pub mod presence;
 pub mod remote;
@@ -447,6 +448,13 @@ pub enum ControlEvent {
         session_id: Uuid,
         entries: Vec<HistoryEntry>,
     },
+
+    /// What a session is doing, for the server's accounting
+    /// ([`activity`]): an execution, a model request, a tool call or a
+    /// sub-agent starting or ending, a wait for the person, an operation a
+    /// restart cut off. Carries no content. A server that predates it skips
+    /// it.
+    Activity(activity::Activity),
 
     /// Any event variant this build doesn't recognize.
     ///

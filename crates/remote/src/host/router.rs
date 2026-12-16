@@ -83,9 +83,11 @@ impl Activity {
 
     /// Background commands of it run (true) or none does any more (false);
     /// either way it is in use now.
-    pub(super) fn set_jobs_running(&self, running: bool) {
-        self.jobs_running.store(running, Ordering::Release);
+    /// Answers whether that changed.
+    pub(super) fn set_jobs_running(&self, running: bool) -> bool {
+        let was = self.jobs_running.swap(running, Ordering::AcqRel);
         self.touch();
+        was != running
     }
 
     /// In use now.

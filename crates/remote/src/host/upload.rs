@@ -2,11 +2,18 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 //! The host's uploader: numbers every session's events, batches them and
-//! posts them to the server in order, until the server stores them.
+//! posts them to the server in order, until the server stores them. Every
+//! event passes its activity tracker on the way
+//! ([`sven_control::activity`]): the activity events it makes go into the
+//! same batch right after it, and each batch carries the host's status.
+//! Nothing a session does waits for this: the tracker is a few maps, and
+//! the process tree is measured at most every [`PROCESS_SAMPLE`].
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use sven_control::activity::{ActivityTracker, ProcessResources};
+use sven_control::presence::ClientKind;
 use sven_control::remote::{EventBatch, EventEnvelope};
 use sven_control::{ControlEvent, SessionState};
 use tokio::sync::mpsc;
@@ -34,6 +41,30 @@ pub(super) enum Upload {
     Event(Box<ControlEvent>),
     /// The highest command `seq` taken.
     Ack(u64),
+    /// Background commands of a session run, or none does any more.
+    Background {
+        session: Uuid,
+        running: bool,
+    },
+}
+
+/// The longest a measurement of the process tree is reused: uploads can come
+/// every 150 ms while a session streams, and reading `/proc` for each would
+/// cost more than it tells.
+pub(super) const PROCESS_SAMPLE: Duration = Duration::from_secs(15);
+
+/// What the uploader says about the host in each batch's status.
+pub(super) struct Telemetry {
+    pub(super) client: ClientKind,
+    /// Measures sven's own process tree; none where nothing is measured.
+    pub(super) process: Option<Box<dyn FnMut() -> ProcessResources + Send>>,
+}
+
+/// Now, in milliseconds since the Unix epoch.
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// What an upload counts of `upload` against [`BATCH_PAYLOAD_BYTES`]: the text,
@@ -61,14 +92,19 @@ fn payload_bytes(upload: &Upload) -> usize {
             }
             _ => 0,
         },
-        Upload::Ack(_) => 0,
+        Upload::Ack(_) | Upload::Background { .. } => 0,
     }
 }
 
 /// Numbers, batches and uploads events in order. A batch is sent again until
 /// the server stores it, so nothing is lost while the server is away; the
 /// server drops a `(run, seq)` it already has, so nothing is stored twice.
-pub(super) async fn upload_loop(client: RemoteClient, mut rx: mpsc::Receiver<Upload>, run: Uuid) {
+pub(super) async fn upload_loop(
+    client: RemoteClient,
+    mut rx: mpsc::Receiver<Upload>,
+    run: Uuid,
+    mut telemetry: Telemetry,
+) {
     // Numbered from 1 within this run; the server tells runs apart by `run`,
     // so a restarted host is never taken for one replaying old events.
     let mut next_seq = 1u64;
@@ -77,29 +113,44 @@ pub(super) async fn upload_loop(client: RemoteClient, mut rx: mpsc::Receiver<Upl
     // An upload that would have taken a batch over its payload bound, kept
     // to open the next one.
     let mut carried: Option<Upload> = None;
+    let mut tracker = ActivityTracker::new();
+    let mut process: Option<(Instant, ProcessResources)> = None;
     loop {
         let mut batch = EventBatch {
             run,
             events: Vec::new(),
             acked_through: None,
             working: Vec::new(),
+            status: None,
         };
         let first = match carried.take() {
             Some(upload) => Ok(Some(upload)),
             None => tokio::time::timeout(HEARTBEAT, rx.recv()).await,
         };
-        let mut take = |upload: Upload, batch: &mut EventBatch| match upload {
-            Upload::Ack(seq) => batch.acked_through = Some(seq),
-            Upload::Event(event) => {
-                let event = *event;
-                if let ControlEvent::SessionState { session_id, state } = &event {
-                    running.insert(*session_id, *state == SessionState::Running);
-                }
+        let mut take = |upload: Upload, batch: &mut EventBatch| {
+            let mut push = |batch: &mut EventBatch, event: ControlEvent| {
                 batch.events.push(EventEnvelope {
                     seq: next_seq,
                     event,
                 });
                 next_seq += 1;
+            };
+            match upload {
+                Upload::Ack(seq) => batch.acked_through = Some(seq),
+                Upload::Event(event) => {
+                    let event = *event;
+                    if let ControlEvent::SessionState { session_id, state } = &event {
+                        running.insert(*session_id, *state == SessionState::Running);
+                    }
+                    let made = tracker.observe(&event, now_ms());
+                    push(batch, event);
+                    for activity in made {
+                        push(batch, ControlEvent::Activity(activity));
+                    }
+                }
+                Upload::Background { session, running } => {
+                    tracker.background(session, running, now_ms());
+                }
             }
         };
         let mut payload = 0;
@@ -142,6 +193,20 @@ pub(super) async fn upload_loop(client: RemoteClient, mut rx: mpsc::Receiver<Upl
             .filter(|(_, on)| **on)
             .map(|(id, _)| *id)
             .collect();
+        if let Some(measure) = telemetry.process.as_mut() {
+            if process
+                .as_ref()
+                .is_none_or(|(at, _)| at.elapsed() >= PROCESS_SAMPLE)
+            {
+                process = Some((Instant::now(), measure()));
+            }
+        }
+        batch.status = Some(tracker.status(
+            telemetry.client,
+            env!("CARGO_PKG_VERSION"),
+            now_ms(),
+            process.as_ref().map(|(_, figures)| figures.clone()),
+        ));
         let mut backoff = Duration::from_millis(500);
         while let Err(e) = client.post_events(&batch).await {
             // Replaced: nothing more from this run is taken; the command
@@ -201,6 +266,70 @@ mod tests {
         }
         assert_eq!(payload_bytes(&with_artifact), 3 + 19 + 5 + 9);
         assert_eq!(payload_bytes(&Upload::Ack(3)), 0);
+    }
+
+    /// Every upload carries the host's status, and the activity its events
+    /// make follows each of them in the same batch, numbered with the rest.
+    #[tokio::test]
+    async fn an_upload_carries_the_activity_of_its_events_and_the_hosts_status() {
+        use sven_test_support::http::{Response, Server};
+        let server = Server::start(|_| Response::new(204));
+        let client = RemoteClient::new(&server.url(), "key").unwrap();
+        let (tx, rx) = mpsc::channel(16);
+        let session = Uuid::new_v4();
+        tx.send(Upload::Event(Box::new(ControlEvent::SessionState {
+            session_id: session,
+            state: SessionState::Running,
+        })))
+        .await
+        .unwrap();
+        tx.send(Upload::Background {
+            session,
+            running: true,
+        })
+        .await
+        .unwrap();
+        drop(tx);
+        let telemetry = Telemetry {
+            client: ClientKind::Hosted,
+            process: Some(Box::new(|| ProcessResources::Unavailable {
+                reason: "unsupported_platform".into(),
+            })),
+        };
+        upload_loop(client, rx, Uuid::nil(), telemetry).await;
+        let posted: Vec<serde_json::Value> = server
+            .requests()
+            .iter()
+            .map(|r| serde_json::from_slice(&r.body).unwrap())
+            .collect();
+        assert_eq!(posted.len(), 1, "{posted:?}");
+        let batch = &posted[0];
+        let kinds: Vec<(u64, &str)> = batch["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                let event = &e["event"];
+                let kind = event["kind"]
+                    .as_str()
+                    .unwrap_or(event["type"].as_str().unwrap());
+                (e["seq"].as_u64().unwrap(), kind)
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (1, "session_state"),
+                (2, "execution_started"),
+                (3, "model_request_started"),
+            ]
+        );
+        let status = &batch["status"];
+        assert_eq!(status["client"], "hosted");
+        assert_eq!(status["active"]["agent_task"], true);
+        assert_eq!(status["active"]["background"], true);
+        assert_eq!(status["process"]["state"], "unavailable");
+        assert_eq!(status["version"], env!("CARGO_PKG_VERSION"));
     }
 
     /// The worst result one event carries (four images at their bound) fits
