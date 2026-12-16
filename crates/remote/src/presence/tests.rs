@@ -148,8 +148,10 @@ async fn a_rate_limit_waits_its_retry_after() {
         Ok(Answer::RateLimited(Duration::from_secs(90))),
         granted(30),
     ]);
-    let heard = run(&server, Duration::from_secs(150), &[]).await;
-    assert_eq!(times(&heard), [0, 30, 120, 150, 150]);
+    // Stopped between two renewals: a stop at the very instant of one may
+    // come before or after it.
+    let heard = run(&server, Duration::from_secs(140), &[]).await;
+    assert_eq!(times(&heard), [0, 30, 120, 140]);
 }
 
 #[tokio::test(start_paused = true)]
