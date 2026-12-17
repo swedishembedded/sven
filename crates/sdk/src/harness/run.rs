@@ -329,7 +329,17 @@ impl HarnessRun {
             .clone()
             .unwrap_or_else(|| self.engine.paths());
         let root = paths.root().map(std::path::Path::to_path_buf);
-        let runtime_ctx = project_context(&self.engine, paths);
+        let mut runtime_ctx = project_context(&self.engine, paths);
+        // What the run's model requests cost is counted by the executor that
+        // makes them, so a request that spends the budget is also the last.
+        let budgets = Arc::new(super::budgets::Budgets::new(
+            &self.run_id,
+            bounds.max_output_tokens,
+            self.plan.limits.as_ref().and_then(|l| l.max_cost_microusd),
+            Arc::clone(&self.spent),
+            bounds.token_prices.clone(),
+        ));
+        runtime_ctx.usage_gate = Some(Arc::clone(&budgets) as Arc<dyn sven_bootstrap::UsageGate>);
 
         // The run's private directory, settled before anything is built on it.
         // A fresh run's data is built here because the document's scratchpad
@@ -534,14 +544,7 @@ impl HarnessRun {
             },
         });
 
-        let mut budgets = super::budgets::Budgets::new(
-            bounds.max_output_tokens,
-            self.plan.limits.as_ref().and_then(|l| l.max_cost_microusd),
-            Arc::clone(&self.spent),
-            bounds.token_prices.clone(),
-        );
-        // A run that has spent its ceiling asks no model again.
-        let spent_out = budgets.exhausted(&self.run_id);
+        let spent_out = budgets.exhausted();
         if spent_out.is_none() && !session.handle.sink().emit(kickoff).await {
             return Err(CallError::Infrastructure(anyhow::anyhow!(
                 "kernel event queue closed before the run was started"
@@ -617,22 +620,29 @@ impl HarnessRun {
                         wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
                     }
                     () = &mut wind_down, if stopped.is_some() => break,
-                    event = observations.recv() => match event {
-                        Ok(event) => {
-                            meter.observe(&event, None);
-                            if let SessionEvent::Error(message) = &event {
+                    event = observations.recv() => {
+                        let event = match event {
+                            Ok(event) => Some(event),
+                            Err(broadcast::error::RecvError::Closed) => break,
+                            Err(broadcast::error::RecvError::Lagged(_)) => None,
+                        };
+                        if let Some(event) = &event {
+                            meter.observe(event, None);
+                            if let SessionEvent::Error(message) = event {
                                 failure.get_or_insert_with(|| message.clone());
                             }
-                            if let Some(stop) = budgets.observe(&event, &self.run_id).filter(|_| stopped.is_none()) {
-                                let _ = self.events.send(stop.event);
-                                stopped = Some(stop.conclusion);
-                                session.runtime.cancel();
-                                wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
-                            }
+                        }
+                        // The verdict was taken when the request's usage was
+                        // counted, which a lagging stream cannot lose.
+                        if let Some(stop) = budgets.take_stop().filter(|_| stopped.is_none()) {
+                            let _ = self.events.send(stop.event);
+                            stopped = Some(stop.conclusion);
+                            session.runtime.cancel();
+                            wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
+                        }
+                        if let Some(event) = event {
                             let _ = self.events.send(event);
                         }
-                        Err(broadcast::error::RecvError::Closed) => break,
-                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
                     },
                     changed = tap.changed(), if tap_open => {
                         tap_open = changed.is_ok();

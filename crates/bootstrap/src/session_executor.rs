@@ -165,6 +165,8 @@ pub(crate) struct ExecutorParts {
     pub model_roles: Option<sven_turn::ModelResolver>,
     /// The run's deadline, when the host enforces one.
     pub time_budget: Option<sven_turn::TimeBudget>,
+    /// Holds the session's model requests to the host's budget.
+    pub usage_gate: Option<Arc<dyn sven_executors::UsageGate>>,
     /// Where the host leaves the tools a person named, for the turn executor.
     pub mentioned_tools: Option<sven_tool_registry::MentionedTools>,
 }
@@ -213,6 +215,7 @@ pub(crate) fn compose(
     .with_context_assembler(assembler)
     .with_instructions(Some(parts.instructions.activator()))
     .with_time_budget(parts.time_budget)
+    .with_usage_gate(parts.usage_gate)
     .with_attachment_root(parts.instructions.project_root.clone());
     let user_executor = UserExecutor::new(parts.gates.questions, parts.gates.approvals)
         .with_gate_journal(GateJournal::new(

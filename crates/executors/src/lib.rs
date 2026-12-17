@@ -52,6 +52,7 @@ pub mod thread_store;
 pub mod timer;
 pub mod tool;
 pub mod turn;
+mod usage_gate;
 pub mod user;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod verify;
@@ -70,6 +71,7 @@ pub use thread_store::{
 pub use timer::TimerExecutor;
 pub use tool::ToolExecutor;
 pub use turn::{CompactionConfig, CostPolicy, TurnExecutor};
+pub use usage_gate::UsageGate;
 pub use user::{ApprovalRequest, Preapproval, UserExecutor, UserQuestion};
 #[cfg(not(target_arch = "wasm32"))]
 pub use verify::VerifyExecutor;

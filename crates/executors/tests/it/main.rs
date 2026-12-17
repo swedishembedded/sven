@@ -33,5 +33,6 @@ mod served_model_notices;
 mod time_budget;
 mod turn_end;
 mod turn_output_cap;
+mod usage_gate;
 mod verify_command;
 mod watchdog_abort;

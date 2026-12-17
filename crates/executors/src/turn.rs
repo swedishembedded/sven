@@ -106,6 +106,7 @@ use outcomes::{
 use crate::chunks::ContextAssembler;
 use crate::notices;
 use crate::thread_store::{append_messages, machine_answers, snapshot_thread, ThreadStore};
+use crate::usage_gate::UsageGate;
 
 /// Executes single-turn `CallLlm { kind: "turn" }` effects.
 ///
@@ -184,6 +185,9 @@ pub struct TurnExecutor {
     /// The tools the person named, held by the host until the next request
     /// loads them; see [`Self::with_mentions`].
     mentions: Option<sven_tool_registry::MentionedTools>,
+    /// Told each request's usage before the request completes, and asked
+    /// before the next is sent; see [`UsageGate`].
+    usage_gate: Option<Arc<dyn UsageGate>>,
 }
 
 impl TurnExecutor {
@@ -220,6 +224,7 @@ impl TurnExecutor {
             attachment_root: None,
             segments: segments::Segments::default(),
             mentions: None,
+            usage_gate: None,
             no_tools: false,
             compaction: CompactionConfig::default(),
             cache_totals: Arc::new(Mutex::new(HashMap::new())),
@@ -299,6 +304,13 @@ impl EffectExecutor for TurnExecutor {
             _ => return,
         };
         self.machine_ends_turn = TurnRequest::ends_turn_by_machine(&request);
+        // A run out of budget asks no model again. Its stop is already
+        // decided (the gate was told the last request's usage before that
+        // request completed); the host delivers it, so nothing is posted.
+        if self.usage_gate.as_ref().is_some_and(|gate| gate.closed()) {
+            self.end_turn(obs);
+            return;
+        }
 
         if !TurnRequest::is_turn(&request) {
             tracing::warn!("TurnExecutor received a non-turn CallLlm; ignoring");
@@ -594,6 +606,7 @@ impl EffectExecutor for TurnExecutor {
         let decisions = self.decisions.clone();
         let cache_usage = Arc::clone(&self.cache_usage);
         let prompt_counts = Arc::clone(&self.prompt_counts);
+        let usage_gate = self.usage_gate.clone();
         let counted_thread = thread_id.clone();
         let counted_messages = limits::SentMessages::of(&messages);
         let rebuilds = std::mem::take(&mut self.rebuilds);
@@ -659,6 +672,9 @@ impl EffectExecutor for TurnExecutor {
                     );
                     *max_tokens = catalog_context_window as usize;
                     *max_output_tokens = catalog_max_output as usize;
+                }
+                if let (Some(gate), UiEvent::TokenUsage { .. }) = (&usage_gate, &ev) {
+                    gate.record(&ev);
                 }
                 if let Some(request) = requests.observe(&ev) {
                     if let Ok(mut store) = request_store.lock() {

@@ -68,6 +68,9 @@ pub struct RuntimeContext {
     /// `--run-timeout`, `agent.max_run_timeout_secs`). The model is told how
     /// much of it is left. `None` for a run without a deadline.
     pub time_budget: Option<sven_turn::TimeBudget>,
+    /// Counts each model request's usage as it completes and closes the
+    /// session to further requests once the host's budget is spent.
+    pub usage_gate: Option<std::sync::Arc<dyn sven_executors::UsageGate>>,
     /// Skills discovered from the standard search hierarchy.
     ///
     /// Using [`SharedSkills`] allows the TUI to share the same instance and
@@ -183,6 +186,7 @@ impl RuntimeContext {
             no_system: false,
             no_tools: false,
             time_budget: None,
+            usage_gate: None,
             skills,
             agents,
             knowledge,

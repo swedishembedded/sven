@@ -11,6 +11,14 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- A harness run bounded by `execution.limits.cost_usd` (or an output-token
+  budget) no longer asks its model once more after the call that spent it. The
+  verdict was taken from the observation stream on another task, so a model
+  call that came back with no price, or the one that reached the ceiling,
+  could be followed by the next call before the stop arrived (about one run in
+  three with a tool-calling model). The turn executor now counts each
+  request's usage itself, before the request completes, and sends none once
+  the budget is spent.
 - A hosted model whose endpoint served its output cap always gets a
   `max_tokens` on its requests. Once a conversation grew until the window left
   less than the cap (about 100k tokens of a 1M window with a 943k cap), the

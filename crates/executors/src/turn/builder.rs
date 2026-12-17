@@ -9,6 +9,7 @@ use std::sync::Arc;
 use sven_decision::telemetry::DecisionTelemetry;
 
 use super::{CompactionConfig, ContextAssembler, TurnExecutor};
+use crate::usage_gate::UsageGate;
 
 impl TurnExecutor {
     /// The directory a request's `attachments` are relative to (the
@@ -84,6 +85,14 @@ impl TurnExecutor {
     #[must_use]
     pub fn with_time_budget(mut self, budget: Option<sven_turn::TimeBudget>) -> Self {
         self.time_budget = budget;
+        self
+    }
+
+    /// Holds every request to `gate`: its usage is counted before the request
+    /// completes, and no request is sent once the gate is closed.
+    #[must_use]
+    pub fn with_usage_gate(mut self, gate: Option<Arc<dyn UsageGate>>) -> Self {
+        self.usage_gate = gate;
         self
     }
 }

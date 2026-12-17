@@ -19,19 +19,35 @@
 //! info@swedishembedded.com.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use sven_bootstrap::UsageGate;
 
 use sven_vocab::{HarnessEvent, SessionEvent};
 
 use crate::run::{RunConclusion, TokenPrices};
 
 /// What the run has used, and the budgets it is held to.
+///
+/// The model's executor tells it each request's usage before the request
+/// completes ([`UsageGate`]), so the verdict on a request is in before the
+/// next can be asked for; the run loop only collects it ([`Self::take_stop`]).
 pub(super) struct Budgets {
+    run_id: String,
     max_output_tokens: Option<u64>,
-    output_tokens: u64,
     limit: Option<u64>,
     spent: Arc<AtomicU64>,
     prices: Option<TokenPrices>,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    output_tokens: u64,
+    /// The first stop a request's usage called for, until it is collected.
+    stop: Option<BudgetStop>,
+    /// Set by that first stop and kept: no request is sent after it.
+    closed: bool,
 }
 
 /// Why the run stops on its usage.
@@ -46,30 +62,42 @@ impl Budgets {
     /// one, `limit` micro-dollars, counted into `spent` (what the run had
     /// spent so far).
     pub(super) fn new(
+        run_id: &str,
         max_output_tokens: Option<u64>,
         limit: Option<u64>,
         spent: Arc<AtomicU64>,
         prices: Option<TokenPrices>,
     ) -> Self {
         Self {
+            run_id: run_id.to_string(),
             max_output_tokens,
-            output_tokens: 0,
             limit,
             spent,
             prices,
+            state: Mutex::default(),
         }
     }
 
     /// The stop of a run that has already spent its ceiling, before it asks
     /// a model again (a resume of an exhausted run).
-    pub(super) fn exhausted(&self, run_id: &str) -> Option<BudgetStop> {
+    pub(super) fn exhausted(&self) -> Option<BudgetStop> {
         let limit = self.limit?;
         let spent = self.spent.load(Ordering::SeqCst);
-        (spent >= limit).then(|| exhausted(run_id, COST_BUDGET, spent, limit))
+        (spent >= limit).then(|| exhausted(&self.run_id, COST_BUDGET, spent, limit))
+    }
+
+    /// The stop a request's usage has called for, once; the run loop
+    /// delivers it.
+    pub(super) fn take_stop(&self) -> Option<BudgetStop> {
+        self.state().stop.take()
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Counts the usage `event` reports; the stop it calls for, if any.
-    pub(super) fn observe(&mut self, event: &SessionEvent, run_id: &str) -> Option<BudgetStop> {
+    fn count(&self, event: &SessionEvent) -> Option<BudgetStop> {
         let SessionEvent::TokenUsage {
             input,
             output,
@@ -81,12 +109,13 @@ impl Budgets {
         else {
             return None;
         };
-        self.output_tokens += u64::from(*output);
-        if let Some(max) = self
-            .max_output_tokens
-            .filter(|max| self.output_tokens >= *max)
-        {
-            return Some(exhausted(run_id, "output_tokens", self.output_tokens, max));
+        let output_tokens = {
+            let mut state = self.state();
+            state.output_tokens += u64::from(*output);
+            state.output_tokens
+        };
+        if let Some(max) = self.max_output_tokens.filter(|max| output_tokens >= *max) {
+            return Some(exhausted(&self.run_id, "output_tokens", output_tokens, max));
         }
         // A report of nothing at all is no call to price.
         if [*input, *output, *cache_read, *cache_write] == [0; 4] && cost_usd.is_none() {
@@ -118,7 +147,21 @@ impl Budgets {
         let micro = (usd.max(0.0) * 1e6).round() as u64;
         let spent = self.spent.fetch_add(micro, Ordering::SeqCst) + micro;
         let limit = self.limit?;
-        (spent >= limit).then(|| exhausted(run_id, COST_BUDGET, spent, limit))
+        (spent >= limit).then(|| exhausted(&self.run_id, COST_BUDGET, spent, limit))
+    }
+}
+
+impl UsageGate for Budgets {
+    fn record(&self, usage: &SessionEvent) {
+        if let Some(stop) = self.count(usage) {
+            let mut state = self.state();
+            state.closed = true;
+            state.stop.get_or_insert(stop);
+        }
+    }
+
+    fn closed(&self) -> bool {
+        self.state().closed
     }
 }
 
