@@ -191,47 +191,6 @@ pub struct TurnExecutor {
 }
 
 impl TurnExecutor {
-    /// Create a new `TurnExecutor`.
-    pub fn new(
-        default_model: Arc<dyn sven_model::ModelProvider>,
-        model_resolver: Option<ModelResolver>,
-        tools: Arc<ToolRegistry>,
-        store: Arc<Mutex<ThreadStore>>,
-        call_id_to_thread: Arc<Mutex<HashMap<ToolCallId, (String, String)>>>,
-        cancel_handle: Arc<TokioMutex<Option<oneshot::Sender<()>>>>,
-    ) -> Self {
-        Self {
-            default_model,
-            model_resolver,
-            tools,
-            store,
-            call_id_to_thread,
-            cancel_handle,
-            empty_turns: Arc::new(Mutex::new(HashMap::new())),
-            warned: notices::Warned::default(),
-            machine_ends_turn: false,
-            decisions: None,
-            context: None,
-            cost: CostPolicy::default(),
-            cache_usage: Arc::new(Mutex::new(cost_gate::CacheUsage::default())),
-            prompt_counts: Arc::default(),
-            recovery: compaction::Recovery::default(),
-            cache_ctx: None,
-            rebuilds: Vec::new(),
-            instructions: None,
-            time_budget: None,
-            time_notices: std::collections::HashMap::new(),
-            attachment_root: None,
-            segments: segments::Segments::default(),
-            mentions: None,
-            usage_gate: None,
-            no_tools: false,
-            compaction: CompactionConfig::default(),
-            cache_totals: Arc::new(Mutex::new(HashMap::new())),
-            limits: sven_turn::TurnLimits::default(),
-        }
-    }
-
     /// Reports that the person's turn has ended - unless the request being
     /// answered leaves that to its machine, which announces it once it is at
     /// rest (a reply can be followed by a question, a retry or a goal's next

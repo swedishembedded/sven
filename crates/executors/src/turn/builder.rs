@@ -4,14 +4,65 @@
 //! How a host configures a [`TurnExecutor`]: the optional collaborators and
 //! limits it is built with.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use sven_hsm::ToolCallId;
+use sven_tool_registry::ToolRegistry;
+use sven_turn::ModelResolver;
+use tokio::sync::{oneshot, Mutex as TokioMutex};
 
 use sven_decision::telemetry::DecisionTelemetry;
 
-use super::{CompactionConfig, ContextAssembler, TurnExecutor};
+use super::{
+    compaction, cost_gate, segments, CompactionConfig, ContextAssembler, CostPolicy, TurnExecutor,
+};
+use crate::notices;
+use crate::thread_store::ThreadStore;
 use crate::usage_gate::UsageGate;
 
 impl TurnExecutor {
+    /// Create a new `TurnExecutor`.
+    pub fn new(
+        default_model: Arc<dyn sven_model::ModelProvider>,
+        model_resolver: Option<ModelResolver>,
+        tools: Arc<ToolRegistry>,
+        store: Arc<Mutex<ThreadStore>>,
+        call_id_to_thread: Arc<Mutex<HashMap<ToolCallId, (String, String)>>>,
+        cancel_handle: Arc<TokioMutex<Option<oneshot::Sender<()>>>>,
+    ) -> Self {
+        Self {
+            default_model,
+            model_resolver,
+            tools,
+            store,
+            call_id_to_thread,
+            cancel_handle,
+            empty_turns: Arc::new(Mutex::new(HashMap::new())),
+            warned: notices::Warned::default(),
+            machine_ends_turn: false,
+            decisions: None,
+            context: None,
+            cost: CostPolicy::default(),
+            cache_usage: Arc::new(Mutex::new(cost_gate::CacheUsage::default())),
+            prompt_counts: Arc::default(),
+            recovery: compaction::Recovery::default(),
+            cache_ctx: None,
+            rebuilds: Vec::new(),
+            instructions: None,
+            time_budget: None,
+            time_notices: std::collections::HashMap::new(),
+            attachment_root: None,
+            segments: segments::Segments::default(),
+            mentions: None,
+            usage_gate: None,
+            no_tools: false,
+            compaction: CompactionConfig::default(),
+            cache_totals: Arc::new(Mutex::new(HashMap::new())),
+            limits: sven_turn::TurnLimits::default(),
+        }
+    }
+
     /// The directory a request's `attachments` are relative to (the
     /// session's project root); a path that leaves it is refused.
     #[must_use]
