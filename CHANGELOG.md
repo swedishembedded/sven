@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [9.1.1] - 2026-12-17
+
 ### Fixed
 
 - `sven rc` (confined to its folder with Landlock) now lets its sessions reach
