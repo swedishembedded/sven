@@ -102,6 +102,18 @@ impl RemoteLogin {
         Ok(ports)
     }
 
+    /// This login as the `sven` model provider and the connectors see a
+    /// sign-in.
+    #[must_use]
+    pub fn signed_in(&self) -> sven_model_drivers::sven_service::SignedIn {
+        sven_model_drivers::sven_service::SignedIn {
+            base_url: self.openai_base_url.clone(),
+            key: self.token.clone(),
+            mcp_url: self.mcp_url.clone(),
+            mcp_token_url: self.mcp_token_url.clone(),
+        }
+    }
+
     /// Where this host's searches go: the server's API, with its key, so
     /// the server runs and bills them (`tools.web.search.provider` can still
     /// choose Brave). Lives only in this process, never in a config file.

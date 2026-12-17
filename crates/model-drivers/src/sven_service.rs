@@ -18,6 +18,7 @@
 //! model of their account.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::Deserialize;
 
@@ -55,12 +56,28 @@ pub fn path() -> Option<PathBuf> {
     sven_roots::config_dir().map(|d| d.join("sven").join("remote.yaml"))
 }
 
-/// The server this user signed in to, if they did. A record that cannot be
-/// read is logged and treated as no sign-in: the `sven` provider then
+/// The sign-in a host read before it lost the right to read the record.
+static HOST_SIGN_IN: OnceLock<Option<SignedIn>> = OnceLock::new();
+
+/// Makes `sign_in` this process's sign-in from now on, so [`signed_in`] never
+/// reads the record. For a host that confines itself (`sven rc`) and keeps
+/// the record out of reach of what it confines: it reads the record once,
+/// before, and every session of the process uses that. The first call wins;
+/// the sign-in is the process's, not a session's, so it has one owner.
+pub fn install_signed_in(sign_in: Option<SignedIn>) {
+    let _ = HOST_SIGN_IN.set(sign_in);
+}
+
+/// The server this user signed in to, if they did: the one the host
+/// installed ([`install_signed_in`]), else the record's. A record that cannot
+/// be read is logged and treated as no sign-in: the `sven` provider then
 /// reports the missing sign-in, which `sven auth login` fixes.
 #[must_use]
 pub fn signed_in() -> Option<SignedIn> {
-    signed_in_from(&path()?)
+    match HOST_SIGN_IN.get() {
+        Some(installed) => installed.clone(),
+        None => signed_in_from(&path()?),
+    }
 }
 
 /// [`signed_in`], from the record in `file`.

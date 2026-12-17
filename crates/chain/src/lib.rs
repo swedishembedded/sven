@@ -11,12 +11,12 @@
 //!
 //! where `hash = sha256(prev_hash || canonical_json(entry))` (both as UTF-8
 //! bytes, hash hex-encoded). The first line of a file chains from
-//! [`GENESIS_HASH`]. `entry` is caller-defined JSON — this crate has no
+//! [`GENESIS_HASH`]. `entry` is caller-defined JSON - this crate has no
 //! opinion on its shape; `sven_executors::audit::AuditExecutor` wraps
 //! `{"kind": ..., "timestamp": ..., "record": {...}}`, and
 //! A ledger built on top of it wraps its own entry shape.
 //!
-//! # Integrity guarantees — and their limits
+//! # Integrity guarantees - and their limits
 //!
 //! The chain detects **accidental corruption** and **non-adaptive
 //! tampering**: editing, reordering, inserting, or deleting a line breaks
@@ -36,7 +36,7 @@
 //! Several writers may legitimately share one log file. Every
 //! [`append_chain`] call therefore takes an **exclusive advisory lock** on a
 //! `<log>.lock` sidecar file, re-reads the chain tip from disk, and appends
-//! the whole batch in a single write — concurrent writers serialize and
+//! the whole batch in a single write - concurrent writers serialize and
 //! always chain from the true tip instead of a stale in-memory one. A torn
 //! trailing line (crash or disk-full mid-write) is truncated away on the
 //! next [`append_chain`] call before appending. [`read_chain`] takes a
@@ -180,7 +180,7 @@ fn write_canonical(value: &serde_json::Value, out: &mut String) {
 /// Returns the number of verified entries. An empty or absent chain is not an
 /// error: a missing file verifies as 0 entries.
 ///
-/// Note the limits of what "verified" means here — see the module docs: an
+/// Note the limits of what "verified" means here - see the module docs: an
 /// adversary with write access can rewrite the entire chain consistently, so
 /// a passing verification only rules out accidental corruption and
 /// tampering by actors who could not rewrite the file.
@@ -209,7 +209,7 @@ pub fn verify_chain(path: impl AsRef<Path>) -> Result<usize, ChainError> {
 ///   `<path>.lock` sidecar [`append_chain`] holds exclusively, so a batch
 ///   being appended can never be observed half-written;
 /// * a crash-torn, **unterminated** final line (crash or disk-full
-///   mid-append) is ignored rather than reported as tampering — it is
+///   mid-append) is ignored rather than reported as tampering - it is
 ///   exactly what [`append_chain`] truncates on the next write, so readers
 ///   and the writer agree on the chain's content. `append_chain` terminates
 ///   every line with `\n`, so a missing final terminator can only be a torn
@@ -311,9 +311,14 @@ fn verify_content(content: &str) -> Result<Vec<ChainedLine>, ChainError> {
 /// Sidecar lock-file path for `log_path` (`<log>.lock`).
 ///
 /// The lock lives in a separate file that is never rotated or truncated, so
-/// every writer — across threads and processes — locks the same inode for
+/// every writer - across threads and processes - locks the same inode for
 /// the log's whole lifetime.
-fn lock_path_for(log_path: &Path) -> PathBuf {
+///
+/// A confined writer must be granted this file beside the log: it is created
+/// and opened for writing on every [`append_chain`], and a grant of the log
+/// alone does not cover it.
+#[must_use]
+pub fn lock_path_for(log_path: &Path) -> PathBuf {
     let mut os = log_path.as_os_str().to_owned();
     os.push(".lock");
     PathBuf::from(os)
@@ -338,7 +343,7 @@ fn lock_path_for(log_path: &Path) -> PathBuf {
 /// the chain but at worst duplicates records (at-least-once). That is fine
 /// for records whose duplication doesn't change meaning; callers appending
 /// entries whose duplication would change meaning (e.g. monetary ledger
-/// entries) must **not** blindly retry on error — see a ledger's
+/// entries) must **not** blindly retry on error - see a ledger's
 /// another chained writer's append path.
 pub fn append_chain(path: &Path, entries: Vec<serde_json::Value>) -> std::io::Result<usize> {
     if entries.is_empty() {

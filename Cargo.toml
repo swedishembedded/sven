@@ -283,6 +283,8 @@ sven-test-support = { path = "crates/test-support" }
 serde_json       = { workspace = true }
 uuid             = { workspace = true }
 sven-bootstrap   = { path = "crates/bootstrap" }
+sven-chain       = { path = "crates/chain" }
+sven-memory-sqlite = { path = "crates/memory-sqlite" }
 sven-document    = { path = "crates/document", features = ["test-support"] }
 sven-tools-exec  = { path = "crates/tools-exec" }
 sven-tools-fs    = { path = "crates/tools-fs" }

@@ -9,6 +9,18 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Fixed
+
+- `sven rc` (confined to its folder with Landlock) now lets its sessions reach
+  sven's own files. The audit log could not be written (every append also
+  opens the `<log>.lock` file beside it, which was not granted), the semantic
+  memory store could not be opened, and each session re-read the stored
+  sign-in the confinement keeps out of reach and logged "ignoring the
+  sign-in". The host now grants the project's audit log and its lock file,
+  and the memory store's own directory (nothing else under `~/.config/sven`),
+  and its sessions use the sign-in the host read before confining. The stored
+  sign-in stays unreadable to the host's commands.
+
 ## [9.1.0] - 2026-12-17
 
 ### Fixed

@@ -6,7 +6,7 @@
 //! Handles [`Effect::PersistAudit`] by appending audit entries to a durable
 //! JSONL file on disk, using the hash-chain primitives in [`sven_chain`]
 //! (line format, integrity guarantees and their limits, concurrency/crash
-//! safety, and legacy-file rotation are all documented there — this module
+//! safety, and legacy-file rotation are all documented there - this module
 //! only adds the audit-specific entry shape and the `EffectExecutor` glue).
 //!
 //! [`Effect::PersistAudit`] carries no payload: the kernel's own
@@ -27,7 +27,7 @@ use std::path::PathBuf;
 use async_trait::async_trait;
 use chrono::Utc;
 pub use sven_chain::{
-    append_chain, read_chain, verify_chain, ChainError, ChainedLine, GENESIS_HASH,
+    append_chain, lock_path_for, read_chain, verify_chain, ChainError, ChainedLine, GENESIS_HASH,
 };
 use sven_hsm::{AuditTrailHandle, Effect, ObservationSink};
 use sven_kernel::{EffectExecutor, EventSink};
@@ -290,7 +290,7 @@ mod tests {
         assert_eq!(record.tenant_id.as_deref(), Some("acme"));
         assert_eq!(record.actor_id.as_deref(), Some("alice"));
 
-        // The ToolAuditRecord is attributed too — the durable log must not
+        // The ToolAuditRecord is attributed too - the durable log must not
         // need call_id correlation to know who ran which tool.
         assert_eq!(lines[1].entry["kind"].as_str(), Some("tool"));
         let tool: ToolAuditRecord =

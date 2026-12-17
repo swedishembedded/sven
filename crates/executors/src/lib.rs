@@ -60,7 +60,8 @@ pub mod verify;
 // Re-exports
 #[cfg(not(target_arch = "wasm32"))]
 pub use audit::{
-    append_chain, read_chain, verify_chain, AuditExecutor, ChainError, ChainedLine, GENESIS_HASH,
+    append_chain, lock_path_for, read_chain, verify_chain, AuditExecutor, ChainError, ChainedLine,
+    GENESIS_HASH,
 };
 pub use chunks::{Assembled, CacheContext, ChunkSession, ContextAssembler};
 pub use composite::{CompositeExecutor, CompositeExecutorBuilder};

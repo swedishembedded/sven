@@ -63,7 +63,14 @@ pub(crate) fn prepare(
     })?;
     let login = match &args.login_file {
         Some(path) => FolderLogin::StartCredential(sven_remote::start::read_login_file(path)?),
-        None => FolderLogin::Saved(sven_remote::login::load()?),
+        None => {
+            let saved = sven_remote::login::load()?;
+            // The record is out of reach once confined: its sessions use this.
+            sven_model_drivers::sven_service::install_signed_in(
+                saved.as_ref().map(sven_remote::RemoteLogin::signed_in),
+            );
+            FolderLogin::Saved(saved)
+        }
     };
     let confinement = serves_sessions(args, front)
         .then(|| {
@@ -133,22 +140,16 @@ fn reach(
         // SAFETY: nothing reads the environment while it changes.
         unsafe { std::env::set_var("TMPDIR", &temp) };
     }
-    let audit = sven_bootstrap::default_audit_log(Some(working_dir));
-    if let Some(dir) = audit.parent() {
-        std::fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
-    }
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&audit)
-        .with_context(|| audit.display().to_string())?;
+    let home = sven_roots::home_dir();
+    let state = sven_bootstrap::prepare_session_state(working_dir, home.as_deref())?;
+    host_dirs.extend(state.dirs);
     Ok(FolderReach {
         working_dir: working_dir.to_path_buf(),
         allow_write: named(&args.allow_path, "--allow-path")?,
         allow_read: named(&args.allow_read, "--allow-read")?,
-        home: sven_roots::home_dir(),
+        home,
         host_dirs,
-        host_files: vec![audit],
+        host_files: state.files,
     })
 }
 
@@ -174,5 +175,124 @@ pub(crate) fn confinement_line(working_dir: &Path, confinement: FolderConfinemen
             working_dir.display()
         ),
         FolderConfinement::Unconfined => folder::unconfined_notice(working_dir),
+    }
+}
+
+/// The folder host's confinement as the sessions it serves meet it, in a
+/// process confined for real: the sessions' own state is reachable and the
+/// sign-in is not. The confined side is this test binary run again, since
+/// Landlock confines for good.
+#[cfg(all(test, target_os = "linux"))]
+mod confined {
+    use std::path::Path;
+    use std::process::Command;
+
+    use clap::Parser as _;
+    use sven_remote::sandbox::folder::FolderConfinement;
+
+    use super::{prepare, FolderLogin};
+    use crate::cli::{Cli, Commands};
+    use crate::run::remote::Front;
+
+    /// Left in the working directory of the confined side, which starts there.
+    const CHILD_MARKER: &str = ".confined-host-child";
+    const SECRET: &str = "sk-the-stored-sign-in";
+
+    fn sign_in_record() -> String {
+        format!(
+            "server: http://localhost:3000\ncontrol_url: http://localhost:3000/api/workspace\n\
+             openai_base_url: http://localhost:3000/v1\ntoken: {SECRET}\n\
+             workspace_id: 00000000-0000-0000-0000-000000000001\nworkspace_name: box\n\
+             account: me\n"
+        )
+    }
+
+    #[test]
+    fn a_confined_hosts_sessions_keep_their_state_and_never_read_the_stored_sign_in() {
+        if sven_remote::sandbox::folder::landlock_shortfall().is_some() {
+            return child_needs_landlock();
+        }
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        std::fs::create_dir_all(home.join(".config/sven")).unwrap();
+        let project = root.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join(CHILD_MARKER), "").unwrap();
+        std::fs::write(home.join(".config/sven/remote.yaml"), sign_in_record()).unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "run::remote_folder::confined::inside_the_confined_host",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .current_dir(&project)
+            .env("HOME", &home)
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_STATE_HOME")
+            .env_remove("XDG_CACHE_HOME")
+            .env_remove("XDG_DATA_HOME")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        assert!(log.contains("1 passed"), "the confined side ran: {log}");
+        assert!(!log.contains("Permission denied"), "{log}");
+        assert!(!log.contains("ignoring the sign-in"), "{log}");
+    }
+
+    /// Only the confined side of the test above, in a process of its own.
+    #[test]
+    fn inside_the_confined_host() {
+        if !Path::new(CHILD_MARKER).exists() {
+            return;
+        }
+        let working_dir = std::env::current_dir().unwrap();
+        let cli =
+            Cli::try_parse_from(["sven", "rc", "--working-dir", working_dir.to_str().unwrap()])
+                .unwrap();
+        let Some(Commands::Rc(args)) = cli.command else {
+            panic!("not `rc`");
+        };
+        let start = prepare(&args, Front::None, sven_bootstrap::Config::default()).unwrap();
+        assert_eq!(start.confinement, Some(FolderConfinement::Confined));
+        assert!(matches!(start.login, FolderLogin::Saved(Some(_))));
+        let working_dir = start.working_dir;
+        let home = sven_roots::home_dir().unwrap();
+
+        // The session's audit log: what the executor writes at every tool call.
+        let audit = sven_bootstrap::default_audit_log(Some(&working_dir));
+        sven_chain::append_chain(&audit, vec![serde_json::json!({"event": "tool"})])
+            .expect("the session's audit log is written");
+        sven_chain::verify_chain(&audit).expect("and it chains");
+
+        // The session's memory store: opened, and written to by its migrations.
+        sven_memory_sqlite::SqliteMemory::open_in_home(Some(&home))
+            .expect("the semantic memory store opens");
+
+        // The session's sign-in: the one the host read before confining.
+        let signed_in = sven_model_drivers::sven_service::signed_in().expect("signed in");
+        assert_eq!(signed_in.key, SECRET);
+
+        // The stored sign-in itself, and the rest of sven's folder: refused, to
+        // the host and to what a remote-chosen command runs.
+        let record = home.join(".config/sven/remote.yaml");
+        let refused = std::fs::read_to_string(&record).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(!sh(&record, "exec 3< "));
+        assert!(std::fs::write(home.join(".config/sven/planted"), "x").is_err());
+        assert!(std::fs::write(audit.with_file_name("other.jsonl"), "x").is_err());
+    }
+
+    fn sh(path: &Path, prefix: &str) -> bool {
+        Command::new("/bin/sh")
+            .args(["-c", &format!("{prefix}'{}'", path.display())])
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }
+
+    fn child_needs_landlock() {
+        panic!("this test needs Landlock; folder::tests::this_kernel_can_confine states the same");
     }
 }

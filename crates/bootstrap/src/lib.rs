@@ -49,6 +49,7 @@ pub mod runtime_builder;
 mod session_executor;
 pub mod session_handles;
 mod session_start;
+mod session_state;
 pub mod supervisor;
 pub mod task_tool;
 pub mod tool_discovery;
@@ -77,6 +78,7 @@ pub use registry::{
 };
 pub use runtime_builder::{KernelChannels, RuntimeBuilder, RuntimeHandle, SessionBundle};
 pub use session_executor::{default_audit_log, ToolExecutorFactory};
+pub use session_state::{prepare_session_state, SessionState};
 pub use supervisor::{SessionId, SessionSupervisor};
 pub use sven_executors::UsageGate;
 pub use sven_kernel::{BarrierWait, DispatchBarrier};
