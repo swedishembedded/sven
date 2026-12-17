@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [9.1.0] - 2026-12-17
+
 ### Fixed
 
 - A harness run bounded by `execution.limits.cost_usd` (or an output-token
