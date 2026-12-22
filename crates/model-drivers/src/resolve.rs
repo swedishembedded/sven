@@ -778,6 +778,23 @@ mod tests {
         assert_eq!(cfg.name, "mycustom-model");
     }
 
+    /// RTE-011: `-M sven/via/koala/<vendor>/<model>` splits at the first `/`
+    /// only, so the provider is sven and the model id is the whole qualified
+    /// `via/koala/<vendor>/<model>`, whether or not a listing has served it.
+    #[test]
+    fn a_provider_qualified_id_keeps_everything_after_the_driver() {
+        let id = "via/koala/qwen/qwen4-35b-a3b";
+        let config = make_config("openai", "gpt-4o");
+        let asked = format!("sven/{id}");
+
+        let cfg = ModelResolver::new(&config.model, &config.providers, &asked).resolve();
+        assert_eq!((cfg.provider.as_str(), cfg.name.as_str()), ("sven", id));
+
+        catalog::cache_seed([catalog::ModelCatalogEntry::bare("sven", id)]);
+        let cfg = ModelResolver::new(&config.model, &config.providers, &asked).resolve();
+        assert_eq!((cfg.provider.as_str(), cfg.name.as_str()), ("sven", id));
+    }
+
     /// A key written once in a `providers:` entry serves the same driver
     /// reached by its own id: `-M openrouter/<model>` finds the key of an
     /// `or: {name: openrouter, api_key: ...}` entry. An entry for another

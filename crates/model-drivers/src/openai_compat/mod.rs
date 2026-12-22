@@ -2102,4 +2102,60 @@ mod tests {
             "empty reasoning should fall through to text delta, got {ev:?}"
         );
     }
+    /// RTE-011/012: a provider-qualified id (`via/<provider>/<vendor>/<model>`)
+    /// goes on the wire exactly as the user wrote it, and an asked-again
+    /// request after the provider refuses (a 503 from the service for an
+    /// unavailable provider) carries the same id: sven never rewrites a model
+    /// id on a retry. The refusal's message reaches the user.
+    #[tokio::test]
+    async fn a_qualified_model_id_survives_a_provider_refusal_and_the_message_reaches_the_user() {
+        use sven_test_support::http::{Response, Server};
+        let server = Server::sequence(vec![
+            Response::json(
+                503,
+                r#"{"error":{"type":"server_error","code":"provider_unavailable","message":"the provider `koala` cannot serve `qwen/qwen4-35b-a3b` now"}}"#,
+            ),
+            Response::json(503, r#"{"error":{"message":"still busy"}}"#),
+        ]);
+        let id = "via/koala/qwen/qwen4-35b-a3b";
+        let cfg = ModelConfig {
+            provider: "sven".into(),
+            name: id.into(),
+            ..ModelConfig::default()
+        };
+        let provider = OpenAICompatProvider::for_driver(
+            sven_model::get_driver("sven").unwrap(),
+            &cfg,
+            Some("k".into()),
+            &format!("{}/v1", server.url()),
+            None,
+        );
+
+        let first = provider
+            .complete(CompletionRequest::default())
+            .await
+            .err()
+            .expect("a 503 is an error")
+            .to_string();
+        assert!(
+            first.contains("the provider `koala` cannot serve"),
+            "{first}"
+        );
+        assert!(provider
+            .complete(CompletionRequest::default())
+            .await
+            .is_err());
+
+        let sent: Vec<String> = server
+            .requests()
+            .iter()
+            .map(|r| {
+                serde_json::from_slice::<Value>(&r.body).expect("a JSON body")["model"]
+                    .as_str()
+                    .expect("a model id")
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(sent, [id, id]);
+    }
 }

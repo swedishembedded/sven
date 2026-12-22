@@ -109,15 +109,48 @@ pub(crate) struct Row {
 /// The maker of a served model: the id's part before `/`, shown as the served
 /// name's part before `:` when it has one (`DeepSeek: DeepSeek V4.1 Flash`).
 /// The second value is the display name without that maker prefix.
+///
+/// A provider-qualified id, `via/<provider>/<vendor>/<model>`, makes the
+/// vendor the maker and puts the provider in the title, since `via` is routing
+/// and not a maker: `qwen`, `Qwen4 35B A3B (koala)`.
 fn maker_and_title(entry: &ModelCatalogEntry) -> (Option<String>, String) {
     let Some((id_maker, _)) = entry.id.split_once('/') else {
         return (None, entry.name.clone());
     };
+    if let Some((provider, vendor, model)) = qualified_parts(&entry.id) {
+        let title = strip_maker(entry).unwrap_or_else(|| {
+            if entry.name == entry.id {
+                model.to_string()
+            } else {
+                entry.name.clone()
+            }
+        });
+        return (Some(vendor.to_string()), format!("{title} ({provider})"));
+    }
+    match strip_maker(entry) {
+        Some(title) => {
+            let maker = entry.name.split_once(':').map_or("", |(m, _)| m.trim());
+            (Some(maker.to_string()), title)
+        }
+        None => (Some(id_maker.to_string()), entry.name.clone()),
+    }
+}
+
+/// `(provider, vendor, model)` of a `via/<provider>/<vendor>/<model>` id.
+fn qualified_parts(id: &str) -> Option<(&str, &str, &str)> {
+    let mut parts = id.strip_prefix("via/")?.splitn(3, '/');
+    let (provider, vendor, model) = (parts.next()?, parts.next()?, parts.next()?);
+    (!provider.is_empty() && !vendor.is_empty() && !model.is_empty())
+        .then_some((provider, vendor, model))
+}
+
+/// The served name without its `Maker:` prefix, when it has one.
+fn strip_maker(entry: &ModelCatalogEntry) -> Option<String> {
     match entry.name.split_once(':') {
         Some((maker, title)) if entry.name != entry.id && !maker.trim().is_empty() => {
-            (Some(maker.trim().to_string()), title.trim().to_string())
+            Some(title.trim().to_string())
         }
-        _ => (Some(id_maker.to_string()), entry.name.clone()),
+        _ => None,
     }
 }
 
@@ -399,6 +432,45 @@ mod tests {
             label("hosted/zeta").starts_with('*'),
             "the current model is marked"
         );
+    }
+
+    /// RTE-011: a provider-qualified id names `via/<provider>/<vendor>/<model>`.
+    /// The maker is the vendor (`qwen`), not the routing word `via`, and the
+    /// provider that serves it goes in the title: `Qwen4 35B A3B (koala)`.
+    #[test]
+    fn a_provider_qualified_model_shows_its_vendor_as_maker_and_its_provider_in_the_title() {
+        let named = served(
+            "sven",
+            "via/koala/qwen/qwen4-35b-a3b",
+            "Qwen4 35B A3B",
+            None,
+        );
+        let bare = ModelCatalogEntry::bare("sven", "via/koala/qwen/qwen4-35b-a3b");
+        let prefixed = served(
+            "sven",
+            "via/koala/qwen/qwen4-35b-a3b",
+            "Qwen: Qwen4 35B A3B",
+            None,
+        );
+        for entry in [named, prefixed] {
+            assert_eq!(
+                maker_and_title(&entry),
+                (
+                    Some("qwen".to_string()),
+                    "Qwen4 35B A3B (koala)".to_string()
+                )
+            );
+        }
+        assert_eq!(
+            maker_and_title(&bare),
+            (
+                Some("qwen".to_string()),
+                "qwen4-35b-a3b (koala)".to_string()
+            )
+        );
+        // An ordinary three-part id keeps its first part as maker.
+        let plain = served("hosted", "deepseek/v4/flash", "V4 Flash", None);
+        assert_eq!(maker_and_title(&plain).0.as_deref(), Some("deepseek"));
     }
 
     #[test]
