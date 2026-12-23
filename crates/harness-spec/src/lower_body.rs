@@ -47,6 +47,9 @@ pub(super) fn validate_shape(
     task: &TaskSpec,
     place: &str,
 ) -> Result<(), HarnessError> {
+    if let Some(command) = &task.command {
+        return validate_command_task(w, task, command, place);
+    }
     let prompt = !task.task.trim().is_empty();
     if !task.body.is_empty() {
         if task.for_each.is_none() && task.until.is_none() {
@@ -110,6 +113,48 @@ pub(super) fn validate_shape(
         }
     }
     Ok(())
+}
+
+/// A command task runs its command instead of a model turn, so it takes none
+/// of the keys that shape a turn; its repair turns are the agent's, as for a
+/// failed check.
+fn validate_command_task(
+    w: &WorkflowSpec,
+    task: &TaskSpec,
+    command: &crate::workflow::CommandGate,
+    place: &str,
+) -> Result<(), HarnessError> {
+    let turn_keys = [
+        ("task", !task.task.trim().is_empty()),
+        ("use", task.use_import.is_some()),
+        ("do", !task.body.is_empty()),
+        ("tools", task.tools.is_some()),
+        ("follow_ups", !task.follow_ups.is_empty()),
+        ("model_only", task.model_only),
+        ("system", task.system.is_some()),
+        ("model", task.model.is_some()),
+        ("schema", task.schema.is_some()),
+        ("sampling", task.sampling.is_some()),
+        ("thinking", task.thinking.is_some()),
+        ("turn", task.turn.is_some()),
+        ("allowance", task.allowance.is_some()),
+        ("max_repeated_results", task.max_repeated_results.is_some()),
+        ("corrections", task.corrections.is_some()),
+        ("conversation", task.conversation.is_some()),
+        ("attach", !task.attach.is_empty()),
+    ];
+    if let Some((key, _)) = turn_keys.iter().find(|(_, written)| *written) {
+        return Err(invalid(format!(
+            "{place}: a `command` task runs its command instead of a model turn; it takes no \
+             `{key}`"
+        )));
+    }
+    if !command.metrics.is_empty() {
+        return Err(invalid(format!(
+            "{place}: a `command` task declares no metrics; a metric belongs to a named gate"
+        )));
+    }
+    crate::workflow_validate::validate_command(w, &format!("{place}: command"), command)
 }
 
 /// Whether `task` is a check task: checks and no model turn.

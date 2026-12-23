@@ -357,85 +357,7 @@ pub struct ArtifactCheck {
     pub sha256: Option<String>,
 }
 
-/// A comparison against a number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cmp {
-    /// Equal.
-    Eq,
-    /// Not equal.
-    Ne,
-    /// Greater than.
-    Gt,
-    /// Greater than or equal.
-    Gte,
-    /// Less than.
-    Lt,
-    /// Less than or equal.
-    Lte,
-}
-
-impl Cmp {
-    /// The key it is written under, and the operator name the verifier
-    /// vocabulary uses for it.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Eq => "eq",
-            Self::Ne => "ne",
-            Self::Gt => "gt",
-            Self::Gte => "gte",
-            Self::Lt => "lt",
-            Self::Lte => "lte",
-        }
-    }
-}
-
-/// A threshold: one comparison and the number it compares against.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Threshold {
-    /// The comparison.
-    pub cmp: Cmp,
-    /// The number.
-    pub value: f64,
-}
-
-/// The six comparison keys, as written; exactly one may be set.
-#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ThresholdKeys {
-    eq: Option<f64>,
-    ne: Option<f64>,
-    gt: Option<f64>,
-    gte: Option<f64>,
-    lt: Option<f64>,
-    lte: Option<f64>,
-}
-
-impl ThresholdKeys {
-    /// The single comparison written, or an error saying what is wrong.
-    ///
-    /// # Errors
-    ///
-    /// No comparison, several, or a number that is not finite.
-    pub fn threshold(&self) -> Result<Threshold, String> {
-        let all = [
-            (Cmp::Eq, self.eq),
-            (Cmp::Ne, self.ne),
-            (Cmp::Gt, self.gt),
-            (Cmp::Gte, self.gte),
-            (Cmp::Lt, self.lt),
-            (Cmp::Lte, self.lte),
-        ];
-        let mut set = all.iter().filter_map(|(cmp, v)| v.map(|v| (*cmp, v)));
-        let (Some((cmp, value)), None) = (set.next(), set.next()) else {
-            return Err("write exactly one of eq, ne, gt, gte, lt, lte".to_string());
-        };
-        if !value.is_finite() {
-            return Err("the number must be finite".to_string());
-        }
-        Ok(Threshold { cmp, value })
-    }
-}
+pub use crate::threshold::{Threshold, ThresholdKeys};
 
 /// A `metric: gate.name` check with its threshold.
 #[derive(Debug, Clone, PartialEq)]
@@ -712,6 +634,10 @@ pub struct TaskSpec {
     pub use_import: Option<String>,
     /// The values passed to the imported workflow's inputs.
     pub with: BTreeMap<String, Value>,
+    /// A command task: the task's work is this trusted command instead of a
+    /// model turn, run like a command gate; its typed result is the task's
+    /// output (`tasks.<name>.output.exit_code`, `.stdout`, ...).
+    pub command: Option<CommandGate>,
     /// The conversation the task's turns are in. Absent, the task has a
     /// conversation of its own (one per item inside a `for_each`, one per
     /// pass inside an `until`); tasks that name the same conversation share

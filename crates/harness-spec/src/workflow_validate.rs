@@ -171,63 +171,71 @@ fn validate_gates(w: &WorkflowSpec) -> Result<(), HarnessError> {
         }
         match gate {
             GateDef::Artifact(a) => validate_artifact(&place, a, false)?,
-            GateDef::Command(c) => {
-                crate::gate_steps::validate(&place, c)?;
-                if let Some(t) = c.timeout {
-                    if t == 0 || t > MAX_GATE_TIMEOUT_SECS {
-                        return Err(invalid(format!(
-                            "{place}: timeout {t} s is outside 1..={MAX_GATE_TIMEOUT_SECS}"
-                        )));
-                    }
-                }
-                if c.output_bytes
-                    .is_some_and(|n| !(1024..=1_048_576).contains(&n))
-                {
-                    return Err(invalid(format!(
-                        "{place}: output_bytes must be within 1024..=1048576"
-                    )));
-                }
-                if let Some(cwd) = &c.cwd {
-                    if !is_workspace_relative(cwd) {
-                        return Err(invalid(format!(
-                            "{place}: cwd `{cwd}` must be inside the workspace (relative, no `..`)"
-                        )));
-                    }
-                }
-                if let Some(input) = &c.cwd_input {
-                    let declared = w.inputs.as_ref().and_then(|i| i.get(input));
-                    if c.cwd.is_some() {
-                        return Err(invalid(format!(
-                            "{place}: `cwd` and `cwd_input` are exclusive"
-                        )));
-                    }
-                    if declared.is_none_or(|d| d.ty != IOType::String) {
-                        return Err(invalid(format!(
-                            "{place}: cwd_input `{input}` must name a declared input of type string"
-                        )));
-                    }
-                }
-                for (metric, decl) in &c.metrics {
-                    if !is_identifier(metric) {
-                        return Err(invalid(format!(
-                            "{place}: metric name `{metric}` is not a plain name"
-                        )));
-                    }
-                    if !is_workspace_relative(&decl.file) {
-                        return Err(invalid(format!(
-                            "{place}: metric `{metric}` file `{}` must be inside the workspace",
-                            decl.file
-                        )));
-                    }
-                    if !decl.pointer.is_empty() && !decl.pointer.starts_with('/') {
-                        return Err(invalid(format!(
-                            "{place}: metric `{metric}` pointer `{}` must be an RFC 6901 pointer \
-                             such as /line_pct",
-                            decl.pointer
-                        )));
-                    }
-                }
-            }
+            GateDef::Command(c) => validate_command(w, &place, c)?,
+        }
+    }
+    Ok(())
+}
+
+/// Checks what a command gate, or a command task, runs and how.
+pub(super) fn validate_command(
+    w: &WorkflowSpec,
+    place: &str,
+    c: &crate::workflow::CommandGate,
+) -> Result<(), HarnessError> {
+    crate::gate_steps::validate(place, c)?;
+    if let Some(t) = c.timeout {
+        if t == 0 || t > MAX_GATE_TIMEOUT_SECS {
+            return Err(invalid(format!(
+                "{place}: timeout {t} s is outside 1..={MAX_GATE_TIMEOUT_SECS}"
+            )));
+        }
+    }
+    if c.output_bytes
+        .is_some_and(|n| !(1024..=1_048_576).contains(&n))
+    {
+        return Err(invalid(format!(
+            "{place}: output_bytes must be within 1024..=1048576"
+        )));
+    }
+    if let Some(cwd) = &c.cwd {
+        if !is_workspace_relative(cwd) {
+            return Err(invalid(format!(
+                "{place}: cwd `{cwd}` must be inside the workspace (relative, no `..`)"
+            )));
+        }
+    }
+    if let Some(input) = &c.cwd_input {
+        let declared = w.inputs.as_ref().and_then(|i| i.get(input));
+        if c.cwd.is_some() {
+            return Err(invalid(format!(
+                "{place}: `cwd` and `cwd_input` are exclusive"
+            )));
+        }
+        if declared.is_none_or(|d| d.ty != IOType::String) {
+            return Err(invalid(format!(
+                "{place}: cwd_input `{input}` must name a declared input of type string"
+            )));
+        }
+    }
+    for (metric, decl) in &c.metrics {
+        if !is_identifier(metric) {
+            return Err(invalid(format!(
+                "{place}: metric name `{metric}` is not a plain name"
+            )));
+        }
+        if !is_workspace_relative(&decl.file) {
+            return Err(invalid(format!(
+                "{place}: metric `{metric}` file `{}` must be inside the workspace",
+                decl.file
+            )));
+        }
+        if !decl.pointer.is_empty() && !decl.pointer.starts_with('/') {
+            return Err(invalid(format!(
+                "{place}: metric `{metric}` pointer `{}` must be an RFC 6901 pointer \
+                     such as /line_pct",
+                decl.pointer
+            )));
         }
     }
     Ok(())
@@ -349,7 +357,8 @@ fn validate_task(
     if let Some(repair) = &task.repair {
         validate_allowance(w, &format!("{place}: repair"), &repair.allowance)?;
         let repairs_answer = task.model_only && task.schema.is_some();
-        if task.verify.is_empty() && task.outputs.is_empty() && !repairs_answer {
+        let checked = !task.verify.is_empty() || !task.outputs.is_empty();
+        if !checked && task.command.is_none() && !repairs_answer {
             return Err(invalid(format!(
                 "{place}: `repair` has nothing to repair; add `verify` or `outputs`, or a \
                  `schema` on a `model_only` task"

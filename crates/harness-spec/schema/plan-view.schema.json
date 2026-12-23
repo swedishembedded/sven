@@ -297,6 +297,11 @@
           "const": "use"
         },
         {
+          "description": "A task whose work is a trusted command, not a model turn (`command`).",
+          "type": "string",
+          "const": "command"
+        },
+        {
           "description": "A task repeated once per item of a collection (`for_each`).",
           "type": "string",
           "const": "for_each"

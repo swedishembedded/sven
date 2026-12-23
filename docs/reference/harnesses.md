@@ -278,6 +278,23 @@ task with `verify` and no `task` prompt is a *check task*: its checks run with
 no model turn and its output is empty (useful for steps such as recording a
 base commit or committing).
 
+**Command tasks.** `command:` on a task makes a trusted command the task's
+work instead of a model turn: an argv (`command: [make, all]`), a script
+(`command: make all`, run as a gate's `run:` is) or a command gate's object
+(`{run, timeout, env, cwd, cwd_input, stdin, output_bytes, capture}`; no
+`metrics`, which belong to named gates). It runs through the gate tool like a
+command gate, confined to the workspace and needing `ExecuteShell`, and its
+typed result is the task's output: later templates read
+`tasks.<name>.output.exit_code`, `.stdout`, `.stderr`, `.passed`, `.kind` and
+`.detail`. A non-zero exit (or a timeout, or a command that cannot run) fails
+the task's attempt as a failed check named `command` does (`gate_failed`):
+`repair` turns, in which the agent fixes what the command reported, run it
+again, and `on_failure` and `on_item_failure` apply. Its `verify` and
+`outputs` run after it. A command task takes none of the keys of a model
+turn (`task`, `tools`, `follow_ups`, `model_only`, `system`, `model`,
+`schema`, decoding, `allowance`, `corrections`, `conversation`, `attach`); the
+plan view draws it as a `command` node.
+
 **Work items.** A `for_each` reads its collection **once**, when the loop
 begins, and freezes it in the run state: each item's id, value and SHA-256, its
 status (`pending`, `active`, `completed`), how often its body was started, and
@@ -434,7 +451,7 @@ by a test; `make generate/harness/plan-view-schema` rewrites it).
 |---|---|
 | `name`, `description`, `plan_digest`, `bundle_digest`, `entry` | the revision and the node a run starts in |
 | `inputs`, `outputs`, `variables` | the declared fields: `name`, `type`, `required` (inputs), `description` |
-| `nodes` | one per unit: `agent`, `model` (`model_only`), `use`, `for_each`, `until` tasks; under a task its `check` nodes (`<task>/check/<check>`, `required: false` for a recorded-only check), its `repair` (`<task>/repair`) and `publish` (`<task>/publish`); `$start` (the system message chosen before the first task) and `$success` with the workflow's own checks (`$success/check/<gate>`) |
+| `nodes` | one per unit: `agent`, `model` (`model_only`), `command`, `use`, `for_each`, `until` tasks; under a task its `check` nodes (`<task>/check/<check>`, `required: false` for a recorded-only check), its `repair` (`<task>/repair`) and `publish` (`<task>/publish`); `$start` (the system message chosen before the first task) and `$success` with the workflow's own checks (`$success/check/<gate>`) |
 | `nodes[].parent`, `children` | the hierarchy: a loop holds its `do:` tasks, a task its checks, repair and publication |
 | `nodes[].digest` | a task's definition digest (above) |
 | `nodes[].source` | where it is written: the key `path` the edit operations take (`tasks.implement`, `gates.test`), its JSON Pointer and, for a task written in block style, its line |

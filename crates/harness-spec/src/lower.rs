@@ -206,7 +206,21 @@ pub(super) fn lower_task(
     } else {
         place.clone()
     };
-    let checks = cx.task_checks(task, through)?;
+    let mut checks = cx.task_checks(task, through)?;
+    if let Some(command) = &task.command {
+        // The task's work: the command runs first, before any check, and its
+        // typed result is the task's output.
+        let mut run = cx.command_run(&task.name, command, vars, before)?;
+        run.store_as = fact.clone();
+        checks.insert(
+            0,
+            Resolved {
+                label: "command".to_string(),
+                kind: Kind::Command(run),
+                required: true,
+            },
+        );
+    }
     let repair_count = task
         .repair
         .as_ref()
@@ -660,7 +674,7 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
         structured: w
             .all_tasks()
             .into_iter()
-            .filter(|t| t.schema.is_some())
+            .filter(|t| t.schema.is_some() || t.command.is_some())
             .map(|t| t.name.clone())
             .collect(),
         imported: w

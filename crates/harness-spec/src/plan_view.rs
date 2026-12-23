@@ -6,8 +6,8 @@
 //!
 //! A workflow lowers to many generated steps per authored task. The plan
 //! view folds them back into the author's units: one node per task (an agent
-//! turn, a model-only turn, a `use` of an imported workflow, a `for_each` or
-//! `until` loop), one per check a task or the workflow runs, one for a
+//! turn, a model-only turn, a command, a `use` of an imported workflow, a
+//! `for_each` or `until` loop), one per check a task or the workflow runs, one for a
 //! task's repairs and one for its publication, plus the run's start and its
 //! success condition. Each node names its stable id, its parent, the
 //! generated steps it stands for (from the plan's source map), where it is
@@ -109,6 +109,8 @@ pub enum NodeKind {
     Model,
     /// A task that runs an imported workflow (`use`).
     Use,
+    /// A task whose work is a trusted command, not a model turn (`command`).
+    Command,
     /// A task repeated once per item of a collection (`for_each`).
     ForEach,
     /// A task repeated until a metric holds (`until`).
@@ -375,6 +377,8 @@ impl Builder<'_> {
             NodeKind::ForEach
         } else if task.until.is_some() {
             NodeKind::Until
+        } else if task.command.is_some() {
+            NodeKind::Command
         } else if task.model_only {
             NodeKind::Model
         } else {

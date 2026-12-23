@@ -46,6 +46,9 @@ pub(super) fn needed(w: &WorkflowSpec) -> BTreeSet<String> {
         if !task.outputs.is_empty() {
             note(None);
         }
+        if let Some(command) = &task.command {
+            note(Some(&GateDef::Command(command.clone())));
+        }
         if let Some(c) = &task.corrections {
             note(w.gates.get(&c.check));
             note(w.gates.get(&c.accept));

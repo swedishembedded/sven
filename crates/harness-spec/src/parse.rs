@@ -206,6 +206,8 @@ struct RawTask {
     #[serde(default)]
     with: std::collections::BTreeMap<String, Value>,
     #[serde(default)]
+    command: Option<Value>,
+    #[serde(default)]
     tools: Option<Vec<String>>,
     #[serde(default)]
     when: Option<Value>,
@@ -312,6 +314,10 @@ fn parse_task(raw: Value, label: &str) -> Result<TaskSpec, HarnessError> {
         })
         .transpose()?;
     let body = parse_tasks(raw.body, &format!("{label}: do"))?;
+    let command = raw
+        .command
+        .map(|value| task_command(value, label))
+        .transpose()?;
     Ok(TaskSpec {
         name: raw.name,
         description: raw.description,
@@ -340,10 +346,27 @@ fn parse_task(raw: Value, label: &str) -> Result<TaskSpec, HarnessError> {
         checkpoint: raw.checkpoint,
         use_import: raw.use_import,
         with: raw.with,
+        command,
         conversation: raw.conversation,
         vars: raw.vars,
         body,
     })
+}
+
+/// A task's `command`: an argv list, a script, or a command gate's object.
+fn task_command(value: Value, label: &str) -> Result<CommandGate, HarnessError> {
+    let where_ = format!("{label}: command");
+    let object = match value {
+        argv @ Value::Array(_) => serde_json::json!({ "command": argv }),
+        script @ Value::String(_) => serde_json::json!({ "run": script }),
+        object @ Value::Object(_) => object,
+        _ => {
+            return Err(HarnessError::Parse(format!(
+                "{where_}: an argv list, a script, or a command gate's object"
+            )))
+        }
+    };
+    decode(object, &where_)
 }
 
 /// Decodes, validates and lowers a workflow document into the step spec the
