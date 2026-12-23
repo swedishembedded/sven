@@ -90,6 +90,10 @@ impl SessionEntry {
             cache_hit_pct: 0,
             activity: None,
             goal: sven_session_store::read_goal(trajectory),
+            workspace_revision: sven_session_store::working_directory::workspace_revision(
+                trajectory,
+            )
+            .map(|(head, dirty)| sven_workspace::WorkspaceRevision { head, dirty }),
         }
     }
 
@@ -179,6 +183,13 @@ impl SessionEntry {
         };
         meta.apply_to_trajectory(&mut trajectory);
         sven_session_store::write_goal(&mut trajectory, self.goal.as_ref());
+        if let Some(revision) = &self.workspace_revision {
+            sven_session_store::working_directory::record_workspace_revision(
+                &mut trajectory,
+                &revision.head,
+                revision.dirty,
+            );
+        }
         trajectory
     }
 
@@ -348,5 +359,29 @@ mod tests {
         let resaved = entry.to_trajectory(&reopened, None, None);
         assert_eq!(result(&resaved).content, observed.content);
         assert_eq!(result(&resaved).raw_output(), observed.raw_output());
+    }
+
+    #[test]
+    fn a_saved_session_keeps_the_revision_its_directory_held_when_it_started() {
+        let mut entry = SessionEntry::new_blank("t");
+        entry.workspace_revision = Some(sven_workspace::WorkspaceRevision {
+            head: "a".repeat(40),
+            dirty: true,
+        });
+        let saved = entry.to_trajectory(&chat(&[Message::user("go")]), None, None);
+        assert_eq!(
+            sven_session_store::working_directory::workspace_revision(&saved),
+            Some(("a".repeat(40), true))
+        );
+        let reopened = SessionEntry::from_trajectory_into(&saved, entry.id.clone(), None, false);
+        assert_eq!(reopened.workspace_revision, entry.workspace_revision);
+
+        entry.workspace_revision = None;
+        let outside = entry.to_trajectory(&chat(&[Message::user("go")]), None, None);
+        assert_eq!(
+            sven_session_store::working_directory::workspace_revision(&outside),
+            None,
+            "outside a repository nothing is recorded"
+        );
     }
 }

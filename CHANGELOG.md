@@ -11,6 +11,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- Every saved session and every SDK trajectory records the revision its directory held when it started
+  (`extra.sven.workspace_revision`: the repository's HEAD commit and whether the working tree differed), read from git
+  with a timeout; none outside a git repository.
 - A step the headless runner streams while the turn runs (`--output-format jsonl`) holds each observation as the model
   was shown it; only the final trajectory used to.
 - A session the terminal saves records each observation as the model was shown it, with the tool's own output in

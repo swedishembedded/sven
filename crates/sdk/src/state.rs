@@ -72,6 +72,11 @@ pub struct AgentState {
     /// what replaced the history.
     #[serde(default)]
     pub(crate) rewrite_marks: Vec<RewriteMark>,
+    /// The revision the agent's working directory held when its first run
+    /// started (its repository's HEAD and whether the tree differed); `None`
+    /// outside a git repository, or for an agent that has not run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) workspace_revision: Option<sven_workspace::WorkspaceRevision>,
     /// The model's raw argument text, by call id, for tool calls whose
     /// arguments were not valid JSON (the history holds those calls with
     /// `{}`).
@@ -140,7 +145,7 @@ pub(crate) struct RunMarks {
 impl AgentState {
     /// The format this build writes.
     ///
-    /// Version 8 added where each request rewrote the conversation it extends; version 7 added what became of each call's result; version 6 added the skills the agent's calls loaded; version 5 added how long each tool call ran; version 4 added the record, the whole conversation the trajectory is
+    /// Version 8 added where each request rewrote the conversation it extends and the revision the working directory held when the agent first ran; version 7 added what became of each call's result; version 6 added the skills the agent's calls loaded; version 5 added how long each tool call ran; version 4 added the record, the whole conversation the trajectory is
     /// built from; version 3 added the account of each model request; version 2 added the gate decisions and memory retrievals of the agent's
     /// calls; version 1 added the format version itself, the event sequence and
     /// the parked run. Version 0 is every state written before: it has none of
@@ -168,6 +173,7 @@ impl AgentState {
             record: Vec::new(),
             compaction_marks: Vec::new(),
             rewrite_marks: Vec::new(),
+            workspace_revision: None,
             unparsed_arguments: BTreeMap::new(),
             gate_decisions: Vec::new(),
             memory_retrievals: Vec::new(),

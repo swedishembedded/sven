@@ -20,7 +20,7 @@ cost, per-tool
 wall time, and replies kept exactly as they arrived
 (`SampledReply`, `ContextRewritten{segment, cause}`), observation results as the
 model was shown them with failures marked, the directory each session
-worked in, and the digest of the prompt each request was served with what
+worked in and the revision it held, and the digest of the prompt each request was served with what
 rebuilds it (an opt-in strict validator checks it). Completion-token and
 turn caps are the run budget. Sven records; applications consume.
 
@@ -33,11 +33,13 @@ turn caps are the run budget. Sven records; applications consume.
 
 ## Not started (outside this release)
 
-- **A digest of the session's workspace.** Sessions name the directory they
-  worked in (`extra.sven.working_directory`) but not what it held, so two
-  sessions in one directory at different revisions look alike. A digest
-  needs a cheap, bounded source (the repository's HEAD where there is one)
-  rather than hashing the tree at every save.
+- **Served prompts of harness threads.** A harness run's plan thread and its
+  children record each request's prompt digest but not their
+  `context_rewritten` steps, so after a rewrite their prompts do not rebuild
+  and `validate_trajectory_strict` refuses them. Closing it: keep each
+  rewrite (with its `ReplacedSpan`) in the conversation store beside the
+  compactions, at its position in the thread's transcript, and file it in
+  `record_steps` as the agent's export does.
 - `Agent::trajectory()` embedding a run's children (collected by
   `ChildRecords`, exported only by harness runs).
 - File tools rooted in a given directory, so an application can run an agent

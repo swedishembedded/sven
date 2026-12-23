@@ -54,7 +54,45 @@ pub(crate) fn run_git_timed_pub(args: &[&str], dir: &Path) -> Option<String> {
     run_git_timed(args, dir)
 }
 
+/// The revision a workspace's contents are at, from a bounded source: the
+/// commit its repository's `HEAD` names and whether the working tree differs
+/// from it (any change `git status` reports, untracked files included).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct WorkspaceRevision {
+    /// The full id of the commit `HEAD` names.
+    pub head: String,
+    /// The working tree has changes `head` does not hold, so `head` alone does
+    /// not say what it held.
+    pub dirty: bool,
+}
+
+/// The revision of the git working tree holding `dir`, or `None` when `dir`
+/// is not in one, the repository has no commit, or git cannot answer within
+/// its timeout. Each git command is bounded by [`GIT_TIMEOUT`] and its output
+/// by [`GIT_OUTPUT_LIMIT`]; the repository's file-system monitor hook is not
+/// run. Never guessed: a status that cannot be read gives no revision.
+#[must_use]
+pub fn workspace_revision(dir: &Path) -> Option<WorkspaceRevision> {
+    let head = run_git_timed(&["rev-parse", "--verify", "HEAD"], dir)?;
+    if head.len() < 40 || !head.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let status = run_git_output(
+        &["-c", "core.fsmonitor=false", "status", "--porcelain"],
+        dir,
+    )?;
+    Some(WorkspaceRevision {
+        head,
+        dirty: !status.is_empty(),
+    })
+}
+
 fn run_git_timed(args: &[&str], dir: &Path) -> Option<String> {
+    run_git_output(args, dir).filter(|s| !s.is_empty())
+}
+
+/// The trimmed output of a successful git command in `dir`, possibly empty.
+fn run_git_output(args: &[&str], dir: &Path) -> Option<String> {
     use std::sync::mpsc;
     use std::thread;
 
@@ -75,12 +113,7 @@ fn run_git_timed(args: &[&str], dir: &Path) -> Option<String> {
         return None;
     }
     let raw = String::from_utf8_lossy(&output.stdout[..output.stdout.len().min(GIT_OUTPUT_LIMIT)]);
-    let s = raw.trim().to_string();
-    if s.is_empty() {
-        None
-    } else {
-        Some(s)
-    }
+    Some(raw.trim().to_string())
 }
 
 impl GitContext {

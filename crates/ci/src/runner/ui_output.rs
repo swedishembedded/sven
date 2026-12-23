@@ -75,6 +75,9 @@ pub(super) struct CiOutState {
     /// the exit code is still decided by `had_error` and the budget/timeout
     /// paths alone.
     outcome: OutcomeFold,
+    /// The revision the working directory held when the run started, as
+    /// `(head, dirty)`; `None` outside a git repository.
+    pub(super) workspace_revision: Option<(String, bool)>,
 }
 
 impl CiOutState {
@@ -104,6 +107,7 @@ impl CiOutState {
             assembler,
             ledger,
             outcome: OutcomeFold::default(),
+            workspace_revision: None,
         }
     }
 }
@@ -153,6 +157,13 @@ pub(super) fn write_trajectory(
     let mut meta = SvenSessionMeta::new(make_title(&state.prompt));
     meta.mode = Some(mode.to_string());
     meta.apply_to_trajectory(&mut trajectory);
+    if let Some((head, dirty)) = &state.workspace_revision {
+        sven_session_store::working_directory::record_workspace_revision(
+            &mut trajectory,
+            head,
+            *dirty,
+        );
+    }
 
     // A parked run has not concluded: `Waiting` concludes as unknown, so no
     // reward (not even 0.0, which would read back as a real failure) is
@@ -601,6 +612,7 @@ mod tests {
             assembler: StepAssembler::new(),
             ledger: LedgerOutput::default(),
             outcome: OutcomeFold::default(),
+            workspace_revision: None,
         }
     }
 

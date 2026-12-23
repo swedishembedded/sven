@@ -8,5 +8,6 @@
 //! others run beside it.
 
 mod identity;
+mod revision;
 mod skill_activation;
 mod skill_origin;

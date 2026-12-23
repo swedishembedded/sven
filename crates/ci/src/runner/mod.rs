@@ -573,6 +573,9 @@ impl CiRunner {
         // so `--trace PATH` on a fresh path creates the file on first write
         // rather than failing the run. (The CLI refuses a missing
         // `--load-trace` before it gets here: that flag only reads.)
+        // The revision the directory held when the session started: a loaded
+        // trace keeps its own.
+        let mut workspace_revision: Option<(String, bool)> = None;
         let (mut existing_steps, existing_session_id, existing_meta, loaded_subagents): (
             Vec<TraceStep>,
             Option<String>,
@@ -582,6 +585,8 @@ impl CiRunner {
             Some(tpath) if tpath.exists() => match trace_session::load_session_from(tpath) {
                 Ok(trajectory) => {
                     let meta = SvenSessionMeta::from_trajectory(&trajectory);
+                    workspace_revision =
+                        sven_session_store::working_directory::workspace_revision(&trajectory);
                     // Preserve embedded children across a resume: `flush_trace`
                     // below only ever rebuilds `subagent_trajectories` from
                     // *this run's* `completed_subagents`, so a loaded
@@ -602,6 +607,12 @@ impl CiRunner {
             _ => (Vec::new(), None, None, Vec::new()),
         };
         inflight::reopen(opts.load_trace.as_deref(), &mut existing_steps);
+        if existing_meta.is_none() {
+            workspace_revision = std::env::current_dir()
+                .ok()
+                .and_then(|dir| sven_workspace::workspace_revision(&dir))
+                .map(|r| (r.head, r.dirty));
+        }
 
         // Resolve timeouts (CLI > config)
         // Frontmatter no longer carries timeout fields (removed in redesign).
@@ -811,6 +822,13 @@ impl CiRunner {
             meta.touch();
             meta.mode = Some(opts.mode.to_string());
             meta.apply_to_trajectory(&mut trajectory);
+            if let Some((head, dirty)) = &workspace_revision {
+                sven_session_store::working_directory::record_workspace_revision(
+                    &mut trajectory,
+                    head,
+                    *dirty,
+                );
+            }
             if let Some(outcome) = outcome {
                 apply_outcome_to_trajectory(&mut trajectory, outcome);
             }
@@ -1318,6 +1336,13 @@ impl CiRunner {
             meta.touch();
             meta.mode = Some(opts.mode.to_string());
             meta.apply_to_trajectory(&mut trajectory);
+            if let Some((head, dirty)) = &workspace_revision {
+                sven_session_store::working_directory::record_workspace_revision(
+                    &mut trajectory,
+                    head,
+                    *dirty,
+                );
+            }
             // Same document as `--output-trace` would have written, so it
             // carries the same conclusion stamp.
             apply_outcome_to_trajectory(&mut trajectory, &final_outcome);

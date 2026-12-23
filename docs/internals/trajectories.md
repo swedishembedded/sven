@@ -108,8 +108,19 @@ its tools were rooted in, as an absolute path. For the SDK that is the run's wor
 directory; the terminal and the headless runner record the process's working directory. An
 application that learns from many sessions keeps one project on one side of its evaluation
 by it. A session saved before the field existed reads back without it
-(`sven_session_store::working_directory`). No digest of the directory's contents is
-recorded.
+(`sven_session_store::working_directory`).
+
+What the directory held is `extra.sven.workspace_revision`: `{"head": "<commit id>", "dirty":
+<bool>}`, the commit its repository's HEAD named when the session started and whether the
+working tree differed from it (any change `git status` reports, untracked files included), so
+two sessions in one directory at different revisions are told apart; a `dirty` revision is not
+identified by its head alone. It is read from a bounded source, two git commands each with a
+timeout and a cap on what is read (`sven_workspace::workspace_revision`), never by hashing the
+tree, and taken once: by the SDK at an agent's first run (kept in its saved state), by the
+terminal when a session is created, by the headless runner when it starts (a continued trace
+keeps the one it loaded). A directory outside a git repository, a repository without a commit
+or a git that does not answer records none; nothing is guessed. A harness run's trajectory and a
+subagent's session record none.
 
 ## The prompt each request was served
 

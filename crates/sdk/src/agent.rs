@@ -427,6 +427,13 @@ impl Agent {
         // messages once it ends (see `take_history`).
         let seeded = self.state.history.len();
         self.state.ensure_record();
+        // What the directory held before the agent first acted in it.
+        if self.state.record.is_empty() && self.state.workspace_revision.is_none() {
+            self.state.workspace_revision = self
+                .engine
+                .working_directory()
+                .and_then(|dir| sven_workspace::workspace_revision(&dir));
+        }
         let record_base = self.state.record.len();
         if let Some(message) = prompt {
             self.state.push_message(message);

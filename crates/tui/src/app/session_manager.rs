@@ -140,6 +140,11 @@ pub(crate) struct SessionEntry {
     /// the person ([`sven_vocab::turn::HUMAN_ORIGIN`]) in a session of their
     /// own, none in a subagent's, whose turns its parent agent gives.
     pub later_origin: Option<&'static str>,
+    /// The revision the working directory held when the session started
+    /// (its repository's HEAD and whether the tree differed), recorded in
+    /// the saved session; `None` outside a git repository and for a
+    /// subagent's session.
+    pub workspace_revision: Option<sven_workspace::WorkspaceRevision>,
 }
 
 impl SessionEntry {
@@ -179,6 +184,8 @@ impl SessionEntry {
             cache_hit_pct: 0,
             activity: None,
             goal: None,
+            workspace_revision: sven_session_store::working_directory::current()
+                .and_then(|dir| sven_workspace::workspace_revision(std::path::Path::new(&dir))),
         }
     }
 
@@ -384,6 +391,8 @@ fn session_entry_from_unified(
         cache_hit_pct: 0,
         activity: None,
         goal: None,
+        // Read with the rest of the trajectory when it is opened.
+        workspace_revision: None,
     }
 }
 

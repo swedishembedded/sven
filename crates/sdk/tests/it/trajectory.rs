@@ -127,4 +127,51 @@ async fn a_trajectory_names_the_directory_the_agent_worked_in() {
         .as_ref()
         .and_then(|e| e["sven"]["working_directory"].as_str());
     assert_eq!(recorded, Some(canonical.to_string_lossy().as_ref()));
+    assert_eq!(
+        sven_session_store::working_directory::workspace_revision(&trajectory),
+        None,
+        "a directory outside a repository has no revision, never a made-up one"
+    );
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "git {args:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+/// Two sessions in one directory at different revisions are told apart: the
+/// trajectory records the commit the repository's HEAD named when the agent
+/// first ran and whether the tree differed from it, and keeps it across runs.
+#[tokio::test]
+async fn a_trajectory_names_the_revision_its_directory_held_when_the_agent_started() {
+    let root = tempfile::tempdir().expect("a project");
+    git(root.path(), &["init", "-q"]);
+    std::fs::write(root.path().join("f"), "x").unwrap();
+    git(root.path(), &["add", "f"]);
+    git(root.path(), &["commit", "-q", "-m", "c"]);
+    let head = git(root.path(), &["rev-parse", "HEAD"]);
+    std::fs::write(root.path().join("f"), "edited").unwrap();
+    let engine = sven_sdk::Engine::builder()
+        .model_provider(Arc::new(ScriptedMockProvider::new(vec![
+            vec![ResponseEvent::TextDelta("ok".into()), ResponseEvent::Done],
+            vec![ResponseEvent::TextDelta("ok".into()), ResponseEvent::Done],
+        ])))
+        .project_root(root.path())
+        .build()
+        .expect("an engine builds");
+    let mut agent = engine.agent("agent");
+    agent.send("go").await.expect("an outcome");
+    git(root.path(), &["commit", "-q", "-am", "later"]);
+    agent.send("again").await.expect("an outcome");
+    assert_eq!(
+        sven_session_store::working_directory::workspace_revision(&agent.trajectory()),
+        Some((head, true)),
+        "the revision when the agent first ran"
+    );
 }

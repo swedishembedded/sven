@@ -269,6 +269,11 @@ impl RuntimeRunner {
             assembler,
             LedgerOutput::new(opts.token_ledger),
         );
+        // What the directory held before the agent acted in it.
+        state.workspace_revision = std::env::current_dir()
+            .ok()
+            .and_then(|dir| sven_workspace::workspace_revision(&dir))
+            .map(|r| (r.head, r.dirty));
 
         // The step banner goes to stderr immediately; the `## User`
         // conversation section on stdout is written lazily (see

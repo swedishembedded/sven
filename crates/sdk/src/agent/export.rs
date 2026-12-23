@@ -128,6 +128,13 @@ impl Agent {
                 &directory,
             );
         }
+        if let Some(revision) = &self.state.workspace_revision {
+            sven_session_store::working_directory::record_workspace_revision(
+                &mut trajectory,
+                &revision.head,
+                revision.dirty,
+            );
+        }
         trajectory.final_metrics = sven_session_store::step_request::totals(
             self.state
                 .requests

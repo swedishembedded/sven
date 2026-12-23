@@ -310,6 +310,7 @@ impl App {
             // The chat view omits copied-context steps: carry them on the
             // entry so the next save doesn't delete them from the file.
             entry.copied_context_steps = refreshed.copied_context_steps;
+            entry.workspace_revision = refreshed.workspace_revision;
             // Restore persisted usage only when the entry has no live data yet
             // (i.e. this session has never been active in this process run).
             if entry.total_output_tokens == 0 && entry.total_cost_usd == 0.0 {

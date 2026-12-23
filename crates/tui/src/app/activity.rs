@@ -83,6 +83,7 @@ impl SessionEntry {
             cache_hit_pct: 0,
             activity: None,
             goal: None,
+            workspace_revision: None,
         }
     }
 
