@@ -342,6 +342,19 @@ async fn execute_observed(
             progress(&record);
         }
     }
+    // What the run published just before it ended is still queued: the last
+    // tool's end, say. It is told like everything before it, never dropped
+    // because the run finished first.
+    if let Some(events) = events.as_mut() {
+        while let Ok(event) = events.try_recv() {
+            if let Some(activity) = activity {
+                activity(&event);
+            }
+            if let Some(control) = &control {
+                control.publish(&event);
+            }
+        }
+    }
     if let Some(control) = control.as_mut() {
         control.ended();
     }
