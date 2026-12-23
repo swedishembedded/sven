@@ -51,4 +51,6 @@ pub struct Lowering {
     pub source_map: BTreeMap<String, SourceRef>,
     /// The tasks declared `retry: never`.
     pub no_retry: std::collections::BTreeSet<String>,
+    /// The digest of each authored task's definition, by task name.
+    pub task_digests: BTreeMap<String, String>,
 }

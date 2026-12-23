@@ -67,6 +67,11 @@ pub struct HarnessPlan {
     /// not resumed into it.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub no_retry: std::collections::BTreeSet<String>,
+    /// The digest of each authored task's definition, by task name (its
+    /// stable id). Derived from the same document as the steps, so it is
+    /// left out of [`Self::digest`], which keeps the value it always had.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub task_digests: std::collections::BTreeMap<String, String>,
     /// The steps, in canonical (sorted) order.
     pub steps: std::collections::BTreeMap<String, PlanStep>,
     /// Lowercase hex SHA-256 of the canonical form.
@@ -352,6 +357,64 @@ pub enum PlanPrimitive {
     },
 }
 
+/// A step's way out: the step it leads to and which outcome takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanEdge<'a> {
+    /// The successor step.
+    pub to: &'a str,
+    /// The outcome that takes this edge (`true`, `passes`, `body`, ...);
+    /// empty for an unconditional one.
+    pub label: &'static str,
+}
+
+impl PlanPrimitive {
+    /// Every edge out of the step, in the order the runtime prefers them.
+    #[must_use]
+    pub fn edges(&self) -> Vec<PlanEdge<'_>> {
+        fn edge<'a>(to: &'a str, label: &'static str) -> PlanEdge<'a> {
+            PlanEdge { to, label }
+        }
+        match self {
+            Self::Predict { then, .. }
+            | Self::Agent { then, .. }
+            | Self::Verify { then, .. }
+            | Self::Assign { then, .. }
+            | Self::Delegate { then, .. }
+            | Self::Publish { then, .. } => vec![edge(then, "")],
+            Self::Branch {
+                when_true,
+                when_false,
+                ..
+            } => vec![edge(when_true, "true"), edge(when_false, "false")],
+            Self::Gate { then, on_fail, .. } => vec![edge(then, "passes"), edge(on_fail, "fails")],
+            Self::Iterate {
+                body,
+                then,
+                on_exhausted,
+                ..
+            } => [(body, "body"), (then, "done"), (on_exhausted, "exhausted")]
+                .into_iter()
+                .filter(|(id, _)| !id.is_empty())
+                .map(|(id, label)| edge(id, label))
+                .collect(),
+            Self::Return { .. } | Self::Fail { .. } => Vec::new(),
+        }
+    }
+
+    /// The primitive's name in the plan language (`agent`, `gate`, ...).
+    #[must_use]
+    pub fn word(&self) -> String {
+        serde_json::to_value(self)
+            .ok()
+            .and_then(|v| {
+                v.get("kind")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_default()
+    }
+}
+
 impl HarnessPlan {
     /// The step for `id`, if it exists.
     #[must_use]
@@ -427,6 +490,35 @@ impl HarnessPlan {
             .collect()
     }
 
+    /// The steps reachable from the entry in breadth-first order, then any
+    /// unreachable ones (a plan may keep them) in id order.
+    #[must_use]
+    pub fn walk_order(&self) -> Vec<&str> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut order = Vec::new();
+        let mut queue = std::collections::VecDeque::from([self.entry.as_str()]);
+        while let Some(id) = queue.pop_front() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(step) = self.step(id) else { continue };
+            order.push(id);
+            queue.extend(
+                step.primitive
+                    .edges()
+                    .into_iter()
+                    .filter_map(|e| self.steps.get_key_value(e.to).map(|(key, _)| key.as_str())),
+            );
+        }
+        order.extend(
+            self.steps
+                .keys()
+                .map(String::as_str)
+                .filter(|id| !seen.contains(id)),
+        );
+        order
+    }
+
     /// Computes the canonical digest of a plan-shaped value: canonical JSON
     /// (sorted keys - `serde_json` with the `preserve_order` feature off is
     /// a `BTreeMap` under the hood) over a tagged envelope.
@@ -499,6 +591,11 @@ pub fn compile(spec: &HarnessSpec) -> HarnessPlan {
             .as_ref()
             .map(|l| l.no_retry.clone())
             .unwrap_or_default(),
+        task_digests: spec
+            .lowering
+            .as_ref()
+            .map(|l| l.task_digests.clone())
+            .unwrap_or_default(),
         steps,
         // Placeholder, replaced below.
         digest: String::new(),
@@ -511,10 +608,11 @@ pub fn compile(spec: &HarnessSpec) -> HarnessPlan {
 /// (self-referential) digest field itself.
 #[must_use]
 pub fn canonical_digest_of_plan(plan: &HarnessPlan) -> String {
-    // Serialize the plan with the digest field dropped.
+    // Serialize the plan with the digest and the task digests dropped.
     let mut value = serde_json::to_value(plan).unwrap_or(serde_json::Value::Null);
     if let serde_json::Value::Object(map) = &mut value {
         map.remove("digest");
+        map.remove("task_digests");
     }
     HarnessPlan::digest_of_value(&value)
 }

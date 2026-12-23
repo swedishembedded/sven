@@ -14,12 +14,12 @@
 //! agent job does before it runs then you can procure our services by
 //! sending an email to info@swedishembedded.com.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
 use serde_json::Value;
-use sven_harness_spec::{HarnessPlan, PlanPrimitive, SourceRef};
+use sven_harness_spec::{HarnessPlan, SourceRef};
 
 use super::error::HarnessError;
 use super::source::Source;
@@ -31,6 +31,8 @@ pub(super) struct CompiledHarness {
     pub plan: HarnessPlan,
     /// The bundle's content digest, when the document is a bundle.
     pub bundle_digest: Option<String>,
+    /// The revision it was compiled from.
+    pub bundle: sven_harness_spec::HarnessBundle,
 }
 
 /// Compiles the main document of the harness at `path` without running it.
@@ -44,6 +46,7 @@ pub(super) fn compile(path: &Path) -> Result<CompiledHarness, HarnessError> {
     Ok(CompiledHarness {
         plan: source.plan,
         bundle_digest: source.bundle_digest,
+        bundle: source.bundle,
     })
 }
 
@@ -56,94 +59,11 @@ pub(super) enum GraphFormat {
     Mermaid,
 }
 
-/// A step's way out: the step it leads to and which outcome takes it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Edge {
-    /// The successor step.
-    pub to: String,
-    /// The outcome that takes this edge; empty for an unconditional one.
-    pub label: &'static str,
-}
-
-fn edge(to: &str, label: &'static str) -> Edge {
-    Edge {
-        to: to.to_string(),
-        label,
-    }
-}
-
-/// Every edge out of `primitive`, in the order the runtime prefers them.
-pub(super) fn edges(primitive: &PlanPrimitive) -> Vec<Edge> {
-    use PlanPrimitive::{
-        Agent, Assign, Branch, Delegate, Fail, Gate, Iterate, Predict, Publish, Return, Verify,
-    };
-    match primitive {
-        Predict { then, .. }
-        | Agent { then, .. }
-        | Verify { then, .. }
-        | Assign { then, .. }
-        | Delegate { then, .. }
-        | Publish { then, .. } => vec![edge(then, "")],
-        Branch {
-            when_true,
-            when_false,
-            ..
-        } => vec![edge(when_true, "true"), edge(when_false, "false")],
-        Gate { then, on_fail, .. } => vec![edge(then, "passes"), edge(on_fail, "fails")],
-        Iterate {
-            body,
-            then,
-            on_exhausted,
-            ..
-        } => [(body, "body"), (then, "done"), (on_exhausted, "exhausted")]
-            .into_iter()
-            .filter(|(id, _)| !id.is_empty())
-            .map(|(id, label)| edge(id, label))
-            .collect(),
-        Return { .. } | Fail { .. } => Vec::new(),
-    }
-}
-
-/// The primitive's name in the plan language (`agent`, `gate`, ...).
-pub(super) fn primitive_word(primitive: &PlanPrimitive) -> String {
-    serde_json::to_value(primitive)
-        .ok()
-        .and_then(|v| v.get("kind").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_default()
-}
-
-/// The steps reachable from the entry in breadth-first order, then any
-/// unreachable ones (a plan may keep them) in id order.
-pub(super) fn walk_order(plan: &HarnessPlan) -> Vec<&str> {
-    let mut seen = BTreeSet::new();
-    let mut order = Vec::new();
-    let mut queue = VecDeque::from([plan.entry.as_str()]);
-    while let Some(id) = queue.pop_front() {
-        if !seen.insert(id) {
-            continue;
-        }
-        let Some(step) = plan.step(id) else { continue };
-        order.push(id);
-        queue.extend(
-            edges(&step.primitive)
-                .into_iter()
-                .filter_map(|e| plan.steps.get_key_value(&e.to).map(|(key, _)| key.as_str())),
-        );
-    }
-    order.extend(
-        plan.steps
-            .keys()
-            .map(String::as_str)
-            .filter(|id| !seen.contains(id)),
-    );
-    order
-}
-
 /// A plan as a graph in `format`. A version 2 plan's steps are grouped by
 /// authored task and labelled by role, check and attempt.
 #[must_use]
 pub(super) fn graph(plan: &HarnessPlan, format: GraphFormat) -> String {
-    let order = walk_order(plan);
+    let order = plan.walk_order();
     let mut tasks: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut loose = Vec::new();
     for id in &order {
@@ -162,7 +82,7 @@ pub(super) fn graph(plan: &HarnessPlan, format: GraphFormat) -> String {
 fn caption(plan: &HarnessPlan, id: &str) -> String {
     let primitive = plan
         .step(id)
-        .map(|s| primitive_word(&s.primitive))
+        .map(|s| s.primitive.word())
         .unwrap_or_default();
     match plan.source_map.get(id) {
         Some(origin) => format!("{} ({primitive})\n{id}", origin_words(origin)),
@@ -182,7 +102,7 @@ fn dot(plan: &HarnessPlan, tasks: &BTreeMap<&str, Vec<&str>>, loose: &[&str]) ->
     let node = |id: &str| {
         let primitive = plan
             .step(id)
-            .map(|s| primitive_word(&s.primitive))
+            .map(|s| s.primitive.word())
             .unwrap_or_default();
         let shape = match primitive.as_str() {
             "branch" => "diamond",
@@ -213,15 +133,15 @@ fn dot(plan: &HarnessPlan, tasks: &BTreeMap<&str, Vec<&str>>, loose: &[&str]) ->
         let _ = writeln!(out, "  {}", node(id));
     }
     for (id, step) in &plan.steps {
-        for e in edges(&step.primitive) {
+        for e in step.primitive.edges() {
             if e.label.is_empty() {
-                let _ = writeln!(out, "  {} -> {};", quote(id), quote(&e.to));
+                let _ = writeln!(out, "  {} -> {};", quote(id), quote(e.to));
             } else {
                 let _ = writeln!(
                     out,
                     "  {} -> {} [label={}];",
                     quote(id),
-                    quote(&e.to),
+                    quote(e.to),
                     quote(e.label)
                 );
             }
@@ -244,7 +164,7 @@ fn mermaid(plan: &HarnessPlan, tasks: &BTreeMap<&str, Vec<&str>>, loose: &[&str]
     let node = |id: &str| {
         let primitive = plan
             .step(id)
-            .map(|s| primitive_word(&s.primitive))
+            .map(|s| s.primitive.word())
             .unwrap_or_default();
         let label = caption(plan, id)
             .replace('"', "#quot;")
@@ -275,11 +195,11 @@ fn mermaid(plan: &HarnessPlan, tasks: &BTreeMap<&str, Vec<&str>>, loose: &[&str]
         let _ = writeln!(out, "  {}", node(id));
     }
     for (id, step) in &plan.steps {
-        for e in edges(&step.primitive) {
+        for e in step.primitive.edges() {
             if e.label.is_empty() {
-                let _ = writeln!(out, "  {} --> {}", ident(id), ident(&e.to));
+                let _ = writeln!(out, "  {} --> {}", ident(id), ident(e.to));
             } else {
-                let _ = writeln!(out, "  {} -->|{}| {}", ident(id), e.label, ident(&e.to));
+                let _ = writeln!(out, "  {} -->|{}| {}", ident(id), e.label, ident(e.to));
             }
         }
     }
@@ -327,7 +247,7 @@ fn describe(plan: &HarnessPlan, id: &str) -> String {
         return String::new();
     };
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(first_line);
-    match primitive_word(&step.primitive).as_str() {
+    match step.primitive.word().as_str() {
         "gate" => {
             let commands: Vec<String> = value
                 .get("steps")
@@ -435,12 +355,12 @@ pub(super) fn explain_plan(plan: &HarnessPlan) -> String {
     let mut out = header(plan);
     if plan.source_map.is_empty() {
         out.push_str("  steps, in the order a run reaches them:\n");
-        for id in walk_order(plan) {
+        for id in plan.walk_order() {
             let _ = writeln!(out, "    {id}: {}", describe(plan, id));
         }
         return out;
     }
-    let order = walk_order(plan);
+    let order = plan.walk_order();
     let mut tasks: Vec<&str> = Vec::new();
     for id in &order {
         if let Some(task) = plan.source_map.get(*id).and_then(|s| s.task.as_deref()) {
@@ -530,10 +450,7 @@ fn explain_success(plan: &HarnessPlan, order: &[&str], out: &mut String) {
             .into_iter()
             .filter(|(_, origin)| origin.check.as_deref() == Some(check))
             .map(|(id, _)| id)
-            .find(|id| {
-                plan.step(id)
-                    .is_some_and(|s| primitive_word(&s.primitive) == "gate")
-            });
+            .find(|id| plan.step(id).is_some_and(|s| s.primitive.word() == "gate"));
         let _ = writeln!(
             out,
             "  {check}: {}",
@@ -557,7 +474,7 @@ pub(super) fn explain_step(plan: &HarnessPlan, id: &str) -> Result<String, Harne
             known.join(", ")
         )));
     };
-    let mut out = format!("{id} ({})\n", primitive_word(&step.primitive));
+    let mut out = format!("{id} ({})\n", step.primitive.word());
     if let Some(origin) = plan.source_map.get(id) {
         let mut line = String::new();
         if let Some(task) = &origin.task {
@@ -589,14 +506,14 @@ pub(super) fn explain_step(plan: &HarnessPlan, id: &str) -> Result<String, Harne
         let _ = writeln!(out, "  {line}");
     }
     let _ = writeln!(out, "  {}", describe(plan, id));
-    for e in edges(&step.primitive) {
+    for e in step.primitive.edges() {
         let label = if e.label.is_empty() { "then" } else { e.label };
         let _ = writeln!(out, "  {label} -> {}", e.to);
     }
     let entered_from: Vec<&str> = plan
         .steps
         .iter()
-        .filter(|(_, s)| edges(&s.primitive).iter().any(|e| e.to == id))
+        .filter(|(_, s)| s.primitive.edges().iter().any(|e| e.to == id))
         .map(|(from, _)| from.as_str())
         .collect();
     if id == plan.entry {

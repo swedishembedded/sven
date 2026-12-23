@@ -118,7 +118,7 @@ pub(crate) async fn run_harness_command(command: &HarnessCommands) -> i32 {
             checkpoint,
             json,
         } => views::status(path, checkpoint, *json),
-        HarnessCommands::Schema { path } => inspect::schema(path.as_deref()),
+        HarnessCommands::Schema { path, plan_view } => inspect::schema(path.as_deref(), *plan_view),
         HarnessCommands::Run { path, run } => exec::run(path, run).await,
         HarnessCommands::Resume {
             path,

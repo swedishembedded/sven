@@ -17,7 +17,6 @@ use serde_json::{json, Map, Value};
 use sven_harness_spec::{IOType, InputValue, PlanPrimitive};
 
 use super::error::HarnessError;
-use super::plan_view::{edges, primitive_word};
 use super::source::Source;
 use super::{kit, print_json, usage, Failure, Outcome};
 
@@ -69,10 +68,14 @@ pub(super) fn inspect(path: &Path, json: bool) -> Outcome {
     }
 }
 
-/// Prints the document JSON Schema, or the input/output contract of the
-/// harness at `path`.
-pub(super) fn schema(path: Option<&Path>) -> Outcome {
+/// Prints the document JSON Schema, the plan view's, or the input/output
+/// contract of the harness at `path`.
+pub(super) fn schema(path: Option<&Path>, plan_view: bool) -> Outcome {
     match path {
+        None if plan_view => println!(
+            "{}",
+            sven_harness_spec::plan_view::PLAN_VIEW_SCHEMA.trim_end()
+        ),
         None => println!("{}", sven_harness_spec::DOCUMENT_SCHEMA.trim_end()),
         Some(path) => {
             let contract = io_contract(path).map_err(|e| match e {
@@ -209,7 +212,7 @@ fn inspect_report(path: &Path) -> Result<InspectReport, HarnessError> {
         .values()
         .map(|step| StepInfo {
             id: step.id.clone(),
-            primitive: primitive_word(&step.primitive),
+            primitive: step.primitive.word(),
             successors: successors(&step.primitive),
         })
         .collect();
@@ -228,7 +231,11 @@ fn inspect_report(path: &Path) -> Result<InspectReport, HarnessError> {
 }
 
 fn successors(primitive: &PlanPrimitive) -> Vec<String> {
-    edges(primitive).into_iter().map(|e| e.to).collect()
+    primitive
+        .edges()
+        .into_iter()
+        .map(|e| e.to.to_string())
+        .collect()
 }
 
 fn type_words(declared: Option<&BTreeMap<String, InputValue>>) -> BTreeMap<String, String> {

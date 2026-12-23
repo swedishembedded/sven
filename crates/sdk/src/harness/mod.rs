@@ -75,6 +75,23 @@ pub fn compile_harness(yaml: &str) -> Result<HarnessPlan, CallError> {
     sven_harness_spec::compile_str(yaml).map_err(|e| CallError::Precondition(e.to_string()))
 }
 
+/// The plan view of a revision: its compiled graph in the author's units
+/// (tasks, checks, repairs, loops, imports, publications) with stable ids,
+/// execution edges, data bindings, per-task definition digests and where each
+/// node is written. It is what a client draws instead of reading YAML; its
+/// JSON Schema is [`harness_plan::PLAN_VIEW_SCHEMA`](crate::harness_plan::PLAN_VIEW_SCHEMA).
+///
+/// # Errors
+///
+/// [`CallError::Precondition`] naming the parse, validation or compile
+/// failure of the revision.
+pub fn harness_plan_view(
+    bundle: &HarnessBundle,
+) -> Result<sven_harness_spec::plan_view::PlanView, CallError> {
+    sven_harness_spec::plan_view::plan_view(bundle)
+        .map_err(|e| CallError::Precondition(e.to_string()))
+}
+
 impl Engine {
     /// Loads a harness from a YAML file and registers it on this engine.
     ///

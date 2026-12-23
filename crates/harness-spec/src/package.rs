@@ -181,6 +181,7 @@ impl Walk<'_> {
                 .flatten()
                 .map(|c| c.as_str().to_string())
                 .collect(),
+            digest: plan.digest.clone(),
         };
         self.done.insert(path.to_string(), interface.clone());
         self.plans.push((path.to_string(), plan));

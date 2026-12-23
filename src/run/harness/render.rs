@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 use serde_json::Value;
 use sven_harness_spec::{HarnessPlan, Path, PlanPrimitive, Template};
 
-use super::plan_view::{origin_words, primitive_word, walk_order};
+use super::plan_view::origin_words;
 
 /// The value of an `inputs.` path in `inputs`, if the run would have one.
 fn input_value(inputs: &Value, path: &Path) -> Option<Value> {
@@ -88,7 +88,7 @@ pub(super) fn render_step(
         }
         _ => return None,
     }
-    let mut heading = format!("{id} ({})", primitive_word(&step.primitive));
+    let mut heading = format!("{id} ({})", step.primitive.word());
     if let Some(origin) = plan.source_map.get(id) {
         if let Some(task) = &origin.task {
             let _ = write!(heading, ", task {task}");
@@ -102,7 +102,7 @@ pub(super) fn render_step(
 #[must_use]
 pub(super) fn render_prompts(plan: &HarnessPlan, inputs: &Value, limit: usize) -> String {
     let mut out = String::new();
-    for id in walk_order(plan) {
+    for id in plan.walk_order() {
         if let Some(text) = render_step(plan, id, inputs, limit) {
             let _ = writeln!(out, "{text}");
         }

@@ -793,6 +793,7 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
                 .filter(|t| t.retry == Some(crate::workflow::RetryPolicy::Never))
                 .map(|t| t.name.clone())
                 .collect(),
+            task_digests: std::collections::BTreeMap::new(),
         }),
     })
 }

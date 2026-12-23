@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PlanView",
+  "description": "A compiled revision, as clients draw it.",
+  "type": "object",
+  "properties": {
+    "bindings": {
+      "description": "What reads what: inputs, variables and task outputs into tasks and\ndeclared outputs.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Binding"
+      }
+    },
+    "bundle_digest": {
+      "description": "The digest of the revision: the main document, its imports and its\nresources.",
+      "type": "string"
+    },
+    "description": {
+      "description": "The workflow's description, when it has one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "edges": {
+      "description": "The ways a run moves from one node to another.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ExecutionEdge"
+      }
+    },
+    "entry": {
+      "description": "The node a run starts in.",
+      "type": "string"
+    },
+    "format": {
+      "description": "Always [`PLAN_VIEW_FORMAT`].",
+      "type": "string"
+    },
+    "inputs": {
+      "description": "The declared inputs, by name order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Field"
+      }
+    },
+    "name": {
+      "description": "The workflow's name.",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "Every node: the top-level tasks in document order, each followed by\nits descendants, then the success node.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Node"
+      }
+    },
+    "outputs": {
+      "description": "The declared outputs, by name order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Field"
+      }
+    },
+    "plan_digest": {
+      "description": "The digest of the compiled main plan.",
+      "type": "string"
+    },
+    "variables": {
+      "description": "The run variables, by name order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Field"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "name",
+    "plan_digest",
+    "bundle_digest",
+    "entry",
+    "inputs",
+    "outputs",
+    "variables",
+    "nodes",
+    "edges",
+    "bindings"
+  ],
+  "$defs": {
+    "Binding": {
+      "description": "A value one place reads from another.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "What is read: a task id, `$input/<name>` or `$variable/<name>`.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The path as written (`tasks.plan.output.goal`, `inputs.repo`).",
+          "type": "string"
+        },
+        "to": {
+          "description": "What reads it: a task id, `$output/<name>`, or `$variable/<name>` for\na task that may set the variable.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "path"
+      ]
+    },
+    "ExecutionEdge": {
+      "description": "A way a run moves from one node to another.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The node it leaves.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The outcome that takes it: `passes`, `fails`, `true`, `false`,\n`body`, `done`, `exhausted`; empty for an unconditional one.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The node it enters.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "Field": {
+      "description": "A declared input, output or variable.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "description": "What it is for.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "required": {
+          "description": "Whether a run must be given it (inputs only).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "Its type: `string`, `number`, `boolean`, `json` or `file`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type"
+      ]
+    },
+    "ImportRef": {
+      "description": "The workflow a `use` task runs.",
+      "type": "object",
+      "properties": {
+        "alias": {
+          "description": "The alias in `imports:`.",
+          "type": "string"
+        },
+        "harness": {
+          "description": "The imported workflow's name.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The path as written.",
+          "type": "string"
+        },
+        "plan_digest": {
+          "description": "The digest of its compiled plan.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "alias",
+        "path",
+        "harness",
+        "plan_digest"
+      ]
+    },
+    "Node": {
+      "description": "One unit of the graph.",
+      "type": "object",
+      "properties": {
+        "children": {
+          "description": "The ids of the nodes it holds, in the order a run reaches them.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "definition": {
+          "description": "The definition as written, as JSON: a task's own keys without its\n`do:` body, a named gate's definition, a task's `repair` block or its\n`publish` list."
+        },
+        "digest": {
+          "description": "The digest of an authored task's definition (task nodes only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Stable id: a task's name; `<task>/check/<check>`, `<task>/repair` or\n`<task>/publish` under a task; [`START_NODE`], [`SUCCESS_NODE`] and\n`$success/check/<check>` for the workflow's own.",
+          "type": "string"
+        },
+        "import": {
+          "description": "For a `use` task: the alias, the imported workflow's name and the\ndigest of its plan.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImportRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "description": "What it is.",
+          "$ref": "#/$defs/NodeKind"
+        },
+        "parent": {
+          "description": "The id of the node that holds it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "description": "For a check: whether a failure fails its task (`false` for a check\nthat is only recorded).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Where it is written in the main document.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceLocation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "steps": {
+          "description": "The ids of the compiled steps it stands for, in the order a run\nreaches them.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "steps"
+      ]
+    },
+    "NodeKind": {
+      "description": "What a node is.",
+      "oneOf": [
+        {
+          "description": "A task whose agent works with tools.",
+          "type": "string",
+          "const": "agent"
+        },
+        {
+          "description": "A single model turn with no tools (`model_only`).",
+          "type": "string",
+          "const": "model"
+        },
+        {
+          "description": "A task that runs an imported workflow (`use`).",
+          "type": "string",
+          "const": "use"
+        },
+        {
+          "description": "A task repeated once per item of a collection (`for_each`).",
+          "type": "string",
+          "const": "for_each"
+        },
+        {
+          "description": "A task repeated until a metric holds (`until`).",
+          "type": "string",
+          "const": "until"
+        },
+        {
+          "description": "A check: a gate, file or metric that decides whether its parent\nsucceeded.",
+          "type": "string",
+          "const": "check"
+        },
+        {
+          "description": "The repair turns a failed check of its parent earns.",
+          "type": "string",
+          "const": "repair"
+        },
+        {
+          "description": "The files its parent hands the host when it finishes.",
+          "type": "string",
+          "const": "publish"
+        },
+        {
+          "description": "What runs before the first task.",
+          "type": "string",
+          "const": "start"
+        },
+        {
+          "description": "The workflow's success condition and the run's completion.",
+          "type": "string",
+          "const": "success"
+        }
+      ]
+    },
+    "SourceLocation": {
+      "description": "Where a node is written.",
+      "type": "object",
+      "properties": {
+        "line": {
+          "description": "The 1-based line of the main document where it starts, when it can be\nfound.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "path": {
+          "description": "The key path the edit operations address it by (`tasks.implement`,\n`gates.test`, `tasks.implement.repair`).",
+          "type": "string"
+        },
+        "pointer": {
+          "description": "The JSON Pointer of the same place in the document's JSON form\n(`/workflow/1`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "pointer"
+      ]
+    }
+  }
+}

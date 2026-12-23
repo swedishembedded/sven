@@ -408,6 +408,42 @@ order or whitespace and changes when the program's meaning does. A bundle's
 digest additionally covers the digest of every import. Runs, checkpoints and
 recordings pin these digests, and a mismatch is refused, never reinterpreted.
 
+Every authored task, a loop body's included, is identified by its `name`,
+which is unique in the document and stable across reordering and
+reformatting. The plan's `task_digests` give, by task name, the digest of the
+task's definition (format `harness-task/1`): its own keys as written,
+including the tasks of its `do:` body, the `agent` block, each gate and
+variable it names, and for a `use` task the plan digest of the workflow it
+imports, in canonical JSON. Inserting, moving or changing another task leaves
+it as it was, so a later revision tells which tasks are unchanged by
+comparing digests. What a task reads from earlier tasks is not part of its
+definition; the plan view lists those reads as bindings. The task digests are
+derived from the same document as the steps and are left out of the plan
+digest, which is what earlier releases computed.
+
+### The plan view
+
+`sven harness compile PATH --format plan-view` and the SDK's
+`harness_plan_view(&bundle)` give a compiled revision as the graph a client
+draws, so no client reads YAML. It is JSON (`format: sven-plan-view/1`) whose
+schema `sven harness schema --plan-view` prints
+(`crates/harness-spec/schema/plan-view.schema.json`, held equal to the types
+by a test; `make generate/harness/plan-view-schema` rewrites it).
+
+| Field | |
+|---|---|
+| `name`, `description`, `plan_digest`, `bundle_digest`, `entry` | the revision and the node a run starts in |
+| `inputs`, `outputs`, `variables` | the declared fields: `name`, `type`, `required` (inputs), `description` |
+| `nodes` | one per unit: `agent`, `model` (`model_only`), `use`, `for_each`, `until` tasks; under a task its `check` nodes (`<task>/check/<check>`, `required: false` for a recorded-only check), its `repair` (`<task>/repair`) and `publish` (`<task>/publish`); `$start` (the system message chosen before the first task) and `$success` with the workflow's own checks (`$success/check/<gate>`) |
+| `nodes[].parent`, `children` | the hierarchy: a loop holds its `do:` tasks, a task its checks, repair and publication |
+| `nodes[].digest` | a task's definition digest (above) |
+| `nodes[].source` | where it is written: the key `path` the edit operations take (`tasks.implement`, `gates.test`), its JSON Pointer and, for a task written in block style, its line |
+| `nodes[].import` | a `use` task's alias, path, imported workflow name and plan digest |
+| `nodes[].definition` | the definition as written, as JSON (a task without its `do:` body, a gate, a `repair` block, a `publish` list) |
+| `nodes[].steps` | the compiled steps the node stands for; every step belongs to exactly one node |
+| `edges` | execution: the plan's step edges between nodes, labelled with the outcome that takes them (`passes`, `fails`, `body`, `done`, ...) |
+| `bindings` | data: `{from, to, path}` for each input (`$input/<name>`), variable (`$variable/<name>`) and task output a task or a declared output (`$output/<name>`) reads, and each variable a task may set |
+
 ### Imports (`imports:` and `use:`)
 
 A workflow can run another as one of its tasks:
@@ -868,6 +904,7 @@ assert_eq!(replay.trace, outcome.trace);
 
 | Item | |
 |------|--|
+| `compile_harness(yaml)`, `harness_plan_view(&bundle)` | compile a document offline; the [plan view](#the-plan-view) of a revision (`harness_plan::HarnessBundle`) |
 | `Engine::load_harness(path)`, `load_harness_from_str(yaml)` | parse, validate, compile offline and register under the plan's name; a document or a bundle (top-level `document` and `imports`); a duplicate name is refused |
 | `Harness::{name, digest, plan, validate_inputs}` | the compiled plan (`sven_sdk::harness_plan`) and an input check |
 | `Harness::start(inputs)` | a `HarnessRun`; inputs are checked against the plan first |

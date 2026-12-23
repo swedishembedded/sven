@@ -43,6 +43,10 @@ pub enum PlanFormatArg {
     Json,
     /// The same plan as YAML.
     Yaml,
+    /// The plan view: tasks, checks, repairs, loops and imports as nodes with
+    /// stable ids, execution edges, data bindings and per-task digests, as
+    /// JSON (its schema: `sven harness schema --plan-view`).
+    PlanView,
 }
 
 /// Whether the calls of a production run wait for a person.
@@ -89,8 +93,8 @@ pub enum HarnessCommands {
     },
 
     /// Print the compiled plan: canonical JSON (the form the digest covers)
-    /// or YAML, with the source map and profile. Exit 1 when the document
-    /// does not compile.
+    /// or YAML, with the source map and profile; or its plan view, the graph
+    /// a client draws. Exit 1 when the document does not compile.
     Compile {
         /// A harness file or directory.
         path: PathBuf,
@@ -140,11 +144,16 @@ pub enum HarnessCommands {
         json: bool,
     },
 
-    /// Print a JSON Schema: the harness document schema, or with PATH that
+    /// Print a JSON Schema: the harness document schema, with `--plan-view`
+    /// the schema of `compile --format plan-view`, or with PATH that
     /// harness's input/output contract.
     Schema {
         /// A harness file or directory; omit for the document schema.
+        #[arg(conflicts_with = "plan_view")]
         path: Option<PathBuf>,
+        /// Print the schema of the plan view instead.
+        #[arg(long)]
+        plan_view: bool,
     },
 
     /// Run a harness once.

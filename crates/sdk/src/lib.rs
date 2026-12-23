@@ -72,10 +72,10 @@ pub use error::CallError;
 pub use events::{EventStream, RunEvent};
 pub use gates::HumanGate;
 pub use harness::{
-    compile_harness, read_conversations, write_trajectory_images, ConversationUpdate, Correction,
-    Harness, HarnessCheckpoint, HarnessFailure, HarnessOutcome, HarnessRecording, HarnessReplay,
-    HarnessRun, HarnessSteering, ItemCheckpoint, NamedConversation, Publication, RefusedMessage,
-    TrajectoryImage, UsageRecord,
+    compile_harness, harness_plan_view, read_conversations, write_trajectory_images,
+    ConversationUpdate, Correction, Harness, HarnessCheckpoint, HarnessFailure, HarnessOutcome,
+    HarnessRecording, HarnessReplay, HarnessRun, HarnessSteering, ItemCheckpoint,
+    NamedConversation, Publication, RefusedMessage, TrajectoryImage, UsageRecord,
 };
 pub use memory_scope::MemoryScope;
 pub use method::{Method, Strategy, DEFAULT_MAX_REPAIRS, REPAIR_EXCERPT_BYTES};
@@ -101,11 +101,18 @@ pub use sven_vocab::goal::{Goal, GoalCheck, GoalCommand, GoalStatus, TurnBudget}
 pub use sven_vocab::HarnessEvent;
 pub use transcript::{ToolCallRecord, Turn};
 
-/// The compiled form of a harness: what [`Harness::plan`] returns, so a
+/// The compiled form of a harness: what [`Harness::plan`] returns and its
+/// plan view ([`harness_plan_view`]), so a
 /// caller can name its steps, limits and declared types without depending
 /// on a crate behind the facade.
 pub mod harness_plan {
-    pub use sven_harness_spec::{HarnessPlan, IOType, PlanLimits, PlanPrimitive, PlanStep};
+    pub use sven_harness_spec::plan_view::{
+        Binding, ExecutionEdge, Field, ImportRef, Node, NodeKind, PlanView, SourceLocation,
+        PLAN_VIEW_FORMAT, PLAN_VIEW_SCHEMA, START_NODE, SUCCESS_NODE,
+    };
+    pub use sven_harness_spec::{
+        HarnessBundle, HarnessPlan, IOType, PlanEdge, PlanLimits, PlanPrimitive, PlanStep,
+    };
 }
 
 /// Sven's configuration - which model, which provider, which limits.

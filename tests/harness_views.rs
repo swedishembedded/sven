@@ -136,6 +136,32 @@ fn compile_prints_a_plan_with_its_source_map_and_refuses_an_invalid_document() {
 }
 
 #[test]
+fn compile_prints_the_plan_view_a_client_draws_and_schema_prints_its_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = run(sven(dir.path())
+        .args(["compile", "--format", "plan-view"])
+        .arg(sample("reviewed-change")));
+    assert_eq!(code(&out), 0, "{}", stderr(&out));
+    let view = stdout_json(&out);
+    assert_eq!(view["format"], "sven-plan-view/1");
+    let reviewed = view["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == "reviewed")
+        .expect("the use task is a node");
+    assert_eq!(reviewed["kind"], "use");
+    assert_eq!(reviewed["import"]["harness"], "reviewer");
+    assert_eq!(reviewed["digest"].as_str().map(str::len), Some(64));
+
+    let schema = run(sven(dir.path()).args(["schema", "--plan-view"]));
+    assert_eq!(code(&schema), 0, "{}", stderr(&schema));
+    let schema = stdout_json(&schema);
+    let validator = jsonschema::validator_for(&schema).expect("a JSON Schema");
+    assert!(validator.is_valid(&view));
+}
+
+#[test]
 fn validate_checks_version_two_documents_and_names_what_is_wrong() {
     let tmp = tempfile::tempdir().unwrap();
     let out = run(sven(tmp.path())

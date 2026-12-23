@@ -208,10 +208,10 @@ or environment is read.
 |---------|-------------|
 | `harness validate PATH... [--json]` | Compile harnesses and their imports without running them. `PATH` is a file or a directory holding `harness.yaml`. |
 | `harness inspect PATH [--json \| --graph dot\|mermaid]` | Show the generated steps, capabilities, limits, digests and imports; or draw the plan as a graph (steps grouped by task). |
-| `harness compile PATH [--format json\|yaml] [-o FILE]` | Print the canonical compiled plan (the lowered plan with its source map). |
+| `harness compile PATH [--format json\|yaml\|plan-view] [-o FILE]` | Print the canonical compiled plan (the lowered plan with its source map), or its plan view (nodes, edges, bindings, per-task digests). |
 | `harness explain PATH [--step ID] [--input JSON \| --input-file FILE] [--elide N]` | Explain a workflow task by task, or one generated step: origin, successors, predecessors. With inputs, also show each prompt, system message and gate command as a run with those inputs would send it. |
 | `harness status PATH --checkpoint FILE [--json]` | Where a suspended run rests, its counters and completed steps, and whether `resume` would accept the checkpoint. Exit 1 when it would not. |
-| `harness schema [PATH]` | Print the harness document JSON Schema, or the input/output contract of the harness at `PATH`. |
+| `harness schema [PATH \| --plan-view]` | Print the harness document JSON Schema, the plan view's, or the input/output contract of the harness at `PATH`. |
 | `harness run PATH [run options]` | Run a harness once, on a real model with the coding tools. |
 | `harness resume PATH --checkpoint FILE [run options]` | Resume a suspended run from the checkpoint `run --checkpoint-out` wrote. A checkpoint from another program is refused. |
 | `harness replay PATH --recording FILE [--expect-trace FILE] [--json]` | Replay a recording offline; no model, tool or child starts. |

@@ -9,6 +9,7 @@ license     = "Apache-2.0"
 serde      = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
+schemars   = { workspace = true }
 sha2       = { workspace = true }
 base64     = { workspace = true }
 thiserror  = { workspace = true }
@@ -19,6 +20,11 @@ jsonschema = { version = "0.49", default-features = false }
 # The tests compile plans written in the step language (`testing`).
 sven-harness-spec = { path = ".", features = ["testing"] }
 tempfile = { workspace = true }
+
+# A plain binary, so `--bless` is a real command-line flag (see the file).
+[[test]]
+name    = "plan_view_schema"
+harness = false
 
 [features]
 # Compiling a plan written directly in the step language, for the tests of the

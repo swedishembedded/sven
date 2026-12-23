@@ -362,10 +362,14 @@ pub fn lower_document_with(
     value: Value,
     resolved: std::collections::BTreeMap<String, crate::workflow::Imported>,
 ) -> Result<HarnessSpec, HarnessError> {
-    let mut workflow = parse_workflow(value)?;
+    let mut workflow = parse_workflow(value.clone())?;
     workflow.resolved = resolved;
     crate::workflow_validate::validate(&workflow)?;
-    crate::lower::lower(&workflow)
+    let mut spec = crate::lower::lower(&workflow)?;
+    if let Some(lowering) = spec.lowering.as_mut() {
+        lowering.task_digests = crate::task_digest::task_digests(&value, &workflow);
+    }
+    Ok(spec)
 }
 
 /// The `imports` of a raw workflow document, alias to path as written.

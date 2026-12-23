@@ -914,6 +914,15 @@ generate/config:
 generate/config/golden:
 	$(CARGO) test $(LOCKED) --jobs $(HARNESS_JOBS) -p sven-frontend --test config_golden -- --bless
 
+## generate/harness - lists the harness language generators; rewrites nothing
+generate/harness:
+	@bash scripts/make-help.sh generate/harness
+
+## generate/harness/plan-view-schema - rewrite crates/harness-spec/schema/plan-view.schema.json from the plan-view types
+##   The harness-spec plan_view_schema test (test/crate/sven-harness-spec) only checks it.
+generate/harness/plan-view-schema:
+	$(CARGO) test $(LOCKED) -p sven-harness-spec --test plan_view_schema -- --bless
+
 ## generate/roadmap - lists the roadmap generators; rewrites nothing
 generate/roadmap:
 	@bash scripts/make-help.sh generate/roadmap
@@ -928,7 +937,7 @@ generate/roadmap/index:
         test test/features test/gates test/package test/e2e test/e2e/basic/deferred test/e2e/basic/instructions-deferred test/e2e/basic/demote $(E2E_SUITE_TARGETS) $(E2E_TEST_TARGETS) \
         test/benchmarks test/e2e/delegation test/e2e/delegation/local-model test/e2e/presence test/e2e/recovery test/capacity test/capacity/clients test/harness $(HARNESS_TARGETS) \
         generate \
-        generate/config generate/config/golden generate/roadmap generate/roadmap/index \
+        generate/config generate/config/golden generate/harness generate/harness/plan-view-schema generate/roadmap generate/roadmap/index \
         test/crate $(TEST_CRATE_TARGETS) test/formal test/formal/tla test/formal/lean test/wasm test/wasm/browser build/wasm \
         check check/fmt check/features check/wasm check/windows check/clippy check/doc check/arch \
         check/gates $(GATE_TARGETS) \

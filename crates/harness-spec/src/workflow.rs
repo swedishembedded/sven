@@ -69,6 +69,8 @@ pub struct Imported {
     pub outputs: BTreeMap<String, InputValue>,
     /// The capabilities the child holds. The parent must hold them too.
     pub capabilities: Vec<String>,
+    /// The digest of the child's compiled plan: part of a `use` task's own.
+    pub digest: String,
 }
 
 /// What a failed check or an exhausted loop does to the run.

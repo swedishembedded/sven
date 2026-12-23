@@ -19,7 +19,7 @@ use serde_json::Value;
 use sven_harness_runtime::{HarnessRunState, ItemStatus, TraceRecord, RUN_STATE_FACT};
 
 use super::error::HarnessError;
-use super::plan_view::{primitive_word, CompiledHarness};
+use super::plan_view::CompiledHarness;
 
 /// The step a run rests at, in the author's terms when the plan has them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -151,7 +151,7 @@ pub(super) fn status(
         current: CurrentStep {
             primitive: plan
                 .step(&run.current)
-                .map(|s| primitive_word(&s.primitive))
+                .map(|s| s.primitive.word())
                 .unwrap_or_default(),
             task: origin.and_then(|o| o.task.clone()),
             role: origin.map(|o| o.role.clone()),

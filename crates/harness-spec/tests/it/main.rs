@@ -9,7 +9,9 @@
 
 mod package;
 mod plan;
+mod plan_view;
 mod publish;
+mod task_digests;
 mod workflow;
 mod workflow_attach;
 mod workflow_gaps;

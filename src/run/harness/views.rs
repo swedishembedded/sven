@@ -46,12 +46,21 @@ pub(super) fn graph(path: &Path, format: GraphArg) -> Outcome {
 
 /// Prints the canonical compiled plan, to stdout or to `output`.
 pub(super) fn compile(path: &Path, format: PlanFormatArg, output: Option<&Path>) -> Outcome {
-    let plan = &compiled(path)?.plan;
+    let harness = compiled(path)?;
+    let plan = &harness.plan;
     let mut text = match format {
         PlanFormatArg::Json => {
             serde_json::to_string_pretty(plan).map_err(|e| usage(e.to_string()))?
         }
         PlanFormatArg::Yaml => serde_yaml::to_string(plan).map_err(|e| usage(e.to_string()))?,
+        PlanFormatArg::PlanView => {
+            let view =
+                sven_harness_spec::plan_view::plan_view(&harness.bundle).map_err(|e| Failure {
+                    code: 1,
+                    message: e.to_string(),
+                })?;
+            serde_json::to_string_pretty(&view).map_err(|e| usage(e.to_string()))?
+        }
     };
     if !text.ends_with('\n') {
         text.push('\n');

@@ -163,10 +163,10 @@ covers every imported workflow ([reviewed-change](../../samples/harnesses/review
 ```text
 sven harness validate <PATH>... [--json]
 sven harness inspect  <PATH> [--json | --graph dot|mermaid]
-sven harness compile  <PATH> [--format json|yaml] [-o FILE]
+sven harness compile  <PATH> [--format json|yaml|plan-view] [-o FILE]
 sven harness explain  <PATH> [--step ID] [--input JSON | --input-file FILE] [--elide N]
 sven harness status   <PATH> --checkpoint FILE [--json]
-sven harness schema   [<PATH>]
+sven harness schema   [<PATH> | --plan-view]
 sven harness run      <PATH> [--input JSON | --input-file FILE] --workspace DIR
                       --model SPEC --model-endpoint URL --approvals auto|deny|ask
                       [--model-role ROLE=SPEC]... [--allow-capability NAME]... [--api-key-file FILE]
@@ -185,7 +185,8 @@ sven harness replay   <PATH> --recording FILE [--expect-trace FILE] [--json]
   capabilities, limits, inputs and outputs, the plan digest (and bundle
   digest) and imports.
 - **schema** prints the JSON Schema of harness documents (for editors); with
-  a PATH it prints that harness's input/output contract as JSON Schema.
+  a PATH it prints that harness's input/output contract as JSON Schema, and
+  with `--plan-view` the schema of the plan view.
 - **run** executes once on a real model. `--input` or `--input-file` gives the
   inputs. `--workspace` is an existing directory used as the project root,
   `--model` and `--model-endpoint` name the model server you already run, and
@@ -208,7 +209,10 @@ None of these starts a model.
 
 - `compile` prints the canonical plan the digest is taken over, as JSON or
   YAML (`--format`, `-o FILE`). The plan carries the
-  `profile` and the `source_map`.
+  `profile` and the `source_map`. `--format plan-view` prints the plan view
+  instead: tasks, checks, repairs, loops and imports as nodes with stable ids,
+  execution edges, data bindings and per-task digests, the JSON a graphical
+  client draws ([reference](../reference/harnesses.md#the-plan-view)).
 - `inspect --graph dot|mermaid` draws the plan. The generated steps
   are grouped into one cluster (Graphviz) or subgraph (Mermaid) per task and
   captioned by role, check and attempt; edges say which outcome takes them

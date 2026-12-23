@@ -45,12 +45,14 @@ mod names;
 pub mod package;
 mod parse;
 mod plan;
+pub mod plan_view;
 pub mod resources;
 mod rewrite;
 mod scratchpad;
 mod source_map;
 mod steps;
 mod steps_validate;
+mod task_digest;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod value_type;
@@ -67,7 +69,7 @@ pub use error::HarnessError;
 pub use expr::{Expr, Path, PathRewrite, Template};
 pub use gate_command::GateCommand;
 pub use plan::{
-    HarnessPlan, PlanGateStep, PlanIteration, PlanLimits, PlanPrimitive, PlanStep,
+    HarnessPlan, PlanEdge, PlanGateStep, PlanIteration, PlanLimits, PlanPrimitive, PlanStep,
     PLAN_FORMAT_VERSION,
 };
 pub use source_map::{Lowering, SourceRef};

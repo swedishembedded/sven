@@ -24,6 +24,8 @@ pub(super) struct Source {
     pub plan: HarnessPlan,
     /// The bundle's content digest, when the file is a bundle.
     pub bundle_digest: Option<String>,
+    /// The revision: the main document with what it imports and carries.
+    pub bundle: HarnessBundle,
 }
 
 /// The main document of a harness directory.
@@ -84,6 +86,7 @@ impl Source {
                 text,
                 plan: compiled.plan,
                 bundle_digest: Some(compiled.digest),
+                bundle,
             })
         } else if !HarnessDocument::imports_of(&text)
             .map_err(|e| harness(e.to_string()))?
@@ -102,11 +105,16 @@ impl Source {
                 text: serde_yaml::to_string(&bundle).map_err(|e| harness(e.to_string()))?,
                 plan: compiled.plan,
                 bundle_digest: Some(compiled.digest),
+                bundle,
             })
         } else {
             let plan = sven_harness_spec::compile_str(&text).map_err(|e| harness(e.to_string()))?;
             Ok(Self {
                 path: path.to_path_buf(),
+                bundle: HarnessBundle {
+                    document: text.clone(),
+                    ..HarnessBundle::default()
+                },
                 text,
                 plan,
                 bundle_digest: None,
