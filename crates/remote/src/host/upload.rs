@@ -9,7 +9,7 @@
 //! Nothing a session does waits for this: the tracker is a few maps, and
 //! the process tree is measured at most every [`PROCESS_SAMPLE`].
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use sven_control::activity::{ActivityTracker, Operation, ProcessResources};
@@ -115,7 +115,9 @@ pub(super) async fn upload_loop(
     // Numbered from 1 within this run; the server tells runs apart by `run`,
     // so a restarted host is never taken for one replaying old events.
     let mut next_seq = 1u64;
-    let mut running: HashMap<Uuid, bool> = HashMap::new();
+    // Only the sessions running now: a long-lived host sees many sessions
+    // come and go, and none it no longer runs is kept or listed again.
+    let mut running: HashSet<Uuid> = HashSet::new();
     let mut last_upload = Instant::now();
     // An upload that would have taken a batch over its payload bound, kept
     // to open the next one.
@@ -147,7 +149,11 @@ pub(super) async fn upload_loop(
                 Upload::Event(event) => {
                     let event = *event;
                     if let ControlEvent::SessionState { session_id, state } = &event {
-                        running.insert(*session_id, *state == SessionState::Running);
+                        if *state == SessionState::Running {
+                            running.insert(*session_id);
+                        } else {
+                            running.remove(session_id);
+                        }
                     }
                     let made = tracker.observe(&event, now_ms());
                     push(batch, event);
@@ -208,11 +214,7 @@ pub(super) async fn upload_loop(
         if batch.events.is_empty() && batch.acked_through.is_none() && !heartbeat_due {
             continue;
         }
-        batch.working = running
-            .iter()
-            .filter(|(_, on)| **on)
-            .map(|(id, _)| *id)
-            .collect();
+        batch.working = running.iter().copied().collect();
         if let Some(measure) = telemetry.process.as_mut() {
             if process
                 .as_ref()
@@ -358,6 +360,49 @@ mod tests {
         assert_eq!(status["active"]["background"], true);
         assert_eq!(status["process"]["state"], "unavailable");
         assert_eq!(status["version"], env!("CARGO_PKG_VERSION"));
+    }
+
+    /// `working` names the sessions running when a batch is sent, and a
+    /// session that stopped is no longer named.
+    #[tokio::test]
+    async fn a_batch_names_only_the_sessions_still_running() {
+        use sven_test_support::http::{Response, Server};
+        let server = Server::start(|_| Response::new(204));
+        let client = RemoteClient::new(&server.url(), "key").unwrap();
+        let (tx, rx) = mpsc::channel(16);
+        let (stays, stops) = (Uuid::new_v4(), Uuid::new_v4());
+        let state = |session_id, state| {
+            Upload::Event(Box::new(ControlEvent::SessionState { session_id, state }))
+        };
+        let telemetry = Telemetry {
+            client: ClientKind::Hosted,
+            process: None,
+        };
+        let uploader = tokio::spawn(upload_loop(client, rx, Uuid::nil(), telemetry));
+        tx.send(state(stays, SessionState::Running)).await.unwrap();
+        tx.send(state(stops, SessionState::Running)).await.unwrap();
+        tokio::time::sleep(BATCH_WINDOW * 3).await;
+        tx.send(state(stops, SessionState::Idle)).await.unwrap();
+        drop(tx);
+        uploader.await.unwrap();
+        let working: Vec<Vec<String>> = server
+            .requests()
+            .iter()
+            .map(|r| {
+                let batch: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+                let mut ids: Vec<String> = batch["working"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|id| id.as_str().unwrap().to_string())
+                    .collect();
+                ids.sort();
+                ids
+            })
+            .collect();
+        let mut both = vec![stays.to_string(), stops.to_string()];
+        both.sort();
+        assert_eq!(working, [both, vec![stays.to_string()]]);
     }
 
     /// The worst result one event carries (four images at their bound) fits
