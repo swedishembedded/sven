@@ -21,6 +21,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   (`cost_usd`); the step's own `cost_usd` stays their sum.
 - Each model request records the model it asked for (`requested_model` in the token ledger, on the step and on each
   entry of `extra.sven.requests`), so a model changed mid-session shows on the first step after the change.
+- `sven_sdk::evaluation`: a fixed `Panel` of harness tasks that verify their own outcome, evaluated against one engine's
+  model with `Engine::evaluate`; every task is reported in order (passed, failed, stopped or unable to run) with its
+  trajectory, so an embedding application compares successive checkpoints on the same tasks.
 
 ### Fixed
 

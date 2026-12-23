@@ -47,6 +47,7 @@
 mod agent;
 mod engine;
 mod error;
+pub mod evaluation;
 mod events;
 pub mod fork;
 mod fork_observation;

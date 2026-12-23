@@ -136,6 +136,31 @@ impl Engine {
         })
     }
 
+    /// The harness of a bare document: the one this engine already
+    /// registered from the same document, else the document loaded now. A
+    /// panel evaluated twice on one engine asks for its documents twice.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::load_harness_from_str`]; a different plan registered under
+    /// the document's name is refused.
+    pub(crate) fn harness_for_document(&self, yaml: &str) -> Result<Harness, CallError> {
+        if let Ok(Either::Document(text)) = bundle_or_document(yaml) {
+            let plan = compile_harness(&text)?;
+            if let Some(known) = self.harnesses.resolve(&plan.name) {
+                if known.digest == plan.digest {
+                    return Ok(Harness {
+                        engine: self.clone(),
+                        plan: known,
+                        source: HarnessSource::Document(text),
+                        bundle_digest: None,
+                    });
+                }
+            }
+        }
+        self.load_harness_from_str(yaml)
+    }
+
     /// The registry every session this engine builds resolves harness
     /// children against.
     #[must_use]

@@ -588,6 +588,34 @@ budget of 1000 evaluations, annealing (`initial_temperature` 0.05, `cooling`
 but nothing verified). This is a check of the facility on a toy with a known
 solution, not a claim about real tasks.
 
+## Evaluating a model on a fixed panel
+
+`sven_sdk::evaluation` evaluates one model on a fixed list of tasks, so an
+embedding application that trains a model can evaluate each checkpoint the same
+way and compare the reports. A `Panel` is built from `PanelTask`s (an `id`, a
+harness `document` and its `inputs`); it is refused when it is empty, two tasks
+share an id or a document does not compile. `Panel::digest` names what it asks
+(each task's id, plan digest and inputs, in order), so two reports with the same
+digest evaluated the same tasks.
+
+`Engine::evaluate(&panel, RunOptions::new)` runs every task on the engine's
+model, one after another, each under a fresh set of run options (a deadline is
+per task), and returns a `PanelReport`: the panel's digest and one
+`TaskEvaluation` per task, in panel order, with its `TaskVerdict` and the run's
+trajectory, whose requests name the model that answered. The verdict is the
+harness's own: `Passed(value)` when the plan reached its `return`, `Failed {
+code, message }` when it reached its `fail` (a `gate` that refused is
+`gate_failed`), `Stopped` when a bound ended the run first, and `Error` when the
+task could not run (its document did not load, its inputs were refused, the run
+errored). A task that failed or could not run is reported, never dropped, and
+only `Passed` counts in `PanelReport::passed`. Verification is whatever the
+task's document does: a `gate` step runs a command, so the model's claim decides
+nothing.
+
+Which checkpoint is evaluated is the application's choice, made when it builds
+the engine (its model provider); the panel owns no scheduler, checkpoint store
+or training loop. One engine may evaluate a panel more than once.
+
 ## Memory
 
 `sven_sdk::memory` re-exports the store contract (`MemoryStore`, `AccessContext`,
