@@ -285,6 +285,17 @@ pub(super) fn handle_ui_event(ev: UiEvent, state: &mut CiOutState) -> Option<i32
                 "[sven:tool:call] id=\"{call_id}\" name=\"{name}\" args={args_str}"
             ));
         }
+        UiEvent::ResultShown {
+            call_id,
+            is_error,
+            shown,
+            raw,
+        } => state.assembler.push_call_result(atif::CallResult {
+            call_id,
+            is_error,
+            shown: Some(shown),
+            raw,
+        }),
         UiEvent::ContextRewritten {
             segment,
             cause,
@@ -965,5 +976,55 @@ mod tests {
             rendered.contains(r#"{\"path\": \"a.txt\"}"#),
             "argument text kept: {rendered}"
         );
+    }
+
+    #[test]
+    fn a_step_closed_while_the_turn_runs_holds_what_the_model_was_shown() {
+        let mut st = state(0);
+        st.assembler.push_message(&Message::user("read"));
+        let reply = |text: &str, calls: Vec<sven_vocab::SampledCall>| {
+            UiEvent::ReplyFiled(sven_vocab::SampledReply {
+                text: text.into(),
+                reasoning: String::new(),
+                calls,
+                sampled: None,
+                finish: sven_vocab::ReplyFinish::Stop,
+            })
+        };
+        let call = sven_vocab::SampledCall {
+            id: "tc-1".into(),
+            name: "read_file".into(),
+            arguments: "{}".into(),
+        };
+        handle_ui_event(reply("", vec![call]), &mut st);
+        handle_ui_event(
+            UiEvent::ResultShown {
+                call_id: "tc-1".into(),
+                is_error: false,
+                shown: "line 1\n[truncated]".into(),
+                raw: Some("line 1\nline 2".into()),
+            },
+            &mut st,
+        );
+        handle_ui_event(
+            UiEvent::ToolCallFinished {
+                call_id: "tc-1".into(),
+                tool_name: "read_file".into(),
+                output: "line 1\nline 2".into(),
+                is_error: false,
+                images: Vec::new(),
+                artifacts: Vec::new(),
+            },
+            &mut st,
+        );
+        handle_ui_event(reply("done", Vec::new()), &mut st);
+        // The run goes on; the step with the call is closed and streamable.
+        let step = &st.assembler.closed_steps()[1];
+        let result = &step.observation.as_ref().expect("the result").results[0];
+        assert_eq!(
+            result.content,
+            Some(atif::MessageBody::text("line 1\n[truncated]"))
+        );
+        assert_eq!(result.raw_output(), Some("line 1\nline 2"));
     }
 }

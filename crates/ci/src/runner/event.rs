@@ -214,6 +214,19 @@ pub(super) fn handle_event(event: AgentEvent, s: &mut StepState<'_>) {
             ));
             tools_used.push(tc.name.clone());
         }
+        // What the model is shown of a result comes just before the result:
+        // the step streamed once it closes holds that text.
+        AgentEvent::ResultShown {
+            call_id,
+            is_error,
+            shown,
+            raw,
+        } => assembler.push_call_result(atif::CallResult {
+            call_id,
+            is_error,
+            shown: Some(shown),
+            raw,
+        }),
         AgentEvent::ContextRewritten {
             segment,
             cause,

@@ -11,6 +11,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- A step the headless runner streams while the turn runs (`--output-format jsonl`) holds each observation as the model
+  was shown it; only the final trajectory used to.
 - A session the terminal saves records each observation as the model was shown it, with the tool's own output in
   `extra.sven.raw_output` where it differs, as the SDK and headless runs do; it used to keep the untruncated output.
   Every surface is told that text by the new `SessionEvent::ResultShown`, sent just before the call's
