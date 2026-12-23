@@ -1102,6 +1102,7 @@ pub fn import_legacy_chat_document(doc: &ChatDocument) -> Trajectory {
         parent_session_id: doc.parent_id.as_ref().map(|p| p.as_str().to_string()),
         created_at: doc.created_at,
         updated_at: doc.updated_at,
+        working_directory: None,
     };
     meta.apply_to_trajectory(&mut trajectory);
 

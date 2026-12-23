@@ -105,6 +105,12 @@ impl Agent {
             },
             &|message| self.state.as_sent(message),
         );
+        if let Some(directory) = self.engine.working_directory() {
+            sven_session_store::working_directory::record_working_directory(
+                &mut trajectory,
+                &directory,
+            );
+        }
         trajectory.final_metrics = sven_session_store::step_request::totals(
             self.state
                 .requests

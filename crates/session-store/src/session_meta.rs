@@ -55,6 +55,11 @@ pub struct SvenSessionMeta {
     pub created_at: DateTime<Utc>,
     /// When this session was last saved (UTC).
     pub updated_at: DateTime<Utc>,
+    /// The directory the session worked in, as an absolute path; see
+    /// [`crate::working_directory`]. `None` for a session saved before it
+    /// was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_directory: Option<String>,
 }
 
 impl SvenSessionMeta {
@@ -62,7 +67,7 @@ impl SvenSessionMeta {
     pub const EXTRA_KEY: &'static str = "sven";
 
     /// Construct fresh metadata: `status = Active`, no mode/parent, both
-    /// timestamps set to now.
+    /// timestamps set to now, working in the process's working directory.
     pub fn new(title: impl Into<String>) -> Self {
         let now = Utc::now();
         Self {
@@ -72,6 +77,7 @@ impl SvenSessionMeta {
             parent_session_id: None,
             created_at: now,
             updated_at: now,
+            working_directory: crate::working_directory::current(),
         }
     }
 

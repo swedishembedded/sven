@@ -19,7 +19,8 @@ embedded in a harness run's trajectory, metrics kept across runs of one
 cost, per-tool
 wall time, and replies kept exactly as they arrived
 (`SampledReply`, `ContextRewritten{segment, cause}`), observation results as the
-model was shown them with failures marked. Completion-token and
+model was shown them with failures marked, and the directory each session
+worked in. Completion-token and
 turn caps are the run budget. Sven records; applications consume.
 
 ## Needs a GPU run or hardware
@@ -37,12 +38,11 @@ turn caps are the run budget. Sven records; applications consume.
   but keeps the untruncated tool output, because the TUI folds its chat from
   events and never reads the session's call results. Acceptance: a TUI
   session's observations equal the tool messages of the next request.
-- **The session's working directory.** A session records no working
-  directory, so an application that learns from a developer's sessions cannot
-  tell which project each belongs to and keep a project on one side of its
-  evaluation. Acceptance: every session the TUI, the headless runner and the
-  SDK save carries `extra.sven.working_directory`, and sessions saved before it
-  read back without it.
+- **A digest of the session's workspace.** Sessions name the directory they
+  worked in (`extra.sven.working_directory`) but not what it held, so two
+  sessions in one directory at different revisions look alike. A digest
+  needs a cheap, bounded source (the repository's HEAD where there is one)
+  rather than hashing the tree at every save.
 - `Agent::trajectory()` embedding a run's children (collected by
   `ChildRecords`, exported only by harness runs).
 - File tools rooted in a given directory, so an application can run an agent

@@ -23,6 +23,7 @@ pub mod title;
 mod tool_invocation;
 pub mod trace_images;
 pub mod trace_session;
+pub mod working_directory;
 
 // Legacy YAML chat support: only the read-only import surface the TUI
 // actually uses is re-exported; the rest (`chat_dir`, `list_chats`,

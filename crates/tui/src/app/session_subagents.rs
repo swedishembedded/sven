@@ -129,6 +129,7 @@ pub fn build_active_trajectory(
             parent_session_id: None,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
+            working_directory: sven_session_store::working_directory::current(),
         };
         meta.apply_to_trajectory(&mut trajectory);
         trajectory

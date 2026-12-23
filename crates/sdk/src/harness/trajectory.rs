@@ -219,7 +219,26 @@ impl HarnessRun {
         let evidence = self.evidence.as_ref()?;
         let (mut trajectory, images) = build_trajectory(evidence, &self.plan, &self.run_id);
         super::usage_record::stamp(&mut trajectory, self.usage_record.as_ref());
+        if let Some(directory) = self.working_directory() {
+            sven_session_store::working_directory::record_working_directory(
+                &mut trajectory,
+                &directory,
+            );
+        }
         Some((trajectory, images))
+    }
+
+    /// The directory the run's tools are rooted in: its own workspace, else
+    /// the engine's.
+    fn working_directory(&self) -> Option<std::path::PathBuf> {
+        match self
+            .workspace
+            .as_ref()
+            .and_then(sven_tool_api::PathScope::root)
+        {
+            Some(root) => Some(root.to_path_buf()),
+            None => self.engine.working_directory(),
+        }
     }
 
     /// The image files the run's trajectories refer to (the attachments of a

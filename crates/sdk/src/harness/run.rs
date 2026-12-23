@@ -54,7 +54,7 @@ const HARNESS_MODE: &str = "agent";
 /// and the way to continue a stopped run is [`super::Harness::resume`]. Runs are
 /// independent: many can be in flight through one engine at once.
 pub struct HarnessRun {
-    engine: Engine,
+    pub(super) engine: Engine,
     pub(super) plan: Arc<HarnessPlan>,
     /// A fresh run's inputs (unset for a resumed one - the restored run
     /// state carries them).
@@ -80,7 +80,7 @@ pub struct HarnessRun {
     /// What the trajectory is built from, after [`Self::execute`].
     pub(super) evidence: Option<Evidence>,
     /// The directory this run works in, when it is not the engine's.
-    workspace: Option<sven_tool_api::PathScope>,
+    pub(super) workspace: Option<sven_tool_api::PathScope>,
     /// Told of a checkpoint whenever a `for_each` item has completed.
     item_checkpoint: Option<ItemCheckpointSink>,
     publication: Option<PublicationSink>,

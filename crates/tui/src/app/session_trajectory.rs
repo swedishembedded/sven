@@ -175,6 +175,7 @@ impl SessionEntry {
             parent_session_id: self.parent_id.as_ref().map(|p| p.as_str().to_string()),
             created_at: self.created_at,
             updated_at: Utc::now(),
+            working_directory: sven_session_store::working_directory::current(),
         };
         meta.apply_to_trajectory(&mut trajectory);
         sven_session_store::write_goal(&mut trajectory, self.goal.as_ref());

@@ -103,3 +103,28 @@ async fn a_run_exports_as_a_valid_trajectory() {
         "the trajectory survives suspend/resume"
     );
 }
+
+/// An application that learns from many sessions keeps one project on one side
+/// of its evaluation, so an agent's trajectory says which directory it worked
+/// in.
+#[tokio::test]
+async fn a_trajectory_names_the_directory_the_agent_worked_in() {
+    let root = tempfile::tempdir().expect("a project");
+    let engine = sven_sdk::Engine::builder()
+        .model_provider(Arc::new(ScriptedMockProvider::new(vec![vec![
+            ResponseEvent::TextDelta("ok".into()),
+            ResponseEvent::Done,
+        ]])))
+        .project_root(root.path())
+        .build()
+        .expect("an engine builds");
+    let mut agent = engine.agent("agent");
+    agent.send("go").await.expect("an outcome");
+    let canonical = root.path().canonicalize().expect("a canonical root");
+    let trajectory = agent.trajectory();
+    let recorded = trajectory
+        .extra
+        .as_ref()
+        .and_then(|e| e["sven"]["working_directory"].as_str());
+    assert_eq!(recorded, Some(canonical.to_string_lossy().as_ref()));
+}

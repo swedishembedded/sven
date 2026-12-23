@@ -277,6 +277,16 @@ impl Engine {
         self.paths.root()
     }
 
+    /// The directory the agents' tools are rooted in: the project root, else
+    /// the process's working directory. What a trajectory records as
+    /// `extra.sven.working_directory`.
+    pub(crate) fn working_directory(&self) -> Option<std::path::PathBuf> {
+        match self.project_root() {
+            Some(root) => Some(root.to_path_buf()),
+            None => std::env::current_dir().ok(),
+        }
+    }
+
     /// The audit log the host named, when it named one.
     pub(crate) fn host_instructions(&self) -> bool {
         self.host_instructions

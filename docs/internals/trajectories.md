@@ -95,6 +95,18 @@ The log-probability is the sampler's: the temperature-scaled, top-k and top-p tr
 softmax a token was drawn from, and `0.0` under greedy decoding. It is not the untruncated
 model distribution; a consumer that needs that scores the tokens with a forward pass.
 
+## The session's working directory
+
+Every session the terminal and the headless runner save, and every trajectory the SDK exports
+(`Agent::trajectory`, a harness run's), carries `extra.sven.working_directory`: the directory
+its tools were rooted in, as an absolute path. For the SDK that is the run's workspace
+(`HarnessRun::in_workspace`) or the engine's project root, else the process's working
+directory; the terminal and the headless runner record the process's working directory. An
+application that learns from many sessions keeps one project on one side of its evaluation
+by it. A session saved before the field existed reads back without it
+(`sven_session_store::working_directory`). No digest of the directory's contents is
+recorded.
+
 ## Every run of an agent keeps its metrics
 
 An `Agent` driven through several runs keeps every request on the step it produced, whatever
