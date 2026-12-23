@@ -47,9 +47,6 @@ turn caps are the run budget. Sven records; applications consume.
   `ChildRecords`, exported only by harness runs).
 - File tools rooted in a given directory, so an application can run an agent
   against a copy of a repository without a sandbox shell.
-- **RS-S1** k independent attempts of one task in isolated workspaces, every
-  outcome and trajectory handed to a host-implemented selector (sven ships
-  only "first" and "all").
 - **RS-S2** Shortcut telemetry as facts: per tool call, paths read or written
   that match host-given patterns, commands naming a version-control
   directory, network attempts.

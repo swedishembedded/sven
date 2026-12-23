@@ -579,6 +579,16 @@ diversity (distinct candidates over evaluations). A candidate that crashes or
 times out is a result (a failed verdict and its floor utility); an `Err` from
 the environment or proposer, or a non-finite utility, aborts the search.
 
+**Independent attempts.** k attempts at one task, each in a workspace of its own,
+are a best-of-N search whose proposer gives back the task itself (numbered by
+`ProposalStep::index`, which can also choose the attempt's seed), with
+`max_evaluations: k` and `stop_on_verified: false`, and an environment that
+builds each attempt an engine over a fresh directory (`EngineBuilder::project_root`),
+runs it and verifies the result there, outside the agent. `SearchReport::trace`
+then holds every attempt with its verdict, utility and trajectory references, in
+order, so the host's own selector chooses among all of them; the same seed gives
+the same attempts (`crates/sdk/tests/it/attempts.rs`).
+
 Validation (`crates/sdk/tests/it/search.rs`): a hidden 24-bit string with the
 fraction of matching bits as partial credit and an all-bits-match verifier.
 From the all-zero candidate with single-bit-flip proposals, 20 seeds and a

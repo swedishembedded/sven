@@ -16,6 +16,7 @@ mod host_common;
 mod agent_lifecycle;
 mod agent_macro;
 mod approvals;
+mod attempts;
 mod builtin_drivers;
 mod call_records;
 mod call_timing;
