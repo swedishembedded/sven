@@ -41,7 +41,7 @@ impl Agent {
         handle: &sven_bootstrap::RuntimeHandle,
         seeded: usize,
         record_base: usize,
-        marks: Vec<crate::state::CompactionMark>,
+        marks: crate::state::RunMarks,
     ) -> usize {
         let thread = sven_machines::mode::primary_thread(&self.state.mode);
         let state = &mut self.state;
@@ -82,20 +82,26 @@ impl Agent {
         let events_intact = if compactions.is_empty() {
             held.len() == self.state.history.len()
         } else {
-            marks.len() == compactions.len()
+            marks.compactions.len() == compactions.len()
         };
         let placeable_until = if events_intact {
             self.state
                 .carry_reasoning(record_base, held.get(seeded..).unwrap_or_default());
-            self.state
-                .compaction_marks
-                .extend(marks.into_iter().filter(|_| !compactions.is_empty()));
+            self.state.compaction_marks.extend(
+                marks
+                    .compactions
+                    .into_iter()
+                    .filter(|_| !compactions.is_empty()),
+            );
+            self.state.rewrite_marks.extend(marks.rewrites);
             usize::MAX
         } else if compactions.is_empty() {
             self.state.replace_run_record(record_base, &held[seeded..])
         } else {
             self.state.unplace_requests();
             self.state.record.clone_from(&held);
+            // The thread is the record now: no earlier position still holds.
+            self.state.rewrite_marks.clear();
             self.state.compactions.extend(compactions);
             0
         };

@@ -51,54 +51,58 @@ pub fn steps_to_messages(steps: &[TraceStep]) -> Vec<Message> {
                     }
                 }
             }
-            StepOrigin::Agent => {
-                // One model turn: its text, then its calls, then the results
-                // that answered them; the reasoning rides on the first.
-                let first = out.len();
-                if let Some(text) = message_body_to_text(&step.message) {
-                    if !text.is_empty() {
-                        out.push(Message::assistant(text));
-                    }
-                }
-                let calls = step.tool_calls.as_deref().unwrap_or_default();
-                for call in calls {
-                    // The text the model wrote, where the trajectory kept it.
-                    let text = call
-                        .extra
-                        .as_ref()
-                        .and_then(|e| e.get(crate::tool_invocation::RAW_ARGUMENTS_KEY))
-                        .and_then(|t| t.as_str())
-                        .map_or_else(|| call.arguments.to_string(), str::to_string);
-                    out.push(Message::tool_call(
-                        call.tool_call_id.clone(),
-                        call.function_name.clone(),
-                        text,
-                    ));
-                }
-                if let Some(first) = out.get_mut(first) {
-                    first.reasoning.clone_from(&step.reasoning_content);
-                    first.sampled = step
-                        .extra
-                        .as_ref()
-                        .and_then(|e| e["sven"][SAMPLED_KEY].as_str())
-                        .and_then(|raw| {
-                            serde_json::value::RawValue::from_string(raw.to_string()).ok()
-                        });
-                }
-                if let Some(observation) = &step.observation {
-                    for call in calls {
-                        if let Some(entry) = observation.results.iter().find(|r| {
-                            r.source_call_id.as_deref() == Some(call.tool_call_id.as_str())
-                        }) {
-                            let content = entry
-                                .content
-                                .as_ref()
-                                .and_then(message_body_to_text)
-                                .unwrap_or_default();
-                            out.push(Message::tool_result(call.tool_call_id.clone(), content));
-                        }
-                    }
-                }
+            StepOrigin::Agent => out.extend(agent_step_messages(step)),
+        }
+    }
+    out
+}
+
+/// One agent step as the messages of its model turn: its non-empty text,
+/// then its calls, then the results that answered them, with the reasoning
+/// and the server's record of what it sampled on the first.
+pub(crate) fn agent_step_messages(step: &TraceStep) -> Vec<Message> {
+    let mut out = Vec::new();
+    if let Some(text) = message_body_to_text(&step.message) {
+        if !text.is_empty() {
+            out.push(Message::assistant(text));
+        }
+    }
+    let calls = step.tool_calls.as_deref().unwrap_or_default();
+    for call in calls {
+        // The text the model wrote, where the trajectory kept it.
+        let text = call
+            .extra
+            .as_ref()
+            .and_then(|e| e.get(crate::tool_invocation::RAW_ARGUMENTS_KEY))
+            .and_then(|t| t.as_str())
+            .map_or_else(|| call.arguments.to_string(), str::to_string);
+        out.push(Message::tool_call(
+            call.tool_call_id.clone(),
+            call.function_name.clone(),
+            text,
+        ));
+    }
+    if let Some(first) = out.first_mut() {
+        first.reasoning.clone_from(&step.reasoning_content);
+        first.sampled = step
+            .extra
+            .as_ref()
+            .and_then(|e| e["sven"][SAMPLED_KEY].as_str())
+            .and_then(|raw| serde_json::value::RawValue::from_string(raw.to_string()).ok());
+    }
+    if let Some(observation) = &step.observation {
+        for call in calls {
+            if let Some(entry) = observation
+                .results
+                .iter()
+                .find(|r| r.source_call_id.as_deref() == Some(call.tool_call_id.as_str()))
+            {
+                let content = entry
+                    .content
+                    .as_ref()
+                    .and_then(message_body_to_text)
+                    .unwrap_or_default();
+                out.push(Message::tool_result(call.tool_call_id.clone(), content));
             }
         }
     }
@@ -112,7 +116,7 @@ pub fn steps_to_messages(steps: &[TraceStep]) -> Vec<Message> {
 /// without reading it into a data URL first (out of scope here; see
 /// [`StepAssembler::push_message`]'s doc comment for the forward-direction
 /// counterpart of this same limitation).
-fn message_body_to_text(body: &MessageBody) -> Option<String> {
+pub(crate) fn message_body_to_text(body: &MessageBody) -> Option<String> {
     if let Some(text) = body.as_text() {
         return Some(text.to_string());
     }

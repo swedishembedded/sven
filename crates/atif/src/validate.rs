@@ -19,6 +19,9 @@
 
 use thiserror::Error;
 
+mod strict;
+pub use strict::validate_trajectory_strict;
+
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -153,6 +156,17 @@ pub enum ValidationError {
         field: &'static str,
         /// The type the mark must have.
         expected: &'static str,
+    },
+
+    /// The strict check ([`validate_trajectory_strict`]) found a request or
+    /// a rewrite without what rebuilds the prompt a request was served.
+    #[error("step_id={step_id}: `{field}` is needed to rebuild the served prompt and is missing or malformed")]
+    ServedPromptUnrecorded {
+        /// The step that lacks it.
+        step_id: u64,
+        /// What it lacks, relative to the record (`prompt_sha256`,
+        /// `system_prompt`, `tool_digests`, `replaced_sha256`, ...).
+        field: &'static str,
     },
 
     /// `schema_version` is empty or does not look like `"ATIF-v..."`.

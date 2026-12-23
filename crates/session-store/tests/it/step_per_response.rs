@@ -83,6 +83,7 @@ fn each_model_response_is_its_own_agent_step() {
         &ConversationFacts {
             messages: &messages,
             compactions: &[],
+            rewrites: &[],
             requests: &requests,
             gate_decisions: &[],
             memory_retrievals: &[],

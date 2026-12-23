@@ -11,6 +11,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- Each model request records the digest of the prompt it was served (`prompt_sha256` on the step and on each entry of
+  `extra.sven.requests`), with the system texts and tool definitions where they changed, and a request whose history
+  does not extend the previous one records on its `context_rewritten` step what it kept and what replaced the rest
+  (`kept`, `replaced_sha256`, `replacement`), so every request's prompt rebuilds from the trajectory
+  (`sven_session_store::served_prompt::rebuild_served_prompts`). `atif::validate_trajectory_strict` is an opt-in check
+  that a trajectory records all of this; `validate_trajectory` is unchanged. An agent's trajectory now marks the
+  requests that rewrote their context, as a headless run's did; a saved agent state is now version 8.
 - A trajectory's observation results are the tool messages the model was shown (truncated to the history's cap, a
   failure framed as `error: ...`), with the tool's own output kept in `extra.sven.raw_output` where it differs, and a
   failed call, including one the gate refused, marked `extra.is_error: true`. Headless runs used to record the tool's

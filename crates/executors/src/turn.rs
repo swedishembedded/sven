@@ -545,10 +545,15 @@ impl EffectExecutor for TurnExecutor {
 
         // Forward stream_turn's progress events onward while the stream runs.
         let (tx, mut rx) = mpsc::channel::<UiEvent>(256);
-        if let Some((segment, cause)) = self.segments.observe(&thread_id, &messages, &tool_schemas)
-        {
-            obs.emit(UiEvent::ContextRewritten { segment, cause });
+        let observed = self.segments.observe(&thread_id, &messages, &tool_schemas);
+        if let Some((segment, cause, replaced)) = observed.rewrite {
+            obs.emit(UiEvent::ContextRewritten {
+                segment,
+                cause,
+                replaced: replaced.map(Box::new),
+            });
         }
+        let served = observed.served;
         let obs_fwd = obs.clone();
         // stream_turn only knows about the model call it just made - it has
         // no memory of prior turns, so it always reports cache_read_total/
@@ -612,6 +617,7 @@ impl EffectExecutor for TurnExecutor {
                             notices::charge_decisions(decisions, breakdown);
                         }
                         breakdown.context_view.clone_from(&context_view);
+                        breakdown.served = Some(served.clone());
                         if !rebuilds.is_empty() {
                             breakdown.cost = Some(sven_vocab::cost::CostRecord {
                                 rebuilds: rebuilds.clone(),

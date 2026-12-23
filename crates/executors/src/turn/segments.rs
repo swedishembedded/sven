@@ -15,10 +15,11 @@
 //! [`Segments::observe`] says so, with the cause, so the rewrite is an event
 //! of its own and a trainer merges each segment into one record.
 
-use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::collections::{HashMap, HashSet};
 
-use sven_model::{Message, Role, ToolSchema};
+use sven_model::served::{served_message, ServedParts};
+use sven_model::{Message, ToolSchema};
+use sven_vocab::served_prompt::{span_sha256, system_sha256, ReplacedSpan, ServedPrompt};
 use sven_vocab::ContextRewrite;
 
 /// What each thread sent with its last request.
@@ -29,21 +30,23 @@ pub(crate) struct Segments {
 
 struct Sent {
     segment: u32,
-    system: u64,
-    tools: u64,
+    system: String,
+    tools: Vec<String>,
     /// A digest of each history message, system prompt excluded.
-    history: Vec<u64>,
+    history: Vec<String>,
+    /// Every tool definition the thread has sent, by digest.
+    defined: HashSet<String>,
 }
 
-/// A digest of `value`'s JSON text.
-macro_rules! digest {
-    ($value:expr) => {{
-        let mut hasher = DefaultHasher::new();
-        serde_json::to_string($value)
-            .unwrap_or_default()
-            .hash(&mut hasher);
-        hasher.finish()
-    }};
+/// What [`Segments::observe`] found about one request.
+pub(crate) struct Observed {
+    /// The request's prompt digest, with what changed of its system prompt
+    /// and tools.
+    pub(crate) served: ServedPrompt,
+    /// When the request does not extend the thread's previous one: the
+    /// segment it opens, why, and what its history kept and replaced (when
+    /// the history is what does not extend).
+    pub(crate) rewrite: Option<(u32, ContextRewrite, Option<ReplacedSpan>)>,
 }
 
 impl Segments {
@@ -54,36 +57,80 @@ impl Segments {
         thread: &str,
         messages: &[Message],
         tools: &[ToolSchema],
-    ) -> Option<(u32, ContextRewrite)> {
-        let (system_messages, history): (Vec<&Message>, Vec<&Message>) =
-            messages.iter().partition(|m| m.role == Role::System);
-        let tool_digests: Vec<(&str, u64)> = tools
+    ) -> Observed {
+        let parts = ServedParts::of(messages, tools);
+        let system = system_sha256(&parts.system);
+        let before = self.threads.remove(thread);
+        let mut defined = before
+            .as_ref()
+            .map(|b| b.defined.clone())
+            .unwrap_or_default();
+        let tool_definitions: Vec<serde_json::Value> = tools
             .iter()
-            .map(|t| (t.name.as_str(), digest!(&(&t.description, &t.parameters))))
+            .zip(&parts.tools)
+            .filter(|(_, digest)| defined.insert((*digest).clone()))
+            .map(|(tool, _)| {
+                serde_json::json!({
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.parameters,
+                })
+            })
             .collect();
-        let now = Sent {
-            segment: 0,
-            system: digest!(&system_messages),
-            tools: digest!(&tool_digests),
-            history: history.iter().map(|m| digest!(m)).collect(),
+        let system_changed = before.as_ref().is_none_or(|b| b.system != system);
+        let tools_changed = before.as_ref().is_none_or(|b| b.tools != parts.tools);
+        let served = ServedPrompt {
+            sha256: parts.sha256,
+            system: system_changed.then(|| parts.system.clone()),
+            tools: tools_changed.then(|| parts.tools.clone()),
+            tool_definitions,
         };
-        let Some(before) = self.threads.get(thread) else {
-            self.threads.insert(thread.to_string(), now);
-            return None;
-        };
-        let cause = if before.system != now.system {
-            Some(ContextRewrite::System)
-        } else if before.tools != now.tools {
-            Some(ContextRewrite::Tools)
-        } else if !now.history.starts_with(&before.history) {
-            Some(ContextRewrite::History)
-        } else {
-            None
-        };
-        let segment = before.segment + u32::from(cause.is_some());
-        self.threads
-            .insert(thread.to_string(), Sent { segment, ..now });
-        cause.map(|cause| (segment, cause))
+        let mut rewrite = None;
+        let mut segment = 0;
+        if let Some(before) = &before {
+            let history_extends = parts.history.starts_with(&before.history);
+            let cause = if before.system != system {
+                Some(ContextRewrite::System)
+            } else if before.tools != parts.tools {
+                Some(ContextRewrite::Tools)
+            } else if !history_extends {
+                Some(ContextRewrite::History)
+            } else {
+                None
+            };
+            segment = before.segment + u32::from(cause.is_some());
+            if let Some(cause) = cause {
+                let replaced = (!history_extends).then(|| {
+                    let kept = before
+                        .history
+                        .iter()
+                        .zip(&parts.history)
+                        .take_while(|(a, b)| a == b)
+                        .count();
+                    ReplacedSpan {
+                        kept: u32::try_from(kept).unwrap_or(u32::MAX),
+                        sha256: span_sha256(&before.history[kept..]),
+                        replacement: messages
+                            .iter()
+                            .filter_map(served_message)
+                            .skip(kept)
+                            .collect(),
+                    }
+                });
+                rewrite = Some((segment, cause, replaced));
+            }
+        }
+        self.threads.insert(
+            thread.to_string(),
+            Sent {
+                segment,
+                system,
+                tools: parts.tools,
+                history: parts.history,
+                defined,
+            },
+        );
+        Observed { served, rewrite }
     }
 }
 
@@ -100,27 +147,31 @@ mod tests {
         }
     }
 
+    fn rewrite(observed: Observed) -> Option<(u32, ContextRewrite)> {
+        observed.rewrite.map(|(segment, cause, _)| (segment, cause))
+    }
+
     #[test]
     fn a_request_that_does_not_extend_the_last_starts_a_segment_and_says_why() {
         let mut segments = Segments::default();
         let mut history = vec![Message::system("you are an agent"), Message::user("go")];
         let tools = [tool("shell")];
         let more = [tool("shell"), tool("read")];
-        assert_eq!(segments.observe("t", &history, &tools), None);
+        assert_eq!(rewrite(segments.observe("t", &history, &tools)), None);
         history.push(Message::assistant("ok"));
         history.push(Message::user("more"));
         assert_eq!(
-            segments.observe("t", &history, &tools),
+            rewrite(segments.observe("t", &history, &tools)),
             None,
             "an extension"
         );
         history[0] = Message::system("you are an agent; it is 12:00");
         assert_eq!(
-            segments.observe("t", &history, &tools),
+            rewrite(segments.observe("t", &history, &tools)),
             Some((1, ContextRewrite::System))
         );
         assert_eq!(
-            segments.observe("t", &history, &more),
+            rewrite(segments.observe("t", &history, &more)),
             Some((2, ContextRewrite::Tools))
         );
         let compacted = vec![
@@ -129,13 +180,59 @@ mod tests {
             Message::user("more"),
         ];
         assert_eq!(
-            segments.observe("t", &compacted, &more),
+            rewrite(segments.observe("t", &compacted, &more)),
             Some((3, ContextRewrite::History))
         );
         assert_eq!(
-            segments.observe("other", &compacted, &tools),
+            rewrite(segments.observe("other", &compacted, &tools)),
             None,
             "threads are apart"
+        );
+    }
+
+    #[test]
+    fn a_request_says_what_changed_and_what_replaced_the_history() {
+        let mut segments = Segments::default();
+        let tools = [tool("shell")];
+        let first = vec![
+            Message::system("be brief"),
+            Message::user("go"),
+            Message::assistant("ok"),
+        ];
+        let observed = segments.observe("t", &first, &tools);
+        assert_eq!(observed.served.system, Some(vec!["be brief".to_string()]));
+        assert_eq!(observed.served.tools.as_ref().map(Vec::len), Some(1));
+        assert_eq!(observed.served.tool_definitions.len(), 1);
+        let mut next = first.clone();
+        next.push(Message::user("more"));
+        let observed = segments.observe("t", &next, &tools);
+        assert_eq!(observed.served.system, None, "unchanged, not repeated");
+        assert_eq!(observed.served.tools, None);
+        assert!(observed.served.tool_definitions.is_empty());
+        let compacted = vec![
+            Message::system("be brief"),
+            Message::user("notes: said go"),
+            Message::user("more"),
+        ];
+        let (_, cause, replaced) = segments
+            .observe("t", &compacted, &tools)
+            .rewrite
+            .expect("a rewrite");
+        assert_eq!(cause, ContextRewrite::History);
+        let replaced = replaced.expect("what replaced the history");
+        assert_eq!(replaced.kept, 0);
+        let dropped: Vec<String> = next[1..]
+            .iter()
+            .filter_map(served_message)
+            .map(|m| sven_vocab::served_prompt::message_sha256(&m))
+            .collect();
+        assert_eq!(replaced.sha256, span_sha256(&dropped));
+        assert_eq!(
+            replaced.replacement,
+            compacted[1..]
+                .iter()
+                .filter_map(served_message)
+                .collect::<Vec<_>>()
         );
     }
 }

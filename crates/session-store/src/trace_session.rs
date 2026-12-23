@@ -390,15 +390,31 @@ impl StepAssembler {
 
     /// Marks where the conversation stopped extending what it sent before:
     /// the steps after this one belong to segment `segment`, opened because
-    /// `cause` was rewritten (`system`, `tools`, `history`).
-    pub fn push_context_rewritten(&mut self, segment: u32, cause: &str) {
+    /// `cause` was rewritten (`system`, `tools`, `history`). When the history
+    /// is what did not extend, `replaced` says how many leading messages of
+    /// the previous request's history were kept (`kept`), the digest of the
+    /// span after them (`replaced_sha256`) and what the next request carried
+    /// instead (`replacement`), so its prompt rebuilds from the trajectory
+    /// ([`crate::served_prompt`]).
+    pub fn push_context_rewritten(
+        &mut self,
+        segment: u32,
+        cause: &str,
+        replaced: Option<&sven_vocab::served_prompt::ReplacedSpan>,
+    ) {
         self.flush_pending();
         let mut step = TraceStep::new(
             self.take_step_id(),
             StepOrigin::System,
             format!("context_rewritten: segment {segment} ({cause})"),
         );
-        step.extra = Some(serde_json::json!({"sven": {"segment": segment, "rewritten": cause}}));
+        let mut sven = serde_json::json!({"segment": segment, "rewritten": cause});
+        if let Some(replaced) = replaced {
+            sven[crate::served_prompt::KEPT_KEY] = serde_json::json!(replaced.kept);
+            sven[crate::served_prompt::REPLACED_SHA256_KEY] = serde_json::json!(replaced.sha256);
+            sven[crate::served_prompt::REPLACEMENT_KEY] = serde_json::json!(replaced.replacement);
+        }
+        step.extra = Some(serde_json::json!({ "sven": sven }));
         self.steps.push(step);
     }
 

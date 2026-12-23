@@ -433,7 +433,7 @@ impl Agent {
         }
         // Compactions this run's events announced, and where in the record.
         let thread = sven_machines::mode::primary_thread(&self.state.mode).to_string();
-        let mut run_marks: Vec<crate::state::CompactionMark> = Vec::new();
+        let mut run_marks = crate::state::RunMarks::default();
 
         if !bundle.handle.sink().emit(event).await {
             return Err(CallError::Infrastructure(anyhow::anyhow!(
@@ -555,7 +555,7 @@ impl Agent {
                             ..
                         } = &event
                         {
-                            run_marks.push(crate::state::CompactionMark {
+                            run_marks.compactions.push(crate::state::CompactionMark {
                                 at: self.state.record.len(),
                                 compaction: sven_vocab::CompactionRecord {
                                     thread: thread.clone(),
@@ -564,6 +564,19 @@ impl Agent {
                                     strategy: strategy.clone(),
                                     turn: *turn,
                                 },
+                            });
+                        }
+                        if let SessionEvent::ContextRewritten {
+                            segment,
+                            cause,
+                            replaced,
+                        } = &event
+                        {
+                            run_marks.rewrites.push(crate::state::RewriteMark {
+                                at: self.state.record.len(),
+                                segment: *segment,
+                                cause: *cause,
+                                replaced: replaced.as_deref().cloned(),
                             });
                         }
                         reduce_history(&event, &mut self.state.history);
@@ -627,7 +640,7 @@ impl Agent {
         if let (Some(why), false) = (&stop_reason, parked) {
             self.state.answer_open_calls(why);
         }
-        if let Some(why) = self.flush_journal(&[], &[], !parked) {
+        if let Some(why) = self.flush_journal(&[], &crate::state::RunMarks::default(), !parked) {
             self.publish(
                 run_id,
                 SessionEvent::Warning(format!("trajectory journal stopped: {why}")),

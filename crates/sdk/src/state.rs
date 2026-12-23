@@ -67,6 +67,11 @@ pub struct AgentState {
     /// of the messages before that position.
     #[serde(default)]
     pub(crate) compaction_marks: Vec<CompactionMark>,
+    /// Where in `record` a request stopped extending the conversation it
+    /// sent before (a rewritten system prompt, tool list or history), with
+    /// what replaced the history.
+    #[serde(default)]
+    pub(crate) rewrite_marks: Vec<RewriteMark>,
     /// The model's raw argument text, by call id, for tool calls whose
     /// arguments were not valid JSON (the history holds those calls with
     /// `{}`).
@@ -113,10 +118,29 @@ pub(crate) struct CompactionMark {
     pub(crate) compaction: CompactionRecord,
 }
 
+/// A request that rewrote what it sent before, and the position in the
+/// record where it was sent.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct RewriteMark {
+    pub(crate) at: usize,
+    pub(crate) segment: u32,
+    pub(crate) cause: sven_vocab::ContextRewrite,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) replaced: Option<sven_vocab::served_prompt::ReplacedSpan>,
+}
+
+/// What a run in progress has seen happen to the conversation, by position
+/// in the record, before it hands it to the state.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RunMarks {
+    pub(crate) compactions: Vec<CompactionMark>,
+    pub(crate) rewrites: Vec<RewriteMark>,
+}
+
 impl AgentState {
     /// The format this build writes.
     ///
-    /// Version 7 added what became of each call's result; version 6 added the skills the agent's calls loaded; version 5 added how long each tool call ran; version 4 added the record, the whole conversation the trajectory is
+    /// Version 8 added where each request rewrote the conversation it extends; version 7 added what became of each call's result; version 6 added the skills the agent's calls loaded; version 5 added how long each tool call ran; version 4 added the record, the whole conversation the trajectory is
     /// built from; version 3 added the account of each model request; version 2 added the gate decisions and memory retrievals of the agent's
     /// calls; version 1 added the format version itself, the event sequence and
     /// the parked run. Version 0 is every state written before: it has none of
@@ -124,7 +148,7 @@ impl AgentState {
     /// nowhere, and is written back as the current version. A state with a
     /// version above this one was written by a newer build and is refused by
     /// [`Engine::resume`](crate::Engine::resume) rather than resumed wrongly.
-    pub const CURRENT_VERSION: u32 = 7;
+    pub const CURRENT_VERSION: u32 = 8;
 
     /// Creates the state of an agent that has not run yet.
     #[must_use]
@@ -143,6 +167,7 @@ impl AgentState {
             compactions: Vec::new(),
             record: Vec::new(),
             compaction_marks: Vec::new(),
+            rewrite_marks: Vec::new(),
             unparsed_arguments: BTreeMap::new(),
             gate_decisions: Vec::new(),
             memory_retrievals: Vec::new(),

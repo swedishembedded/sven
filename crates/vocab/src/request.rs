@@ -234,6 +234,7 @@ impl RequestFold {
                 self.open
                     .requested_model
                     .clone_from(&closing.requested_model);
+                self.open.served.clone_from(&closing.served);
                 Some(std::mem::take(&mut self.open))
             }
             _ => None,
@@ -266,6 +267,12 @@ pub struct RequestRecord {
     /// that answered is [`Sampled::model`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_model: Option<String>,
+    /// The prompt the request was served: its digest, and the system texts
+    /// and tool definitions where they changed (see
+    /// [`crate::served_prompt`]); absent for a request recorded before this
+    /// was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub served: Option<crate::served_prompt::ServedPrompt>,
 }
 
 impl RequestRecord {

@@ -34,7 +34,7 @@ impl Agent {
     /// verifier to say, not the agent.
     #[must_use]
     pub fn trajectory(&self) -> atif::Trajectory {
-        self.trajectory_with(&[], &[])
+        self.trajectory_with(&[], &crate::state::RunMarks::default())
     }
 
     /// [`Self::trajectory`] including what a run in progress has folded but
@@ -42,7 +42,7 @@ impl Agent {
     pub(super) fn trajectory_with(
         &self,
         running_requests: &[crate::meter::Metered],
-        running_marks: &[crate::state::CompactionMark],
+        running_marks: &crate::state::RunMarks,
     ) -> atif::Trajectory {
         let mut agent = sven_session_store::with_run_profile(
             sven_session_store::default_agent_profile(),
@@ -71,9 +71,25 @@ impl Agent {
                 self.state
                     .compaction_marks
                     .iter()
-                    .chain(running_marks)
+                    .chain(&running_marks.compactions)
                     .map(|m| (m.at, m.compaction.clone())),
             )
+            .collect();
+        let rewrites: Vec<(usize, sven_session_store::record_steps::RewriteFact)> = self
+            .state
+            .rewrite_marks
+            .iter()
+            .chain(&running_marks.rewrites)
+            .map(|m| {
+                (
+                    m.at,
+                    sven_session_store::record_steps::RewriteFact {
+                        segment: m.segment,
+                        cause: m.cause,
+                        replaced: m.replaced.clone(),
+                    },
+                )
+            })
             .collect();
         let requests: Vec<(usize, sven_vocab::RequestRecord)> = self
             .state
@@ -93,6 +109,7 @@ impl Agent {
             &sven_session_store::record_steps::ConversationFacts {
                 messages: record,
                 compactions: &compactions,
+                rewrites: &rewrites,
                 requests: &requests,
                 gate_decisions: &self.state.gate_decisions,
                 memory_retrievals: &self.state.memory_retrievals,

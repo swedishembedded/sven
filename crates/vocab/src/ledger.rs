@@ -319,6 +319,14 @@ pub struct RequestBreakdown {
     /// identity and with the digest of its text. See [`ContextBlock`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub context_blocks: Vec<ContextBlock>,
+    /// The digest of the prompt this request was served, with the system
+    /// texts and tool definitions where they changed. For the recorders in
+    /// the process that ran the request, which keep it in the request's
+    /// account ([`crate::RequestRecord::served`]); never on the wire or in a
+    /// ledger line, so the system prompt does not leave the process with
+    /// every usage report.
+    #[serde(skip)]
+    pub served: Option<crate::served_prompt::ServedPrompt>,
 }
 
 /// One named block of a model request's context and the SHA-256 of its text.

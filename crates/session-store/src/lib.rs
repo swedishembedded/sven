@@ -14,6 +14,7 @@ mod queue;
 pub mod record_steps;
 pub mod reward;
 mod run_profile;
+pub mod served_prompt;
 mod session_meta;
 pub mod session_resolve;
 pub mod step_ledger;

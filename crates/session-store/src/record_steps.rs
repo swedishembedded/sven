@@ -16,7 +16,8 @@
 
 use atif::{CallResult, CallTiming, GateDecision, MemoryRetrieval, SkillLoad, TraceStep};
 use sven_model::Message;
-use sven_vocab::{CompactionRecord, RequestRecord};
+use sven_vocab::served_prompt::ReplacedSpan;
+use sven_vocab::{CompactionRecord, ContextRewrite, RequestRecord};
 
 use crate::trace_images::TrajectoryImage;
 use crate::trace_session::StepAssembler;
@@ -27,6 +28,9 @@ pub struct ConversationFacts<'a> {
     pub messages: &'a [Message],
     /// Compactions, each with the number of `messages` before it fired.
     pub compactions: &'a [(usize, CompactionRecord)],
+    /// Requests that rewrote what they sent before, each with the number of
+    /// `messages` before it was sent.
+    pub rewrites: &'a [(usize, RewriteFact)],
     /// Requests, each with the number of `messages` up to and including its
     /// response.
     pub requests: &'a [(usize, RequestRecord)],
@@ -50,6 +54,18 @@ pub struct ConversationFacts<'a> {
     /// whose system prompt is the product's own; on for one whose system
     /// message a harness chose.
     pub system_steps: bool,
+}
+
+/// A request that did not extend what its thread sent before.
+#[derive(Debug, Clone)]
+pub struct RewriteFact {
+    /// The segment it opened.
+    pub segment: u32,
+    /// What was rewritten.
+    pub cause: ContextRewrite,
+    /// What its history kept and what replaced the rest, when the history is
+    /// what did not extend.
+    pub replaced: Option<ReplacedSpan>,
 }
 
 /// The steps of `facts`. `as_sent` gives a call's raw argument text when the
@@ -84,6 +100,11 @@ fn build(
                 Some(&c.strategy.to_string()),
                 Some(c.turn),
             );
+        }
+        // A rewrite is seen by the request sent after any compaction at the
+        // same position.
+        for (_, r) in facts.rewrites.iter().filter(|(at, _)| *at == position) {
+            assembler.push_context_rewritten(r.segment, r.cause.as_str(), r.replaced.as_ref());
         }
     };
     let requests = |assembler: &mut StepAssembler, position: usize| {

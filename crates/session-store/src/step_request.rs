@@ -163,18 +163,56 @@ fn top_lists(sampled: &sven_vocab::Sampled) -> Vec<(&'static str, Value)> {
 }
 
 /// The keys [`request_facts`] can produce.
-const REQUEST_KEYS: [&str; 3] = ["time_to_first_token_ms", "latency_ms", "requested_model"];
+const REQUEST_KEYS: [&str; 7] = [
+    "time_to_first_token_ms",
+    "latency_ms",
+    "requested_model",
+    PROMPT_SHA256_KEY,
+    SYSTEM_PROMPT_KEY,
+    TOOL_DIGESTS_KEY,
+    TOOL_DEFINITIONS_KEY,
+];
+
+/// Key of a request's served-prompt digest (see
+/// [`sven_vocab::served_prompt`]).
+pub const PROMPT_SHA256_KEY: &str = "prompt_sha256";
+/// Key of a request's system texts, present where they changed.
+pub const SYSTEM_PROMPT_KEY: &str = "system_prompt";
+/// Key of a request's ordered tool digests, present where they changed.
+pub const TOOL_DIGESTS_KEY: &str = "tool_digests";
+/// Key of the definitions of tools a request sent for the first time.
+pub const TOOL_DEFINITIONS_KEY: &str = "tool_definitions";
 
 /// What the session knows of one request beyond what its response reported,
 /// each present only when known: the milliseconds to the first content of
-/// the response and to its end, and the model the request asked for.
+/// the response and to its end, the model the request asked for, and the
+/// prompt it was served.
 fn request_facts(request: &RequestRecord) -> Vec<(&'static str, Value)> {
+    let served = request.served.as_ref();
     [
         (REQUEST_KEYS[0], request.first_token_ms.map(Value::from)),
         (REQUEST_KEYS[1], request.wall_ms.map(Value::from)),
         (
             REQUEST_KEYS[2],
             request.requested_model.clone().map(Value::from),
+        ),
+        (
+            PROMPT_SHA256_KEY,
+            served.map(|s| Value::from(s.sha256.clone())),
+        ),
+        (
+            SYSTEM_PROMPT_KEY,
+            served.and_then(|s| s.system.as_ref()).map(|t| json!(t)),
+        ),
+        (
+            TOOL_DIGESTS_KEY,
+            served.and_then(|s| s.tools.as_ref()).map(|t| json!(t)),
+        ),
+        (
+            TOOL_DEFINITIONS_KEY,
+            served
+                .filter(|s| !s.tool_definitions.is_empty())
+                .map(|s| json!(s.tool_definitions)),
         ),
     ]
     .into_iter()

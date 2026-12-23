@@ -177,12 +177,13 @@ impl PromptManifest {
                 sha256: tool_digest(t),
             })
             .collect();
-        let list: String = tools.iter().map(|t| format!("{}\n", t.sha256)).collect();
         Some(Self {
             system_bytes: system.map_or(0, str::len),
             system_sha256,
             sections,
-            tools_sha256: sha256_hex(list.as_bytes()),
+            tools_sha256: sven_vocab::served_prompt::tools_sha256(
+                &tools.iter().map(|t| t.sha256.as_str()).collect::<Vec<_>>(),
+            ),
             tools,
         })
     }

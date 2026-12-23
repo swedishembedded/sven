@@ -12,6 +12,7 @@ mod persist_atomic;
 mod persist_header;
 mod persist_journal;
 mod persist_ndjson;
+mod served_prompt_strict;
 mod spec_roundtrip;
 mod sven_records;
 mod validate_rules;

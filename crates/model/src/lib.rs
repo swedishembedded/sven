@@ -31,6 +31,7 @@ pub mod repeat;
 mod reply;
 mod request;
 pub mod sanitize;
+pub mod served;
 pub mod time_notice;
 mod turns;
 mod types;

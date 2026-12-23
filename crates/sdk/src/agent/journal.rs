@@ -21,7 +21,7 @@ use atif::persist::{FlushPolicy, JournalLimits, JournalWriter};
 use super::Agent;
 use crate::error::CallError;
 use crate::meter::Metered;
-use crate::state::CompactionMark;
+use crate::state::RunMarks;
 
 /// An open journal and how much of the trajectory it already holds.
 pub(super) struct Journal {
@@ -61,7 +61,7 @@ impl Agent {
             written: 0,
             failed: None,
         });
-        if let Some(why) = self.flush_journal(&[], &[], true) {
+        if let Some(why) = self.flush_journal(&[], &RunMarks::default(), true) {
             return Err(CallError::Infrastructure(anyhow::anyhow!("journal: {why}")));
         }
         Ok(())
@@ -81,7 +81,7 @@ impl Agent {
     /// [`CallError::Infrastructure`] when the journal had stopped earlier or the
     /// end record cannot be written; the file then stays incomplete.
     pub fn close_journal(&mut self) -> Result<(), CallError> {
-        self.flush_journal(&[], &[], true);
+        self.flush_journal(&[], &RunMarks::default(), true);
         let Some(mut journal) = self.journal.take() else {
             return Ok(());
         };
@@ -107,7 +107,7 @@ impl Agent {
     pub(super) fn flush_journal(
         &mut self,
         running_requests: &[Metered],
-        running_marks: &[CompactionMark],
+        running_marks: &RunMarks,
         all: bool,
     ) -> Option<String> {
         if self.journal.as_ref().is_none_or(|j| j.writer.is_none()) {

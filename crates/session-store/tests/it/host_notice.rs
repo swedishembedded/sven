@@ -27,6 +27,7 @@ fn a_host_notice_is_a_labelled_system_step_never_a_user_step() {
         &ConversationFacts {
             messages: &messages,
             compactions: &[],
+            rewrites: &[],
             requests: &[],
             gate_decisions: &[],
             memory_retrievals: &[],

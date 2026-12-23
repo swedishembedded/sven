@@ -214,8 +214,12 @@ pub(super) fn handle_event(event: AgentEvent, s: &mut StepState<'_>) {
             ));
             tools_used.push(tc.name.clone());
         }
-        AgentEvent::ContextRewritten { segment, cause } => {
-            assembler.push_context_rewritten(segment, cause.as_str());
+        AgentEvent::ContextRewritten {
+            segment,
+            cause,
+            replaced,
+        } => {
+            assembler.push_context_rewritten(segment, cause.as_str(), replaced.as_deref());
         }
         // The reply as it was filed: what the conversation and the trajectory hold.
         AgentEvent::ReplyFiled(reply) => {

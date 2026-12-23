@@ -95,6 +95,7 @@ pub(crate) fn record_child(
                 &ConversationFacts {
                     messages: &messages,
                     compactions: &compactions,
+                    rewrites: &[],
                     requests: &requests,
                     gate_decisions: &gate_decisions,
                     memory_retrievals: store.memory_retrievals(),

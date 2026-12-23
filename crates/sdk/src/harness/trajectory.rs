@@ -288,6 +288,7 @@ pub(super) fn build_trajectory(
             &sven_session_store::record_steps::ConversationFacts {
                 messages: &evidence.messages,
                 compactions: &evidence.compactions,
+                rewrites: &[],
                 requests: &evidence.requests,
                 origins: &evidence.origins,
                 reasonings: &evidence.reasonings,
@@ -471,6 +472,7 @@ fn conversation_trajectory(
         &sven_session_store::record_steps::ConversationFacts {
             messages: &conversation.messages,
             compactions: &conversation.compactions,
+            rewrites: &[],
             requests: &conversation.requests,
             origins: &conversation.origins,
             reasonings: &conversation.reasonings,

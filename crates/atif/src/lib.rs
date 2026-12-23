@@ -1,7 +1,7 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! `atif` — an independent Rust implementation of the **Agent Trajectory
+//! `atif` - an independent Rust implementation of the **Agent Trajectory
 //! Interchange Format (ATIF) v1.7** wire schema, a validator, and a small
 //! set of persistence helpers (atomic whole-document writes, cheap
 //! header-only reads, and NDJSON step streaming).
@@ -16,15 +16,15 @@
 //!
 //! # Module map
 //!
-//! - [`model`] — the ATIF schema: [`Trajectory`], steps, tool calls,
+//! - [`model`] - the ATIF schema: [`Trajectory`], steps, tool calls,
 //!   observations, multimodal content, subagent references, the
 //!   Section VII context-management convention, and the `extra.sven.gate` and
 //!   `extra.sven.memory` records sven files on agent steps.
-//! - [`validate`] — [`validate::validate_trajectory`], which walks a
+//! - [`validate`] - [`validate::validate_trajectory`], which walks a
 //!   [`Trajectory`] (recursively, through embedded subagents) and collects
 //!   every rule violation rather than stopping at the first one. It checks the
 //!   `extra.sven` records too: their shape, schema version and call ids.
-//! - [`persist`] — atomic whole-document JSON writes with concurrent
+//! - [`persist`] - atomic whole-document JSON writes with concurrent
 //!   modification detection, a fast header-only reader, and an NDJSON
 //!   step stream reader/writer.
 
@@ -33,4 +33,4 @@ pub mod persist;
 pub mod validate;
 
 pub use model::*;
-pub use validate::{validate_trajectory, ValidationError};
+pub use validate::{validate_trajectory, validate_trajectory_strict, ValidationError};

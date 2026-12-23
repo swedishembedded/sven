@@ -33,7 +33,9 @@ in `extra.sven.requests` (below), which is authoritative.
 | `metrics.extra.sven.truncated` | `true` when the response ended at the output-token ceiling | the response's `finish_reason: length` |
 | `metrics.extra.sven.time_to_first_token_ms`, `latency_ms` | the wall-clock milliseconds from sending the request to the first thinking, text or tool-call content of its response, and to its end; measurements, not facts of the decode | the turn's own clock |
 | `metrics.extra.sven.requested_model` | the model the request asked for, as its provider names it; it changes on the first request after the session's model changed (a `/model` switch, a harness task with another role), while `model_name` is the model that answered | the provider the turn sent the request to |
-| `metrics.extra.sven.requests` | one entry per request, when the step covers more than one: `model`, `prompt_tokens`, `completion_tokens`, `cost_usd` (what the provider charged for that request, when it says), `prompt_token_ids`, `completion_token_ids`, `logprobs`, and every identity and decoding row above that the request's own response reported (`seed`, `decoding`, `sampling_honoured`, `sampling_unhonoured`, `adapter`, `base_digest`, `backend`, `engine`, `policy_version`, `policy_lineage`, `tokenizer_digest`, `chat_template_digest`, `logprob_kind`, `logprob_temperature`, `truncated`, `time_to_first_token_ms`, `latency_ms`, `requested_model`), each in the form of its step row | the same |
+| `metrics.extra.sven.requests` | one entry per request, when the step covers more than one: `model`, `prompt_tokens`, `completion_tokens`, `cost_usd` (what the provider charged for that request, when it says), `prompt_token_ids`, `completion_token_ids`, `logprobs`, and every identity and decoding row above that the request's own response reported (`seed`, `decoding`, `sampling_honoured`, `sampling_unhonoured`, `adapter`, `base_digest`, `backend`, `engine`, `policy_version`, `policy_lineage`, `tokenizer_digest`, `chat_template_digest`, `logprob_kind`, `logprob_temperature`, `truncated`, `time_to_first_token_ms`, `latency_ms`, `requested_model`, and the served-prompt rows below), each in the form of its step row | the same |
+| `metrics.extra.sven.prompt_sha256` | the digest of the prompt the request was served ([below](#the-prompt-each-request-was-served)) | the turn, from the messages and tools it sent |
+| `metrics.extra.sven.system_prompt`, `tool_digests`, `tool_definitions` | the texts of the request's system messages and the digests of its tool definitions in request order, each only where it differs from the thread's previous request (the first request, a rewritten system prompt or tool list), and the definitions of tools sent for the first time | the same |
 | `metrics.extra.sven.support_cap`, `generation_sampler_log_probs`, `generation_support_offsets`, `generation_support_ids` | with `RunOptions::sampler_support(N)` / `--sampler-support N`: the most ids asked per position, and for each generated token its log-probability under the distribution the sampler drew it from and that distribution's support (the survivors of the top-k / top-p / min-p cut, best first): position `i`'s support is `generation_support_ids[offsets[i]..offsets[i + 1]]`, an empty range where the sampler cut nothing (the whole row); concatenated over a step's requests like `logprobs` (the offsets continued); present on a `requests[]` entry beside its `logprobs` | brain's `policy_trace` with `support` |
 | `metrics.extra.sven.generation_top_ids`, `generation_top_log_probs` | with `RunOptions::top_logprobs(K)` / `--top-logprobs K`: for each generated token, the K most probable ids at its position (most probable first) and their log-probabilities under the same distribution as `logprobs`; parallel to `completion_token_ids`, concatenated over a step's requests like `logprobs`; present on a `requests[]` entry beside its `logprobs` | brain's `policy_trace` `generation_top_ids`, `generation_top_log_probs` |
 | `final_metrics.extra.sven.policy_version_span` | `[oldest, newest]` policy version over every request of the run (a trainer reads staleness from it); absent when no request reported a version or a version is not a whole number | `policy_version` of every request |
@@ -106,6 +108,44 @@ application that learns from many sessions keeps one project on one side of its 
 by it. A session saved before the field existed reads back without it
 (`sven_session_store::working_directory`). No digest of the directory's contents is
 recorded.
+
+## The prompt each request was served
+
+Every request records the digest of the prompt it was served (`prompt_sha256`), and the
+trajectory holds what rebuilds that prompt: within a segment a request's history is the
+previous request's followed by every message filed since (the users' words, the runtime's
+notices, the replies with their reasoning and the server's `sampled` record, and the results as
+the model was shown them); the system texts and tool digests are recorded where they change.
+A request that does not extend the one before is a `System` step (`extra.sven.segment`,
+`rewritten`: `system`, `tools` or `history`). When the history is what did not extend, the step
+also holds how many leading messages of the previous request's history were kept (`kept`), the
+digest of the span after them (`replaced_sha256`) and the history that followed them instead
+(`replacement`: the compaction notes, a recap or what a trim kept, and every message after it).
+A compaction is its own step where it fired (`extra.context_management`); the rewrite of the
+next request holds its notes.
+
+The digests are SHA-256 in lowercase hexadecimal over a provider-neutral form of each message
+(`sven_vocab::served_prompt`, pinned by its tests): a message is digested as its JSON
+(`{"role":"user","text":...}`, `{"role":"assistant","text":...}`,
+`{"role":"call","id":...,"name":...,"arguments":...}` with the argument text exactly as written,
+`{"role":"result","call_id":...,"text":...}`, a reply's first message adding `reasoning` and
+`sampled`); the system part as the JSON array of its texts; the tools as each definition's digest
+followed by a newline; the prompt as `system:<system>\ntools:<tools>\n` followed by each history
+message's digest and a newline. `sven_session_store::served_prompt::rebuild_served_prompts`
+rebuilds every request's prompt from a trajectory and compares it with the recorded digest
+(`crates/sdk/tests/it/served_prompt.rs` does so across a compaction).
+
+`atif::validate_trajectory_strict` is the opt-in check that a trajectory can be rebuilt: every
+request has `prompt_sha256`, the first request and the first after a `system` or `tools` rewrite
+name the system texts or tools, and every history rewrite has `kept`, `replaced_sha256` and
+`replacement`. `validate_trajectory` is unchanged, so a trajectory written before this was
+recorded stays valid; only the strict check refuses it.
+
+What does not rebuild: an image or a sound is digested by its data, which a trajectory does not
+hold, so a request that carried one does not rebuild; a harness run's plan thread and its
+children record each request's digest but not their rewrites, so after a rewrite their requests
+do not rebuild and the strict check refuses them; and an agent whose events were lost has its
+record replaced by the kernel's thread, which drops the rewrites of that run.
 
 ## Every run of an agent keeps its metrics
 

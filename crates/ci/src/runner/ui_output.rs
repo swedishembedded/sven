@@ -285,10 +285,14 @@ pub(super) fn handle_ui_event(ev: UiEvent, state: &mut CiOutState) -> Option<i32
                 "[sven:tool:call] id=\"{call_id}\" name=\"{name}\" args={args_str}"
             ));
         }
-        UiEvent::ContextRewritten { segment, cause } => {
+        UiEvent::ContextRewritten {
+            segment,
+            cause,
+            replaced,
+        } => {
             state
                 .assembler
-                .push_context_rewritten(segment, cause.as_str());
+                .push_context_rewritten(segment, cause.as_str(), replaced.as_deref());
         }
         // The reply as it was filed: what the trajectory holds.
         UiEvent::ReplyFiled(reply) => {

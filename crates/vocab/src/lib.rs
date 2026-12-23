@@ -39,6 +39,7 @@ pub mod reply;
 pub mod request;
 pub mod sampling;
 pub mod served;
+pub mod served_prompt;
 pub mod subagents;
 mod todo;
 mod tool_image;
@@ -578,7 +579,17 @@ pub enum SessionEvent {
     /// A request that does not extend the thread's previous one: its system
     /// prompt, its tools or its history were rewritten. It opens `segment`;
     /// within a segment every request extends the one before.
-    ContextRewritten { segment: u32, cause: ContextRewrite },
+    ContextRewritten {
+        segment: u32,
+        cause: ContextRewrite,
+        /// What the request kept of the previous request's history and what
+        /// stands in for the rest, when its history does not extend it. For
+        /// the recorders in the process that ran the request (a trajectory
+        /// holds it); never on the wire, so a remote client is not sent the
+        /// conversation twice.
+        #[serde(skip)]
+        replaced: Option<Box<served_prompt::ReplacedSpan>>,
+    },
     /// A tool call finished.
     ToolCallFinished {
         call_id: String,

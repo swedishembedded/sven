@@ -83,6 +83,7 @@ mod run_decoding;
 mod sampling_contract;
 mod search;
 mod seat;
+mod served_prompt;
 mod skill_proposals;
 mod skill_record;
 mod state_version;
