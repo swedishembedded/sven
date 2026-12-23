@@ -36,7 +36,7 @@ use crate::steps::{
     StepSpec, UntilSpec, API_VERSION, DEFAULT_MAX_ITEMS,
 };
 use crate::workflow::{decoding_of, GateDef, OnFailure, TaskSpec, WorkflowSpec};
-use crate::workflow_validate::needed_capabilities;
+use crate::workflow_capabilities::needed as needed_capabilities;
 
 /// The id of the step the run returns from.
 const COMPLETE: &str = "complete";
@@ -614,34 +614,6 @@ fn outputs_value(cx: &Context<'_>) -> Result<Value, HarnessError> {
     Ok(Value::Object(value))
 }
 
-/// The most step executions a lowered workflow can make: every step once,
-/// and for a task that loops, every step of the task once per pass plus the
-/// loop step's own visits.
-fn step_bound(w: &WorkflowSpec, steps: &std::collections::BTreeMap<String, StepSpec>) -> u64 {
-    let total = steps.len() as u64;
-    let mut bound = total;
-    for task in &w.workflow {
-        let passes = match (&task.for_each, &task.until, &task.corrections) {
-            (Some(each), _, _) => each.max_items.unwrap_or(DEFAULT_MAX_ITEMS),
-            (_, Some(until), _) => until.max_iterations,
-            // A correction loop runs its steps once per correction, and once
-            // more to leave.
-            (_, _, Some(corrections)) => corrections.max + 1,
-            _ => continue,
-        };
-        let prefixes: Vec<String> = std::iter::once(task)
-            .chain(task.body.iter())
-            .map(|t| format!("{}__", t.name))
-            .collect();
-        let task_steps = steps
-            .keys()
-            .filter(|id| prefixes.iter().any(|p| id.starts_with(p)))
-            .count() as u64;
-        bound += passes.saturating_mul(task_steps + 1);
-    }
-    bound
-}
-
 /// With `on_failure: return`, every step that would end the run as failed
 /// returns the outputs instead, marked failed and naming the failure.
 fn returning_failures(cx: &Context<'_>, b: &mut Builder) -> Result<(), HarnessError> {
@@ -711,14 +683,19 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
         })),
         origin(None, "complete"),
     );
+    // A task's mistakes do not hide another's: each is lowered, and every
+    // failure is reported together.
+    let mut lowered = Vec::new();
     for task in w.workflow.iter().rev() {
-        if task.body.is_empty() {
-            lower_task(&cx, &mut b, task, &next)?;
+        lowered.push(if task.body.is_empty() {
+            lower_task(&cx, &mut b, task, &next)
         } else {
-            crate::lower_body::lower_group(&cx, &mut b, task, &next)?;
-        }
+            crate::lower_body::lower_group(&cx, &mut b, task, &next)
+        });
         next = entry_of(task);
     }
+    lowered.reverse();
+    HarnessError::gather(lowered)?;
     next = lower_system::lower_variants(&cx, &mut b, next)?;
 
     if w.on_failure == OnFailure::Return {
@@ -728,7 +705,9 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
     // A plan without loops is acyclic, so no run executes a step twice: the
     // step count is the exact bound. With loops it is the bound above. Either
     // way the author's tighter `steps` wins.
-    let max_steps = limits.steps.unwrap_or_else(|| step_bound(w, &b.steps));
+    let max_steps = limits
+        .steps
+        .unwrap_or_else(|| crate::lower_counts::step_bound(w, &b.steps));
     let capabilities = match &w.capabilities {
         Some(declared) => declared.clone(),
         None => needed_capabilities(w)

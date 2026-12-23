@@ -15,9 +15,10 @@
 //! An edit is atomic. Every operation is tried in order on a copy; one that
 //! cannot apply is reported (with its index and path) and the others still
 //! run, so one answer names every mistake. If all apply, the result is
-//! compiled with the revision's imports; the compiler reports the first
-//! problem it finds, with the task or gate it names as the path. Only a
-//! result that compiles is returned.
+//! compiled with the revision's imports; every problem the compiler finds
+//! comes back, each with the task or gate it names as the path (a document
+//! that does not parse is not validated further). Only a result that
+//! compiles is returned.
 //!
 //! What is kept: the order of every map's keys, every value no operation
 //! touched, and the comment lines at the top of the document. What is not:
@@ -228,9 +229,14 @@ pub fn apply_edits(
         document: text.clone(),
         ..bundle.clone()
     };
-    let compiled = edited
-        .compile()
-        .map_err(|e| invalid(vec![compiler_error(&e.to_string())]))?;
+    let compiled = edited.compile().map_err(|e| {
+        invalid(
+            e.problems()
+                .into_iter()
+                .map(|problem| compiler_error(&problem.to_string()))
+                .collect(),
+        )
+    })?;
     let old_digests = bundle
         .compile()
         .map(|c| c.plan.task_digests)

@@ -135,6 +135,51 @@ fn a_refused_edit_reports_every_error_with_its_path() {
 }
 
 #[test]
+fn every_compile_error_of_the_result_comes_back_with_its_path() {
+    // Mistakes in several tasks are each reported, not only the first the
+    // compiler meets: malformed tasks, references to undeclared gates, and
+    // templates over tasks that have not run. (A document that does not
+    // parse is not validated, so each kind is its own edit.)
+    let refused = |json: &str| {
+        let Err(EditRefusal::Invalid { errors }) = apply_edits(&bundle(DOC), &ops(json), None)
+        else {
+            panic!("refused: {json}");
+        };
+        assert!(errors.iter().all(|e| e.op.is_none()), "{errors:#?}");
+        let mut paths: Vec<String> = errors.iter().map(|e| e.path.clone()).collect();
+        paths.sort_unstable();
+        paths
+    };
+    assert_eq!(
+        refused(
+            r#"[
+            {"op": "set", "path": "tasks.plan.verifies", "value": []},
+            {"op": "set", "path": "tasks.implement.repairs", "value": 1}
+        ]"#
+        ),
+        ["tasks.implement", "tasks.plan"]
+    );
+    assert_eq!(
+        refused(
+            r#"[
+            {"op": "set", "path": "tasks.plan.verify", "value": ["nosuch"]},
+            {"op": "set", "path": "tasks.implement.verify", "value": ["ghost", "test", "lint"]}
+        ]"#
+        ),
+        ["tasks.implement", "tasks.plan"]
+    );
+    assert_eq!(
+        refused(
+            r#"[
+            {"op": "set", "path": "tasks.plan.task", "value": "Use {{ tasks.implement.output }}."},
+            {"op": "set", "path": "tasks.implement.task", "value": "Use {{ tasks.later.output }}."}
+        ]"#
+        ),
+        ["tasks.implement", "tasks.plan"]
+    );
+}
+
+#[test]
 fn a_base_that_is_not_the_current_revision_is_refused_as_stale() {
     let edit = ops(r#"[{"op": "set", "path": "tasks.plan.task", "value": "Plan it."}]"#);
     let base = bundle(DOC);

@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::error::HarnessError;
 use crate::gate_steps::split_metric;
-use crate::steps::{IOType, IterateSource, MAX_GATE_TIMEOUT_SECS, RESERVED_TOOLS};
+use crate::steps::{IOType, MAX_GATE_TIMEOUT_SECS, RESERVED_TOOLS};
 use crate::steps_validate::{is_identifier, is_workspace_relative};
 use crate::workflow::{ArtifactCheck, Check, GateDef, WorkflowSpec};
 
@@ -31,7 +31,8 @@ fn invalid(message: String) -> HarnessError {
 ///
 /// # Errors
 ///
-/// [`HarnessError::Invalid`] naming the first problem and where it is.
+/// [`HarnessError::Invalid`] naming the problem and where it is, or
+/// [`HarnessError::Several`] with every problem when there are more.
 pub(super) fn validate(w: &WorkflowSpec) -> Result<(), HarnessError> {
     if !is_identifier(&w.name) {
         return Err(invalid(format!(
@@ -43,7 +44,6 @@ pub(super) fn validate(w: &WorkflowSpec) -> Result<(), HarnessError> {
     if w.workflow.is_empty() {
         return Err(invalid("`workflow` needs at least one task".into()));
     }
-    validate_execution(w)?;
     let outputs = w.outputs.as_ref().map(|outputs| {
         outputs
             .iter()
@@ -56,22 +56,27 @@ pub(super) fn validate(w: &WorkflowSpec) -> Result<(), HarnessError> {
             })
             .collect()
     });
-    crate::io_check::validate_declared(w.inputs.as_ref(), outputs.as_ref())?;
-    validate_agent_tools(w)?;
-    validate_decoding(
-        w,
-        "agent",
-        &crate::workflow::decoding_of(&w.agent.sampling, &w.agent.thinking, &w.agent.turn),
-    )?;
-    validate_roles(w)?;
-    validate_gates(w)?;
-    validate_tasks(w)?;
-    crate::lower_imports::validate_imports(w)?;
-    crate::workflow_vars::validate(w)?;
-    crate::workflow_vars::validate_gates(w)?;
-    validate_success(w)?;
-    validate_use(w)?;
-    validate_capabilities(w)
+    let agent = crate::workflow::decoding_of(&w.agent.sampling, &w.agent.thinking, &w.agent.turn);
+    // Each section is checked whatever another found: an author (or an
+    // edit) sees every mistake at once.
+    HarnessError::gather([
+        validate_execution(w),
+        crate::io_check::validate_declared(w.inputs.as_ref(), outputs.as_ref()),
+        validate_agent_tools(w),
+        validate_decoding(w, "agent", &agent),
+        validate_roles(w),
+        validate_gates(w),
+        validate_tasks(w),
+    ])?;
+    HarnessError::gather([
+        crate::lower_imports::validate_imports(w),
+        crate::workflow_vars::validate(w),
+        crate::workflow_vars::validate_gates(w),
+        validate_success(w),
+        validate_use(w),
+        crate::workflow_capabilities::validate(w),
+    ])
+    .map(drop)
 }
 
 fn validate_execution(w: &WorkflowSpec) -> Result<(), HarnessError> {
@@ -270,75 +275,87 @@ fn unknown_gate(w: &WorkflowSpec, place: &str, gate: &str) -> HarnessError {
 
 fn validate_tasks(w: &WorkflowSpec) -> Result<(), HarnessError> {
     let mut seen = BTreeSet::new();
-    for task in w.all_tasks() {
-        let place = format!("task `{}`", task.name);
-        if !is_identifier(&task.name) {
+    HarnessError::gather(
+        w.all_tasks()
+            .into_iter()
+            .map(|task| validate_task(w, task, &mut seen)),
+    )
+    .map(drop)
+}
+
+/// One task's checks; `seen` collects the names of the tasks checked so far.
+fn validate_task(
+    w: &WorkflowSpec,
+    task: &crate::workflow::TaskSpec,
+    seen: &mut BTreeSet<String>,
+) -> Result<(), HarnessError> {
+    let place = format!("task `{}`", task.name);
+    if !is_identifier(&task.name) {
+        return Err(invalid(format!(
+            "{place}: task names are lowercase letters, digits, `-` and `_`, start with a \
+             letter and have no `__`"
+        )));
+    }
+    if !seen.insert(task.name.clone()) {
+        return Err(invalid(format!(
+            "{place}: the name is used by more than one task"
+        )));
+    }
+    let in_item = w.loop_of(task).for_each.is_some();
+    crate::lower_body::validate_shape(w, task, &place)?;
+    for out in &task.outputs {
+        if !is_workspace_relative(out) || (out.contains("{{") && !in_item) {
             return Err(invalid(format!(
-                "{place}: task names are lowercase letters, digits, `-` and `_`, start with a \
-                 letter and have no `__`"
+                "{place}: output `{out}` must be a literal path inside the workspace; only a \
+                 `for_each` task's paths may name the item"
             )));
         }
-        if !seen.insert(task.name.clone()) {
+    }
+    for (i, check) in task.verify.iter().enumerate() {
+        let place = format!("{place}: verify[{i}]");
+        match check {
+            Check::Gate(name) | Check::Soft(name) if !w.gates.contains_key(name) => {
+                return Err(unknown_gate(w, &place, name));
+            }
+            Check::Soft(name) if !matches!(w.gates.get(name), Some(GateDef::Command(_))) => {
+                return Err(invalid(format!(
+                    "{place}: only a command gate can be recorded without being required"
+                )));
+            }
+            Check::Gate(_) | Check::Soft(_) => {}
+            Check::Artifact(a) => validate_artifact(&place, a, in_item)?,
+            Check::Metric(m) => check_metric_ref(w, &place, &m.metric)?,
+        }
+    }
+    crate::lower_body::validate_loop(w, task, &place)?;
+    validate_decoding(
+        w,
+        &place,
+        &crate::workflow::decoding_of(&task.sampling, &task.thinking, &task.turn),
+    )?;
+    validate_model_only(task, &place)?;
+    validate_attach(task, &place)?;
+    validate_publish(task, &place)?;
+    validate_allowance(w, &place, &task.allowance)?;
+    if let Some(repair) = &task.repair {
+        validate_allowance(w, &format!("{place}: repair"), &repair.allowance)?;
+    }
+    validate_corrections(w, task, &place)?;
+    for (j, turn) in task.follow_ups.iter().enumerate() {
+        let place = format!("{place}: follow_ups[{j}]");
+        validate_allowance(w, &place, &turn.allowance)?;
+        crate::lower_counts::validate_follow_up(w.inputs.as_ref(), turn, &place)?;
+    }
+    if let Some(repair) = &task.repair {
+        validate_allowance(w, &format!("{place}: repair"), &repair.allowance)?;
+        let repairs_answer = task.model_only && task.schema.is_some();
+        if task.verify.is_empty() && task.outputs.is_empty() && !repairs_answer {
             return Err(invalid(format!(
-                "{place}: the name is used by more than one task"
+                "{place}: `repair` has nothing to repair; add `verify` or `outputs`, or a \
+                 `schema` on a `model_only` task"
             )));
         }
-        let in_item = w.loop_of(task).for_each.is_some();
-        crate::lower_body::validate_shape(w, task, &place)?;
-        for out in &task.outputs {
-            if !is_workspace_relative(out) || (out.contains("{{") && !in_item) {
-                return Err(invalid(format!(
-                    "{place}: output `{out}` must be a literal path inside the workspace; only a \
-                     `for_each` task's paths may name the item"
-                )));
-            }
-        }
-        for (i, check) in task.verify.iter().enumerate() {
-            let place = format!("{place}: verify[{i}]");
-            match check {
-                Check::Gate(name) | Check::Soft(name) if !w.gates.contains_key(name) => {
-                    return Err(unknown_gate(w, &place, name));
-                }
-                Check::Soft(name) if !matches!(w.gates.get(name), Some(GateDef::Command(_))) => {
-                    return Err(invalid(format!(
-                        "{place}: only a command gate can be recorded without being required"
-                    )));
-                }
-                Check::Gate(_) | Check::Soft(_) => {}
-                Check::Artifact(a) => validate_artifact(&place, a, in_item)?,
-                Check::Metric(m) => check_metric_ref(w, &place, &m.metric)?,
-            }
-        }
-        crate::lower_body::validate_loop(w, task, &place)?;
-        validate_decoding(
-            w,
-            &place,
-            &crate::workflow::decoding_of(&task.sampling, &task.thinking, &task.turn),
-        )?;
-        validate_model_only(task, &place)?;
-        validate_attach(task, &place)?;
-        validate_publish(task, &place)?;
-        validate_allowance(w, &place, &task.allowance)?;
-        if let Some(repair) = &task.repair {
-            validate_allowance(w, &format!("{place}: repair"), &repair.allowance)?;
-        }
-        validate_corrections(w, task, &place)?;
-        for (j, turn) in task.follow_ups.iter().enumerate() {
-            let place = format!("{place}: follow_ups[{j}]");
-            validate_allowance(w, &place, &turn.allowance)?;
-            crate::lower_counts::validate_follow_up(w.inputs.as_ref(), turn, &place)?;
-        }
-        if let Some(repair) = &task.repair {
-            validate_allowance(w, &format!("{place}: repair"), &repair.allowance)?;
-            let repairs_answer = task.model_only && task.schema.is_some();
-            if task.verify.is_empty() && task.outputs.is_empty() && !repairs_answer {
-                return Err(invalid(format!(
-                    "{place}: `repair` has nothing to repair; add `verify` or `outputs`, or a \
-                     `schema` on a `model_only` task"
-                )));
-            }
-            crate::lower_counts::validate_repair(w.inputs.as_ref(), repair, &place)?;
-        }
+        crate::lower_counts::validate_repair(w.inputs.as_ref(), repair, &place)?;
     }
     Ok(())
 }
@@ -699,101 +716,4 @@ fn validate_use(w: &WorkflowSpec) -> Result<(), HarnessError> {
         ))),
         None => Ok(()),
     }
-}
-
-/// The capabilities the workflow exercises: its agent profile, a shell for
-/// every command gate that is used, the verifier for every file or metric
-/// check, and reading files for a loop over a file, its covers, and a
-/// publication.
-pub(super) fn needed_capabilities(w: &WorkflowSpec) -> BTreeSet<String> {
-    let mut needed: BTreeSet<String> = w
-        .agent
-        .profile
-        .capabilities()
-        .iter()
-        .map(|c| (*c).to_string())
-        .collect();
-    needed.extend(crate::lower_imports::imported_capabilities(w));
-    let mut reads_files = false;
-    let mut note = |gate: Option<&GateDef>| match gate {
-        Some(GateDef::Command(_)) => {
-            needed.insert("ExecuteShell".to_string());
-        }
-        _ => {
-            needed.insert("RunVerifier".to_string());
-        }
-    };
-    for task in w.all_tasks() {
-        if !task.outputs.is_empty() {
-            note(None);
-        }
-        if let Some(c) = &task.corrections {
-            note(w.gates.get(&c.check));
-            note(w.gates.get(&c.accept));
-        }
-        for gate in task
-            .for_each
-            .iter()
-            .filter_map(|e| e.on_item_failure.as_ref())
-            .flat_map(|f| &f.verify)
-        {
-            note(w.gates.get(gate));
-        }
-        if let Some(until) = &task.until {
-            note(split_metric(&until.metric).and_then(|(g, _)| w.gates.get(g)));
-            note(None);
-        }
-        reads_files |= task.for_each.as_ref().is_some_and(|each| {
-            matches!(each.source, IterateSource::Json(_)) || !each.covers.is_empty()
-        });
-        // A publication digests the files it hands over.
-        reads_files |= !task.publish.is_empty();
-        for check in &task.verify {
-            match check {
-                Check::Gate(name) | Check::Soft(name) => note(w.gates.get(name)),
-                Check::Artifact(_) => note(None),
-                Check::Metric(m) => {
-                    note(split_metric(&m.metric).and_then(|(g, _)| w.gates.get(g)));
-                    note(None);
-                }
-            }
-        }
-    }
-    for name in &w.success.gates {
-        note(w.gates.get(name));
-    }
-    for reference in w.success.metrics.keys() {
-        note(split_metric(reference).and_then(|(g, _)| w.gates.get(g)));
-        note(None);
-    }
-    if reads_files {
-        needed.insert("ReadFile".to_string());
-    }
-    needed
-}
-
-fn validate_capabilities(w: &WorkflowSpec) -> Result<(), HarnessError> {
-    let Some(declared) = &w.capabilities else {
-        return Ok(());
-    };
-    let declared: BTreeSet<&str> = declared.iter().map(|c| c.as_str()).collect();
-    let missing: Vec<String> = needed_capabilities(w)
-        .into_iter()
-        .filter(|c| !declared.contains(c.as_str()))
-        .collect();
-    if missing.is_empty() {
-        return Ok(());
-    }
-    Err(invalid(format!(
-        "capabilities do not cover what the workflow does: missing {} (agent profile `{}` \
-         needs {}; command gates need ExecuteShell; file and metric checks need RunVerifier). \
-         Add them to `capabilities`, or remove `capabilities` to have them derived.",
-        missing.join(", "),
-        w.agent.profile.as_str(),
-        if w.agent.profile.capabilities().is_empty() {
-            "none".to_string()
-        } else {
-            w.agent.profile.capabilities().join(", ")
-        }
-    )))
 }

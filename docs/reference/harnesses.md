@@ -474,8 +474,10 @@ with the revision's imports. An edit that applies answers the new document,
 its plan digest and revision digest, and the tasks added, removed, changed
 (by [task digest](#digests)) and renamed with the other top-level keys that
 changed. An edit that does not changes nothing and answers every error: the
-operations that could not apply, or the first problem the compiler found,
-with the task or gate it names as the path. A `base` revision digest that is
+operations that could not apply, or every problem the compiler found, each
+with the task or gate it names as the path (a mistake in one task or section
+does not hide one in another; a document that does not parse is not validated
+further). A `base` revision digest that is
 not the document's is refused with the current one. The revision digest is
 the bundle digest when the document compiles, else a digest of its text, so a
 document that does not compile can still be repaired by an edit.

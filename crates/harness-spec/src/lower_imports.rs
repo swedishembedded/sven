@@ -229,18 +229,6 @@ fn check_capabilities(w: &WorkflowSpec) -> Result<(), HarnessError> {
     Ok(())
 }
 
-/// The capabilities a workflow's imports add to what it needs itself.
-pub(super) fn imported_capabilities(w: &WorkflowSpec) -> BTreeSet<String> {
-    let mut needed = BTreeSet::new();
-    for task in w.all_tasks() {
-        if let Some(offered) = task.use_import.as_deref().and_then(|a| w.resolved.get(a)) {
-            needed.insert("SpawnChild".to_string());
-            needed.extend(offered.capabilities.iter().cloned());
-        }
-    }
-    needed
-}
-
 /// The delegate input of a `use`: `with`, its templates rewritten.
 pub(super) fn call_input(
     cx: &Context<'_>,

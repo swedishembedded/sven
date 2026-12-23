@@ -277,18 +277,15 @@ fn parse_workflow_tasks(section: Option<Value>) -> Result<Vec<TaskSpec>, Harness
     parse_tasks(items, "workflow")
 }
 
+/// Every task of `items`; a mistake in one task does not hide another's.
 fn parse_tasks(items: Vec<Value>, list: &str) -> Result<Vec<TaskSpec>, HarnessError> {
-    items
-        .into_iter()
-        .enumerate()
-        .map(|(index, raw)| {
-            let label = raw
-                .get("name")
-                .and_then(Value::as_str)
-                .map_or_else(|| format!("{list}[{index}]"), |n| format!("task `{n}`"));
-            parse_task(raw, &label)
-        })
-        .collect()
+    HarnessError::gather(items.into_iter().enumerate().map(|(index, raw)| {
+        let label = raw
+            .get("name")
+            .and_then(Value::as_str)
+            .map_or_else(|| format!("{list}[{index}]"), |n| format!("task `{n}`"));
+        parse_task(raw, &label)
+    }))
 }
 
 fn parse_task(raw: Value, label: &str) -> Result<TaskSpec, HarnessError> {

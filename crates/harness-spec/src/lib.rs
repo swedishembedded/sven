@@ -60,6 +60,7 @@ pub mod testing;
 mod value_type;
 pub mod vars;
 mod workflow;
+mod workflow_capabilities;
 mod workflow_validate;
 mod workflow_vars;
 

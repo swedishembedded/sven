@@ -151,3 +151,34 @@ pub(super) fn validate_repair(
     )
     .map(drop)
 }
+
+/// The most step executions a lowered workflow can make: every step once,
+/// and for a task that loops, every step of the task once per pass plus the
+/// loop step's own visits.
+pub(super) fn step_bound(
+    w: &crate::workflow::WorkflowSpec,
+    steps: &std::collections::BTreeMap<String, crate::steps::StepSpec>,
+) -> u64 {
+    let total = steps.len() as u64;
+    let mut bound = total;
+    for task in &w.workflow {
+        let passes = match (&task.for_each, &task.until, &task.corrections) {
+            (Some(each), _, _) => each.max_items.unwrap_or(crate::steps::DEFAULT_MAX_ITEMS),
+            (_, Some(until), _) => until.max_iterations,
+            // A correction loop runs its steps once per correction, and once
+            // more to leave.
+            (_, _, Some(corrections)) => corrections.max + 1,
+            _ => continue,
+        };
+        let prefixes: Vec<String> = std::iter::once(task)
+            .chain(task.body.iter())
+            .map(|t| format!("{}__", t.name))
+            .collect();
+        let task_steps = steps
+            .keys()
+            .filter(|id| prefixes.iter().any(|p| id.starts_with(p)))
+            .count() as u64;
+        bound += passes.saturating_mul(task_steps + 1);
+    }
+    bound
+}
