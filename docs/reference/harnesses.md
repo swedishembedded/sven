@@ -444,6 +444,49 @@ by a test; `make generate/harness/plan-view-schema` rewrites it).
 | `edges` | execution: the plan's step edges between nodes, labelled with the outcome that takes them (`passes`, `fails`, `body`, `done`, ...) |
 | `bindings` | data: `{from, to, path}` for each input (`$input/<name>`), variable (`$variable/<name>`) and task output a task or a declared output (`$output/<name>`) reads, and each variable a task may set |
 
+### Editing a workflow
+
+A document is changed by an ordered list of operations on key paths, applied
+and validated as a whole: `sven harness edit PATH --ops JSON` (or
+`--ops-file FILE`), the `harness_edit` tool, and the SDK's
+`harness_edit::apply_edits(&bundle, &ops, base)`, which is a pure function of
+the revision and the operations (the caller keeps the document). `sven
+harness get PATH [KEY]`, the `harness_read` tool and `harness_edit::read_part`
+read the document or one part.
+
+A path is dotted names. `tasks.<name>` is the task of that name wherever it
+is written, a loop's `do:` body included, so tasks are addressed by their
+stable id and never by position; every other path starts at a top-level key
+(`gates.test.timeout`, `outputs.verdict`). A number indexes a list.
+
+| Operation | |
+|---|---|
+| `{"op": "set", "path", "value"}` | set the value at the path; missing maps on the way are made, and a list index one past the end appends |
+| `{"op": "remove", "path"}` | remove the key or list item; `tasks.<name>` removes the task |
+| `{"op": "insert", "task": {...}, "before" \| "after" \| "into"}` | a new task (with its `name`) before or after a task, at the end of a loop's `do:` (`into`), or at the end of `workflow` |
+| `{"op": "move", "task", "before" \| "after" \| "into"}` | move a task, placed as for `insert` |
+| `{"op": "rename", "task", "to"}` | rename a task; every `tasks.<old>` reference in the document (template holes and condition paths) follows |
+
+A task's `name` changes only by `rename`, and a whole task is replaced by
+`remove` and `insert`. Every operation is tried; each one that cannot apply is
+reported with its index and path, and when all apply the result is compiled
+with the revision's imports. An edit that applies answers the new document,
+its plan digest and revision digest, and the tasks added, removed, changed
+(by [task digest](#digests)) and renamed with the other top-level keys that
+changed. An edit that does not changes nothing and answers every error: the
+operations that could not apply, or the first problem the compiler found,
+with the task or gate it names as the path. A `base` revision digest that is
+not the document's is refused with the current one. The revision digest is
+the bundle digest when the document compiles, else a digest of its text, so a
+document that does not compile can still be repaired by an edit.
+
+The operations keep the order of every map's keys, every value they do not
+touch and the comment lines the document opens with; other comments and flow
+style are not kept, because the document is written again by the YAML
+serializer. A bundle file (top-level `document`) is not edited in place; its
+package's documents are. The operations are JSON with a closed set of
+fields, so a client sends the same list a model does.
+
 ### Imports (`imports:` and `use:`)
 
 A workflow can run another as one of its tasks:
@@ -905,6 +948,7 @@ assert_eq!(replay.trace, outcome.trace);
 | Item | |
 |------|--|
 | `compile_harness(yaml)`, `harness_plan_view(&bundle)` | compile a document offline; the [plan view](#the-plan-view) of a revision (`harness_plan::HarnessBundle`) |
+| `harness_edit::{apply_edits, read_part, revision_digest, load_revision}` | [edit](#editing-a-workflow) a revision by key-path operations, read a part, name a revision, read one from a file |
 | `Engine::load_harness(path)`, `load_harness_from_str(yaml)` | parse, validate, compile offline and register under the plan's name; a document or a bundle (top-level `document` and `imports`); a duplicate name is refused |
 | `Harness::{name, digest, plan, validate_inputs}` | the compiled plan (`sven_sdk::harness_plan`) and an input check |
 | `Harness::start(inputs)` | a `HarnessRun`; inputs are checked against the plan first |

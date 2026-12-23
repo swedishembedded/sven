@@ -248,8 +248,8 @@ pub fn ui_event_to_session_update(ev: &UiEvent) -> Option<SessionUpdate> {
 
 fn tool_name_to_kind(name: &str) -> ToolKind {
     match name {
-        "read_file" | "find_file" | "buf_read" => ToolKind::Read,
-        "write" | "edit_file" | "update_memory" => ToolKind::Edit,
+        "read_file" | "find_file" | "buf_read" | "harness_read" => ToolKind::Read,
+        "write" | "edit_file" | "update_memory" | "harness_edit" => ToolKind::Edit,
         "grep" | "buf_grep" | "context_grep" => ToolKind::Search,
         "shell" | "task" => ToolKind::Execute,
         "web_fetch" | "web_search" => ToolKind::Fetch,

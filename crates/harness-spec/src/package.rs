@@ -301,3 +301,23 @@ pub fn load_package_file(main: &Path) -> Result<HarnessBundle, HarnessError> {
         resources: crate::resources::read(&root)?,
     })
 }
+
+/// The revision whose main document is the file `main`, for reading or
+/// editing it: the package [`load_package_file`] reads, or the document alone
+/// when it does not parse far enough to name its imports (an edit may be what
+/// repairs it).
+///
+/// # Errors
+///
+/// Only a main document that cannot be read.
+pub fn load_revision(main: &Path) -> Result<HarnessBundle, HarnessError> {
+    if let Ok(bundle) = load_package_file(main) {
+        return Ok(bundle);
+    }
+    let document = std::fs::read_to_string(main)
+        .map_err(|e| invalid(format!("cannot read {}: {e}", main.display())))?;
+    Ok(HarnessBundle {
+        document,
+        ..HarnessBundle::default()
+    })
+}

@@ -144,6 +144,50 @@ pub enum HarnessCommands {
         json: bool,
     },
 
+    /// Change a harness document by key-path operations, validated as a
+    /// whole: the file is rewritten only when the result compiles. Exit 1
+    /// with every error and its path (or the current revision when `--base`
+    /// is stale) and the file untouched.
+    ///
+    /// Operations (JSON list): `{op: set, path, value}`, `{op: remove,
+    /// path}`, `{op: insert, task, before|after|into}`, `{op: move, task,
+    /// before|after|into}`, `{op: rename, task, to}`; paths are
+    /// `tasks.<name>.<key>...` or start at a top-level key.
+    Edit {
+        /// A harness file or directory.
+        path: PathBuf,
+        /// The operations as a JSON list.
+        #[arg(
+            long,
+            value_name = "JSON",
+            required_unless_present = "ops_file",
+            conflicts_with = "ops_file"
+        )]
+        ops: Option<String>,
+        /// The operations from a JSON file.
+        #[arg(long, value_name = "FILE")]
+        ops_file: Option<PathBuf>,
+        /// Refuse unless the document is still this revision (the digest
+        /// `get --json` and an earlier edit print).
+        #[arg(long, value_name = "DIGEST")]
+        base: Option<String>,
+        /// Print the result (or the refusal) as JSON on stdout.
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Print a harness document, or the part at a key path, as YAML.
+    Get {
+        /// A harness file or directory.
+        path: PathBuf,
+        /// A key path such as `tasks.implement.verify`; omit for the whole
+        /// document.
+        key: Option<String>,
+        /// Print `{revision_digest, path, value}` as JSON instead.
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Print a JSON Schema: the harness document schema, with `--plan-view`
     /// the schema of `compile --format plan-view`, or with PATH that
     /// harness's input/output contract.

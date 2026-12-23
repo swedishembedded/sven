@@ -7,6 +7,7 @@
 //! process-wide state (the current directory, environment variables): the
 //! others run beside it.
 
+mod edit;
 mod package;
 mod plan;
 mod plan_view;

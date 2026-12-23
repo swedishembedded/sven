@@ -5,7 +5,8 @@
 //! replay programmable harnesses.
 //!
 //! The reading commands (`validate`, `inspect`, `compile`, `explain`,
-//! `status`, `schema`) compile a harness and look at it; none starts a model.
+//! `status`, `schema`, `get`) compile a harness and look at it; none starts a
+//! model. `edit` changes a document by key path, validated as a whole.
 //! `run` and `resume` build one engine from the flags (a model server you
 //! already run, the coding tools on a workspace you name, an approval mode you
 //! choose), load the harness onto it and drive the run, printing
@@ -20,6 +21,7 @@
 
 mod args;
 mod control;
+mod edit;
 mod engine;
 mod engine_run;
 mod error;
@@ -119,6 +121,20 @@ pub(crate) async fn run_harness_command(command: &HarnessCommands) -> i32 {
             json,
         } => views::status(path, checkpoint, *json),
         HarnessCommands::Schema { path, plan_view } => inspect::schema(path.as_deref(), *plan_view),
+        HarnessCommands::Edit {
+            path,
+            ops,
+            ops_file,
+            base,
+            json,
+        } => edit::edit(
+            path,
+            ops.as_deref(),
+            ops_file.as_deref(),
+            base.as_deref(),
+            *json,
+        ),
+        HarnessCommands::Get { path, key, json } => edit::get(path, key.as_deref(), *json),
         HarnessCommands::Run { path, run } => exec::run(path, run).await,
         HarnessCommands::Resume {
             path,

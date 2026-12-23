@@ -531,6 +531,7 @@ order = [
 [module_tiers.sven-sdk.modules]
 config = "reexports"
 drivers = "reexports"
+harness_edit = "reexports"
 harness_plan = "reexports"
 http = "reexports"
 machine = "reexports"

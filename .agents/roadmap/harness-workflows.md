@@ -33,11 +33,12 @@ int8 KV).
   (as `RunBudget::reserve_child` splits the process budget), a checkpoint of
   the children in flight, and the body's context as the child's inputs. A host
   can run several `sven harness run` processes over disjoint items today.
-- **Agents that author harnesses**: `harness_validate {path}` and
-  `harness_run {path, inputs}` tools (capability `SpawnChild`) that compile a
-  document from the workspace under the same validator and trust rule and
-  start it through `ChildSpawner::spawn_harness_child` within the caller's
-  remaining budgets.
+- **Agents that run the harnesses they author**: agents change a document
+  with `harness_edit`/`harness_read` (validated by the compiler); a
+  `harness_run {path, inputs}` tool (capability `SpawnChild`) that starts it
+  through `ChildSpawner::spawn_harness_child` within the caller's remaining
+  budgets is not built. `harness_read` does not yet show the state of each
+  step of a current run beside the document.
 - A cheaper per-file check than the project's full `make test`.
 - **Trajectory of a served run mid-run** (SVEN-013). Heartbeats stream the
   trace and the audit log (revision 3); the trajectory is uploaded at a pause

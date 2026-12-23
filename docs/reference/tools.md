@@ -53,6 +53,8 @@ the rest ([Core and deferred disclosure](#core-and-deferred-disclosure)).
 | [`grep`](#grep) | read | all | core |
 | [`write_file`](#write_file) | write | `agent` | core |
 | [`edit_file`](#edit_file) | write | `agent` | core |
+| [`harness_read`](#harness_read) | read | all | deferred |
+| [`harness_edit`](#harness_edit) | write | `agent` | deferred |
 | [`shell`](#shell) | shell | all | core |
 | [`jobs`](#jobs) | shell | all | deferred |
 | [`todo`](#todo) | read | all | core |
@@ -164,6 +166,37 @@ that leaves the file unchanged is an error, not a success.
 |-----------|-------------|
 | `path` (required) | File path |
 | `diff` (required) | Unified diff |
+
+### `harness_read`
+
+Read a harness workflow document, whole or the part at a key path (the paths
+`harness_edit` takes). The answer is `revision_digest: <digest>`, then the
+part as YAML. The digest is the revision's bundle digest when it compiles,
+else a digest of the document's text.
+
+| Parameter | Description |
+|-----------|-------------|
+| `path` (required) | The harness document file (its directory is the package its imports are read from) |
+| `key` | A key path such as `tasks.implement.verify`; omit for the whole document |
+
+### `harness_edit`
+
+Change a harness workflow document by an ordered list of operations in one
+call, validated by the compiler as a whole ([Editing a
+workflow](harnesses.md#editing-a-workflow)). The file is written only when the
+result compiles; the answer is JSON with `written: true`, the tasks `added`,
+`removed`, `changed` (definition digest) and `renamed`, the top-level keys
+changed, and the new `revision_digest` and `plan_digest`. A refusal is
+`{"refused": "invalid", "errors": [{op, path, message}...]}` naming every
+operation that could not apply (or the compiler's error with the task or gate
+it names), or `{"refused": "stale", "current": <digest>}` when `base_digest`
+is not the file's revision; nothing is written either way.
+
+| Parameter | Description |
+|-----------|-------------|
+| `path` (required) | The harness document file |
+| `ops` (required) | `{op: set, path, value}`, `{op: remove, path}`, `{op: insert, task, before\|after\|into}`, `{op: move, task, before\|after\|into}`, `{op: rename, task, to}` |
+| `base_digest` | Refuse unless the file is still this revision |
 
 ### `shell`
 

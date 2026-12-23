@@ -211,6 +211,8 @@ or environment is read.
 | `harness compile PATH [--format json\|yaml\|plan-view] [-o FILE]` | Print the canonical compiled plan (the lowered plan with its source map), or its plan view (nodes, edges, bindings, per-task digests). |
 | `harness explain PATH [--step ID] [--input JSON \| --input-file FILE] [--elide N]` | Explain a workflow task by task, or one generated step: origin, successors, predecessors. With inputs, also show each prompt, system message and gate command as a run with those inputs would send it. |
 | `harness status PATH --checkpoint FILE [--json]` | Where a suspended run rests, its counters and completed steps, and whether `resume` would accept the checkpoint. Exit 1 when it would not. |
+| `harness edit PATH (--ops JSON \| --ops-file FILE) [--base DIGEST] [--json]` | Change the document by key-path operations (set, remove, insert, move, rename; [Harnesses](harnesses.md#editing-a-workflow)), validated as a whole; the file is rewritten only when the result compiles. Exit 1 with every error and its path, or with the current revision when `--base` is stale. |
+| `harness get PATH [KEY] [--json]` | Print the document, or the part at a key path, as YAML (`--json`: `{revision_digest, path, value}`). Exit 1 when the path leads nowhere. |
 | `harness schema [PATH \| --plan-view]` | Print the harness document JSON Schema, the plan view's, or the input/output contract of the harness at `PATH`. |
 | `harness run PATH [run options]` | Run a harness once, on a real model with the coding tools. |
 | `harness resume PATH --checkpoint FILE [run options]` | Resume a suspended run from the checkpoint `run --checkpoint-out` wrote. A checkpoint from another program is refused. |

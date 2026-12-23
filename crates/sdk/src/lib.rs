@@ -115,6 +115,19 @@ pub mod harness_plan {
     };
 }
 
+/// Editing a harness document by key path: [`apply_edits`](harness_edit::apply_edits)
+/// applies an ordered list of [`EditOp`](harness_edit::EditOp)s to a revision
+/// and answers the new document with its digests and what changed, or every
+/// error with its path; [`read_part`](harness_edit::read_part) reads one part.
+/// Pure functions over text: the caller keeps the document wherever it lives.
+pub mod harness_edit {
+    pub use sven_harness_spec::edit::{
+        apply_edits, read_part, revision_digest, EditError, EditOp, EditRefusal, EditSummary,
+        Edited,
+    };
+    pub use sven_harness_spec::package::load_revision;
+}
+
 /// Sven's configuration - which model, which provider, which limits.
 ///
 /// [`EngineBuilder::config`] takes a [`Config`](config::Config), so an

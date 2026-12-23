@@ -26,6 +26,8 @@
 
 mod bundle;
 mod decoding;
+pub mod edit;
+mod edit_path;
 mod error;
 mod expr;
 mod gate_command;

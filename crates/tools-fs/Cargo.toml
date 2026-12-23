@@ -20,6 +20,8 @@ regex         = { workspace = true }
 schemars      = { workspace = true }
 serde         = { workspace = true }
 serde_json    = { workspace = true }
+# `harness_edit` and `harness_read` answer a part of a document as YAML.
+serde_yaml    = { workspace = true }
 sha2          = { workspace = true }
 similar       = { workspace = true }
 thiserror     = { workspace = true }
@@ -44,7 +46,6 @@ asr = ["media", "dep:sven-model-drivers", "sven-model-drivers/dbus", "dep:tracin
 
 [dev-dependencies]
 tempfile      = { workspace = true }
-serde_yaml = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 sven-model-mock = { path = "../model-mock" }
 

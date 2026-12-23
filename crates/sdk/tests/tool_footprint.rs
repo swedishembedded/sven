@@ -43,8 +43,10 @@ use sven_turn::ledger::schema_tokens;
 /// deferred, so a session that defers pays only its summary), and from
 /// 5 155 when a session gained asking the person to connect an MCP server
 /// (`connector_find` ~130, `connector_auth` ~172; both deferred, so a session
-/// that defers pays only their summaries).
-const CODING_CEILING: u32 = 5_460;
+/// that defers pays only their summaries), and from 5 460 when a session
+/// gained changing harness workflows by key path (`harness_edit` ~300,
+/// `harness_read` ~95; both deferred).
+const CODING_CEILING: u32 = 5_790;
 /// Estimated tokens of every definition `Toolset::research()` offers. Raised
 /// from 2 390 for the same two goal tools, from 2 680 for the same growth of
 /// `task`, from 2 850 for the same intent, from 3 070 for the same

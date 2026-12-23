@@ -34,7 +34,10 @@ use sven_tools_agent::{
 use sven_tools_ctx::{ChunkExpandTool, ChunkExpander, ContextStore};
 #[cfg(feature = "media")]
 use sven_tools_fs::AttachFileTool;
-use sven_tools_fs::{EditFileTool, FindFileTool, OutputBufferStore, ReadFileTool, WriteTool};
+use sven_tools_fs::{
+    EditFileTool, FindFileTool, HarnessEditTool, HarnessReadTool, OutputBufferStore, ReadFileTool,
+    WriteTool,
+};
 use sven_tools_media::consent::SharingConsent;
 
 use crate::questions::register_ask_question;
@@ -636,6 +639,10 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
     if let Some(scope) = tool_scope(cfg, paths) {
         reg.register(ReadFileTool::new(scope.clone()));
         reg.register(WriteTool::new(scope.clone()));
+        // A harness workflow is changed by key path in one validated call
+        // (the loop edit operation), never by rewriting the whole file.
+        reg.register_with_display(HarnessReadTool::new(scope.clone()));
+        reg.register_with_display(HarnessEditTool::new(scope.clone()));
         reg.register_with_display(EditFileTool::new(scope));
     }
     if !confined {
@@ -1164,6 +1171,10 @@ mod tests {
             "edit_file",
             "find_file",
             "grep",
+            // Deferred: an agent that edits a harness workflow loads them;
+            // otherwise each costs its one-line summary.
+            "harness_edit",
+            "harness_read",
             "http_request",
             // Not core: deferred, it costs its summary until a background
             // command needs it.
@@ -1215,6 +1226,8 @@ mod tests {
             "edit_file",
             "find_file",
             "grep",
+            "harness_edit",
+            "harness_read",
             "http_request",
             "join_videos",
             "memory",

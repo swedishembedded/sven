@@ -167,6 +167,8 @@ sven harness compile  <PATH> [--format json|yaml|plan-view] [-o FILE]
 sven harness explain  <PATH> [--step ID] [--input JSON | --input-file FILE] [--elide N]
 sven harness status   <PATH> --checkpoint FILE [--json]
 sven harness schema   [<PATH> | --plan-view]
+sven harness edit     <PATH> (--ops JSON | --ops-file FILE) [--base DIGEST] [--json]
+sven harness get      <PATH> [KEY] [--json]
 sven harness run      <PATH> [--input JSON | --input-file FILE] --workspace DIR
                       --model SPEC --model-endpoint URL --approvals auto|deny|ask
                       [--model-role ROLE=SPEC]... [--allow-capability NAME]... [--api-key-file FILE]
@@ -187,6 +189,10 @@ sven harness replay   <PATH> --recording FILE [--expect-trace FILE] [--json]
 - **schema** prints the JSON Schema of harness documents (for editors); with
   a PATH it prints that harness's input/output contract as JSON Schema, and
   with `--plan-view` the schema of the plan view.
+- **edit** changes the document by key-path operations (set, remove,
+  insert, move, rename) in one validated step and rewrites the file only when
+  the result compiles; **get** prints it, or the part at a key path
+  ([reference](../reference/harnesses.md#editing-a-workflow)).
 - **run** executes once on a real model. `--input` or `--input-file` gives the
   inputs. `--workspace` is an existing directory used as the project root,
   `--model` and `--model-endpoint` name the model server you already run, and

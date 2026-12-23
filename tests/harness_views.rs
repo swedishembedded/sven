@@ -162,6 +162,58 @@ fn compile_prints_the_plan_view_a_client_draws_and_schema_prints_its_schema() {
 }
 
 #[test]
+fn edit_writes_the_file_only_when_the_result_compiles_and_get_reads_a_part() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("harness.yaml");
+    let original = "# a header\napi_version: \"2\"\nname: e\nexecution:\n  limits: { model_turns: 4 }\nworkflow:\n  - name: plan\n    task: Plan.\n";
+    std::fs::write(&file, original).unwrap();
+
+    let refused = run(sven(dir.path()).arg("edit").arg(&file).args([
+        "--json",
+        "--ops",
+        r#"[{"op":"set","path":"tasks.plan.verify","value":["nosuch"]},{"op":"remove","path":"tasks.ghost"}]"#,
+    ]));
+    assert_eq!(code(&refused), 1, "{}", stderr(&refused));
+    let answer = stdout_json(&refused);
+    assert_eq!(answer["refused"], "invalid");
+    assert_eq!(answer["errors"][0]["path"], "tasks.ghost");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+
+    let ops = dir.path().join("ops.json");
+    std::fs::write(
+        &ops,
+        r#"[{"op":"insert","task":{"name":"build","task":"Build."},"after":"plan"},{"op":"rename","task":"plan","to":"design"}]"#,
+    )
+    .unwrap();
+    let done = run(sven(dir.path())
+        .arg("edit")
+        .arg(&file)
+        .arg("--ops-file")
+        .arg(&ops));
+    assert_eq!(code(&done), 0, "{}", stderr(&done));
+    assert!(stdout(&done).contains("added build"), "{}", stdout(&done));
+    let edited = std::fs::read_to_string(&file).unwrap();
+    assert!(edited.starts_with("# a header\n") && edited.contains("name: design"));
+
+    let part = run(sven(dir.path())
+        .arg("get")
+        .arg(&file)
+        .args(["tasks.build.task", "--json"]));
+    assert_eq!(code(&part), 0, "{}", stderr(&part));
+    let part = stdout_json(&part);
+    assert_eq!(part["value"], "Build.");
+
+    let stale = run(sven(dir.path()).arg("edit").arg(&file).args([
+        "--base",
+        "0000",
+        "--ops",
+        r#"[{"op":"remove","path":"tasks.build"}]"#,
+    ]));
+    assert_eq!(code(&stale), 1);
+    assert!(stderr(&stale).contains(part["revision_digest"].as_str().unwrap()));
+}
+
+#[test]
 fn validate_checks_version_two_documents_and_names_what_is_wrong() {
     let tmp = tempfile::tempdir().unwrap();
     let out = run(sven(tmp.path())

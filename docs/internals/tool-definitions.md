@@ -30,15 +30,15 @@ per-tool table with `--nocapture`:
 cargo test -p sven-sdk --test tool_footprint -- --nocapture
 ```
 
-The test fails when the total exceeds its ceiling: `CODING_CEILING` (5,460
-estimated tokens) and `RESEARCH_CEILING` (3,240). The ceilings sit just above
+The test fails when the total exceeds its ceiling: `CODING_CEILING` (5,790
+estimated tokens) and `RESEARCH_CEILING` (3,250). The ceilings sit just above
 the totals of the default build, which has the most tool text (image-capable
 `read_file` and `attach_file`); a build with fewer features is smaller. A
 definition can only grow if the change raises the ceiling too, which makes the
 growth a visible decision.
 
-The research set is the coding set without `edit_file`, `write_file`, `shell`
-and `attach_file`. `skill` is measured with no skills installed: its description
+The research set is the coding set without `edit_file`, `write_file`, `shell`,
+`attach_file`, `harness_edit` and `harness_read`. `skill` is measured with no skills installed: its description
 does not list them, because the system prompt already does. The set is also
 pinned by name in `crates/bootstrap/src/registry.rs`: adding or removing a
 built-in tool fails `the_agent_tool_set_is_what_we_think_it_is` until the list
