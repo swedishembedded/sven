@@ -190,6 +190,29 @@ conversation's entries. A crash in the middle of a write leaves a torn last
 line, which the next open cuts away; a damaged line before the last is an
 error, never skipped.
 
+### Why its payloads are not the evidence store's
+
+A session with context assembly on also keeps raw evidence by content, in
+`sven-chunks`. The journal keeps its own `payloads/` beside it rather than
+sharing that store, because the two make different promises:
+
+- The evidence store exists only while context assembly is on, and the
+  journal must keep every completed part whatever assembles the context
+  (CTX-1). A harness run, `sven rc` and a headless run write journals where
+  no session's evidence store is open.
+- The evidence store lives in the project's working tree
+  (`.sven/context/<store id>/`, a fresh id for each session not resumed); a
+  conversation's journal lives with the session store and outlives the
+  working tree, which a host may lay out and throw away for each run.
+- An evidence payload is written atomically but not flushed, and trusted
+  only once its digest has been checked, and one over 8 MiB is refused. A
+  journal payload is `fsync`ed before the entry that names it is written,
+  and no size is refused.
+
+Both name content by the full SHA-256 of its bytes, so a payload has one
+address in either: once the evidence store is durable and kept per
+conversation, the journal's payloads can move into it with no entry changed.
+
 ## Views are projections
 
 `chat(entries, thread)` gives the chat of a thread from the entries alone:
