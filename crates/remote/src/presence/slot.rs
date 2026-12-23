@@ -112,6 +112,19 @@ impl Slot {
     }
 }
 
+impl Drop for Slot {
+    /// Frees the slot now. Closing the file alone does not: a `flock` belongs
+    /// to the open file description, which a child forked by any thread of
+    /// this process shares until it execs, so the slot would stay taken for
+    /// as long as such a child lived. Unlocking releases it for every
+    /// descriptor that shares it.
+    fn drop(&mut self) {
+        if let Some(file) = &self.file {
+            unlock(file);
+        }
+    }
+}
+
 impl Generations for Slot {
     fn instance(&self) -> &str {
         &self.instance
@@ -152,11 +165,24 @@ fn lock(file: &File) -> bool {
     unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 }
 }
 
+/// Releases the file's lock, for every descriptor of its open description.
+#[cfg(unix)]
+fn unlock(file: &File) {
+    use std::os::fd::AsRawFd as _;
+    // SAFETY: flock on a descriptor this process owns; no memory is touched.
+    unsafe {
+        libc::flock(file.as_raw_fd(), libc::LOCK_UN);
+    }
+}
+
 /// Without `flock`, no slot is shared: each client is an instance of its own.
 #[cfg(not(unix))]
 fn lock(_: &File) -> bool {
     false
 }
+
+#[cfg(not(unix))]
+fn unlock(_: &File) {}
 
 #[cfg(all(test, unix))]
 mod tests {
@@ -171,6 +197,9 @@ mod tests {
         // A second client running at once takes another slot.
         let second = Slot::claim(Some(dir.path()), PresenceClient::Cli);
         assert_ne!(second.instance, instance);
+        // A child forked by another thread shares the slot file's open
+        // description until it execs; the slot is freed all the same.
+        let _forked = first.file.as_ref().map(|f| f.try_clone().unwrap());
         drop(first);
         let mut again = Slot::claim(Some(dir.path()), PresenceClient::Cli);
         assert_eq!(again.instance, instance);
