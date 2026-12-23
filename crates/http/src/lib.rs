@@ -20,6 +20,7 @@
 pub mod egress;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod public_net;
+pub mod sse;
 
 /// Installs `ring` as this process's TLS provider, once; later calls, and a
 /// provider installed by someone else first, leave it as it is. Nothing to do

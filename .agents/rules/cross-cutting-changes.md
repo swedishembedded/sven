@@ -165,8 +165,9 @@ act across the stack, never an interpreter escape hatch.
    metadata; it stays in `sven-model`.
 2. A driver module in `sven-model-drivers` (usually reusing `openai_compat`;
    bespoke only when the wire format differs). A server-sent event body is
-   read through `model-drivers/src/sse.rs` (`data_events`, or `SseLines` for
-   a driver that tracks more than payloads); the driver only parses payloads.
+   read through `model-drivers/src/sse.rs` (`data_events`, or
+   `sven_http::sse::Lines` for a driver that tracks more than payloads); the
+   driver only parses payloads.
 3. A new `ModelProvider` method (`model/src/provider.rs`) is forwarded by the
    two wrappers that answer for another provider: `Intercepted`
    (`model-drivers/src/intercept.rs`, behind the request log and the run

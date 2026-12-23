@@ -41,7 +41,6 @@ pub mod printable;
 pub mod process_tree;
 pub mod sandbox;
 pub mod sessions;
-mod sse;
 pub mod start;
 mod stop;
 pub mod transcript;

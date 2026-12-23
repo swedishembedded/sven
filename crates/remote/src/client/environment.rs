@@ -15,7 +15,6 @@ use uuid::Uuid;
 
 use super::errors::{refusal_error, Subject, UnreadableCommand};
 use super::{RemoteClient, StreamLimits, COMMAND_STREAM, REQUEST_TIMEOUT};
-use crate::sse::SseDecoder;
 use crate::usage::{Delivery, UsageSink};
 
 #[async_trait::async_trait]
@@ -192,13 +191,13 @@ impl RemoteClient {
         if !response.status().is_success() {
             return Err(refusal_error(response, Subject::Environment, "the command stream").await);
         }
-        let mut decoder = SseDecoder::default();
+        let mut decoder = sven_http::sse::Events::new(MAX_COMMAND_EVENT_BYTES);
         Ok(
             idle_bounded(response.bytes_stream(), limits.idle).flat_map(move |chunk| {
                 let parsed: Vec<anyhow::Result<CommandEnvelope>> = match chunk {
                     Err(e) => vec![Err(anyhow::anyhow!("the command stream broke: {e}"))],
                     Ok(bytes) => match decoder.push(&bytes) {
-                        Err(e) => vec![Err(e)],
+                        Err(e) => vec![Err(anyhow::anyhow!("the command stream: {e}"))],
                         Ok(payloads) => payloads
                             .into_iter()
                             .map(|data| decode_command(&data))
@@ -232,6 +231,9 @@ fn idle_bounded<B: Send + 'static>(
         }
     })
 }
+
+/// The most one undelivered command event may hold.
+const MAX_COMMAND_EVENT_BYTES: usize = 4 * 1024 * 1024;
 
 pub(super) fn decode_command(data: &str) -> anyhow::Result<CommandEnvelope> {
     serde_json::from_str(data).map_err(|e| {

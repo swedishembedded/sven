@@ -35,7 +35,7 @@ pub(super) struct Frame {
 /// payload that is not JSON is an error: dropping it would silently lose
 /// whatever it carried, including tool-call arguments.
 pub(super) fn parse_sse_data_line(line: &str) -> Option<anyhow::Result<Frame>> {
-    let data = crate::sse::data_field(line)?;
+    let data = sven_http::sse::data_field(line)?;
     if data.is_empty() {
         return None;
     }
@@ -169,7 +169,12 @@ fn read_lines(
 pub(crate) fn drain_complete_sse_lines_bytes(
     buf: &mut Vec<u8>,
 ) -> Vec<anyhow::Result<ResponseEvent>> {
-    let lines = crate::sse::complete_lines(buf);
+    let complete = buf
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |end| end + 1);
+    let lines = sven_http::sse::Lines::default().push(&buf[..complete]);
+    buf.drain(..complete);
     read_lines(lines, &mut false, &mut ServedReport::new(None))
 }
 
@@ -191,7 +196,7 @@ pub(crate) fn drain_complete_sse_lines(buf: &mut String) -> Vec<anyhow::Result<R
 /// remembers whether the generation reached a terminal frame, so the end of
 /// the byte stream can be told apart from an interrupted connection.
 struct SseDecoder {
-    lines: crate::sse::SseLines,
+    lines: sven_http::sse::Lines,
     finished: bool,
     served: ServedReport,
 }
@@ -225,7 +230,7 @@ impl ServedReport {
 impl SseDecoder {
     fn new(seed: Option<u64>) -> Self {
         Self {
-            lines: crate::sse::SseLines::default(),
+            lines: sven_http::sse::Lines::default(),
             finished: false,
             served: ServedReport::new(seed),
         }
