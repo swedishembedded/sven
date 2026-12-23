@@ -55,7 +55,10 @@ pub mod identity;
 pub use identity::{workspace_identity, WorkspaceIdentity};
 
 pub mod git;
-pub use git::{collect_git_context, workspace_revision, GitContext, WorkspaceRevision};
+pub use git::{
+    collect_git_context, workspace_repositories, workspace_revision, GitContext, RepositoryState,
+    WorkspaceRevision,
+};
 
 pub mod ci;
 pub use ci::{detect_ci_context, CiContext};

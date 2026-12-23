@@ -185,3 +185,75 @@ async fn a_killed_run_keeps_its_record_to_its_checkpoint_and_its_resume_continue
     assert_eq!(numbers, (1..=entries.len() as u64).collect::<Vec<_>>());
     assert!(entries.iter().any(|e| e.writer == Writer::host("second")));
 }
+
+/// `git` in `dir`, which must succeed; its trimmed output.
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+#[tokio::test]
+async fn each_step_execution_names_the_repositories_of_its_workspace_and_their_commits() {
+    let provider = Arc::new(ScriptedMockProvider::new(vec![vec![
+        ResponseEvent::TextDelta("resilience".into()),
+        ResponseEvent::Done,
+    ]]));
+    let engine = Engine::builder()
+        .model_provider(provider as Arc<_>)
+        .build()
+        .unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    git(workspace.path(), &["init", "-q"]);
+    git(
+        workspace.path(),
+        &["commit", "-q", "--allow-empty", "-m", "start"],
+    );
+    let head = git(workspace.path(), &["rev-parse", "HEAD"]);
+    let root = workspace
+        .path()
+        .canonicalize()
+        .unwrap()
+        .display()
+        .to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Journal::open(dir.path(), "conv", Writer::host("host")).unwrap();
+
+    let mut run = engine
+        .load_harness_from_str(GREET)
+        .unwrap()
+        .start(json!({"topic": "reliability"}))
+        .unwrap()
+        .in_workspace(workspace.path())
+        .unwrap()
+        .with_journal(journal);
+    run.execute(RunOptions::new()).await.unwrap();
+
+    let entries = read(dir.path(), "conv").unwrap();
+    let started = entries.iter().find_map(|e| match &e.body {
+        Body::StepStarted { repositories, .. } => Some(repositories.clone()),
+        _ => None,
+    });
+    let started = started.expect("a step started");
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert_eq!(started[0].path, root);
+    assert_eq!(started[0].commit_before.as_deref(), Some(head.as_str()));
+    let ended = entries.iter().find_map(|e| match &e.body {
+        Body::AttemptEnded { repositories, .. } => Some(repositories.clone()),
+        _ => None,
+    });
+    let ended = ended.expect("an attempt ended");
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!(
+        ended[0].access,
+        sven_sdk::journal::Access::Read,
+        "nothing changed"
+    );
+    assert_eq!(ended[0].commit_before.as_deref(), Some(head.as_str()));
+    assert_eq!(ended[0].commit_after.as_deref(), Some(head.as_str()));
+}

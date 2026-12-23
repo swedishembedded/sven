@@ -46,6 +46,7 @@ mod outcome;
 mod record;
 mod run;
 mod run_journal;
+mod run_repositories;
 mod run_support;
 mod scratchpad;
 mod steering;

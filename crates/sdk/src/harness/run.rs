@@ -502,7 +502,7 @@ impl HarnessRun {
         // The journal's barrier first: a checkpoint never covers an entry
         // the journal lacks (`run_journal.rs`).
         if let Some(barrier) = super::run_journal::chain(
-            self.events.trace_barrier(resumed_trace_len),
+            self.events.trace_barrier(resumed_trace_len, root.clone()),
             keepers.barrier(resumed_trace_len),
         ) {
             builder = builder.with_dispatch_barrier(barrier);

@@ -189,8 +189,8 @@ impl Journal {
     }
 
     /// [`Self::record_event`], letting `complete` add what the writer knows
-    /// and the event does not (the repositories a step used) to the bodies
-    /// before they are written.
+    /// and the event does not (the repositories a step used) to the bodies,
+    /// or bodies of its own after them, before they are written.
     ///
     /// # Errors
     ///
@@ -198,7 +198,7 @@ impl Journal {
     pub fn record_event_with(
         &self,
         event: &SessionEvent,
-        complete: impl FnOnce(&mut [Folded]),
+        complete: impl FnOnce(&mut Vec<Folded>),
     ) -> std::io::Result<Vec<Entry>> {
         let mut shared = self.lock();
         let thread = self.thread();

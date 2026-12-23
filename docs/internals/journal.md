@@ -63,9 +63,18 @@ Recall builds on these ids.
 
 A repository a step used (`repositories`) names its `path`, its `access`
 (`read` or `write`) and its `commit_before` and `commit_after`, for
-coordinating conversations that work in one environment. The fields are in
-the format; no producer fills `repositories` yet, and `environment` is filled
-when the writer was told where it runs.
+coordinating conversations that work in one environment. A harness run fills
+them from its workspace: the git repository holding it and each repository
+in a directory directly inside it (`sven_workspace::workspace_repositories`,
+two bounded git commands each). `step_started` lists them with
+`commit_before` (`access` `read`: the step's workspace holds them);
+`attempt_ended` gives both commits, and `write` when the attempt changed the
+commit or anything `git status` reports (a repository that appeared during
+the attempt is `write` too), `read` otherwise. The repositories are read on
+the journal's barrier, before the step's work starts. A workspace git cannot
+read (git is missing, it does not answer in time) is recorded once per run
+as an `error` flag, and the run goes on with `repositories` empty.
+`environment` is filled when the writer was told where it runs.
 
 A kind this release does not know reads as `Body::Unknown` and is skipped by
 every view: a later release adds kinds without breaking an older reader. The

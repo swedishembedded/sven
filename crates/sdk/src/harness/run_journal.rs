@@ -35,6 +35,7 @@ use sven_vocab::SessionEvent;
 use tokio::sync::{broadcast, mpsc};
 
 use super::run::{HarnessOutcome, HarnessRun};
+use super::run_repositories::Repositories;
 use crate::error::CallError;
 use crate::run::RunOptions;
 
@@ -99,10 +100,19 @@ impl RunEvents {
 
     /// The barrier that journals each transition's new trace records before
     /// its effects run, the first `seen` (a resumed run's) excepted; `None`
-    /// without a journal.
-    pub(crate) fn trace_barrier(&self, seen: usize) -> Option<DispatchBarrier> {
+    /// without a journal. Each step execution names the git repositories of
+    /// `workspace` it used (`run_repositories.rs`).
+    pub(crate) fn trace_barrier(
+        &self,
+        seen: usize,
+        workspace: Option<std::path::PathBuf>,
+    ) -> Option<DispatchBarrier> {
         let trace = Arc::clone(&self.journal.as_ref()?.trace);
-        trace.lock().recorded = seen;
+        {
+            let mut cursor = trace.lock();
+            cursor.recorded = seen;
+            cursor.repositories = Repositories::in_workspace(workspace);
+        }
         Some(Arc::new(move |_state: &str, ctx: &Context| {
             let records = trace.unrecorded(ctx)?;
             let trace = Arc::clone(&trace);
@@ -147,6 +157,8 @@ struct Cursor {
     recorded: usize,
     /// When the previous record was journaled: a step's duration is the gap.
     observed: Option<std::time::Instant>,
+    /// The workspace's repositories, between a step's start and its end.
+    repositories: Repositories,
 }
 
 impl TraceJournal {
@@ -190,7 +202,11 @@ impl TraceJournal {
                 run_id: self.run_id.clone(),
                 event: harness_event(&record, duration_ms),
             };
-            if let Err(e) = self.journal.record_event(&event) {
+            let repositories = &mut cursor.repositories;
+            let written = self
+                .journal
+                .record_event_with(&event, |folded| repositories.complete(folded));
+            if let Err(e) = written {
                 tracing::warn!("the run's journal could not be written: {e}");
             }
             cursor.recorded = index + 1;
