@@ -35,7 +35,7 @@
 #
 # Usage: scripts/gates/check-no-brain-dependency.sh
 set -uo pipefail
-cd "$(git rev-parse --show-toplevel)" || exit 1
+cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 
 # Matches a dependency KEY at the start of a TOML line -- `brain = ...`,
 # `brain-model = ...`, `brain_serving = ...` -- and the `package = "brain-*"`

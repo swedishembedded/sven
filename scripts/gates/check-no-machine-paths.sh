@@ -44,7 +44,7 @@
 #   so the gate would pass by never looking at the new work.
 #   With arguments (how the pre-commit hook calls it), scans only those.
 set -uo pipefail
-cd "$(git rev-parse --show-toplevel)" || exit 1
+cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 
 # A path start that is NOT preceded by an identifier character, a dot, a
 # slash or a tilde: matches `"/data/x`, `= /data/x`, `(/data/x`, a bare

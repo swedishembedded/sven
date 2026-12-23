@@ -180,6 +180,7 @@ package/deb/release: build/release
 # the release name, so only a fresh build may be the one that is published.
 ## package/deb/publish - sign the release package and attach it to the GitHub release of v<version> (created if missing; an earlier upload is replaced); needs gh, a GnuPG key and the tag on GitHub (RELEASE_REMOTE, default the remote of RELEASE_REPO)
 package/deb/publish:
+	@[ -z "$(SUBDIRECTORY)" ] || { echo "error: publish from sven's own repository, not from one that contains it" >&2; exit 1; }
 	@bash scripts/publish-deb.sh --check --version $(VERSION) --remote $(RELEASE_REMOTE)
 	rm -f $(DEB_OUT)/sven_$(VERSION)[-_]*
 	$(MAKE) package/deb/release
@@ -736,9 +737,15 @@ release:
 ##   The pushed tag starts the GitHub Actions release workflow, which attaches
 ##   the dist/ artifacts to the same release.
 release/publish:
+	@[ -z "$(SUBDIRECTORY)" ] || { echo "error: publish from sven's own repository, not from one that contains it" >&2; exit 1; }
 	@test -n "$(RELEASE_REMOTE)" || { echo "release/publish: no git remote points at github.com/$(RELEASE_REPO); add one, or name it with RELEASE_REMOTE=<remote>" >&2; exit 2; }
 	git push $(RELEASE_REMOTE) HEAD "$(TAG)"
 	$(MAKE) package/deb/publish
+
+# A project kept in a directory of a larger repository has its release tags
+# named after that directory (sven/v1.2.3); in its own repository they are v1.2.3.
+SUBDIRECTORY := $(notdir $(patsubst %/,%,$(shell git rev-parse --show-prefix 2>/dev/null)))
+RELEASE_TAG = $(if $(SUBDIRECTORY),$(SUBDIRECTORY)/)v$(VERSION)
 
 # Everything a bump needs, checked before any file is touched.
 _release/preflight:
@@ -774,7 +781,7 @@ _release/finalize:
 	sed -i 's/^## \[Unreleased\]$$/## [Unreleased]\n\n## [$(VERSION)] - '"$$(date -u +%F)"'/' CHANGELOG.md
 	$(CARGO) update --workspace --offline
 	git commit -m "chore: release $(TAG)" -- .bumpversion.cfg Cargo.toml Cargo.lock site/package.json CHANGELOG.md
-	git tag -a "$(TAG)" -m "Release $(TAG)"
+	git tag -a "$(RELEASE_TAG)" -m "Release $(TAG)"
 
 ## site - lists the site targets; does nothing (released with sven, at sven's version; the infrastructure repository deploys it)
 site:

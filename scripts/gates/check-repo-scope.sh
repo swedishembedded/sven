@@ -20,7 +20,7 @@
 # Usage: scripts/gates/check-repo-scope.sh [file ...]
 #   No arguments scans every tracked file; with arguments, only those.
 set -uo pipefail
-cd "$(git rev-parse --show-toplevel)" || exit 1
+cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 
 OUT_OF_SCOPE='\b(splinter|whale|stasi)\b'
 

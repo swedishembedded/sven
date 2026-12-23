@@ -22,7 +22,7 @@
 set -uo pipefail
 root=""
 [ "${1:-}" = "--root" ] && root="${2:?--root needs a directory}"
-if [ -n "$root" ]; then cd "$root" || exit 1; else cd "$(git rev-parse --show-toplevel)" || exit 1; fi
+if [ -n "$root" ]; then cd "$root" || exit 1; else cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1; fi
 
 scan() { # pattern, owner crate dir
     grep -rnE "$1" --include='*.rs' crates src samples xtask 2>/dev/null |
