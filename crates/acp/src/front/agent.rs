@@ -133,6 +133,9 @@ impl agent_client_protocol::Agent for HostFront {
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
         self.shared.borrow_mut().full_events = full;
+        // A host that attached before this said nothing to a client that had
+        // not said what it reads.
+        self.announce_commands().await;
         let caps = AgentCapabilities::new()
             .load_session(true)
             .prompt_capabilities(PromptCapabilities::new().embedded_context(true))

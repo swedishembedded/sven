@@ -9,6 +9,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Fixed
+
+- An editor is offered the slash commands before any conversation is open also when the host was running before the
+  editor said hello; until now its "/" menu could stay empty until the first conversation.
+
 ## [9.1.1] - 2026-12-17
 
 ### Fixed

@@ -16,6 +16,8 @@ use agent_client_protocol::{
 };
 use support::{start_host, Recorder, Server};
 use sven_acp::front::{HostProgress, SignIn};
+use sven_control::{ControlCommand, ControlEvent};
+use sven_remote::Observed;
 use tokio::sync::watch;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use uuid::Uuid;
@@ -203,23 +205,12 @@ async fn a_client_whose_sign_in_the_server_refuses_is_sent_to_sign_in_again() {
     assert!(!heard.started);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_client_is_told_the_hosts_slash_commands_before_it_opens_a_conversation() {
-    let server = Server::start().await;
-    let work = tempfile::tempdir().unwrap();
-    let kept = tempfile::tempdir().unwrap();
-    let link = start_host(
-        login(&server),
-        work.path().canonicalize().unwrap(),
-        kept.path().to_path_buf(),
-    )
-    .await
-    .unwrap();
-    let (progress, watching) = watch::channel(HostProgress::Started(Box::new(link)));
-    let io = front(server.base.clone(), watching);
+/// Says hello on `io` and stays until the host's slash commands have been
+/// told, bounded only against a hang; opens no conversation. Everything told.
+fn told_with_no_conversation(io: tokio::io::DuplexStream) -> Vec<(String, serde_json::Value)> {
     let recorder = Recorder::default();
     let notes = Arc::clone(&recorder.notes);
-    let heard_notes = Arc::clone(&notes);
+    let heard = Arc::clone(&notes);
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -237,14 +228,8 @@ async fn a_client_is_told_the_hosts_slash_commands_before_it_opens_a_conversatio
             conn.initialize(InitializeRequest::new(ProtocolVersion::V1).meta(meta))
                 .await
                 .unwrap();
-            // Keep the connection until the commands have been told, bounded
-            // only against a hang.
             for _ in 0..300 {
-                let told =
-                    heard_notes.lock().unwrap().iter().any(|(m, p)| {
-                        m == "sven/host_event" && p["event"]["type"] == "slash_commands"
-                    });
-                if told {
+                if names_commands(&heard.lock().unwrap()) {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -253,12 +238,48 @@ async fn a_client_is_told_the_hosts_slash_commands_before_it_opens_a_conversatio
     })
     .join()
     .unwrap();
-    drop(progress);
     let notes = notes.lock().unwrap();
-    assert!(
-        notes.iter().any(|(m, p)| m == "sven/host_event"
+    notes.clone()
+}
+
+fn names_commands(notes: &[(String, serde_json::Value)]) -> bool {
+    notes.iter().any(|(m, p)| {
+        m == "sven/host_event"
             && p["event"]["type"] == "slash_commands"
-            && p["event"]["commands"].is_array()),
+            && p["event"]["commands"].is_array()
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_is_told_the_hosts_slash_commands_before_it_opens_a_conversation() {
+    let server = Server::start().await;
+    let work = tempfile::tempdir().unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    let link = start_host(
+        login(&server),
+        work.path().canonicalize().unwrap(),
+        kept.path().to_path_buf(),
+    )
+    .await
+    .unwrap();
+    let mut observed = link.observe();
+    let (progress, watching) = watch::channel(HostProgress::Started(Box::new(link)));
+    let io = front(server.base.clone(), watching);
+    // The slow editor: the front asked the host for its commands and was
+    // answered before the client says who it is, so nobody was there to be told.
+    // (The host also lists them by itself once, when it attaches.)
+    while !matches!(
+        observed.recv().await.unwrap(),
+        Observed::Command(ControlCommand::ListSlashCommands)
+    ) {}
+    while !matches!(
+        observed.recv().await.unwrap(),
+        Observed::Event(ControlEvent::SlashCommands { .. })
+    ) {}
+    let notes = told_with_no_conversation(io);
+    drop(progress);
+    assert!(
+        names_commands(&notes),
         "the commands came with no conversation open: {notes:?}"
     );
 }
