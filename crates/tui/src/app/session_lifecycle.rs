@@ -436,6 +436,9 @@ impl App {
         let startup_model_cfg = self.session.model_cfg.clone();
         let shared_skills = self.shared_skills.clone();
         let shared_agents = self.shared_agents.clone();
+        // Each session's task records its own conversation's journal.
+        let mut launch = self.launch.clone();
+        launch.conversation = Some(id.as_str().to_string());
 
         tokio::spawn(crate::agent::kernel_session_task(
             cfg,
@@ -449,7 +452,7 @@ impl App {
             shared_skills,
             shared_agents,
             None, // mcp_manager_tx - not needed for sub-session restarts
-            self.launch.clone(),
+            launch,
         ));
     }
 }

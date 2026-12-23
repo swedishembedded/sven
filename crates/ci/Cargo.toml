@@ -6,6 +6,8 @@ edition = "2021"
 [dependencies]
 sven-vocab     = { path = "../vocab" }
 sven-frontend  = { path = "../frontend" }
+# The conversation journal a headless run records into.
+sven-journal   = { path = "../journal" }
 sven-model     = { path = "../model" }
 sven-model-drivers = { path = "../model-drivers" }
 sven-tool-api  = { path = "../tool-api" }

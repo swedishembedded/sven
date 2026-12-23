@@ -42,7 +42,7 @@ Recall builds on these ids.
 
 | Kind | Key fields |
 |---|---|
-| `message` | `role` (`user`, `assistant`, `note`, `host`, `peer`), `content`, `reasoning` |
+| `message` | `role` (`user`, `assistant`, `note`, `host`, `peer`), `content`, `reasoning`, `attachments` (images and sounds) |
 | `tool_call` | `call_id`, `tool`, `arguments` (the argument text as the model wrote it) |
 | `tool_result` | `call_id`, `tool`, `is_error`, `output` (the tool's own), `shown` (what the model was shown, where it differs), `artifacts` (file handles) |
 | `approval_asked`, `approval_answered` | `call_id`, `tool`, `capability`; `approved`, `by` |
@@ -79,8 +79,11 @@ text is stored once by content and the entry holds
 `{"form":"stored","digest":<sha256 hex>,"bytes":N}`, the same address the
 evidence store (`sven-chunks`) keeps a payload under. A published file is
 `{"form":"artifact","id":...,"version":...}`, kept by whoever stores
-artifacts. `Journal::content` reads stored text back and checks its digest;
-it says when the content is not available instead of guessing.
+artifacts. A message's `attachments` (an image or a sound, as its data URL)
+are always stored, whatever their size, so a message of an image alone is an
+entry with empty `content` and one stored attachment. `Journal::content`
+reads stored text back and checks its digest; it says when the content is not
+available instead of guessing.
 
 ## Derived from the event stream
 
@@ -109,11 +112,30 @@ never entries (`EventFold::is_live_only`).
 - **A session.** `SessionOptions::journal` (`sven-frontend`) gives a session
   its journal. The `SessionController`, which every surface opens its session
   through, then records each message the person posts (`post`, `submit`,
-  `submit_parts`: the message's words) before the turn that answers it, and
-  passes every event of every build of the session (the first and each
-  rebuild after a mode or model change) through the fold on its way to the
-  surface: an entry is written before the surface sees its event. Appends run
-  off the async workers; a failed append is logged and the session goes on.
+  `submit_parts`: the message's words and its images and sounds) before the
+  turn that answers it, and passes every event of every build of the session
+  (the first and each rebuild after a mode or model change) through the fold
+  on its way to the surface: an entry is written before the surface sees its
+  event. Appends run off the async workers; a failed append is logged and the
+  session goes on.
+- **An edited conversation.** `resubmit` (edit and resubmit, regenerate,
+  branch from an earlier message) is given the conversation the next turn
+  sees. When it does not continue the conversation so far, the controller
+  forks the journal's thread after the messages both share
+  (`Journal::fork`): a `thread_forked` entry opens thread `t<n>` (`n` its own
+  number), and the session's journal, every build's event stream included,
+  goes on there. Every clone of a `Journal` writes to the same thread, so a
+  fork moves them all. The parent thread is not changed.
+- **The terminal, headless runs and editor sessions.** Each keeps its
+  conversations' journals under `<data dir>/sven/sessions/journal/`, named by
+  the session id, written as the process's host run
+  (`sven_frontend::journal::host_writer`). The terminal launches each
+  session's agent task with its session id (`SessionLaunch::conversation`),
+  so the journal follows the session the person switches to; `sven` run
+  headless names it by the session it records (the one it resumes, the
+  trajectory file's stem, or a fresh id); an ACP session by its session id. A
+  journal another process already writes (the same session open twice) is
+  not opened: that session runs without one, and says so in the log.
 - **`sven rc`.** Each hosted session records into
   `<data dir>/sven/remote/sessions/journal/<session id>/`, written as the
   host's run. The journal goes with the session when its conversation is
@@ -137,9 +159,6 @@ never entries (`EventFold::is_live_only`).
   appended in the order the run publishes them by one writer task; all are
   written by the time `execute` returns. Events the run's observation stream
   lost are recorded as an `events_dropped` flag at the gap.
-
-The terminal, the headless runner and ACP sessions do not give their sessions
-a journal yet.
 
 ## The local store
 

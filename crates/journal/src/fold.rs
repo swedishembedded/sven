@@ -93,6 +93,7 @@ impl EventFold {
                         content: Content::text(reply.text.clone()),
                         reasoning: (!reply.reasoning.is_empty())
                             .then(|| Content::text(reply.reasoning.clone())),
+                        attachments: Vec::new(),
                     });
                 }
                 bodies.extend(reply.calls.iter().map(|call| Body::ToolCall {

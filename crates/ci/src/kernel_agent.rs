@@ -61,6 +61,8 @@ pub struct KernelAgent {
     /// The turn running now, for a person to steer from outside the step
     /// loop.
     turn: TurnSteering,
+    /// The run's journal, which every turn's session records into.
+    journal: Option<sven_journal::Journal>,
 }
 
 /// Steers the turn a [`KernelAgent`] runs: what a person sent while it runs
@@ -147,7 +149,13 @@ impl KernelAgent {
             call_records: CallRecords::default(),
             decoding: sven_frontend::Decoding::default(),
             turn: TurnSteering::default(),
+            journal: None,
         }
+    }
+
+    /// Records every turn's session in `journal`.
+    pub fn set_journal(&mut self, journal: Option<sven_journal::Journal>) {
+        self.journal = journal;
     }
 
     /// Steers the turns this agent runs.
@@ -212,6 +220,7 @@ impl KernelAgent {
         options.allow_interactive_oauth = false;
         options.wait_for_mcp_tools_ms = Some(self.wait_for_mcp_ms);
         options.decoding = self.decoding;
+        options.journal = self.journal.clone();
         let spec = SessionSpec::for_mode(self.agent_mode, self.model_cfg.clone());
         let (session, mcp_events) = SessionController::open(options, spec, history)
             .await
@@ -273,17 +282,16 @@ impl KernelAgent {
         parts: Vec<sven_model::ContentPart>,
         tx: mpsc::Sender<AgentEvent>,
     ) -> anyhow::Result<()> {
-        let user_msg = Message::user_with_parts(parts);
-        let mut seeded_history = self.history.clone();
-        seeded_history.push(user_msg.clone());
-
-        let (session, mut events_rx) = self.open_session(seeded_history).await?;
+        let user_msg = Message::user_with_parts(parts.clone());
+        let (mut session, mut events_rx) = self.open_session(self.history.clone()).await?;
 
         // Record the user turn in the accumulated history before posting.
         self.history.push(user_msg);
 
+        // The controller seeds the message into the conversation (and its
+        // journal) and drives the turn with no second text message.
         session
-            .post(String::new())
+            .submit_parts(parts, None, None)
             .await
             .map_err(|e| anyhow::anyhow!("{e} before UserMessage was delivered"))?;
         self.turn.started(session.handle());

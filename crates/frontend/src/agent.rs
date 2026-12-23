@@ -92,6 +92,13 @@ pub struct SessionLaunch {
     /// The wall-clock the session is given (`--run-timeout`): the model is
     /// told how much of it is left, as in a headless run.
     pub run_timeout: Option<std::time::Duration>,
+    /// Where each conversation's journal is kept (`journal::open_in`);
+    /// `None` keeps none.
+    pub journal_root: Option<std::path::PathBuf>,
+    /// The conversation this task runs, which its journal is named by: each
+    /// session's task is launched with its own id, so the record follows the
+    /// session the person switches to.
+    pub conversation: Option<String>,
 }
 
 /// Lightweight helper to generate a title from a given model configuration.
@@ -228,6 +235,11 @@ pub(crate) async fn run_kernel_session_task(
     let title_limits = config.agent.turn_limits();
     let mut options = SessionOptions::new(config, runtime, tx.clone());
     options.decoding = launch.decoding;
+    options.journal = launch
+        .journal_root
+        .as_deref()
+        .zip(launch.conversation.as_deref())
+        .and_then(|(root, conversation)| crate::journal::open_in(root, conversation));
     options.approval = approval;
     options.gates = Gates::Modal(question_tx);
     options.abort_slot = Some(cancel_handle);
@@ -534,6 +546,7 @@ mod tests {
                 sampler_support: None,
             },
             run_timeout: Some(Duration::from_secs(600)),
+            ..SessionLaunch::default()
         };
         let (req_tx, mut ev, _q, _h) = spawn_launched(
             test_config(),
@@ -567,6 +580,55 @@ mod tests {
                 .all(|r| r.sampling == sampling && r.want_logprobs),
             "{seen:?}"
         );
+    }
+
+    /// Each session's task records the journal of the conversation it was
+    /// launched for, so the record follows the session the person is in.
+    #[tokio::test]
+    async fn a_sessions_task_records_the_journal_of_its_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut spawned = Vec::new();
+        for conversation in ["first", "second"] {
+            let factory: ProviderFactory =
+                Box::new(|_, _| Some(Box::new(ScriptedMockProvider::always_text("ok"))));
+            let launch = SessionLaunch {
+                journal_root: Some(dir.path().to_path_buf()),
+                conversation: Some(conversation.into()),
+                ..SessionLaunch::default()
+            };
+            let (req_tx, mut ev, _q, h) = spawn_launched(
+                test_config(),
+                model_cfg("mock", "mock-model"),
+                AgentMode::Agent,
+                Some(factory),
+                None,
+                launch,
+            );
+            req_tx
+                .send(AgentRequest::Submit {
+                    content: format!("hello {conversation}"),
+                    model_override: None,
+                    mode_override: None,
+                })
+                .await
+                .unwrap();
+            turn_text(&mut ev).await;
+            spawned.push((req_tx, h));
+        }
+        for conversation in ["first", "second"] {
+            let entries = sven_journal::read(dir.path(), conversation).unwrap();
+            let said: Vec<String> = sven_journal::chat(&entries, sven_journal::MAIN_THREAD)
+                .into_iter()
+                .filter_map(|item| match item {
+                    sven_journal::ChatItem::Message {
+                        content: sven_journal::Content::Inline { text },
+                        ..
+                    } => Some(text),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(said, [format!("hello {conversation}"), "ok".to_string()]);
+        }
     }
 
     // ── A conversation title is asked of the session's own model ────────────

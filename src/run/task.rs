@@ -115,6 +115,7 @@ async fn run(
             goal: None,
             output_trace: None,
             decoding: Default::default(),
+            journal_root: Some(sven_session_store::journal_dir()),
         })
         .await;
     std::process::exit(code);

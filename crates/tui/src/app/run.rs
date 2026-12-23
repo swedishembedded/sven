@@ -92,7 +92,8 @@ impl App {
             let cancel_handle_task = self.agent.cancel.clone();
             let shared_skills_task = self.shared_skills.clone();
             let shared_agents_task = self.shared_agents.clone();
-            let launch = self.launch.clone();
+            let mut launch = self.launch.clone();
+            launch.conversation = Some(self.sessions.active_id.as_str().to_string());
             let (mcp_tx, mcp_rx) = tokio::sync::oneshot::channel::<(
                 Arc<McpManager>,
                 tokio::sync::mpsc::Receiver<sven_mcp_client::McpEvent>,

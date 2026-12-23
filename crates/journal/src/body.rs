@@ -172,6 +172,11 @@ pub enum Body {
         /// The model's reasoning before the message, when it reasoned.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reasoning: Option<Content>,
+        /// What came with the words: an image or a sound, as its data URL,
+        /// always stored by digest ([`Content::Stored`]), never inline. A
+        /// message can be attachments alone, with empty `content`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Content>,
     },
     /// The model asked for a tool call; the arguments as it wrote them.
     ToolCall {
@@ -359,6 +364,7 @@ impl Body {
             role,
             content: Content::text(text),
             reasoning: None,
+            attachments: Vec::new(),
         }
     }
 
@@ -395,7 +401,8 @@ impl Body {
         }
     }
 
-    /// Every content the body carries, for the store to move long text out.
+    /// Every content the body carries, for the store to move long text out
+    /// (attachments are [`Self::attachments_mut`]).
     pub(crate) fn contents_mut(&mut self) -> Vec<&mut Content> {
         match self {
             Self::Message {
@@ -407,6 +414,15 @@ impl Body {
             }
             Self::QuestionAnswered { answer, .. } => vec![answer],
             Self::ContextTransition { summary, .. } => summary.iter_mut().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The attachments the body carries, which the store keeps by digest
+    /// whatever their size.
+    pub(crate) fn attachments_mut(&mut self) -> Vec<&mut Content> {
+        match self {
+            Self::Message { attachments, .. } => attachments.iter_mut().collect(),
             _ => Vec::new(),
         }
     }

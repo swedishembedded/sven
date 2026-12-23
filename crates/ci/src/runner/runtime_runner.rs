@@ -111,6 +111,9 @@ pub struct RuntimeRunnerOptions {
     /// tokens are asked for (`--temperature`, `--top-p`, `--top-k`, `--seed`,
     /// `--logprobs`).
     pub decoding: sven_frontend::Decoding,
+    /// Where the run's journal is kept, named by its trajectory file's stem
+    /// (else a fresh id); `None` keeps none.
+    pub journal_root: Option<std::path::PathBuf>,
 }
 
 /// The terms of a goal whose objective is a headless run's whole prompt.
@@ -221,6 +224,17 @@ impl RuntimeRunner {
         options.allow_interactive_oauth = false;
         options.wait_for_mcp_tools_ms = Some(crate::output::MCP_TOOLS_WAIT_MS);
         options.decoding = opts.decoding;
+        options.journal = opts.journal_root.as_deref().and_then(|root| {
+            let conversation = opts
+                .output_trace
+                .as_ref()
+                .and_then(|p| p.file_stem())
+                .map_or_else(
+                    || uuid::Uuid::new_v4().to_string(),
+                    |stem| stem.to_string_lossy().to_string(),
+                );
+            sven_frontend::journal::open_in(root, &conversation)
+        });
         let spec = SessionSpec {
             machine: kernel_mode.to_string(),
             permissions: opts.agent_mode,
@@ -504,6 +518,7 @@ mod tests {
             goal: None,
             output_trace: None,
             decoding: Default::default(),
+            journal_root: None,
         };
         assert!(format!("{opts:?}").contains("agent"));
     }

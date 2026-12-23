@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sven_vocab::SessionEvent;
 
 use crate::body::{Body, Content, Environment};
+use crate::chat::thread_entries;
 use crate::entry::{Entry, Writer, MAIN_THREAD};
 use crate::fold::EventFold;
 use crate::id::EntryId;
@@ -38,13 +39,16 @@ struct Shared {
 }
 
 /// A conversation's journal, open for one writer. Cheap to clone; every
-/// clone appends to the same file in one order. Appends do blocking file
-/// I/O (each ends with an `fsync`): call them from a blocking context in
-/// async code.
+/// clone appends to the same file in one order, on the same thread: a
+/// [`Self::fork`] moves every clone to the new thread, so whatever holds one
+/// (a session's event stream, its controller) follows the conversation onto
+/// its branch. [`Self::on_thread`] gives a handle of a thread of its own.
+/// Appends do blocking file I/O (each ends with an `fsync`): call them from a
+/// blocking context in async code.
 #[derive(Clone)]
 pub struct Journal {
     shared: Arc<Mutex<Shared>>,
-    thread: String,
+    thread: Arc<Mutex<String>>,
     writer: Writer,
     clock: Clock,
 }
@@ -71,7 +75,7 @@ impl Journal {
                 file: JournalFile::open(root, conversation)?,
                 fold: EventFold::default(),
             })),
-            thread: MAIN_THREAD.to_string(),
+            thread: Arc::new(Mutex::new(MAIN_THREAD.to_string())),
             writer,
             clock: Arc::new(system_clock),
         })
@@ -96,9 +100,59 @@ impl Journal {
     #[must_use]
     pub fn on_thread(&self, thread: impl Into<String>) -> Self {
         Self {
-            thread: thread.into(),
+            thread: Arc::new(Mutex::new(thread.into())),
             ..self.clone()
         }
+    }
+
+    /// The thread this handle (and every clone of it) writes to.
+    #[must_use]
+    pub fn thread(&self) -> String {
+        self.thread
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Forks the thread this handle writes to after its first `keep`
+    /// conversation entries (the person's and the model's messages, tool
+    /// calls and tool results, as the thread reads them, its parent's
+    /// included), writes the `thread_forked` entry that opens the new thread,
+    /// and moves this handle and every clone of it there. The new thread is
+    /// named `t<n>`, `n` the number of that entry, so no two are alike.
+    /// `keep` past the thread's end keeps all of it.
+    ///
+    /// # Errors
+    ///
+    /// The journal cannot be read or appended to; the handle stays where it
+    /// was.
+    pub fn fork(&self, keep: usize) -> std::io::Result<String> {
+        let mut shared = self.lock();
+        let parent = self.thread();
+        let entries = shared.file.entries()?;
+        let conversational: Vec<&Entry> = thread_entries(&entries, &parent, 0)
+            .into_iter()
+            .filter(|e| {
+                matches!(
+                    e.body,
+                    Body::Message { .. } | Body::ToolCall { .. } | Body::ToolResult { .. }
+                )
+            })
+            .collect();
+        let after = keep
+            .checked_sub(1)
+            .and_then(|last| conversational.get(last).or(conversational.last()))
+            .map(|e| e.id());
+        let thread = format!("t{}", shared.file.next_seq());
+        let fork = Body::ThreadForked {
+            thread: thread.clone(),
+            from_thread: parent,
+            after,
+        };
+        let at = (self.clock)();
+        shared.file.append(&thread, &self.writer, at, vec![fork])?;
+        *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = thread.clone();
+        Ok(thread)
     }
 
     /// The conversation it records.
@@ -118,10 +172,10 @@ impl Journal {
     /// As [`JournalFile::append`].
     pub fn record(&self, body: Body) -> std::io::Result<Entry> {
         let at = (self.clock)();
-        let mut written = self
-            .lock()
-            .file
-            .append(&self.thread, &self.writer, at, vec![body])?;
+        let mut shared = self.lock();
+        // Read under the journal's lock: a fork moves the thread under it.
+        let thread = self.thread();
+        let mut written = shared.file.append(&thread, &self.writer, at, vec![body])?;
         Ok(written.remove(0))
     }
 
@@ -132,12 +186,13 @@ impl Journal {
     /// As [`JournalFile::append`].
     pub fn record_event(&self, event: &SessionEvent) -> std::io::Result<Vec<Entry>> {
         let mut shared = self.lock();
+        let thread = self.thread();
         let bodies = shared.fold.observe(event);
         if bodies.is_empty() {
             return Ok(Vec::new());
         }
         let at = (self.clock)();
-        shared.file.append(&self.thread, &self.writer, at, bodies)
+        shared.file.append(&thread, &self.writer, at, bodies)
     }
 
     /// Whether `event` adds anything to the journal, without recording it:

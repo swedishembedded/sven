@@ -210,6 +210,8 @@ pub(crate) async fn run_tui(
             .run_timeout
             .filter(|secs| *secs > 0)
             .map(std::time::Duration::from_secs),
+        journal_root: Some(sven_session_store::journal_dir()),
+        conversation: None,
     };
     let opts = AppOptions {
         mode,

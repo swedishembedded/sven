@@ -149,6 +149,12 @@ impl JournalFile {
         &self.conversation
     }
 
+    /// The number the next entry takes.
+    #[must_use]
+    pub fn next_seq(&self) -> u64 {
+        self.next_seq
+    }
+
     /// Appends `bodies` on `thread` as `writer` at `at_ms`, numbered on from
     /// the last entry, and returns them as written. Content longer than
     /// [`INLINE_LIMIT`] is stored first and referred to by digest.
@@ -168,7 +174,10 @@ impl JournalFile {
         let mut batch = Vec::new();
         for (offset, mut body) in bodies.into_iter().enumerate() {
             for content in body.contents_mut() {
-                self.store_if_long(content)?;
+                self.store_longer_than(content, INLINE_LIMIT)?;
+            }
+            for attachment in body.attachments_mut() {
+                self.store_longer_than(attachment, 0)?;
             }
             let entry = Entry {
                 conversation: self.conversation.clone(),
@@ -191,12 +200,12 @@ impl JournalFile {
         Ok(entries)
     }
 
-    /// Moves `content` out to a payload when it is longer than the limit.
-    fn store_if_long(&self, content: &mut Content) -> io::Result<()> {
+    /// Moves `content` out to a payload when it is longer than `limit` bytes.
+    fn store_longer_than(&self, content: &mut Content, limit: usize) -> io::Result<()> {
         let Content::Inline { text } = content else {
             return Ok(());
         };
-        if text.len() <= INLINE_LIMIT {
+        if text.len() <= limit {
             return Ok(());
         }
         let digest = hex::encode(Sha256::digest(text.as_bytes()));

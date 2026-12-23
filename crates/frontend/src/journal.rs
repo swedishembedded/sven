@@ -11,13 +11,45 @@
 //! [`SessionController`](crate::SessionController) and gives it a journal
 //! gets the same record, written the same way.
 
-use sven_journal::{Body, Journal};
+use std::sync::OnceLock;
+
+use sven_journal::{Body, Journal, Writer};
 use sven_machines::AgentEvent;
 use tokio::sync::mpsc;
 
 /// How many events wait between the kernel and the journal before the
 /// kernel is held up: the same backpressure the surface's own channel gives.
 const TEE_CAPACITY: usize = 256;
+
+/// Who this process is as a journal's writer: one host run, fresh each time
+/// the process starts.
+#[must_use]
+pub fn host_writer() -> Writer {
+    static RUN: OnceLock<String> = OnceLock::new();
+    Writer::host(
+        RUN.get_or_init(|| uuid::Uuid::new_v4().to_string())
+            .as_str(),
+    )
+}
+
+/// The journal of `conversation` (a terminal, headless or editor session's
+/// id) under `root`, written as this process. A journal that cannot be
+/// opened (another process writes it, the id cannot name one) is reported,
+/// and the session runs without one.
+#[must_use]
+pub fn open_in(root: &std::path::Path, conversation: &str) -> Option<Journal> {
+    Journal::open(root, conversation, host_writer())
+        .map_err(|e| tracing::warn!("conversation {conversation}: no journal: {e}"))
+        .ok()
+}
+
+/// Where the local surfaces (the terminal, headless runs, editor sessions)
+/// keep their conversations' journals: the session store's journal
+/// directory (`sven_session_store::journal_dir`).
+#[must_use]
+pub fn local_root() -> std::path::PathBuf {
+    sven_session_store::journal_dir()
+}
 
 /// A sender for the kernel's events that records what each adds to
 /// `journal`, then passes it on to `surface` in the same order. An entry is
@@ -42,8 +74,9 @@ pub(crate) fn tee(journal: Journal, surface: mpsc::Sender<AgentEvent>) -> mpsc::
     tx
 }
 
-/// Appends `body` to `journal`.
-pub(crate) async fn record_body(journal: &Journal, body: Body) {
+/// Appends `body` to `journal`, off the async workers; a failure is
+/// reported and the caller goes on.
+pub async fn record_body(journal: &Journal, body: Body) {
     let journal = journal.clone();
     record(move || journal.record(body).map(drop)).await;
 }
@@ -51,7 +84,7 @@ pub(crate) async fn record_body(journal: &Journal, body: Body) {
 /// Runs one append (blocking file I/O that ends in an `fsync`) off the
 /// async workers. A failure is reported and the session goes on: the
 /// journal is the record of the conversation, not a gate on it.
-async fn record(append: impl FnOnce() -> std::io::Result<()> + Send + 'static) {
+pub(crate) async fn record(append: impl FnOnce() -> std::io::Result<()> + Send + 'static) {
     match tokio::task::spawn_blocking(append).await {
         Ok(Ok(())) => {}
         Ok(Err(e)) => tracing::warn!("the conversation journal could not be written: {e}"),

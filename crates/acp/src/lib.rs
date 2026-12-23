@@ -70,7 +70,8 @@ pub async fn serve_stdio_with(
     let (conn_tx, mut conn_rx) = tokio::sync::mpsc::unbounded_channel::<ConnMessage>();
     let acp_agent = SvenAcpAgent::new(config, conn_tx)
         .with_permission_timeout(permission_timeout)
-        .with_approval_mode(approval);
+        .with_approval_mode(approval)
+        .with_journal_root(sven_frontend::journal::local_root());
 
     let local = tokio::task::LocalSet::new();
     local

@@ -207,6 +207,9 @@ pub struct CiOptions {
     /// Serve the run's control protocol on this Unix socket
     /// (`--control-socket`), so a person can follow it and send messages.
     pub control_socket: Option<PathBuf>,
+    /// Where the run's journal is kept, named by the session it records;
+    /// `None` keeps none.
+    pub journal_root: Option<PathBuf>,
 }
 
 // ── Runner ────────────────────────────────────────────────────────────────────
@@ -564,6 +567,12 @@ impl CiRunner {
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_else(trace_session::new_session_id)
         });
+        // The run's journal, named by the session it records.
+        agent.set_journal(
+            opts.journal_root
+                .as_deref()
+                .and_then(|root| sven_frontend::journal::open_in(root, &run_session_id)),
+        );
         let mut interventions = Interventions::serve(
             opts.control_socket.as_deref(),
             sven_frontend::control_socket::ServedSession {

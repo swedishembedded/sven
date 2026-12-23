@@ -257,6 +257,7 @@ pub(crate) async fn run_ci(
                 goal,
                 output_trace: cli.effective_output_trace().cloned(),
                 decoding,
+                journal_root: Some(sven_session_store::journal_dir()),
             })
             .await;
         std::process::exit(code);
@@ -296,6 +297,7 @@ pub(crate) async fn run_ci(
         token_ledger: cli.token_ledger,
         decoding,
         control_socket: cli.control_socket,
+        journal_root: Some(sven_session_store::journal_dir()),
     };
 
     CiRunner::new(config).run(opts).await

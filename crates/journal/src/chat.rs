@@ -27,6 +27,8 @@ pub enum ChatItem {
         role: Role,
         content: Content,
         reasoning: Option<Content>,
+        /// The images and sounds that came with it, by digest.
+        attachments: Vec<Content>,
     },
     /// A tool call and, once it finished, its result.
     Tool {
@@ -59,7 +61,11 @@ pub struct ToolOutcome {
 
 /// The entries `thread` reads, in order: its parent's up to the fork, then
 /// its own.
-fn thread_entries<'a>(entries: &'a [Entry], thread: &str, depth: usize) -> Vec<&'a Entry> {
+pub(crate) fn thread_entries<'a>(
+    entries: &'a [Entry],
+    thread: &str,
+    depth: usize,
+) -> Vec<&'a Entry> {
     let fork = entries.iter().find_map(|e| match &e.body {
         Body::ThreadForked {
             thread: forked,
@@ -91,11 +97,13 @@ pub fn chat(entries: &[Entry], thread: &str) -> Vec<ChatItem> {
                 role,
                 content,
                 reasoning,
+                attachments,
             } => items.push(ChatItem::Message {
                 id: entry.id(),
                 role: *role,
                 content: content.clone(),
                 reasoning: reasoning.clone(),
+                attachments: attachments.clone(),
             }),
             Body::ToolCall {
                 call_id,

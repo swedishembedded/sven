@@ -270,6 +270,9 @@ pub struct SvenAcpAgent {
     approval: ApprovalMode,
     /// The memory stores every session of this server shares.
     memory_stores: MemoryStores,
+    /// Where each session's journal is kept, named by its session id; `None`
+    /// keeps none.
+    journal_root: Option<std::path::PathBuf>,
 }
 
 impl SvenAcpAgent {
@@ -281,7 +284,16 @@ impl SvenAcpAgent {
             permission_timeout: DEFAULT_PERMISSION_TIMEOUT,
             approval: ApprovalMode::Auto,
             memory_stores: MemoryStores::default(),
+            journal_root: None,
         }
+    }
+
+    /// Records each session's journal under `root`, named by its session id
+    /// (`sven_frontend::journal::open_in`).
+    #[must_use]
+    pub fn with_journal_root(mut self, root: std::path::PathBuf) -> Self {
+        self.journal_root = Some(root);
+        self
     }
 
     /// Runs every session under `approval`. Under [`ApprovalMode::Manual`]
@@ -317,6 +329,10 @@ impl SvenAcpAgent {
         runtime.memory_stores = self.memory_stores.clone();
         runtime.trace = trace;
         let mut options = SessionOptions::new(Arc::clone(&self.config), runtime, event_tx);
+        options.journal = self
+            .journal_root
+            .as_deref()
+            .and_then(|root| sven_frontend::journal::open_in(root, session_id));
         options.approval = self.approval;
         options.gates = Gates::Host(gate_responder(Arc::clone(&requester)));
         // Under manual approval the kernel asks about every call that is not

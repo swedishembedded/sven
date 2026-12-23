@@ -873,6 +873,13 @@ pub fn session_dir() -> PathBuf {
         .join("sessions")
 }
 
+/// Where the local surfaces (the terminal, headless runs, editor sessions)
+/// keep each conversation's journal (`sven-journal`): one directory per
+/// conversation under it, named by its session id.
+pub fn journal_dir() -> PathBuf {
+    session_dir().join("journal")
+}
+
 /// Create the session directory if it does not exist and return its path.
 pub fn ensure_session_dir() -> Result<PathBuf> {
     let dir = session_dir();
