@@ -50,9 +50,24 @@ turn caps are the run budget. Sven records; applications consume.
 - **RS-S2** Shortcut telemetry as facts: per tool call, paths read or written
   that match host-given patterns, commands naming a version-control
   directory, network attempts.
-- **RS-S3** Served-prompt reconstruction: compactions are recorded as
-  `ContextRewritten`; left is the replaced span's digest, so the prompt of
-  every later call rebuilds from the trajectory to the digest the provider
-  received, and a trajectory missing one fails validation.
+- **RS-S3** Served-prompt reconstruction. Today a rewrite is a `System` step
+  (`extra.sven.segment`, `rewritten`: `system`, `tools` or `history`) and a
+  compaction a step with `extra.context_management`; neither says what was
+  replaced or what replaced it, and a trajectory never holds the system
+  prompt text, so the prompt of a request after a rewrite cannot be rebuilt
+  from the trajectory. What closing it needs: (1) a digest of every request's
+  served prompt on its request record (`PromptManifest` already digests the
+  system text and the tool list; the history is not digested); (2) on each
+  `ContextRewritten`, the digest of the replaced span from
+  `Segments::observe` (`crates/executors/src/turn/segments.rs`, where the
+  previous request's history digests are already kept) carried as an
+  optional field of the event (additive) to the step; (3) the text that
+  stands in for the replaced span (the compaction notes, which
+  `ContextCompacted.summary` carries but the step drops; the recap of
+  `turn::reconstruct`; what an emergency trim kept) recorded on the step;
+  (4) an opt-in validator (`validate_trajectory` must stay as lenient as
+  today for trajectories already written) that refuses a rewrite step
+  without the digest; (5) a test that rebuilds each request's history from
+  the steps and compares it with the recorded digest.
 - **CL-S4** An opaque session token passed to a model provider that keeps
   per-session state, absent from prompts and logs.
