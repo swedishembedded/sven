@@ -21,3 +21,4 @@ disagree, the reference is right.
 | [ADR 0006](0006-v2-is-the-only-harness-language.md) | Make the workflow language the only harness language and remove the step-map document language |
 | [ADR 0007](0007-user-seat.md) | Make the counterpart of an interactive task a pluggable seat, live or simulated, with provenance and measured leakage |
 | [ADR 0008](0008-confined-folder-host.md) | Confine a remotely driven `sven rc` on a person's computer to its working directory with Landlock, failing closed unless explicitly opted out |
+| [ADR 0009](0009-loop-language-extensions.md) | Add task goals, person gates, command tasks and artifact values as workflow constructs lowered onto the one machine, keeping the `tool` step and `parallel` removed |
