@@ -228,7 +228,10 @@ impl RequestFold {
                     },
                     *cost_usd,
                 );
-                breakdown.is_some().then(|| std::mem::take(&mut self.open))
+                let closing = breakdown.as_deref()?;
+                self.open.first_token_ms = closing.first_token_ms;
+                self.open.wall_ms = closing.wall_ms;
+                Some(std::mem::take(&mut self.open))
             }
             _ => None,
         }
@@ -247,6 +250,15 @@ pub struct RequestRecord {
     /// Who answered and what was sampled.
     #[serde(default)]
     pub sampled: Sampled,
+    /// Wall-clock milliseconds from sending the request to the first
+    /// thinking, text or tool-call content of its response; absent when the
+    /// response had none or the request was recorded before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_token_ms: Option<u64>,
+    /// Wall-clock milliseconds from sending the request to the end of its
+    /// response.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_ms: Option<u64>,
 }
 
 impl RequestRecord {

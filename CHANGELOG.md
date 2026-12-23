@@ -15,6 +15,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   failure framed as `error: ...`), with the tool's own output kept in `extra.sven.raw_output` where it differs, and a
   failed call, including one the gate refused, marked `extra.is_error: true`. Headless runs used to record the tool's
   untruncated output. A saved agent state is now version 7.
+- Each model request's time to first token and latency are recorded in a trajectory
+  (`metrics.extra.sven.time_to_first_token_ms`, `latency_ms`, and on each entry of `extra.sven.requests`).
 
 ### Fixed
 

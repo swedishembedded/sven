@@ -196,12 +196,15 @@ fn scripts_from(trajectory: &atif::Trajectory) -> Vec<Vec<ResponseEvent>> {
 }
 
 /// Drops the fields that measure when or for how long something happened, not
-/// what: a timestamp and a tool call's wall-clock duration.
+/// what: a timestamp, a tool call's wall-clock duration and a model request's
+/// time to first token and latency.
 fn without_timestamps(mut value: Value) -> Value {
     match &mut value {
         Value::Object(map) => {
             map.remove("timestamp");
             map.remove("duration_ms");
+            map.remove("time_to_first_token_ms");
+            map.remove("latency_ms");
             for v in map.values_mut() {
                 *v = without_timestamps(v.take());
             }
