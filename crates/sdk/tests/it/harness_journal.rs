@@ -2,20 +2,25 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 //! Spec: a harness run given a journal records its run, step, attempt and
-//! end, and its kernel session's messages, by the time `execute` returns.
+//! end, and its kernel session's messages. Each step's record is durable
+//! before the work after it starts, so a run killed at any moment keeps every
+//! entry its last checkpoint covers, and the run resumed from that checkpoint
+//! continues the same journal without writing any of them again.
 //!
 //! Swedish Embedded AB implements solutions for keeping one durable record of
 //! an agent conversation that every view is rebuilt from, for its clients. If
 //! your team needs expertise in event-sourced agent records then you can
 //! procure our services by sending an email to info@swedishembedded.com.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use sven_model::ResponseEvent;
-use sven_model_mock::ScriptedMockProvider;
-use sven_sdk::journal::{chat, read, ChatItem, Content, Journal, Role, Writer, MAIN_THREAD};
-use sven_sdk::{Engine, RunConclusion, RunOptions};
+use sven_model_mock::{CallbackProvider, ScriptedMockProvider};
+use sven_sdk::journal::{
+    chat, read, AttemptOutcome, Body, ChatItem, Content, Entry, Journal, Role, Writer, MAIN_THREAD,
+};
+use sven_sdk::{Engine, HarnessCheckpoint, RunConclusion, RunOptions};
 
 const GREET: &str = r#"
 api_version: "2"
@@ -69,4 +74,114 @@ async fn a_journaled_run_records_its_run_its_steps_and_its_messages() {
                 if text == "resilience")),
         "the step's reply is in the chat: {kinds:?}"
     );
+}
+
+const SWEEP: &str = r#"
+api_version: "2"
+name: sweep
+inputs: { modules: json }
+execution: { limits: { model_turns: 20 } }
+workflow:
+  - name: each
+    for_each: { source: { input: modules }, id: name, max_items: 10 }
+    task: "Work on {{ item.name }}."
+success:
+  work_items: { all_completed: true }
+"#;
+
+/// How many entries finished item `item` (as completed).
+fn finished(entries: &[Entry], item: &str) -> usize {
+    entries
+        .iter()
+        .filter(|e| {
+            matches!(&e.body, Body::AttemptEnded { outcome: AttemptOutcome::Completed, item: Some(i), .. } if i == item)
+        })
+        .count()
+}
+
+/// How many entries started item `item`.
+fn started(entries: &[Entry], item: &str) -> usize {
+    entries
+        .iter()
+        .filter(|e| matches!(&e.body, Body::StepStarted { item: Some(i), .. } if i == item))
+        .count()
+}
+
+/// The first checkpoint handed over, and the journal on disk at that moment.
+type KeptAtCheckpoint = (HarnessCheckpoint, Vec<Entry>);
+
+fn count(entries: &[Entry], kind: &str) -> usize {
+    entries.iter().filter(|e| e.body.kind() == kind).count()
+}
+
+#[tokio::test]
+async fn a_killed_run_keeps_its_record_to_its_checkpoint_and_its_resume_continues_it() {
+    let engine = Engine::builder()
+        .model_provider(Arc::new(CallbackProvider::new(|_| {
+            vec![ResponseEvent::TextDelta("done".into()), ResponseEvent::Done]
+        })) as Arc<_>)
+        .build()
+        .unwrap();
+    let harness = engine.load_harness_from_str(SWEEP).unwrap();
+    let live = tempfile::tempdir().unwrap();
+    // The disk as a kill right after the first checkpoint leaves it.
+    let killed = tempfile::tempdir().unwrap();
+    let journal = Journal::open(live.path(), "conv", Writer::host("first")).unwrap();
+
+    let kept: Arc<Mutex<Option<KeptAtCheckpoint>>> = Arc::default();
+    let (slot, from, to) = (
+        Arc::clone(&kept),
+        live.path().join("conv"),
+        killed.path().join("conv"),
+    );
+    let mut run = harness
+        .start(json!({"modules": [{"name": "a"}, {"name": "b"}, {"name": "c"}]}))
+        .unwrap()
+        .with_journal(journal)
+        .on_item_checkpoint(move |handed| {
+            let mut slot = slot.lock().unwrap();
+            if slot.is_none() {
+                std::fs::create_dir_all(&to).unwrap();
+                std::fs::copy(from.join("journal.jsonl"), to.join("journal.jsonl")).unwrap();
+                let on_disk = read(from.parent().unwrap(), "conv").unwrap();
+                *slot = Some((handed.checkpoint, on_disk));
+            }
+        });
+    let outcome = run.execute(RunOptions::new()).await.unwrap();
+    assert_eq!(outcome.conclusion, RunConclusion::Success);
+    let (checkpoint, at_checkpoint) = kept.lock().unwrap().take().expect("a first checkpoint");
+    let kinds: Vec<&str> = at_checkpoint.iter().map(|e| e.body.kind()).collect();
+    assert_eq!(count(&at_checkpoint, "run_started"), 1, "{kinds:?}");
+    assert_eq!(
+        (started(&at_checkpoint, "a"), finished(&at_checkpoint, "a")),
+        (1, 1),
+        "the finished item is on disk when its checkpoint is handed over: {kinds:?}"
+    );
+    drop(run);
+
+    // A new host run resumes the checkpoint on what the kill left.
+    let journal = Journal::open(killed.path(), "conv", Writer::host("second")).unwrap();
+    let mut resumed = harness.resume(checkpoint).unwrap().with_journal(journal);
+    let outcome = resumed.execute(RunOptions::new()).await.unwrap();
+    assert_eq!(outcome.conclusion, RunConclusion::Success);
+
+    let entries = read(killed.path(), "conv").unwrap();
+    let kinds: Vec<&str> = entries.iter().map(|e| e.body.kind()).collect();
+    for item in ["a", "b", "c"] {
+        assert_eq!(
+            finished(&entries, item),
+            1,
+            "{item} finished once: {kinds:?}"
+        );
+        assert_eq!(started(&entries, item), 1, "{item} started once: {kinds:?}");
+    }
+    assert_eq!(
+        count(&entries, "run_started"),
+        2,
+        "started, then resumed: {kinds:?}"
+    );
+    assert_eq!(count(&entries, "run_ended"), 1, "{kinds:?}");
+    let numbers: Vec<u64> = entries.iter().map(|e| e.seq).collect();
+    assert_eq!(numbers, (1..=entries.len() as u64).collect::<Vec<_>>());
+    assert!(entries.iter().any(|e| e.writer == Writer::host("second")));
 }

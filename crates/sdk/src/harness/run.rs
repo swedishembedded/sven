@@ -26,7 +26,7 @@ pub use super::outcome::{HarnessFailure, HarnessOutcome};
 use super::record::{start_checkpoint, Recorder};
 use super::run_support::{
     checkpoint_at, conclusion_of, config_for, harness_tools, interrupted_failure, outcome_of,
-    publish_trace, settle_cancel, WIND_DOWN,
+    project_instructions, publish_trace, settle_cancel, WIND_DOWN,
 };
 use super::scratchpad::{Choices, Scratchpad};
 use super::trajectory::Evidence;
@@ -499,7 +499,12 @@ impl HarnessRun {
             publication: self.publication.clone(),
             spent: Arc::clone(&self.spent),
         };
-        if let Some(barrier) = keepers.barrier(resumed_trace_len) {
+        // The journal's barrier first: a checkpoint never covers an entry
+        // the journal lacks (`run_journal.rs`).
+        if let Some(barrier) = super::run_journal::chain(
+            self.events.trace_barrier(resumed_trace_len),
+            keepers.barrier(resumed_trace_len),
+        ) {
             builder = builder.with_dispatch_barrier(barrier);
         }
 
@@ -542,14 +547,16 @@ impl HarnessRun {
 
         // The run announces itself before its first step: which program,
         // which imports, which inputs.
-        self.events.send(SessionEvent::Harness {
-            run_id: self.run_id.clone(),
-            event: HarnessEvent::Started {
-                plan_digest: self.plan.digest.clone(),
-                bundle_digest: run_bundle_digest,
-                input_digest: HarnessPlan::canonical_digest(&run_inputs),
-            },
-        });
+        self.events
+            .announce(SessionEvent::Harness {
+                run_id: self.run_id.clone(),
+                event: HarnessEvent::Started {
+                    plan_digest: self.plan.digest.clone(),
+                    bundle_digest: run_bundle_digest,
+                    input_digest: HarnessPlan::canonical_digest(&run_inputs),
+                },
+            })
+            .await;
 
         let spent_out = budgets.exhausted();
         if spent_out.is_none() && !session.handle.sink().emit(kickoff).await {
@@ -725,6 +732,7 @@ impl HarnessRun {
             .await
             .map_err(|e| CallError::Infrastructure(anyhow::anyhow!(e)))?;
         let run_state = HarnessRunState::load(&report.ctx);
+        self.events.journal_trace(&report.ctx).await;
         publish_trace(
             &report.ctx,
             &mut emitted_trace,
@@ -780,25 +788,5 @@ impl HarnessRun {
             live_trajectory::write_final(&scratch.trajectory_file(), self.trajectory_with_images());
         }
         Ok(outcome)
-    }
-}
-
-/// The text of the project instructions file `file`, empty without one: what
-/// `{{ run.project_instructions }}` reads. A symbolic link is refused: the
-/// workspace may be written by someone the host does not trust, and the
-/// host's own files must not become the agent's instructions.
-fn project_instructions(file: Option<&std::path::Path>) -> Result<String, CallError> {
-    match file {
-        None => Ok(String::new()),
-        Some(file) if file.is_symlink() => Err(CallError::Precondition(format!(
-            "the project instructions {} are a symbolic link",
-            file.display()
-        ))),
-        Some(file) => std::fs::read_to_string(file).map_err(|e| {
-            CallError::Precondition(format!(
-                "the project instructions {} cannot be read: {e}",
-                file.display()
-            ))
-        }),
     }
 }

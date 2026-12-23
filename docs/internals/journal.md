@@ -119,10 +119,24 @@ never entries (`EventFold::is_live_only`).
   host's run. The journal goes with the session when its conversation is
   closed, and is pruned with it when unused.
 - **A harness run.** `HarnessRun::with_journal` (`sven-sdk`, which re-exports
-  the crate as `sven_sdk::journal`) records the run's events and its kernel
-  session's in the order the run publishes them; every entry is written by
-  the time `execute` returns. Events the run's observation stream lost are
-  recorded as an `events_dropped` flag at the gap.
+  the crate as `sven_sdk::journal`) records the run as it goes. Its start is
+  on disk before the run is kicked. Its progress (steps started, attempts
+  ended, gate verdicts, publications, its end) is its trace, journaled on the
+  kernel's dispatch barrier: the transition that records a step holds its
+  effects until the step's entries are `fsync`ed, and the barrier that hands a
+  host its item checkpoint or publication runs after it. So the work after a
+  step never starts before its record is kept, a checkpoint never covers an
+  entry the journal lacks, and a run killed at any moment keeps every entry
+  its last checkpoint covers. Trace records are journaled once each, by their
+  index in the trace: a run resumed from its checkpoint with the same
+  conversation's journal starts after the records the checkpoint carried,
+  writes a second `run_started` (the resume) and continues, repeating none of
+  them. Work a kill cut off after the last checkpoint stays in the journal as
+  it was written, and the resume records doing it again. The kernel
+  session's messages and tool calls, and the run's other events, are
+  appended in the order the run publishes them by one writer task; all are
+  written by the time `execute` returns. Events the run's observation stream
+  lost are recorded as an `events_dropped` flag at the gap.
 
 The terminal, the headless runner and ACP sessions do not give their sessions
 a journal yet.

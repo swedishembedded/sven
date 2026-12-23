@@ -184,7 +184,7 @@ pub(super) fn publish_trace(
             .replace(tokio::time::Instant::now())
             .map_or(0, |previous| previous.elapsed().as_millis() as u64);
         let _ = trace_tx.send(record.clone());
-        events.send(SessionEvent::Harness {
+        events.send_live(SessionEvent::Harness {
             run_id: run_id.to_string(),
             event: harness_event(record, duration_ms),
         });
@@ -338,6 +338,28 @@ pub(super) fn check_outputs(
             code: "invalid_output".into(),
             message: problems.join("; "),
         })
+    }
+}
+
+/// The text of the project instructions file `file`, empty without one: what
+/// `{{ run.project_instructions }}` reads. A symbolic link is refused: the
+/// workspace may be written by someone the host does not trust, and the
+/// host's own files must not become the agent's instructions.
+pub(super) fn project_instructions(
+    file: Option<&std::path::Path>,
+) -> Result<String, crate::CallError> {
+    match file {
+        None => Ok(String::new()),
+        Some(file) if file.is_symlink() => Err(crate::CallError::Precondition(format!(
+            "the project instructions {} are a symbolic link",
+            file.display()
+        ))),
+        Some(file) => std::fs::read_to_string(file).map_err(|e| {
+            crate::CallError::Precondition(format!(
+                "the project instructions {} cannot be read: {e}",
+                file.display()
+            ))
+        }),
     }
 }
 
