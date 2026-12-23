@@ -51,7 +51,7 @@ pub use iris::IrisMcp;
 pub use pacing::Pacing;
 pub use profile::Profile;
 pub use report::{
-    write_atomic, InstanceResult, ProcessTree, Report, State, Totals, Turn, TurnStatus,
+    write_atomic, AtExit, InstanceResult, ProcessTree, Report, State, Totals, Turn, TurnStatus,
 };
 pub use run::{run, Error, Plan};
 pub use task::{Task, Web};

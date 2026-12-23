@@ -309,6 +309,12 @@ fn assert_measured(instance: &Value) {
     assert!(tree["memory_bytes_max"].as_u64().unwrap() > 0);
     assert!(tree["samples"].as_u64().unwrap() >= 2, "{tree}");
     assert!(tree["cpu_seconds"].as_f64().unwrap() >= 0.0);
+    // Every process started for it ended and said what its tree used.
+    let at_exit = &tree["at_exit"];
+    assert_eq!(at_exit["available"], true, "{at_exit}");
+    assert!(at_exit["processes"].as_u64().unwrap() >= 1, "{at_exit}");
+    assert!(at_exit["cpu_seconds"].as_f64().unwrap() > 0.0, "{at_exit}");
+    assert!(at_exit["largest_process_memory_bytes"].as_u64().unwrap() > 0);
 }
 
 fn sha256_of(path: &Path) -> String {

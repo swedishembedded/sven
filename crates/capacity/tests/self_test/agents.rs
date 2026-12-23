@@ -182,6 +182,11 @@ fn assert_headless_turns(result: &Value, fixture: &Path, instances: usize, per_i
         assert_eq!(instance["connected"], true);
         let turns = instance["turns"].as_array().unwrap();
         assert_eq!(turns.len(), per_instance, "{instance}");
+        // A turn is shorter than a sample; each still says what it used.
+        let at_exit = &instance["process_tree"]["at_exit"];
+        assert_eq!(at_exit["available"], true, "{at_exit}");
+        assert_eq!(at_exit["processes"], per_instance, "{at_exit}");
+        assert!(at_exit["cpu_seconds"].as_f64().unwrap() > 0.0, "{at_exit}");
         for turn in turns {
             assert_eq!(turn["status"], "completed", "{turn}");
             assert_eq!(turn["exit_code"], 0);

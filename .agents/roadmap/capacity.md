@@ -62,7 +62,9 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   Open loop (`--rate-per-minute`: turns on a fixed schedule spread over the
   instances, tested on a paused clock in `pacing.rs`) and `--turns` (the hold
   ends once every instance has run them, so the self-test ends on events, not
-  on a hold of real time).
+  on a hold of real time). Exit accounting (`process_tree.at_exit`): each
+  host and turn reports, as it ends, the kernel's usage of its tree (pidfd,
+  `waitid` with `WNOWAIT`), so turns shorter than a sample are attributed.
 
 ## Finish for release
 
@@ -71,11 +73,11 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   not counted against `documents_max`, and its workers keep the host's own
   memory limit. Counting them needs the budget shared across the host's
   processes (or passed to the child).
-- **The agent profiles' turns are shorter than a sample.** A mock turn lasts
-  well under the one-second process-tree sample, so WK-007 .. WK-010 report
-  only what a sample happens to see (`cpu_seconds` a lower bound, possibly
-  `never_measured`); a measurement of the children's accounted CPU
-  (`wait4`) would not depend on sampling.
+- **Per-instance cgroups.** The exit accounting (`process_tree.at_exit`)
+  sees every descendant reaped inside an instance's trees; a process that
+  outlives its parent and is reparented away is still missed. A cgroup per
+  instance (`cpu.stat`, `memory.peak`) would hold those too, where the tool
+  is given a delegated, writable cgroup subtree.
 - **A sub-agent's failure is known only from the parent.** `tool-results.txt`
   lists a sub-agent's calls from the shared mock request log, but whether one
   failed comes from the parent's standard error, which the task tool's

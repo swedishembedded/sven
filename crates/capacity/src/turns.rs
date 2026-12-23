@@ -17,6 +17,7 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::process::Command;
 
 use crate::meter::Meter;
+use crate::os::Started;
 use crate::report::TurnStatus;
 use crate::task::Task;
 
@@ -118,10 +119,14 @@ impl LocalTurns {
             return TurnOutcome::failed(reason, None, Some(workspace.to_path_buf()));
         }
         match self.start(workspace, home, log).await {
-            Ok(mut child) => {
-                let process = TurnProcess::of(&child, meter);
-                let waited = child.wait().await;
+            Ok(child) => {
+                let mut started = Started::new(child);
+                let process = TurnProcess::of(started.child_mut(), meter);
+                let waited = started.wait().await;
                 drop(process);
+                if let Some(usage) = started.take_usage() {
+                    meter.ended(usage);
+                }
                 if self.records_tool_results {
                     let record = crate::tool_results::of_run(
                         &std::fs::read_to_string(log).unwrap_or_default(),

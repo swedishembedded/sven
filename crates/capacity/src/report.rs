@@ -94,12 +94,15 @@ pub struct ProcessTree {
     pub cpu_fraction_mean: Option<f64>,
     pub memory_bytes_max: Option<u64>,
     pub samples: u64,
+    /// What the instance's processes used in all, read from the kernel as
+    /// each ended: exact where the samples are lower bounds.
+    pub at_exit: AtExit,
 }
 
 impl ProcessTree {
-    /// Nothing measured, and why.
+    /// Nothing sampled, and why; `at_exit` is what the ended processes said.
     #[must_use]
-    pub fn unavailable(reason: &str, samples: u64) -> Self {
+    pub fn unavailable(reason: &str, samples: u64, at_exit: AtExit) -> Self {
         Self {
             available: false,
             reason: Some(reason.to_string()),
@@ -107,6 +110,37 @@ impl ProcessTree {
             cpu_fraction_mean: None,
             memory_bytes_max: None,
             samples,
+            at_exit,
+        }
+    }
+}
+
+/// The exit accounting of an instance: each process the tool started for it
+/// (its host, every turn) reports, as it ends, its own usage and that of
+/// every descendant it reaped. The trees are disjoint, so the sum counts no
+/// process twice, and a child that lived between two samples is in it.
+#[derive(Debug, Clone, Serialize)]
+pub struct AtExit {
+    pub available: bool,
+    pub reason: Option<String>,
+    /// User and system CPU time of the ended trees (seconds).
+    pub cpu_seconds: Option<f64>,
+    /// The peak resident set of the largest single process of any of them.
+    pub largest_process_memory_bytes: Option<u64>,
+    /// How many processes the tool started for the instance ended.
+    pub processes: u64,
+}
+
+impl AtExit {
+    /// No total, and why.
+    #[must_use]
+    pub fn unavailable(reason: &str, processes: u64) -> Self {
+        Self {
+            available: false,
+            reason: Some(reason.to_string()),
+            cpu_seconds: None,
+            largest_process_memory_bytes: None,
+            processes,
         }
     }
 }

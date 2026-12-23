@@ -16,14 +16,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncWriteExt as _, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::sync::{mpsc, watch, Semaphore};
 use tokio::task::JoinHandle;
 
 use crate::logins::{Login, LoginKind};
 use crate::meter::Meter;
+use crate::os::{ExitUsage, Started};
 use crate::pacing::Schedule;
-use crate::report::{InstanceResult, ProcessTree, State, Turn, TurnStatus};
+use crate::report::{AtExit, InstanceResult, ProcessTree, State, Turn, TurnStatus};
 use crate::turns::{InstanceRef, Source, TurnOutcome};
 
 /// How long a host may take to end after it is asked to, before it is killed.
@@ -98,7 +99,7 @@ struct Seen {
 
 struct Host {
     /// None for the host of an instance that has no host: a headless one.
-    child: Option<Child>,
+    child: Option<Started>,
     pid: u32,
     seen: watch::Receiver<Seen>,
     tail: Arc<Mutex<VecDeque<String>>>,
@@ -156,9 +157,12 @@ impl Host {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         crate::os::contain(&mut command);
-        let mut child = command
-            .spawn()
-            .map_err(|e| format!("starting {}: {e}", spec.sven.display()))?;
+        let mut started = Started::new(
+            command
+                .spawn()
+                .map_err(|e| format!("starting {}: {e}", spec.sven.display()))?,
+        );
+        let child = started.child_mut();
         let pid = child.id().unwrap_or(0);
         if let (Some(text), Some(mut stdin)) = (hosted_login, child.stdin.take()) {
             // Closing standard input ends the sign-in the host is reading.
@@ -178,7 +182,7 @@ impl Host {
             readers.push(read_lines(err, tell, Arc::clone(&tail)));
         }
         Ok(Self {
-            child: Some(child),
+            child: Some(started),
             pid,
             seen,
             tail,
@@ -225,6 +229,11 @@ impl Host {
         crate::os::kill_group(self.pid);
     }
 
+    /// What the host's tree used in all, once it has ended and been reaped.
+    fn take_usage(&mut self) -> Option<Result<ExitUsage, &'static str>> {
+        self.child.as_mut().and_then(Started::take_usage)
+    }
+
     /// Waits for what the host said last to be read (its pipes close when it ends).
     async fn drain(&mut self) {
         for reader in self.readers.drain(..) {
@@ -259,7 +268,7 @@ fn read_lines(
 
 /// Completes when the process of a host has ended; never for an absent one.
 /// Takes the field, not the host, so a caller can wait on its output too.
-async fn exited(child: &mut Option<Child>) -> std::io::Result<ExitStatus> {
+async fn exited(child: &mut Option<Started>) -> std::io::Result<ExitStatus> {
     match child {
         Some(child) => child.wait().await,
         None => std::future::pending().await,
@@ -360,6 +369,9 @@ pub async fn drive(spec: Spec, mut control: Control, meter: Arc<Meter>) -> Insta
     };
     host.stop().await;
     meter.set_host(0);
+    if let Some(usage) = host.take_usage() {
+        meter.ended(usage);
+    }
     match ending {
         Ending::Held => result.ended(State::Held, None, &meter),
         Ending::Refused(reason) => result.ended(State::Refused, Some(reason), &meter),
@@ -593,7 +605,11 @@ impl Outcome {
             failed_turns: self.turns.len() - completed,
             turns: self.turns,
             process_tree: if state == State::Refused {
-                ProcessTree::unavailable("refused: nothing ran", 0)
+                ProcessTree::unavailable(
+                    "refused: nothing ran",
+                    0,
+                    AtExit::unavailable("refused: nothing ran", 0),
+                )
             } else {
                 meter.result()
             },

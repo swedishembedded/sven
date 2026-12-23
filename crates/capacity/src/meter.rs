@@ -10,6 +10,11 @@
 //! process-tree measurement ([`sven_remote::process_tree`]): the host's tree
 //! and, while one runs, the tree of its turn. One reading of `/proc` serves
 //! every instance of a tick.
+//!
+//! Sampling sees what runs at a tick; a turn shorter than a tick is missed.
+//! So each process the tool started also reports, as it ends, what its whole
+//! tree used ([`crate::os::ExitUsage`]): the host and every turn are separate
+//! trees, so their totals add up without counting any process twice.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,7 +23,8 @@ use std::time::{Duration, Instant};
 use sven_control::activity::ProcessResources;
 use sven_remote::process_tree::{ProcessTable, Sampler};
 
-use crate::report::ProcessTree;
+use crate::os::ExitUsage;
+use crate::report::{AtExit, ProcessTree};
 
 /// How often the instances are measured while they are held.
 pub const EVERY: Duration = Duration::from_secs(1);
@@ -42,6 +48,34 @@ struct Kept {
     memory_max: u64,
     samples: u64,
     unavailable: Option<String>,
+    exits: Exits,
+}
+
+/// What the instance's ended processes reported as they ended.
+#[derive(Default)]
+struct Exits {
+    cpu_seconds: f64,
+    largest_process_bytes: u64,
+    processes: u64,
+    unavailable: Option<String>,
+}
+
+impl Exits {
+    fn result(&self) -> AtExit {
+        if let Some(reason) = &self.unavailable {
+            return AtExit::unavailable(reason, self.processes);
+        }
+        if self.processes == 0 {
+            return AtExit::unavailable("nothing_ended", 0);
+        }
+        AtExit {
+            available: true,
+            reason: None,
+            cpu_seconds: Some(self.cpu_seconds),
+            largest_process_memory_bytes: Some(self.largest_process_bytes),
+            processes: self.processes,
+        }
+    }
 }
 
 impl Meter {
@@ -73,6 +107,28 @@ impl Meter {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|p| *p != pid);
+    }
+
+    /// A process the tool started for the instance (its host or a turn)
+    /// ended, having used `usage` with everything it reaped.
+    pub fn ended(&self, usage: Result<ExitUsage, &'static str>) {
+        let mut kept = self
+            .kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let exits = &mut kept.exits;
+        match usage {
+            Ok(usage) => {
+                exits.cpu_seconds += usage.cpu_seconds;
+                exits.largest_process_bytes =
+                    exits.largest_process_bytes.max(usage.largest_process_bytes);
+                exits.processes += 1;
+            }
+            // A total missing one of its processes is no total.
+            Err(reason) => {
+                exits.unavailable.get_or_insert_with(|| reason.to_string());
+            }
+        }
     }
 
     /// Measures the instance in `table`, read just now.
@@ -142,11 +198,12 @@ impl Meter {
             .kept
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let at_exit = kept.exits.result();
         if let Some(reason) = &kept.unavailable {
-            return ProcessTree::unavailable(reason, kept.samples);
+            return ProcessTree::unavailable(reason, kept.samples, at_exit);
         }
         if kept.samples == 0 {
-            return ProcessTree::unavailable("never_measured", 0);
+            return ProcessTree::unavailable("never_measured", 0, at_exit);
         }
         let wall = match (kept.first, kept.last) {
             (Some(first), Some(last)) => last.duration_since(first).as_secs_f64(),
@@ -163,6 +220,7 @@ impl Meter {
             }),
             memory_bytes_max: Some(kept.memory_max),
             samples: kept.samples,
+            at_exit,
         }
     }
 }
@@ -218,5 +276,54 @@ pub fn sample_all(meters: &[Arc<Meter>]) {
     let table = ProcessTable::read();
     for meter in meters {
         meter.sample(&table);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn used(cpu_seconds: f64, largest_process_bytes: u64) -> Result<ExitUsage, &'static str> {
+        Ok(ExitUsage {
+            cpu_seconds,
+            largest_process_bytes,
+        })
+    }
+
+    /// Trees that ended add their time, and the largest process is the
+    /// largest any of them had, even when no sample ever saw them.
+    #[test]
+    fn ended_trees_add_their_time_and_keep_the_largest_process() {
+        let meter = Meter::new();
+        meter.ended(used(0.5, 100));
+        meter.ended(used(0.25, 300));
+        let tree = meter.result();
+        assert_eq!(tree.reason.as_deref(), Some("never_measured"));
+        let at_exit = tree.at_exit;
+        assert!(at_exit.available);
+        assert_eq!(at_exit.cpu_seconds, Some(0.75));
+        assert_eq!(at_exit.largest_process_memory_bytes, Some(300));
+        assert_eq!(at_exit.processes, 2);
+    }
+
+    /// One process whose usage could not be read makes the total unknown,
+    /// never a smaller number.
+    #[test]
+    fn a_tree_whose_usage_is_unknown_leaves_no_total() {
+        let meter = Meter::new();
+        meter.ended(used(0.5, 100));
+        meter.ended(Err("pidfd_unavailable"));
+        let at_exit = meter.result().at_exit;
+        assert!(!at_exit.available);
+        assert_eq!(at_exit.reason.as_deref(), Some("pidfd_unavailable"));
+        assert_eq!(at_exit.cpu_seconds, None);
+        assert_eq!(
+            meter_without_ends().at_exit.reason.as_deref(),
+            Some("nothing_ended")
+        );
+    }
+
+    fn meter_without_ends() -> ProcessTree {
+        Meter::new().result()
     }
 }

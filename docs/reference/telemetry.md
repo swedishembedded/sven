@@ -359,9 +359,18 @@ once with a unique `turn_id` (`i-<n>-t<k>`), `completed` or `failed`; for WK-003
 its `artifact_dir` is its own copy of the task's repository. `process_tree` is
 the instance's host (none for an agent profile) plus its running turns, sampled once a second and at the
 hold's start and end: `cpu_seconds` and `cpu_fraction_mean` are lower bounds
-(a short-lived child between two samples is not seen), `memory_bytes_max` is
-the largest resident sum; an agent profile's turns last well under a sample,
-so what they measure is only as much as a sample happens to see. The hold
+(a turn that starts and ends between two samples is not seen; a command a
+sampled process ran and reaped in between is), `memory_bytes_max` is the
+largest resident sum. Its `at_exit` is exact where the samples are not: as
+the host and each turn end, the kernel's accounting of that process and of
+every descendant it reaped is read (Linux, through a pidfd, before the tool
+reaps it), and `cpu_seconds` adds them up (the trees are disjoint, so no
+process counts twice), `largest_process_memory_bytes` is the peak resident
+set of the largest single process of any of them, and `processes` how many
+ended; `available: false` with a `reason` when one could not be read
+(`unsupported_platform` elsewhere, `nothing_ended` when none did). An agent
+profile's turns last well under a sample, so for them `at_exit` is the
+figure that counts. The hold
 begins when every instance has connected (an agent profile's is ready at
 once), was refused or failed. `server` is `null` for a profile that connects
 to none.
