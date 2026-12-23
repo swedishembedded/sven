@@ -126,6 +126,8 @@ impl SessionActor {
         runtime.subagent_slots = Some(Arc::clone(&self.context.subagent_slots));
         // Its documents keep to the host's budget, shared likewise.
         runtime.document_budget = Some(Arc::clone(&self.context.document_budget));
+        // Its memory store is the host's, opened once for all of them.
+        runtime.memory_stores = self.context.memory_stores.clone();
         let mut options = SessionOptions::new(
             attachments::for_session(&config, self.id, &dir),
             runtime,

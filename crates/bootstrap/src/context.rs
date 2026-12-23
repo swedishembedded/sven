@@ -97,6 +97,10 @@ pub struct RuntimeContext {
     /// no `semantic_memory` tool. Only detection resolves the user's real
     /// home; a session built any other way is given its home or has none.
     pub memory_home: Option<PathBuf>,
+    /// The memory stores open in this host, shared by every session built on
+    /// a clone of this context: a host that opens many sessions opens each
+    /// home's store once ([`crate::memory_stores`]).
+    pub memory_stores: crate::memory_stores::MemoryStores,
     /// Where tools publish files they wrote as files of the conversation, in
     /// a session of a service that keeps them (`sven rc`).
     pub conversation_files: Option<sven_tool_api::files::ConversationFiles>,
@@ -194,6 +198,7 @@ impl RuntimeContext {
             path_scope: PathScope::unconfined(),
             scratch_dir: None,
             memory_home: sven_roots::home_dir(),
+            memory_stores: crate::memory_stores::MemoryStores::default(),
             conversation_files: None,
             preferred_ocr_model: None,
             mentioned_tools: None,
@@ -209,6 +214,15 @@ impl RuntimeContext {
             knowledge: SharedKnowledge::empty(),
             ..Default::default()
         }
+    }
+
+    /// The session's semantic memory store: the one below `memory_home`,
+    /// opened once for every session that shares `memory_stores`.
+    #[cfg(feature = "memory")]
+    pub(crate) async fn memory_store(
+        &self,
+    ) -> Option<std::sync::Arc<dyn sven_memory_api::MemoryStore>> {
+        self.memory_stores.open(self.memory_home.as_deref()).await
     }
 
     /// Convert this [`RuntimeContext`] into an [`AgentRuntimeContext`] suitable

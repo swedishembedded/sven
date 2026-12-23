@@ -137,6 +137,12 @@ directory. A test gives the session a temporary directory as `memory_home` and
 never touches the real home. An SDK host that wants memory adds
 `SemanticMemoryTool` with `Engine::builder().tool(..)`.
 
+A process that keeps many sessions (`sven acp serve`, `sven rc`) opens a
+home's store once and every session shares that connection
+(`RuntimeContext::memory_stores`, which sessions built on clones of one context
+share); each session no longer holds a connection, a page cache and two file
+descriptors of its own.
+
 The SQLite file uses WAL mode for concurrent access and can be backed up with any standard file backup tool.
 The tool reads and writes one space of it, `personal`.
 

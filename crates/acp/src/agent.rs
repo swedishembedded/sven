@@ -51,10 +51,10 @@ const NOTIFY_ACK_TIMEOUT: Duration = Duration::from_secs(30);
 /// `session/request_permission` request before defaulting to denial.
 pub const DEFAULT_PERMISSION_TIMEOUT: Duration = Duration::from_secs(60);
 
+use sven_bootstrap::memory_stores::MemoryStores;
 use sven_bootstrap::session_handles::HumanGate;
-use sven_bootstrap::task_tool::{CancelToolParams, CANCEL_TOOL_METHOD};
-use sven_bootstrap::Config;
-use sven_bootstrap::RuntimeContext;
+use sven_bootstrap::task_tool::{CancelToolParams, CANCEL_TOOL_METHOD, SESSION_MODE_META_KEY};
+use sven_bootstrap::{Config, RuntimeContext};
 use sven_frontend::{Gates, SessionController, SessionOptions, SessionSpec};
 use sven_hsm::ToolCapability;
 use sven_machines::AgentEvent;
@@ -64,11 +64,8 @@ use sven_vocab::{AgentMode, ApprovalMode};
 /// exercises, as the agent's kernel classed it (`"WriteFile"`, ...). A `task`
 /// parent answering its sub-agent reads it; a client may ignore it.
 pub use sven_bootstrap::task_tool::CAPABILITY_META_KEY;
-use sven_bootstrap::task_tool::SESSION_MODE_META_KEY;
 
 use crate::bridge::agent_event_to_session_update;
-
-// ─── Version string ───────────────────────────────────────────────────────────
 
 const SVEN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -305,6 +302,8 @@ pub struct SvenAcpAgent {
     conn_tx: mpsc::UnboundedSender<ConnMessage>,
     permission_timeout: Duration,
     approval: ApprovalMode,
+    /// The memory stores every session of this server shares.
+    memory_stores: MemoryStores,
 }
 
 impl SvenAcpAgent {
@@ -315,6 +314,7 @@ impl SvenAcpAgent {
             conn_tx,
             permission_timeout: DEFAULT_PERMISSION_TIMEOUT,
             approval: ApprovalMode::Auto,
+            memory_stores: MemoryStores::default(),
         }
     }
 
@@ -347,6 +347,7 @@ impl SvenAcpAgent {
         });
         let mut runtime = RuntimeContext::auto_detect();
         runtime.project_root = Some(cwd.to_path_buf());
+        runtime.memory_stores = self.memory_stores.clone();
         let mut options = SessionOptions::new(Arc::clone(&self.config), runtime, event_tx);
         options.approval = self.approval;
         options.gates = Gates::Host(gate_responder(Arc::clone(&requester)));

@@ -40,6 +40,7 @@ mod evidence_share;
 mod instruction_wiring;
 pub mod kernel_bridge;
 mod mcp_setup;
+pub mod memory_stores;
 mod mode_policy;
 pub mod model_provider;
 pub mod modes;

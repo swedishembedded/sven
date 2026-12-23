@@ -17,8 +17,21 @@ use std::sync::Arc;
 
 use sven_bootstrap::{Config, RuntimeBuilder, RuntimeContext};
 
-/// Whether a default session built on `context` offers `semantic_memory`.
-async fn offers_semantic_memory(context: RuntimeContext) -> bool {
+/// A built session, stopped when dropped; its tools hold its store.
+struct Session {
+    runtime: sven_kernel::ErasedRuntime,
+    _tools: Arc<sven_tool_registry::ToolRegistry>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.runtime.abort();
+    }
+}
+
+/// Builds a default session on `context`; returns whether it offers
+/// `semantic_memory`, and the session.
+async fn session_on(context: RuntimeContext) -> (bool, Session) {
     let mut config = Config::default();
     config.model.provider = "mock".into();
     config.model.name = "mock-model".into();
@@ -27,9 +40,20 @@ async fn offers_semantic_memory(context: RuntimeContext) -> bool {
         .build()
         .await
         .expect("a runtime builds");
-    let present = handle.tool_registry().get("semantic_memory").is_some();
-    runtime.abort();
-    present
+    let tools = handle.tool_registry();
+    let present = tools.get("semantic_memory").is_some();
+    (
+        present,
+        Session {
+            runtime,
+            _tools: tools,
+        },
+    )
+}
+
+/// Whether a default session built on `context` offers `semantic_memory`.
+async fn offers_semantic_memory(context: RuntimeContext) -> bool {
+    session_on(context).await.0
 }
 
 fn tree_is_empty(dir: &Path) -> bool {
@@ -63,4 +87,35 @@ async fn the_store_is_kept_below_the_home_the_session_was_given() {
         .join(".config/sven/memory/memory.sqlite")
         .is_file());
     assert!(tree_is_empty(bystander.path()));
+}
+
+/// A host builds each of its sessions on a clone of its context: they share
+/// one open store (one connection, one page cache), not one each.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sessions_built_on_one_context_share_one_open_store() {
+    let home = tempfile::tempdir().expect("a home directory");
+    let context = RuntimeContext {
+        memory_home: Some(home.path().to_path_buf()),
+        ..RuntimeContext::empty()
+    };
+    let database = home
+        .path()
+        .join(".config/sven/memory/memory.sqlite")
+        .canonicalize()
+        .unwrap_or_else(|_| home.path().join(".config/sven/memory/memory.sqlite"));
+    let mut sessions = Vec::new();
+    for _ in 0..3 {
+        let (present, session) = session_on(context.clone()).await;
+        assert!(present);
+        sessions.push(session);
+    }
+    let database = database.canonicalize().unwrap_or(database);
+    let open = std::fs::read_dir("/proc/self/fd")
+        .expect("this process's descriptors")
+        .flatten()
+        .filter(|fd| std::fs::read_link(fd.path()).is_ok_and(|target| target == database))
+        .count();
+    drop(sessions);
+    assert_eq!(open, 1, "three sessions, one open database");
 }

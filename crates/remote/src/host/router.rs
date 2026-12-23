@@ -562,6 +562,7 @@ mod tests {
             previews: Arc::default(),
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
+            memory_stores: Default::default(),
         });
         (dir, context, uploaded)
     }

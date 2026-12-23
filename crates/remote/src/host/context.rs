@@ -52,4 +52,6 @@ pub(super) struct SessionContext {
     /// at once and a document worker's memory, as the server sets it
     /// (`set_limits`, [`sven_control::limits`]).
     pub(super) document_budget: Arc<sven_tool_api::document_budget::DocumentBudget>,
+    /// The memory stores of every session here, each home's opened once.
+    pub(super) memory_stores: sven_bootstrap::memory_stores::MemoryStores,
 }

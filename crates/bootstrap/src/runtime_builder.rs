@@ -594,8 +594,8 @@ impl RuntimeBuilder {
         let (tool_event_tx, tool_event_rx) =
             tokio::sync::mpsc::channel::<sven_tool_api::events::ToolEvent>(64);
         let mut runtime = self.runtime_ctx.to_agent_runtime();
-        runtime.append_system_prompt = self.runtime_ctx.append_system_prompt;
-        runtime.system_prompt_override = self.runtime_ctx.system_prompt_override;
+        runtime.append_system_prompt = self.runtime_ctx.append_system_prompt.take();
+        runtime.system_prompt_override = self.runtime_ctx.system_prompt_override.take();
         runtime.no_system = self.runtime_ctx.no_system;
         runtime.no_tools = self.runtime_ctx.no_tools;
         runtime.disclosure = self.config.instruction_disclosure();
@@ -637,7 +637,7 @@ impl RuntimeBuilder {
                 approval_tx: &approval_tx,
                 config: &self.config,
                 #[cfg(feature = "memory")]
-                memory_home: self.runtime_ctx.memory_home.as_deref(),
+                memory_store: self.runtime_ctx.memory_store().await,
                 near_match: crate::delegation_decision::for_session(&decision, &decision_notices),
                 chunks: context.as_ref().map(ContextWiring::session),
                 connectors: crate::connectors::provider_for(&self.config, &mcp_manager),

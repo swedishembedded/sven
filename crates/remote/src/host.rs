@@ -228,6 +228,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         previews: Arc::new(preview::Previews::new(offers.preview)),
         subagent_slots: Arc::default(),
         document_budget: Arc::default(),
+        memory_stores: Default::default(),
     });
 
     // What a session here can run, so the server can offer it as it is typed.
@@ -1151,6 +1152,7 @@ mod tests {
             previews: Arc::default(),
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
+            memory_stores: Default::default(),
         });
         SessionActor::new(Uuid::new_v4(), context, Arc::default())
     }
@@ -1692,6 +1694,7 @@ mod tests {
             previews: Arc::default(),
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
+            memory_stores: Default::default(),
         });
         let activity = Arc::new(router::Activity::default());
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::clone(&activity));
@@ -1747,6 +1750,7 @@ mod tests {
             previews: Arc::default(),
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
+            memory_stores: Default::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         actor
@@ -1802,6 +1806,7 @@ mod tests {
             previews: Arc::default(),
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
+            memory_stores: Default::default(),
         });
         let id = Uuid::new_v4();
         let mut kept = Goal::new("goal-1".into(), "port the parser".into(), Some(20), None);
@@ -1852,6 +1857,7 @@ mod tests {
             previews: Arc::default(),
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
+            memory_stores: Default::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
@@ -1963,6 +1969,7 @@ mod tests {
             previews: Arc::default(),
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
+            memory_stores: Default::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {

@@ -20,6 +20,9 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   elsewhere, sampled at most every 15 s, off the sessions' path; a running
   process counts the time of the children it reaped, so commands that ended
   between two samples are counted.
+- Per-session cost of a host that keeps many sessions (`sven acp serve`,
+  `sven rc`): its sessions share one connection to each home's memory store
+  (`sven_bootstrap::memory_stores`) instead of opening one each.
 - SVEN-041..050: the in-flight record beside each kept conversation,
   `interrupted` events with `resumable`, retry-safe calls only for tools that
   only read, a warning to the person.
