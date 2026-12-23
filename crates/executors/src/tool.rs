@@ -590,10 +590,17 @@ impl EffectExecutor for ToolExecutor {
                     raw: (output.content != stored).then(|| output.content.clone()),
                 };
                 let message = with_media(orig, stored, &output.parts);
+                let shown = UiEvent::ResultShown {
+                    call_id: result.call_id.clone(),
+                    is_error: result.is_error,
+                    shown: result.shown.clone().unwrap_or_default(),
+                    raw: result.raw.clone(),
+                };
                 if let Ok(mut s) = store.lock() {
                     s.append(&tid, message);
                     s.record_call_result(result);
                 }
+                obs.emit(shown);
             }
 
             // Emit the outward completion observation so headless / UI observers

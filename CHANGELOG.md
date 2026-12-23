@@ -11,6 +11,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- A session the terminal saves records each observation as the model was shown it, with the tool's own output in
+  `extra.sven.raw_output` where it differs, as the SDK and headless runs do; it used to keep the untruncated output.
+  Every surface is told that text by the new `SessionEvent::ResultShown`, sent just before the call's
+  `ToolCallFinished`.
 - Each model request records the digest of the prompt it was served (`prompt_sha256` on the step and on each entry of
   `extra.sven.requests`), with the system texts and tool definitions where they changed, and a request whose history
   does not extend the previous one records on its `context_rewritten` step what it kept and what replaced the rest

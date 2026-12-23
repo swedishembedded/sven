@@ -46,6 +46,8 @@ pub fn reduce_history(ev: &SessionEvent, history: &mut Vec<Message>) {
         | SessionEvent::ContextCompacted { .. }
         | SessionEvent::TokenUsage { .. }
         | SessionEvent::ResponseSampled(_)
+        // The result itself is filed by its `ToolCallFinished`.
+        | SessionEvent::ResultShown { .. }
         | SessionEvent::TurnComplete
         | SessionEvent::Error(_)
         | SessionEvent::TodoUpdate(_)

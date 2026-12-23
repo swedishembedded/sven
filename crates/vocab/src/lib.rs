@@ -590,6 +590,18 @@ pub enum SessionEvent {
         #[serde(skip)]
         replaced: Option<Box<served_prompt::ReplacedSpan>>,
     },
+    /// What the model is shown of a finished call, filed in the conversation
+    /// just before the call's [`SessionEvent::ToolCallFinished`] (which
+    /// carries the tool's own output, for people): the result truncated to
+    /// the history's cap and a failure framed as `error: ...`. For whoever
+    /// records the run; `raw` is the tool's own output where it differs.
+    ResultShown {
+        call_id: String,
+        is_error: bool,
+        shown: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        raw: Option<String>,
+    },
     /// A tool call finished.
     ToolCallFinished {
         call_id: String,

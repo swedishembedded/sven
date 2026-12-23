@@ -354,6 +354,12 @@ impl EffectExecutor for TurnExecutor {
         // frontend's transcript) would otherwise hold one message fewer than
         // the thread for every call the machine answered.
         for call in answered {
+            obs.emit(UiEvent::ResultShown {
+                call_id: call.call_id.clone(),
+                is_error: true,
+                shown: call.answer.clone(),
+                raw: None,
+            });
             obs.emit(UiEvent::ToolCallFinished {
                 call_id: call.call_id,
                 tool_name: call.tool_name,

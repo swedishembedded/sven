@@ -99,10 +99,11 @@ pub(crate) struct ChatState {
     pub tool_args: HashMap<String, String>,
     /// `call_id → elapsed_secs` for completed tool calls.
     pub tool_durations: HashMap<String, f32>,
-    /// The calls whose result was a failure (the tool reported one, or the
-    /// call was answered without running), for the saved trajectory's
-    /// `extra.is_error`.
-    pub failed_calls: HashSet<String>,
+    /// What became of each call's result, by call id, for the saved
+    /// trajectory: whether it failed (the tool reported one, or the call was
+    /// answered without running), the text the model was shown where the
+    /// chat holds the tool's own output, and that output where it differs.
+    pub call_results: HashMap<String, atif::CallResult>,
     /// `call_id → when it started`, for every tool started in this process;
     /// with the durations it gives a run of tools its wall-clock time.
     pub tool_started_at: HashMap<String, Instant>,
@@ -144,7 +145,7 @@ impl ChatState {
             view_items: Vec::new(),
             tool_args: HashMap::new(),
             tool_durations: HashMap::new(),
-            failed_calls: HashSet::new(),
+            call_results: HashMap::new(),
             tool_started_at: HashMap::new(),
             tool_streaming_content: HashMap::new(),
             selection_anchor: None,
@@ -252,14 +253,38 @@ impl ChatState {
         }
     }
 
+    /// Keeps what the model was shown of a call's result (and the tool's own
+    /// output where it differs), for the saved trajectory.
+    pub fn record_shown_result(
+        &mut self,
+        call_id: &str,
+        is_error: bool,
+        shown: String,
+        raw: Option<String>,
+    ) {
+        let result = self.call_result(call_id);
+        result.is_error |= is_error;
+        result.shown = Some(shown);
+        result.raw = raw;
+    }
+
+    fn call_result(&mut self, call_id: &str) -> &mut atif::CallResult {
+        self.call_results
+            .entry(call_id.to_string())
+            .or_insert_with(|| atif::CallResult {
+                call_id: call_id.to_string(),
+                is_error: false,
+                shown: None,
+                raw: None,
+            })
+    }
+
     /// Add a tool's result right after the call it answers (or at the end
     /// when that call is not in this chat), and return its index. Errors are
     /// recorded with the `error: ` prefix the renderers key on.
     pub fn insert_tool_result(&mut self, call_id: &str, output: &str, is_error: bool) -> usize {
         let content = sven_vocab::tool_result_history_text(output.to_string(), is_error);
-        if is_error {
-            self.failed_calls.insert(call_id.to_string());
-        }
+        self.call_result(call_id).is_error |= is_error;
         let seg = ChatSegment::Message(sven_model::Message::tool_result(call_id, &content));
         match tool_result_insert_position(&self.segments, call_id) {
             Some(pos) => {

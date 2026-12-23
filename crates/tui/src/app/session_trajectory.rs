@@ -146,7 +146,7 @@ impl SessionEntry {
 
         let mut steps = steps;
         self.label_user_steps(&mut steps[self.copied_context_steps.len()..]);
-        mark_failed_calls(&mut steps, &chat.failed_calls);
+        apply_call_results(&mut steps, &chat.call_results);
 
         let mut agent = sven_session_store::default_agent_profile();
         if let Some(m) = &model {
@@ -222,27 +222,45 @@ fn user_step_origins(steps: &[atif::TraceStep]) -> Vec<Option<String>> {
         .collect()
 }
 
-/// Marks the observation result of every call in `failed` with
-/// `extra.is_error: true`.
-fn mark_failed_calls(steps: &mut [atif::TraceStep], failed: &std::collections::HashSet<String>) {
-    let results = steps
+/// Makes each call's observation result what the model was shown, marked as
+/// failed where it failed and with the tool's own output where it differs.
+fn apply_call_results(
+    steps: &mut [atif::TraceStep],
+    results: &std::collections::HashMap<String, atif::CallResult>,
+) {
+    let entries = steps
         .iter_mut()
         .filter_map(|step| step.observation.as_mut())
         .flat_map(|observation| &mut observation.results);
-    for result in results {
-        if let Some(call_id) = result
-            .source_call_id
-            .clone()
-            .filter(|id| failed.contains(id))
-        {
-            result.apply_call_result(&atif::CallResult {
-                call_id,
-                is_error: true,
-                shown: None,
-                raw: None,
-            });
+    for entry in entries {
+        if let Some(result) = entry.source_call_id.as_ref().and_then(|id| results.get(id)) {
+            entry.apply_call_result(result);
         }
     }
+}
+
+/// What a saved trajectory records of each call's result: its observation
+/// is already what the model was shown, with its failure mark and the tool's
+/// own output, so saving it again keeps both.
+pub(crate) fn saved_call_results(
+    trajectory: &Trajectory,
+) -> std::collections::HashMap<String, atif::CallResult> {
+    trajectory
+        .steps
+        .iter()
+        .filter_map(|step| step.observation.as_ref())
+        .flat_map(|observation| &observation.results)
+        .filter_map(|entry| {
+            let call_id = entry.source_call_id.clone()?;
+            let result = atif::CallResult {
+                call_id: call_id.clone(),
+                is_error: entry.is_error(),
+                shown: None,
+                raw: entry.raw_output().map(str::to_string),
+            };
+            Some((call_id, result))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -282,5 +300,53 @@ mod tests {
         messages.extend([Message::user("now commit"), Message::assistant("ok")]);
         let continued = reopened.to_trajectory(&chat(&messages), None, None);
         assert_eq!(origins(&continued), [None, human.clone(), human]);
+    }
+
+    #[test]
+    fn a_saved_observation_is_what_the_model_was_shown_and_keeps_the_tools_own_output() {
+        let entry = SessionEntry::new_blank("t");
+        let mut chat = chat(&[
+            Message::user("read it"),
+            Message::tool_call("c1", "read_file", "{}"),
+        ]);
+        chat.insert_tool_result("c1", "line 1\nline 2\nline 3", false);
+        chat.record_shown_result(
+            "c1",
+            false,
+            "line 1\n[truncated]".into(),
+            Some("line 1\nline 2\nline 3".into()),
+        );
+        let saved = entry.to_trajectory(&chat, None, None);
+        let result = |trajectory: &Trajectory| {
+            trajectory
+                .steps
+                .iter()
+                .filter_map(|s| s.observation.as_ref())
+                .flat_map(|o| o.results.clone())
+                .next()
+                .expect("the call's result")
+        };
+        let observed = result(&saved);
+        assert_eq!(
+            observed.content,
+            Some(atif::MessageBody::text("line 1\n[truncated]")),
+            "the text the model read"
+        );
+        assert_eq!(observed.raw_output(), Some("line 1\nline 2\nline 3"));
+        assert!(!observed.is_error());
+
+        // Opened again (the chat now holds what the model was shown) and
+        // saved again: both stay.
+        let mut reopened = ChatState::new();
+        reopened.set_segments(
+            sven_session_store::steps_to_messages(&saved.steps)
+                .into_iter()
+                .map(ChatSegment::Message)
+                .collect(),
+        );
+        reopened.call_results = saved_call_results(&saved);
+        let resaved = entry.to_trajectory(&reopened, None, None);
+        assert_eq!(result(&resaved).content, observed.content);
+        assert_eq!(result(&resaved).raw_output(), observed.raw_output());
     }
 }

@@ -334,14 +334,7 @@ impl App {
 
         let mut chat = ChatState::new();
         chat.set_segments(segments);
-        chat.failed_calls = trajectory
-            .steps
-            .iter()
-            .filter_map(|step| step.observation.as_ref())
-            .flat_map(|observation| &observation.results)
-            .filter(|result| result.is_error())
-            .filter_map(|result| result.source_call_id.clone())
-            .collect();
+        chat.call_results = crate::app::session_trajectory::saved_call_results(&trajectory);
         Some((chat, messages))
     }
 

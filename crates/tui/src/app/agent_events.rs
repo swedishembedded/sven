@@ -189,6 +189,16 @@ impl App {
                     pager.set_lines(self.chat.lines.clone());
                 }
             }
+            // The chat shows the tool's own output; the saved session keeps
+            // what the model was shown of it.
+            AgentEvent::ResultShown {
+                call_id,
+                is_error,
+                shown,
+                raw,
+            } => self
+                .chat
+                .record_shown_result(&call_id, is_error, shown, raw),
             AgentEvent::ToolCallFinished {
                 call_id,
                 output,

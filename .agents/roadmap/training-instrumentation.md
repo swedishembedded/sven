@@ -33,12 +33,6 @@ turn caps are the run budget. Sven records; applications consume.
 
 ## Not started (outside this release)
 
-- **Model-shown observations in the terminal's sessions.** The SDK and the
-  headless runner record the text the model was shown and mark failures
-  (`docs/internals/trajectories.md`); a session the TUI saves marks failures
-  but keeps the untruncated tool output, because the TUI folds its chat from
-  events and never reads the session's call results. Acceptance: a TUI
-  session's observations equal the tool messages of the next request.
 - **A digest of the session's workspace.** Sessions name the directory they
   worked in (`extra.sven.working_directory`) but not what it held, so two
   sessions in one directory at different revisions look alike. A digest

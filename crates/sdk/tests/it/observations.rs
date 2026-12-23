@@ -134,6 +134,7 @@ async fn every_observation_equals_the_tool_message_the_next_request_carried() {
         .build()
         .expect("an engine builds");
     let mut agent = engine.agent("agent");
+    let mut events = agent.events();
     tokio::time::timeout(Duration::from_secs(20), agent.send("go"))
         .await
         .expect("the run ends")
@@ -157,6 +158,18 @@ async fn every_observation_equals_the_tool_message_the_next_request_carried() {
         let content = serde_json::to_value(&result.content).expect("serializes");
         assert_eq!(content, serde_json::json!(text), "{call_id}");
     }
+    // A surface that folds its record from events (the terminal, a headless
+    // step streamed while the turn runs) is told the same text.
+    let mut told = Vec::new();
+    while let Some(Some(event)) = futures::FutureExt::now_or_never(events.recv()) {
+        if let sven_vocab::SessionEvent::ResultShown { call_id, shown, .. } = event.event {
+            told.push((call_id, shown));
+        }
+    }
+    told.sort();
+    let mut expected = shown.clone();
+    expected.sort();
+    assert_eq!(told, expected, "the events say what the model was shown");
     let by_id = |id: &str| {
         *results
             .iter()
