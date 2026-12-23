@@ -6011,6 +6011,7 @@ dependencies = [
  "sven-harness-spec",
  "sven-hsm",
  "sven-image",
+ "sven-journal",
  "sven-model",
  "sven-model-drivers",
  "sven-model-mock",

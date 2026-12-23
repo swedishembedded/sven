@@ -26,6 +26,7 @@
 //! - [`chat`]: the chat view, from the entries alone.
 //! - [`JournalReader`], [`Kept`] and [`select`]: recall by exact id and
 //!   filter, and what became of a content (kept, cut, removed, damaged).
+//! - [`run_steps`]: where each step of a run stands, from the entries alone.
 //!
 //! # Why a crate of its own, at the foundation tier
 //!
@@ -49,6 +50,7 @@ mod raw;
 mod reader;
 mod rebase;
 mod select;
+mod steps;
 mod store;
 mod writer;
 
@@ -63,5 +65,6 @@ pub use id::{is_conversation_id, EntryId, EntryIdError};
 pub use raw::{Fact, RawEntry, Rebased};
 pub use reader::{read, read_raw, JournalReader, Kept};
 pub use select::{is_failure, select, Filter};
+pub use steps::{run_steps, RunSteps, StepState, StepStatus};
 pub use store::JournalFile;
 pub use writer::{Clock, Journal};

@@ -172,12 +172,17 @@ that leaves the file unchanged is an error, not a success.
 Read a harness workflow document, whole or the part at a key path (the paths
 `harness_edit` takes). The answer is `revision_digest: <digest>`, then the
 part as YAML. The digest is the revision's bundle digest when it compiles,
-else a digest of the document's text.
+else a digest of the document's text. Given a journal, a third YAML document
+follows: the run's id, how it ended (`ended`, once it has) and `tasks`, each
+task's state (`running`, `completed`, `failed`) from the journal alone; steps
+of the workflow's own success checks are under `$success`.
 
 | Parameter | Description |
 |-----------|-------------|
 | `path` (required) | The harness document file (its directory is the package its imports are read from) |
 | `key` | A key path such as `tasks.implement.verify`; omit for the whole document |
+| `journal` | A conversation's journal directory (`<journal root>/<conversation>`), to show where a run stands |
+| `run` | With `journal`: the run's id; omit for the run started last |
 
 ### `harness_edit`
 

@@ -452,7 +452,10 @@ and validated as a whole: `sven harness edit PATH --ops JSON` (or
 `harness_edit::apply_edits(&bundle, &ops, base)`, which is a pure function of
 the revision and the operations (the caller keeps the document). `sven
 harness get PATH [KEY]`, the `harness_read` tool and `harness_edit::read_part`
-read the document or one part.
+read the document or one part. Given a conversation's journal, `harness_read`
+also shows where each task of a run stands (`sven_journal::run_steps` is the
+projection: a step is `running`, `completed` or `failed` as the journal last
+left it).
 
 A path is dotted names. `tasks.<name>` is the task of that name wherever it
 is written, a loop's `do:` body included, so tasks are addressed by their

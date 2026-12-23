@@ -220,7 +220,8 @@ impl Tool for HarnessReadTool {
 
     fn description(&self) -> &str {
         "Read a harness workflow file, or the part at a key path (`tasks.implement.verify`),\n\
-         as YAML after its revision digest."
+         as YAML after its revision digest. `journal` (a conversation's journal dir) adds\n\
+         each task's state in the last run, or in `run`."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -228,7 +229,9 @@ impl Tool for HarnessReadTool {
             "type": "object",
             "properties": {
                 "path": {"type": "string"},
-                "key": {"type": "string", "description": "Omit for the whole document"}
+                "key": {"type": "string", "description": "Omit for the whole document"},
+                "journal": {"type": "string"},
+                "run": {"type": "string"}
             },
             "required": ["path"],
             "additionalProperties": false
@@ -251,17 +254,75 @@ impl Tool for HarnessReadTool {
             Ok(bundle) => bundle,
             Err(refused) => return refused,
         };
-        match read_part(&bundle.document, text_arg(call, "key")) {
-            Ok(part) => {
-                let yaml = serde_yaml::to_string(&part).unwrap_or_default();
-                ToolOutput::ok(
-                    &call.id,
-                    format!("revision_digest: {}\n---\n{yaml}", revision_digest(&bundle)),
-                )
+        let part = match read_part(&bundle.document, text_arg(call, "key")) {
+            Ok(part) => serde_yaml::to_string(&part).unwrap_or_default(),
+            Err(error) => return ToolOutput::err(&call.id, json!(error).to_string()),
+        };
+        let mut text = format!("revision_digest: {}\n---\n{part}", revision_digest(&bundle));
+        if let Some(journal) = text_arg(call, "journal") {
+            let dir = match self.scope.resolve_for(call, journal) {
+                Ok(dir) => dir,
+                Err(refused) => return refused,
+            };
+            match run_state(&bundle, &dir, text_arg(call, "run")) {
+                Ok(state) => text.push_str(&format!("---\n{state}")),
+                Err(why) => return ToolOutput::err(&call.id, why),
             }
-            Err(error) => ToolOutput::err(&call.id, json!(error).to_string()),
+        }
+        ToolOutput::ok(&call.id, text)
+    }
+}
+
+/// Where each task of a run stands, as YAML: the run's id, how it ended (once
+/// it has) and each task's state, from the journal in `dir` alone. A task's
+/// state is that of its compiled step the journal changed last; steps of the
+/// workflow's own success checks are filed under `$success`.
+fn run_state(
+    bundle: &sven_harness_spec::HarnessBundle,
+    dir: &std::path::Path,
+    run: Option<&str>,
+) -> Result<String, String> {
+    let (Some(root), Some(conversation)) = (dir.parent(), dir.file_name().and_then(|n| n.to_str()))
+    else {
+        return Err(format!(
+            "{} is not a conversation's journal directory",
+            dir.display()
+        ));
+    };
+    let entries = sven_journal::read(root, conversation)
+        .map_err(|e| format!("the journal cannot be read: {e}"))?;
+    let Some(steps) = sven_journal::run_steps(&entries, run) else {
+        return Err(match run {
+            Some(run) => format!("the journal holds no run `{run}`"),
+            None => "the journal holds no run".to_string(),
+        });
+    };
+    let plan = bundle
+        .compile()
+        .map_err(|e| format!("the document does not compile: {e}"))?
+        .plan;
+    let mut tasks: std::collections::BTreeMap<String, sven_journal::StepStatus> =
+        std::collections::BTreeMap::new();
+    for (step, status) in &steps.steps {
+        let task = plan
+            .source_map
+            .get(step)
+            .and_then(|origin| origin.task.clone())
+            .unwrap_or_else(|| "$success".to_string());
+        let newer = tasks.get(&task).is_none_or(|known| known.seq < status.seq);
+        if newer {
+            tasks.insert(task, *status);
         }
     }
+    let view = json!({
+        "run": steps.run,
+        "ended": steps.ended,
+        "tasks": tasks
+            .into_iter()
+            .map(|(task, status)| (task, json!(status.state)))
+            .collect::<serde_json::Map<String, Value>>(),
+    });
+    Ok(serde_yaml::to_string(&view).unwrap_or_default())
 }
 
 impl ToolDisplay for HarnessReadTool {
@@ -350,5 +411,69 @@ mod tests {
             .content
             .starts_with(&format!("revision_digest: {digest}")));
         assert!(part.content.ends_with("Build.\n"), "{}", part.content);
+    }
+
+    #[tokio::test]
+    async fn given_a_journal_it_shows_where_each_task_of_the_run_stands() {
+        use sven_journal::{AttemptOutcome, Body, Journal, Writer};
+        let dir = tempfile::tempdir().unwrap();
+        let doc = format!("{DOC}  - name: build\n    task: Build.\n");
+        std::fs::write(dir.path().join("harness.yaml"), &doc).unwrap();
+        let journal = Journal::open(&dir.path().join("journals"), "c1", Writer::host("h")).unwrap();
+        let step = |step: &str| Body::StepStarted {
+            run: "r1".into(),
+            step: step.into(),
+            primitive: "agent".into(),
+            item: None,
+            attempt: None,
+            environment: None,
+            repositories: Vec::new(),
+        };
+        for body in [
+            Body::RunStarted {
+                run: "r1".into(),
+                plan_digest: "p".into(),
+                bundle_digest: None,
+                input_digest: "i".into(),
+            },
+            step("plan__work"),
+            Body::AttemptEnded {
+                run: "r1".into(),
+                step: "plan__work".into(),
+                outcome: AttemptOutcome::Completed,
+                item: None,
+                call_id: None,
+                duration_ms: None,
+                reason: None,
+                repositories: Vec::new(),
+            },
+            step("build__work"),
+        ] {
+            journal.record(body).unwrap();
+        }
+        let scope = PathScope::confined(dir.path()).unwrap();
+        let read = HarnessReadTool::new(scope);
+        let shown = read
+            .execute(&call(
+                "harness_read",
+                json!({"path": "harness.yaml", "journal": "journals/c1"}),
+            ))
+            .await;
+        assert!(!shown.is_error, "{}", shown.content);
+        let state = shown.content.rsplit("---\n").next().unwrap();
+        let state: Value = serde_yaml::from_str(state).unwrap();
+        assert_eq!(state["run"], "r1");
+        assert_eq!(
+            state["tasks"],
+            json!({"plan": "completed", "build": "running"})
+        );
+
+        let missing = read
+            .execute(&call(
+                "harness_read",
+                json!({"path": "harness.yaml", "journal": "journals/c1", "run": "r9"}),
+            ))
+            .await;
+        assert!(missing.is_error && missing.content.contains("r9"));
     }
 }

@@ -10,6 +10,8 @@ sven-tool-api = { path = "../tool-api" }
 sven-hsm      = { path = "../hsm" }
 sven-vocab    = { path = "../vocab" }
 sven-harness-spec = { path = "../harness-spec" }
+# `harness_read` shows where a run stands from its journal.
+sven-journal  = { path = "../journal" }
 sven-model    = { path = "../model" }
 # `media`: image and audio decoding.
 sven-image    = { path = "../image", optional = true }
