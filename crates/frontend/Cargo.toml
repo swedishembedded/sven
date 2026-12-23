@@ -21,6 +21,8 @@ sven-machines        = { path = "../machines" }
 sven-vocab       = { path = "../vocab" }
 # The conversation journal a session records into (`journal`).
 sven-journal     = { path = "../journal" }
+# The gate requests a journaled session records as they pass (`journal`).
+sven-executors   = { path = "../executors" }
 atif             = { path = "../atif" }
 sven-hsm         = { path = "../hsm" }
 sven-bootstrap   = { path = "../bootstrap", default-features = false }
@@ -41,6 +43,8 @@ serde_json       = { workspace = true }
 schemars         = { workspace = true }
 serde            = { workspace = true }
 pulldown-cmark   = { workspace = true }
+# A journaled session records the approvals its permission requester asks.
+async-trait      = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc             = { workspace = true }
@@ -49,7 +53,6 @@ libc             = { workspace = true }
 reqwest = { workspace = true }
 tracing-subscriber = { workspace = true }
 tempfile = { workspace = true }
-async-trait = { workspace = true }
 sven-model-mock = { path = "../model-mock" }
 
 # A plain binary, so `--bless` is a real command-line flag (see the file).

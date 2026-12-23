@@ -74,6 +74,29 @@ impl SessionActor {
         self.journal.clone()
     }
 
+    /// Records in the journal what the host did with the server's command
+    /// being handled (the input answered as `self.asking`): accepted, or
+    /// refused for `refused`.
+    pub(super) async fn journal_command(&mut self, command: &str, refused: Option<&str>) {
+        let Some(journal) = self.journal() else {
+            return;
+        };
+        let request_id = self.asking.clone().unwrap_or_default();
+        let command = command.to_string();
+        let body = match refused {
+            None => sven_journal::Body::CommandAccepted {
+                request_id,
+                command,
+            },
+            Some(reason) => sven_journal::Body::CommandRefused {
+                request_id,
+                command,
+                reason: reason.to_string(),
+            },
+        };
+        sven_frontend::journal::record_body(&journal, body).await;
+    }
+
     /// Opens the live session on the conversation kept so far.
     pub(super) async fn open_controller(
         &mut self,

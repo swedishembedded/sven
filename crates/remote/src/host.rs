@@ -564,7 +564,9 @@ impl SessionActor {
         self.work_log.turn_started(Instant::now());
         // Every client keeps to this limit; a message over it never reaches the model.
         if !sven_vocab::message::fits_message(&text) {
-            return self.fail(&sven_vocab::message::too_long(text.len())).await;
+            let refusal = sven_vocab::message::too_long(text.len());
+            self.journal_command("message", Some(&refusal)).await;
+            return self.fail(&refusal).await;
         }
         // The server asking again for the answer this host was stopped in
         // the middle of: continue it, rather than start it over.
@@ -615,6 +617,7 @@ impl SessionActor {
         if self.controller.is_some() {
             self.note_mentions(&mut input.text);
         }
+        self.journal_command("message", None).await;
         if self.working {
             return self.hold_for_running_turn(input).await;
         }
@@ -2745,12 +2748,22 @@ responses:
 "#,
         )
         .await;
+        let (journals, conversation) = (actor.context.sessions.journal_root(), actor.id);
         let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
         let task = tokio::spawn(actor.run(inbox));
         let long = "a".repeat(sven_vocab::message::MAX_MESSAGE_BYTES + 1);
         commands.send(typed(&long, "b", false)).await.unwrap();
         let seen = events_until_ended(&mut sent, &mut asked, &commands, |_| None, "b").await;
         task.abort();
+
+        // The refusal is the conversation's record too.
+        let entries = sven_journal::read(&journals, &conversation.to_string()).unwrap();
+        assert!(
+            entries.iter().any(|e| matches!(&e.body,
+                sven_journal::Body::CommandRefused { request_id, command, .. }
+                    if request_id == "b" && command == "message")),
+            "{entries:?}"
+        );
 
         assert_eq!(endings(&seen), ["b"], "{seen:?}");
         assert!(

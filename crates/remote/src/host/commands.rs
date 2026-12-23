@@ -47,10 +47,13 @@ impl SessionActor {
     /// refused, never queued) and a mode that cannot compact.
     pub(super) async fn compact(&mut self) {
         if self.working {
+            self.journal_command("compact", Some("a turn is running"))
+                .await;
             self.reply("Cannot compact now: a turn is running. Stop it or wait for it to finish.")
                 .await;
             return;
         }
+        self.journal_command("compact", None).await;
         if let Err(e) = self.start_compaction().await {
             self.fail(&format!("{e:#}")).await;
         }

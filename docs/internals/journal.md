@@ -101,6 +101,7 @@ entry bodies, so the journal is the record of that stream's completed parts:
 | `ContextCompacted`, `ContextRewritten` | `context_transition` |
 | `Error`, `EventsDropped` | `diagnostic_flag` |
 | `Harness` | `run_started`, `step_started`, `attempt_ended`, `gate_verdict`, `artifact_published`, `run_ended`, or `run_progress` |
+| `SubagentStarted`, `SubagentEvent` | on the delegated agent's own thread `agent-<handle>`: a `thread_forked` naming the writer's thread as parent and keeping none of it, its prompt as a user `message`, its words as an assistant `message` when it calls a tool or ends, each `tool_call` and `tool_result`, and a failure as an `error` flag |
 
 Deltas, `TextComplete`, `ToolCallStarted` (the reply carries the call),
 progress, token usage, sampling records, waiting notices, the context budget,
@@ -126,6 +127,21 @@ never entries (`EventFold::is_live_only`).
   number), and the session's journal, every build's event stream included,
   goes on there. Every clone of a `Journal` writes to the same thread, so a
   fork moves them all. The parent thread is not changed.
+- **Questions and approvals.** The controller records every question and
+  approval its session puts to whoever answers, as it passes between the
+  kernel and that answerer: the kernel's gates (a question the agent asks, an
+  approval under manual approval), the questions a terminal's tools ask, and
+  each tool whose policy asks first (through the session's permission
+  requester). Each is recorded when asked (`question_asked`;
+  `approval_asked` with the call's tool and capability, a kernel approval's
+  id standing for its call) and when answered, before the answer reaches the
+  kernel. A session nobody is at records its answers as by `unattended`.
+- **Commands.** `sven rc` records what it does with each message the server
+  sends, under the answer id the server gave it: `command_accepted`, or
+  `command_refused` with the reason (a message over the size limit, a
+  compaction asked while a turn runs). A command refused before the
+  session's actor runs (a host with no room for another conversation) has no
+  journal to go to.
 - **The terminal, headless runs and editor sessions.** Each keeps its
   conversations' journals under `<data dir>/sven/sessions/journal/`, named by
   the session id, written as the process's host run

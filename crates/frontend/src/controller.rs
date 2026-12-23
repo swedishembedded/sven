@@ -740,13 +740,24 @@ async fn assemble(
         builder = builder.with_wait_for_mcp_tools(timeout_ms);
     }
     if let Gates::Modal(questions) = &options.gates {
-        builder = builder.with_tool_question_tx(questions.clone());
+        let questions = match &options.journal {
+            Some(journal) => crate::journal::journal_questions(journal.clone(), questions.clone()),
+            None => questions.clone(),
+        };
+        builder = builder.with_tool_question_tx(questions);
     }
     if let Some(slot) = &options.abort_slot {
         builder = builder.with_cancel_handle(Arc::clone(slot));
     }
     if let Some(requester) = &options.permission_requester {
-        builder = builder.with_permission_requester(Arc::clone(requester));
+        let requester: Arc<dyn PermissionRequester> = match &options.journal {
+            Some(journal) => Arc::new(crate::journal::JournaledRequester {
+                inner: Arc::clone(requester),
+                journal: journal.clone(),
+            }),
+            None => Arc::clone(requester),
+        };
+        builder = builder.with_permission_requester(requester);
     }
     if let Some(mcp) = mcp {
         builder = builder.with_mcp_manager(mcp);
@@ -758,12 +769,16 @@ async fn assemble(
     {
         builder = builder.with_model_provider(provider);
     }
-    let bundle = builder
+    let mut bundle = builder
         .build_session()
         .await
         .context("kernel session init")?;
     let events = match &options.journal {
-        Some(journal) => crate::journal::tee(journal.clone(), options.events.clone()),
+        Some(journal) => {
+            let by = matches!(options.gates, Gates::Unattended).then_some("unattended");
+            bundle.channels = crate::journal::journal_gates(journal.clone(), bundle.channels, by);
+            crate::journal::tee(journal.clone(), options.events.clone())
+        }
         None => options.events.clone(),
     };
     Ok(match &options.gates {
@@ -1130,6 +1145,83 @@ mod tests {
         );
         assert_eq!(journal.content(&attachments[0]).unwrap(), Some(image));
         drop(dir);
+    }
+
+    #[tokio::test]
+    async fn a_journaled_session_records_each_question_and_its_answer() {
+        let (dir, mut options, mut rx) = journaled("unused");
+        let (question_tx, mut questions) = mpsc::channel::<QuestionRequest>(4);
+        options.gates = Gates::Modal(question_tx);
+        options.provider_factory = Some(Box::new(|_, _| {
+            Some(Box::new(ScriptedMockProvider::new(asks_then_concludes())))
+        }));
+        let spec = SessionSpec::for_mode(AgentMode::Agent, model("a"));
+        let (session, _mcp) = SessionController::open(options, spec, vec![])
+            .await
+            .unwrap();
+
+        session.post("which?".into()).await.unwrap();
+        let asked = tokio::time::timeout(Duration::from_secs(30), questions.recv())
+            .await
+            .expect("the question arrives")
+            .expect("the channel is open");
+        asked.answer_tx.send("Axum".into()).unwrap();
+        turn(&mut rx).await;
+
+        let entries = sven_journal::read(dir.path(), "c1").unwrap();
+        let (questions, answers): (Vec<_>, Vec<_>) = entries
+            .iter()
+            .filter_map(|e| match &e.body {
+                sven_journal::Body::QuestionAsked { questions, .. } => {
+                    Some((questions.clone(), None))
+                }
+                sven_journal::Body::QuestionAnswered { answer, .. } => {
+                    Some((Vec::new(), Some(answer.clone())))
+                }
+                _ => None,
+            })
+            .partition(|(_, answer)| answer.is_none());
+        assert_eq!(questions.len(), 1, "{entries:?}");
+        assert_eq!(questions[0].0, ["Which framework?"]);
+        assert_eq!(answers.len(), 1, "{entries:?}");
+        assert_eq!(answers[0].1, Some(sven_journal::Content::text("Axum")));
+    }
+
+    #[tokio::test]
+    async fn a_journaled_session_records_each_approval_and_its_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("probe.txt");
+        let (journal_dir, mut options, mut rx) = journaled("unused");
+        let (question_tx, mut questions) = mpsc::channel::<QuestionRequest>(4);
+        options.approval = ApprovalMode::Manual;
+        options.gates = Gates::Modal(question_tx);
+        options.provider_factory = Some(writes(&target));
+        let spec = SessionSpec::for_mode(AgentMode::Agent, model("a"));
+        let (session, _mcp) = SessionController::open(options, spec, vec![])
+            .await
+            .unwrap();
+
+        session.post("write it".into()).await.unwrap();
+        let asked = tokio::time::timeout(Duration::from_secs(30), questions.recv())
+            .await
+            .expect("the approval arrives")
+            .expect("the channel is open");
+        asked.answer_tx.send("yes".into()).unwrap();
+        turn(&mut rx).await;
+
+        let entries = sven_journal::read(journal_dir.path(), "c1").unwrap();
+        let tool = entries.iter().find_map(|e| match &e.body {
+            sven_journal::Body::ApprovalAsked { tool, .. } => Some(tool.clone()),
+            _ => None,
+        });
+        assert_eq!(tool.as_deref(), Some("write_file"), "{entries:?}");
+        assert!(
+            entries.iter().any(|e| matches!(
+                e.body,
+                sven_journal::Body::ApprovalAnswered { approved: true, .. }
+            )),
+            "{entries:?}"
+        );
     }
 
     /// The model asks one question; the host's gates decide who answers it.

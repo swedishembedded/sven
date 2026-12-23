@@ -52,7 +52,7 @@ pub use body::{
 };
 pub use chat::{chat, ChatItem, ToolOutcome};
 pub use entry::{Entry, Writer, WriterKind, MAIN_THREAD};
-pub use fold::EventFold;
+pub use fold::{EventFold, Folded};
 pub use id::{is_conversation_id, EntryId, EntryIdError};
 pub use store::{read, JournalFile};
 pub use writer::{Clock, Journal};

@@ -19,7 +19,7 @@ use sven_vocab::SessionEvent;
 use crate::body::{Body, Content, Environment};
 use crate::chat::thread_entries;
 use crate::entry::{Entry, Writer, MAIN_THREAD};
-use crate::fold::EventFold;
+use crate::fold::{EventFold, Folded};
 use crate::id::EntryId;
 use crate::store::JournalFile;
 
@@ -185,14 +185,44 @@ impl Journal {
     ///
     /// As [`JournalFile::append`].
     pub fn record_event(&self, event: &SessionEvent) -> std::io::Result<Vec<Entry>> {
+        self.record_event_with(event, |_| {})
+    }
+
+    /// [`Self::record_event`], letting `complete` add what the writer knows
+    /// and the event does not (the repositories a step used) to the bodies
+    /// before they are written.
+    ///
+    /// # Errors
+    ///
+    /// As [`JournalFile::append`].
+    pub fn record_event_with(
+        &self,
+        event: &SessionEvent,
+        complete: impl FnOnce(&mut [Folded]),
+    ) -> std::io::Result<Vec<Entry>> {
         let mut shared = self.lock();
         let thread = self.thread();
-        let bodies = shared.fold.observe(event);
-        if bodies.is_empty() {
+        let mut folded = shared.fold.observe(event, &thread);
+        if folded.is_empty() {
             return Ok(Vec::new());
         }
+        complete(&mut folded);
         let at = (self.clock)();
-        shared.file.append(&thread, &self.writer, at, bodies)
+        // Consecutive bodies of one thread go in one write.
+        let mut written = Vec::with_capacity(folded.len());
+        let mut folded = folded.into_iter().peekable();
+        while let Some(first) = folded.next() {
+            let mut bodies = vec![first.body];
+            while let Some(next) = folded.next_if(|f| f.thread == first.thread) {
+                bodies.push(next.body);
+            }
+            written.extend(
+                shared
+                    .file
+                    .append(&first.thread, &self.writer, at, bodies)?,
+            );
+        }
+        Ok(written)
     }
 
     /// Whether `event` adds anything to the journal, without recording it:

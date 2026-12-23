@@ -6,20 +6,30 @@
 // an agent conversation that every view is rebuilt from, for its clients. If
 // your team needs expertise in event-sourced agent records then you can
 // procure our services by sending an email to info@swedishembedded.com.
-//! A session's journal, written where its events pass: between the kernel
-//! and the surface. Every surface that opens its session through the
-//! [`SessionController`](crate::SessionController) and gives it a journal
-//! gets the same record, written the same way.
+//! A session's journal, written where its events and gates pass: between
+//! the kernel and the surface. Every surface that opens its session through
+//! the [`SessionController`](crate::SessionController) and gives it a journal
+//! gets the same record, written the same way: the event stream's completed
+//! parts, and each question and approval as it is asked and answered,
+//! whoever answers it (a person, an editor, nobody).
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-use sven_journal::{Body, Journal, Writer};
+use sven_bootstrap::KernelChannels;
+use sven_executors::{ApprovalRequest, UserQuestion};
+use sven_hsm::ToolCapability;
+use sven_journal::{Body, Content, Journal, Writer};
 use sven_machines::AgentEvent;
-use tokio::sync::mpsc;
+use sven_tool_api::{Permission, PermissionRequester, ToolCall};
+use sven_tools_agent::QuestionRequest;
+use tokio::sync::{mpsc, oneshot};
 
 /// How many events wait between the kernel and the journal before the
 /// kernel is held up: the same backpressure the surface's own channel gives.
 const TEE_CAPACITY: usize = 256;
+
+/// How many gates wait between the kernel and whoever answers them.
+const GATE_CAPACITY: usize = 16;
 
 /// Who this process is as a journal's writer: one host run, fresh each time
 /// the process starts.
@@ -72,6 +82,166 @@ pub(crate) fn tee(journal: Journal, surface: mpsc::Sender<AgentEvent>) -> mpsc::
         }
     });
     tx
+}
+
+/// The kernel's gates, journaled: each question and approval is recorded
+/// when it is asked, and its answer when it is given, before the kernel
+/// hears it. `by` names who answers when it is not a person (`unattended`).
+pub(crate) fn journal_gates(
+    journal: Journal,
+    channels: KernelChannels,
+    by: Option<&'static str>,
+) -> KernelChannels {
+    let KernelChannels {
+        mut question_rx,
+        mut approval_rx,
+    } = channels;
+    let (question_tx, questions) = mpsc::channel::<UserQuestion>(GATE_CAPACITY);
+    let (approval_tx, approvals) = mpsc::channel::<ApprovalRequest>(GATE_CAPACITY);
+    tokio::spawn(async move {
+        let (mut questions_open, mut approvals_open) = (true, true);
+        while questions_open || approvals_open {
+            tokio::select! {
+                asked = question_rx.recv(), if questions_open => {
+                    let Some(asked) = asked else {
+                        questions_open = false;
+                        continue;
+                    };
+                    let id = uuid::Uuid::new_v4().to_string();
+                    let reply_tx = question(&journal, id, vec![asked.prompt.clone()], None, asked.reply_tx).await;
+                    if question_tx.send(UserQuestion { prompt: asked.prompt, reply_tx }).await.is_err() {
+                        questions_open = false;
+                    }
+                }
+                asked = approval_rx.recv(), if approvals_open => {
+                    let Some(asked) = asked else {
+                        approvals_open = false;
+                        continue;
+                    };
+                    let call_id = asked.approval_id.to_string();
+                    let tool = asked.call.as_ref().map(|c| c.name.clone()).unwrap_or_default();
+                    record_body(&journal, approval_asked(call_id.clone(), tool, asked.capability)).await;
+                    let (reply_tx, reply_rx) = oneshot::channel::<bool>();
+                    let kernel = asked.reply_tx;
+                    let answers = journal.clone();
+                    tokio::spawn(async move {
+                        if let Ok(approved) = reply_rx.await {
+                            let by = by.map(str::to_string);
+                            record_body(&answers, Body::ApprovalAnswered { call_id, approved, by }).await;
+                            let _ = kernel.send(approved);
+                        }
+                    });
+                    let relayed = ApprovalRequest { reply_tx, ..asked };
+                    if approval_tx.send(relayed).await.is_err() {
+                        approvals_open = false;
+                    }
+                }
+            }
+        }
+    });
+    KernelChannels {
+        question_rx: questions,
+        approval_rx: approvals,
+    }
+}
+
+/// The questions the session's tools put to the person (`ask_question`),
+/// journaled as [`journal_gates`] journals the kernel's.
+pub(crate) fn journal_questions(
+    journal: Journal,
+    person: mpsc::Sender<QuestionRequest>,
+) -> mpsc::Sender<QuestionRequest> {
+    let (tx, mut rx) = mpsc::channel::<QuestionRequest>(GATE_CAPACITY);
+    tokio::spawn(async move {
+        while let Some(asked) = rx.recv().await {
+            let prompts = asked.questions.iter().map(|q| q.prompt.clone()).collect();
+            let link = asked.link.as_ref().map(|l| l.url.clone());
+            let answer_tx =
+                question(&journal, asked.id.clone(), prompts, link, asked.answer_tx).await;
+            if person
+                .send(QuestionRequest { answer_tx, ..asked })
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    tx
+}
+
+/// Records a question asked and returns the sender its answer goes to: the
+/// answer is recorded, then handed to `asker`. An answer never given (the
+/// person's side went away) drops `asker` as it would have been dropped.
+async fn question(
+    journal: &Journal,
+    id: String,
+    questions: Vec<String>,
+    link: Option<String>,
+    asker: oneshot::Sender<String>,
+) -> oneshot::Sender<String> {
+    let asked = Body::QuestionAsked {
+        id: id.clone(),
+        questions,
+        link,
+    };
+    record_body(journal, asked).await;
+    let (answer_tx, answer_rx) = oneshot::channel::<String>();
+    let journal = journal.clone();
+    tokio::spawn(async move {
+        if let Ok(answer) = answer_rx.await {
+            let answered = Body::QuestionAnswered {
+                id,
+                answer: Content::text(answer.clone()),
+            };
+            record_body(&journal, answered).await;
+            let _ = asker.send(answer);
+        }
+    });
+    answer_tx
+}
+
+fn approval_asked(call_id: String, tool: String, capability: ToolCapability) -> Body {
+    let capability = serde_json::to_value(capability)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_else(|| format!("{capability:?}"));
+    Body::ApprovalAsked {
+        call_id,
+        tool,
+        capability,
+    }
+}
+
+/// A [`PermissionRequester`] whose every question (a tool whose policy asks
+/// first) and its answer are journaled.
+pub(crate) struct JournaledRequester {
+    pub(crate) inner: Arc<dyn PermissionRequester>,
+    pub(crate) journal: Journal,
+}
+
+#[async_trait::async_trait]
+impl PermissionRequester for JournaledRequester {
+    async fn request_permission(&self, call: &ToolCall, capability: ToolCapability) -> bool {
+        matches!(self.decide(call, capability).await, Permission::Allowed)
+    }
+
+    async fn decide(&self, call: &ToolCall, capability: ToolCapability) -> Permission {
+        let asked = approval_asked(call.id.clone(), call.name.clone(), capability);
+        record_body(&self.journal, asked).await;
+        let answer = self.inner.decide(call, capability).await;
+        let answered = Body::ApprovalAnswered {
+            call_id: call.id.clone(),
+            approved: matches!(answer, Permission::Allowed),
+            by: None,
+        };
+        record_body(&self.journal, answered).await;
+        answer
+    }
+
+    fn asks_every_call(&self) -> bool {
+        self.inner.asks_every_call()
+    }
 }
 
 /// Appends `body` to `journal`, off the async workers; a failure is

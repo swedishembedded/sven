@@ -398,3 +398,83 @@ fn a_forked_thread_reads_its_parent_up_to_the_fork_and_the_parent_is_unchanged()
     assert_eq!(texts(MAIN_THREAD), ["one", "two", "three"]);
     assert_eq!(texts("edit-1"), ["one", "two", "two, differently"]);
 }
+
+#[test]
+fn a_delegated_agents_turns_go_to_their_own_thread_linked_to_the_parent() {
+    use sven_vocab::SubagentUpdate;
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    let update = |update| SessionEvent::SubagentEvent {
+        call_id: "task-1".into(),
+        handle_id: "h1".into(),
+        update,
+    };
+    for event in [
+        reply("", &[("task-1", "task", "{}")]),
+        SessionEvent::SubagentStarted {
+            call_id: "task-1".into(),
+            handle_id: "h1".into(),
+            description: "look".into(),
+            prompt: "find the bug".into(),
+        },
+        update(SubagentUpdate::TextDelta("let me ".into())),
+        update(SubagentUpdate::TextDelta("look".into())),
+        update(SubagentUpdate::ToolCallStarted {
+            id: "c1".into(),
+            name: "grep".into(),
+            args: serde_json::json!({"pattern": "bug"}),
+        }),
+        update(SubagentUpdate::ToolCallFinished {
+            id: "c1".into(),
+            name: "grep".into(),
+            output: "src/lib.rs:3".into(),
+            is_error: false,
+        }),
+        update(SubagentUpdate::Finished {
+            final_text: "it is in lib.rs".into(),
+        }),
+        finished("task-1", "it is in lib.rs"),
+    ] {
+        journal.record_event(&event).unwrap();
+    }
+
+    let entries = read(dir.path(), CONVERSATION).unwrap();
+    let fork = entries.iter().find_map(|e| match &e.body {
+        Body::ThreadForked {
+            thread,
+            from_thread,
+            after,
+        } => Some((thread.clone(), from_thread.clone(), after.clone())),
+        _ => None,
+    });
+    let (thread, parent, after) = fork.expect("the delegated agent's thread is opened");
+    assert_eq!((parent.as_str(), after), (MAIN_THREAD, None));
+    let delegated: Vec<String> = chat(&entries, &thread)
+        .iter()
+        .map(|item| match item {
+            ChatItem::Message { role, content, .. } => format!("{role:?}: {}", text(content)),
+            ChatItem::Tool { tool, result, .. } => format!(
+                "{tool} -> {}",
+                result.as_ref().map(|r| text(&r.output)).unwrap_or_default()
+            ),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        delegated,
+        [
+            "User: find the bug",
+            "Assistant: let me look",
+            "grep -> src/lib.rs:3",
+            "Assistant: it is in lib.rs"
+        ]
+    );
+    let parent: Vec<String> = chat(&entries, MAIN_THREAD)
+        .into_iter()
+        .map(|item| match item {
+            ChatItem::Tool { tool, .. } => tool,
+            _ => "other".to_string(),
+        })
+        .collect();
+    assert_eq!(parent, ["task"], "the parent keeps only its own call");
+}

@@ -5328,6 +5328,7 @@ dependencies = [
  "sven-commands",
  "sven-config",
  "sven-control",
+ "sven-executors",
  "sven-hsm",
  "sven-http",
  "sven-journal",

@@ -20,11 +20,31 @@ use std::collections::HashMap;
 
 use sven_vocab::goal::{Goal, GoalStatus};
 use sven_vocab::harness::HarnessEvent;
-use sven_vocab::{NoticeFrom, SessionEvent};
+use sven_vocab::{NoticeFrom, SessionEvent, SubagentUpdate};
 
 use crate::body::{
     AttemptOutcome, Body, Content, ContextCause, DiagnosticKind, Environment, Role, RunConclusion,
 };
+
+/// One entry body the fold derived, and the thread it belongs to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Folded {
+    pub thread: String,
+    pub body: Body,
+}
+
+/// What a delegated agent has said of its turn so far: its words arrive in
+/// pieces, and become one message when it calls a tool or ends.
+#[derive(Debug, Default)]
+struct DelegatedTurn {
+    text: String,
+    reasoning: String,
+}
+
+/// The thread a delegated agent's turns go to.
+fn delegated_thread(handle_id: &str) -> String {
+    format!("agent-{handle_id}")
+}
 
 /// The fold's state between events.
 #[derive(Debug, Default)]
@@ -35,6 +55,8 @@ pub struct EventFold {
     goal: Option<Goal>,
     /// Where this writer's steps run, recorded on every step it starts.
     environment: Option<Environment>,
+    /// Each running delegated agent's turn, by its handle.
+    delegated: HashMap<String, DelegatedTurn>,
 }
 
 impl EventFold {
@@ -70,9 +92,116 @@ impl EventFold {
         )
     }
 
-    /// The entries `event` adds to the journal, in order; none for a live
-    /// stream event.
-    pub fn observe(&mut self, event: &SessionEvent) -> Vec<Body> {
+    /// The entries `event` adds to the journal, in order, of a writer on
+    /// `thread`; none for a live stream event. A delegated agent's turns go
+    /// to a thread of their own, opened by a `thread_forked` entry that names
+    /// `thread` as its parent and keeps none of it (the agent does not see
+    /// the conversation that delegated to it).
+    pub fn observe(&mut self, event: &SessionEvent, thread: &str) -> Vec<Folded> {
+        let on = |thread: &str, bodies: Vec<Body>| -> Vec<Folded> {
+            bodies
+                .into_iter()
+                .map(|body| Folded {
+                    thread: thread.to_string(),
+                    body,
+                })
+                .collect()
+        };
+        match event {
+            SessionEvent::SubagentStarted {
+                handle_id, prompt, ..
+            } => {
+                let child = delegated_thread(handle_id);
+                self.delegated
+                    .insert(handle_id.clone(), DelegatedTurn::default());
+                let fork = Body::ThreadForked {
+                    thread: child.clone(),
+                    from_thread: thread.to_string(),
+                    after: None,
+                };
+                on(
+                    &child,
+                    vec![fork, Body::message(Role::User, prompt.clone())],
+                )
+            }
+            SessionEvent::SubagentEvent {
+                handle_id, update, ..
+            } => {
+                let bodies = self.delegated(handle_id, update);
+                on(&delegated_thread(handle_id), bodies)
+            }
+            other => on(thread, self.bodies(other)),
+        }
+    }
+
+    /// What one update of a delegated agent adds to its thread.
+    fn delegated(&mut self, handle_id: &str, update: &SubagentUpdate) -> Vec<Body> {
+        let turn = self.delegated.entry(handle_id.to_string()).or_default();
+        let said = |turn: &mut DelegatedTurn, fallback: &str| -> Option<Body> {
+            let mut text = std::mem::take(&mut turn.text);
+            let reasoning = std::mem::take(&mut turn.reasoning);
+            if text.is_empty() {
+                text = fallback.to_string();
+            }
+            (!text.is_empty() || !reasoning.is_empty()).then(|| Body::Message {
+                role: Role::Assistant,
+                content: Content::text(text),
+                reasoning: (!reasoning.is_empty()).then(|| Content::text(reasoning)),
+                attachments: Vec::new(),
+            })
+        };
+        match update {
+            SubagentUpdate::TextDelta(text) => {
+                turn.text.push_str(text);
+                Vec::new()
+            }
+            SubagentUpdate::ThinkingDelta(text) => {
+                turn.reasoning.push_str(text);
+                Vec::new()
+            }
+            SubagentUpdate::ToolCallStarted { id, name, args } => said(turn, "")
+                .into_iter()
+                .chain([Body::ToolCall {
+                    call_id: id.clone(),
+                    tool: name.clone(),
+                    arguments: Content::text(args.to_string()),
+                }])
+                .collect(),
+            SubagentUpdate::ToolCallFinished {
+                id,
+                name,
+                output,
+                is_error,
+            } => vec![Body::ToolResult {
+                call_id: id.clone(),
+                tool: name.clone(),
+                is_error: *is_error,
+                output: Content::text(output.clone()),
+                shown: None,
+                artifacts: Vec::new(),
+            }],
+            SubagentUpdate::Finished { final_text } => {
+                let said = said(turn, final_text);
+                self.delegated.remove(handle_id);
+                said.into_iter().collect()
+            }
+            SubagentUpdate::Failed { reason } => {
+                let said = said(turn, "");
+                self.delegated.remove(handle_id);
+                said.into_iter()
+                    .chain([Body::DiagnosticFlag {
+                        flag: DiagnosticKind::Error,
+                        detail: reason.clone(),
+                        refs: Vec::new(),
+                    }])
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The entries an event of the writer's own thread adds.
+    fn bodies(&mut self, event: &SessionEvent) -> Vec<Body> {
         match event {
             SessionEvent::UserMessage(text) | SessionEvent::Steered { text } => {
                 vec![Body::message(Role::User, text.clone())]
