@@ -118,6 +118,12 @@
 //!    `GET` of the same endpoint answers [`ConversationPage`]: the host's
 //!    conversations, latest activity first, `cursor` for the next page
 //!    ([`CONVERSATIONS_ENDPOINT`]).
+//! 9. **Journals** (designed, not yet sent by any host). A host that says
+//!    `journal` among its capabilities `POST`s `{control_url}/journal` with a
+//!    [`JournalBatch`]: its conversations' journal entries (`sven-journal`),
+//!    batches numbered from 1 within its `run`. The server stores each entry
+//!    once by `(conversation, seq)` and refuses one whose number it holds
+//!    from another writer ([`JOURNAL_ENDPOINT`]).
 //!
 //! The server is trusted with the conversation and nothing else: it can ask
 //! a session to do work, and the session's own permission policy still
@@ -235,6 +241,28 @@ pub struct EventBatch {
     /// server that predates it drops it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<crate::activity::HostStatus>,
+}
+
+/// The endpoint, relative to `control_url`, a host that says
+/// [`JOURNAL_CAPABILITY`](crate::JOURNAL_CAPABILITY) posts its
+/// [`JournalBatch`]es to, with the `environment` and `run` query of its other
+/// requests.
+pub const JOURNAL_ENDPOINT: &str = "journal";
+
+/// One upload of journal entries, as an [`EventBatch`] is of events: batches
+/// are numbered from 1 within the host's `run`, and the entries of each
+/// conversation go in their `seq` order. The server stores each entry once by
+/// `(conversation, seq)`: a batch sent again changes nothing, and an entry
+/// whose number the server already holds from another writer (a superseded
+/// host, an old placement) is refused, not stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JournalBatch {
+    /// This run of the host.
+    pub run: Uuid,
+    /// Strictly increasing within `run`, from 1.
+    pub batch: u64,
+    #[serde(default)]
+    pub entries: Vec<sven_journal::Entry>,
 }
 
 /// `control_url` joined with one of its endpoints, without a doubled slash.
@@ -548,6 +576,18 @@ mod tests {
         assert_eq!(finished["duration_ms"], 1_250);
         // The model's few words for the call, when it gave them.
         assert_eq!(finished["intent"], "List the files");
+    }
+
+    #[test]
+    fn a_journal_batch_has_the_shape_a_server_reads_and_skips_kinds_it_does_not_know() {
+        let json = r#"{"run":"0b5f3c2e-1d4a-4e8b-9f10-2a3b4c5d6e7f","batch":4,"entries":[{"conversation":"c1","thread":"main","seq":7,"writer":{"kind":"host","id":"0b5f3c2e-1d4a-4e8b-9f10-2a3b4c5d6e7f"},"at_ms":5,"body":{"kind":"message","role":"user","content":{"form":"inline","text":"hi"}}}]}"#;
+        let batch: JournalBatch = serde_json::from_str(json).unwrap();
+        assert_eq!(batch.batch, 4);
+        assert_eq!(batch.entries[0].id().to_string(), "c1#7");
+        assert_eq!(serde_json::to_string(&batch).unwrap(), json);
+        let later = json.replace(r#""kind":"message","role""#, r#""kind":"later","role""#);
+        let batch: JournalBatch = serde_json::from_str(&later).unwrap();
+        assert_eq!(batch.entries[0].body, sven_journal::Body::Unknown);
     }
 
     #[test]

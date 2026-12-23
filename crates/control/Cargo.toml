@@ -15,6 +15,7 @@ license     = "Apache-2.0"
 # mappings without the heavy node stack or the full tool-registry crate.
 sven-hsm    = { path = "../hsm" }
 sven-vocab  = { path = "../vocab" }
+sven-journal = { path = "../journal" }
 
 serde      = { workspace = true }
 serde_json = { workspace = true }

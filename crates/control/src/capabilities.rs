@@ -48,6 +48,12 @@ pub const PREVIEW_CAPABILITY: &str = "preview";
 /// What a host that reports its machine's load adds to [`HOST_CAPABILITIES`].
 pub const USAGE_CAPABILITY: &str = "usage-report";
 
+/// What a host that uploads its conversations' journals (`sven-journal`) to
+/// [`remote::JOURNAL_ENDPOINT`](crate::remote::JOURNAL_ENDPOINT) adds to
+/// [`HOST_CAPABILITIES`]; a server reads journal batches only from a host that
+/// says so. No host offers it yet: the upload is still to be built.
+pub const JOURNAL_CAPABILITY: &str = "journal";
+
 /// What a host chooses to offer on top of [`HOST_CAPABILITIES`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HostOffers {

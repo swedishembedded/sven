@@ -5200,6 +5200,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sven-hsm",
+ "sven-journal",
  "sven-vocab",
  "uuid",
 ]

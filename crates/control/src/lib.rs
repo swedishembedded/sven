@@ -32,8 +32,8 @@ pub mod remote;
 pub mod work;
 
 pub use capabilities::{
-    host_capabilities, HostOffers, HOST_CAPABILITIES, HOST_CAPABILITIES_HEADER, PREVIEW_CAPABILITY,
-    TERMINAL_CAPABILITY, USAGE_CAPABILITY,
+    host_capabilities, HostOffers, HOST_CAPABILITIES, HOST_CAPABILITIES_HEADER, JOURNAL_CAPABILITY,
+    PREVIEW_CAPABILITY, TERMINAL_CAPABILITY, USAGE_CAPABILITY,
 };
 
 use serde::{Deserialize, Serialize};
