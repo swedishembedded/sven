@@ -65,6 +65,7 @@ sven-roots       = "foundation"
 sven-test-support = "foundation"
 sven-memory-api  = "foundation"
 atif             = "foundation"
+sven-journal     = "foundation"
 
 # kernel
 sven-model  = "kernel"
@@ -369,6 +370,27 @@ Both are leaf "foundation" crates. atif's locked trajectory writer replaces
 the document through `sven_roots::write_atomic`, the one way a file is
 replaced whole, rather than a copy of its own. sven-roots has no sven
 dependencies of its own, so this can never become a cycle.
+"""
+
+[[same_layer]]
+from = "sven-journal"
+to   = "sven-vocab"
+why  = """
+Both are leaf "foundation" crates. The journal is derived from the one event
+type, `sven_vocab::SessionEvent`, by a pure fold, and carries vocab's own
+payload types (a goal, a harness event, a compaction strategy) rather than
+copies, so there is one event vocabulary. sven-vocab has no sven dependencies
+of its own, so this can never become a cycle.
+"""
+
+[[same_layer]]
+from = "sven-journal"
+to   = "sven-roots"
+why  = """
+Both are leaf "foundation" crates. The journal writes a long payload through
+`sven_roots::write_atomic`, the one way a file is replaced whole, rather than
+a copy of its own. sven-roots has no sven dependencies of its own, so this can
+never become a cycle.
 """
 
 [[same_layer]]

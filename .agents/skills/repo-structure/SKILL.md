@@ -79,6 +79,7 @@ tiers unless an edge is listed there.
 | `sven-session-model` | Surface-agnostic chat rendering model and the `## User`/`## Sven` markdown codec |
 | `sven-session-store` | ATIF trajectory-backed session store (plus read-only legacy YAML import) |
 | `atif` | ATIF v1.7 trajectory model, validator and persistence; zero sven deps |
+| `sven-journal` | The conversation journal: typed append-only entries, the fold from `SessionEvent`, the local store, the chat projection |
 | `sven-image` | Image loading/resizing/base64 for attachments |
 | `sven-audio` | Audio loading, WAV decoding and resampling |
 | `sven-voice` | Dictation: microphone capture, phrase windowing, Ogg/Opus encoding and transcription (`device` feature); its event types in every build |

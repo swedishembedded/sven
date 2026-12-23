@@ -10,6 +10,8 @@ members = [
     "crates/harness-runtime",
     "crates/kernel",
     "crates/chain",
+    # The conversation journal: the one append-only record of a conversation
+    "crates/journal",
     "crates/vocab",
     "crates/http",
     "crates/roots",

@@ -1,0 +1,17 @@
+[package]
+name        = "sven-journal"
+version.workspace = true
+edition     = "2021"
+description = "The conversation journal: the one append-only record of a conversation (typed entries, numbered per conversation, large content by digest), the fold that derives entries from the session event stream, a local append-only store and the projections every view is computed from."
+license     = "Apache-2.0"
+
+[dependencies]
+serde      = { workspace = true }
+serde_json = { workspace = true }
+sha2       = { workspace = true }
+hex        = { workspace = true }
+sven-vocab = { path = "../vocab" }
+sven-roots = { path = "../roots" }
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -1,0 +1,140 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+
+Swedish Embedded AB implements solutions for keeping one durable record of an
+agent conversation that every view is rebuilt from, for its clients. If your
+team needs expertise in event-sourced agent records then you can procure our
+services by sending an email to info@swedishembedded.com.
+-->
+
+# The conversation journal
+
+The journal is the one canonical, append-only record of a conversation. The
+chat, a run's progress, the files and an export are computed from it; none of
+them is a second record. The crate is `sven-journal` (foundation tier).
+
+## An entry
+
+Each line of a journal is one entry:
+
+```json
+{"conversation":"0b5f3c2e-...","thread":"main","seq":3,
+ "writer":{"kind":"host","id":"<host run id>"},"at_ms":1766000000000,
+ "body":{"kind":"tool_call","call_id":"call-1","tool":"shell",
+         "arguments":{"form":"inline","text":"{\"command\":\"ls\"}"}}}
+```
+
+| Field | Meaning |
+|---|---|
+| `conversation` | The conversation's id: 1 to 128 ASCII letters, digits, `-`, `_`, `.` |
+| `thread` | `main`, or the thread a `thread_forked` entry opened |
+| `seq` | The entry's number in the conversation, from 1, with no gap |
+| `writer` | `kind` `host` (the process that runs turns and runs) or `server`, and its `id` (a host's run id is fresh each time it starts) |
+| `at_ms` | When it was written, milliseconds since the Unix epoch (UTC) |
+| `body` | What happened; its kind in `kind` |
+
+An entry never changes once it is written; a correction is a new entry. Its id
+is `<conversation>#<seq>` (`EntryId`), and `Journal::get` finds it by that id.
+Recall builds on these ids.
+
+### Kinds
+
+| Kind | Key fields |
+|---|---|
+| `message` | `role` (`user`, `assistant`, `note`, `host`, `peer`), `content`, `reasoning` |
+| `tool_call` | `call_id`, `tool`, `arguments` (the argument text as the model wrote it) |
+| `tool_result` | `call_id`, `tool`, `is_error`, `output` (the tool's own), `shown` (what the model was shown, where it differs), `artifacts` (file handles) |
+| `approval_asked`, `approval_answered` | `call_id`, `tool`, `capability`; `approved`, `by` |
+| `question_asked`, `question_answered` | `id`, `questions`, `link`; `answer` |
+| `goal_set`, `goal_changed`, `goal_met`, `goal_given_up`, `goal_cleared` | the whole `goal` as it stands; `note`; `reason` (given up); `goal_id` (cleared) |
+| `loop_revision_accepted` | `loop_id`, `revision`, `digest` |
+| `run_started` | `run`, `plan_digest`, `bundle_digest`, `input_digest` |
+| `step_started` | `run`, `step`, `primitive`, `item`, `attempt`, `environment` (`id`, `working_dir`), `repositories` |
+| `attempt_ended` | `run`, `step`, `outcome` (`completed`, `failed`, `retried`), `item`, `call_id`, `duration_ms`, `reason`, `repositories` |
+| `gate_verdict` | `run`, `step`, `passed`, `gate`, `exit_code` |
+| `run_progress` | `run`, `event`: any other harness event, as `HarnessEvent` spells it |
+| `context_transition` | `segment` (the one that opens), `cause` (`compaction` with its strategy and token counts, or `rewrite` of `system`, `tools` or `history`), `summary`, `refs` (entry ids) |
+| `artifact_published` | `run`, `step`, `path`, `digest`, `version` |
+| `command_accepted`, `command_refused` | `request_id`, `command`, `reason` |
+| `diagnostic_flag` | `flag` (`error`, `events_dropped`, `refused`, `reported`), `detail`, `refs` |
+| `run_ended` | `run`, `conclusion` (`completed`, `failed`, `cancelled`, `superseded`, `stopped`), `outcome`, `reason` |
+| `thread_forked` | `thread`, `from_thread`, `after` (the last parent entry the thread keeps) |
+
+A repository a step used (`repositories`) names its `path`, its `access`
+(`read` or `write`) and its `commit_before` and `commit_after`, for
+coordinating conversations that work in one environment. The fields are in
+the format; no producer fills `repositories` yet, and `environment` is filled
+when the writer was told where it runs.
+
+A kind this release does not know reads as `Body::Unknown` and is skipped by
+every view: a later release adds kinds without breaking an older reader. The
+same holds for a `role`, `outcome`, `conclusion`, `flag` or writer `kind` it
+does not know.
+
+### Content
+
+Text is `{"form":"inline","text":...}` up to 16 KiB (`INLINE_LIMIT`). Longer
+text is stored once by content and the entry holds
+`{"form":"stored","digest":<sha256 hex>,"bytes":N}`, the same address the
+evidence store (`sven-chunks`) keeps a payload under. A published file is
+`{"form":"artifact","id":...,"version":...}`, kept by whoever stores
+artifacts. `Journal::content` reads stored text back and checks its digest;
+it says when the content is not available instead of guessing.
+
+## Derived from the event stream
+
+There is one event type, `SessionEvent`. `EventFold` is a pure fold from it to
+entry bodies, so the journal is the record of that stream's completed parts:
+
+| Event | Entry |
+|---|---|
+| `ReplyFiled` | an assistant `message` (text and reasoning, when either is there) and a `tool_call` per call, with the argument text exactly as streamed |
+| `ResultShown` then `ToolCallFinished` | one `tool_result` |
+| `UserMessage`, `Steered` | a user `message` |
+| `NoteFiled`, `Notice` | a `note`, `host` or `peer` `message` |
+| `Question`, `QuestionAnswer` | `question_asked`, `question_answered` |
+| `GoalUpdated` | a goal kind, classified against the goal before it |
+| `ContextCompacted`, `ContextRewritten` | `context_transition` |
+| `Error`, `EventsDropped` | `diagnostic_flag` |
+| `Harness` | `run_started`, `step_started`, `attempt_ended`, `gate_verdict`, `artifact_published`, `run_ended`, or `run_progress` |
+
+Deltas, `TextComplete`, `ToolCallStarted` (the reply carries the call),
+progress, token usage, sampling records, waiting notices, the context budget,
+`TurnComplete` and the kernel's transition trace are live stream only and are
+never entries (`EventFold::is_live_only`).
+
+## The local store
+
+```text
+<root>/<conversation>/journal.jsonl      one entry per line
+<root>/<conversation>/payloads/<sha256>  stored content
+```
+
+An append writes its batch in one write and `fsync`s it before it returns; a
+payload is written durably before the entry that refers to it. An open
+journal holds an exclusive lock on its file, so one process numbers a
+conversation's entries. A crash in the middle of a write leaves a torn last
+line, which the next open cuts away; a damaged line before the last is an
+error, never skipped.
+
+## Views are projections
+
+`chat(entries, thread)` gives the chat of a thread from the entries alone:
+messages in order, each tool call with its result, each question with its
+answer, and where the history was compacted. A forked thread reads its parent
+up to the entry it was forked after, then its own entries; the parent is not
+changed by the fork.
+
+## Beside the other records
+
+The journal does not replace the records a session already keeps, yet:
+
+- The ATIF trajectory (`sven-session-store`, and the SDK's
+  `atif::persist::journal` capture of a run) is a training-grade capture,
+  shaped as steps with per-request decoding facts. It is a different record,
+  not a second copy of the conversation's events.
+- A saved session's message list (the terminal's trajectory, `sven rc`'s
+  `<session id>.json`) is what a session is reseeded from. Every message in it
+  is in the journal too, so it can become a projection of the journal; until
+  that is done, both are written.

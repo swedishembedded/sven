@@ -5421,6 +5421,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sven-journal"
+version = "9.1.1"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sven-roots",
+ "sven-vocab",
+ "tempfile",
+]
+
+[[package]]
 name = "sven-kernel"
 version = "9.1.1"
 dependencies = [

@@ -1,0 +1,413 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for keeping one durable record of
+// an agent conversation that every view is rebuilt from, for its clients. If
+// your team needs expertise in event-sourced agent records then you can
+// procure our services by sending an email to info@swedishembedded.com.
+//! What an entry says happened: the closed set of kinds this release writes
+//! (JNL-3), and [`Body::Unknown`] for a kind a later release adds (JNL-8).
+//!
+//! Payloads that already have a type in `sven-vocab` (a goal, a compaction
+//! strategy, a harness event) are carried as that type, so the journal adds
+//! no second vocabulary for them.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sven_vocab::goal::Goal;
+use sven_vocab::harness::HarnessEvent;
+use sven_vocab::{CompactionStrategyUsed, ContextRewrite};
+
+use crate::id::EntryId;
+
+/// Content up to this many bytes is kept in the entry; longer content is
+/// stored once by its digest and the entry refers to it (JNL-4).
+pub const INLINE_LIMIT: usize = 16 * 1024;
+
+/// Text an entry carries, or where it is kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "form", rename_all = "snake_case")]
+pub enum Content {
+    /// The text itself.
+    Inline { text: String },
+    /// Kept by content: the full SHA-256 of its bytes (lowercase hex), the
+    /// same address the evidence store (`sven-chunks`) keeps a payload under.
+    Stored { digest: String, bytes: u64 },
+    /// A published artifact version, kept by whoever stores artifacts.
+    Artifact {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
+}
+
+impl Content {
+    /// Inline `text`.
+    #[must_use]
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::Inline { text: text.into() }
+    }
+}
+
+/// Whose words a message is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// The person.
+    User,
+    /// The model.
+    Assistant,
+    /// A note of the runtime filed in the conversation (a stopped reply).
+    Note,
+    /// What the system hosting the conversation told it.
+    Host,
+    /// A message from another agent session of the same person.
+    Peer,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Where a step execution ran (RUN-8).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Environment {
+    /// The environment's id, when a server named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The directory the step's tools were rooted in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_dir: Option<String>,
+}
+
+/// One repository a step execution read or wrote, with its commits (RUN-8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryUse {
+    /// The repository's root.
+    pub path: String,
+    pub access: Access,
+    /// HEAD when the step started, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_before: Option<String>,
+    /// HEAD when the attempt ended, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_after: Option<String>,
+}
+
+/// What a step did with a repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    Read,
+    Write,
+}
+
+/// How an attempt of a step execution ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttemptOutcome {
+    Completed,
+    Failed,
+    /// The attempt is asked again.
+    Retried,
+    #[serde(other)]
+    Unknown,
+}
+
+/// How a run ended (RUN-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunConclusion {
+    Completed,
+    Failed,
+    Cancelled,
+    Superseded,
+    /// A bound stopped it; it can be resumed from its checkpoint.
+    Stopped,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Why a context segment ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "by", rename_all = "snake_case")]
+pub enum ContextCause {
+    /// The history was compacted.
+    Compaction {
+        strategy: CompactionStrategyUsed,
+        tokens_before: usize,
+        tokens_after: usize,
+    },
+    /// A request did not extend the one before.
+    Rewrite { rewrite: ContextRewrite },
+    #[serde(other)]
+    Unknown,
+}
+
+/// What kind of possible defect a diagnostic flag marks (DIA-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiagnosticKind {
+    /// An error the session reported.
+    Error,
+    /// A stream lost events, so the record has a gap.
+    EventsDropped,
+    /// A refused command.
+    Refused,
+    /// The person asked for it to be reported.
+    Reported,
+    #[serde(other)]
+    Unknown,
+}
+
+/// What an entry says happened. Serialized with its kind in `kind`; a kind
+/// this release does not know reads as [`Body::Unknown`] and is skipped.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Body {
+    /// A message in the conversation.
+    Message {
+        role: Role,
+        content: Content,
+        /// The model's reasoning before the message, when it reasoned.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reasoning: Option<Content>,
+    },
+    /// The model asked for a tool call; the arguments as it wrote them.
+    ToolCall {
+        call_id: String,
+        tool: String,
+        arguments: Content,
+    },
+    /// A tool call finished.
+    ToolResult {
+        call_id: String,
+        tool: String,
+        is_error: bool,
+        /// The tool's own output.
+        output: Content,
+        /// What the model was shown of it, where that differs.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shown: Option<Content>,
+        /// Files the result names, by handle.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        artifacts: Vec<String>,
+    },
+    /// A call waits for a person's approval.
+    ApprovalAsked {
+        call_id: String,
+        tool: String,
+        capability: String,
+    },
+    /// A person approved or refused a call.
+    ApprovalAnswered {
+        call_id: String,
+        approved: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
+    /// The agent asked the person.
+    QuestionAsked {
+        id: String,
+        questions: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link: Option<String>,
+    },
+    /// The person (or nobody) answered.
+    QuestionAnswered { id: String, answer: Content },
+    /// A goal was set (replacing any before it).
+    GoalSet { goal: Goal },
+    /// The goal changed: its status, its check, a turn taken.
+    GoalChanged {
+        goal: Goal,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        note: String,
+    },
+    /// The goal was dropped.
+    GoalCleared {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        goal_id: Option<String>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        note: String,
+    },
+    /// The goal is met.
+    GoalMet { goal: Goal },
+    /// The agent cannot meet the goal.
+    GoalGivenUp { goal: Goal, reason: String },
+    /// A loop revision was accepted.
+    LoopRevisionAccepted {
+        loop_id: String,
+        revision: u64,
+        digest: String,
+    },
+    /// A run of a loop revision started (or resumed).
+    RunStarted {
+        run: String,
+        plan_digest: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bundle_digest: Option<String>,
+        input_digest: String,
+    },
+    /// A step execution (or one item of it) started.
+    StepStarted {
+        run: String,
+        step: String,
+        primitive: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attempt: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<Environment>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        repositories: Vec<RepositoryUse>,
+    },
+    /// One attempt of a step execution ended.
+    AttemptEnded {
+        run: String,
+        step: String,
+        outcome: AttemptOutcome,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        repositories: Vec<RepositoryUse>,
+    },
+    /// A gate or verifier gave its verdict.
+    GateVerdict {
+        run: String,
+        step: String,
+        passed: bool,
+        gate: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i64>,
+    },
+    /// Other progress of a run, as the harness reports it.
+    RunProgress { run: String, event: HarnessEvent },
+    /// A context segment ended and the next one opened (CTX-2).
+    ContextTransition {
+        /// The segment that opens, when the request numbered it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        segment: Option<u32>,
+        cause: ContextCause,
+        /// What the next segment starts from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<Content>,
+        /// The entries the summary stands for.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        refs: Vec<EntryId>,
+    },
+    /// A file was published.
+    ArtifactPublished {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<String>,
+        path: String,
+        digest: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
+    /// A command was accepted.
+    CommandAccepted { request_id: String, command: String },
+    /// A command was refused.
+    CommandRefused {
+        request_id: String,
+        command: String,
+        reason: String,
+    },
+    /// Something that can show a defect (DIA-1).
+    DiagnosticFlag {
+        flag: DiagnosticKind,
+        detail: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        refs: Vec<EntryId>,
+    },
+    /// A run ended, or a bound stopped it.
+    RunEnded {
+        run: String,
+        conclusion: RunConclusion,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outcome: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    /// A thread was forked from another after one of its entries.
+    ThreadForked {
+        thread: String,
+        from_thread: String,
+        /// The last entry of `from_thread` the new thread keeps; `None`
+        /// keeps none of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<EntryId>,
+    },
+    /// A kind a later release writes. Skipped by this one.
+    #[serde(other)]
+    Unknown,
+}
+
+impl Body {
+    /// A message of `role` with inline `text`.
+    #[must_use]
+    pub fn message(role: Role, text: impl Into<String>) -> Self {
+        Self::Message {
+            role,
+            content: Content::text(text),
+            reasoning: None,
+        }
+    }
+
+    /// The kind as it is spelled in `kind`.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Message { .. } => "message",
+            Self::ToolCall { .. } => "tool_call",
+            Self::ToolResult { .. } => "tool_result",
+            Self::ApprovalAsked { .. } => "approval_asked",
+            Self::ApprovalAnswered { .. } => "approval_answered",
+            Self::QuestionAsked { .. } => "question_asked",
+            Self::QuestionAnswered { .. } => "question_answered",
+            Self::GoalSet { .. } => "goal_set",
+            Self::GoalChanged { .. } => "goal_changed",
+            Self::GoalCleared { .. } => "goal_cleared",
+            Self::GoalMet { .. } => "goal_met",
+            Self::GoalGivenUp { .. } => "goal_given_up",
+            Self::LoopRevisionAccepted { .. } => "loop_revision_accepted",
+            Self::RunStarted { .. } => "run_started",
+            Self::StepStarted { .. } => "step_started",
+            Self::AttemptEnded { .. } => "attempt_ended",
+            Self::GateVerdict { .. } => "gate_verdict",
+            Self::RunProgress { .. } => "run_progress",
+            Self::ContextTransition { .. } => "context_transition",
+            Self::ArtifactPublished { .. } => "artifact_published",
+            Self::CommandAccepted { .. } => "command_accepted",
+            Self::CommandRefused { .. } => "command_refused",
+            Self::DiagnosticFlag { .. } => "diagnostic_flag",
+            Self::RunEnded { .. } => "run_ended",
+            Self::ThreadForked { .. } => "thread_forked",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Every content the body carries, for the store to move long text out.
+    pub(crate) fn contents_mut(&mut self) -> Vec<&mut Content> {
+        match self {
+            Self::Message {
+                content, reasoning, ..
+            } => std::iter::once(content).chain(reasoning).collect(),
+            Self::ToolCall { arguments, .. } => vec![arguments],
+            Self::ToolResult { output, shown, .. } => {
+                std::iter::once(output).chain(shown).collect()
+            }
+            Self::QuestionAnswered { answer, .. } => vec![answer],
+            Self::ContextTransition { summary, .. } => summary.iter_mut().collect(),
+            _ => Vec::new(),
+        }
+    }
+}
