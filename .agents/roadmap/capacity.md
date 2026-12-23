@@ -17,7 +17,9 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   (contract 1), deduplicated by `(run, session_id, execution)` and the
   run-wide `seq`; periodic traffic never moves `last_meaningful_activity_ms`.
 - SVEN-025..033: the process tree from `/proc` (Linux), `unavailable`
-  elsewhere, sampled at most every 15 s, off the sessions' path.
+  elsewhere, sampled at most every 15 s, off the sessions' path; a running
+  process counts the time of the children it reaped, so commands that ended
+  between two samples are counted.
 - SVEN-041..050: the in-flight record beside each kept conversation,
   `interrupted` events with `resumable`, retry-safe calls only for tools that
   only read, a warning to the person.

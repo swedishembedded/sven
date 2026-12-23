@@ -129,11 +129,13 @@ Every batch carries `status`, the host as it is when the batch is sent:
   or ending. Uploads, heartbeats, this status, usage reports and presence
   renewals never move it, so a server's idle timer can trust it.
 - `process`: what sven's own process tree uses: this process and every
-  process it started that still runs, each counted once by its own CPU time
-  and resident memory (a parent's time for children it already reaped is not
-  added). CPU is the tree's time since the previous measurement over the wall
-  time between them. Measured from `/proc` on Linux at most every 15 s; on
-  other platforms `{"state": "unavailable", "reason": "unsupported_platform"}`,
+  process it started that still runs. CPU is the tree's time since the
+  previous measurement over the wall time between them, each running
+  process counting its own time and that of the children it already reaped,
+  so a command that started and ended between two measurements is counted,
+  and none twice. Memory is the resident set of the processes that run now.
+  Measured from `/proc` on Linux at most every 15 s; on other platforms
+  `{"state": "unavailable", "reason": "unsupported_platform"}`,
   and `"unreadable"` where `/proc` cannot be read. It is what sven sees of
   itself: the host's container or cgroup accounting, where there is one, is
   the authority. A hosted host reports it too: it is its own process tree,

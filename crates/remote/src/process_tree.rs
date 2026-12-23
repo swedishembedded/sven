@@ -9,15 +9,19 @@
 //! What sven's own process tree uses: this process and every process it
 //! started that still runs, read from `/proc` on Linux.
 //!
-//! Each process is counted once, by its own `utime + stime` and resident
-//! set: a parent's `cutime`/`cstime` (the time of children it already
-//! reaped) is never added, so a child's time is not counted twice. CPU is
-//! the tree's time since the previous measurement over the wall time
-//! between them; time of processes that ended in between is not seen, so a
-//! busy, short-lived child may be under-counted, never over-counted. Only
-//! the process's own descendants are read, never another user's or the
-//! host's processes. Elsewhere, or where `/proc` cannot be read, the
-//! measurement says it is unavailable and why.
+//! The tree's CPU time is, for each process that runs, its own
+//! `utime + stime` plus its `cutime + cstime`: the time of the children it
+//! has already reaped. A child's time is in exactly one of the two at any
+//! moment (its own while it runs or waits to be reaped, its parent's once
+//! reaped), so nothing is counted twice, and a child that started and ended
+//! between two measurements is still counted, through the parent that
+//! reaped it. CPU is the tree's time since the previous measurement over the
+//! wall time between them. What is lost is a process that left the tree
+//! before it ended (reparented away when its parent exited first); it may be
+//! under-counted, never over-counted. Memory is the resident set of the
+//! processes that run now. Only the process's own descendants are read,
+//! never another user's or the host's processes. Elsewhere, or where
+//! `/proc` cannot be read, the measurement says it is unavailable and why.
 
 use std::collections::HashMap;
 
@@ -30,6 +34,8 @@ pub(crate) struct ProcStat {
     pub ppid: u32,
     /// `utime + stime`, in clock ticks.
     pub cpu_ticks: u64,
+    /// `cutime + cstime`: the time of the children it reaped, in clock ticks.
+    pub reaped_children_ticks: u64,
     /// Resident set, in pages.
     pub rss_pages: u64,
 }
@@ -40,13 +46,15 @@ pub(crate) struct ProcStat {
 pub(crate) fn parse_stat(line: &str) -> Option<ProcStat> {
     let pid = line.split_whitespace().next()?.parse().ok()?;
     let rest = &line[line.rfind(')')? + 1..];
-    // After the name: state(3) ppid(4) ... utime(14) stime(15) ... rss(24).
+    // After the name: state(3) ppid(4) ... utime(14) stime(15) cutime(16)
+    // cstime(17) ... rss(24).
     let fields: Vec<&str> = rest.split_whitespace().collect();
     let field = |n: usize| fields.get(n - 3).and_then(|f| f.parse::<u64>().ok());
     Some(ProcStat {
         pid,
         ppid: u32::try_from(field(4)?).ok()?,
         cpu_ticks: field(14)?.saturating_add(field(15)?),
+        reaped_children_ticks: field(16)?.saturating_add(field(17)?),
         rss_pages: field(24)?,
     })
 }
@@ -71,6 +79,13 @@ pub(crate) fn tree(root: u32, all: &[ProcStat]) -> Vec<ProcStat> {
         }
     }
     found
+}
+
+/// The CPU time of `tree` so far, ended and reaped descendants included.
+pub(crate) fn cumulative_ticks(tree: &[ProcStat]) -> u64 {
+    tree.iter()
+        .map(|s| s.cpu_ticks.saturating_add(s.reaped_children_ticks))
+        .sum()
 }
 
 /// Every process the system lists, read once, so one reading serves the
@@ -153,7 +168,7 @@ impl Sampler {
         ticks_per_second: u64,
         page_bytes: u64,
     ) -> ProcessResources {
-        let ticks: u64 = stats.iter().map(|s| s.cpu_ticks).sum();
+        let ticks = cumulative_ticks(stats);
         let cpu_millicores = match self.previous {
             Some((before, at)) if ticks_per_second > 0 => {
                 let wall_ms = now.saturating_duration_since(at).as_millis() as u64;
@@ -227,6 +242,7 @@ mod tests {
             pid,
             ppid,
             cpu_ticks,
+            reaped_children_ticks: 0,
             rss_pages,
         }
     }
@@ -235,8 +251,82 @@ mod tests {
     fn a_stat_line_is_read_past_a_name_with_spaces_and_parentheses() {
         // Recorded from Linux 6.x, the name changed to one that tries hard.
         let line = "4242 (sven (rc) x) S 4000 4242 4000 0 -1 4194304 2381 0 0 0 150 25 7 3 20 0 9 0 1234 123456789 812 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 3 0 0 0 0 0";
-        assert_eq!(parse_stat(line), Some(stat(4242, 4000, 175, 812)));
+        assert_eq!(
+            parse_stat(line),
+            Some(ProcStat {
+                reaped_children_ticks: 10,
+                ..stat(4242, 4000, 175, 812)
+            })
+        );
         assert_eq!(parse_stat("garbage"), None);
+    }
+
+    /// A child that ended between two measurements and was reaped inside
+    /// the tree took its time to its parent's `cutime`/`cstime`: the tree's
+    /// total keeps it, so its time since the last measurement is counted
+    /// once and its earlier time is not counted again.
+    #[test]
+    fn a_child_reaped_between_measurements_keeps_its_time_in_the_tree() {
+        let mut sampler = Sampler::new();
+        let start = Instant::now();
+        let parent = |cpu, reaped| ProcStat {
+            reaped_children_ticks: reaped,
+            ..stat(10, 1, cpu, 2)
+        };
+        sampler.figures(&[parent(100, 0), stat(11, 10, 50, 1)], start, 100, 4096);
+        // The child used 30 more ticks and ended (80 in all); the parent 20.
+        let later = sampler.figures(
+            &[parent(120, 80)],
+            start + Duration::from_secs(1),
+            100,
+            4096,
+        );
+        assert!(
+            matches!(
+                later,
+                ProcessResources::Available {
+                    cpu_millicores: 500,
+                    ..
+                }
+            ),
+            "{later:?}"
+        );
+    }
+
+    /// A child that starts, works and ends between two samples is seen
+    /// through the parent that reaped it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_short_lived_childs_time_is_seen_after_it_ended() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let done = dir.path().join("done");
+        let script = format!(
+            "(i=0; while [ $i -lt 400000 ]; do i=$((i+1)); done); touch {}; sleep 30",
+            done.display()
+        );
+        let mut shell = std::process::Command::new("sh")
+            .args(["-c", &script])
+            .spawn()
+            .expect("sh starts");
+        let ticks_now = || {
+            let table = ProcessTable::read().expect("the processes are readable");
+            cumulative_ticks(&tree(shell.id(), &table.0))
+        };
+        let before = ticks_now();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !done.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let after = ticks_now();
+        shell.kill().expect("the shell is stopped");
+        shell.wait().expect("the shell is reaped");
+        assert!(done.exists(), "the busy child never ended");
+        // SAFETY: sysconf reads a constant of the system.
+        let per_second = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as u64;
+        assert!(
+            after.saturating_sub(before) * 1000 / per_second >= 50,
+            "the ended child's time is in the tree: {before} -> {after} ticks"
+        );
     }
 
     #[test]
@@ -281,7 +371,7 @@ mod tests {
                 processes: 2
             }
         );
-        // A child that ended takes its time with it: never negative.
+        // A child that left the tree takes its time with it: never negative.
         let after = sampler.figures(
             &[stat(10, 1, 260, 2)],
             start + Duration::from_secs(3),
