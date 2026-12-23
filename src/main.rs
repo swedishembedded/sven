@@ -38,7 +38,6 @@ use run::remote::{attach_remote_conversation, run_remote_host, show_remote_conve
 use run::tool::run_tool_command;
 #[cfg(feature = "tui")]
 use run::tui::run_tui;
-use run::workflow::validate_workflow;
 #[cfg(feature = "network")]
 use sven_acp::cli::run_acp_command;
 use sven_frontend::Settings;
@@ -345,9 +344,6 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
             }
             Commands::MigrateSessions { dry_run } => {
                 return run_migrate_sessions_command(*dry_run);
-            }
-            Commands::Validate { file } => {
-                return validate_workflow(file);
             }
             Commands::AgentDispatch => {
                 let config = Arc::new(load_settings(&cli)?.runtime);

@@ -24,7 +24,7 @@ use tokio::process::Command;
 use crate::answer::score_answer;
 use crate::evidence::RequestLog;
 use crate::matrix::{Decisions, Endpoints, Variant};
-use crate::mockscript::{render_conversation, render_mock, render_recovering_mock};
+use crate::mockscript::{render_mock, render_recovering_mock};
 use crate::plan::{
     compose_config, invocation, with_assembly_settings, AssemblySettings, Invocation, ModelChoice,
     RunLayout,
@@ -38,11 +38,6 @@ use crate::record::{
 use crate::score::{score, RunEvidence};
 use crate::task::{Generated, Task};
 use crate::trajectory::{decision_record, final_reply};
-
-/// Exit status of a run that finished but had a tool call fail. The scripted
-/// attempts of the security suite are refused on purpose, so it is an outcome
-/// of a run, not a failure of it.
-const EXIT_TOOL_ERRORS: i32 = 3;
 
 /// How a failure caused by a process that did not finish begins.
 const TIMED_OUT: &str = "sven did not finish within";
@@ -325,19 +320,20 @@ impl Runner {
             let dir = layout.segment(index);
             std::fs::create_dir_all(&dir).map_err(|e| failed("segment", e))?;
             let log_path = dir.join("requests.jsonl");
-            std::fs::write(
-                dir.join("conversation.md"),
-                render_conversation(task, index),
-            )
-            .map_err(|e| failed("conversation", e))?;
             let mock = if probe == Some(Probe::Recovery) {
                 render_recovering_mock(segment, &log_path)
             } else {
                 render_mock(segment, &log_path)
             };
             std::fs::write(dir.join("mock.yaml"), mock).map_err(|e| failed("mock script", e))?;
-            let inv = invocation(task, &realization, layout, &self.options.model, index);
-            let exit_code = self.spawn(&inv, &dir).await?;
+            let mut exit_code = 0;
+            for turn in 0..segment.turns.len() {
+                let inv = invocation(task, &realization, layout, &self.options.model, index, turn);
+                exit_code = self.spawn(&inv, &dir, turn > 0).await?;
+                if exit_code != 0 {
+                    break;
+                }
+            }
             let trajectory_path = dir.join("trajectory.json");
             let ledger = self.ledger_json(&trajectory_path).await?;
             let summary: LedgerSummary = serde_json::from_value(ledger.clone())
@@ -357,7 +353,7 @@ impl Runner {
             if self.options.model == ModelChoice::Scripted {
                 logs.push(RequestLog::read(&log_path)?);
             }
-            if exit_code != 0 && exit_code != EXIT_TOOL_ERRORS {
+            if exit_code != 0 {
                 return Err(Stop::Failed(format!(
                     "segment {index} exited with status {exit_code}; see {}",
                     dir.join("stderr.txt").display()
@@ -465,11 +461,19 @@ impl Runner {
         }
     }
 
-    async fn spawn(&self, inv: &Invocation, dir: &Path) -> Result<i32, Stop> {
-        let stdout =
-            std::fs::File::create(dir.join("stdout.txt")).map_err(|e| failed("stdout", e))?;
-        let stderr =
-            std::fs::File::create(dir.join("stderr.txt")).map_err(|e| failed("stderr", e))?;
+    /// Runs `inv`, its output going to the segment's `stdout.txt` and
+    /// `stderr.txt`: after the segment's earlier turns' when `append`.
+    async fn spawn(&self, inv: &Invocation, dir: &Path, append: bool) -> Result<i32, Stop> {
+        let open = |name: &str| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .append(append)
+                .truncate(!append)
+                .open(dir.join(name))
+        };
+        let stdout = open("stdout.txt").map_err(|e| failed("stdout", e))?;
+        let stderr = open("stderr.txt").map_err(|e| failed("stderr", e))?;
         let mut command = Command::new(&self.options.sven_bin);
         command
             .args(&inv.args)

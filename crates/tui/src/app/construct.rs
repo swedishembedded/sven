@@ -125,9 +125,9 @@ impl App {
             initial_session_entry =
                 SessionEntry::from_trajectory_into(trajectory, restored_id, None, false);
         }
-        // The turns the command line gives (a workflow's steps, then the
-        // prompt) are not the person's typing; every later user turn is.
-        let given = opts.initial_queue.len() + usize::from(opts.initial_prompt.is_some());
+        // The prompt the command line gives is not the person's typing; every
+        // later user turn is.
+        let given = usize::from(opts.initial_prompt.is_some());
         initial_session_entry
             .user_origins
             .extend(std::iter::repeat_n(None, given));
@@ -202,9 +202,6 @@ impl App {
             voice: crate::voice::VoiceState::default(),
         };
 
-        for qm in opts.initial_queue {
-            app.queue.messages.push_back(qm);
-        }
         if let Some(prompt) = opts.initial_prompt {
             app.queue
                 .messages

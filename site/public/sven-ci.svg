@@ -18,14 +18,14 @@
 <rect x="0" y="23" width="800" height="20" fill="#090e0a"/>
 <rect x="0" y="43" width="800" height="1" fill="#0f2a14"/>
 <text x="12" y="37" font-family="monospace" font-size="10" fill="#4ade80">Output</text>
-<text x="55" y="37" font-family="monospace" font-size="10" fill="#1a3020"> · headless · github-actions detected · review.md · PR #248</text>
+<text x="55" y="37" font-family="monospace" font-size="10" fill="#1a3020"> · headless · github-actions detected · PR #248</text>
 
 <!-- Content -->
 <rect x="0" y="44" width="800" height="396" fill="#0f1117"/>
 
-<text x="12" y="62" font-family="monospace" font-size="10" fill="#1a3020">¶  sven --headless --file review.md --var pr_number=248</text>
+<text x="12" y="62" font-family="monospace" font-size="10" fill="#1a3020">¶  sven --headless "review PR #248" --output-format compact</text>
 
-<text x="12" y="82" font-family="monospace" font-size="10" fill="#4ade80">## Step 1/4  Understand the change</text>
+<text x="12" y="82" font-family="monospace" font-size="10" fill="#4ade80">## Understand the change</text>
 
 <text x="12" y="99" font-family="monospace" font-size="10" fill="#5a6878">thinking</text>
 <text x="64" y="99" font-family="monospace" font-size="10" fill="#4ade80">◆</text>
@@ -39,7 +39,7 @@
 
 <text x="12" y="134" font-family="monospace" font-size="10" fill="#9aa5b8">  JWT migration in src/auth/ - replaced HMAC-SHA256 with RS256.</text>
 
-<text x="12" y="154" font-family="monospace" font-size="10" fill="#4ade80">## Step 2/4  Security check</text>
+<text x="12" y="154" font-family="monospace" font-size="10" fill="#4ade80">## Security check</text>
 
 <text x="12" y="171" font-family="monospace" font-size="10" fill="#e8a030">⚙ search_codebase</text>
 <text x="150" y="171" font-family="monospace" font-size="10" fill="#4a6040"> pattern="secret|password|token" path=src/</text>
@@ -49,7 +49,7 @@
 
 <text x="12" y="188" font-family="monospace" font-size="10" fill="#e8a030">  ⚠ Missing input validation on user_id  (src/api/users.rs:112)</text>
 
-<text x="12" y="208" font-family="monospace" font-size="10" fill="#4ade80">## Step 3/4  Test coverage</text>
+<text x="12" y="208" font-family="monospace" font-size="10" fill="#4ade80">## Test coverage</text>
 
 <text x="12" y="225" font-family="monospace" font-size="10" fill="#e8a030">⚙ run_terminal_command</text>
 <text x="180" y="225" font-family="monospace" font-size="10" fill="#4a6040"> cargo tarpaulin --out Json 2&gt;&amp;1</text>
@@ -59,7 +59,7 @@
 
 <text x="12" y="242" font-family="monospace" font-size="10" fill="#e8a030">  ⚠ Coverage below threshold: src/auth/jwt.rs  67% &lt; 80%</text>
 
-<text x="12" y="262" font-family="monospace" font-size="10" fill="#4ade80">## Step 4/4  Write report</text>
+<text x="12" y="262" font-family="monospace" font-size="10" fill="#4ade80">## Write report</text>
 
 <text x="12" y="279" font-family="monospace" font-size="10" fill="#e8a030">⚙ write_file</text>
 <text x="96" y="279" font-family="monospace" font-size="10" fill="#4a6040"> path=review-output.md</text>
@@ -73,7 +73,7 @@
 <text x="12" y="330" font-family="monospace" font-size="10" fill="#9aa5b8">  Coverage:  7/10   jwt.rs below threshold - add token expiry tests</text>
 <text x="12" y="346" font-family="monospace" font-size="10" fill="#9aa5b8">  Overall:   7.5/10</text>
 
-<text x="12" y="368" font-family="monospace" font-size="10" fill="#4ade80">✓ PASS   exit code: 0   elapsed: 14.8s   4 steps completed</text>
+<text x="12" y="368" font-family="monospace" font-size="10" fill="#4ade80">✓ PASS   exit code: 0   elapsed: 14.8s   review completed</text>
 
 <!-- Input -->
 <rect x="0" y="440" width="800" height="1" fill="#0f2a14"/>
@@ -84,5 +84,5 @@
 <text x="32" y="468" font-family="monospace" font-size="10" fill="#1a3020">workflow complete - 0 errors  (Enter to continue)</text>
 <rect x="0" y="475" width="800" height="1" fill="#0f2a14"/>
 <rect x="0" y="476" width="800" height="24" fill="#08100a"/>
-<text x="400" y="491" text-anchor="middle" font-family="monospace" font-size="9" fill="#0f2010">headless · github-actions · 4 steps · exit:0</text>
+<text x="400" y="491" text-anchor="middle" font-family="monospace" font-size="9" fill="#0f2010">headless · github-actions · exit:0</text>
 </svg>

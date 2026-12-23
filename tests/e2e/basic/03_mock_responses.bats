@@ -123,34 +123,6 @@ load helpers
     [ "${status}" -eq 0 ]
 }
 
-# ── Markdown multi-step file ──────────────────────────────────────────────────
-
-@test "03.19 plan.md file: both steps produce output" {
-    run bash -c '"$BIN" --headless --model mock --file "$FIXTURES/plan.md" 2>/dev/null'
-    [ "${status}" -eq 0 ]
-    [ -n "${output}" ]
-}
-
-@test "03.20 plan.md file: 'codebase' step matches analysis reply" {
-    run bash -c '"$BIN" --headless --model mock --file "$FIXTURES/plan.md" 2>/dev/null'
-    assert_output_contains "analysis"
-}
-
-@test "03.21 three_steps.md: step one reply is present" {
-    run bash -c '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md" 2>/dev/null'
-    assert_output_contains "Step 1 complete"
-}
-
-@test "03.22 three_steps.md: step two reply is present" {
-    run bash -c '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md" 2>/dev/null'
-    assert_output_contains "Step 2 complete"
-}
-
-@test "03.23 three_steps.md: step three reply is present" {
-    run bash -c '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md" 2>/dev/null'
-    assert_output_contains "Step 3 complete"
-}
-
 # ── --mode flags change system prompt ─────────────────────────────────────────
 
 @test "03.24 --mode research exits 0 with mock model" {

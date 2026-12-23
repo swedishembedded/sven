@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn write_progress_does_not_panic() {
-        write_progress("[sven:step:start] 1/3 label=\"Analyse codebase\"");
+        write_progress("[sven:step:start] 1/1");
     }
 
     // ── format_token_usage_line ────────────────────────────────────────────

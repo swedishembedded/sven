@@ -14,10 +14,8 @@
 /// |------------------------|-------------|---------------------------------------------|
 /// | (empty)                | "task"      | Single step with "task"                     |
 /// | (empty)                | (none)      | Single step with "" (empty, model handles)  |
-/// | plain text             | (none)      | Single step with plain text (workflow fallback) |
+/// | plain text             | (none)      | Single step with plain text                 |
 /// | plain text             | "task"      | Single step: "task" + blank line + plain text (merged in CLI) |
-/// | workflow markdown      | (none)      | Steps from ## sections                      |
-/// | workflow markdown      | "task"      | "task" prepended, then ## sections          |
 /// | conversation markdown  | "task2"     | History seeded, single step "task2"         |
 /// | conversation markdown  | (none) + pending | History seeded, step = pending user    |
 /// | conversation markdown  | (none) + no pending | Error exit                         |
@@ -28,9 +26,7 @@
 #[allow(clippy::module_inception)]
 mod tests {
     use sven_model::{Message, Role};
-    use sven_session_store::{
-        parse_conversation, parse_workflow, serialize_conversation_turn, Step, StepQueue,
-    };
+    use sven_session_store::{parse_conversation, serialize_conversation_turn};
 
     // ── Helper aliases ────────────────────────────────────────────────────────
 
@@ -86,17 +82,6 @@ mod tests {
     }
 
     #[test]
-    fn workflow_markdown_not_conversation_format() {
-        // Standard workflow markdown uses H2 headings for step labels but
-        // none of the reserved conversation heading names.
-        let md = "# My Workflow\n\n## Step one\nDo it.\n\n## Step two\nAnd this.";
-        assert!(
-            !is_conv(md),
-            "workflow markdown should not be detected as conversation"
-        );
-    }
-
-    #[test]
     fn empty_string_not_conversation_format() {
         assert!(!is_conv(""));
         assert!(!is_conv("   \n  "));
@@ -127,12 +112,11 @@ mod tests {
         assert!(is_conv(md));
     }
 
-    // ── Typical sven stdout includes step label before ## User ────────────────
+    // ── Typical sven stdout ───────────────────────────────────────────────────
 
     #[test]
-    fn sven_stdout_with_step_label_detected_as_conversation() {
-        // The CI runner emits: "## User\n<content>\n\n## Sven\n..." for unlabelled steps.
-        // Labelled steps emit "## <label>\n\n## User\n<content>\n\n## Sven\n..."
+    fn sven_stdout_detected_as_conversation() {
+        // The CI runner emits: "## User\n<content>\n\n## Sven\n..."
         let md = concat!("## User\nhi\n\n", "## Sven\nHello!\n",);
         assert!(
             is_conv(md),
@@ -194,75 +178,6 @@ mod tests {
         let md = "## User\nhello\n## Sven\nworld\n";
         assert!(is_conv(md));
         assert!(!is_jsonl(md));
-    }
-
-    // ── Input parsing: plain text → workflow fallback step ────────────────────
-
-    #[test]
-    fn plain_text_input_becomes_one_fallback_step() {
-        let mut w = parse_workflow("Do something useful.");
-        assert_eq!(w.steps.len(), 1);
-        assert!(w
-            .steps
-            .pop()
-            .unwrap()
-            .content
-            .contains("Do something useful"));
-    }
-
-    #[test]
-    fn markdown_with_three_sections_becomes_three_steps() {
-        let md = "## A\nStep A.\n\n## B\nStep B.\n\n## C\nStep C.";
-        let w = parse_workflow(md);
-        assert_eq!(w.steps.len(), 3);
-    }
-
-    #[test]
-    fn empty_input_gives_single_fallback_step() {
-        let w = parse_workflow("");
-        assert_eq!(w.steps.len(), 1);
-    }
-
-    #[test]
-    fn h1_becomes_title_and_preamble_goes_to_system_prompt() {
-        let md = "# My Workflow\n\nThis context goes to the system prompt.\n\n## Step one\nDo it.";
-        let mut w = parse_workflow(md);
-        assert_eq!(w.title.as_deref(), Some("My Workflow"));
-        assert!(w
-            .system_prompt_append
-            .as_deref()
-            .map(|s| s.contains("context goes to the system prompt"))
-            .unwrap_or(false));
-        assert_eq!(w.steps.len(), 1);
-        assert_eq!(w.steps.pop().unwrap().label.as_deref(), Some("Step one"));
-    }
-
-    // ── Extra prompt prepend logic ────────────────────────────────────────────
-
-    #[test]
-    fn extra_prompt_can_be_prepended_to_queue() {
-        let mut base = parse_workflow("## Step 1\nDo it.").steps;
-        let extra_step = Step {
-            label: None,
-            content: "Extra context.".into(),
-            options: sven_session_store::StepOptions::default(),
-        };
-        let mut prepended = StepQueue::from(vec![extra_step]);
-        while let Some(s) = base.pop() {
-            prepended.push(s);
-        }
-        assert_eq!(prepended.len(), 2);
-        let first = {
-            let mut p = prepended;
-            p.pop().unwrap()
-        };
-        assert_eq!(first.content, "Extra context.");
-    }
-
-    #[test]
-    fn queue_without_extra_prompt_preserves_step_count() {
-        let w = parse_workflow("## A\none\n\n## B\ntwo");
-        assert_eq!(w.steps.len(), 2);
     }
 
     // ── Pipe: conversation → pending user input extraction ────────────────────
@@ -438,7 +353,7 @@ mod tests {
 
     /// `--output-format compact` emits only the agent's final text.
     /// When piped, that text is plain (no ## markers) → treated as a plain
-    /// workflow fallback step, which becomes the user message for the next agent.
+    /// prompt, which becomes the user message for the next agent.
     #[test]
     fn compact_output_becomes_plain_text_step() {
         let compact_output = "Here is a bug report:\n- missing null check on line 42\n";
@@ -448,47 +363,6 @@ mod tests {
             "compact output is not conversation format"
         );
         assert!(!is_jsonl(compact_output), "compact output is not JSONL");
-
-        // parse_workflow fallback: no ## sections → single step with full body
-        let mut w = parse_workflow(compact_output);
-        assert_eq!(w.steps.len(), 1);
-        assert!(w
-            .steps
-            .pop()
-            .unwrap()
-            .content
-            .contains("missing null check"));
-    }
-
-    #[test]
-    fn compact_relay_with_extra_prompt_prepends_task() {
-        // Simulate: sven 'find bugs' --output-format compact | sven --stdin 'fix each bug'
-        // The compact output becomes a single step, and 'fix each bug' is prepended.
-        let compact = "- line 10: null deref\n- line 42: off-by-one\n";
-        let extra_prompt = Some("Fix each of the following bugs:".to_string());
-
-        assert!(!is_conv(compact));
-        assert!(!is_jsonl(compact));
-
-        let workflow = parse_workflow(compact);
-        let mut q = workflow.steps;
-
-        if let Some(prompt) = extra_prompt {
-            let mut prepended = StepQueue::from(vec![Step {
-                label: None,
-                content: prompt,
-                options: sven_session_store::StepOptions::default(),
-            }]);
-            while let Some(s) = q.pop() {
-                prepended.push(s);
-            }
-            assert_eq!(prepended.len(), 2);
-            let mut it = prepended;
-            let first = it.pop().unwrap();
-            let second = it.pop().unwrap();
-            assert!(first.content.contains("Fix each"));
-            assert!(second.content.contains("null deref"));
-        }
     }
 
     // ── Pipe: multi-turn conversation round-trip ──────────────────────────────
@@ -575,23 +449,6 @@ mod tests {
         // never emits a step for them - see its `push_message` doc comment).
         assert_eq!(history.len(), 2);
         assert_eq!(history[0].role, Role::User);
-    }
-
-    // ── Step label extraction ─────────────────────────────────────────────────
-
-    #[test]
-    fn step_label_preserved_for_logging() {
-        let md = "## Analyse codebase\nRead the files.";
-        let mut w = parse_workflow(md);
-        let step = w.steps.pop().unwrap();
-        assert_eq!(step.label.as_deref(), Some("Analyse codebase"));
-    }
-
-    #[test]
-    fn plain_text_fallback_step_has_none_label() {
-        let mut w = parse_workflow("Just text, no heading.");
-        let step = w.steps.pop().unwrap();
-        assert!(step.label.is_none());
     }
 
     // ── Step content: piped conversation takes priority rules ─────────────────
@@ -759,56 +616,6 @@ mod tests {
         assert!(
             is_jsonl(&s),
             "detection only checks first 10 lines; rest must be ignored"
-        );
-    }
-    // ── Per-step model precedence ─────────────────────────────────────────────
-
-    fn models(entries: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
-        entries
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
-    }
-
-    #[test]
-    fn explicit_model_flag_wins_over_frontmatter_models() {
-        let fm = models(&[("agent", "fm-agent"), ("research", "fm-research")]);
-        for mode in [None, Some("research")] {
-            assert_eq!(
-                crate::runner::step_model_spec(None, None, mode, Some("cli/model"), Some(&fm)),
-                None,
-                "the run already started on --model; the frontmatter must not replace it"
-            );
-        }
-    }
-
-    #[test]
-    fn frontmatter_models_apply_per_mode_without_model_flag() {
-        let fm = models(&[("agent", "fm-agent"), ("research", "fm-research")]);
-        let spec = |mode| crate::runner::step_model_spec(None, None, mode, None, Some(&fm));
-        assert_eq!(spec(Some("research")).as_deref(), Some("fm-research"));
-        assert_eq!(spec(Some("plan")).as_deref(), Some("fm-agent"));
-        assert_eq!(spec(None).as_deref(), Some("fm-agent"));
-    }
-
-    #[test]
-    fn step_model_directive_wins_over_flag_and_frontmatter() {
-        let fm = models(&[("agent", "fm-agent")]);
-        assert_eq!(
-            crate::runner::step_model_spec(
-                Some("anthropic"),
-                Some("sonnet"),
-                None,
-                Some("cli/model"),
-                Some(&fm)
-            )
-            .as_deref(),
-            Some("anthropic/sonnet")
-        );
-        assert_eq!(
-            crate::runner::step_model_spec(None, Some("m"), None, Some("cli/model"), Some(&fm))
-                .as_deref(),
-            Some("m")
         );
     }
 }

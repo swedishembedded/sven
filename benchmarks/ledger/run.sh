@@ -130,27 +130,56 @@ make_history() {
     } >"${file}"
 }
 
+# bench_sven NAME STDIN_FILE [SVEN_ARG...]: one headless mock run in NAME's
+# scratch directory, its stdout and stderr appended to NAME's files.
+bench_sven() {
+    local name="$1" input="$2"
+    shift 2
+    (cd "${out}/work/${name}" && "${bin}" --headless --model mock --token-ledger \
+        ${disclosure:+--tool-disclosure "${disclosure}"} \
+        ${instructions:+--skill-disclosure "${instructions}" --subagent-disclosure "${instructions}" --knowledge-disclosure "${instructions}"} \
+        ${assembly:+--context-assembly "${assembly}"} \
+        ${config_file:+--config "${config_file}"} \
+        "$@" \
+        <"${input}" >>"${out}/${name}.stdout" 2>>"${out}/${name}.stderr")
+}
+
+summarize() {
+    local name="$1"
+    "${bin}" ledger "${out}/${name}.trajectory.json" --json >"${out}/${name}.summary.json"
+    "${bin}" ledger "${out}/${name}.trajectory.json" >"${out}/${name}.summary.txt"
+}
+
 # run_scenario NAME STDIN_FILE [SVEN_ARG...]: STDIN_FILE is /dev/null unless the
 # scenario pipes a conversation in.
 run_scenario() {
     local name="$1" input="$2"
     shift 2
-    local work="${out}/work/${name}"
-    make_workspace "${work}"
-    case "${name}" in catalog*) bash "${here}/catalog_fixture.sh" "${work}" ;; esac
-    (cd "${work}" && "${bin}" --headless --model mock --token-ledger \
-        ${disclosure:+--tool-disclosure "${disclosure}"} \
-        ${instructions:+--skill-disclosure "${instructions}" --subagent-disclosure "${instructions}" --knowledge-disclosure "${instructions}"} \
-        ${assembly:+--context-assembly "${assembly}"} \
-        ${config_file:+--config "${config_file}"} \
-        --output-trace "${out}/${name}.trajectory.json" "$@" \
-        <"${input}" >"${out}/${name}.stdout" 2>"${out}/${name}.stderr")
-    "${bin}" ledger "${out}/${name}.trajectory.json" --json >"${out}/${name}.summary.json"
-    "${bin}" ledger "${out}/${name}.trajectory.json" >"${out}/${name}.summary.txt"
+    make_workspace "${out}/work/${name}"
+    case "${name}" in catalog*) bash "${here}/catalog_fixture.sh" "${out}/work/${name}" ;; esac
+    bench_sven "${name}" "${input}" --output-trace "${out}/${name}.trajectory.json" "$@"
+    summarize "${name}"
+}
+
+# run_session NAME PROMPT...: one session of several user turns, each prompt a
+# headless run that resumes the session's trajectory.
+run_session() {
+    local name="$1"
+    shift
+    make_workspace "${out}/work/${name}"
+    local prompt
+    for prompt in "$@"; do
+        bench_sven "${name}" /dev/null --trace "${out}/${name}.trajectory.json" "${prompt}"
+    done
+    summarize "${name}"
 }
 
 run_scenario minimal /dev/null "ledger-bench minimal"
-run_scenario tool_heavy /dev/null --file "${here}/tool_heavy.md"
+run_session tool_heavy \
+    "ledger-bench survey: list the tree and read both modules." \
+    "ledger-bench reread: read module A twice more." \
+    "ledger-bench edit: write the notes and count the lines." \
+    "ledger-bench summarize: summarize what was done."
 run_scenario noisy_output /dev/null "ledger-bench noisy"
 run_scenario deferred_tool /dev/null "ledger-bench remember"
 run_scenario catalog /dev/null "ledger-bench catalog"

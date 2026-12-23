@@ -45,8 +45,8 @@ use crate::runner::{
 /// Headless CI runner backed by the HSM kernel.
 ///
 /// Runs exactly one prompt and waits for the reactive agent turn to finish,
-/// answering every human gate at once. Multi-step workflow / JSONL
-/// piping continues to live in [`super::CiRunner`]; this runner is the
+/// answering every human gate at once. JSONL
+/// piping and the other full-runner features continue to live in [`super::CiRunner`]; this runner is the
 /// single-prompt kernel path.
 pub struct RuntimeRunner {
     config: Arc<Config>,

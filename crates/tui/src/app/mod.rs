@@ -96,7 +96,6 @@ pub struct AppOptions {
     pub trace_path: Option<PathBuf>,
     /// Load-only ATIF trace path (`--load-trace`).
     pub load_trace_path: Option<PathBuf>,
-    pub initial_queue: Vec<QueuedMessage>,
     /// Open the `/resume` session picker at startup (bare `--resume`, no id).
     pub open_resume_picker: bool,
     /// Whether the agent's tool calls wait for the user's approval

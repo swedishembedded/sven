@@ -9,7 +9,7 @@
 #   • [sven:thinking] emits full content at all verbosity levels
 #   • Thinking does NOT appear in stdout (only stderr)
 #   • Multi-tier pipe chains: history seeded correctly
-#   • Conversation format detection: workflow headings not re-processed
+#   • Conversation format detection: conversation headings not re-processed
 #   • Pipe chain: each stage adds a new sven turn
 
 load helpers
@@ -98,7 +98,7 @@ load helpers
 #
 # Key invariant: when a sven stdout (conversation markdown) is piped into the
 # next sven instance, the prior conversation is parsed as history - not as a
-# new workflow.  The positional prompt becomes the new user turn.
+# new prompt.  The positional prompt becomes the new user turn.
 
 @test "08.15 two-stage pipe succeeds" {
     run bash -c \
@@ -144,8 +144,7 @@ load helpers
 }
 
 @test "08.20 piped conversation does not re-emit ## Sven as a step label" {
-    # If the ## Sven heading were treated as a workflow step, the label would
-    # appear in the step:start log line.
+    # The ## Sven heading must not leak into the step:start log line.
     run_split_output bash -c \
         'echo "make a plan" \
            | "$BIN" --headless --model mock 2>/dev/null \
@@ -303,7 +302,7 @@ assert child_id in resolved, (child_id, resolved)
 }
 
 @test "08.32 [sven:subagent:started] still appears on stderr without --output-trace (RuntimeRunner path)" {
-    # A plain `sven --headless` invocation with no workflow flags routes to
+    # A plain `sven --headless` invocation with no CiRunner-only flags routes to
     # the *other* headless runner, `RuntimeRunner` (see main.rs's
     # runner-routing comment) - a separate implementation from `CiRunner`'s
     # event.rs that had the identical silently-dropped-subagent-events bug.
@@ -348,8 +347,7 @@ assert extra['sven_outcome_unknown_reason'] == 'no_verifier', extra
 @test "08.34 tool errors do not change an unverified success's unscored outcome" {
     # A claimed success is unscored regardless of how it went - the missing
     # verifier, not the tool-error count, is what makes it unknown. A single
-    # prompt's failed tool call is the agent's ordinary work: exit 0 (exit 3,
-    # EXIT_TOOL_WARNINGS, is for workflow-file runs only).
+    # prompt's failed tool call is the agent's ordinary work: exit 0.
     local trace_file
     trace_file="$(tmp_file)"
     run bash -c 'echo "read nonexistent file" | "$BIN" --headless --model mock --output-trace "$1"' -- "${trace_file}"
@@ -385,7 +383,7 @@ sys.exit(0 if isinstance(r, float) else 1)
 }
 
 @test "08.36 a plain headless run auto-logs an unscored trajectory into .sven/logs" {
-    # The default headless path (no --output-trace, no workflow flags) routes
+    # The default headless path (no --output-trace, no CiRunner-only flags) routes
     # to RuntimeRunner. It writes the project auto-log, so ordinary runs are
     # recorded and ingestable, not just explicitly-traced ones - "recorded"
     # does not mean "scored": a plain claimed success has no verifier, so the

@@ -27,7 +27,6 @@ impl App {
             model_override: None,
             trace_path: None,
             load_trace_path: None,
-            initial_queue: Vec::new(),
             open_resume_picker: false,
             approval: sven_vocab::ApprovalMode::Auto,
             agent_task: None,

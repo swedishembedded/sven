@@ -26,7 +26,7 @@ run of sven:
 | `machine` | `sven rc` on a person's own computer | no |
 | `environment` | `sven rc --login-file` in an environment a server provisioned | no |
 | `hosted` | `sven rc --hosted` | no |
-| `non_interactive` | `--headless`, a prompt or workflow on the command line, `sven harness`, a sub-agent | no |
+| `non_interactive` | `--headless`, a prompt on the command line, `sven harness`, a sub-agent | no |
 
 ## Presence
 

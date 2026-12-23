@@ -98,11 +98,7 @@ export const PAGES: readonly Page[] = [
       },
       {
         title: 'Exit codes that mean something',
-        body: 'A pipeline can tell success from tool errors and from a run that hit its limits, and act on each.',
-      },
-      {
-        title: 'Workflows from files',
-        body: 'Run a multi-step workflow file unattended, the same file your team reviews in a pull request.',
+        body: 'A pipeline can tell success from a run that hit its limits or needs a person, and act on each.',
       },
     ],
     image: { src: '/sven-ci.svg', alt: 'sven running headless in a CI pipeline' },

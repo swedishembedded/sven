@@ -139,8 +139,6 @@ pub(super) struct StepState<'a> {
     pub session_input_total: &'a mut u32,
     /// Running total of output tokens across the whole session.
     pub session_output_total: &'a mut u32,
-    /// Accumulates `true` when any tool call returns an error (non-fatal).
-    pub any_tool_errors: &'a mut bool,
     /// Running total of tokens used across all steps (input + output).
     pub run_total_tokens: &'a mut u64,
     /// Optional token budget cap; when exceeded, `handle_event` sets
@@ -174,7 +172,7 @@ pub(super) struct StepState<'a> {
     /// when `--token-ledger` is on.
     pub ledger: &'a mut LedgerOutput,
     /// Outcome tally for this run's reward stamp. Reward-only: it deliberately
-    /// does **not** feed the exit-code verdict (`failed`, `any_tool_errors`,
+    /// does **not** feed the exit-code verdict (`failed` and
     /// `consecutive_tool_errors` still own that), so scoring can be retuned
     /// without changing what CI reports.
     pub outcome: &'a mut OutcomeFold,
@@ -309,7 +307,6 @@ pub(super) fn handle_event(event: AgentEvent, s: &mut StepState<'_>) {
                     "[sven:tool:result] id=\"{call_id}\" name=\"{tool_name}\" success=false output={output:?}"
                 ));
                 *consecutive_tool_errors += 1;
-                *s.any_tool_errors = true;
             } else {
                 let output_snippet = tool_output_snippet(trace_level, &output);
                 write_stderr(&format!(

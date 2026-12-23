@@ -14,7 +14,6 @@ tools or a second sven instance.
 | `sven 'task'` | Not read, even when it is a pipe |
 | `cmd \| sven --stdin 'task'` | Read to the end; joined with the prompt, a blank line between, into one user message |
 | `cmd \| sven` | The task: read to the end |
-| `sven --file workflow.md` | Not read, unless `--stdin` is given |
 
 The decision depends on the arguments alone, so a run that already has its task
 never stalls on an inherited pipe that nobody writes to or closes. When stdin is
@@ -37,7 +36,7 @@ order:
 | 1 | Every non-empty line starts with `{` (the first 10 are checked) | **NDJSON trace steps** - one ATIF `TraceStep` JSON object per line, produced by `--output-format jsonl` |
 | 2 | Any line is exactly `## User`, `## Sven`, `## Tool`, or `## Tool Result` | **Conversation markdown** - produced by `--output-format conversation` (default) |
 | 3 | A single JSON object with a top-level `"steps"` array | **JSON trajectory** - the whole-document ATIF `Trajectory`, produced by `--output-format json` |
-| 4 | Everything else | **Plain text** - treated as a single user message (one step). Workflow parsing (## steps, preamble) is **not** used for stdin; it only applies when using `-f`/`--file` with a workflow file. |
+| 4 | Everything else | **Plain text** - treated as a single user message (one step). Stdin is never split into steps by `##` headings. |
 
 The rules are mutually exclusive and checked top-down. Priority 3 only ever
 matches when priority 1 and 2 didn't: a pretty-printed `Trajectory` document
@@ -51,11 +50,11 @@ writes.
 ### Which runner reads which format
 
 A headless run is served by one of two runners, chosen by its options and its
-input (see [Single-prompt and workflow runs](headless.md#single-prompt-and-workflow-runs)).
+input (see [Single-prompt and full runs](headless.md#single-prompt-and-full-runs)).
 The **single-prompt runner**, used by a plain `sven --headless 'task'` or any
 `--stdin` run, reads
-plain text and conversation markdown. The **workflow runner** reads all four
-formats. Piped NDJSON trace steps or a JSON trajectory select the workflow
+plain text and conversation markdown. The **full runner** reads all four
+formats. Piped NDJSON trace steps or a JSON trajectory select the full
 runner on their own, so `sven --headless 'task1' --output-format jsonl |
 sven --stdin 'task2'` seeds the second run with the first run's history.
 
@@ -70,7 +69,7 @@ sven --stdin 'task2'` seeds the second run with the first run's history.
 | `json` | The full ATIF `Trajectory` document, pretty-printed, written at the end | Detected as *JSON trajectory*, history reconstructed from `steps` | CI dashboards, parsing with `jq`, feeding a fine-tuning pipeline |
 | `jsonl` | One ATIF `TraceStep` JSON object per line, streamed as each step closes | Detected as *NDJSON trace steps*, history reconstructed from steps | Piping between sven instances with full fidelity (tool calls, thinking) |
 
-Everything except `conversation` runs on the workflow runner.
+Everything except `conversation` runs on the full runner.
 
 > **Note on `json` vs `jsonl`**: `--output-format json` emits a single
 > pretty-printed, multi-line `Trajectory` object (schema version, agent
@@ -85,8 +84,7 @@ Everything except `conversation` runs on the workflow runner.
 
 ## Step content resolution for piped input
 
-Stdin is **never** parsed as a workflow (no `##` step headings, no preamble).
-Workflow structure applies only when you pass a workflow file with `-f`/`--file`.
+Stdin is never split into steps by `##` headings: plain text is one message.
 
 When conversation markdown, NDJSON trace steps, or a JSON trajectory is piped
 in, sven uses that format to seed history and resolve the new turn.  The step
@@ -155,19 +153,11 @@ When such output is piped to a second sven with no CLI prompt, the pending
 user turn is automatically used as the step content:
 
 ```bash
-# First sven produces a plan ending with:
+# The first command's output ends with an unanswered turn:
 #   ## User
 #   Now implement step 1 of the plan.
-sven --headless --file plan-and-relay.md | sven
-```
-
-Workflow file `plan-and-relay.md`:
-```markdown
-## Create a plan
-Analyse the codebase and write a three-step improvement plan.
-Output only the plan, then append exactly this line:
-## User
-Now implement step 1 of the plan.
+{ sven --headless 'Write a three-step improvement plan'; \
+  printf '\n## User\nNow implement step 1 of the plan.\n'; } | sven --headless
 ```
 
 This pattern lets one agent drive another without repeating the handoff
@@ -210,7 +200,7 @@ sven 'stage 2' --load-trace "$TMP"
 
 The same history can travel on the pipe. Every non-empty line of
 `--output-format jsonl` output is a standalone `TraceStep`; the receiving stage
-(on the workflow runner, see [Which runner reads which format](#which-runner-reads-which-format))
+(on the full runner, see [Which runner reads which format](#which-runner-reads-which-format))
 seeds its history from it:
 
 ```bash
@@ -282,7 +272,7 @@ Stderr lines use structured `[sven:tag]` prefixes:
 
 | Prefix | Meaning |
 |--------|---------|
-| `[sven:settings]` | Workflow runner: the model and mode in effect |
+| `[sven:settings]` | Full runner: the model and mode in effect |
 | `[sven:step:start]`, `[sven:step:complete]` | Step beginning; step finished with timing, tool count and `success=` |
 | `[sven:tool:call]`, `[sven:tool:result]` | Tool invocation (`id=`, `name=`, `args=`); result (`id=`, `name=`, `success=`, and `size=` or, for a failure, `output=`) |
 | `[sven:tokens]` | Token usage for a model request, with running totals |
@@ -290,9 +280,7 @@ Stderr lines use structured `[sven:tag]` prefixes:
 | `[sven:ledger]` | With `--token-ledger`: one JSON object per model request attributing its input tokens to their sources (see [token-ledger.md](../internals/token-ledger.md)) |
 | `[sven:thinking]` | The model's reasoning text |
 | `[sven:subagent:...]` | A `task` sub-agent started, ran a tool, finished or failed |
-| `[sven:cache:hit]`, `[sven:cache:write]` | A step's `cache_key` was used or written |
 | `[sven:trace]` | Where the trajectory was written |
-| `[sven:dry-run]` | `--dry-run` report |
 | `[sven:info]` | Informational (e.g. history loaded, `waiting for model N s (<phase>)` every 5 s while the model has produced nothing real, a changed served model) |
 | `[sven:warn]` | Non-fatal warning (e.g. the served model does not advertise tool calling) |
 | `[sven:error]`, `[sven:fatal]` | An error; the run normally exits right after |
@@ -365,7 +353,7 @@ sven --load-trace "$(ls -t .sven/logs/*.atif.json | head -1)" \
 | `--trace PATH` | Load + save an ATIF trajectory to the same file (read on start, rewrite on complete) |
 | `--load-trace PATH` | Load trajectory history as context seed; does not write back |
 | `--output-trace PATH` | Write the trajectory after run; does not read |
-| Piped NDJSON trace steps (stdin) | Auto-detected by the workflow runner; seeds history same as `--load-trace` but from stdin, one `TraceStep` per line instead of a whole document |
+| Piped NDJSON trace steps (stdin) | Auto-detected by the full runner; seeds history same as `--load-trace` but from stdin, one `TraceStep` per line instead of a whole document |
 
 Pipe-based NDJSON seeding is history-equivalent to `--load-trace` at runtime
 (same `steps_to_messages` reconstruction); the wire shape and source differ
@@ -385,7 +373,7 @@ The detection and routing live in `crates/ci/src/runner/` (`mod.rs`,
 - `is_conversation_format(s)` - scans lines for reserved H2 headings.
 - `is_jsonl_format(s)` - checks up to 10 non-empty lines for a `{` prefix (NDJSON trace steps).
 - `is_json_summary_format(s)` - checks for a single JSON object with a top-level `"steps"` array (a `Trajectory` document).
-- Detection order in the workflow runner: NDJSON trace steps → conversation → JSON trajectory → plain text (first match wins). Workflow parsing (## steps) runs only when input was read from a file (`-f`/`--file`); stdin is always one of the four shapes above.
+- Detection order in the full runner: NDJSON trace steps → conversation → JSON trajectory → plain text (first match wins); stdin is always one of the four shapes above.
 - `parse_jsonl_trace_steps(s)` parses NDJSON into `(history, pending_user_input)` via `atif::persist::read_steps_ndjson` + `sven_session_store::trace_session::steps_to_messages`.
 - `parse_json_summary(s)` parses a whole `Trajectory` document into a flat history via the same `steps_to_messages` reconstruction.
 - Both return message history; step content = `extra_prompt` OR `pending_user_input` OR exit(2).

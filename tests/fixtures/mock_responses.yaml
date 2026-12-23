@@ -234,20 +234,7 @@ responses:
           shell_command: "ls /tmp"
     after_tool_reply: "Directory listing completed successfully."
 
-  # ── Multi-step markdown sequences ───────────────────────────────────────────
-  # (each H2 section in a markdown file is submitted as a separate user message)
-
-  - match_type: contains
-    pattern: "step one"
-    reply: "Step 1 complete: environment analysed."
-
-  - match_type: contains
-    pattern: "step two"
-    reply: "Step 2 complete: implementation applied."
-
-  - match_type: contains
-    pattern: "step three"
-    reply: "Step 3 complete: tests passing."
+  # ── Markdown prompts piped on stdin (fixtures/plan.md) ──────────────────────
 
   - match_type: contains
     pattern: "analyse the codebase"
@@ -389,14 +376,6 @@ responses:
   - match_type: contains
     pattern: "final response test"
     reply: "This is the final agent response for output-last-message test."
-
-  - match_type: contains
-    pattern: "frontmatter test"
-    reply: "Frontmatter configuration applied and workflow executing."
-
-  - match_type: contains
-    pattern: "per-step test"
-    reply: "Per-step option was applied to this step."
 
   # ── GDB tool mocks ───────────────────────────────────────────────────────────
 

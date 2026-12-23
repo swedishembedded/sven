@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 
 use regex::Regex;
-use sven_ablation::mockscript::{render_conversation, render_mock};
+use sven_ablation::mockscript::render_mock;
 use sven_ablation::suites::{generate, tool_selection};
 use sven_ablation::task::{read_task, EvidenceRole, Generated, QueryStyle, Suite};
 
@@ -105,9 +105,8 @@ fn the_scripted_model_replays_every_turn_of_every_suite() {
             let wanted: Vec<&str> = turn.calls.iter().map(|c| c.tool.as_str()).collect();
             assert_eq!(called, wanted, "{suite:?} turn {}", turn.marker);
         }
-        let conversation = render_conversation(&task, 0);
         for turn in &task.segments[0].turns {
-            assert!(conversation.contains(&turn.marker));
+            assert!(turn.user.contains(&turn.marker));
         }
     }
 }

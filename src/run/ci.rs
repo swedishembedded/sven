@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::HashMap;
 use std::io::{self, Read};
 use std::sync::Arc;
 
@@ -86,56 +85,22 @@ pub(crate) async fn run_ci(
     }
 
     // ── Resolve effective trace I/O paths ─────────────────────────────────────
-    // --file pointing to a .json is treated as --load-trace automatically
-    // (an ATIF trajectory document is a single JSON file, unlike the old
-    // line-delimited .jsonl format --load-jsonl used to auto-detect).
-    let file_is_trace = cli
-        .file
-        .as_ref()
-        .and_then(|p| p.extension())
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("json"))
-        .unwrap_or(false);
-
-    let load_trace = cli.effective_load_trace()?.cloned().or_else(|| {
-        if file_is_trace {
-            cli.file.clone()
-        } else {
-            None
-        }
-    });
-
+    let load_trace = cli.effective_load_trace()?.cloned();
     let output_trace = cli.effective_output_trace().cloned();
 
-    // ── Read workflow input ──────────────────────────────────────────────────
-    // When --file points to a .json trace document, there is no separate
-    // workflow file; we read from stdin (or use an empty input) for the new
-    // prompt. Stdin is read only when it is input by contract
-    // (`Cli::reads_stdin`); with --stdin and a positional prompt (e.g.
+    // ── Read input ───────────────────────────────────────────────────────────
+    // Stdin is read only when it is input by contract (`Cli::reads_stdin`);
+    // with --stdin and a positional prompt (e.g.
     // `cmd | sven --stdin "fix these errors"`), stdin is appended to the prompt
-    // with a blank line and passed as the single user message.
-    let (input, extra_prompt) = if file_is_trace {
-        // The file is an ATIF trajectory document, not a workflow.  New
-        // workflow input (if any) comes from stdin.
-        if cli.reads_stdin() {
-            (read_stdin_to_end()?, cli.prompt.clone())
-        } else {
-            (String::new(), cli.prompt.clone())
-        }
-    } else if let Some(path) = &cli.file {
-        let content = std::fs::read_to_string(path)
-            .with_context(|| format!("reading input file {}", path.display()))?;
-        (content, cli.prompt.clone())
-    } else if cli.reads_stdin() {
-        let stdin_content = read_stdin_to_end()?;
-        // Keep positional prompt as extra_prompt so the runner can use it when
-        // stdin is a piped conversation (e.g. `sven 'plan' | sven --stdin 'summarize'`).
-        // The runner merges it into the step for plain-text stdin, or uses it as
-        // the new task for conversation/JSONL input.
-        (stdin_content, cli.prompt.clone())
+    // with a blank line and passed as the single user message. The positional
+    // prompt stays separate so the runner can use it as the new task when stdin
+    // is a piped conversation (e.g. `sven 'plan' | sven --stdin 'summarize'`).
+    let input = if cli.reads_stdin() {
+        read_stdin_to_end()?
     } else {
-        (String::new(), cli.prompt.clone())
+        String::new()
     };
+    let extra_prompt = cli.prompt.clone();
 
     // ── HSM kernel path ───────────────────────────────────────────────────────
     // Every headless run is driven by the HSM kernel. There are two kernel-backed
@@ -145,14 +110,13 @@ pub(crate) async fn run_ci(
     //     turn to completion and streams a conversation document. It handles a
     //     fresh single prompt *and* a piped prior-conversation document replayed
     //     as history (`sven '…' | sven --stdin 'next task'`).
-    //   * `CiRunner` - the multi-step workflow orchestrator, also kernel-backed
-    //     (it runs every turn on the kernel via `KernelAgent`). It owns the
-    //     workflow features that `RuntimeRunner` does not: markdown `--file`,
-    //     JSONL, `--var` templating, `--artifacts-dir`, `--dry-run`,
+    //   * `CiRunner` - the full runner, also kernel-backed (it runs every
+    //     turn on the kernel via `KernelAgent`). It owns the features that
+    //     `RuntimeRunner` does not: JSONL, `--artifacts-dir`,
     //     `--output-format json/compact`, `--output-last-message`,
-    //     `--system-prompt-file`, chat load/save.
+    //     `--system-prompt-file`, `--attach`, `--control-socket`, trace load/save.
     //
-    // A run that uses any of those workflow features falls through to `CiRunner`
+    // A run that uses any of those features falls through to `CiRunner`
     // to preserve them; everything else takes the `RuntimeRunner` path.
 
     // Piped stdin that itself looks like a prior sven conversation document is
@@ -167,41 +131,35 @@ pub(crate) async fn run_ci(
 
     // The kernel `RuntimeRunner` drives one reactive-agent turn to completion.
     // It handles both a fresh single prompt *and* a piped prior-conversation
-    // document replayed as history (`sven '…' | sven --stdin 'next task'`). Genuine
-    // multi-step workflow features (workflow `--file`, `--var` templating,
-    // `--artifacts-dir`, `--dry-run`, JSON/JSONL/compact output, chat I/O,
-    // `--system-prompt-file`, `--output-last-message`, piped JSONL steps or a
-    // piped JSON trajectory) live in `CiRunner`; a run using any of them falls
+    // document replayed as history (`sven '…' | sven --stdin 'next task'`). The
+    // features listed above live in `CiRunner`; a run using any of them falls
     // through to preserve those features.
-    let workflow_features_absent = cli.file.is_none()
-        && matches!(cli.output_format, OutputFormatArg::Conversation)
+    let runtime_runner_features_only = matches!(cli.output_format, OutputFormatArg::Conversation)
         && cli.artifacts_dir.is_none()
-        && !cli.dry_run
         && cli.output_last_message.is_none()
         && cli.system_prompt_file.is_none()
-        && cli.vars.is_empty()
         // `--attach` is loaded into the first user turn by `CiRunner` alone
         // (`RunOptions::attachments`); `RuntimeRunner` has no attachment path
         // at all, so routing an attach run to it silently dropped the flag and
         // the model received a bare prompt. Treat it like every other feature
         // only `CiRunner` implements.
         && cli.attach.is_empty()
-        // JSONL steps and a JSON trajectory are history only the workflow runner
+        // JSONL steps and a JSON trajectory are history only the full runner
         // reads; the single-prompt runner would hand them to the model as text.
         && !sven_ci::is_trace_input(&input)
         // A person's messages to the run are taken between steps and
-        // recorded by the workflow runner alone.
+        // recorded by the full runner alone.
         && cli.control_socket.is_none()
         // A goal run writes its trajectory itself (`RuntimeRunnerOptions::output_trace`).
         && (cli.effective_output_trace().is_none() || goal.is_some());
 
-    let runs_on_runtime_runner = load_trace.is_none() && workflow_features_absent;
+    let runs_on_runtime_runner = load_trace.is_none() && runtime_runner_features_only;
     if goal.is_some() && !runs_on_runtime_runner {
-        // The workflow runner has no goal run: refuse rather than run the
+        // The full runner has no goal run: refuse rather than run the
         // prompt as a plain message and ignore the goal.
         return Err(super::UsageError(
             "--goal-turns runs a single prompt as a goal; it cannot be combined \
-             with a workflow file, --var, --artifacts-dir, --dry-run, --attach, --output-format, \
+             with --artifacts-dir, --attach, --output-format, \
              --output-last-message, --system-prompt-file, --control-socket, a loaded trace, \
              or piped trace input"
                 .into(),
@@ -304,18 +262,6 @@ pub(crate) async fn run_ci(
         std::process::exit(code);
     }
 
-    // ── Parse template variables ──────────────────────────────────────────────
-    let mut vars: HashMap<String, String> = HashMap::new();
-    for spec in &cli.vars {
-        if let Some((k, v)) = sven_ci::template::parse_var(spec) {
-            vars.insert(k, v);
-        } else {
-            eprintln!(
-                "[sven:warn] Ignoring invalid --var argument: {spec:?}  (expected KEY=VALUE)"
-            );
-        }
-    }
-
     // ── Map CLI output format ─────────────────────────────────────────────────
     let output_format = match cli.output_format {
         OutputFormatArg::Conversation => OutputFormat::Conversation,
@@ -324,21 +270,16 @@ pub(crate) async fn run_ci(
         OutputFormatArg::Jsonl => OutputFormat::Jsonl,
     };
 
-    let input_from_file = cli.file.is_some() && !file_is_trace;
-
     let opts = CiOptions {
         mode,
         model_override: cli.model,
         input,
         extra_prompt,
-        input_from_file,
         project_root,
         output_format,
         artifacts_dir: cli.artifacts_dir,
-        vars,
         step_timeout_secs: cli.step_timeout,
         run_timeout_secs: cli.run_timeout,
-        dry_run: cli.dry_run,
         output_last_message: cli.output_last_message,
         system_prompt_file: cli.system_prompt_file,
         append_system_prompt: cli.append_system_prompt,

@@ -4,7 +4,6 @@
 # Validates the contract that CI mode relies on:
 #   • a run is headless only when it asks for one (--headless, or --stdin)
 #   • --headless runs unattended whatever the terminals and the task are
-#   • --file reads input from a markdown file
 #   • model text is written to stdout
 #   • diagnostic / tool info is written to stderr (not stdout)
 #   • exit code 0 on success, non-zero on error
@@ -20,11 +19,6 @@ load helpers
 
 @test "02.02 --headless flag activates headless mode" {
     run bash -c 'echo "ping" | "$BIN" --headless --model mock 2>/dev/null'
-    [ "${status}" -eq 0 ]
-}
-
-@test "02.03 --file flag activates headless mode and exits 0" {
-    run "${BIN}" --headless --model mock --file "${FIXTURES}/plan.md" 2>/dev/null
     [ "${status}" -eq 0 ]
 }
 
@@ -76,27 +70,6 @@ load helpers
 @test "02.11 output is non-empty on success" {
     run bash -c 'echo "ping" | "$BIN" --headless --model mock 2>/dev/null'
     [ -n "${output}" ]
-}
-
-# ── File input ────────────────────────────────────────────────────────────────
-
-@test "02.12 file input processes all markdown steps" {
-    run bash -c '"$BIN" --headless --model mock --file "$FIXTURES/plan.md" 2>/dev/null'
-    [ "${status}" -eq 0 ]
-    [ -n "${output}" ]
-}
-
-@test "02.13 nonexistent file exits non-zero" {
-    run "${BIN}" --headless --model mock --file /no/such/file.md 2>/dev/null
-    [ "${status}" -ne 0 ]
-}
-
-@test "02.14 three-step markdown file produces three responses" {
-    # Each H2 section is a separate step; all three should be processed.
-    run bash -c '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md" 2>/dev/null'
-    [ "${status}" -eq 0 ]
-    # Should mention "complete" from at least one step reply
-    assert_output_contains "complete"
 }
 
 # ── Empty/minimal input ───────────────────────────────────────────────────────

@@ -214,47 +214,21 @@ sven --output-format compact \
 
 ---
 
-## Your first conversation file
+## Continue a conversation
 
-A conversation file is a plain markdown file that sven reads, executes, and
-writes back to. It is a great way to iterate on a task across multiple sessions
-without losing context.
-
-Create a file called `work.md`:
-
-```markdown
-# My Project Analysis
-
-## User
-Describe the overall structure of this project.
-```
-
-Run sven on it:
+Headless output is a conversation in plain markdown: `## User` and `## Sven`
+sections. Save it, add a follow-up, and pipe it into the next run; sven loads
+the history and answers only the new question:
 
 ```sh
-sven --headless --file work.md
+sven --headless "Describe the overall structure of this project." > work.md
+
+sven --headless --stdin "Which files have the most technical debt?" < work.md
 ```
 
-Without `--headless`, `sven --file work.md` from a terminal opens the TUI with the
-file's steps queued for you to review and send. With `--headless`, sven reads the
-`## User` section, executes it, and writes the exchange - your message and the
-answer as a new `## Sven` section - to stdout. The file itself is not changed.
-Redirect the output to keep the answer, add a follow-up, and
-run it again:
-
-```sh
-sven --file work.md > work.answered.md   # stdout is redirected, so this is headless
-
-# Append a follow-up question
-printf '\n## User\nWhich files have the most technical debt?\n' >> work.answered.md
-
-# Run again - sven loads the history and answers only the new question
-sven --file work.answered.md
-```
-
-A file with `## User` / `## Sven` sections is recognised as a conversation; no
-flag is needed. To keep one session across runs without juggling files, use
-`--trace session.json`.
+A file that ends in an unanswered `## User` section is answered as it is:
+`sven --headless < work.md`. To keep one session across runs without juggling
+files, use `--trace session.json`.
 
 ---
 
@@ -276,43 +250,6 @@ sven "Implement the caching layer we just designed."
 By default every call a mode permits runs without asking. Start the TUI with
 `sven --approval manual` to approve each call that is not read-only. See
 [Agents and modes](../concepts/agents.md).
-
----
-
-## Workflow files
-
-For multi-step tasks, write a markdown workflow file.  Each `##` heading is a
-step (user message).  The first `#` H1 heading is the conversation title, and
-any text before the first `##` is appended to the agent system prompt:
-
-```markdown
-# Code Review
-
-Automated review workflow. Be concise and cite file/line numbers.
-
-## Understand the change
-<!-- sven: mode=research -->
-Read the most recently modified files and summarise what changed.
-
-## Review for issues
-Identify bugs, security issues, and style violations.
-
-## Write review
-Produce a constructive code review.
-```
-
-Run it:
-
-```sh
-sven --headless --file review.md
-```
-
-Output is valid conversation markdown that can be piped or loaded later:
-
-```sh
-# Pipe into another instance for follow-up analysis
-sven --file review.md | sven --stdin "Summarise the main findings in one sentence."
-```
 
 ---
 
@@ -371,7 +308,7 @@ sven list-models
 - [User Guide](../guides/interactive.md) - full details on the TUI, modes, tools, and
   conversation management
 - [CI and Pipelines](../guides/headless.md) - run sven in scripts and automated
-  workflows, with workflow file format reference, output formats, timeouts,
+  jobs, with output formats, timeouts,
   artifacts, and CI integration guides
 - [Configuration](../reference/configuration.md) - change the model, set defaults, and
   tune behaviour

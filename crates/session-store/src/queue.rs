@@ -3,33 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::VecDeque;
 
-/// Per-step configuration parsed from inline `<!-- sven: ... -->` HTML comments.
-#[derive(Debug, Clone, Default)]
-pub struct StepOptions {
-    /// Override agent mode for this step (e.g. "research", "plan", "agent")
-    pub mode: Option<String>,
-    /// Override provider for this step (e.g. "anthropic", "openai").
-    /// Combined with `model` to route the step to the correct backend.
-    pub provider: Option<String>,
-    /// Override model for this step (e.g. "gpt-4o").
-    /// Write `model=claude-sonnet-4-5` together with `provider=anthropic`, OR
-    /// use the compound form `model=anthropic/claude-sonnet-4-5` on its own.
-    pub model: Option<String>,
-    /// Step-level timeout in seconds (overrides the runner default)
-    pub timeout_secs: Option<u64>,
-    /// Optional cache key - if set, a matching cached result is reused
-    pub cache_key: Option<String>,
-}
-
 /// A single step / message to be sent to the agent.
 #[derive(Debug, Clone)]
 pub struct Step {
-    /// Optional heading label extracted from a `##` section
-    pub label: Option<String>,
     /// The actual content of the step
     pub content: String,
-    /// Per-step configuration parsed from `<!-- sven: ... -->` comments
-    pub options: StepOptions,
 }
 
 /// A queue of steps that are delivered to the agent one at a time.
@@ -77,17 +55,7 @@ mod tests {
 
     fn step(content: &str) -> Step {
         Step {
-            label: None,
             content: content.into(),
-            options: StepOptions::default(),
-        }
-    }
-
-    fn labelled(label: &str, content: &str) -> Step {
-        Step {
-            label: Some(label.into()),
-            content: content.into(),
-            options: StepOptions::default(),
         }
     }
 
@@ -136,19 +104,10 @@ mod tests {
 
     #[test]
     fn from_vec_preserves_order() {
-        let steps = vec![step("x"), labelled("L", "y"), step("z")];
+        let steps = vec![step("x"), step("y"), step("z")];
         let mut q = StepQueue::from(steps);
         assert_eq!(q.pop().unwrap().content, "x");
-        let l = q.pop().unwrap();
-        assert_eq!(l.label.as_deref(), Some("L"));
+        assert_eq!(q.pop().unwrap().content, "y");
         assert_eq!(q.pop().unwrap().content, "z");
-    }
-
-    #[test]
-    fn labels_are_preserved() {
-        let mut q = StepQueue::from(vec![labelled("My Step", "do it")]);
-        let s = q.pop().unwrap();
-        assert_eq!(s.label.as_deref(), Some("My Step"));
-        assert_eq!(s.content, "do it");
     }
 }

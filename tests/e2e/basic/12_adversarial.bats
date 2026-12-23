@@ -10,7 +10,6 @@
 #   • CLI argument fuzzing: long values, unknown modes, bad file paths
 #   • Binary content on stdin
 #   • Repeated flags
-#   • Workflow files that are directories or named pipes
 #
 # In every case the invariant is: sven must NOT crash (SIGSEGV/SIGABRT) and
 # must NOT hang beyond a reasonable timeout.  Exit code and error message
@@ -223,19 +222,6 @@ EOF
     [ "${status}" -ne 137 ]
 }
 
-@test "12.13 --file pointing to a directory exits non-zero" {
-    run timeout 15 bash -c '"$BIN" --headless --model mock --file /tmp 2>&1'
-    [ "${status}" -ne 0 ]
-    [ "${status}" -ne 137 ]
-}
-
-@test "12.14 --file pointing to nonexistent path exits non-zero with message" {
-    run timeout 15 bash -c '"$BIN" --headless --model mock --file /tmp/sven_adv_no_such_file_zzz.md 2>&1'
-    [ "${status}" -ne 0 ]
-    [ "${status}" -ne 137 ]
-    assert_output_contains "sven_adv_no_such_file_zzz"
-}
-
 @test "12.15 binary content on stdin does not crash" {
     run timeout 15 bash -c 'dd if=/dev/urandom bs=1024 count=1 2>/dev/null | "$BIN" --headless --model mock 2>&1'
     # Must not be killed by SIGKILL (137) or SIGSEGV (139).
@@ -245,84 +231,6 @@ EOF
 
 @test "12.16 stdin with only NUL bytes exits gracefully" {
     run timeout 15 bash -c 'printf "\x00\x00\x00" | "$BIN" --headless --model mock 2>&1'
-    [ "${status}" -ne 137 ]
-    [ "${status}" -ne 139 ]
-}
-
-@test "12.17 workflow file with very deeply nested YAML frontmatter is handled" {
-    local tmpfile
-    tmpfile="$(mktemp /tmp/sven_adv_nested_XXXXXX.md)"
-    _ADV_TMP_FILES+=("${tmpfile}")
-    {
-        echo "---"
-        echo "vars:"
-        for i in $(seq 1 100); do
-            printf '  key_%d: value_%d\n' "$i" "$i"
-        done
-        echo "---"
-        echo ""
-        echo "## Step"
-        echo "ping"
-    } > "${tmpfile}"
-    run timeout 15 bash -c '"$BIN" --headless --model mock --file "'"${tmpfile}"'" 2>&1'
-    [ "${status}" -ne 137 ]
-    [ "${status}" -ne 139 ]
-}
-
-@test "12.18 workflow file with 10000 markdown headings is handled" {
-    local tmpfile
-    tmpfile="$(mktemp /tmp/sven_adv_headings_XXXXXX.md)"
-    _ADV_TMP_FILES+=("${tmpfile}")
-    {
-        printf '## Step\nping\n'
-        python3 -c "
-for i in range(10000):
-    print(f'## Heading {i}')
-    print('Some content here.')
-"
-    } > "${tmpfile}"
-    run timeout 30 bash -c '"$BIN" --headless --model mock --file "'"${tmpfile}"'" 2>&1'
-    [ "${status}" -ne 137 ]
-    [ "${status}" -ne 139 ]
-}
-
-@test "12.19 --file pointing to /dev/null exits gracefully without hang" {
-    run timeout 10 bash -c '"$BIN" --headless --model mock --file /dev/null 2>&1'
-    # /dev/null is a valid file but empty - sven should not hang.
-    [ "${status}" -ne 137 ]
-    [ "${status}" -ne 139 ]
-}
-
-@test "12.20 named pipe as --file does not hang past timeout" {
-    local fifo
-    fifo="$(mktemp -u /tmp/sven_adv_fifo_XXXXXX)"
-    mkfifo "${fifo}"
-    _ADV_TMP_FILES+=("${fifo}")
-    # Write to the pipe in the background, then run sven.
-    printf '## Step\nping\n' > "${fifo}" &
-    local writer_pid=$!
-    run timeout 15 bash -c '"$BIN" --headless --model mock --file "'"${fifo}"'" 2>&1'
-    wait "${writer_pid}" 2>/dev/null || true
-    [ "${status}" -ne 137 ]
-}
-
-@test "12.21 mixed CRLF and LF in workflow file does not crash" {
-    local tmpfile
-    tmpfile="$(mktemp /tmp/sven_adv_crlf_XXXXXX.md)"
-    _ADV_TMP_FILES+=("${tmpfile}")
-    printf '## Step\r\nping\r\n' > "${tmpfile}"
-    run timeout 15 bash -c '"$BIN" --headless --model mock --file "'"${tmpfile}"'" 2>&1'
-    [ "${status}" -ne 137 ]
-    [ "${status}" -ne 139 ]
-}
-
-@test "12.22 UTF-8 BOM at start of workflow file is handled gracefully" {
-    local tmpfile
-    tmpfile="$(mktemp /tmp/sven_adv_bom_XXXXXX.md)"
-    _ADV_TMP_FILES+=("${tmpfile}")
-    # Write UTF-8 BOM (EF BB BF) followed by valid markdown.
-    printf '\xef\xbb\xbf## Step\nping\n' > "${tmpfile}"
-    run timeout 15 bash -c '"$BIN" --headless --model mock --file "'"${tmpfile}"'" 2>&1'
     [ "${status}" -ne 137 ]
     [ "${status}" -ne 139 ]
 }

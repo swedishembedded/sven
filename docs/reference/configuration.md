@@ -345,7 +345,7 @@ agent:
   # See guides/run-profiles.md. `--profile` overrides it.
   profile: default
 
-  # Wall-clock limit of one headless workflow step, in seconds (0 = no limit).
+  # Wall-clock limit of one headless step, in seconds (0 = no limit).
   max_step_timeout_secs: 0
 
   # Wall-clock limit of a whole headless run, in seconds (0 = no limit).
@@ -802,7 +802,7 @@ Controls the agent's autonomy and defaults.
 | `no_progress_timeout_secs` | `600` | Seconds of silence in real output, once it has started, before the turn fails; keepalives do not count |
 | `transient_retries` | `3` | Times a model call that failed for a reason that may pass (dropped connection, busy or rate-limited server, a generation that hung) is asked again before the turn ends with an error. `0` ends the turn at the first such failure, for an application that retries on its own |
 | `transient_retry_delay_ms` | `5000` | Pause before the first such repeat; each next pause is three times longer |
-| `max_step_timeout_secs` | `0` | Wall-clock limit of one headless workflow step; `0` = no limit. `--step-timeout` overrides it |
+| `max_step_timeout_secs` | `0` | Wall-clock limit of one headless step; `0` = no limit. `--step-timeout` overrides it |
 | `max_run_timeout_secs` | `14400` (4 hours) | Wall-clock limit of a whole headless run, covering every wait in it: model, tools, approvals and questions. The run ends with exit code `124`. `0` = no limit. `--run-timeout` overrides it; see [CI pipeline](../guides/headless.md#timeouts). While a limit applies, each model request ends with a line stating the minutes used and left |
 | `child_run_timeout_secs` | `3600` | Wall-clock budget of each child agent run (a harness child, a `task` sub-agent); the child is stopped when it runs out. `0` = no limit |
 | `profile` | `default` | `compact` sends a fixed short system prompt and the compact definitions of `read_file`, `write_file` and `shell`, with no other built-in tool, no MCP server and no skills, memory or project knowledge, and records `compact/3` in the trajectory; see [Run profiles](../guides/run-profiles.md). `--profile` overrides it |

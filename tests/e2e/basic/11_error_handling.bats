@@ -8,7 +8,6 @@
 #     and never asks for an environment variable: keys are not read from it
 #   • Errors go to stderr; stdout remains clean
 #   • Exit code is non-zero on all hard failures
-#   • Missing --file path exits non-zero with a descriptive message
 #   • Unknown --model provider exits non-zero
 #
 # helpers.bash points the configuration and runtime directories at empty ones,
@@ -70,32 +69,6 @@ load helpers
     [[ "${output}" != *"export"* ]]
 }
 
-# ── Missing --file path ───────────────────────────────────────────────────────
-
-@test "11.08 --file pointing to nonexistent path exits non-zero" {
-    run "${BIN}" --headless --model mock \
-        --file /tmp/sven_bats_no_such_file_xyz_99.md 2>/dev/null
-    [ "${status}" -ne 0 ]
-}
-
-@test "11.09 --file nonexistent path error mentions the file path" {
-    run "${BIN}" --headless --model mock \
-        --file /tmp/sven_bats_no_such_file_xyz_99.md 2>&1
-    [ "${status}" -ne 0 ]
-    assert_output_contains "sven_bats_no_such_file_xyz_99"
-}
-
-@test "11.10 --file nonexistent path error is on stderr" {
-    local stderr_file stdout_file
-    stderr_file="$(mktemp)"
-    stdout_file="$(mktemp)"
-    "${BIN}" --headless --model mock \
-        --file /tmp/sven_bats_no_such_file_xyz_99.md \
-        >"${stdout_file}" 2>"${stderr_file}" || true
-    grep -q "sven_bats_no_such_file_xyz_99" "${stderr_file}"
-    rm -f "${stderr_file}" "${stdout_file}"
-}
-
 # ── Invalid --mode value ──────────────────────────────────────────────────────
 
 @test "11.11 invalid --mode value exits non-zero" {
@@ -122,17 +95,10 @@ load helpers
     assert_output_contains "tui:"
 }
 
-# ── sven validate subcommand (from 06_headless_enhancements.bats): error exit ─
-
-@test "11.14 validate with missing --file exits non-zero" {
-    run "${BIN}" validate --file /tmp/sven_bats_validate_no_such_file_xyz.md 2>/dev/null
-    [ "${status}" -ne 0 ]
-}
-
 # ── Empty stdin handling ──────────────────────────────────────────────────────
 
 @test "11.15 empty stdin in headless mode completes without hanging" {
-    # An empty workflow has nothing to run - sven must not hang and must exit.
+    # An empty prompt has nothing to run - sven must not hang and must exit.
     run timeout 10 bash -c 'echo "" | "$BIN" --headless --model mock 2>/dev/null'
     # status 124 means timeout killed the process (hang detected).
     [ "${status}" -ne 124 ]

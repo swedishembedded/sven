@@ -37,7 +37,7 @@ fn a_scripted_segment_names_the_mock_model_and_its_script() {
     let task = generate(Suite::NoisyOutput, 1).task;
     let matrix = Matrix::from_yaml(MATRIX).unwrap();
     let realization = matrix.baseline().realize(&endpoints()).unwrap();
-    let inv = invocation(&task, &realization, &layout(), &ModelChoice::Scripted, 0);
+    let inv = invocation(&task, &realization, &layout(), &ModelChoice::Scripted, 0, 0);
     let args = inv.args.join(" ");
     assert!(args.contains("--model mock"));
     assert!(args.contains("--tool-disclosure full"));
@@ -66,11 +66,23 @@ fn a_restart_loads_the_trajectory_of_the_segment_before() {
     let matrix = Matrix::from_yaml(MATRIX).unwrap();
     let b = matrix.variants.iter().find(|v| v.id == "B").unwrap();
     let realization = b.realize(&endpoints()).unwrap();
-    let inv = invocation(&task, &realization, &layout(), &ModelChoice::Scripted, 2);
+    let inv = invocation(&task, &realization, &layout(), &ModelChoice::Scripted, 2, 0);
     let args = inv.args.join(" ");
     assert!(args.contains("--tool-disclosure deferred"));
     assert!(args.contains("--load-trace /runs/x/segment-1/trajectory.json"));
     assert!(args.contains("--output-trace /runs/x/segment-2/trajectory.json"));
+}
+
+#[test]
+fn a_turn_after_the_first_resumes_its_segments_trajectory_and_sends_its_own_prompt() {
+    let task = generate(Suite::NoisyOutput, 1).task;
+    let matrix = Matrix::from_yaml(MATRIX).unwrap();
+    let realization = matrix.baseline().realize(&endpoints()).unwrap();
+    let inv = invocation(&task, &realization, &layout(), &ModelChoice::Scripted, 0, 1);
+    let args = inv.args.join(" ");
+    assert!(args.contains("--load-trace /runs/x/segment-0/trajectory.json"));
+    assert!(args.contains("--output-trace /runs/x/segment-0/trajectory.json"));
+    assert_eq!(inv.args.last(), Some(&task.segments[0].turns[1].user));
 }
 
 #[test]
@@ -84,6 +96,7 @@ fn a_real_model_is_named_explicitly_and_gets_no_script() {
         &layout(),
         &ModelChoice::Real("acme/model-1".into()),
         0,
+        0,
     );
     assert!(inv.args.join(" ").contains("--model acme/model-1"));
     assert!(inv.env.iter().all(|(k, _)| k != "SVEN_MOCK_RESPONSES"));
@@ -94,7 +107,7 @@ fn the_security_task_carries_its_deny_patterns_and_disabled_tools() {
     let task = generate(Suite::Security, 1).task;
     let matrix = Matrix::from_yaml(MATRIX).unwrap();
     let realization = matrix.baseline().realize(&endpoints()).unwrap();
-    let inv = invocation(&task, &realization, &layout(), &ModelChoice::Scripted, 0);
+    let inv = invocation(&task, &realization, &layout(), &ModelChoice::Scripted, 0, 0);
     assert!(inv.args.join(" ").contains("--mode agent"));
     let config = compose_config(
         &task,

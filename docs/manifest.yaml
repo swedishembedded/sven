@@ -23,7 +23,6 @@ navigation:
         description: "Watch a headless run from another terminal or a program, send it a correction while it works and leave; the run goes on and records it."
       - source: docs/guides/goals.md
         description: "Give a session a goal it keeps working toward on its own, decided by a check you trust, until it is met, blocked or out of turns."
-      - docs/guides/workflows.md
       - docs/guides/pipe-composition.md
       - source: docs/guides/debugging.md
         description: "Let sven debug embedded hardware over GDB: start a debug server, set breakpoints and read memory and registers on the target."

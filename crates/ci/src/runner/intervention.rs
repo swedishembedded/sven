@@ -13,7 +13,7 @@
 //!
 //! A message sent while a turn runs steers it: the turn takes it at its next
 //! safe point (`Steered`). One the turn ends without taking, and one sent
-//! between turns, is the run's next message, ahead of the workflow's
+//! between turns, is the run's next message, ahead of the
 //! remaining steps. The run ends only when no message waits.
 //!
 //! Each such user step carries `extra.sven.origin: "human"` and
@@ -181,18 +181,14 @@ impl Interventions {
         }
     }
 
-    /// The run's next step: a person's message first, then the workflow's.
+    /// The run's next step: a person's message first, then the queue's.
     /// `None` ends the run, which happens only when no message waits; from
     /// then on the socket refuses messages.
     pub(super) fn next_step(&mut self, queue: &mut StepQueue) -> Option<(Step, Option<Mark>)> {
         loop {
             self.take_waiting();
             if let Some(sent) = self.next.pop_front() {
-                let step = Step {
-                    label: None,
-                    content: sent.text,
-                    options: Default::default(),
-                };
+                let step = Step { content: sent.text };
                 let mark = Mark {
                     delivery: "message",
                     sent_at: vec![sent.sent_at],
@@ -293,7 +289,7 @@ mod tests {
     }
 
     /// A message the turn never took is the next message, ahead of the
-    /// workflow's steps, and marked as the person's.
+    /// queued steps, and marked as the person's.
     #[tokio::test]
     async fn a_message_the_turn_never_took_is_sent_next() {
         let session = ServedSession {
@@ -306,9 +302,7 @@ mod tests {
         interventions.in_flight.push_back(sent("use main"));
         interventions.turn_ended();
         let mut queue = StepQueue::from(vec![Step {
-            label: None,
-            content: "the workflow's next step".into(),
-            options: Default::default(),
+            content: "the queued next step".into(),
         }]);
 
         let (step, mark) = interventions.next_step(&mut queue).unwrap();
@@ -323,7 +317,7 @@ mod tests {
         let (step, mark) = interventions.next_step(&mut queue).unwrap();
         assert_eq!(
             (step.content.as_str(), mark),
-            ("the workflow's next step", None)
+            ("the queued next step", None)
         );
         assert!(interventions.next_step(&mut queue).is_none());
     }

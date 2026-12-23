@@ -59,7 +59,6 @@ pub struct FrontendOptions {
     pub trace_path: Option<PathBuf>,
     /// Load-only ATIF trace path (`--load-trace`).
     pub load_trace_path: Option<PathBuf>,
-    pub initial_queue: Vec<QueuedMessage>,
     /// Load an existing YAML chat document to resume the conversation.
     pub chat_path: Option<PathBuf>,
     /// Save the chat to this YAML path after each turn.
@@ -75,7 +74,6 @@ impl Default for FrontendOptions {
             model_override: None,
             trace_path: None,
             load_trace_path: None,
-            initial_queue: vec![],
             chat_path: None,
             output_chat_path: None,
         }

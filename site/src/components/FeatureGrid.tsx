@@ -35,12 +35,6 @@ const FEATURES: Feature[] = [
   },
   {
     icon: <WorkflowIcon />,
-    title: 'Markdown Workflows',
-    description:
-      'Write multi-step automation in plain Markdown. H2 headings become steps, YAML frontmatter controls behavior, and template variables make workflows reusable. Version-control your process.',
-  },
-  {
-    icon: <WorkflowIcon />,
     title: 'Verified Harnesses',
     href: '/harnesses',
     description:

@@ -59,7 +59,7 @@ sys.exit(0 if any(wanted in text for text in sent) else 1)
 
 @test "25.05 --goal-turns and --goal-check wrongly used are refused before anything runs" {
     for args in "--goal-turns 0" "--goal-turns 501" "--goal-turns x" "--goal-check true" \
-                "--goal-turns 3 --goal-check ' '" "--goal-turns 3 --dry-run"; do
+                "--goal-turns 3 --goal-check ' '" "--goal-turns 3 --artifacts-dir /tmp/sven_bats_goal_artifacts"; do
         run bash -c 'echo "tidy the readme" | "$BIN" --headless --model mock '"${args}"' 2>&1'
         [ "${status}" -eq 2 ] || { echo "${args}: ${status}: ${output}"; return 1; }
         refute_output_contains "[sven:goal]"

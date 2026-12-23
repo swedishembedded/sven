@@ -51,6 +51,23 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   model with `Engine::evaluate`; every task is reported in order (passed, failed, stopped or unable to run) with its
   trajectory, so an embedding application compares successive checkpoints on the same tasks.
 
+### Removed
+
+- **BREAKING**: Markdown workflow files are removed, with no replacement and no compatibility shim. `--file`/`-f`
+  (a workflow file, a saved conversation or an ATIF `.json` as `--load-trace`), `--var`, `--dry-run` and
+  `sven validate` are gone, and with them the YAML frontmatter, the `##` step headings, the preamble, the
+  `<!-- sven: ... -->` per-step directives (`mode`, `provider`, `model`, `timeout`, `cache_key`), `{{key}}` templates
+  and the `.sven/cache` step cache. A task is a prompt: the positional argument, or stdin (`sven --headless < task.md`);
+  `--load-trace` and `--trace` continue a saved session, and a conversation piped on stdin is still history.
+  `sven_session_store` no longer exports `parse_workflow`, `parse_frontmatter`, `ParsedWorkflow`, `WorkflowMetadata`
+  or `StepOptions`; `Step` holds only its content, and `sven_ci::CiOptions` loses `input_from_file`, `vars` and
+  `dry_run`. Headless exit code `3` (tool errors in a workflow-file run) no longer exists (`EXIT_TOOL_WARNINGS`
+  is removed; a single-prompt run always exited `0` there), `[sven:step:*]` lines carry no `label=`, a run no
+  longer prints a `# title` heading, and the `--artifacts-dir` step files are named `NN-step.md`. The GitHub action
+  takes `prompt-file` instead of `workflow-file` and loses `dry-run` and `vars`. The terminal no longer queues a
+  workflow's steps (`AppOptions::initial_queue`, `FrontendOptions::initial_queue` are removed). The harness
+  workflow language (`sven harness`) is a different feature and is unchanged.
+
 ### Fixed
 
 - An editor is offered the slash commands before any conversation is open also when the host was running before the

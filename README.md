@@ -14,8 +14,7 @@ surface.
 
 Give sven a task in plain English. It reads your code, runs commands, writes
 files, searches the web, and delegates subtasks to sub-agents - all
-autonomously, all in your terminal - or headless in CI, driven by markdown
-workflow files.
+autonomously, all in your terminal - or headless in CI.
 
 ## Three projects, one stack
 
@@ -38,7 +37,7 @@ lists them in order.
 
 - [Installation](docs/getting-started/installation.md) and [Quick start](docs/getting-started/quickstart.md)
 - Guides: [interactive use](docs/guides/interactive.md), [headless and CI](docs/guides/headless.md),
-  [workflow files](docs/guides/workflows.md), [GDB debugging](docs/guides/debugging.md), [harnesses](docs/guides/harnesses.md)
+  [GDB debugging](docs/guides/debugging.md), [harnesses](docs/guides/harnesses.md)
 - Concepts: [agents and modes](docs/concepts/agents.md), [state machines](docs/concepts/state-machines.md),
   [memory](docs/concepts/memory.md)
 - Reference: [command line](docs/reference/cli.md), [configuration](docs/reference/configuration.md),
@@ -51,7 +50,7 @@ lists them in order.
   machine; the model proposes actions and never drives execution. The TUI,
   headless runs, ACP and MCP all drive the same kernel.
 - **Interactive and headless.** A keyboard-driven terminal UI, or stdin and
-  Markdown workflow files in CI, pipeable into one another.
+  piped prompts in CI, pipeable into one another.
 - **Modes.** `agent` (default), `research` and `plan`; see
   [Agents and modes](docs/concepts/agents.md) for what each may do and how
   approvals apply.
@@ -107,7 +106,7 @@ sven doctor provider                  # can sven reach a model?
 sven                                  # interactive TUI
 sven "Summarise the project"          # TUI working on the prompt
 sven --headless "Summarise the project"   # one-shot, headless
-sven --headless --file plan.md        # multi-step workflow file
+git diff | sven --headless --stdin "Review this diff"   # data on stdin, task as the prompt
 ```
 
 sven also runs on a local model with brain (below), or on a key of your own:

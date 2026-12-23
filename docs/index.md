@@ -13,7 +13,7 @@ It runs in two ways:
   the agent, watch it work, and steer it mid-task.
 - **Headless**: an explicitly requested unattended run (`--headless`, or a
   `PROMPT` given with it) runs without the interface, writes text to standard
-  output, and exits. This fits shell scripts, CI pipelines and workflow files.
+  output, and exits. This fits shell scripts, CI pipelines.
 
 Both use the same agent core, so a task you develop interactively runs unattended
 unchanged.
@@ -25,7 +25,7 @@ unchanged.
 - Analyse an unfamiliar codebase and summarise it
 - Implement, refactor and test code from a description
 - Review a diff and suggest changes
-- Run multi-step workflow files in CI
+- Run unattended in CI and scripts, with output a pipeline can act on
 - Debug embedded targets through GDB tools: start a GDB server, connect to a
   device, set breakpoints and inspect memory and variables
 - Split work across sub-agents inside a session (`task`)
@@ -101,7 +101,7 @@ For the design, see the [HSM architecture](internals/hsm-architecture.md) and
 
 - **[Installation](getting-started/installation.md)** and **[Quick start](getting-started/quickstart.md)**: get sven running and complete a first session
 - **[Interactive use](guides/interactive.md)**: the terminal interface, sessions and slash commands
-- **[Headless and CI](guides/headless.md)** and **[Workflow files](guides/workflows.md)**: run sven in scripts and pipelines
+- **[Headless and CI](guides/headless.md)**: run sven in scripts and pipelines
 - **[Harnesses](guides/harnesses.md)**: write an agent as a YAML program with the checks that decide success
 - **[Agents and modes](concepts/agents.md)**: what each mode may do and how approvals apply
 - **[Configuration](reference/configuration.md)**, **[Providers](reference/providers.md)** and **[Tools](reference/tools.md)**: the reference

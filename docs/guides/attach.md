@@ -49,7 +49,7 @@ answer. Each line you type is sent as your message:
   point (after the tool calls in flight, before its next model request) and
   goes on with it. It appears in the conversation as `user: ...` once taken.
 - When no turn runs, or the turn ends before taking it, it is the run's next
-  message, answered before the rest of a workflow's steps.
+  message, answered next.
 
 Ctrl-C or the end of input (Ctrl-D) detaches; the run goes on. When the run
 ends, `sven attach` says so and exits.

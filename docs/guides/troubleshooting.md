@@ -216,14 +216,12 @@ sven runs headless only when you ask for one: `--headless` is passed, or
 `--stdin` (which always runs unattended, because it asks for input on top of
 the prompt). A PROMPT, piped stdin and piped stdout never make a run headless
 on their own: they open the TUI. Scripts that pipe a task and now get the TUI
-instead of an answer need `--headless`. The other surprise is `--file`, which
-on its own queues the workflow's steps in the TUI:
+instead of an answer need `--headless`:
 
 ```sh
 sven --headless "my task"        # headless - explicit flag asked for
 echo "my task" | sven --headless # headless - explicit flag asked for
-sven --headless --file plan.md   # headless - explicit flag needed here
-sven --file plan.md              # opens the TUI with the steps queued
+echo "my task" | sven            # opens the TUI with the task queued
 ```
 
 To also suppress conversation-format markdown and get only the agent's plain
@@ -247,8 +245,7 @@ table:
 |------|---------|
 | `0` | Success |
 | `1` | The agent run failed |
-| `2` | Invalid workflow, arguments or input |
-| `3` | The run completed, but at least one tool call returned an error |
+| `2` | Invalid arguments or input |
 | `4` | The `--max-tokens` budget was exhausted |
 | `5` | A question is parked waiting for a human answer (see `sven questions`) |
 | `124` | A step or run timeout expired |
@@ -257,7 +254,7 @@ table:
 Add `--verbose` to get more detail:
 
 ```sh
-sven --file plan.md --verbose 2>&1 | less
+sven --headless "my task" --verbose 2>&1 | less
 ```
 
 ---
@@ -312,16 +309,16 @@ If you see path-related failures:
 3. Confirm the injected root with verbose output:
 
 ```bash
-sven --file workflow.md -v 2>&1 | grep "Project Context"
+sven --headless "my task" -v 2>&1 | grep "Project Context"
 ```
 
-### Workflow hangs and never finishes
+### A headless run hangs and never finishes
 
 A headless run ends after `agent.max_run_timeout_secs` (four hours by default)
 even if nothing else bounds it. Lower the limits to fail sooner:
 
 ```bash
-sven --file workflow.md --step-timeout 300 --run-timeout 1800
+sven --headless "my task" --step-timeout 300 --run-timeout 1800
 ```
 
 Or set defaults in `~/.config/sven/config.yaml`:
@@ -348,23 +345,6 @@ resume a session saved by the TUI:
 sven chats          # list saved sessions
 sven --resume <id>  # resume in the TUI, or headless with an explicit id
 ```
-
-### Validate a workflow file before running
-
-```bash
-sven validate --file workflow.md
-```
-
-This parses the frontmatter, counts steps, and checks inline step options
-without calling the model.
-
-### Dry-run to preview what will execute
-
-```bash
-sven --file workflow.md --dry-run
-```
-
-Prints each step label, mode, and timeout without running anything.
 
 ### Exit code 130 (interrupted)
 
@@ -396,7 +376,7 @@ trajectory of a headless run for debugging, use `--output-trace` (writes a singl
 ATIF trajectory document):
 
 ```sh
-sven --file workflow.md --output-trace trace.json
+sven --headless "my task" --output-trace trace.json
 jq . trace.json | less
 ```
 
@@ -505,7 +485,7 @@ so they do not mix with pipeline output:
 
 ```sh
 sven -v "explain this error"
-sven -vv --file plan.md 2>debug.log
+sven -vv --headless "my task" 2>debug.log
 ```
 
 ### View the resolved configuration

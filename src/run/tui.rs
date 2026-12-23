@@ -6,9 +6,7 @@ use anyhow::Context;
 
 use crate::cli::Cli;
 use sven_frontend::Settings;
-use sven_session_store::{parse_frontmatter, parse_workflow};
-use sven_tui::{App, AppOptions, ModelDirective, QueuedMessage};
-use sven_vocab::AgentMode;
+use sven_tui::{App, AppOptions};
 
 /// Whether the Kitty keyboard-enhancement flags were actually pushed for this
 /// run. Push/Pop is a per-terminal *stack*: pushing unconditionally (without
@@ -189,68 +187,6 @@ pub(crate) async fn run_tui(
         std::process::exit(1);
     });
 
-    // ── Load workflow into initial TUI queue ─────────────────────────────────
-    // If --file points to a markdown workflow, parse the steps and push them
-    // into the TUI queue so the user can review them before they are sent.
-    // The file must NOT be an ATIF trace document; that's handled via --load-trace.
-    let file_is_trace = cli
-        .file
-        .as_ref()
-        .and_then(|p| p.extension())
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("json"))
-        .unwrap_or(false);
-
-    let initial_queue: Vec<QueuedMessage> = if let Some(path) = &cli.file {
-        if !file_is_trace {
-            match std::fs::read_to_string(path) {
-                Ok(content) => {
-                    let (fm, body) = parse_frontmatter(&content);
-                    let _ = fm; // Frontmatter used by runner, not TUI queue loader
-                    let config_ref = &settings.runtime;
-                    let mut wf = parse_workflow(body);
-                    let mut q = Vec::new();
-                    while let Some(step) = wf.steps.pop() {
-                        // Resolve per-step model string into a ModelDirective
-                        let model_transition = step.options.model.as_deref().map(|name| {
-                            let cfg = config_ref.resolve_model(name);
-                            ModelDirective::SwitchTo(Box::new(cfg))
-                        });
-                        // Resolve per-step mode string into an AgentMode
-                        let mode_transition = step.options.mode.as_deref().and_then(|name| {
-                            AgentMode::parse(name)
-                                .map_err(|refusal| {
-                                    eprintln!(
-                                        "[sven:warn] Workflow step {:?}: {refusal}; \
-                                         continuing with the current mode",
-                                        step.label.as_deref().unwrap_or("(unlabelled)")
-                                    );
-                                })
-                                .ok()
-                        });
-                        q.push(QueuedMessage {
-                            content: step.content,
-                            model_transition,
-                            mode_transition,
-                        });
-                    }
-                    q
-                }
-                Err(e) => {
-                    eprintln!(
-                        "[sven:warn] Could not read workflow file {}: {e}",
-                        path.display()
-                    );
-                    Vec::new()
-                }
-            }
-        } else {
-            Vec::new()
-        }
-    } else {
-        Vec::new()
-    };
-
     // Resolve trace paths for TUI: --load-trace feeds initial history; output
     // goes to --output-trace (or --trace which combines both). This is the
     // ONE session-persistence flag family for the TUI - loaded and saved as
@@ -283,7 +219,6 @@ pub(crate) async fn run_tui(
         model_override: cli.model,
         trace_path: trace_save_path,
         load_trace_path: trace_load_path,
-        initial_queue,
         open_resume_picker,
         agent_task,
         launch,

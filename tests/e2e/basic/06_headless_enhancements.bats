@@ -6,12 +6,8 @@
 #   • --output-format compact and json
 #   • --output-last-message
 #   • --system-prompt-file and --append-system-prompt
-#   • YAML frontmatter (title, mode, step_timeout_secs)
-#   • Per-step options via <!-- sven: ... --> comments
-#   • Variable templating ({{key}})
 #   • --artifacts-dir (per-step and conversation files created)
 #   • Progress reporting on stderr ([sven:step:start] etc.)
-#   • sven validate subcommand and --dry-run
 #   • Exit codes (0 = success, 2 = validation error)
 #   • Git context and project context file injection (no crash, runs clean)
 
@@ -41,15 +37,6 @@ load helpers
            | "$BIN" --headless --model mock --stdin "summarize the above" 2>/dev/null'
     [ "${status}" -eq 0 ]
     [ -n "${output}" ]
-}
-
-@test "06.05 multi-step file produces ## User section for each step" {
-    run_split_output bash -c \
-        '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md"'
-    # Three steps → three ## User headings
-    local count
-    count=$(grep -c "^## User" <<< "${STDOUT_OUT}" || true)
-    [ "${count}" -ge 3 ]
 }
 
 # ── --output-format compact ───────────────────────────────────────────────────
@@ -188,148 +175,13 @@ load helpers
     rm -f "${spfile}"
 }
 
-# ── YAML frontmatter ──────────────────────────────────────────────────────────
-
-@test "06.20 workflow with frontmatter runs successfully" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
----
-title: Test Workflow
-mode: research
-step_timeout_secs: 300
----
-
-## Frontmatter test
-
-Run the frontmatter test step.
-EOF
-    run bash -c '"$BIN" --headless --model mock --file "$1" 2>/dev/null' -- "${wf}"
-    [ "${status}" -eq 0 ]
-    rm -f "${wf}"
-}
-
-@test "06.21 frontmatter title appears in conversation output" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
----
-title: My Special Workflow
----
-
-## Frontmatter test
-
-Run the test.
-EOF
-    run_split_output bash -c '"$BIN" --headless --model mock --file "$1"' -- "${wf}"
-    [[ "${STDOUT_OUT}" == *"My Special Workflow"* ]]
-    rm -f "${wf}"
-}
-
-@test "06.22 frontmatter with vars expands template variables" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
----
-vars:
-  testvar: "variable test"
----
-
-## Template step
-
-Please run the {{testvar}} now.
-EOF
-    run_split_output bash -c '"$BIN" --headless --model mock --file "$1"' -- "${wf}"
-    [ "${EXIT_CODE}" -eq 0 ]
-    [[ "${STDOUT_OUT}" == *"substitution confirmed"* ]]
-    rm -f "${wf}"
-}
-
-# ── Per-step options ──────────────────────────────────────────────────────────
-
-@test "06.23 per-step mode comment is accepted without error" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
-## Per-step test
-<!-- sven: mode=research timeout=120 -->
-Run the per-step test now.
-EOF
-    run bash -c '"$BIN" --headless --model mock --file "$1" 2>/dev/null' -- "${wf}"
-    [ "${status}" -eq 0 ]
-    rm -f "${wf}"
-}
-
-@test "06.24 per-step comment is stripped from user message in output" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
-## Per-step test
-<!-- sven: mode=research timeout=120 -->
-Run the per-step test now.
-EOF
-    run_split_output bash -c '"$BIN" --headless --model mock --file "$1"' -- "${wf}"
-    # The HTML comment should NOT appear in the user section of the output
-    [[ "${STDOUT_OUT}" != *"<!-- sven:"* ]]
-    rm -f "${wf}"
-}
-
-# ── Variable templating (--var flag) ──────────────────────────────────────────
-
-@test "06.25 --var flag substitutes into step content" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
-## Template step
-
-Please run the {{mytest}} now.
-EOF
-    run_split_output bash -c \
-        '"$BIN" --headless --model mock --file "$1" --var mytest="variable test"' \
-        -- "${wf}"
-    [ "${EXIT_CODE}" -eq 0 ]
-    [[ "${STDOUT_OUT}" == *"substitution confirmed"* ]]
-    rm -f "${wf}"
-}
-
-@test "06.26 multiple --var flags all substituted" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
-## Step
-
-Branch {{branch}} ticket {{ticket}}: run variable test.
-EOF
-    run bash -c \
-        '"$BIN" --headless --model mock --file "$1" \
-           --var branch=main --var ticket=PROJ-1 2>/dev/null' \
-        -- "${wf}"
-    [ "${status}" -eq 0 ]
-    rm -f "${wf}"
-}
-
-@test "06.27 unknown template placeholder is preserved unchanged" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
-## Step
-Tell me about {{unknown_var}}.
-EOF
-    run_split_output bash -c \
-        '"$BIN" --headless --model mock --file "$1"' -- "${wf}"
-    # Should run without error; unknown var stays in output
-    [ "${EXIT_CODE}" -eq 0 ]
-    [[ "${STDOUT_OUT}" == *"{{unknown_var}}"* ]]
-    rm -f "${wf}"
-}
-
 # ── --artifacts-dir ───────────────────────────────────────────────────────────
 
 @test "06.28 --artifacts-dir creates the directory" {
     local artdir
     artdir="/tmp/sven_bats_$$_artifacts"
     run bash -c \
-        '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md" \
+        'echo "ping" | "$BIN" --headless --model mock \
            --artifacts-dir "$1" 2>/dev/null' \
         -- "${artdir}"
     [ "${status}" -eq 0 ]
@@ -341,7 +193,7 @@ EOF
     local artdir
     artdir="/tmp/sven_bats_$$_artifacts2"
     run bash -c \
-        '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md" \
+        'echo "ping" | "$BIN" --headless --model mock \
            --artifacts-dir "$1" 2>/dev/null' \
         -- "${artdir}"
     [ "${status}" -eq 0 ]
@@ -353,7 +205,7 @@ EOF
     local artdir
     artdir="/tmp/sven_bats_$$_artifacts3"
     run bash -c \
-        '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md" \
+        'echo "ping" | "$BIN" --headless --model mock \
            --artifacts-dir "$1" 2>/dev/null' \
         -- "${artdir}"
     [ "${status}" -eq 0 ]
@@ -368,13 +220,13 @@ EOF
 
 @test "06.31 progress [sven:step:start] appears on stderr" {
     run_split_output bash -c \
-        '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md"'
+        'echo "ping" | "$BIN" --headless --model mock'
     [[ "${STDERR_OUT}" == *"[sven:step:start]"* ]]
 }
 
 @test "06.32 progress [sven:step:complete] appears on stderr" {
     run_split_output bash -c \
-        '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md"'
+        'echo "ping" | "$BIN" --headless --model mock'
     [[ "${STDERR_OUT}" == *"[sven:step:complete]"* ]]
 }
 
@@ -392,133 +244,15 @@ EOF
 
 @test "06.35 progress does not appear on stdout" {
     run_split_output bash -c \
-        '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md"'
+        'echo "ping" | "$BIN" --headless --model mock'
     [[ "${STDOUT_OUT}" != *"[sven:step:start]"* ]]
     [[ "${STDOUT_OUT}" != *"[sven:step:complete]"* ]]
-}
-
-# ── sven validate subcommand ──────────────────────────────────────────────────
-
-@test "06.36 sven validate exits 0 for a valid workflow" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
----
-title: Valid Workflow
-mode: research
-step_timeout_secs: 120
----
-
-## Step one
-Do step one.
-
-## Step two
-Do step two.
-EOF
-    run bash -c '"$BIN" validate --file "$1" 2>/dev/null' -- "${wf}"
-    [ "${status}" -eq 0 ]
-    rm -f "${wf}"
-}
-
-@test "06.37 sven validate prints step count" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
-## Step one
-First step.
-
-## Step two
-Second step.
-EOF
-    run bash -c '"$BIN" validate --file "$1"' -- "${wf}"
-    assert_output_contains "Steps: 2"
-    rm -f "${wf}"
-}
-
-@test "06.38 sven validate shows frontmatter fields" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
----
-title: My Audit
----
-
-## Step
-Do work.
-EOF
-    run bash -c '"$BIN" validate --file "$1"' -- "${wf}"
-    assert_output_contains "Title: My Audit"
-    assert_output_contains "Frontmatter: OK"
-    rm -f "${wf}"
-}
-
-@test "06.39 sven validate shows step labels" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
-## Analyse codebase
-Read all files.
-
-## Write report
-Summarise findings.
-EOF
-    run bash -c '"$BIN" validate --file "$1"' -- "${wf}"
-    assert_output_contains "Analyse codebase"
-    assert_output_contains "Write report"
-    rm -f "${wf}"
-}
-
-@test "06.40 sven validate --file nonexistent exits non-zero" {
-    run bash -c '"$BIN" validate --file /no/such/workflow.md 2>/dev/null'
-    [ "${status}" -ne 0 ]
-}
-
-# ── --dry-run ─────────────────────────────────────────────────────────────────
-
-@test "06.41 --dry-run exits 0 without calling the model" {
-    local wf
-    wf="$(tmp_file)"
-    printf '## Step\nDo work.\n' > "${wf}"
-    run bash -c '"$BIN" --headless --model mock --file "$1" --dry-run 2>/dev/null' -- "${wf}"
-    [ "${status}" -eq 0 ]
-    rm -f "${wf}"
-}
-
-@test "06.42 --dry-run prints validation info to stderr" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
-## Step one
-Do step one.
-
-## Step two
-Do step two.
-EOF
-    run_split_output bash -c \
-        '"$BIN" --headless --model mock --file "$1" --dry-run' -- "${wf}"
-    [[ "${STDERR_OUT}" == *"dry-run"* ]]
-    rm -f "${wf}"
-}
-
-@test "06.43 --dry-run produces no stdout" {
-    local wf
-    wf="$(tmp_file)"
-    printf '## Step\nDo work.\n' > "${wf}"
-    run_split_output bash -c \
-        '"$BIN" --headless --model mock --file "$1" --dry-run' -- "${wf}"
-    [ -z "${STDOUT_OUT}" ]
-    rm -f "${wf}"
 }
 
 # ── Exit codes ────────────────────────────────────────────────────────────────
 
 @test "06.44 exit code 0 on successful single step" {
     run bash -c 'echo "ping" | "$BIN" --headless --model mock 2>/dev/null'
-    [ "${status}" -eq 0 ]
-}
-
-@test "06.45 exit code 0 on successful multi-step workflow" {
-    run bash -c '"$BIN" --headless --model mock --file "$FIXTURES/three_steps.md" 2>/dev/null'
     [ "${status}" -eq 0 ]
 }
 
@@ -629,22 +363,6 @@ assert extra['outcome'] == 'timeout', extra
     run_split_output bash -c \
         'echo "run echo the test command" | "$BIN" --headless --model mock'
     [[ "${STDOUT_OUT}" == *"## Tool Result"* ]]
-}
-
-# ── sven validate shows per-step mode/timeout hints ──────────────────────────
-
-@test "06.55 validate shows per-step mode from inline comment" {
-    local wf
-    wf="$(tmp_file)"
-    cat > "${wf}" << 'EOF'
-## Research step
-<!-- sven: mode=research timeout=60 -->
-Analyse the codebase.
-EOF
-    run bash -c '"$BIN" validate --file "$1"' -- "${wf}"
-    assert_output_contains "mode=research"
-    assert_output_contains "timeout=60s"
-    rm -f "${wf}"
 }
 
 # ── --max-tokens budget exhaustion still flushes --output-trace ─────────────

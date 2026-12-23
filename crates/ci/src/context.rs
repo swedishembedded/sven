@@ -8,6 +8,6 @@
 //! continues to compile without modification.
 
 pub use sven_workspace::{
-    ci_template_vars, collect_git_context, detect_ci_context, find_project_context_file,
-    find_project_root, find_workspace_root, CiContext, GitContext,
+    collect_git_context, detect_ci_context, find_project_context_file, find_project_root,
+    find_workspace_root, CiContext, GitContext,
 };

@@ -209,13 +209,6 @@ pub enum Commands {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Validate a workflow file: parse frontmatter, count steps, check syntax.
-    /// Exits 0 if valid, non-zero with an error description otherwise.
-    Validate {
-        /// Path to the workflow markdown file to validate
-        #[arg(long, short = 'f', required = true)]
-        file: PathBuf,
-    },
     /// Convert PDFs and pictures of pages to Markdown with an OCR model (`convert`, `score`).
     #[cfg(feature = "document")]
     Document {

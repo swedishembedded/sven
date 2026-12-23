@@ -185,12 +185,6 @@ pub struct Cli {
     #[arg(long = "attach", value_name = "PATH")]
     pub attach: Vec<std::path::PathBuf>,
 
-    /// Path to a markdown workflow file (CI mode).
-    /// Workflow structure (H1, preamble, `##` steps) is only applied when using
-    /// this flag; stdin is never parsed as a workflow.
-    #[arg(long, short = 'f')]
-    pub file: Option<PathBuf>,
-
     /// Resume a saved conversation.
     /// Supply an ID (or unique prefix / file path) to resume directly.
     /// Omit the ID to pick interactively with fzf.
@@ -220,22 +214,13 @@ pub struct Cli {
     #[arg(long)]
     pub artifacts_dir: Option<PathBuf>,
 
-    /// Template variable in KEY=VALUE form, substituted as {{KEY}} in workflow steps.
-    /// May be repeated: --var branch=main --var pr=42
-    #[arg(long = "var", value_name = "KEY=VALUE")]
-    pub vars: Vec<String>,
-
-    /// Per-step timeout in seconds (0 = no limit). Overrides config and frontmatter.
+    /// Per-step timeout in seconds (0 = no limit). Overrides config.
     #[arg(long, value_name = "SECS")]
     pub step_timeout: Option<u64>,
 
-    /// Total run timeout in seconds (0 = no limit). Overrides config and frontmatter.
+    /// Total run timeout in seconds (0 = no limit). Overrides config.
     #[arg(long, value_name = "SECS")]
     pub run_timeout: Option<u64>,
-
-    /// Parse and validate the workflow file, then exit without calling the model.
-    #[arg(long)]
-    pub dry_run: bool,
 
     /// Override the system prompt by reading from a file.
     /// The file contents are used verbatim instead of the built-in prompt.
@@ -284,7 +269,7 @@ pub struct Cli {
 
     /// Load conversation history from a saved ATIF trajectory file before running.
     /// The file is parsed as a full-fidelity ATIF trajectory document; the history
-    /// seeds the agent and any workflow steps run on top of it.
+    /// seeds the agent and the new prompt runs on top of it.
     /// Cannot be combined with --trace.
     #[arg(long, value_name = "PATH", conflicts_with = "trace")]
     pub load_trace: Option<PathBuf>,

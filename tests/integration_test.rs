@@ -4,45 +4,7 @@
 /// Integration tests for sven's core logic using the mock model provider.
 use sven_bootstrap::Config;
 use sven_model::{Message, Role};
-use sven_session_store::{parse_conversation, parse_workflow, serialize_conversation_turn};
-
-#[test]
-fn workflow_parsing_single_step_fallback() {
-    // Plain text with no H2 headings → single fallback step
-    let w = parse_workflow("Do something useful.");
-    assert_eq!(w.steps.len(), 1);
-}
-
-#[test]
-fn workflow_parsing_multiple_h2() {
-    let md = "## First\nContent one.\n\n## Second\nContent two.";
-    let mut w = parse_workflow(md);
-    assert_eq!(w.steps.len(), 2);
-    let s = w.steps.pop().unwrap();
-    assert_eq!(s.label.as_deref(), Some("First"));
-}
-
-#[test]
-fn workflow_parsing_preamble_goes_to_system_prompt() {
-    // Preamble text is NOT a step; it becomes system_prompt_append
-    let md = "Intro text.\n\n## Step A\nDo this.";
-    let mut w = parse_workflow(md);
-    assert_eq!(w.steps.len(), 1, "preamble must not become a step");
-    assert!(w
-        .system_prompt_append
-        .as_deref()
-        .map(|s| s.contains("Intro"))
-        .unwrap_or(false));
-    assert_eq!(w.steps.pop().unwrap().label.as_deref(), Some("Step A"));
-}
-
-#[test]
-fn workflow_parsing_h1_is_title_not_step() {
-    let md = "# My Project\n\nContext text.\n\n## Do work\nThe task.";
-    let w = parse_workflow(md);
-    assert_eq!(w.title.as_deref(), Some("My Project"));
-    assert_eq!(w.steps.len(), 1, "H1 must not create a step");
-}
+use sven_session_store::{parse_conversation, serialize_conversation_turn};
 
 #[test]
 fn config_defaults_are_valid() {

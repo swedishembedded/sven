@@ -115,8 +115,8 @@ fn invalid_goal_terms_exit_2_and_leave_a_record() {
 }
 
 #[test]
-fn a_goal_combined_with_a_workflow_feature_exits_2_and_leaves_a_record() {
-    let (code, stderr, doc) = refused(&["--goal-turns", "2", "--var", "a=b", "do it"], "");
+fn a_goal_combined_with_a_full_runner_feature_exits_2_and_leaves_a_record() {
+    let (code, stderr, doc) = refused(&["--goal-turns", "2", "--artifacts-dir", "a", "do it"], "");
     assert_eq!(code, Some(2));
     assert!(
         stderr.contains("[sven:error] --goal-turns runs a single prompt"),

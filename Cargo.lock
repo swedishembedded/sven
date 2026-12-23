@@ -5789,7 +5789,6 @@ dependencies = [
  "anyhow",
  "atif",
  "chrono",
- "pulldown-cmark",
  "serde",
  "serde_json",
  "serde_yaml",

@@ -189,7 +189,11 @@ pub fn compose_config(
     serde_yaml::to_string(&config).map_err(|e| e.to_string())
 }
 
-/// The process that runs segment `index` of `task`.
+/// The process that runs turn `turn` of segment `index` of `task`.
+///
+/// A headless process takes one prompt, so every turn is a process: the first
+/// turn of a segment loads the trajectory of the segment before, each later
+/// turn the segment's own, and all of them write the segment's trajectory.
 #[must_use]
 pub fn invocation(
     task: &Task,
@@ -197,6 +201,7 @@ pub fn invocation(
     layout: &RunLayout,
     model: &ModelChoice,
     index: usize,
+    turn: usize,
 ) -> Invocation {
     let segment = layout.segment(index);
     let mut args: Vec<String> = vec![
@@ -218,18 +223,16 @@ pub fn invocation(
         "--output-trace".into(),
         segment.join("trajectory.json").display().to_string(),
     ];
-    if index > 0 {
+    let loaded = match (index, turn) {
+        (0, 0) => None,
+        (_, 0) => Some(layout.segment(index - 1)),
+        _ => Some(segment.clone()),
+    };
+    if let Some(dir) = loaded {
         args.push("--load-trace".into());
-        args.push(
-            layout
-                .segment(index - 1)
-                .join("trajectory.json")
-                .display()
-                .to_string(),
-        );
+        args.push(dir.join("trajectory.json").display().to_string());
     }
-    args.push("--file".into());
-    args.push(segment.join("conversation.md").display().to_string());
+    args.push(task.segments[index].turns[turn].user.clone());
 
     let home = layout.home();
     let mut env: Vec<(String, String)> = vec![

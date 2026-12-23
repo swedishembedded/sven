@@ -18,10 +18,6 @@ message. Run them unattended by adding `--headless`:
 `echo "analyse the codebase" | sven --headless`,
 `sven "task 1" | sven --headless --stdin "task 2"`.
 
-`--file` alone does not make a run headless: in a terminal,
-`sven --file workflow.md` opens the TUI with the workflow's steps queued for
-review. Add `--headless` to run it unattended.
-
 Stdin is read only when it is the input: when there is no prompt, or when
 `--stdin` asks for it alongside a prompt. A prompted run never waits on an
 inherited pipe that nobody writes to or closes. If stdin is the input and
@@ -32,11 +28,11 @@ nothing arrives within two seconds, sven says so on stderr.
 ## Quick Start
 
 ```bash
-# Single-step task
+# A task on stdin
 echo "List all TODO comments in src/" | sven --headless --model mock
 
-# Multi-step workflow file
-sven --headless --file .sven/workflow/refactor.md
+# A task kept in a file
+sven --headless < .sven/tasks/refactor.md
 
 # Pipe output into a second instance for follow-up
 sven "plan the refactor" | sven --headless --stdin "implement step 1"
@@ -44,34 +40,31 @@ sven "plan the refactor" | sven --headless --stdin "implement step 1"
 
 ---
 
-## Single-prompt and workflow runs
+## Single-prompt and full runs
 
 A headless run goes through one of two runners. Which one is not a flag; it
 follows from the options.
 
 The **single-prompt runner** drives one agent turn to completion. It handles a
 fresh prompt and a prior conversation piped on stdin, and it is used when none
-of the workflow-only options below is present and stdin is not JSONL steps or
+of the full-runner options below is present and stdin is not JSONL steps or
 a JSON trajectory.
 
-The **workflow runner** runs the steps of a [workflow file](workflows.md) one
-after another and implements everything else. A run uses it as soon as any of
-these is given: `--file`, `--output-format` other than `conversation`,
-`--artifacts-dir`, `--dry-run`, `--output-last-message`, `--system-prompt-file`,
-`--var`, `--attach`, `--output-trace`, `--trace`, `--load-trace`, `--resume` or
+The **full runner** implements everything else. A run uses it as soon as any of
+these is given: `--output-format` other than `conversation`,
+`--artifacts-dir`, `--output-last-message`, `--system-prompt-file`,
+`--attach`, `--output-trace`, `--trace`, `--load-trace`, `--resume` or
 `--control-socket`, or when the stdin it reads is JSONL steps or a JSON
 trajectory. With `--control-socket` a person can follow the run and correct
 it while it works: [Follow and correct a headless run](attach.md).
 
 What differs:
 
-| | Single-prompt runner | Workflow runner |
+| | Single-prompt runner | Full runner |
 |---|---|---|
-| Steps, frontmatter, `{{var}}` templates, `cache_key` | no | yes |
 | Stdin formats understood | prompt text, conversation markdown | prompt text, conversation markdown, JSONL steps, JSON trajectory (piped JSONL or JSON selects this runner) |
 | Output formats | `conversation` | `conversation`, `compact`, `json`, `jsonl` |
 | Time limit | the run limit | per-step and run limits |
-| Exit code `3` (tool errors) | never | yes |
 | Trajectory | written to `.sven/logs/` when a `.sven/` directory exists | same, or the `--output-trace` / `--trace` path |
 
 Details of the stdin formats are in [Pipe composition](pipe-composition.md).
@@ -82,7 +75,7 @@ Details of the stdin formats are in [Pipe composition](pipe-composition.md).
 
 By default, headless runs write **conversation-format markdown** to stdout.
 This is the same format sven reads back as conversation history (see
-[Conversation Mode](workflows.md#conversation-mode)) and is always pipeable back into
+[Pipe composition](pipe-composition.md)) and is always pipeable back into
 another sven instance.
 
 ````markdown
@@ -121,18 +114,18 @@ so the stdout pipeline stays clean.
 | Value | Description |
 |-------|-------------|
 | `conversation` (default) | Full `## User` / `## Sven` / `## Tool` / `## Tool Result` markdown, streamed as it happens |
-| `compact` | Plain text: the final response of each step, no headings or markup |
+| `compact` | Plain text: the final response of each turn, no headings or markup |
 | `json` | The run's complete [ATIF trajectory](../internals/trajectories.md) as one pretty-printed JSON document, written at the end |
 | `jsonl` | One ATIF step per JSON line, streamed as each step closes; the format for piping between sven instances with full fidelity |
 
 Use `compact` whenever the caller only needs the agent's answer text - for
 example when the response is a shell command to be executed, a value to be
-parsed, or input for another tool. The non-default formats run on the workflow
+parsed, or input for another tool. The non-default formats run on the full
 runner.
 
 ```bash
 # JSON output - a trajectory with one entry per step, for CI dashboards
-sven --headless --file workflow.md --output-format json \
+sven --headless --output-format json "Review the last commit" \
   | jq '.steps[] | select(.source == "agent") | .message'
 
 # Compact output - only the agent's response, no markdown formatting
@@ -216,24 +209,24 @@ Override or extend the default system prompt on the command line:
 
 ```bash
 # Replace the default system prompt entirely
-sven --file workflow.md --system-prompt-file .sven/custom-prompt.md
+sven "Review the last commit" --system-prompt-file .sven/custom-prompt.md
 
 # Append extra rules after the default Guidelines section
-sven --file workflow.md \
+sven "Review the last commit" \
   --append-system-prompt "Always create a branch before making changes."
 
 # Both at once: load file and append extra text
-sven --file workflow.md \
+sven "Review the last commit" \
   --system-prompt-file .sven/base-prompt.md \
   --append-system-prompt "Extra rule for this run only."
 
 # No system prompt at all: zero tokens spent before the first message
-sven --file workflow.md --no-system
+sven "Review the last commit" --no-system
 
 # --no-system combined with --system-prompt-file: send exactly the file's
 # content as the system message, with none of Sven's built-in identity,
 # guidelines, or project/git/CI context mixed in
-sven --file workflow.md \
+sven "Review the last commit" \
   --no-system \
   --system-prompt-file .sven/exact-prompt.md
 ```
@@ -244,9 +237,6 @@ identity/guidelines/context sections; if `--system-prompt-file`,
 `--append-system-prompt` or `agent.system_prompt` still supply text, that text
 is sent verbatim as the entire system message. With none of those,
 `--no-system` means no system message is sent at all.
-
-A workflow file's preamble (the text between its `#` title and the first `##`
-step) is appended to the system prompt too, before `--append-system-prompt`.
 
 ## Tool Suppression
 
@@ -297,7 +287,7 @@ waits; connect the server beforehand (`sven mcp add`).
 Write only the final agent reply to a file (without conversation formatting):
 
 ```bash
-sven --file review.md --output-last-message review-summary.txt
+sven --headless "Review the last commit" --output-last-message review-summary.txt
 cat review-summary.txt
 ```
 
@@ -306,7 +296,7 @@ still capture the full conversation there:
 
 ```bash
 # Full conversation on stdout AND last message saved to file
-sven --file review.md --output-last-message summary.txt > full-review.md
+sven --headless "Review the last commit" --output-last-message summary.txt > full-review.md
 ```
 
 ### ATIF Trace Output
@@ -318,17 +308,17 @@ and RL pipelines:
 
 ```bash
 # Save the complete trajectory
-sven --file workflow.md --output-trace trace.json
+sven --headless "Review the last commit" --output-trace trace.json
 
 # Works with any run mode
 sven --headless "analyze the code" --output-trace analysis-trace.json
-sven --file conversation.md --output-trace continued-trace.json
+sven --headless --stdin "continue" --output-trace continued-trace.json < conversation.md
 ```
 
 The trace file is a single pretty-printed JSON document (an ATIF `Trajectory`
 object), not line-delimited - see
 **[Pipe Composition](pipe-composition.md)** for the formats sven reads and
-writes. The workflow runner rewrites it after every step, so an interrupted
+writes. The full runner rewrites it after every step, so an interrupted
 run leaves a valid partial document. A run that ends in an error, a timeout or an exhausted budget writes it too, and so does one that fails before any session exists (no API key, a malformed `network` section): that file holds the prompt and the error, with `final_metrics.extra.outcome` set to `startup_error`.
 
 A step whose tool call the permission gate decided about, or whose arguments
@@ -422,14 +412,14 @@ format and the estimator.
 
 ```bash
 # Just the answers (compact)
-sven --file plan.md --output-format compact > answer.txt
+sven --headless --output-format compact "Plan the refactor" > answer.txt
 
 # Machine-readable trajectory for dashboards
-sven --file plan.md --output-format json > run.json
+sven --headless --output-format json "Plan the refactor" > run.json
 
 # Full replayable conversation
-sven --file plan.md > conversation.md
-sven --file conversation.md  # answer the trailing ## User section
+sven --headless "Plan the refactor" > conversation.md
+sven --headless --stdin "Now do step 1" < conversation.md  # continues it
 ```
 
 ---
@@ -441,13 +431,13 @@ command line wins:
 
 ```bash
 # Per-step: abort any step that runs longer than 5 minutes
-sven --file workflow.md --step-timeout 300
+sven --headless "Fix the bug" --step-timeout 300
 
-# Total run: abort if the entire workflow takes longer than 30 minutes
-sven --file workflow.md --run-timeout 1800
+# Total run: abort if the entire run takes longer than 30 minutes
+sven --headless "Fix the bug" --run-timeout 1800
 
 # Both together
-sven --file workflow.md --step-timeout 300 --run-timeout 1800
+sven --headless "Fix the bug" --step-timeout 300 --run-timeout 1800
 ```
 
 Or set defaults in `~/.config/sven/config.yaml`:
@@ -457,11 +447,6 @@ agent:
   max_step_timeout_secs: 300
   max_run_timeout_secs: 1800
 ```
-
-A step may also set its own limit with a `timeout=` directive, which wins over
-`--step-timeout` and `max_step_timeout_secs` for that step (see
-[Workflows](workflows.md#per-step-directives)). `timeout=0` removes the step
-limit; the run limit still applies.
 
 **A headless run is always bounded.** With no limit given, the run limit is
 `agent.max_run_timeout_secs`, which defaults to four hours: generous for real
@@ -508,27 +493,26 @@ reach `N` the run stops with exit code `4`.
 
 | Code | Meaning |
 |------|---------|
-| `0` | Success - all steps completed |
-| `1` | Agent error (a failed step, API error, 20 consecutive tool errors) or an error before the run started (unreadable `--file`, missing `--load-trace` file) |
+| `0` | Success |
+| `1` | Agent error (a failed step, API error, 20 consecutive tool errors) or an error before the run started (missing `--load-trace` file) |
 | `2` | Invalid input (unreadable `--system-prompt-file`, malformed `--load-trace` file, piped conversation with no task) |
-| `3` | The run completed, but at least one tool call returned an error (workflow runner) |
 | `4` | `--max-tokens` budget exhausted |
 | `5` | Waiting for a person: a parked question or verified task; the trajectory is left unscored |
 | `6` | Stopped without concluding: the model's last turn announced more work (ended in a colon) and made no call |
 | `124` | Timeout exceeded (step or total run) |
 | `130` | Interrupted (Ctrl+C or SIGTERM); the trajectory so far is written, stamped `cancelled` |
 
-Exit `3` lets a script tell a clean run from a partly successful one; treat it
-as success with `|| [ $? -eq 3 ]` where tool errors are tolerable.
+A tool call that returns an error does not change the exit code: the agent's
+failed calls are its ordinary work and are recorded in the trajectory.
 
 ---
 
 ## Artifacts
 
-Save per-step and full-conversation outputs to a directory (workflow runner):
+Save per-step and full-conversation outputs to a directory (full runner):
 
 ```bash
-sven --file workflow.md --artifacts-dir .sven/artifacts/run-$(date +%s)
+sven --headless "Review the last commit" --artifacts-dir .sven/artifacts/run-$(date +%s)
 ```
 
 Directory layout:
@@ -536,13 +520,11 @@ Directory layout:
 ```
 .sven/artifacts/run-1234567890/
 ├── conversation.md          # Full conversation output
-├── 01-Analyse_codebase.md   # Per-step conversation turn
-├── 02-Propose_improvements.md
-└── ...
+└── 01-step.md               # Per-step conversation turn
 ```
 
-The step file name is the step number, then the heading with every character
-other than letters, digits, `-` and `_` replaced by `_`.
+A step file is named for the step number: `01-step.md`, `02-step.md`, and so
+on.
 
 ---
 
@@ -553,13 +535,11 @@ prefixes that are easy to scrape with grep or awk:
 
 ```
 [sven:settings] model=claude-sonnet-4-6 mode=agent
-[sven:step:start] 1/3 label="Analyse codebase"
+[sven:step:start] 1/1
 [sven:tool:call] id="call_1" name="find_file" args={"pattern":"*"}
 [sven:tool:result] id="call_1" name="find_file" success=true size=812
 [sven:tokens] input=1520 output=84 cache_read=0 cache_write=0 ...
-[sven:step:complete] 1/3 label="Analyse codebase" duration_ms=4321 tools=1 success=true
-[sven:step:start] 2/3 label="Propose improvements"
-...
+[sven:step:complete] 1/1 duration_ms=4321 tools=1 success=true
 ```
 
 A failed tool call prints `success=false` and its output. At `-v`, a successful
@@ -583,7 +563,7 @@ limits and how to raise them.
 Filter progress from a CI log:
 
 ```bash
-sven --headless --file workflow.md 2>&1 >/dev/null | grep '^\[sven:step:complete\]'
+sven --headless "Review the last commit" 2>&1 >/dev/null | grep '^\[sven:step:complete\]'
 ```
 
 ## CI/CD Integration
@@ -599,26 +579,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run code review workflow
+      - name: Run code review
         uses: ./.github/actions/sven
         with:
-          workflow-file: .sven/workflow/code-review.md
-          model: anthropic/claude-opus-4-5
+          prompt-file: .sven/tasks/code-review.md
           step-timeout: 300
           run-timeout: 1800
           artifacts-dir: .sven/artifacts
-          vars: |
-            pr_number=${{ github.event.number }}
-            branch=${{ github.head_ref }}
           model: anthropic/claude-sonnet-4-6
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
 
-Inputs: `workflow-file` (required), `model`, `api-key` (the key of the provider `model` names, stored for the run), `mode` (`agent`), `output-format`
+Inputs: `prompt-file` (required; the file is the task sven reads as its prompt), `model`, `api-key` (the key of the provider `model` names, stored for the run), `mode` (`agent`), `output-format`
 (`conversation`), `artifacts-dir` (`.sven/artifacts`; each run writes to a
 `<run id>` subdirectory), `step-timeout` and `run-timeout` (`0` omits the flag,
-so the configured defaults apply), `dry-run`, `vars` (one `KEY=VALUE` per
-line) and `sven-version` (downloads that release; empty uses `sven` from
+so the configured defaults apply) and `sven-version` (downloads that release; empty uses `sven` from
 `PATH`). Outputs: `conversation` (path of the transcript) and `exit-code`. The
 transcript goes to `conversation.md` and the log to `run.log` in the run's
 artifacts directory.
@@ -629,13 +604,11 @@ artifacts directory.
 ai-review:
   stage: review
   script:
-    - sven --headless --file .sven/workflow/review.md
-        --step-timeout 300
+    - sven --headless --step-timeout 300
         --run-timeout 1800
         --output-format json
         --artifacts-dir $CI_PROJECT_DIR/.sven/artifacts
-        --var branch=$CI_COMMIT_REF_NAME
-        --var mr_number=$CI_MERGE_REQUEST_IID
+        < .sven/tasks/review.md
   artifacts:
     paths:
       - .sven/artifacts/
@@ -648,9 +621,9 @@ ai-review:
 #!/usr/bin/env bash
 set -euo pipefail
 
-OUTPUT=$(sven --headless --file .sven/workflow/audit.md \
-              --output-format compact \
+OUTPUT=$(sven --headless --output-format compact \
               --step-timeout 120 \
+              < .sven/tasks/audit.md \
               2>/dev/null)
 
 echo "Audit result:"

@@ -18,8 +18,6 @@ subcommand, not after it (`sven --config ci.yaml doctor provider`).
 
 Precedence for every setting an option and the configuration file both set:
 the command-line option wins over the [configuration file](configuration.md).
-A per-step directive in a [workflow file](../guides/workflows.md) wins over
-both for that step and the steps after it.
 
 ## Session options
 
@@ -30,18 +28,16 @@ both for that step and the steps after it.
 | `PROMPT` | - | The task. In a terminal it opens the TUI with the prompt as its first message; `--headless` runs it unattended instead. |
 | `--interactive` | off | Run the TUI with `PROMPT` as its first message: watch the agent work on it and type further messages at any time. The session sends what a headless run of `PROMPT` sends: `--append-system-prompt`, the sampling flags (`--temperature`, `--top-p`, `--top-k`, `--seed`, `--logprobs`) and `--run-timeout`'s time line; the chat is named after `PROMPT`, so no request is made for a title. `--output-trace` saves each turn typed in the TUI with `extra.sven.origin` `human`; the `PROMPT` turn has no origin, as in a headless run. Needs a terminal on standard input and output; not with `--headless`, `--stdin` or `--goal-turns`. |
 | `--stdin` | off | Read stdin to the end and join it to `PROMPT` with a blank line as one user message (`cmd \| sven --stdin "fix these errors"`). Without `--stdin`, a run that has a `PROMPT` never reads stdin. Without a `PROMPT`, a non-terminal stdin is the task and is always read. |
-| `--goal-turns N` | off | Headless: take the whole prompt verbatim as the objective of a standing goal with `N` turns (1 to 500, or `unlimited` for no turn limit) and run it as a headless `/goal` does ([goals](../guides/goals.md)): exit 0 completed, 4 out of turns, 5 blocked, 6 paused. Quotes, line breaks and spacing are kept. Exits 2 for a prompt that is a `/goal` line, one over 4000 characters, or a workflow feature (`--file`, `--var`, a loaded trace, `--output-format`, ...); `--output-trace` writes its trajectory. |
+| `--goal-turns N` | off | Headless: take the whole prompt verbatim as the objective of a standing goal with `N` turns (1 to 500, or `unlimited` for no turn limit) and run it as a headless `/goal` does ([goals](../guides/goals.md)): exit 0 completed, 4 out of turns, 5 blocked, 6 paused. Quotes, line breaks and spacing are kept. Exits 2 for a prompt that is a `/goal` line, one over 4000 characters, or a feature of the full headless runner (`--artifacts-dir`, `--attach`, a loaded trace, `--output-format`, ...); `--output-trace` writes its trajectory. |
 | `--goal-check COMMAND` | none | Needs `--goal-turns`. The command line, run in the project after each turn, that decides the goal: it passes on exit status 0 (600 s limit). Quoted as `/goal --check` takes it. |
-| `-f, --file FILE` | - | A markdown [workflow file](../guides/workflows.md) (`#` title, preamble, `##` steps), a saved conversation, or an ATIF trajectory (`.json` extension: loaded as `--load-trace`). Stdin is never parsed as a workflow. In the TUI the steps are queued for review. |
 | `--attach PATH` | - | Attach an image or audio file to the first user turn. Repeatable. Audio is sent as audio when the model accepts it and transcribed otherwise. Needs no tool call, so it works with models that cannot call tools. |
-| `--var KEY=VALUE` | - | Template variable, substituted as `{{KEY}}` in workflow steps. Repeatable. An argument without `=` is ignored with a warning. |
 | `--resume [ID]` | - | Resume a saved conversation by ID, unique ID prefix or file path. Without an ID the TUI opens its session picker; headless runs require an ID. `sven chats` lists the IDs. A headless resume appends to the same session file. |
 
 ### Mode, model and approval
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `-m, --mode MODE` | `agent.default_mode` (`agent`) | What the agent may do at all: `research` and `plan` never write; `agent` has the read and write tools. `chat` and `sdlc`, the modes of earlier releases, are refused and the refusal names the three that remain. A per-step `mode=` directive in a workflow accepts `research`, `plan` and `agent`. |
+| `-m, --mode MODE` | `agent.default_mode` (`agent`) | What the agent may do at all: `research` and `plan` never write; `agent` has the read and write tools. `chat` and `sdlc`, the modes of earlier releases, are refused and the refusal names the three that remain. |
 | `-M, --model MODEL` | configuration | Model for this run: `provider/name`, a named `providers:` entry, a catalog model or a bare name. Also read from `SVEN_MODEL`. |
 | `--approval MODE` | `auto` | `auto` runs every call the mode allows, shell and file writes included, without asking. `manual` shows each call that is not read-only and runs it only after you approve; a `task` sub-agent's and an SDLC task's calls come to the same prompt. `manual` needs the interactive TUI: sven refuses to start it with a subcommand or headless, or in a pipe. |
 | `--tool-disclosure MODE` | `tools.disclosure.mode` | `full` or `deferred`: whether every request carries every tool definition or only the core tools' and those the model loaded. |
@@ -72,7 +68,7 @@ configuration file; see [Configuration](configuration.md#toolsdisclosure).
 | `-H, --headless` | auto | Run without the TUI; see [Headless detection](#headless-detection). |
 | `--output-format FMT` | `conversation` | `conversation`: `## User` / `## Sven` / `## Tool` / `## Tool Result` markdown, pipeable into another sven. `compact`: the final response of each step as plain text. `json`: the run's complete ATIF trajectory document, pretty-printed. `jsonl`: one ATIF step per line, streamed as each step closes, pipeable into another sven. |
 | `-o, --output-last-message PATH` | - | Write the final agent response to a file after the run; parent directories are created. |
-| `--artifacts-dir DIR` | - | Write the full conversation (`conversation.md`) and one file per step (`NN-<label>.md`) to this directory, created if needed. |
+| `--artifacts-dir DIR` | - | Write the full conversation (`conversation.md`) and one file per step (`NN-step.md`) to this directory, created if needed. |
 | `--output-trace PATH` | `.sven/logs/<timestamp>.atif.json` | Write the ATIF trajectory to this path. The default exists only when a `.sven/` directory is found in the working directory or an ancestor. Conflicts with `--trace`. |
 | `--load-trace PATH` | - | Seed the conversation history from a saved ATIF trajectory. The file must exist. Conflicts with `--trace`. |
 | `--trace PATH` | - | `--load-trace PATH` plus `--output-trace PATH`: the one session-persistence flag for headless and TUI runs. A missing file starts a new session and is created on the first write; the TUI rewrites it after every turn. |
@@ -84,17 +80,16 @@ configuration file; see [Configuration](configuration.md#toolsdisclosure).
 | `--sampler-support N` | off | Headless (implies `--logprobs`): also record, for every generated position, the set of token ids the sampler drew it from (the survivors of its top-k / top-p / min-p cut, at most N, 1 to 256) and the token's log-probability within that set, as `support_cap`, `generation_sampler_log_probs`, `generation_support_offsets` and `generation_support_ids` on each step and request (a brain server's `policy_trace` `support`). A trainer needs them to replay a truncated sampler without bias. A reply that lacks them, or whose supports do not cover every generated token, fails the run; any other provider refuses the request before it is sent. |
 | `--token-ledger` | off | Print one `[sven:ledger]` JSON line per model request on stderr. The ledger is stored in the trajectory either way; `sven ledger FILE` summarises it. |
 | `--record-requests FILE` | off | Append every model request this process sends (sub-agents included), exactly as sent, and a summary of what came back to FILE, one JSON object per line. `sven replay FILE` sends one again, optionally [with a prompt section or tool swapped](../guides/request-replay.md). |
-| `--control-socket PATH` | off | Serve the headless run's conversation on a Unix socket at PATH (`0600`, this user only) until it ends: `sven attach PATH` follows it and sends it messages, recorded in the trajectory as the person's (`extra.sven.intervention`). Selects the workflow runner; not with `--interactive` or `--goal-turns`. See [Follow and correct a headless run](../guides/attach.md). |
+| `--control-socket PATH` | off | Serve the headless run's conversation on a Unix socket at PATH (`0600`, this user only) until it ends: `sven attach PATH` follows it and sends it messages, recorded in the trajectory as the person's (`extra.sven.intervention`). Selects the full headless runner; not with `--interactive` or `--goal-turns`. See [Follow and correct a headless run](../guides/attach.md). |
 | `-v, --verbose` | warn | `-v` debug logging and tool output snippets on stderr, `-vv` trace logging. `RUST_LOG` overrides the log filter. |
 
-### Limits and workflow control
+### Limits
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--step-timeout SECS` | `agent.max_step_timeout_secs` (`0`) | Wall-clock limit of one workflow step; `0` is no limit. A `timeout=` directive on the step wins. |
+| `--step-timeout SECS` | `agent.max_step_timeout_secs` (`0`) | Wall-clock limit of one headless step (a prompt, or a message taken from `--control-socket`); `0` is no limit. |
 | `--run-timeout SECS` | `agent.max_run_timeout_secs` (`14400`) | Wall-clock limit of the whole headless run, every wait included; `0` is no limit. Given explicitly, it also becomes the default of every model stall limit (`agent.stream_idle_timeout_secs`, `first_byte_timeout_secs`, `first_token_timeout_secs`, `no_progress_timeout_secs`) you leave unset, so a model server shared by many agents may queue a turn as long as the run may last. A single-prompt run takes `--step-timeout` as its limit when `--run-timeout` is not given. The model is told the minutes used and left on every request. |
 | `--max-tokens N` | unlimited | Stop the run when input plus output tokens reach `N` (exit code `4`). |
-| `--dry-run` | off | Parse the workflow, print the steps on stderr (`[sven:dry-run] ...`) and exit without calling the model. |
 
 ### System prompt and tools
 
@@ -127,9 +122,7 @@ A run is headless only when it explicitly asks for one:
 A `PROMPT`, piped stdin and piped stdout never make a run headless on their
 own: they open the interactive TUI. Start an unattended run from a pipe with
 `--headless` (`echo task | sven --headless`,
-`sven 'task' | sven --headless --stdin 'follow-up'`). `--file` alone does not
-make a run headless either: in a
-terminal it queues the steps in the TUI. A build without the `tui` feature
+`sven 'task' | sven --headless --stdin 'follow-up'`). A build without the `tui` feature
 (`--features minimal`) refuses to start the TUI and asks for `--headless`, a
 `PROMPT` or `-f`.
 
@@ -170,7 +163,6 @@ Everything a subcommand prints on failure goes to stderr and the exit code is
 | `sven ledger FILE [--json]` | Summarise the [token ledger](../internals/token-ledger.md) of a saved trajectory, sub-agents included, as a table or one JSON object. |
 | `sven replay FILE [--list] [--request N] [--repeat K] [--seed S \| --reported-seed] [--variant FILE] [--json]` | Send request N (default: the last) of a `--record-requests` log again, K times, to the model `-M`/`-c` select, and print each response (seed, input/cached/output tokens, tool calls, text) beside the recorded one. No tool runs, so the request just before a fault can be reproduced as often as needed while the server or drivers change. `--list` numbers the requests and shows the prompt sections (id and short hash) and the tool count each is made of. `--variant FILE` swaps or removes named prompt sections and tool definitions, or appends a message, before sending; `--json` prints one line per sample (variant, request, sample, tool calls with argument names and schema validity, text, output tokens, reasoning length). See [Replaying a request with a variant](../guides/request-replay.md). |
 | `sven migrate-sessions [--dry-run]` | Convert every saved `.yaml` chat to an ATIF `.json` trajectory in one pass. Never overwrites an existing `.json` and never touches the `.yaml` files. Exits `1` if any conversion fails. |
-| `sven validate -f FILE` | Parse a workflow file and print its title, frontmatter, preamble size and each step with its mode, provider, model and timeout. Exits `1` only when the file cannot be read; see [Workflows](../guides/workflows.md#validation-and-dry-run). |
 | `sven oauth-callback URL` | Forward an `sven://` OAuth redirect to the local callback server (port `5598`, or `SVEN_OAUTH_CALLBACK_PORT`). Invoked by the OS protocol handler; call it by hand only to test. |
 
 ### Tools, index and verified tasks
@@ -358,9 +350,8 @@ A headless run exits with:
 | Code | Meaning |
 |------|---------|
 | `0` | The run finished. |
-| `1` | Agent error: a step failed, a model or provider error, 20 consecutive tool errors, or an error before the run started (unreadable file, `--load-trace` file missing, unknown provider). |
+| `1` | Agent error: a turn failed, a model or provider error, 20 consecutive tool errors, or an error before the run started (unreadable file, `--load-trace` file missing, unknown provider). |
 | `2` | Invalid input: unreadable `--system-prompt-file`, malformed `--load-trace` file, or a piped conversation with no pending task. |
-| `3` | A workflow run (`--file`) finished, but at least one tool call returned an error. A single-prompt run records tool errors in its trajectory and exits `0`, whichever runner serves it. |
 | `4` | A budget was spent: the `--max-tokens` budget, or the run budget (`agent.max_completion_tokens`, `agent.max_turns`) when the run needed another completion. |
 | `5` | A person must decide: a verified task is parked, or a question was parked in a single-prompt run. The trajectory is left unscored so it can be resumed. |
 | `6` | Stopped without concluding: the last model turn ended on text announcing a call it did not make. |

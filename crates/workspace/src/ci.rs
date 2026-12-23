@@ -120,64 +120,6 @@ impl CiContext {
     }
 }
 
-// ─── CI env vars as template variables ───────────────────────────────────────
-
-/// Build a map of well-known CI environment variables for use as template
-/// variables in workflow files.
-pub fn ci_template_vars(ci: &CiContext) -> std::collections::HashMap<String, String> {
-    let mut vars = std::collections::HashMap::new();
-
-    let raw_vars: &[&str] = &[
-        "GITHUB_SHA",
-        "GITHUB_REF_NAME",
-        "GITHUB_REPOSITORY",
-        "GITHUB_RUN_ID",
-        "GITHUB_EVENT_NUMBER",
-        "GITHUB_ACTOR",
-        "GITHUB_WORKFLOW",
-        "CI_COMMIT_SHA",
-        "CI_COMMIT_REF_NAME",
-        "CI_PROJECT_PATH",
-        "CI_PIPELINE_ID",
-        "CI_MERGE_REQUEST_IID",
-        "CIRCLE_SHA1",
-        "CIRCLE_BRANCH",
-        "CIRCLE_BUILD_NUM",
-        "TRAVIS_COMMIT",
-        "TRAVIS_BRANCH",
-        "TRAVIS_REPO_SLUG",
-        "BUILD_SOURCEVERSION",
-        "BUILD_SOURCEBRANCH",
-        "BUILD_REPOSITORY_NAME",
-        "BITBUCKET_COMMIT",
-        "BITBUCKET_BRANCH",
-        "GIT_COMMIT",
-        "GIT_BRANCH",
-        "BUILD_NUMBER",
-        "BRANCH_NAME",
-    ];
-    for name in raw_vars {
-        if let Ok(val) = std::env::var(name) {
-            vars.insert(format!("CI_{}", name.to_lowercase()), val);
-        }
-    }
-
-    if let Some(v) = &ci.branch {
-        vars.entry("branch".into()).or_insert_with(|| v.clone());
-    }
-    if let Some(v) = &ci.commit {
-        vars.entry("commit".into()).or_insert_with(|| v.clone());
-    }
-    if let Some(v) = &ci.repo {
-        vars.entry("repo".into()).or_insert_with(|| v.clone());
-    }
-    if let Some(v) = &ci.pr_number {
-        vars.entry("pr".into()).or_insert_with(|| v.clone());
-    }
-
-    vars
-}
-
 // ─── Unit tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -207,22 +149,5 @@ mod tests {
         assert!(section.contains("main"));
         assert!(section.contains("abc123"));
         assert!(section.contains("#42"));
-    }
-
-    #[test]
-    fn ci_template_vars_provides_shortcuts() {
-        let ctx = CiContext {
-            provider: Some("Test CI".to_string()),
-            branch: Some("feat/test".to_string()),
-            commit: Some("abc1234".to_string()),
-            repo: Some("acme/repo".to_string()),
-            pr_number: Some("7".to_string()),
-            run_id: None,
-        };
-        let vars = ci_template_vars(&ctx);
-        assert_eq!(vars.get("branch").map(|s| s.as_str()), Some("feat/test"));
-        assert_eq!(vars.get("commit").map(|s| s.as_str()), Some("abc1234"));
-        assert_eq!(vars.get("repo").map(|s| s.as_str()), Some("acme/repo"));
-        assert_eq!(vars.get("pr").map(|s| s.as_str()), Some("7"));
     }
 }

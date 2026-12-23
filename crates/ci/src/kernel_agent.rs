@@ -6,16 +6,12 @@
 //!
 //! [`KernelAgent`] runs each turn on an HSM kernel session opened through the
 //! frontend's [`SessionController`] and exposes a `submit → AgentEvent stream` contract to
-//! the multi-step orchestration, output formatting, JSONL persistence,
-//! caching and artifact logic above it.
+//! the step orchestration, output formatting, JSONL persistence and artifact
+//! logic above it.
 //!
-//! Per-step **mode** and **model** overrides (from workflow `## step`
-//! `<!-- sven: mode=… model=… -->` comments and frontmatter `models`) are hon
-//! oured by rebuilding a fresh kernel [`SessionBundle`] for every turn, seeded
-//! with the accumulated conversation history - the exact single-shot pattern of
-//! [`RuntimeRunner`](crate::RuntimeRunner) applied per step. This gives
-//! per-step overrides without needing a live model/mode swap on a running
-//! kernel.
+//! Every turn rebuilds a fresh kernel [`SessionBundle`], seeded with the
+//! accumulated conversation history - the exact single-shot pattern of
+//! [`RuntimeRunner`](crate::RuntimeRunner) applied per step.
 
 use std::sync::Arc;
 
@@ -39,8 +35,7 @@ use crate::call_records::CallRecords;
 ///
 /// Owns the reusable runtime context and accumulated conversation history, and
 /// exposes the exact method slice ([`submit`](Self::submit),
-/// [`seed_history`](Self::seed_history), [`set_mode`](Self::set_mode),
-/// [`set_model_config`](Self::set_model_config),
+/// [`seed_history`](Self::seed_history),
 /// [`build_tool_registry`](Self::build_tool_registry)) the runners drive.
 pub struct KernelAgent {
     config: Arc<Config>,
@@ -165,17 +160,6 @@ impl KernelAgent {
     pub fn with_decoding(mut self, decoding: sven_frontend::Decoding) -> Self {
         self.decoding = decoding;
         self
-    }
-
-    /// Override the mode used for subsequent turns (per-step `mode=` option).
-    pub fn set_mode(&mut self, mode: AgentMode) {
-        self.agent_mode = mode;
-    }
-
-    /// Override the model config used for subsequent turns (per-step
-    /// `model=`/`provider=` options or frontmatter `models`).
-    pub fn set_model_config(&mut self, cfg: ModelConfig) {
-        self.model_cfg = cfg;
     }
 
     /// Seed prior conversation history (resumed JSONL / YAML chat / piped

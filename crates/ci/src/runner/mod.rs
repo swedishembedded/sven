@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-mod exit;
 mod usage;
 
 mod attachment;
@@ -21,12 +20,9 @@ use event::{handle_event, stream_new_steps, StepState, SubagentChildState};
 pub use helpers::is_trace_input;
 pub(crate) use helpers::{
     is_conversation_format, is_json_summary_format, is_jsonl_format, parse_json_summary,
-    parse_jsonl_trace_steps, step_model_spec,
+    parse_jsonl_trace_steps,
 };
-use helpers::{
-    normalize_label, parse_agent_mode, sanitize_cache_key, write_conversation_artifact,
-    write_step_artifact,
-};
+use helpers::{write_conversation_artifact, write_step_artifact};
 use intervention::Interventions;
 
 use std::collections::HashMap;
@@ -43,8 +39,8 @@ use sven_machines::AgentEvent;
 use sven_model::{ContentPart, Message, MessageContent, Role};
 use sven_session_store::trace_session::{self, StepAssembler, SvenSessionMeta};
 use sven_session_store::{
-    apply_outcome_to_trajectory, parse_conversation, parse_frontmatter, parse_workflow,
-    OutcomeFold, RunConclusion, SessionOutcome, Step, StepQueue,
+    apply_outcome_to_trajectory, parse_conversation, OutcomeFold, RunConclusion, SessionOutcome,
+    Step, StepQueue,
 };
 use sven_vocab::AgentMode;
 use sven_workspace::resolve_auto_log_path;
@@ -53,7 +49,6 @@ use crate::kernel_agent::KernelAgent;
 use crate::ledger_output::LedgerOutput;
 
 use crate::output::{write_progress, write_stderr, write_stdout};
-use crate::template::apply_template;
 
 /// Resolves `true` when the process is asked to stop (Ctrl+C, or SIGTERM on
 /// Unix); `false` when no signal handler could be installed.
@@ -85,10 +80,6 @@ pub const EXIT_AGENT_ERROR: i32 = 1;
 pub const EXIT_VALIDATION_ERROR: i32 = 2;
 
 pub use usage::UsageError;
-/// One or more tool calls returned errors during the run but the run completed.
-/// Allows `set -e` pipelines to treat partial failures differently from hard errors.
-pub const EXIT_TOOL_WARNINGS: i32 = 3;
-
 /// The token budget set via `--max-tokens` was exhausted before all steps completed.
 pub const EXIT_BUDGET_EXHAUSTED: i32 = 4;
 /// A tool call parked awaiting a human answer that did not arrive during this
@@ -142,28 +133,20 @@ pub enum OutputFormat {
 pub struct CiOptions {
     pub mode: AgentMode,
     pub model_override: Option<String>,
-    /// The raw markdown input to process.  May come from a file or stdin.
+    /// The piped stdin input (empty when stdin is not read).
     pub input: String,
     /// Extra prompt prepended before the first step (from positional CLI args)
     pub extra_prompt: Option<String>,
-    /// When true, input was read from a workflow file (`-f`/`--file`); workflow
-    /// parsing (## steps, preamble, frontmatter) applies.  When false, input
-    /// is from stdin or empty - no workflow parsing, plain/text is one step.
-    pub input_from_file: bool,
     /// Absolute path to the project root (auto-detected from `.git`).
     pub project_root: Option<PathBuf>,
     /// Output format for stdout.
     pub output_format: OutputFormat,
     /// Directory to write per-run artifacts to (optional).
     pub artifacts_dir: Option<PathBuf>,
-    /// Template variables substituted as `{{key}}` in step content.
-    pub vars: HashMap<String, String>,
     /// Per-step timeout override from CLI (seconds; 0 = no limit).
     pub step_timeout_secs: Option<u64>,
     /// Total run timeout override from CLI (seconds; 0 = no limit).
     pub run_timeout_secs: Option<u64>,
-    /// Dry-run: parse and validate workflow, then exit without calling the model.
-    pub dry_run: bool,
     /// Write the final agent response text to this file after the run.
     pub output_last_message: Option<PathBuf>,
     /// Override the system prompt by reading from this file path.
@@ -184,7 +167,7 @@ pub struct CiOptions {
     pub trace_level: u8,
     /// Load conversation history from this ATIF trajectory file
     /// (`--load-trace`/`--trace`) before running.  History seeds the agent;
-    /// workflow steps run on top of it.
+    /// the new prompt runs on top of it.
     pub load_trace: Option<PathBuf>,
     /// Write the full ATIF trajectory to this path after every step.
     /// If `None`, falls back to the auto-log path
@@ -239,34 +222,10 @@ impl CiRunner {
     }
 
     pub async fn run(&self, opts: CiOptions) -> anyhow::Result<()> {
-        // ── Parse frontmatter ────────────────────────────────────────────────
-        let (frontmatter, markdown_body) = parse_frontmatter(&opts.input);
-        let frontmatter = frontmatter.unwrap_or_default();
-
-        // ── Merge template vars (CI env < workspace < frontmatter < CLI) ───────
-        // CI environment variables are injected at the lowest priority so
-        // workflows can reference {{branch}}, {{commit}}, {{GITHUB_SHA}}, etc.
-        // without any explicit --var flag.
         let ci_ctx = crate::context::detect_ci_context();
-        let mut vars: HashMap<String, String> = crate::context::ci_template_vars(&ci_ctx);
-
-        // Inject built-in workspace path vars so workflows can reference
-        // {{PROJECT_ROOT}} and {{WORKSPACE_ROOT}} without needing --var flags.
-        // WORKSPACE_ROOT is the nearest ancestor of the project root that
-        // contains a recognised workspace marker (see find_workspace_root).
-        if let Some(ref root) = opts.project_root {
-            vars.entry("PROJECT_ROOT".into())
-                .or_insert_with(|| root.to_string_lossy().into_owned());
-            let ws_root = crate::context::find_workspace_root(root);
-            vars.entry("WORKSPACE_ROOT".into())
-                .or_insert_with(|| ws_root.to_string_lossy().into_owned());
-        }
-
-        vars.extend(frontmatter.vars.unwrap_or_default());
-        vars.extend(opts.vars.clone());
 
         // ── Detect piped input format ─────────────────────────────────────────
-        // Priority: JSONL > conversation markdown > JSON summary > workflow / plain-text.
+        // Priority: JSONL > conversation markdown > JSON summary > plain text.
         //
         // JSONL: produced by `--output-format jsonl`.
         //   Every non-empty line is a standalone ATIF `TraceStep` JSON object.
@@ -275,8 +234,7 @@ impl CiRunner {
         //
         // Conversation markdown: default output of `--output-format conversation`.
         //   Contains `## User` / `## Sven` / `## Tool` / `## Tool Result`
-        //   headings.  Must NOT be treated as a workflow (those headings would
-        //   be misread as step labels).
+        //   headings.  Must NOT be read as plain text.
         //
         // JSON summary: produced by `--output-format json`.
         //   A single pretty-printed ATIF `Trajectory` document.  Reconstructed
@@ -285,48 +243,47 @@ impl CiRunner {
         // Both JSONL and conversation formats may end with a trailing user turn
         // that has not yet received a response.  When present, that pending turn
         // is used as the step content when no CLI positional prompt was supplied.
-        let is_jsonl_input = !opts.input.trim().is_empty() && is_jsonl_format(markdown_body);
+        let is_jsonl_input = !opts.input.trim().is_empty() && is_jsonl_format(&opts.input);
 
-        let is_conversation_input = !is_jsonl_input
-            && !opts.input.trim().is_empty()
-            && is_conversation_format(markdown_body);
+        let is_conversation_input =
+            !is_jsonl_input && !opts.input.trim().is_empty() && is_conversation_format(&opts.input);
 
         let is_json_summary_input = !is_jsonl_input
             && !is_conversation_input
             && !opts.input.trim().is_empty()
-            && is_json_summary_format(markdown_body);
+            && is_json_summary_format(&opts.input);
 
         // Parse the piped input: extract history to seed the agent and any
         // trailing pending user turn that was not yet answered.
         let (conversation_history, piped_pending) = if is_jsonl_input {
-            match parse_jsonl_trace_steps(markdown_body) {
+            match parse_jsonl_trace_steps(&opts.input) {
                 Ok((history, pending)) => (history, pending),
                 Err(e) => {
                     write_stderr(&format!(
                         "[sven:warn] Failed to parse piped input as JSONL trace steps ({e}), \
-                         treating as workflow"
+                         treating as plain text"
                     ));
                     (Vec::new(), None)
                 }
             }
         } else if is_conversation_input {
-            match parse_conversation(markdown_body) {
+            match parse_conversation(&opts.input) {
                 Ok(conv) => (conv.history, conv.pending_user_input),
                 Err(e) => {
                     write_stderr(&format!(
                         "[sven:warn] Failed to parse piped input as conversation ({e}), \
-                         treating as workflow"
+                         treating as plain text"
                     ));
                     (Vec::new(), None)
                 }
             }
         } else if is_json_summary_input {
-            match parse_json_summary(markdown_body) {
+            match parse_json_summary(&opts.input) {
                 Ok(history) => (history, None),
                 Err(e) => {
                     write_stderr(&format!(
                         "[sven:warn] Failed to parse piped input as JSON summary ({e}), \
-                         treating as workflow"
+                         treating as plain text"
                     ));
                     (Vec::new(), None)
                 }
@@ -335,53 +292,13 @@ impl CiRunner {
             (Vec::new(), None)
         };
 
-        // ── Parse workflow only when input came from a file (-f/--file) ───────
-        // Stdin is never treated as workflow markdown; only explicit workflow
-        // files get ## steps, preamble, and H1 title.
-        let workflow = if opts.input_from_file {
-            Some(parse_workflow(markdown_body))
-        } else {
-            None
-        };
-
-        // Frontmatter title takes priority over H1; H1 is the fallback (file only).
-        let title = frontmatter
-            .title
-            .or(workflow.as_ref().and_then(|w| w.title.clone()));
-
-        // Workflow preamble → system prompt (only when input was from a workflow file).
-        // Computed before building the queue so we can use workflow.as_ref() (queue consumes it).
-        let workflow_system_prompt_append = if opts.input_from_file
-            && !opts.input.trim().is_empty()
-            && !is_conversation_input
-            && !is_jsonl_input
-            && !is_json_summary_input
-        {
-            workflow
-                .as_ref()
-                .and_then(|w| w.system_prompt_append.clone())
-        } else {
-            None
-        };
-        let combined_append = match (
-            workflow_system_prompt_append,
-            opts.append_system_prompt.clone(),
-        ) {
-            (Some(p), Some(a)) => Some(format!("{p}\n\n{a}")),
-            (p, a) => p.or(a),
-        };
-
         // ── Build step queue ─────────────────────────────────────────────────
         let mut queue: StepQueue = if opts.input.trim().is_empty() {
             // No input at all - use the positional prompt as the sole step.
             let content = opts.extra_prompt.clone().unwrap_or_default();
-            StepQueue::from(vec![Step {
-                label: None,
-                content,
-                options: Default::default(),
-            }])
+            StepQueue::from(vec![Step { content }])
         } else if is_conversation_input || is_jsonl_input || is_json_summary_input {
-            // Piped conversation/JSONL/JSON-summary: do not treat as workflow.
+            // Piped conversation/JSONL/JSON-summary: do not treat as plain text.
             //
             // Step content priority:
             //   1. CLI positional prompt   (explicit task for the new turn)
@@ -390,11 +307,7 @@ impl CiRunner {
             //   3. Error - nothing to do
             let content = opts.extra_prompt.clone().or(piped_pending.clone());
             match content {
-                Some(c) => StepQueue::from(vec![Step {
-                    label: None,
-                    content: c,
-                    options: Default::default(),
-                }]),
+                Some(c) => StepQueue::from(vec![Step { content: c }]),
                 None => {
                     let format_name = if is_jsonl_input {
                         "JSONL"
@@ -416,79 +329,24 @@ impl CiRunner {
                     .into());
                 }
             }
-        } else if let Some(w) = workflow {
-            // Workflow file: use parsed ## steps and optional CLI prompt prepend.
-            let mut q = w.steps;
-            if let Some(prompt) = &opts.extra_prompt {
-                let mut prepended = StepQueue::from(vec![Step {
-                    label: None,
-                    content: prompt.clone(),
-                    options: Default::default(),
-                }]);
-                while let Some(s) = q.pop() {
-                    prepended.push(s);
-                }
-                prepended
-            } else {
-                q
-            }
         } else {
-            // Stdin (no -f): plain text as a single step; no workflow parsing.
+            // Plain text as a single step.
             // If a positional prompt was also supplied (e.g. `echo "data" | sven --stdin "analyse"`),
             // prepend it so both the context and the task appear in the same user message.
-            let body = markdown_body.trim().to_string();
+            let body = opts.input.trim().to_string();
             let content = match &opts.extra_prompt {
                 Some(p) if !body.is_empty() => format!("{}\n\n{}", p.trim(), body),
                 Some(p) => p.trim().to_string(),
                 None => body,
             };
-            StepQueue::from(vec![Step {
-                label: None,
-                content,
-                options: Default::default(),
-            }])
+            StepQueue::from(vec![Step { content }])
         };
 
         let total = queue.len();
 
-        // ── Dry-run mode ─────────────────────────────────────────────────────
-        if opts.dry_run {
-            write_progress(&format!(
-                "[sven:dry-run] Workflow validated - {} step(s)",
-                total
-            ));
-            if let Some(t) = &title {
-                write_progress(&format!("[sven:dry-run] Title: {}", t));
-            }
-            let mut i = 0;
-            while let Some(step) = queue.pop() {
-                i += 1;
-                let label = step.label.as_deref().unwrap_or("(unlabelled)");
-                let mode_hint = step.options.mode.as_deref().unwrap_or("(inherit)");
-                let provider_hint = step.options.provider.as_deref().unwrap_or("(inherit)");
-                let model_hint = step.options.model.as_deref().unwrap_or("(inherit)");
-                let timeout_hint = step
-                    .options
-                    .timeout_secs
-                    .map(|t| format!("{t}s"))
-                    .unwrap_or_else(|| "(inherit)".to_string());
-                write_progress(&format!(
-                    "[sven:dry-run] Step {i}/{total}: label={label:?} mode={mode_hint} provider={provider_hint} model={model_hint} timeout={timeout_hint}"
-                ));
-            }
-            return Ok(());
-        }
-
         // ── Build model config ───────────────────────────────────────────────
-        // CLI --model > frontmatter models[current_mode] > config
-        let model_override = opts.model_override.clone().or_else(|| {
-            frontmatter
-                .models
-                .as_ref()
-                .and_then(|m| m.get("agent"))
-                .cloned()
-        });
-        let model_cfg = if let Some(ref name) = model_override {
+        // CLI --model > config
+        let model_cfg = if let Some(ref name) = opts.model_override {
             self.config.resolve_model(name)
         } else {
             self.config.model.clone()
@@ -531,7 +389,7 @@ impl CiRunner {
         let mut runtime_ctx = RuntimeContext {
             ci_context: Some(ci_ctx),
             project_context_file,
-            append_system_prompt: combined_append,
+            append_system_prompt: opts.append_system_prompt.clone(),
             system_prompt_override: self.config.agent.system_prompt.clone(),
             no_system: opts.no_system,
             no_tools: opts.no_tools,
@@ -615,7 +473,6 @@ impl CiRunner {
         }
 
         // Resolve timeouts (CLI > config)
-        // Frontmatter no longer carries timeout fields (removed in redesign).
         // An explicit `0` (CLI or config) opts out of the limit; the configured
         // default is finite so an unattended run cannot hang forever.
         let run_timeout_secs = opts
@@ -629,7 +486,6 @@ impl CiRunner {
         let global_step_timeout_secs =
             (global_step_timeout_secs > 0).then_some(global_step_timeout_secs);
 
-        // Resolve mode from CLI (frontmatter no longer carries a top-level mode)
         let initial_mode = opts.mode;
 
         // ── Build the kernel-backed agent ────────────────────────────────────
@@ -729,26 +585,12 @@ impl CiRunner {
             }
         });
 
-        // ── Output: emit title for conversation format ───────────────────────
-        if opts.output_format == OutputFormat::Conversation {
-            if let Some(t) = &title {
-                write_stdout(&format!("# {}\n\n", t));
-            }
-        }
-
         // ── Artifacts setup ──────────────────────────────────────────────────
         if let Some(dir) = &opts.artifacts_dir {
             if let Err(e) = std::fs::create_dir_all(dir) {
                 write_stderr(&format!("[sven:warn] Could not create artifacts dir: {e}"));
             }
         }
-
-        // ── Cache directory for cache_key step skipping ──────────────────────
-        let cache_dir: PathBuf = opts
-            .project_root
-            .as_deref()
-            .map(|r| r.join(".sven").join("cache"))
-            .unwrap_or_else(|| PathBuf::from(".sven/cache"));
 
         // ── Run step loop ────────────────────────────────────────────────────
         let run_start = Instant::now();
@@ -759,7 +601,6 @@ impl CiRunner {
         let mut session_output_total: u32 = 0;
 
         // Cross-step tracking for exit code decisions.
-        let mut any_tool_errors: bool = false;
         let mut run_total_tokens: u64 = 0;
         // Outcome tally for the reward stamped on the concluded trajectory.
         // Spans the whole run (not per-step), like `subagent_children` below,
@@ -816,9 +657,9 @@ impl CiRunner {
                 trajectory.subagent_trajectories = Some(subagent_trajectories.to_vec());
             }
 
-            let mut meta = existing_meta.clone().unwrap_or_else(|| {
-                SvenSessionMeta::new(title.clone().unwrap_or_else(|| "CI Run".to_string()))
-            });
+            let mut meta = existing_meta
+                .clone()
+                .unwrap_or_else(|| SvenSessionMeta::new("CI Run".to_string()));
             meta.touch();
             meta.mode = Some(opts.mode.to_string());
             meta.apply_to_trajectory(&mut trajectory);
@@ -860,7 +701,6 @@ impl CiRunner {
 
         while let Some((step, intervention)) = interventions.next_step(&mut queue) {
             step_idx += 1;
-            let label = step.label.as_deref().unwrap_or("(unlabelled)");
 
             // Check total run timeout (between steps)
             if let Some(t) = run_timeout_secs {
@@ -879,72 +719,22 @@ impl CiRunner {
                 }
             }
 
-            // Apply per-step mode override
-            if let Some(mode_str) = &step.options.mode {
-                match parse_agent_mode(mode_str) {
-                    Ok(mode) => agent.set_mode(mode),
-                    Err(refusal) => write_stderr(&format!(
-                        "[sven:warn] Step {step_idx}: {refusal}; continuing with current mode"
-                    )),
-                }
-            }
-
-            // Apply per-step provider and/or model override (see
-            // `step_model_spec` for the precedence).
-            let effective_model_str = step_model_spec(
-                step.options.provider.as_deref(),
-                step.options.model.as_deref(),
-                step.options.mode.as_deref(),
-                opts.model_override.as_deref(),
-                frontmatter.models.as_ref(),
-            );
-            if let Some(model_str) = &effective_model_str {
-                // Validate the override builds before switching; on failure keep
-                // the current model (mirrors the legacy runner's warn-and-continue).
-                match sven_bootstrap::model_provider::for_spec(&self.config, model_str) {
-                    Ok((step_model_cfg, _)) => {
-                        agent.set_model_config(step_model_cfg);
-                    }
-                    Err(e) => {
-                        write_stderr(&format!(
-                            "[sven:warn] Failed to build model {model_str:?} for step {step_idx}: {e}, using current model"
-                        ));
-                    }
-                }
-            }
-
             // Resolve step timeout
             // A step also ends when the total run limit does, not only
             // between steps.
             let run_remaining_secs =
                 run_timeout_secs.map(|t| t.saturating_sub(run_start.elapsed().as_secs()).max(1));
-            let step_timeout_secs = step
-                .options
-                .timeout_secs
-                .or(global_step_timeout_secs)
-                .filter(|&t| t > 0);
+            let step_timeout_secs = global_step_timeout_secs.filter(|&t| t > 0);
             let step_timeout_secs = match (step_timeout_secs, run_remaining_secs) {
                 (Some(step), Some(run)) => Some(step.min(run)),
                 (step, run) => step.or(run),
             };
 
-            if let Some(l) = step.label.as_deref() {
-                write_progress(&format!(
-                    "[sven:step:start] {}/{} label=\"{}\"",
-                    step_idx, total, l
-                ));
-            } else {
-                write_progress(&format!("[sven:step:start] {}/{}", step_idx, total));
-            }
+            write_progress(&format!("[sven:step:start] {}/{}", step_idx, total));
 
             let step_start = Instant::now();
 
-            // Apply variable substitution
-            let step_content = if !vars.is_empty() {
-                apply_template(&step.content, &vars)
-            } else {
-                step.content.clone()
-            };
+            let step_content = step.content;
 
             // Mark where this step's messages begin in `collected`
             let step_msg_start = collected.len();
@@ -986,51 +776,20 @@ impl CiRunner {
             interventions.turn_started(&step_content, intervention.as_ref(), &mut assembler);
             stream_new_steps(&assembler, &mut emitted_steps, opts.output_format);
 
-            // In streaming conversation format emit step label (if any) and ## User section
+            // In streaming conversation format emit the ## User section
             if opts.output_format == OutputFormat::Conversation {
-                if step.label.as_deref().is_some_and(|l| !l.is_empty()) {
-                    write_stdout(&format!("## {label}\n\n## User\n{step_content}\n\n"));
-                } else {
-                    write_stdout(&format!("## User\n{step_content}\n\n"));
-                }
+                write_stdout(&format!("## User\n{step_content}\n\n"));
             }
 
-            // Per-step output accumulators - declared here so both the cache-hit
-            // path and the agent path share the same downstream output logic.
+            // Per-step output accumulators.
             let mut response_text = String::new();
             let mut tools_used: Vec<String> = Vec::new();
             let mut failed = false;
-            let mut step_duration_ms = 0u64;
             // Tracks whether the `## Sven\n` header has been emitted for streaming.
             let mut sven_header_emitted = false;
 
-            // ── cache_key: skip agent call if cached output exists ────────────
-            // Keys are sanitized before building a filesystem path to prevent
-            // any path-traversal via malicious or accidental key values.
-            let cache_hit = 'cache: {
-                if let Some(ref key) = step.options.cache_key {
-                    let safe_key = sanitize_cache_key(key);
-                    let cache_path = cache_dir.join(format!("{}.md", safe_key));
-                    if cache_path.exists() {
-                        if let Ok(cached) = std::fs::read_to_string(&cache_path) {
-                            write_progress(&format!(
-                                "[sven:cache:hit] {}/{} key={:?} path={}",
-                                step_idx,
-                                total,
-                                key,
-                                cache_path.display()
-                            ));
-                            collected.push(Message::assistant(&cached));
-                            response_text = cached;
-                            break 'cache true;
-                        }
-                    }
-                }
-                false
-            };
-
-            // Run the agent only when there was no cache hit.
-            if !cache_hit {
+            // The turn's submit future borrows the agent; it ends with this block.
+            let step_duration_ms = {
                 let (tx, mut rx) = mpsc::channel::<AgentEvent>(256);
                 // Boxed so both submit variants share one future type.
                 type SubmitFuture<'a> =
@@ -1072,7 +831,7 @@ impl CiRunner {
                         timed_out = &mut step_timeout_fut => {
                             if timed_out {
                                 write_stderr(&format!(
-                                    "[sven:error] Step {step_idx} ({label:?}) timed out after {}s",
+                                    "[sven:error] Step {step_idx} timed out after {}s",
                                     step_timeout_secs.unwrap_or(0)
                                 ));
                                 flush_partial!(Some(&outcome_fold.conclude(RunConclusion::Timeout, None)));
@@ -1106,7 +865,7 @@ impl CiRunner {
                                 // so flush before exiting rather than leaving no
                                 // document at all.
                                 let (conclusion, code) = run_budget::failure(&format!(
-                                    "[sven:fatal] Step {step_idx} ({label:?}) failed: {e:#}"
+                                    "[sven:fatal] Step {step_idx} failed: {e:#}"
                                 ));
                                 flush_partial!(Some(&outcome_fold.conclude(conclusion, None)));
                                 std::process::exit(code);
@@ -1131,7 +890,6 @@ impl CiRunner {
                             sven_header_emitted: &mut sven_header_emitted,
                             session_input_total: &mut session_input_total,
                             session_output_total: &mut session_output_total,
-                            any_tool_errors: &mut any_tool_errors,
                             run_total_tokens: &mut run_total_tokens,
                             max_tokens_budget,
                             budget_exhausted: &mut budget_exhausted,
@@ -1164,7 +922,7 @@ impl CiRunner {
                     const MAX_CONSECUTIVE_TOOL_ERRORS: u32 = 20;
                     if consecutive_tool_errors >= MAX_CONSECUTIVE_TOOL_ERRORS {
                         write_stderr(&format!(
-                            "[sven:fatal] Step {step_idx} ({label:?}) aborted: \
+                            "[sven:fatal] Step {step_idx} aborted: \
                              {MAX_CONSECUTIVE_TOOL_ERRORS} consecutive tool errors. \
                              This often indicates the model is using wrong parameter names \
                              or is confused. Consider using a more capable model."
@@ -1176,42 +934,13 @@ impl CiRunner {
                     }
                 }
 
-                step_duration_ms = step_start.elapsed().as_millis() as u64;
-
-                // ── Write to cache after a successful agent run ───────────────
-                if let Some(ref key) = step.options.cache_key {
-                    if !failed && !response_text.is_empty() {
-                        let safe_key = sanitize_cache_key(key);
-                        let cache_path = cache_dir.join(format!("{}.md", safe_key));
-                        if let Some(parent) = cache_path.parent() {
-                            let _ = std::fs::create_dir_all(parent);
-                        }
-                        match std::fs::write(&cache_path, &response_text) {
-                            Ok(()) => write_progress(&format!(
-                                "[sven:cache:write] key={:?} path={}",
-                                key,
-                                cache_path.display()
-                            )),
-                            Err(e) => write_stderr(&format!(
-                                "[sven:warn] Failed to write cache {}: {e}",
-                                cache_path.display()
-                            )),
-                        }
-                    }
-                }
-            }
+                step_start.elapsed().as_millis() as u64
+            };
 
             interventions.turn_ended();
             // What the turn's session recorded about its calls (the gate's
             // decisions, the memory read) belongs to steps already assembled.
             agent.feed_call_records(&mut assembler);
-
-            // ── Inject step output into template vars for subsequent steps ───
-            // Makes {{step.<label>.output}} and {{step.<N>.output}} available
-            // in all following steps without any file I/O.
-            let norm = normalize_label(label);
-            vars.insert(format!("step.{}.output", norm), response_text.clone());
-            vars.insert(format!("step.{}.output", step_idx), response_text.clone());
 
             // ── Flush the trace after every step ─────────────────────────────
             // Mid-run, so deliberately unstamped: the run has not concluded and
@@ -1246,37 +975,22 @@ impl CiRunner {
 
             // ── Write per-step artifact ──────────────────────────────────────
             if let Some(dir) = &opts.artifacts_dir {
-                write_step_artifact(dir, step_idx, label, &collected[step_msg_start..]);
+                write_step_artifact(dir, step_idx, &collected[step_msg_start..]);
             }
 
             // ── Progress report ──────────────────────────────────────────────
-            let cache_suffix = if cache_hit { " (cached)" } else { "" };
-            if let Some(l) = step.label.as_deref() {
-                write_progress(&format!(
-                    "[sven:step:complete] {}/{} label=\"{}\" duration_ms={} tools={} success={}{}",
-                    step_idx,
-                    total,
-                    l,
-                    step_duration_ms,
-                    tools_used.len(),
-                    !failed,
-                    cache_suffix
-                ));
-            } else {
-                write_progress(&format!(
-                    "[sven:step:complete] {}/{} duration_ms={} tools={} success={}{}",
-                    step_idx,
-                    total,
-                    step_duration_ms,
-                    tools_used.len(),
-                    !failed,
-                    cache_suffix
-                ));
-            }
+            write_progress(&format!(
+                "[sven:step:complete] {}/{} duration_ms={} tools={} success={}",
+                step_idx,
+                total,
+                step_duration_ms,
+                tools_used.len(),
+                !failed
+            ));
 
             if failed {
                 let (conclusion, code) = run_budget::failure(&format!(
-                    "[sven:error] Step {step_idx} ({label:?}) reported an error. Aborting."
+                    "[sven:error] Step {step_idx} reported an error. Aborting."
                 ));
                 flush_partial!(Some(&outcome_fold.conclude(conclusion, None)));
                 std::process::exit(code);
@@ -1330,9 +1044,9 @@ impl CiRunner {
             if !completed_subagents.is_empty() {
                 trajectory.subagent_trajectories = Some(completed_subagents.clone());
             }
-            let mut meta = existing_meta.clone().unwrap_or_else(|| {
-                SvenSessionMeta::new(title.clone().unwrap_or_else(|| "CI Run".to_string()))
-            });
+            let mut meta = existing_meta
+                .clone()
+                .unwrap_or_else(|| SvenSessionMeta::new("CI Run".to_string()));
             meta.touch();
             meta.mode = Some(opts.mode.to_string());
             meta.apply_to_trajectory(&mut trajectory);
@@ -1400,12 +1114,6 @@ impl CiRunner {
         // ── Save artifacts metadata ──────────────────────────────────────────
         if let Some(dir) = &opts.artifacts_dir {
             write_conversation_artifact(dir, &collected);
-        }
-
-        // ── Exit with tool-warning code if any non-fatal tool errors occurred ─
-        if let Some(code) = exit::tool_error_exit(any_tool_errors, opts.input_from_file) {
-            write_stderr("[sven:warn] Run completed with tool errors (exit 3).");
-            std::process::exit(code);
         }
 
         Ok(())

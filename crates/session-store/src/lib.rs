@@ -5,10 +5,8 @@ mod call_records;
 pub mod chat_document;
 mod compaction_details;
 pub mod conversation;
-pub mod frontmatter;
 pub mod goal_record;
 pub mod inflight;
-mod markdown;
 pub mod question_ledger;
 mod queue;
 pub mod record_steps;
@@ -40,14 +38,12 @@ pub use conversation::{
     serialize_conversation_turn_with_metadata, serialize_jsonl_records, ConversationFile,
     ConversationRecord, ParsedJsonlConversation, TurnMetadata,
 };
-pub use frontmatter::{parse_frontmatter, WorkflowMetadata};
 pub use goal_record::{read_goal, write_goal};
-pub use markdown::{parse_workflow, ParsedWorkflow};
 pub use question_ledger::{
     QuestionAnsweredRecord, QuestionAskedRecord, QuestionLedger, QuestionLedgerEntry,
     QuestionLedgerError,
 };
-pub use queue::{Step, StepOptions, StepQueue};
+pub use queue::{Step, StepQueue};
 pub use reward::{
     apply_outcome_to_trajectory, trajectory_reward, OutcomeFold, RunConclusion, SessionOutcome,
     SessionReward, Verdict,

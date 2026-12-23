@@ -15,23 +15,13 @@ cd my-project
 sven --mode research "Give me a tour of this codebase. Explain the purpose of each top-level directory and identify the main entry points."
 ```
 
-For a deeper dive, use a conversation file so you can ask follow-up questions:
+For a deeper dive, keep one session with `--trace` so each question builds on
+the last:
 
 ```sh
-cat > onboarding.md << 'EOF'
-# Codebase onboarding
-
-## User
-Give me an overview of this project: its purpose, the main modules, and the technology stack.
-
-## User
-Which parts of the code have the most activity (most recently changed files)?
-
-## User
-Where is the authentication logic? Show me the key files and summarise how it works.
-EOF
-
-sven --file onboarding.md
+sven --mode research --trace onboarding.json "Give me an overview of this project: its purpose, the main modules, and the technology stack."
+sven --mode research --trace onboarding.json "Which parts of the code have the most activity (most recently changed files)?"
+sven --mode research --trace onboarding.json "Where is the authentication logic? Show me the key files and summarise how it works."
 ```
 
 ---
@@ -208,40 +198,29 @@ echo "Please summarise the project." | sven --model mock --headless
 - name: Validate pipeline script
   env:
     SVEN_MOCK_RESPONSES: tests/fixtures/mock-responses.yaml
-  run: sven --model mock --file ci/validate.md
+  run: sven --model mock --headless < ci/validate.md
 ```
 
 ---
 
-## Example 9 - Conversation files for iterative development
+## Example 9 - One session for iterative development
 
-This pattern works well for ongoing tasks where you want a readable record.
+This pattern works well for ongoing tasks where you want a complete record.
+`--trace` loads the session file if it exists, runs the prompt on top of its
+history, and writes it back:
 
 ```sh
-# Create the file
-cat > feature.md << 'EOF'
-# Shopping cart feature
+# First pass - sven reads and analyses
+sven --headless --trace feature.json "Analyse the existing product and user modules to understand what data is available."
 
-## User
-Analyse the existing product and user modules to understand what data is available.
-EOF
-
-# First pass - sven reads, analyses, and appends its response
-sven --file feature.md
-
-# Review the response in your editor, then add the next step
-printf '\n## User\nBased on what you found, implement a basic shopping cart model in src/models/cart.ts.\n' \
-  >> feature.md
-
-# Second pass - sven sees the full history and implements
-sven --file feature.md
+# Review the response, then add the next step; sven sees the full history
+sven --headless --trace feature.json "Based on what you found, implement a basic shopping cart model in src/models/cart.ts."
 
 # Continue iterating...
-printf '\n## User\nWrite tests for the cart model.\n' >> feature.md
-sven --file feature.md
+sven --headless --trace feature.json "Write tests for the cart model."
 ```
 
-The file accumulates a complete, readable history of the work.
+The trajectory accumulates a complete history of the work.
 
 ---
 
@@ -304,29 +283,14 @@ sven will:
 5. Print `SystemCoreClock` with `print SystemCoreClock`
 6. Call `gdb_stop` to kill the server and free the debug probe
 
-You can also drive the debug session step by step in a conversation file:
-
-```markdown
-# Firmware Debug
-
-## User
-Start the GDB server. The device is STM32F407VG, SWD, 4000 kHz, port 2331.
-
-## User
-Connect gdb-multiarch to it and load build/firmware.elf.
-
-## User
-Set a breakpoint at HAL_Init and continue. Show me the backtrace when it hits.
-
-## User
-Read the GPIOA ODR register (address 0x40020014) as a 32-bit hex value.
-
-## User
-Stop the debugging session.
-```
+You can also drive the debug session step by step in one session:
 
 ```sh
-sven --file firmware-debug.md
+sven --headless --trace debug.json "Start the GDB server. The device is STM32F407VG, SWD, 4000 kHz, port 2331."
+sven --headless --trace debug.json "Connect gdb-multiarch to it and load build/firmware.elf."
+sven --headless --trace debug.json "Set a breakpoint at HAL_Init and continue. Show me the backtrace when it hits."
+sven --headless --trace debug.json "Read the GPIOA ODR register (address 0x40020014) as a 32-bit hex value."
+sven --headless --trace debug.json "Stop the debugging session."
 ```
 
 ---
@@ -377,8 +341,8 @@ When building fine-tuning or RL datasets from real agent interactions, use
 trajectory document:
 
 ```sh
-# Run a workflow and save the trajectory
-sven --file code-review.md --output-trace traces/review-001.json
+# Run a task and save the trajectory
+sven --headless --output-trace traces/review-001.json "Review the last commit"
 
 # Inspect the trace
 jq '.steps[] | {source, message}' traces/review-001.json | head -20
@@ -405,9 +369,9 @@ jq '[.steps[].source] | group_by(.) | map({(.[0]): length}) | add' traces/review
 jq -r '.steps[] | select(.message != "") | "\(.source): \(.message)"' traces/review-001.json | less
 
 # Collect multiple traces for a dataset
-for workflow in workflows/*.md; do
-    name=$(basename "$workflow" .md)
-    sven --file "$workflow" --output-trace "dataset/$name.json"
+for task in tasks/*.md; do
+    name=$(basename "$task" .md)
+    sven --headless --output-trace "dataset/$name.json" < "$task"
 done
 
 # Verify schema compatibility

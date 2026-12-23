@@ -5,7 +5,6 @@ crates/bootstrap/src/task_tool/assemble.rs	<SUBAGENT_DEPTH_ENV>
 crates/bootstrap/src/ui_test_dispatch.rs	SVEN_ANDROID_SERIAL
 crates/bootstrap/tests/it/live_ui_test_dispatch.rs	SVEN_UI_TEST_LIVE
 crates/chain/tests/processes.rs	<WRITER_LOG>
-crates/ci/src/template.rs	<key>
 crates/config/src/document.rs	<name>
 crates/mcp-client/src/callback.rs	<name>
 crates/mcp-client/src/connection.rs	PATH
@@ -25,7 +24,6 @@ crates/tools-fs/src/file/read_file.rs	SVEN_NO_PATH_ASCENT
 crates/tui-nvim/src/bridge.rs	SVEN_REQUIRE_NVIM
 crates/tui/src/app/chat_ops.rs	SVEN_ASCII_BORDERS
 crates/tui/src/app/term_events.rs	HOME
-crates/workspace/src/ci.rs	<name>
 crates/workspace/src/ci.rs	BITBUCKET_BRANCH
 crates/workspace/src/ci.rs	BITBUCKET_BUILD_NUMBER
 crates/workspace/src/ci.rs	BITBUCKET_COMMIT

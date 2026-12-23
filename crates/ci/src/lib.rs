@@ -9,7 +9,6 @@ mod ledger_output;
 mod output;
 pub mod pipe;
 mod runner;
-pub mod template;
 #[cfg(test)]
 mod tests;
 pub mod toolcall_replay;
@@ -19,11 +18,11 @@ pub use runner::{
     is_trace_input,
     runtime_runner::{GoalTerms, RuntimeRunner, RuntimeRunnerOptions},
     CiOptions, CiRunner, OutputFormat, UsageError, EXIT_AGENT_ERROR, EXIT_BUDGET_EXHAUSTED,
-    EXIT_INTERRUPT, EXIT_SUCCESS, EXIT_TIMEOUT, EXIT_TOOL_WARNINGS, EXIT_VALIDATION_ERROR,
+    EXIT_INTERRUPT, EXIT_SUCCESS, EXIT_TIMEOUT, EXIT_VALIDATION_ERROR,
 };
 pub use toolcall_replay::replay_tool_calls;
 // Re-export runtime detection utilities for callers that import from sven_ci
 pub use sven_workspace::{
-    ci_template_vars, collect_git_context, detect_ci_context, find_project_context_file,
-    find_project_root, GitContext,
+    collect_git_context, detect_ci_context, find_project_context_file, find_project_root,
+    GitContext,
 };

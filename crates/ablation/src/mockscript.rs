@@ -18,7 +18,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::task::{ScriptedCall, Segment, Task, Turn};
+use crate::task::{ScriptedCall, Segment, Turn};
 
 #[derive(Serialize)]
 struct MockFile<'a> {
@@ -127,15 +127,4 @@ fn render(segment: &Segment, request_log: &Path, recovering: bool) -> String {
         responses,
     })
     .expect("a mock script serializes")
-}
-
-/// The conversation file for segment `index` of `task`: one `##` step per
-/// turn, each of which sven sends as a user message.
-#[must_use]
-pub fn render_conversation(task: &Task, index: usize) -> String {
-    let mut out = format!("# {} segment {index}\n", task.id);
-    for (n, turn) in task.segments[index].turns.iter().enumerate() {
-        out.push_str(&format!("\n## Turn {:02}\n\n{}\n", n + 1, turn.user));
-    }
-    out
 }

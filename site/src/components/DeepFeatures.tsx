@@ -78,13 +78,11 @@ export function CIFeature() {
         <>
           What you prototype interactively runs{' '}
           <strong className="text-text-primary">identically in CI</strong> - no rewriting, no
-          adapting, no second tool to maintain. Markdown workflow files are the source of truth for
-          both local and automated runs. Sven auto-detects GitHub Actions, GitLab CI, CircleCI, and
-          more - and adapts its output format accordingly.
+          adapting, no second tool to maintain. Sven auto-detects GitHub Actions, GitLab CI,
+          CircleCI, and more - and adapts its output format accordingly.
         </>
       }
       bullets={[
-        { text: 'Markdown workflows: ## Step headings, YAML frontmatter, {{variable}} templating' },
         { text: 'Output formats: conversation, compact, json, jsonl - pipe between agents' },
         { text: 'Auto-detects CI: GitHub Actions, GitLab, CircleCI, Travis, Jenkins, Azure, Bitbucket' },
         { text: 'Meaningful exit codes: 0 = success, non-zero = failure, always machine-readable' },
@@ -92,7 +90,7 @@ export function CIFeature() {
         { text: 'Headless mode: --headless "task" writes to stdout and exits - no TTY needed' },
       ]}
       imageSrc="/sven-ci.svg"
-      imageAlt="Sven workflow file running in a CI pipeline with step-by-step output"
+      imageAlt="Sven running headless in a CI pipeline"
       imageWidth={800}
       imageHeight={500}
       reverse

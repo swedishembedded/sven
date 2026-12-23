@@ -1,19 +1,19 @@
-name: 'Run Sven AI Workflow'
+name: 'Run Sven AI Task'
 description: >
-  Execute a sven AI agent workflow file in headless CI mode.
-  Outputs a full conversation transcript to stdout and saves per-step
+  Run a sven AI agent task, read from a file, in headless CI mode.
+  Outputs a full conversation transcript to stdout and saves
   artifacts to a configurable directory.
 
 inputs:
-  workflow-file:
-    description: 'Path to the workflow markdown file (relative to repo root)'
+  prompt-file:
+    description: 'Path to the file holding the task (relative to repo root); sven reads it as its prompt'
     required: true
 
   model:
     description: >
       Model override in "provider/name" format, e.g.
       "anthropic/claude-opus-4-5" or "openai/gpt-4o".
-      Defaults to the project config or frontmatter setting.
+      Defaults to the project config.
     required: false
     default: ''
 
@@ -41,7 +41,7 @@ inputs:
 
   artifacts-dir:
     description: >
-      Directory to save run artifacts (per-step markdown files, full
+      Directory to save run artifacts (a file per step, full
       conversation).  Defaults to ".sven/artifacts/<run-id>".
     required: false
     default: '.sven/artifacts'
@@ -55,21 +55,6 @@ inputs:
     description: 'Total run timeout in seconds (0 = no limit)'
     required: false
     default: '0'
-
-  dry-run:
-    description: 'Validate the workflow without executing it (true/false)'
-    required: false
-    default: 'false'
-
-  vars:
-    description: >
-      Newline-separated KEY=VALUE pairs substituted as {{KEY}} in steps.
-      Example:
-        vars: |
-          branch=main
-          pr_number=42
-    required: false
-    default: ''
 
   sven-version:
     description: >
@@ -114,7 +99,7 @@ runs:
         fi
         printf '%s' "$PROVIDER_KEY" | sven auth set "$provider"
 
-    - name: Run sven workflow
+    - name: Run sven task
       id: run-sven
       shell: bash
       env:
@@ -124,13 +109,6 @@ runs:
 
         ARTIFACTS="${{ inputs.artifacts-dir }}/${{ github.run_id }}"
         mkdir -p "${ARTIFACTS}"
-
-        # Build --var flags from newline-separated KEY=VALUE pairs
-        VAR_FLAGS=()
-        while IFS= read -r line; do
-          [[ -z "$line" ]] && continue
-          VAR_FLAGS+=(--var "$line")
-        done <<< "${{ inputs.vars }}"
 
         # Build optional flags
         MODEL_FLAG=""
@@ -142,20 +120,15 @@ runs:
         RUN_TIMEOUT_FLAG=""
         [[ "${{ inputs.run-timeout }}" != "0" ]] && RUN_TIMEOUT_FLAG="--run-timeout ${{ inputs.run-timeout }}"
 
-        DRY_RUN_FLAG=""
-        [[ "${{ inputs.dry-run }}" == "true" ]] && DRY_RUN_FLAG="--dry-run"
-
         sven \
           --headless \
-          --file "${{ inputs.workflow-file }}" \
           --mode "${{ inputs.mode }}" \
           --output-format "${{ inputs.output-format }}" \
           --artifacts-dir "${ARTIFACTS}" \
           ${MODEL_FLAG} \
           ${STEP_TIMEOUT_FLAG} \
           ${RUN_TIMEOUT_FLAG} \
-          ${DRY_RUN_FLAG} \
-          "${VAR_FLAGS[@]}" \
+          < "${{ inputs.prompt-file }}" \
           > "${ARTIFACTS}/conversation.md" 2> "${ARTIFACTS}/run.log"
 
         EXIT_CODE=$?

@@ -66,7 +66,7 @@ teardown() {
     run timeout 120 "${BIN}" --headless --model mock \
         --output-trace "${WORKDIR}/trace.json" "read without a path" </dev/null
     # The run completes; a single prompt's tool error is recorded in the
-    # trace, not reported in the exit code (exit 3 is for workflow files).
+    # trace, not reported in the exit code.
     [ "${status}" -eq 0 ]
     grep -q '"schema": "sven.gate.v1"' "${WORKDIR}/trace.json"
     grep -q '"call_id": "tc-bad-read"' "${WORKDIR}/trace.json"
