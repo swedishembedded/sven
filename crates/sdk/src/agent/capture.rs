@@ -68,6 +68,7 @@ impl Agent {
                 store.memory_retrievals(),
                 store.skill_loads(),
                 store.call_timings(),
+                store.call_results(),
             );
             (held, compactions)
         });

@@ -292,6 +292,14 @@ impl RuntimeHandle {
         read_store(&self.conv_store, ThreadStore::call_timings)
     }
 
+    /// What became of each call's result the session recorded, ordered by
+    /// call id: what the model was shown, whether it failed, and the tool's
+    /// own output where that differs.
+    #[must_use]
+    pub fn call_results(&self) -> Vec<atif::CallResult> {
+        read_store(&self.conv_store, ThreadStore::call_results)
+    }
+
     /// Notes in the conversation store that a person decided the approval
     /// `approval_id` for a call needing `capability`, from outside the run
     /// (a parked approval decided by whoever picked it up). A decision made

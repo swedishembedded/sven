@@ -146,6 +146,7 @@ impl SessionEntry {
 
         let mut steps = steps;
         self.label_user_steps(&mut steps[self.copied_context_steps.len()..]);
+        mark_failed_calls(&mut steps, &chat.failed_calls);
 
         let mut agent = sven_session_store::default_agent_profile();
         if let Some(m) = &model {
@@ -218,6 +219,29 @@ fn user_step_origins(steps: &[atif::TraceStep]) -> Vec<Option<String>> {
                 .map(str::to_string)
         })
         .collect()
+}
+
+/// Marks the observation result of every call in `failed` with
+/// `extra.is_error: true`.
+fn mark_failed_calls(steps: &mut [atif::TraceStep], failed: &std::collections::HashSet<String>) {
+    let results = steps
+        .iter_mut()
+        .filter_map(|step| step.observation.as_mut())
+        .flat_map(|observation| &mut observation.results);
+    for result in results {
+        if let Some(call_id) = result
+            .source_call_id
+            .clone()
+            .filter(|id| failed.contains(id))
+        {
+            result.apply_call_result(&atif::CallResult {
+                call_id,
+                is_error: true,
+                shown: None,
+                raw: None,
+            });
+        }
+    }
 }
 
 #[cfg(test)]

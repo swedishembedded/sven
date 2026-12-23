@@ -67,6 +67,7 @@ mod memory_recall;
 #[cfg(feature = "sqlite-memory")]
 mod memory_scope;
 mod modes;
+mod observations;
 mod parked_approvals;
 mod project_root_children;
 mod questions;

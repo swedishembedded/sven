@@ -98,6 +98,7 @@ impl Agent {
                 memory_retrievals: &self.state.memory_retrievals,
                 skill_loads: &self.state.skill_loads,
                 call_timings: &self.state.call_timings,
+                call_results: &self.state.call_results,
                 origins: &[],
                 reasonings: &reasonings,
                 system_steps: false,

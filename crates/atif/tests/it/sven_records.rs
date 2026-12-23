@@ -323,3 +323,70 @@ fn a_skill_digest_that_is_not_a_sha256_is_refused() {
         );
     }
 }
+
+// ── observation results: is_error and raw_output ─────────────────────────────
+
+/// A trajectory whose only agent step made `call_1` and holds `result` for it.
+fn trajectory_with_result(result: atif::ObservationEntry) -> Trajectory {
+    trajectory_with(|step| step.observation = Some(atif::StepObservation::single(result)))
+}
+
+#[test]
+fn a_result_carries_what_the_model_was_shown_its_error_mark_and_the_tool_s_own_output() {
+    // Folded from an event that carries the tool's own output.
+    let mut entry = atif::ObservationEntry::for_call("call_1", "no such file");
+    entry.apply_call_result(&atif::CallResult {
+        call_id: "call_1".into(),
+        is_error: true,
+        shown: Some("error: no such file".into()),
+        raw: Some("no such file".into()),
+    });
+    let value = serde_json::to_value(&entry).expect("serializes");
+    assert_eq!(value["content"], json!("error: no such file"));
+    assert_eq!(value["extra"]["is_error"], json!(true));
+    assert_eq!(value["extra"]["sven"]["raw_output"], json!("no such file"));
+    assert!(entry.is_error());
+    assert_eq!(entry.raw_output(), Some("no such file"));
+    assert_eq!(
+        validate_trajectory(&trajectory_with_result(entry.clone())),
+        Ok(())
+    );
+
+    // Applying a later result replaces what the earlier one said.
+    entry.apply_call_result(&atif::CallResult {
+        call_id: "call_1".into(),
+        is_error: false,
+        shown: Some("found it".into()),
+        raw: Some("found it".into()),
+    });
+    assert_eq!(
+        entry,
+        atif::ObservationEntry::for_call("call_1", "found it")
+    );
+
+    // A result the model saw as the tool wrote it carries neither mark.
+    let mut plain = atif::ObservationEntry::for_call("call_1", "ok");
+    plain.apply_call_result(&atif::CallResult {
+        call_id: "call_1".into(),
+        is_error: false,
+        shown: Some("ok".into()),
+        raw: None,
+    });
+    assert_eq!(plain.extra, None);
+    assert!(!plain.is_error());
+}
+
+#[test]
+fn a_malformed_error_mark_or_raw_output_fails_validation() {
+    let mut entry = atif::ObservationEntry::for_call("call_1", "x");
+    entry.extra = Some(json!({"is_error": "yes", "sven": {"raw_output": 7}}));
+    let errors = validate_trajectory(&trajectory_with_result(entry)).expect_err("malformed");
+    let fields: Vec<&str> = errors
+        .iter()
+        .filter_map(|e| match e {
+            ValidationError::InvalidObservationMark { field, .. } => Some(*field),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fields, ["is_error", "sven.raw_output"], "{errors:?}");
+}

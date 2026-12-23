@@ -56,6 +56,7 @@ pub(super) struct Evidence {
     memory_retrievals: Vec<atif::MemoryRetrieval>,
     skill_loads: Vec<atif::SkillLoad>,
     call_timings: Vec<atif::CallTiming>,
+    call_results: Vec<atif::CallResult>,
     unparsed_arguments: std::collections::HashMap<String, String>,
     /// The conversations the run's tasks ran in, by name, in the order each
     /// began.
@@ -98,6 +99,7 @@ impl Evidence {
             memory_retrievals,
             skill_loads,
             call_timings,
+            call_results,
             unparsed,
         ) = handle
             .conversation_store()
@@ -113,6 +115,7 @@ impl Evidence {
                     store.memory_retrievals().to_vec(),
                     store.skill_loads().to_vec(),
                     store.call_timings(),
+                    store.call_results(),
                     store.unparsed_arguments().clone(),
                 )
             })
@@ -181,6 +184,7 @@ impl Evidence {
             memory_retrievals,
             skill_loads,
             call_timings,
+            call_results,
             unparsed_arguments: unparsed,
             conversations,
             children,
@@ -272,6 +276,7 @@ pub(super) fn build_trajectory(
                 memory_retrievals: &evidence.memory_retrievals,
                 skill_loads: &evidence.skill_loads,
                 call_timings: &evidence.call_timings,
+                call_results: &evidence.call_results,
                 system_steps: true,
             },
             &|message| as_sent(evidence, message),
@@ -454,6 +459,8 @@ fn conversation_trajectory(
             memory_retrievals: &[],
             skill_loads: &[],
             call_timings: &[],
+            // A result is known by its call's id, unique in the run.
+            call_results: &evidence.call_results,
             system_steps: true,
         },
         &|message| as_sent(evidence, message),

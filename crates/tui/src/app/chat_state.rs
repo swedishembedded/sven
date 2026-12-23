@@ -99,6 +99,10 @@ pub(crate) struct ChatState {
     pub tool_args: HashMap<String, String>,
     /// `call_id → elapsed_secs` for completed tool calls.
     pub tool_durations: HashMap<String, f32>,
+    /// The calls whose result was a failure (the tool reported one, or the
+    /// call was answered without running), for the saved trajectory's
+    /// `extra.is_error`.
+    pub failed_calls: HashSet<String>,
     /// `call_id → when it started`, for every tool started in this process;
     /// with the durations it gives a run of tools its wall-clock time.
     pub tool_started_at: HashMap<String, Instant>,
@@ -140,6 +144,7 @@ impl ChatState {
             view_items: Vec::new(),
             tool_args: HashMap::new(),
             tool_durations: HashMap::new(),
+            failed_calls: HashSet::new(),
             tool_started_at: HashMap::new(),
             tool_streaming_content: HashMap::new(),
             selection_anchor: None,
@@ -252,6 +257,9 @@ impl ChatState {
     /// recorded with the `error: ` prefix the renderers key on.
     pub fn insert_tool_result(&mut self, call_id: &str, output: &str, is_error: bool) -> usize {
         let content = sven_vocab::tool_result_history_text(output.to_string(), is_error);
+        if is_error {
+            self.failed_calls.insert(call_id.to_string());
+        }
         let seg = ChatSegment::Message(sven_model::Message::tool_result(call_id, &content));
         match tool_result_insert_position(&self.segments, call_id) {
             Some(pos) => {

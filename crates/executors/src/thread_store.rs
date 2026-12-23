@@ -14,7 +14,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use atif::{CallTiming, GateAuthority, GateDecision, GateOutcome, MemoryRetrieval, SkillLoad};
+use atif::{
+    CallResult, CallTiming, GateAuthority, GateDecision, GateOutcome, MemoryRetrieval, SkillLoad,
+};
 use sven_hsm::{ProposedToolCall, ToolCallId, ToolCapability};
 use sven_tool_registry::ToolRegistry;
 
@@ -61,6 +63,10 @@ pub struct ThreadStore {
     skill_loads: Vec<SkillLoad>,
     /// How long each tool call ran, by the model's call id.
     call_timings: HashMap<String, CallTiming>,
+    /// What became of each call's result, by the model's call id: what the
+    /// model was shown, whether it failed, and the tool's own output where
+    /// that differs.
+    call_results: HashMap<String, CallResult>,
     /// Every message ever appended, in order, with its thread. Unlike the
     /// threads, which a compaction rewrites to what the model reads next, this
     /// is never rewritten: it is the record of what happened, which a
@@ -276,6 +282,13 @@ impl ThreadStore {
                 .cloned()
                 .unwrap_or_else(|| "The call was not run: it was refused.".to_string());
             self.append(id, Message::tool_result(&call_id, answer.clone()));
+            // Answered without running: a failure, shown as the answer says.
+            self.record_call_result(CallResult {
+                call_id: call_id.clone(),
+                is_error: true,
+                shown: Some(answer.clone()),
+                raw: None,
+            });
             answered.push(AnsweredOpenCall {
                 call_id,
                 tool_name,
@@ -432,6 +445,20 @@ impl ThreadStore {
         let mut timings: Vec<_> = self.call_timings.values().cloned().collect();
         timings.sort_by(|a, b| a.call_id.cmp(&b.call_id));
         timings
+    }
+
+    /// Keeps what became of a call's result, replacing an earlier record of
+    /// the same call.
+    pub fn record_call_result(&mut self, result: CallResult) {
+        self.call_results.insert(result.call_id.clone(), result);
+    }
+
+    /// Every call result recorded so far, ordered by call id.
+    #[must_use]
+    pub fn call_results(&self) -> Vec<CallResult> {
+        let mut results: Vec<_> = self.call_results.values().cloned().collect();
+        results.sort_by(|a, b| a.call_id.cmp(&b.call_id));
+        results
     }
 
     /// Notes that a thread was compacted. Call alongside

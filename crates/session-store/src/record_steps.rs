@@ -14,7 +14,7 @@
 //! calls, and which skills they loaded. This is the one place that turns them into steps, so every export
 //! of a conversation says the same things the same way.
 
-use atif::{CallTiming, GateDecision, MemoryRetrieval, SkillLoad, TraceStep};
+use atif::{CallResult, CallTiming, GateDecision, MemoryRetrieval, SkillLoad, TraceStep};
 use sven_model::Message;
 use sven_vocab::{CompactionRecord, RequestRecord};
 
@@ -38,6 +38,9 @@ pub struct ConversationFacts<'a> {
     pub skill_loads: &'a [SkillLoad],
     /// How long tool calls ran.
     pub call_timings: &'a [CallTiming],
+    /// What became of call results: whether each failed, and the tool's own
+    /// output where the model was shown something else.
+    pub call_results: &'a [CallResult],
     /// What the model reasoned before the assistant message at each position
     /// in `messages`. Becomes the step's `reasoning_content`.
     pub reasonings: &'a [(usize, String)],
@@ -100,6 +103,9 @@ fn build(
     }
     for timing in facts.call_timings {
         assembler.push_call_timing(timing.clone());
+    }
+    for result in facts.call_results {
+        assembler.push_call_result(result.clone());
     }
     requests(&mut assembler, 0);
     for (position, message) in facts.messages.iter().enumerate() {

@@ -196,9 +196,14 @@ pub async fn replay_tool_calls(
             else {
                 continue;
             };
-            entry.content = Some(MessageBody::text(sven_vocab::tool_result_history_text(
-                text, is_error,
-            )));
+            let shown = sven_vocab::tool_result_history_text(text.clone(), is_error);
+            entry.content = Some(MessageBody::text(shown.clone()));
+            entry.apply_call_result(&atif::CallResult {
+                call_id: call.tool_call_id.clone(),
+                is_error,
+                shown: Some(shown),
+                raw: Some(text),
+            });
             entry.set_pinned(pin.is_some());
             if pin.is_some() {
                 summary.pinned += 1;

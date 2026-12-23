@@ -88,6 +88,11 @@ pub struct AgentState {
     /// How long each tool call the agent made ran, by call id.
     #[serde(default)]
     pub(crate) call_timings: Vec<atif::CallTiming>,
+    /// What became of each call's result, by call id: whether it failed, and
+    /// the text the model was shown. The record is folded from events, so its
+    /// message is the tool's own output, which is not kept twice.
+    #[serde(default)]
+    pub(crate) call_results: Vec<atif::CallResult>,
     /// The sequence number the agent's next event will carry. Kept here so the
     /// numbering of an agent's events carries on across a resume.
     #[serde(default)]
@@ -111,7 +116,7 @@ pub(crate) struct CompactionMark {
 impl AgentState {
     /// The format this build writes.
     ///
-    /// Version 6 added the skills the agent's calls loaded; version 5 added how long each tool call ran; version 4 added the record, the whole conversation the trajectory is
+    /// Version 7 added what became of each call's result; version 6 added the skills the agent's calls loaded; version 5 added how long each tool call ran; version 4 added the record, the whole conversation the trajectory is
     /// built from; version 3 added the account of each model request; version 2 added the gate decisions and memory retrievals of the agent's
     /// calls; version 1 added the format version itself, the event sequence and
     /// the parked run. Version 0 is every state written before: it has none of
@@ -119,7 +124,7 @@ impl AgentState {
     /// nowhere, and is written back as the current version. A state with a
     /// version above this one was written by a newer build and is refused by
     /// [`Engine::resume`](crate::Engine::resume) rather than resumed wrongly.
-    pub const CURRENT_VERSION: u32 = 6;
+    pub const CURRENT_VERSION: u32 = 7;
 
     /// Creates the state of an agent that has not run yet.
     #[must_use]
@@ -143,6 +148,7 @@ impl AgentState {
             memory_retrievals: Vec::new(),
             skill_loads: Vec::new(),
             call_timings: Vec::new(),
+            call_results: Vec::new(),
         }
     }
 
@@ -155,6 +161,7 @@ impl AgentState {
         retrievals: &[atif::MemoryRetrieval],
         skill_loads: &[atif::SkillLoad],
         timings: Vec<atif::CallTiming>,
+        results: Vec<atif::CallResult>,
     ) {
         for decision in decisions {
             match self
@@ -177,6 +184,25 @@ impl AgentState {
                 Some(known) => *known = timing,
                 None => self.call_timings.push(timing),
             }
+        }
+        for result in results {
+            self.keep_call_result(atif::CallResult {
+                raw: None,
+                ..result
+            });
+        }
+    }
+
+    /// Keeps what became of a call's result, replacing an earlier record of
+    /// the same call.
+    fn keep_call_result(&mut self, result: atif::CallResult) {
+        match self
+            .call_results
+            .iter_mut()
+            .find(|known| known.call_id == result.call_id)
+        {
+            Some(known) => *known = result,
+            None => self.call_results.push(result),
         }
     }
 
@@ -262,6 +288,12 @@ impl AgentState {
         for call_id in open {
             let answer = sven_vocab::AnsweredCall::refused(call_id.clone(), reason).content;
             self.push_message(Message::tool_result(&call_id, answer));
+            self.keep_call_result(atif::CallResult {
+                call_id,
+                is_error: true,
+                shown: None,
+                raw: None,
+            });
         }
     }
 

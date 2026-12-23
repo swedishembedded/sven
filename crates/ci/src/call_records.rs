@@ -10,12 +10,13 @@
 //! The records of what happened to a run's calls, carried from the sessions
 //! that made them into the trajectory the runner writes.
 //!
-//! The gate's decisions, the memory a call read, the skills it loaded and how long it ran are kept in the session's
+//! The gate's decisions, the memory a call read, the skills it loaded, how long it ran and what became of its result
+//! (what the model was shown, which the events this runner folds do not carry) are kept in the session's
 //! conversation store, not announced as events a surface might miss, so a
 //! runner reads them from the session once its turn has run. A session lasts
 //! one turn, so the runner keeps what each turn left.
 
-use atif::{CallTiming, GateDecision, MemoryRetrieval, SkillLoad};
+use atif::{CallResult, CallTiming, GateDecision, MemoryRetrieval, SkillLoad};
 use sven_bootstrap::RuntimeHandle;
 use sven_session_store::StepAssembler;
 
@@ -26,6 +27,7 @@ pub(crate) struct CallRecords {
     retrievals: Vec<MemoryRetrieval>,
     skill_loads: Vec<SkillLoad>,
     timings: Vec<CallTiming>,
+    results: Vec<CallResult>,
 }
 
 impl CallRecords {
@@ -36,6 +38,7 @@ impl CallRecords {
             retrievals: handle.memory_retrievals(),
             skill_loads: handle.skill_loads(),
             timings: handle.call_timings(),
+            results: handle.call_results(),
         }
     }
 
@@ -64,6 +67,16 @@ impl CallRecords {
                 None => self.timings.push(timing),
             }
         }
+        for result in later.results {
+            match self
+                .results
+                .iter_mut()
+                .find(|known| known.call_id == result.call_id)
+            {
+                Some(known) => *known = result,
+                None => self.results.push(result),
+            }
+        }
     }
 
     /// Hands the records to `assembler`, which files each under the step that
@@ -80,6 +93,9 @@ impl CallRecords {
         }
         for timing in &self.timings {
             assembler.push_call_timing(timing.clone());
+        }
+        for result in &self.results {
+            assembler.push_call_result(result.clone());
         }
     }
 }
@@ -150,6 +166,37 @@ mod tests {
             record.decisions[0].decided_by,
             GateAuthority::HandlerDropped
         );
+    }
+
+    #[test]
+    fn a_headless_observation_is_what_the_model_was_shown() {
+        // The runner folds the call's result from its event: the tool's own
+        // output. The session knows what the model was shown.
+        let mut run = CallRecords::default();
+        run.absorb(CallRecords {
+            results: vec![CallResult {
+                call_id: "call_a".into(),
+                is_error: true,
+                shown: Some("error: ok".into()),
+                raw: Some("ok".into()),
+            }],
+            ..CallRecords::default()
+        });
+        let mut assembler = closed_run();
+        run.feed(&mut assembler);
+        let steps = assembler.finish();
+        let result = &steps[1]
+            .observation
+            .as_ref()
+            .expect("an observation")
+            .results[0];
+        assert_eq!(
+            result.content,
+            Some(atif::MessageBody::text("error: ok")),
+            "the text the model read"
+        );
+        assert!(result.is_error());
+        assert_eq!(result.raw_output(), Some("ok"));
     }
 
     #[test]

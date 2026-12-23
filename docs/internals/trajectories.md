@@ -67,6 +67,24 @@ none is guessed. Sampling that was asked for goes on every request: `RunOptions:
 `--temperature`, `--top-p`, `--top-k`, `--seed` and `--logprobs` for a headless run, the
 same for every child the run starts.
 
+## What an observation result carries
+
+An observation result's `content` is the tool message the model was shown: the tool's
+output truncated to the history's cap (`agent.tool_result_token_cap`) and a failure framed
+as `error: ...`, exactly as the next request carried it. Where the tool's own output differs
+from that, it is kept beside it in `extra.sven.raw_output`. A call that failed carries
+`extra.is_error: true`: the tool reported a failure, the watchdog aborted it, or the call
+was answered without running (refused by the gate, not approved, stopped by the run's end).
+A result without the mark did not fail. The SDK (`Agent::trajectory`, a harness run's
+trajectory and its children) and the headless runner record both; the headless runner
+folds its steps from events that carry the tool's own output and replaces it with what the
+model was shown once the turn's session reports it, so only the final trajectory, not a
+step streamed while the turn ran, is guaranteed to hold it. The terminal's saved sessions
+mark failures but keep the untruncated output as the observation. A continuation that runs
+the loaded trajectory's calls again (`--rerun-toolcalls`) rewrites both marks from the new
+result. `validate_trajectory` refuses an `is_error` that is not a boolean and a
+`raw_output` that is not a string.
+
 What each tool call cost in time is on the step that made it: `extra.sven.timing` holds the
 wall-clock milliseconds of each call's execution (see the SDK reference, "Tool durations"). A
 call that never ran has no entry.

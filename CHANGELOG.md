@@ -9,6 +9,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Added
+
+- A trajectory's observation results are the tool messages the model was shown (truncated to the history's cap, a
+  failure framed as `error: ...`), with the tool's own output kept in `extra.sven.raw_output` where it differs, and a
+  failed call, including one the gate refused, marked `extra.is_error: true`. Headless runs used to record the tool's
+  untruncated output. A saved agent state is now version 7.
+
 ### Fixed
 
 - An editor is offered the slash commands before any conversation is open also when the host was running before the

@@ -11,9 +11,9 @@
 //!
 //! A few rules are intentionally *not* runtime-checked here because the type
 //! system already makes the invalid state unrepresentable:
-//! - `ContentPartSchema`'s text/image conditional fields — see
+//! - `ContentPartSchema`'s text/image conditional fields - see
 //!   [`crate::model::ContentSegment`], a tagged enum.
-//! - `ImageSourceSchema.media_type`'s four-value closed set — see
+//! - `ImageSourceSchema.media_type`'s four-value closed set - see
 //!   [`crate::model::ImageMediaType`], a closed enum; a JSON value outside
 //!   the four allowed MIME types simply fails to deserialize.
 
@@ -23,8 +23,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::model::{
-    GateRecord, MemoryRecord, SkillLoad, SkillRecord, StepOrigin, TimingRecord, TraceStep,
-    Trajectory, SVEN_EXTRA_KEY,
+    GateRecord, MemoryRecord, ObservationEntry, SkillLoad, SkillRecord, StepOrigin, TimingRecord,
+    TraceStep, Trajectory, SVEN_EXTRA_KEY,
 };
 
 /// A single ATIF v1.7 rule violation, as collected by [`validate_trajectory`].
@@ -139,6 +139,22 @@ pub enum ValidationError {
         call_id: String,
     },
 
+    /// A mark sven puts on an observation result (`extra.is_error`,
+    /// `extra.sven.raw_output`) has the wrong type.
+    #[error(
+        "step_id={step_id}, observation result #{result_index}: `extra.{field}` must be {expected}"
+    )]
+    InvalidObservationMark {
+        /// The step containing the observation.
+        step_id: u64,
+        /// Index into `observation.results`.
+        result_index: usize,
+        /// The mark, relative to `extra` (`is_error`, `sven.raw_output`).
+        field: &'static str,
+        /// The type the mark must have.
+        expected: &'static str,
+    },
+
     /// `schema_version` is empty or does not look like `"ATIF-v..."`.
     #[error("schema_version `{0}` does not look like a valid ATIF version string (expected e.g. \"ATIF-v1.7\")")]
     SchemaVersion(String),
@@ -169,6 +185,7 @@ pub fn validate_trajectory(trajectory: &Trajectory) -> Result<(), Vec<Validation
         validate_source_call_ids(step, &mut errors);
         validate_subagent_refs(step, &mut errors);
         validate_sven_records(step, &mut errors);
+        validate_observation_marks(step, &mut errors);
     }
     validate_embedded_subagents(trajectory, &mut errors);
 
@@ -406,6 +423,43 @@ fn validate_sven_records(step: &TraceStep, errors: &mut Vec<ValidationError>) {
             Ok(record.calls.into_iter().map(|c| c.call_id).collect())
         },
     );
+}
+
+/// Checks the marks sven puts on each observation result of `step`: an error
+/// mark is a boolean and the tool's own output is a string.
+fn validate_observation_marks(step: &TraceStep, errors: &mut Vec<ValidationError>) {
+    let Some(observation) = &step.observation else {
+        return;
+    };
+    for (result_index, result) in observation.results.iter().enumerate() {
+        let Some(extra) = &result.extra else {
+            continue;
+        };
+        let mut check = |value: Option<&Value>, ok: fn(&Value) -> bool, field, expected| {
+            if value.is_some_and(|v| !ok(v)) {
+                errors.push(ValidationError::InvalidObservationMark {
+                    step_id: step.step_id,
+                    result_index,
+                    field,
+                    expected,
+                });
+            }
+        };
+        check(
+            extra.get(ObservationEntry::IS_ERROR),
+            Value::is_boolean,
+            "is_error",
+            "a boolean",
+        );
+        check(
+            extra
+                .get(SVEN_EXTRA_KEY)
+                .and_then(|sven| sven.get(ObservationEntry::RAW_OUTPUT)),
+            Value::is_string,
+            "sven.raw_output",
+            "a string",
+        );
+    }
 }
 
 fn parse<T: DeserializeOwned>(value: &Value) -> Result<T, String> {

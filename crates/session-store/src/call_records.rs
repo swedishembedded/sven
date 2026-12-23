@@ -8,20 +8,22 @@
 // sending an email to info@swedishembedded.com.
 
 //! What is known about the calls a step made beyond their arguments and
-//! results: the gate's decisions, the memory they read and the skills they
-//! loaded.
+//! results: the gate's decisions, the memory they read, the skills they
+//! loaded, how long they ran and what became of their results.
 //!
 //! The facts arrive on their own schedule. A decision can be made before the
 //! model's call is complete, or after the step that holds the call has closed,
 //! so they are kept by call id and written onto whichever step holds the call
 //! as `extra.sven.gate`, `extra.sven.memory`, `extra.sven.skill` and
-//! `extra.sven.timing`, whenever each appears.
+//! `extra.sven.timing`, whenever each appears. What became of a result (what
+//! the model was shown, whether it failed, the tool's own output) goes on the
+//! call's observation result instead ([`CallResult`]).
 
 use std::collections::BTreeMap;
 
 use atif::{
-    CallTiming, GateDecision, GateRecord, MemoryRecord, MemoryRetrieval, SkillLoad, SkillRecord,
-    TimingRecord, TraceStep,
+    CallResult, CallTiming, GateDecision, GateRecord, MemoryRecord, MemoryRetrieval, SkillLoad,
+    SkillRecord, TimingRecord, TraceStep,
 };
 
 /// Gate decisions, memory retrievals, skill loads and durations, by the id of
@@ -32,6 +34,7 @@ pub(crate) struct CallRecords {
     retrievals: BTreeMap<String, Vec<MemoryRetrieval>>,
     skill_loads: BTreeMap<String, Vec<SkillLoad>>,
     timings: BTreeMap<String, CallTiming>,
+    results: BTreeMap<String, CallResult>,
 }
 
 impl CallRecords {
@@ -62,10 +65,27 @@ impl CallRecords {
         self.timings.insert(timing.call_id.clone(), timing);
     }
 
+    /// Keeps what became of a call's result, replacing an earlier record of
+    /// it.
+    pub(crate) fn add_result(&mut self, result: CallResult) {
+        self.results.insert(result.call_id.clone(), result);
+    }
+
     /// Writes the records of the calls `step` made into its `extra`, in the
-    /// order the step made them. A step that made no call known here is left
-    /// untouched.
+    /// order the step made them, and what became of each result onto the
+    /// result. A step that made no call known here is left untouched.
     pub(crate) fn annotate(&self, step: &mut TraceStep) {
+        if let Some(observation) = &mut step.observation {
+            for entry in &mut observation.results {
+                let known = entry
+                    .source_call_id
+                    .as_ref()
+                    .and_then(|id| self.results.get(id));
+                if let Some(result) = known {
+                    entry.apply_call_result(result);
+                }
+            }
+        }
         let Some(calls) = &step.tool_calls else {
             return;
         };

@@ -75,6 +75,7 @@ pub(crate) fn record_child(
     let single = threads.len() == 1;
     let gate_decisions = store.gate_decisions();
     let call_timings = store.call_timings();
+    let call_results = store.call_results();
     let trajectories = threads
         .iter()
         .map(|thread| {
@@ -99,6 +100,7 @@ pub(crate) fn record_child(
                     memory_retrievals: store.memory_retrievals(),
                     skill_loads: store.skill_loads(),
                     call_timings: &call_timings,
+                    call_results: &call_results,
                     origins: &[],
                     reasonings: &store.transcript_reasonings(thread),
                     system_steps: false,

@@ -23,10 +23,15 @@
 //! - `extra.sven.timing` ([`TimingRecord`]): how long each tool call the step
 //!   made took to run, in wall-clock milliseconds.
 //!
-//! One mark sits on an observation result instead of a step:
+//! Three marks sit on an observation result instead of a step:
 //! `extra.sven.pinned: true` ([`ObservationEntry::is_pinned`]) says the
 //! result was supplied for a continuation instead of coming from running the
-//! call.
+//! call; `extra.is_error: true` ([`ObservationEntry::is_error`]) says the
+//! tool reported a failure, or the call was answered without running; and
+//! `extra.sven.raw_output` ([`ObservationEntry::raw_output`]) keeps the
+//! tool's own output where the model was shown something else (truncated,
+//! framed as an error). The result's `content` is always what the model was
+//! shown ([`CallResult`]).
 //!
 //! A step can make several calls, so each record is an envelope holding one
 //! entry per call, and carries a `schema` string naming its version. A reader
@@ -36,7 +41,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::ObservationEntry;
+use super::{MessageBody, ObservationEntry};
 
 /// The `extra` key sven's records nest under.
 pub const SVEN_EXTRA_KEY: &str = "sven";
@@ -442,11 +447,115 @@ impl ObservationEntry {
             insert_record(&mut self.extra, Self::PINNED, Value::Bool(true));
             return;
         }
+        self.remove_sven_mark(Self::PINNED);
+    }
+}
+
+// ── what a call's result was (on an observation result) ─────────────────────
+
+/// What became of one call's result: whether it failed, the text the model
+/// was shown in the conversation, and the tool's own output where that
+/// differs (a result is truncated to the history's cap and an error is framed
+/// as `error: ...` before the model reads it).
+///
+/// Kept beside the conversation by whoever runs the call, and applied to the
+/// call's observation result with [`ObservationEntry::apply_call_result`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallResult {
+    /// The `tool_call_id` of the call.
+    pub call_id: String,
+    /// The tool reported a failure, or the call was answered without running
+    /// (the gate refused it, the run stopped first).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_error: bool,
+    /// The text the model was shown, when the record the result is applied to
+    /// may hold another (a record folded from events that carry the tool's
+    /// own output). `None` where the record already holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<String>,
+    /// The tool's own output, when it differs from what the model was shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
+}
+
+impl ObservationEntry {
+    /// The key of the error mark inside `extra`.
+    pub const IS_ERROR: &'static str = "is_error";
+    /// The name the tool's own output is filed under inside `extra.sven`.
+    pub const RAW_OUTPUT: &'static str = "raw_output";
+
+    /// Whether the call failed: `extra.is_error` is `true`.
+    #[must_use]
+    pub fn is_error(&self) -> bool {
+        self.extra
+            .as_ref()
+            .and_then(|extra| extra.get(Self::IS_ERROR))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    /// The tool's own output, when the model was shown something else.
+    #[must_use]
+    pub fn raw_output(&self) -> Option<&str> {
+        self.extra
+            .as_ref()?
+            .get(SVEN_EXTRA_KEY)?
+            .get(Self::RAW_OUTPUT)?
+            .as_str()
+    }
+
+    /// Makes this result say what `result` knows, replacing what it said
+    /// before: its text content becomes what the model was shown, the tool's
+    /// own output is kept under `extra.sven.raw_output` only where it differs
+    /// from that, and `extra.is_error: true` is there only for a failure.
+    ///
+    /// When `result.raw` is `None` the text being replaced is taken for the
+    /// tool's own output (a record folded from events holds it), and a
+    /// result that replaces nothing leaves an earlier `raw_output` as it was.
+    /// A result whose content is not plain text (it holds images) keeps its
+    /// content. An `extra` left empty is dropped.
+    pub fn apply_call_result(&mut self, result: &CallResult) {
+        let replaced = match (&result.shown, &mut self.content) {
+            (Some(shown), Some(MessageBody::Text(text))) if text != shown => {
+                Some(std::mem::replace(text, shown.clone()))
+            }
+            _ => None,
+        };
+        let raw = result.raw.clone().or(replaced);
+        if let Some(raw) = raw {
+            let shown = match &self.content {
+                Some(MessageBody::Text(text)) => Some(text.as_str()),
+                _ => result.shown.as_deref(),
+            };
+            if shown == Some(raw.as_str()) {
+                self.remove_sven_mark(Self::RAW_OUTPUT);
+            } else {
+                insert_record(&mut self.extra, Self::RAW_OUTPUT, Value::String(raw));
+            }
+        }
+        let extra = self.extra.get_or_insert_with(|| Value::Object(Map::new()));
+        if !extra.is_object() {
+            *extra = Value::Object(Map::new());
+        }
+        let object = extra.as_object_mut().expect("just ensured object");
+        if result.is_error {
+            object.insert(Self::IS_ERROR.to_string(), Value::Bool(true));
+        } else {
+            object.remove(Self::IS_ERROR);
+        }
+        if object.is_empty() {
+            self.extra = None;
+        }
+    }
+
+    /// Removes `extra.sven.<name>`, dropping a `sven` object and an `extra`
+    /// left empty.
+    fn remove_sven_mark(&mut self, name: &str) {
         let Some(Value::Object(extra)) = self.extra.as_mut() else {
             return;
         };
         if let Some(Value::Object(namespace)) = extra.get_mut(SVEN_EXTRA_KEY) {
-            namespace.remove(Self::PINNED);
+            namespace.remove(name);
             if namespace.is_empty() {
                 extra.remove(SVEN_EXTRA_KEY);
             }

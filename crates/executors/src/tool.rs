@@ -581,9 +581,18 @@ impl EffectExecutor for ToolExecutor {
                         stored.push_str(&sven_model::repeat::repeat_note(earlier));
                     }
                 }
+                // What the model is shown, beside what the tool said where the
+                // two differ, for whoever records the run.
+                let result = atif::CallResult {
+                    call_id: tool_call.id.clone(),
+                    is_error: output.is_error,
+                    shown: Some(stored.clone()),
+                    raw: (output.content != stored).then(|| output.content.clone()),
+                };
                 let message = with_media(orig, stored, &output.parts);
                 if let Ok(mut s) = store.lock() {
                     s.append(&tid, message);
+                    s.record_call_result(result);
                 }
             }
 
