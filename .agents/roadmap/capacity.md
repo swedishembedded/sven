@@ -79,12 +79,12 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   instance (`cpu.stat`, `memory.peak`) would hold those too, where the tool
   is given a delegated, writable cgroup subtree.
 - **A sub-agent's failure is known only from the parent.** `tool-results.txt`
-  lists a sub-agent's calls from the shared mock request log, but whether one
-  failed comes from the parent's standard error, which the task tool's
-  relay does not complete (the ACP session's notifications are handled in
-  tasks of their own and the prompt's response can overtake the last of them,
-  `crates/bootstrap/src/task_tool/session.rs`). A failed child call still
-  shows in the artifacts bench verifies by digest.
+  lists a sub-agent's calls from the shared mock request log, and whether one
+  failed from the parent's standard error. The task tool now relays the
+  child's whole turn (its notifications are handled in the order sent,
+  before the prompt's response, `crates/bootstrap/src/task_tool/connection.rs`);
+  WK-010 with a failing child call is still to be run against the bench
+  fixtures to show the `error` line.
 
 ## Not started (outside this release)
 

@@ -103,6 +103,7 @@ mod brief;
 mod budget;
 mod call_stops;
 mod confined_child;
+mod connection;
 mod finding;
 mod handback;
 mod inspect;

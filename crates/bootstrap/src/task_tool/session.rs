@@ -24,14 +24,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent_client_protocol::{
-    Agent as AcpAgent, CancelNotification, ClientSideConnection, ContentBlock, InitializeRequest,
-    NewSessionRequest, PromptRequest, SessionId as AcpSessionId, SessionNotification,
+    Agent as AcpAgent, CancelNotification, ContentBlock, InitializeRequest, NewSessionRequest,
+    PromptRequest, SessionId as AcpSessionId, SessionNotification,
 };
 use futures::StreamExt as _;
 use tokio::sync::mpsc;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
-use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use tracing::{debug, warn};
 
 use sven_hsm::ChildRunContract;
@@ -366,22 +365,12 @@ where
         prompt_task.abort();
     }
 
-    // Drain any notifications buffered before the loop exited (e.g. queued
-    // before PromptResponse arrived or before a child crash was detected).
-    // Use try_send: if the receiver is full, drop the update - the final
-    // result already captures the accumulated text.
+    // What the child said before the loop ended (its turn's last words come
+    // with the prompt's response: the connection has handled them by then,
+    // `connection`) is forwarded like the rest, never dropped.
     while let Ok(notification) = notifications.try_recv() {
-        let (updates_left, text) = session_update_to_subagent_updates(&notification.update);
-        if let Some(text) = text {
+        if let Some(text) = updates.forward(&notification).await {
             final_text.push_str(&text);
-        }
-        for update in updates_left {
-            updates.count(&update);
-            let _ = updates.tool_event_tx.try_send(ToolEvent::SubagentEvent {
-                call_id: updates.call_id.clone(),
-                handle_id: updates.handle_id.clone(),
-                update,
-            });
         }
     }
     (end, final_text)
@@ -553,14 +542,7 @@ pub(super) async fn run_acp_session(args: SpawnArgs, depth: u32) -> ToolOutput {
         pending: Rc::clone(&pending),
     };
 
-    let (conn, io_fut) = ClientSideConnection::new(
-        acp_client,
-        child_stdin.compat_write(),
-        child_stdout.compat(),
-        |fut| {
-            tokio::task::spawn_local(fut);
-        },
-    );
+    let (conn, io_fut) = super::connection::open(acp_client, child_stdin, child_stdout);
     let conn = Rc::new(conn);
 
     // Drain child stderr in a background task so the pipe never fills up and
