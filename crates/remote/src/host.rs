@@ -327,6 +327,9 @@ struct SessionActor {
     /// conversation so a restarted host gives it back to the session.
     goal: Option<Goal>,
     controller: Option<SessionController>,
+    /// The conversation's journal, opened with its first controller and
+    /// kept for the actor's life: every controller it opens records there.
+    journal: Option<sven_journal::Journal>,
     /// A turn or a compaction is running: the last state told to the server
     /// was `Running`.
     working: bool,
@@ -400,6 +403,7 @@ impl SessionActor {
             unfinished: None,
             goal: None,
             controller: None,
+            journal: None,
             working: false,
             closed: false,
             released: false,

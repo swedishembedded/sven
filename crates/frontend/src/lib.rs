@@ -47,6 +47,7 @@ pub mod controller;
 pub mod goal;
 pub mod inflight;
 pub mod isolation;
+mod journal;
 pub mod markdown;
 pub mod printable;
 pub mod projection;

@@ -50,6 +50,15 @@ impl SessionStore {
         Self { dir: dir.into() }
     }
 
+    /// Where the sessions' journals (`sven-journal`) are kept: one
+    /// directory per session under it. The journal is the conversation's
+    /// append-only record; the kept conversation beside it (`<id>.json`) is
+    /// what a restart reseeds the session from.
+    #[must_use]
+    pub fn journal_root(&self) -> PathBuf {
+        self.dir.join("journal")
+    }
+
     fn file(&self, session: Uuid) -> PathBuf {
         self.dir.join(format!("{session}.json"))
     }
@@ -130,13 +139,45 @@ impl SessionStore {
     pub fn forget(&self, session: Uuid) -> anyhow::Result<()> {
         remove(&self.file(session))?;
         remove(&self.inflight_file(session))?;
-        remove(&self.goal_file(session))
+        remove(&self.goal_file(session))?;
+        match std::fs::remove_dir_all(self.journal_root().join(session.to_string())) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
     }
 
     /// Forgets every kept session not used for `unused`, and returns how many
-    /// went. Only kept sessions (`<uuid>.json`) and their goals
-    /// (`<uuid>.goal.json`) are touched; a goal counts as a file of its own.
+    /// went. Only kept sessions (`<uuid>.json`), their goals
+    /// (`<uuid>.goal.json`) and their journals (`journal/<uuid>/`, by the
+    /// time of their last entry) are touched; each counts on its own.
     pub fn prune(&self, unused: std::time::Duration) -> usize {
+        self.prune_files(unused) + self.prune_journals(unused)
+    }
+
+    fn prune_journals(&self, unused: std::time::Duration) -> usize {
+        let Ok(entries) = std::fs::read_dir(self.journal_root()) else {
+            return 0;
+        };
+        let now = std::time::SystemTime::now();
+        entries
+            .flatten()
+            .filter(|entry| {
+                let path = entry.path();
+                let is_kept = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| Uuid::parse_str(name).is_ok());
+                let stale = std::fs::metadata(path.join("journal.jsonl"))
+                    .and_then(|meta| meta.modified())
+                    .is_ok_and(|modified| {
+                        now.duration_since(modified).unwrap_or_default() > unused
+                    });
+                is_kept && stale && std::fs::remove_dir_all(&path).is_ok()
+            })
+            .count()
+    }
+
+    fn prune_files(&self, unused: std::time::Duration) -> usize {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return 0;
         };
@@ -295,19 +336,33 @@ mod tests {
         let dir = scratch();
         let store = SessionStore::new(&dir);
         let (closed, stale, recent) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let journal = |session: Uuid| store.journal_root().join(session.to_string());
         for session in [closed, stale, recent] {
             store.save(session, &[Message::user("hi")]).unwrap();
+            sven_journal::Journal::open(
+                &store.journal_root(),
+                &session.to_string(),
+                sven_journal::Writer::host("run"),
+            )
+            .unwrap()
+            .record(sven_journal::Body::message(sven_journal::Role::User, "hi"))
+            .unwrap();
         }
         let other = dir.join("notes.json");
         std::fs::write(&other, "{}").unwrap();
 
         store.forget(closed).unwrap();
         assert!(store.load(closed).is_none());
+        assert!(!journal(closed).exists(), "its journal goes with it");
         store.forget(closed).expect("nothing kept is not an error");
 
         let month_ago =
             std::time::SystemTime::now() - std::time::Duration::from_secs(31 * 24 * 60 * 60);
-        for path in [store.file(stale), other.clone()] {
+        for path in [
+            store.file(stale),
+            journal(stale).join("journal.jsonl"),
+            other.clone(),
+        ] {
             std::fs::File::options()
                 .write(true)
                 .open(path)
@@ -317,10 +372,13 @@ mod tests {
         }
         assert_eq!(
             store.prune(std::time::Duration::from_secs(30 * 24 * 60 * 60)),
-            1
+            2,
+            "the stale conversation and its journal"
         );
         assert!(store.load(stale).is_none());
+        assert!(!journal(stale).exists());
         assert!(store.load(recent).is_some(), "used recently: kept");
+        assert!(journal(recent).exists());
         assert!(other.exists(), "only kept sessions are touched");
         std::fs::remove_dir_all(dir).ok();
     }

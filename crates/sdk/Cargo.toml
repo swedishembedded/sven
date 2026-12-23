@@ -30,6 +30,7 @@ sven-session-model = { path = "../session-model" }
 sven-session-store = { path = "../session-store" }
 atif           = { path = "../atif" }
 sven-chain     = { path = "../chain" }
+sven-journal   = { path = "../journal" }
 sven-vocab     = { path = "../vocab" }
 sven-workspace = { path = "../workspace" }
 anyhow         = { workspace = true }
@@ -44,6 +45,8 @@ thiserror      = { workspace = true }
 uuid           = { workspace = true }
 tokio          = { workspace = true }
 tokio-stream   = { workspace = true }
+# Reports a journal append that failed without stopping the run.
+tracing        = { workspace = true }
 futures        = { workspace = true }
 
 [features]

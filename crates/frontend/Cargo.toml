@@ -19,6 +19,8 @@ sven-turn        = { path = "../turn" }
 sven-voice       = { path = "../voice", default-features = false }
 sven-machines        = { path = "../machines" }
 sven-vocab       = { path = "../vocab" }
+# The conversation journal a session records into (`journal`).
+sven-journal     = { path = "../journal" }
 atif             = { path = "../atif" }
 sven-hsm         = { path = "../hsm" }
 sven-bootstrap   = { path = "../bootstrap", default-features = false }

@@ -222,6 +222,11 @@ the events:
    per handled variant and a wildcard for the rest, so no lint or compiler error
    catches a missed one: a renderer you skip silently drops the event on that
    surface.
+3. The journal's fold (`journal/src/fold.rs`, `EventFold`): a completed part
+   becomes an entry of an existing kind (or a new `Body` kind, documented in
+   `docs/internals/journal.md`); a live-stream-only event goes in
+   `EventFold::is_live_only`. A variant the fold skips is missing from every
+   view computed from the journal.
 
 ## Ask the person to open a page
 

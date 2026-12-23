@@ -176,6 +176,12 @@ pub use sven_sdk_macros::agent;
 /// form instead of writing a second log format.
 pub use sven_chain as chain;
 
+/// The conversation journal: the one append-only record of a conversation,
+/// which a harness run records into when it is given one
+/// ([`HarnessRun::with_journal`](harness::HarnessRun::with_journal)) and
+/// every view is computed from.
+pub use sven_journal as journal;
+
 /// The kinds of place a skill is found in, which
 /// [`EngineBuilder::skill_origins`] chooses among.
 pub use sven_workspace::SkillOrigin;

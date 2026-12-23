@@ -54,6 +54,26 @@ impl SessionActor {
         })
     }
 
+    /// The conversation's journal, opened on first use under the host's
+    /// session store and written as this host run. A journal that cannot be
+    /// opened (another process writes it) is reported, and the session runs
+    /// without one.
+    fn journal(&mut self) -> Option<sven_journal::Journal> {
+        if self.journal.is_none() {
+            let writer = sven_journal::Writer::host(
+                self.context
+                    .client
+                    .attached()
+                    .map_or_else(|| "unattached".to_string(), |(_, run)| run.to_string()),
+            );
+            let root = self.context.sessions.journal_root();
+            self.journal = sven_journal::Journal::open(&root, &self.id.to_string(), writer)
+                .map_err(|e| tracing::warn!("session {}: no journal: {e}", self.id))
+                .ok();
+        }
+        self.journal.clone()
+    }
+
     /// Opens the live session on the conversation kept so far.
     pub(super) async fn open_controller(
         &mut self,
@@ -111,6 +131,7 @@ impl SessionActor {
             runtime,
             self.events_tx.clone(),
         );
+        options.journal = self.journal();
         // A tool that asks first asks the person at the server.
         options.permission_requester = Some(Arc::new(RemoteApprovals {
             session_id: self.id,

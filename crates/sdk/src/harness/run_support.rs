@@ -170,7 +170,7 @@ pub(super) fn publish_trace(
     ctx: &Context,
     emitted: &mut usize,
     trace_tx: &broadcast::Sender<TraceRecord>,
-    events: &broadcast::Sender<SessionEvent>,
+    events: &super::run_journal::RunEvents,
     run_id: &str,
     observed: &mut Option<tokio::time::Instant>,
 ) -> Vec<String> {
@@ -184,7 +184,7 @@ pub(super) fn publish_trace(
             .replace(tokio::time::Instant::now())
             .map_or(0, |previous| previous.elapsed().as_millis() as u64);
         let _ = trace_tx.send(record.clone());
-        let _ = events.send(SessionEvent::Harness {
+        events.send(SessionEvent::Harness {
             run_id: run_id.to_string(),
             event: harness_event(record, duration_ms),
         });

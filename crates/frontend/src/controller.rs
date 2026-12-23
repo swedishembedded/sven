@@ -88,6 +88,11 @@ pub struct SessionOptions {
     /// sampled, and whether the sampled token ids and log-probabilities are
     /// asked for. The default sets no control and asks for nothing.
     pub decoding: sven_turn::Decoding,
+    /// The conversation's journal (`sven-journal`): when set, every build
+    /// of the session records what it does there - the person's messages it
+    /// is given and the completed parts of its event stream - before the
+    /// surface sees them.
+    pub journal: Option<sven_journal::Journal>,
     /// Test seam: the provider to run on instead of the one the model
     /// configuration names. See `ProviderFactory`.
     pub(crate) provider_factory: Option<ProviderFactory>,
@@ -128,6 +133,7 @@ impl SessionOptions {
             permission_requester: None,
             abort_slot: None,
             decoding: sven_turn::Decoding::default(),
+            journal: None,
             provider_factory: None,
         }
     }
@@ -482,6 +488,18 @@ impl SessionController {
         mode: Option<AgentMode>,
         model: Option<ModelConfig>,
     ) -> Result<(), SubmitError> {
+        // The journal keeps the message's words; an attached image or sound
+        // is not journal content (it travels with the conversation).
+        let text: Vec<&str> = parts
+            .iter()
+            .filter_map(|part| match part {
+                ContentPart::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        if !text.is_empty() {
+            self.journal_user(text.join("\n")).await;
+        }
         let mut messages = self.history();
         messages.push(Message::user_with_parts(parts));
         self.resubmit(messages, String::new(), mode, model).await
@@ -493,10 +511,22 @@ impl SessionController {
     ///
     /// [`SubmitError::QueueClosed`] when the session is over.
     pub async fn post(&self, text: String) -> Result<(), SubmitError> {
+        if !text.is_empty() {
+            self.journal_user(text.clone()).await;
+        }
         if self.session.send_user_message(text).await {
             Ok(())
         } else {
             Err(SubmitError::QueueClosed)
+        }
+    }
+
+    /// Records the person's message in the journal, before the turn that
+    /// answers it records anything.
+    async fn journal_user(&self, text: String) {
+        if let Some(journal) = &self.options.journal {
+            let body = sven_journal::Body::message(sven_journal::Role::User, text);
+            crate::journal::record_body(journal, body).await;
         }
     }
 
@@ -684,7 +714,10 @@ async fn assemble(
         .build_session()
         .await
         .context("kernel session init")?;
-    let events = options.events.clone();
+    let events = match &options.journal {
+        Some(journal) => crate::journal::tee(journal.clone(), options.events.clone()),
+        None => options.events.clone(),
+    };
     Ok(match &options.gates {
         Gates::Unattended => KernelAgentSession::spawn_unattended(bundle, events),
         Gates::Modal(questions) => KernelAgentSession::spawn(bundle, events, questions.clone()),
@@ -865,6 +898,51 @@ mod tests {
         let history = session.history();
         assert!(history.iter().any(|m| m.as_text() == Some("edited")));
         assert!(!history.iter().any(|m| m.as_text() == Some("original")));
+    }
+
+    #[tokio::test]
+    async fn a_journaled_session_records_each_message_once_through_a_rebuild() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal =
+            sven_journal::Journal::open(dir.path(), "c1", sven_journal::Writer::host("h1"))
+                .unwrap();
+        let (mut options, mut rx, builds) = options("hello");
+        options.journal = Some(journal);
+        let spec = SessionSpec::for_mode(AgentMode::Agent, model("a"));
+        let (mut session, _mcp) = SessionController::open(options, spec, vec![])
+            .await
+            .unwrap();
+
+        session.submit("one".into(), None, None).await.unwrap();
+        turn(&mut rx).await;
+        session
+            .submit("two".into(), Some(AgentMode::Plan), None)
+            .await
+            .unwrap();
+        turn(&mut rx).await;
+        assert_eq!(builds.load(Ordering::SeqCst), 2, "the second turn rebuilt");
+
+        let entries = sven_journal::read(dir.path(), "c1").unwrap();
+        let chat: Vec<String> = sven_journal::chat(&entries, sven_journal::MAIN_THREAD)
+            .into_iter()
+            .map(|item| match item {
+                sven_journal::ChatItem::Message {
+                    role,
+                    content: sven_journal::Content::Inline { text },
+                    ..
+                } => format!("{role:?}: {text}"),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            chat,
+            [
+                "User: one",
+                "Assistant: hello",
+                "User: two",
+                "Assistant: hello"
+            ]
+        );
     }
 
     /// The model asks one question; the host's gates decide who answers it.

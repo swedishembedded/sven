@@ -104,6 +104,29 @@ progress, token usage, sampling records, waiting notices, the context budget,
 `TurnComplete` and the kernel's transition trace are live stream only and are
 never entries (`EventFold::is_live_only`).
 
+## Who writes it
+
+- **A session.** `SessionOptions::journal` (`sven-frontend`) gives a session
+  its journal. The `SessionController`, which every surface opens its session
+  through, then records each message the person posts (`post`, `submit`,
+  `submit_parts`: the message's words) before the turn that answers it, and
+  passes every event of every build of the session (the first and each
+  rebuild after a mode or model change) through the fold on its way to the
+  surface: an entry is written before the surface sees its event. Appends run
+  off the async workers; a failed append is logged and the session goes on.
+- **`sven rc`.** Each hosted session records into
+  `<data dir>/sven/remote/sessions/journal/<session id>/`, written as the
+  host's run. The journal goes with the session when its conversation is
+  closed, and is pruned with it when unused.
+- **A harness run.** `HarnessRun::with_journal` (`sven-sdk`, which re-exports
+  the crate as `sven_sdk::journal`) records the run's events and its kernel
+  session's in the order the run publishes them; every entry is written by
+  the time `execute` returns. Events the run's observation stream lost are
+  recorded as an `events_dropped` flag at the gap.
+
+The terminal, the headless runner and ACP sessions do not give their sessions
+a journal yet.
+
 ## The local store
 
 ```text

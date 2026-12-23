@@ -45,6 +45,7 @@ pub(crate) mod live_trajectory;
 mod outcome;
 mod record;
 mod run;
+mod run_journal;
 mod run_support;
 mod scratchpad;
 mod steering;

@@ -70,7 +70,9 @@ pub struct HarnessRun {
     pub(super) run_id: String,
     /// The machine a resume starts from, with its policy and snapshot.
     restored: Option<RestoredMachine>,
-    events: broadcast::Sender<SessionEvent>,
+    pub(super) events: super::run_journal::RunEvents,
+    /// Where the run records its journal, when it was given one.
+    pub(super) journal: Option<sven_journal::Journal>,
     trace_tx: broadcast::Sender<TraceRecord>,
     /// The checkpoint of a run stopped by a bound, after [`Self::execute`].
     checkpoint: Option<HarnessCheckpoint>,
@@ -166,7 +168,8 @@ impl HarnessRun {
             bundle_digest,
             run_id: run_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
             restored,
-            events: broadcast::channel(256).0,
+            events: super::run_journal::RunEvents::default(),
+            journal: None,
             trace_tx: broadcast::channel(256).0,
             checkpoint: None,
             executed: false,
@@ -309,14 +312,11 @@ impl HarnessRun {
         self.checkpoint.clone()
     }
 
-    /// Runs the harness to a terminal outcome or a bound.
-    ///
-    /// # Errors
-    ///
-    /// [`CallError::Precondition`] when the run already executed;
-    /// [`CallError::Infrastructure`] when the kernel session could not be
-    /// built or died without the machine reporting an outcome.
-    pub async fn execute(&mut self, bounds: RunOptions) -> Result<HarnessOutcome, CallError> {
+    /// [`Self::execute`] without its journal (`run_journal.rs`).
+    pub(super) async fn execute_unjournaled(
+        &mut self,
+        bounds: RunOptions,
+    ) -> Result<HarnessOutcome, CallError> {
         if self.executed {
             return Err(CallError::Precondition(
                 "this run already executed; start a new run or resume its checkpoint".to_string(),
@@ -542,7 +542,7 @@ impl HarnessRun {
 
         // The run announces itself before its first step: which program,
         // which imports, which inputs.
-        let _ = self.events.send(SessionEvent::Harness {
+        self.events.send(SessionEvent::Harness {
             run_id: self.run_id.clone(),
             event: HarnessEvent::Started {
                 plan_digest: self.plan.digest.clone(),
@@ -568,7 +568,7 @@ impl HarnessRun {
         // reports it rather than the machine's own ending.
         let mut stopped: Option<RunConclusion> = None;
         if let Some(stop) = spent_out {
-            let _ = self.events.send(stop.event);
+            self.events.send(stop.event);
             stopped = Some(stop.conclusion);
             session.runtime.cancel();
         }
@@ -631,7 +631,10 @@ impl HarnessRun {
                         let event = match event {
                             Ok(event) => Some(event),
                             Err(broadcast::error::RecvError::Closed) => break,
-                            Err(broadcast::error::RecvError::Lagged(_)) => None,
+                            Err(broadcast::error::RecvError::Lagged(count)) => {
+                                self.events.send(SessionEvent::EventsDropped { count });
+                                None
+                            }
                         };
                         if let Some(event) = &event {
                             meter.observe(event, None);
@@ -642,13 +645,13 @@ impl HarnessRun {
                         // The verdict was taken when the request's usage was
                         // counted, which a lagging stream cannot lose.
                         if let Some(stop) = budgets.take_stop().filter(|_| stopped.is_none()) {
-                            let _ = self.events.send(stop.event);
+                            self.events.send(stop.event);
                             stopped = Some(stop.conclusion);
                             session.runtime.cancel();
                             wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
                         }
                         if let Some(event) = event {
-                            let _ = self.events.send(event);
+                            self.events.send(event);
                         }
                     },
                     changed = tap.changed(), if tap_open => {
