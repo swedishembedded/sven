@@ -264,19 +264,19 @@ records 0 expansions.
 
 | scenario | `off` | `demote`, defaults | `demote`, `budget_tokens: 3000`, `keep_recent_rounds: 1` |
 |----------|------:|-------------------:|-----------------------------------------------------:|
-| `minimal` | 3,181 | 3,202 | 3,202 |
-| `tool_heavy` | 68,175 | 68,322 | 44,117 |
-| `noisy_output` | 9,053 | 9,095 | 9,095 |
-| `long_history` | 6,484 | 6,505 | 6,505 |
-| `deferred_tool` | 10,039 | 10,102 | 10,102 |
+| `minimal` | 2,705 | 2,726 | 2,726 |
+| `tool_heavy` | 64,932 | 65,270 | 41,298 |
+| `noisy_output` | 7,513 | 7,557 | 7,557 |
+| `long_history` | 6,007 | 6,029 | 6,029 |
+| `deferred_tool` | 8,696 | 8,762 | 8,762 |
 
 - With the default budget no scenario is large enough to demote anything, and
   `demote` costs about 21 tokens per request: the `context` tool's line in the
   deferred-tools index. `off` is identical with and without the setting.
 - With a budget that the scenario exceeds, the replayed tool results of
-  `tool_heavy` fall from 45,668 to 20,246 tokens and the total by 35%: 16
-  results were sent in a smaller form across the 7 requests, saving 25,004
-  tokens, and the `context` tool's definition (920 tokens over its requests)
+  `tool_heavy` fall from 45,352 to 20,576 tokens and the total by 36%: 16
+  results were sent in a smaller form across the 7 requests, saving 24,960
+  tokens, and the `context` tool's definition (988 tokens over its requests)
   is the price of being able to expand them.
 - A resumed three-stage task (two stages of reads, a recorded fact, a failing
   test run and a todo list, in `crates/bootstrap/tests/it/context_reconstruct.rs`)
