@@ -7,7 +7,7 @@
 // measuring what agent runs cost in time and money then you can procure our
 // services by sending an email to info@swedishembedded.com.
 
-//! Spec: each model request's own account (how long it took) is kept on the
+//! Spec: each model request's own account (how long it took, what it cost) is kept on the
 //! step that covers it: on the step itself when it covers one request, and on
 //! each entry of `extra.sven.requests` when it covers several, so a request's
 //! figures are never hidden behind another's.
@@ -84,4 +84,18 @@ fn each_request_of_a_step_keeps_its_own_timing() {
         [(json!(120), json!(900)), (json!(40), json!(300))],
         "{requests:?}"
     );
+}
+
+#[test]
+fn each_request_of_a_step_keeps_its_own_cost() {
+    let priced = |cost: f64| {
+        let mut request = timed(10, 20);
+        request.cost_usd = Some(cost);
+        request
+    };
+    let step = step_of(&[priced(0.25), priced(0.5)]);
+    assert_eq!(step.cost_usd, Some(0.75), "the step's cost is the sum");
+    let requests = sven(&step)["requests"].as_array().expect("requests");
+    let costs: Vec<&Value> = requests.iter().map(|r| &r["cost_usd"]).collect();
+    assert_eq!(costs, [&json!(0.25), &json!(0.5)], "{requests:?}");
 }

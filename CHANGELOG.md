@@ -17,6 +17,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   untruncated output. A saved agent state is now version 7.
 - Each model request's time to first token and latency are recorded in a trajectory
   (`metrics.extra.sven.time_to_first_token_ms`, `latency_ms`, and on each entry of `extra.sven.requests`).
+- A step that covers several model requests keeps each request's cost on its entry of `extra.sven.requests`
+  (`cost_usd`); the step's own `cost_usd` stays their sum.
 
 ### Fixed
 

@@ -297,6 +297,11 @@ fn keep_each_request(metrics: &mut StepMetrics, model: Option<&str>, request: &R
             Some((key, value.clone()))
         })
         .collect();
+    // The step's cost is, at this moment, the first request's alone.
+    let held: Vec<(&'static str, Value)> = held
+        .into_iter()
+        .chain(metrics.cost_usd.map(|cost| ("cost_usd", Value::from(cost))))
+        .collect();
     let first = request_entry(
         model,
         metrics.prompt_token_ids.as_deref(),
@@ -325,6 +330,7 @@ fn keep_each_request(metrics: &mut StepMetrics, model: Option<&str>, request: &R
             .chain(top_lists(sampled))
             .chain(sampled.sampler_support.iter().flat_map(support_facts))
             .chain(timing_facts(request))
+            .chain(request.cost_usd.map(|cost| ("cost_usd", Value::from(cost))))
             .collect(),
     );
     let extra = metrics.extra.get_or_insert_with(|| json!({}));
