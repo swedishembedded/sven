@@ -15,7 +15,8 @@ policy version and lineage, tokenizer and template digests) over HTTP and
 D-Bus with one parser, `truncated` marks, the whole conversation under
 compaction, an append-only journal with an incomplete marker, children
 embedded in a harness run's trajectory, metrics kept across runs of one
-`Agent`, per-request identity, time to first token, latency and cost, per-tool
+`Agent`, per-request identity, the model each request asked for, time to first token, latency and
+cost, per-tool
 wall time, and replies kept exactly as they arrived
 (`SampledReply`, `ContextRewritten{segment, cause}`), observation results as the
 model was shown them with failures marked. Completion-token and
@@ -42,7 +43,6 @@ turn caps are the run budget. Sven records; applications consume.
   evaluation. Acceptance: every session the TUI, the headless runner and the
   SDK save carries `extra.sven.working_directory`, and sessions saved before it
   read back without it.
-- A mid-session model change recorded per step, not only as a notice.
 - `Agent::trajectory()` embedding a run's children (collected by
   `ChildRecords`, exported only by harness runs).
 - File tools rooted in a given directory, so an application can run an agent

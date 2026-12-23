@@ -7,7 +7,8 @@
 // measuring what agent runs cost in time and money then you can procure our
 // services by sending an email to info@swedishembedded.com.
 
-//! Spec: each model request's own account (how long it took, what it cost) is kept on the
+//! Spec: each model request's own account (how long it took, what it cost,
+//! which model it asked for) is kept on the
 //! step that covers it: on the step itself when it covers one request, and on
 //! each entry of `extra.sven.requests` when it covers several, so a request's
 //! figures are never hidden behind another's.
@@ -20,6 +21,11 @@ use sven_vocab::{ReportedUsage, RequestBreakdown, RequestFold, RequestRecord, Se
 /// A request whose first content came after `first` ms and whose response
 /// ended after `wall` ms, folded from the events a turn emits.
 fn timed(first: u64, wall: u64) -> RequestRecord {
+    asking(None, first, wall)
+}
+
+/// [`timed`], asking for `model`.
+fn asking(model: Option<&str>, first: u64, wall: u64) -> RequestRecord {
     let mut fold = RequestFold::default();
     let usage = |breakdown: Option<Box<RequestBreakdown>>| SessionEvent::TokenUsage {
         input: if breakdown.is_none() { 10 } else { 0 },
@@ -37,6 +43,7 @@ fn timed(first: u64, wall: u64) -> RequestRecord {
     let closing = RequestBreakdown {
         first_token_ms: Some(first),
         wall_ms: Some(wall),
+        requested_model: model.map(str::to_string),
         ..RequestBreakdown::default()
     };
     fold.observe(&usage(Some(Box::new(closing))))
@@ -98,4 +105,14 @@ fn each_request_of_a_step_keeps_its_own_cost() {
     let requests = sven(&step)["requests"].as_array().expect("requests");
     let costs: Vec<&Value> = requests.iter().map(|r| &r["cost_usd"]).collect();
     assert_eq!(costs, [&json!(0.25), &json!(0.5)], "{requests:?}");
+}
+
+#[test]
+fn a_model_changed_between_requests_shows_on_the_requests_that_asked_for_it() {
+    let single = step_of(&[asking(Some("small"), 1, 2)]);
+    assert_eq!(sven(&single)["requested_model"], json!("small"));
+    let step = step_of(&[asking(Some("small"), 1, 2), asking(Some("large"), 1, 2)]);
+    let requests = sven(&step)["requests"].as_array().expect("requests");
+    let asked: Vec<&Value> = requests.iter().map(|r| &r["requested_model"]).collect();
+    assert_eq!(asked, [&json!("small"), &json!("large")], "{requests:?}");
 }

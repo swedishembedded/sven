@@ -19,6 +19,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   (`metrics.extra.sven.time_to_first_token_ms`, `latency_ms`, and on each entry of `extra.sven.requests`).
 - A step that covers several model requests keeps each request's cost on its entry of `extra.sven.requests`
   (`cost_usd`); the step's own `cost_usd` stays their sum.
+- Each model request records the model it asked for (`requested_model` in the token ledger, on the step and on each
+  entry of `extra.sven.requests`), so a model changed mid-session shows on the first step after the change.
 
 ### Fixed
 

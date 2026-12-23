@@ -93,12 +93,13 @@ pub fn record_response(
     if model_name.is_none() {
         model_name.clone_from(&sampled.model);
     }
-    // What identifies the decode and how long it took go under `extra.sven`;
+    // What identifies the decode, how long it took and what it asked for go
+    // under `extra.sven`;
     // the first request of the step that reported a field fixes it.
     // `requests` is authoritative for a step that holds several requests.
     for (key, value) in decode_facts(sampled)
         .into_iter()
-        .chain(timing_facts(request))
+        .chain(request_facts(request))
     {
         let extra = metrics.extra.get_or_insert_with(|| json!({}));
         if let Some(object) = extra.as_object_mut() {
@@ -161,18 +162,23 @@ fn top_lists(sampled: &sven_vocab::Sampled) -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// The keys [`timing_facts`] can produce.
-const TIMING_KEYS: [&str; 2] = ["time_to_first_token_ms", "latency_ms"];
+/// The keys [`request_facts`] can produce.
+const REQUEST_KEYS: [&str; 3] = ["time_to_first_token_ms", "latency_ms", "requested_model"];
 
-/// How long one request took, each present only when it was measured: the
-/// milliseconds to the first content of the response and to its end.
-fn timing_facts(request: &RequestRecord) -> Vec<(&'static str, Value)> {
+/// What the session knows of one request beyond what its response reported,
+/// each present only when known: the milliseconds to the first content of
+/// the response and to its end, and the model the request asked for.
+fn request_facts(request: &RequestRecord) -> Vec<(&'static str, Value)> {
     [
-        (TIMING_KEYS[0], request.first_token_ms),
-        (TIMING_KEYS[1], request.wall_ms),
+        (REQUEST_KEYS[0], request.first_token_ms.map(Value::from)),
+        (REQUEST_KEYS[1], request.wall_ms.map(Value::from)),
+        (
+            REQUEST_KEYS[2],
+            request.requested_model.clone().map(Value::from),
+        ),
     ]
     .into_iter()
-    .filter_map(|(key, ms)| Some((key, Value::from(ms?))))
+    .filter_map(|(key, value)| Some((key, value?)))
     .collect()
 }
 
@@ -291,7 +297,7 @@ fn keep_each_request(metrics: &mut StepMetrics, model: Option<&str>, request: &R
         .iter()
         .chain(&["generation_top_ids", "generation_top_log_probs"])
         .chain(&SUPPORT_KEYS)
-        .chain(&TIMING_KEYS)
+        .chain(&REQUEST_KEYS)
         .filter_map(|&key| {
             let value = metrics.extra.as_ref()?.get(EXTRA_KEY)?.get(key)?;
             Some((key, value.clone()))
@@ -329,7 +335,7 @@ fn keep_each_request(metrics: &mut StepMetrics, model: Option<&str>, request: &R
             .into_iter()
             .chain(top_lists(sampled))
             .chain(sampled.sampler_support.iter().flat_map(support_facts))
-            .chain(timing_facts(request))
+            .chain(request_facts(request))
             .chain(request.cost_usd.map(|cost| ("cost_usd", Value::from(cost))))
             .collect(),
     );

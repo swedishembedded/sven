@@ -351,7 +351,7 @@ pub async fn stream_turn_attributed(
         manifest,
     };
 
-    let mut ledger = LedgerRecorder::start(&req);
+    let mut ledger = LedgerRecorder::start(&req).asking(model.model_name());
     let mut watch = StallWatch::new(model, &limits.stall, limits.stream_idle);
     let mut stream = watch
         .connect(

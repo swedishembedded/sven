@@ -304,6 +304,12 @@ pub struct RequestBreakdown {
     /// Wall time from sending the request to the end of the response.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wall_ms: Option<u64>,
+    /// The model the request asked for, as its provider names it (the
+    /// configured model, or the one a role resolved to). The model that
+    /// answered is the response's own; the two differ when a server serves
+    /// another, and a change of this one is a change the session made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_model: Option<String>,
     /// Wall time from sending the request to the first thinking, text or
     /// tool-call content of the response; absent when the response had none.
     #[serde(default, skip_serializing_if = "Option::is_none")]

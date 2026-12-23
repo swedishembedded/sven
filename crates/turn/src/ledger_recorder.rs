@@ -33,6 +33,13 @@ impl LedgerRecorder {
         }
     }
 
+    /// Names the model the request asks for.
+    #[must_use]
+    pub fn asking(mut self, model: &str) -> Self {
+        self.breakdown.requested_model = Some(model.to_string());
+        self
+    }
+
     /// Notes that response content arrived; only the first call counts.
     pub fn note_first_token(&mut self) {
         let started = self.started;
@@ -97,7 +104,8 @@ mod tests {
 
     #[test]
     fn the_closing_event_carries_the_summed_reports_and_zero_counters() {
-        let mut recorder = LedgerRecorder::start(&request(vec![Message::user("a".repeat(400))]));
+        let mut recorder =
+            LedgerRecorder::start(&request(vec![Message::user("a".repeat(400))])).asking("tiny");
         recorder.note_usage(ReportedUsage {
             input: 90,
             ..ReportedUsage::default()
@@ -123,6 +131,7 @@ mod tests {
         );
         assert_eq!(b.residual, Some(20));
         assert!(b.wall_ms.is_some());
+        assert_eq!(b.requested_model.as_deref(), Some("tiny"));
     }
 
     /// On tokio's paused clock, which the recorder reads, the first token

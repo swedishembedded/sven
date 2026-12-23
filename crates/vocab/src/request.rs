@@ -231,6 +231,9 @@ impl RequestFold {
                 let closing = breakdown.as_deref()?;
                 self.open.first_token_ms = closing.first_token_ms;
                 self.open.wall_ms = closing.wall_ms;
+                self.open
+                    .requested_model
+                    .clone_from(&closing.requested_model);
                 Some(std::mem::take(&mut self.open))
             }
             _ => None,
@@ -259,6 +262,10 @@ pub struct RequestRecord {
     /// response.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wall_ms: Option<u64>,
+    /// The model the request asked for, as its provider names it; the model
+    /// that answered is [`Sampled::model`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_model: Option<String>,
 }
 
 impl RequestRecord {
