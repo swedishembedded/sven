@@ -19,6 +19,16 @@ use futures::{Stream, StreamExt};
 use sven_http::sse::{data_field, Lines};
 use sven_model::ResponseEvent;
 
+/// The longest line a response stream may send. Far above any payload a
+/// provider sends in one line (an inline image included); a body that never
+/// ends a line is refused here instead of growing without bound.
+pub(crate) const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
+
+/// A line reader held to [`MAX_LINE_BYTES`].
+pub(crate) fn lines() -> Lines {
+    Lines::new(MAX_LINE_BYTES)
+}
+
 /// The events of a response body whose `data:` payloads `parse` reads, one
 /// payload at a time.
 ///
@@ -33,20 +43,23 @@ where
     B: AsRef<[u8]>,
     E: Into<anyhow::Error>,
 {
-    body.scan((Lines::default(), false), move |(lines, failed), chunk| {
+    body.scan((lines(), false), move |(lines, failed), chunk| {
         if *failed {
             return futures::future::ready(None);
         }
-        let events: Vec<_> = match chunk {
-            Ok(bytes) => lines
+        let events: Vec<_> = match chunk.map_err(Into::into).and_then(|bytes| {
+            lines
                 .push(bytes.as_ref())
+                .map_err(|e| anyhow::anyhow!("the response stream: {e}"))
+        }) {
+            Ok(complete) => complete
                 .iter()
                 .filter_map(|line| data_field(line))
                 .flat_map(&mut parse)
                 .collect(),
             Err(e) => {
                 *failed = true;
-                vec![Err(e.into())]
+                vec![Err(e)]
             }
         };
         futures::future::ready(Some(futures::stream::iter(events)))

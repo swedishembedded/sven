@@ -173,7 +173,9 @@ pub(crate) fn drain_complete_sse_lines_bytes(
         .iter()
         .rposition(|&b| b == b'\n')
         .map_or(0, |end| end + 1);
-    let lines = sven_http::sse::Lines::default().push(&buf[..complete]);
+    let lines = crate::sse::lines()
+        .push(&buf[..complete])
+        .expect("a test's lines are short");
     buf.drain(..complete);
     read_lines(lines, &mut false, &mut ServedReport::new(None))
 }
@@ -198,6 +200,8 @@ pub(crate) fn drain_complete_sse_lines(buf: &mut String) -> Vec<anyhow::Result<R
 struct SseDecoder {
     lines: sven_http::sse::Lines,
     finished: bool,
+    /// The byte stream could not be read further; what follows is ignored.
+    broken: bool,
     served: ServedReport,
 }
 
@@ -230,15 +234,24 @@ impl ServedReport {
 impl SseDecoder {
     fn new(seed: Option<u64>) -> Self {
         Self {
-            lines: sven_http::sse::Lines::default(),
+            lines: crate::sse::lines(),
             finished: false,
+            broken: false,
             served: ServedReport::new(seed),
         }
     }
 
     fn push(&mut self, bytes: &[u8]) -> Vec<anyhow::Result<ResponseEvent>> {
-        let lines = self.lines.push(bytes);
-        read_lines(lines, &mut self.finished, &mut self.served)
+        if self.broken {
+            return Vec::new();
+        }
+        match self.lines.push(bytes) {
+            Ok(lines) => read_lines(lines, &mut self.finished, &mut self.served),
+            Err(e) => {
+                self.broken = true;
+                vec![Err(anyhow::anyhow!("the response stream: {e}"))]
+            }
+        }
     }
 
     /// The byte stream ended cleanly. Flush an unterminated last line, then
@@ -247,6 +260,9 @@ impl SseDecoder {
     /// short, and handing that on as a complete turn would execute truncated
     /// tool calls.
     fn end(&mut self) -> Vec<anyhow::Result<ResponseEvent>> {
+        if self.broken {
+            return Vec::new();
+        }
         let last = self.lines.finish().into_iter().collect();
         let mut out = read_lines(last, &mut self.finished, &mut self.served);
         if !self.finished {

@@ -142,7 +142,7 @@ fn scenarios() -> Vec<Scenario> {
 fn pass(scenario: &Scenario) -> usize {
     let mut delivered = 0;
     let mut events = Events::new(MAX_EVENT_BYTES);
-    let mut lines = Lines::default();
+    let mut lines = Lines::new(64 * 1024 * 1024);
     let mut at = 0;
     for &size in scenario.reads.iter().cycle() {
         if at >= scenario.stream.len() {
@@ -154,7 +154,7 @@ fn pass(scenario: &Scenario) -> usize {
             Reader::Events => {
                 black_box(events.push(black_box(chunk)).expect("a valid stream")).len()
             }
-            Reader::Lines => black_box(lines.push(black_box(chunk))).len(),
+            Reader::Lines => black_box(lines.push(black_box(chunk)).expect("a valid stream")).len(),
         };
     }
     delivered
