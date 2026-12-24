@@ -496,7 +496,7 @@ check/features:
 ##   a browser (an OS thread, a socket, OS randomness) fails here, not later,
 ##   and so does any warning. Needs `rustup target add wasm32-unknown-unknown`.
 ##   Its own target dir: the wasm build must not invalidate the native one.
-WASM_PACKAGES = sven-rt sven-session-sync sven-vocab sven-hsm sven-machines sven-control sven-kernel sven-model sven-model-drivers sven-turn sven-decision sven-executors sven-wasm
+WASM_PACKAGES = sven-rt sven-session-sync sven-loop-doc sven-vocab sven-hsm sven-machines sven-control sven-kernel sven-model sven-model-drivers sven-turn sven-decision sven-executors sven-wasm
 WASM_PACKAGE_ARGS = $(foreach p,$(WASM_PACKAGES),-p $(p))
 check/wasm:
 	@if ! $(RUSTUP_RUN) rustc --print sysroot | xargs -I{} test -d {}/lib/rustlib/wasm32-unknown-unknown; then \

@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+#
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name        = "sven-loop-doc"
+version.workspace = true
+edition     = "2021"
+description = "The live loop document: a harness v2 bundle as a CRDT (yrs, the Rust Yjs) that people and agents edit at the same time, with edit operations as document updates and revisions as validated snapshots."
+license     = "Apache-2.0"
+
+[dependencies]
+sven-harness-spec = { path = "../harness-spec" }
+yrs        = "0.21"
+serde      = { workspace = true }
+serde_yaml = { workspace = true }
+thiserror  = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -73,6 +73,7 @@ sven-sources = "kernel"
 sven-model-catalog = "kernel"
 sven-control = "kernel"
 sven-session-model = "kernel"
+sven-loop-doc = "kernel"
 sven-tool-api = "kernel"
 
 # services

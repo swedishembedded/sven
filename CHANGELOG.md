@@ -11,15 +11,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
-- A harness run's trajectory and a `task` sub-agent's trajectory in a headless run record the revision their directory
-  held when they started (`extra.sven.workspace_revision`), and a sub-agent its `working_directory`; the session event
-  `SubagentStarted` carries the directory (`workdir`, omitted when unknown).
-- A `task` sub-agent's observations in a headless trajectory are what its model was shown: `sven acp serve` sends a
-  `tool_call_update` with `_meta` `sven.result_shown` before each call finishes (an editor that does not read it sees an
-  update with no fields), and the parent folds it into the child's trajectory as it does its own results.
-- A harness run's conversations and its children record the rewrites of their requests (a compaction's `kept`,
-  `replaced_sha256` and `replacement`), kept in the conversation store beside the compactions, so their served prompts
-  rebuild and `atif::validate_trajectory_strict` accepts them.
+- The live loop document (`sven-loop-doc`): a harness bundle as a Yjs document that people and agents edit at the
+  same time. Edit operations become document updates, replicas merge them in any order, a merge that leaves the
+  document invalid is kept and reports every problem with its path, and a revision is a validated snapshot with its
+  bundle digest. The encoding, shared with JavaScript `yjs`, is `docs/internals/loop-document.md`.
 - Every saved session and every SDK trajectory records the revision its directory held when it started
   (`extra.sven.workspace_revision`: the repository's HEAD commit and whether the working tree differed), read from git
   with a timeout; none outside a git repository.

@@ -575,6 +575,11 @@ serializer. A bundle file (top-level `document`) is not edited in place; its
 package's documents are. The operations are JSON with a closed set of
 fields, so a client sends the same list a model does.
 
+A loop that several people and agents edit at the same time is a shared
+document (the crate `sven-loop-doc`): the same operations become document
+updates that every replica merges, and a revision is a validated snapshot of
+it. [The loop document](../internals/loop-document.md) is its encoding.
+
 ### Imports (`imports:` and `use:`)
 
 A workflow can run another as one of its tasks:

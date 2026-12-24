@@ -284,9 +284,21 @@ pub fn read_part(document: &str, at: Option<&str>) -> Result<serde_json::Value, 
     serde_json::to_value(part).map_err(|e| error(at.unwrap_or(""), e.to_string()))
 }
 
+/// What is wrong with `bundle` as a revision, each problem with its path:
+/// empty when it compiles. The compiler reports the first problem it finds,
+/// with the task or gate it names as the path, as [`apply_edits`] does.
+#[must_use]
+pub fn validate(bundle: &HarnessBundle) -> Vec<EditError> {
+    match bundle.compile() {
+        Ok(_) => Vec::new(),
+        Err(e) => vec![compiler_error(&e.to_string())],
+    }
+}
+
 /// The comment lines (and blank lines between them) the document opens
-/// with, which the serializer would drop.
-fn header_of(text: &str) -> String {
+/// with, which the serializer would drop; an edit writes them back first.
+#[must_use]
+pub fn header_of(text: &str) -> String {
     let mut header = String::new();
     for line in text.lines() {
         let trimmed = line.trim();

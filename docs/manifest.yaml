@@ -101,6 +101,7 @@ navigation:
       - docs/internals/cost-model.md
       - docs/internals/trajectories.md
       - docs/internals/journal.md
+      - docs/internals/loop-document.md
       - docs/internals/media-artifacts.md
   - title: Contributing
     pages:
