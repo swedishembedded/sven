@@ -496,6 +496,26 @@ pub enum TraceRecord {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
     },
+    /// The run continues a superseded one: what it carried over.
+    Continued {
+        /// The run it continues.
+        from_run: String,
+        /// The tasks carried over, by definition digest.
+        carried: Vec<sven_vocab::CarriedTask>,
+    },
+    /// The walk skipped a task the run carried over.
+    TaskCarried {
+        /// The task's entry step.
+        step: String,
+        /// The task.
+        task: String,
+    },
+    /// The run's loop changed and it stopped between tasks: it ended
+    /// superseded.
+    Superseded {
+        /// The step it stopped before.
+        step: String,
+    },
     /// A task with an effect outside the machine was interrupted; the run
     /// waits for a person to decide what it did.
     Uncertain {
@@ -591,6 +611,14 @@ pub struct HarnessRunState {
     /// was interrupted at. The walk does not enter one; it waits.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub uncertain: BTreeMap<String, String>,
+    /// The tasks a continuation carried over, with their definition digests:
+    /// the walk goes on after each without running it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub carried: BTreeMap<String, String>,
+    /// The run's loop changed: it ends superseded at the next step between
+    /// tasks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub superseding: bool,
     /// Calls the permission gate holds for a person, oldest first: the
     /// first is being asked about, the rest wait their turn.
     #[serde(default)]

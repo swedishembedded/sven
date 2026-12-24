@@ -207,3 +207,43 @@ async fn a_task_without_an_outside_effect_resumes_into_its_interrupted_turn() {
         "the follow-up is asked again"
     );
 }
+
+#[tokio::test]
+async fn a_change_of_the_loop_keeps_an_uncertain_task_uncertain_in_the_continuation() {
+    let (harness, checkpoint, requests) = interrupted_in_deploy(DEPLOY).await;
+    let mut run = harness.resume(checkpoint).unwrap();
+    let steering = run.steering();
+    on_uncertain(&run, move || assert!(steering.supersede()));
+    let outcome = execute(&mut run, RunOptions::new()).await;
+    assert!(
+        outcome.superseded(),
+        "a run waiting on it stands between tasks"
+    );
+    let left = run.checkpoint().unwrap();
+
+    let changed = format!("{DEPLOY}  - name: announce\n    task: \"Announce it.\"\n");
+    let engine = Engine::builder()
+        .model_provider(Arc::new(sven_model_mock::CallbackProvider::new(|_| {
+            vec![ResponseEvent::TextDelta("ok".into()), ResponseEvent::Done]
+        })) as Arc<_>)
+        .build()
+        .unwrap();
+    let new = engine.load_harness_from_str(&changed).unwrap();
+    let continuation = new.continuation(&harness, &left, &[]).unwrap();
+    assert!(continuation.carried.is_empty());
+    assert!(continuation.uncertain.contains_key("deploy"));
+
+    let mut run = new.start_continuation(continuation).unwrap();
+    let steering = run.steering();
+    on_uncertain(&run, move || {
+        assert!(steering.resolve("deploy", Resolution::Done, Some("ana")));
+    });
+    let outcome = execute(&mut run, RunOptions::new()).await;
+    assert!(
+        matches!(outcome.result, Some(Ok(_))),
+        "{:?}",
+        outcome.result
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), 2, "deploy never ran again");
+    assert_eq!(outcome.step_counts().get("announce__work"), Some(&1));
+}

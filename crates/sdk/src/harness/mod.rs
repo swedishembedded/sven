@@ -287,6 +287,87 @@ impl HarnessCheckpoint {
 }
 
 impl Harness {
+    /// The continuation of a superseded run of `previous` for a run of this
+    /// harness (SL-SPEC-002 RUN-3): `left` is what the superseded run left
+    /// ([`HarnessRun::checkpoint`] after it ended superseded), `earlier_runs`
+    /// the runs it itself continued, oldest first. The old state is read only
+    /// against the plan it ran; the continuation is a new state, checked
+    /// again by [`Self::start_continuation`].
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Precondition`] when `left` was not taken under
+    /// `previous`, or this harness's plan view cannot be built.
+    pub fn continuation(
+        &self,
+        previous: &Harness,
+        left: &HarnessCheckpoint,
+        earlier_runs: &[String],
+    ) -> Result<sven_harness_runtime::Continuation, CallError> {
+        if left.plan_digest != previous.plan.digest {
+            return Err(CallError::Precondition(format!(
+                "the run's state was taken under plan digest {}, not {}",
+                left.plan_digest, previous.plan.digest
+            )));
+        }
+        let state = sven_harness_runtime::HarnessRunState::load(&left.snapshot.context);
+        if state
+            .plan_digest
+            .as_deref()
+            .is_some_and(|d| d != previous.plan.digest)
+        {
+            return Err(CallError::Precondition(
+                "the run's state names another plan than its checkpoint".to_string(),
+            ));
+        }
+        let view = harness_plan_view(&self.bundle())?;
+        let old = sven_harness_runtime::SupersededRun {
+            run: &left.run_id,
+            earlier_runs,
+            plan: &previous.plan,
+            state: &state,
+            spent_microusd: left.spent_microusd,
+        };
+        Ok(sven_harness_runtime::Continuation::build(
+            &old,
+            &self.plan,
+            &view.bindings,
+        ))
+    }
+
+    /// Starts a run of this harness from `continuation`, under a new run id,
+    /// once sven has checked it against this plan: built for it, every
+    /// carried task the plan's own, no budget overspent. Its inputs are the
+    /// superseded run's.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Precondition`] naming every problem the check found.
+    pub fn start_continuation(
+        &self,
+        continuation: sven_harness_runtime::Continuation,
+    ) -> Result<HarnessRun, CallError> {
+        continuation
+            .check(&self.plan)
+            .map_err(|problems| CallError::Precondition(problems.join("; ")))?;
+        let spent = continuation.spent_microusd;
+        let mut run = self.start(continuation.inputs.clone())?;
+        run.continuation = Some(continuation);
+        run.spent.store(spent, std::sync::atomic::Ordering::SeqCst);
+        Ok(run)
+    }
+
+    /// The revision this harness was loaded from, as a bundle.
+    fn bundle(&self) -> HarnessBundle {
+        match &self.source {
+            HarnessSource::Bundle(bundle) => bundle.clone(),
+            HarnessSource::Document(document) => HarnessBundle {
+                document: document.clone(),
+                ..HarnessBundle::default()
+            },
+        }
+    }
+
     /// The plan's own name: what a `delegate` step resolves.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -399,7 +480,10 @@ impl Harness {
                 checkpoint.plan_digest, self.plan.digest
             )));
         }
-        let uncertain = interrupted_external_task(&self.plan, &checkpoint);
+        // A task with an outside effect the checkpoint interrupted after it
+        // acted is not run again: the run waits for a person (RUN-6).
+        let uncertain = sven_harness_runtime::HarnessRunState::load(&checkpoint.snapshot.context)
+            .interrupted_external_task(&self.plan);
         let (machine, _) = match &self.source {
             HarnessSource::Document(text) => {
                 HarnessMachine::restore(text.clone(), checkpoint.snapshot.clone())
@@ -425,36 +509,4 @@ impl Harness {
         );
         Ok(run)
     }
-}
-
-/// The task with an effect outside the machine (`effect: external`) that a
-/// checkpoint interrupted after it acted, if any: its effect may or may not
-/// have happened, so the resumed run marks it uncertain and waits for a
-/// person instead of running it again (SL-SPEC-002 RUN-6). "Acted" means one
-/// of its steps completed, a tool call of it is in flight, or its agent loop
-/// has proposed or run tools. A checkpoint resting before that (its first
-/// model turn not yet answered, which has no effect outside the run) resumes
-/// as usual, and one already waiting on the task goes on waiting.
-fn interrupted_external_task(plan: &HarnessPlan, checkpoint: &HarnessCheckpoint) -> Option<String> {
-    if plan.no_retry.is_empty() {
-        return None;
-    }
-    let state = sven_harness_runtime::HarnessRunState::load(&checkpoint.snapshot.context);
-    let task = plan
-        .task_of(&state.current)
-        .filter(|task| plan.no_retry.contains(*task) && !state.uncertain.contains_key(*task))?
-        .to_string();
-    let ours = |step: &str| plan.task_of(step) == Some(task.as_str());
-    let completed = state.trace.iter().any(|record| {
-        matches!(record, sven_harness_runtime::TraceRecord::StepCompleted { step, .. } if ours(step))
-    });
-    let calling = state
-        .inflight
-        .as_ref()
-        .is_some_and(|inflight| inflight.call_id.is_some() && ours(&inflight.step));
-    let looping = state
-        .agent
-        .as_ref()
-        .is_some_and(|agent| ours(&agent.step) && (!agent.pending.is_empty() || agent.rounds > 1));
-    (completed || calling || looping).then_some(task)
 }

@@ -80,6 +80,17 @@ impl HarnessSteering {
         )
     }
 
+    /// Tells the run that its loop has a new revision (SL-SPEC-002 RUN-3):
+    /// the task that runs is not cut short, and the run ends superseded at
+    /// the next step between tasks, leaving its state
+    /// ([`super::HarnessRun::checkpoint`]) for the run that continues it
+    /// ([`super::Harness::continuation`]). `false`, and nothing was handed
+    /// over, when the run is not executing or its queue is full.
+    #[must_use]
+    pub fn supersede(&self) -> bool {
+        self.signal(sven_vocab::SUPERSEDE_SIGNAL, serde_json::json!({}))
+    }
+
     /// Sends the run's machine the input event `name` with `payload`, as the
     /// steering channel does: a recording holds it and a replay re-dispatches
     /// it.

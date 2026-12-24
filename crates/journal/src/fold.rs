@@ -486,6 +486,17 @@ impl EventFold {
                     },
                 ];
             }
+            HarnessEvent::Continued { from_run, carried } => Body::RunContinued {
+                run,
+                from_run: from_run.clone(),
+                carried: carried.clone(),
+            },
+            HarnessEvent::Superseded { step } => Body::RunEnded {
+                run,
+                conclusion: RunConclusion::Superseded,
+                outcome: None,
+                reason: Some(format!("the loop changed; stopped before `{step}`")),
+            },
             HarnessEvent::BudgetExhausted {
                 budget,
                 consumed,

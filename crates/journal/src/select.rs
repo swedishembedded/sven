@@ -74,6 +74,7 @@ fn run_and_step(body: &Body) -> (Option<&str>, Option<&str>) {
         | Body::GateVerdict { run, step, .. } => (Some(run), Some(step)),
         Body::ArtifactPublished { run, step, .. } => (run.as_deref(), step.as_deref()),
         Body::RunStarted { run, .. }
+        | Body::RunContinued { run, .. }
         | Body::RunProgress { run, .. }
         | Body::RunEnded { run, .. } => (Some(run), None),
         _ => (None, None),

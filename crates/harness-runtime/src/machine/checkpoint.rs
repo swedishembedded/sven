@@ -134,6 +134,7 @@ impl HarnessMachine {
             leaf,
             step_effect_cache: None,
             outcome_cache: None,
+            continuation: None,
         };
         Ok((machine, snap.context.clone()))
     }

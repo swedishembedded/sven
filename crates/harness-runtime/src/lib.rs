@@ -13,7 +13,7 @@
 //! nothing at a trust boundary that `sdlc` or `verified-task` does not
 //! already have.
 //!
-//! The state hierarchy is **fixed** (eleven states, whatever the plan's
+//! The state hierarchy is **fixed** (twelve states, whatever the plan's
 //! size): the current step id and every step result live in the durable
 //! [`RUN_STATE_FACT`] context fact, so adding a step to a harness adds data,
 //! not machine states, and a run snapshots and restores like any other
@@ -24,6 +24,7 @@
 //! workflow languages then you can procure our services by sending an email
 //! to info@swedishembedded.com.
 
+mod continuation;
 mod decoding;
 mod error;
 mod events;
@@ -34,6 +35,7 @@ mod sourced;
 mod state;
 mod vars;
 
+pub use continuation::{Continuation, SupersededRun};
 pub use decoding::harness_thread;
 pub use error::HarnessRunError;
 pub use events::harness_event;

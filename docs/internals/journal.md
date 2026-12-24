@@ -51,6 +51,7 @@ Recall builds on these ids.
 | `goal_set`, `goal_changed`, `goal_met`, `goal_given_up`, `goal_cleared` | the whole `goal` as it stands; `note`; `reason` (given up); `goal_id` (cleared). The goal of a loop step's agent is journaled with the same kinds (from the run's `goal` harness events); its `goal_met` also names the `run` and `step`, and `by`, the person, when a person marked it met (absent when its check or the agent's report did) |
 | `loop_revision_accepted` | `loop_id`, `revision`, `digest` |
 | `run_started` | `run`, `plan_digest`, `bundle_digest`, `input_digest` |
+| `run_continued` | `run`, `from_run`, `carried` (`task`, `digest` of each task carried over): the run continues a superseded run of an earlier revision; written after its `run_started` |
 | `step_started` | `run`, `step`, `primitive`, `item`, `attempt`, `environment` (`id`, `working_dir`), `repositories`, `artifacts_used` |
 | `attempt_ended` | `run`, `step`, `outcome` (`completed`, `failed`, `retried`), `item`, `call_id`, `duration_ms`, `reason`, `repositories`, `artifacts_used` |
 | `gate_verdict` | `run`, `step`, `passed`, `gate`, `exit_code` |
@@ -126,7 +127,7 @@ entry bodies, so the journal is the record of that stream's completed parts:
 | `GoalUpdated` | a goal kind, classified against the goal before it |
 | `ContextCompacted`, `ContextRewritten` | `context_transition` |
 | `Error`, `EventsDropped` | `diagnostic_flag` |
-| `Harness` | `run_started`, `step_started`, `attempt_ended`, `gate_verdict`, `artifact_published`, `run_ended`, or `run_progress` |
+| `Harness` | `run_started`, `run_continued`, `step_started`, `attempt_ended`, `gate_verdict`, `artifact_published`, `run_ended` (a `superseded` harness event is a `run_ended` with conclusion `superseded`), or `run_progress` (a carried or uncertain task, a person's decision on it, among others) |
 | `SubagentStarted`, `SubagentEvent` | on the delegated agent's own thread `agent-<handle>`: a `thread_forked` naming the writer's thread as parent and keeping none of it, its prompt as a user `message`, its words as an assistant `message` when it calls a tool or ends, each `tool_call` and `tool_result`, and a failure as an `error` flag |
 
 Deltas, `TextComplete`, `ToolCallStarted` (the reply carries the call),

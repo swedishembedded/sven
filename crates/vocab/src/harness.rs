@@ -270,6 +270,28 @@ pub enum HarnessEvent {
         /// Who answered, when the host said.
         by: Option<String>,
     },
+    /// The run continues a superseded run of an earlier revision: the tasks
+    /// it carried over, by definition digest (SL-SPEC-002 RUN-3).
+    Continued {
+        /// The run it continues.
+        from_run: String,
+        /// The tasks carried over.
+        carried: Vec<CarriedTask>,
+    },
+    /// The walk reached a task the run carried over and went on after it
+    /// without running it.
+    TaskCarried {
+        /// The task's entry step.
+        step: String,
+        /// The task.
+        task: String,
+    },
+    /// The run's loop changed: it stopped between tasks and ended
+    /// superseded, to be continued by a run of the new revision.
+    Superseded {
+        /// The step it stopped before.
+        step: String,
+    },
     /// A task with an effect outside the machine was interrupted: whether
     /// the effect happened is not known, so the run waits for a person to
     /// decide ([`Resolution`]) and does not run it again by itself.
@@ -345,6 +367,19 @@ impl PersonVerdict {
             Self::Block => "block",
         }
     }
+}
+
+/// The name of the internal signal that tells a run its loop changed
+/// (payload `{}`): it ends superseded at the next step between tasks.
+pub const SUPERSEDE_SIGNAL: &str = "harness.supersede";
+
+/// A task a continuation carried over from the run it continues.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CarriedTask {
+    /// The task.
+    pub task: String,
+    /// Its definition digest, the same in both revisions.
+    pub digest: String,
 }
 
 /// The name of the internal signal that resolves an uncertain task
@@ -550,6 +585,14 @@ impl std::fmt::Display for HarnessEvent {
                 Some(by) => write!(f, "step `{step}`: goal {change} by {by}"),
                 None => write!(f, "step `{step}`: goal {change}"),
             },
+            Self::Continued { from_run, carried } => write!(
+                f,
+                "continues run {} ({} tasks carried)",
+                short(from_run),
+                carried.len()
+            ),
+            Self::TaskCarried { task, .. } => write!(f, "task `{task}` carried over"),
+            Self::Superseded { step } => write!(f, "superseded before step `{step}`"),
             Self::Uncertain { task, .. } => {
                 write!(f, "task `{task}` is uncertain: a person decides")
             }

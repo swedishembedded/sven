@@ -28,6 +28,25 @@ use crate::RunConclusion;
 /// left - the same grace a mode session's wind-down gets.
 pub(super) const WIND_DOWN: Duration = Duration::from_secs(5);
 
+/// What starts (or continues) the machine. A fresh run is kicked with the
+/// child spawner's own kickoff message. A resumed run whose task with an
+/// outside effect was interrupted after it acted is told the task is
+/// uncertain; otherwise it either continues a parked walk (a message tick)
+/// or settles the operation its suspension interrupted (a failed-effect
+/// event, which the step's declared retry policy answers).
+pub(super) fn kickoff(restored: Option<&HarnessRunState>, uncertain: Option<&str>) -> Event {
+    match (restored, uncertain) {
+        (Some(_), Some(task)) => Event::Internal(sven_hsm::InternalEvent::Custom {
+            name: sven_vocab::UNCERTAIN_SIGNAL.to_string(),
+            payload: serde_json::json!({ "task": task }),
+        }),
+        (Some(state), None) => {
+            interrupted_failure(state).unwrap_or_else(|| Event::user_message("start"))
+        }
+        (None, _) => Event::user_message("start"),
+    }
+}
+
 /// The event that settles what a suspension interrupted, from what the
 /// run was waiting on.
 ///
@@ -39,7 +58,7 @@ pub(super) const WIND_DOWN: Duration = Duration::from_secs(5);
 /// accepts the result of the exact call it parked on, so it needs the
 /// call id the run recorded; the model, verifier, child and join arms
 /// settle on a failed effect.
-pub(super) fn interrupted_failure(state: &HarnessRunState) -> Option<Event> {
+fn interrupted_failure(state: &HarnessRunState) -> Option<Event> {
     const SUSPENDED: &str = sven_harness_runtime::INTERRUPTED_OPERATION;
     let inflight = state.inflight.as_ref()?;
     match state.awaiting? {
@@ -234,6 +253,7 @@ pub(super) fn conclusion_of(state_label: &str) -> RunConclusion {
     match state_label {
         "Failed" => RunConclusion::AgentError,
         "Cancelled" => RunConclusion::Cancelled,
+        "Superseded" => RunConclusion::StoppedWithoutConclusion,
         _ => RunConclusion::Success,
     }
 }

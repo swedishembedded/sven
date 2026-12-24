@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The harness machine's fixed state hierarchy.
 //!
-//! Whatever a plan's size, a run lives in exactly one of these eleven states:
+//! Whatever a plan's size, a run lives in exactly one of these twelve states:
 //! the current step id and every step result are data in the
 //! [`RUN_STATE_FACT`](crate::RUN_STATE_FACT) context fact, not machine states.
 //! The hierarchy is flat — every state sits directly under [`HarnessState::Root`]
@@ -40,16 +40,22 @@ pub enum HarnessState {
     Failed,
     /// The user cancelled the run. Terminal.
     Cancelled,
+    /// The run's loop changed and it stopped between tasks; a run of the new
+    /// revision continues it (SL-SPEC-002 RUN-3). Terminal.
+    Superseded,
 }
 
 impl HarnessState {
-    /// `true` for the three states a finished run rests in. A terminal run
+    /// `true` for the four states a finished run rests in. A terminal run
     /// absorbs every further event.
     #[must_use]
     pub fn is_terminal(self) -> bool {
         matches!(
             self,
-            HarnessState::Completed | HarnessState::Failed | HarnessState::Cancelled
+            HarnessState::Completed
+                | HarnessState::Failed
+                | HarnessState::Cancelled
+                | HarnessState::Superseded
         )
     }
 }
@@ -63,10 +69,10 @@ pub(super) fn superstate_of(state: HarnessState) -> HarnessState {
     }
 }
 
-/// The `Machine::all_states` of the harness hierarchy: all eleven, Root
+/// The `Machine::all_states` of the harness hierarchy: all twelve, Root
 /// included (coverage tooling enumerates the whole set; snapshot restore
 /// separately refuses Root because other states live under it).
-pub(super) const ALL_STATES: [HarnessState; 11] = [
+pub(super) const ALL_STATES: [HarnessState; 12] = [
     HarnessState::Root,
     HarnessState::Ready,
     HarnessState::Advancing,
@@ -78,6 +84,7 @@ pub(super) const ALL_STATES: [HarnessState; 11] = [
     HarnessState::Completed,
     HarnessState::Failed,
     HarnessState::Cancelled,
+    HarnessState::Superseded,
 ];
 
 /// Resolves a snapshot's state label back to a state, refusing the root:

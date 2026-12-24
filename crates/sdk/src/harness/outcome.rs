@@ -71,6 +71,14 @@ impl HarnessOutcome {
     pub fn step_counts(&self) -> BTreeMap<String, u64> {
         step_counts(&self.trace)
     }
+
+    /// Whether the run ended superseded: its loop changed and it stopped
+    /// between tasks, without a verdict, leaving its state for the run that
+    /// continues it ([`super::Harness::continuation`]).
+    #[must_use]
+    pub fn superseded(&self) -> bool {
+        matches!(self.trace.last(), Some(TraceRecord::Superseded { .. }))
+    }
 }
 
 impl HarnessReplay {

@@ -88,7 +88,9 @@ pub use run::{
 /// at the version this SDK uses.
 pub use schemars;
 pub use state::AgentState;
-pub use sven_harness_runtime::{sourced_trace, Source, SourceTracker, SourcedRecord, TraceRecord};
+pub use sven_harness_runtime::{
+    sourced_trace, Continuation, Source, SourceTracker, SourcedRecord, TraceRecord,
+};
 /// Identifies an approval, as a [`HumanGate::Approval`] and a parked
 /// [`Approval`] carry it.
 pub use sven_hsm::ApprovalId;
@@ -99,7 +101,9 @@ pub use sven_hsm::ApprovalId;
 /// reads them here instead of keeping a copy.
 pub use sven_turn::{default_first_byte, default_stream_idle};
 pub use sven_vocab::goal::{Goal, GoalCheck, GoalCommand, GoalStatus, TurnBudget};
-pub use sven_vocab::{GoalControl, HarnessEvent, PersonAnswer, PersonVerdict, Resolution};
+pub use sven_vocab::{
+    CarriedTask, GoalControl, HarnessEvent, PersonAnswer, PersonVerdict, Resolution,
+};
 pub use transcript::{ToolCallRecord, Turn};
 
 /// The compiled form of a harness: what [`Harness::plan`] returns and its

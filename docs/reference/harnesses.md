@@ -826,7 +826,7 @@ the engine has; a host tool of the same name (a fixture) replaces them.
 
 ## Runtime
 
-`HarnessMachine` is one `Machine` with a fixed hierarchy of eleven states,
+`HarnessMachine` is one `Machine` with a fixed hierarchy of twelve states,
 whatever the plan's size; the current step and every result live in a durable
 context fact, so a run snapshots and restores like any kernel machine.
 
@@ -1028,6 +1028,36 @@ the run ends with a verdict). The trace is published from a tap of the run
 after every dispatch (`ErasedRuntime::snapshots`): a step's records do not
 wait for the step to end.
 
+**Supersede and continuation.** A loop can change while a run of it works
+(SL-SPEC-002 RUN-3). `HarnessSteering::supersede()` tells the run: the task
+that runs is not changed or cut short, and the run ends at the next step
+between tasks (where a task outside any loop is entered, or a step of no
+task, such as the completion), recording `superseded` and resting in the
+terminal state `Superseded` with nothing in flight
+(`HarnessOutcome::superseded()`, no verdict, conclusion
+`StoppedWithoutConclusion`). A run that waits on an uncertain task ends at
+once. What it left is `HarnessRun::checkpoint()`, which is never resumed: a
+checkpoint is not read against another plan. Instead
+`new.continuation(&old, &left, &earlier_runs)` builds a new state from it
+for the new revision, and `new.start_continuation(continuation)` starts a run
+of it under a new run id after checking it. A task is carried over (its
+outputs, step results and variables kept, the task not run again) when it
+completed in the old run, its [task digest](#digests) is unchanged, it is not
+a loop or in one, it has one way in and one way out, and everything it reads
+is unchanged: each task whose output it reads is carried too, and every task
+that may set a variable it reads is carried (through the plan view's
+bindings, to a fixed point). Every other task runs. The continuation also
+keeps the model turns, tool calls and cost the earlier runs spent (the
+declared budgets are what is left), the inputs, the tasks still uncertain,
+the earlier run ids and the files they published, by digest. The check
+refuses a continuation built for another plan, a carried task whose digest
+is not the plan's or that cannot be skipped whole, a kept step result of no
+carried task, and a budget already overspent; it names every problem. The
+new run's trace opens with `continued` and records `task_carried` where the
+walk skips a task; its journal holds `run_continued` after its `run_started`,
+and the old run's ends `superseded`. A start without a continuation is a
+clean run: its inputs are only what the start names.
+
 **Recording.** `HarnessRun::with_recording()` keeps the machine's input event
 log - kickoff, model answers, tool results, child verdicts, approvals -
 exposed as a `HarnessRecording` (JSON, format `sven-harness-recording/1`) by
@@ -1084,6 +1114,7 @@ assert_eq!(replay.trace, outcome.trace);
 | `Harness::start(inputs)` | a `HarnessRun`; inputs are checked against the plan first |
 | `Harness::resume(checkpoint)` | continue a checkpoint under the same program |
 | `Harness::replay(&recording)` | offline replay |
+| `Harness::{continuation, start_continuation}` | continue a superseded run of an earlier revision ([Supersede and continuation](#checkpoints-recordings-and-replay)) |
 | `HarnessRun::execute(RunOptions)` | run to a verdict or a bound; once per run |
 | `RunOptions::{cancel, deadline, max_output_tokens}` | cancellation is a `CancelToken`; a bound suspends |
 | `HarnessRun::{events, subscribe_trace, run_id, checkpoint, with_recording, recording, trajectory, conversations}` | observation and export |
@@ -1092,6 +1123,7 @@ assert_eq!(replay.trace, outcome.trace);
 | `HarnessRun::{with_scratchpad, scratchpad}` | choose the run's private directory; read it once the run executed |
 | `HarnessRun::with_artifact_resolver(resolver)` | resolve the run's `artifact` inputs through an `ArtifactResolver` (`ArtifactDirectory::new(dir)`: versions are files named by their id); see [Artifact values](#the-language) |
 | `HarnessRun::steering()` | a `HarnessSteering` whose `steer(text)` hands a person's message to the run while it executes ([Steering](#agent-steps)) and `answer(gate, &PersonAnswer)` a person's verdict at a person gate; `false` when it is not executing or its queue is full |
+| `HarnessSteering::supersede()` | the run's loop changed: end superseded at the next step between tasks |
 | `HarnessSteering::resolve(task, Resolution, by)` | a person's decision on an uncertain task: `Done`, `Redo` or `Skip` ([Tasks with an outside effect](#the-language)) |
 | `HarnessSteering::goal(task, &GoalControl, by)` | a person changes, clears or marks met the goal of the task's agent while its step runs ([Task goals](#the-language)) |
 | `HarnessCheckpoint::state()` | the state a stopped run rests in (`WaitingForPerson` at a person gate) |

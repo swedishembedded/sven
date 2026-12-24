@@ -305,6 +305,14 @@ pub enum Body {
         bundle_digest: Option<String>,
         input_digest: String,
     },
+    /// A run continues a superseded run of an earlier revision (RUN-3):
+    /// the tasks it carried over, by definition digest. Written after the
+    /// new run's `run_started`.
+    RunContinued {
+        run: String,
+        from_run: String,
+        carried: Vec<sven_vocab::CarriedTask>,
+    },
     /// A step execution (or one item of it) started.
     StepStarted {
         run: String,
@@ -456,6 +464,7 @@ impl Body {
             Self::GoalGivenUp { .. } => "goal_given_up",
             Self::LoopRevisionAccepted { .. } => "loop_revision_accepted",
             Self::RunStarted { .. } => "run_started",
+            Self::RunContinued { .. } => "run_continued",
             Self::StepStarted { .. } => "step_started",
             Self::AttemptEnded { .. } => "attempt_ended",
             Self::GateVerdict { .. } => "gate_verdict",

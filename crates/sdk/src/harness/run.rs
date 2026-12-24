@@ -14,7 +14,7 @@ use sven_harness_runtime::{
 };
 use sven_harness_spec::{HarnessBundle, HarnessPlan};
 use sven_hsm::submachine::ErasedMachine;
-use sven_hsm::{Event, InternalEvent, Snapshot};
+use sven_hsm::Snapshot;
 use sven_vocab::{HarnessEvent, SessionEvent};
 use tokio::sync::broadcast;
 
@@ -23,8 +23,8 @@ use super::live_trajectory;
 pub use super::outcome::{HarnessFailure, HarnessOutcome};
 use super::record::{start_checkpoint, Recorder};
 use super::run_support::{
-    checkpoint_at, conclusion_of, config_for, harness_tools, interrupted_failure, outcome_of,
-    project_instructions, publish_trace, settle_cancel, WIND_DOWN,
+    checkpoint_at, conclusion_of, config_for, harness_tools, outcome_of, project_instructions,
+    publish_trace, settle_cancel, WIND_DOWN,
 };
 use super::scratchpad::{Choices, Scratchpad};
 use super::trajectory::Evidence;
@@ -106,6 +106,8 @@ pub struct HarnessRun {
     /// The task with an outside effect a resumed run's checkpoint
     /// interrupted: the run starts by marking it uncertain.
     pub(super) uncertain: Option<String>,
+    /// The superseded run a fresh run continues.
+    pub(super) continuation: Option<sven_harness_runtime::Continuation>,
 }
 
 struct RestoredMachine {
@@ -193,20 +195,19 @@ impl HarnessRun {
             artifacts: None,
             spent: Arc::default(),
             uncertain: None,
+            continuation: None,
         }
     }
 
     /// The data a fresh run starts from: the bundle's, with its digest
     /// pinned, or the plan's alone.
     fn fresh_data(&self) -> Result<HarnessRunData, CallError> {
-        match &self.bundle {
+        let data = match &self.bundle {
             Some(bundle) => HarnessRunData::from_bundle(bundle, self.inputs.clone())
-                .map_err(|e| CallError::Precondition(format!("cannot start: {e}"))),
-            None => Ok(HarnessRunData::from_parts(
-                (*self.plan).clone(),
-                self.inputs.clone(),
-            )),
-        }
+                .map_err(|e| CallError::Precondition(format!("cannot start: {e}")))?,
+            None => HarnessRunData::from_parts((*self.plan).clone(), self.inputs.clone()),
+        };
+        Ok(data)
     }
 
     /// Subscribes to the session events the run's kernel publishes.
@@ -414,23 +415,9 @@ impl HarnessRun {
             builder = builder.with_model_roles(roles);
         }
 
-        // What starts (or continues) the machine. A fresh run is kicked with
-        // the child spawner's own kickoff message; a resumed run either
-        // continues a parked walk (a message tick) or settles the operation
-        // its suspension interrupted (a failed-effect event, which the
-        // step's declared retry policy answers).
         let resumed_trace_len = resumed.as_ref().map_or(0, |r| r.trace_len);
-        let kickoff = match &restored_state {
-            Some(_) if self.uncertain.is_some() => Event::Internal(InternalEvent::Custom {
-                name: sven_vocab::UNCERTAIN_SIGNAL.to_string(),
-                payload: serde_json::json!({ "task": self.uncertain }),
-            }),
-            Some(state) => match interrupted_failure(state) {
-                Some(event) => event,
-                None => Event::user_message("start"),
-            },
-            None => Event::user_message("start"),
-        };
+        let kickoff =
+            super::run_support::kickoff(restored_state.as_ref(), self.uncertain.as_deref());
         // What the run is running and what it started with, as its first
         // event names them. A resumed run reads both off its snapshot
         // state; a fresh run knows them from its harness.
@@ -471,9 +458,14 @@ impl HarnessRun {
                     })?
                     .with_run_values(self.run_values.clone());
                 let policy = HarnessMachine::permission_policy_for(&data);
+                let mut machine = HarnessMachine::new(data);
+                if let Some(continuation) = self.continuation.clone() {
+                    machine = machine
+                        .with_continuation(continuation)
+                        .map_err(|problems| CallError::Precondition(problems.join("; ")))?;
+                }
                 (
-                    Box::new(sven_hsm::Hsm::new(HarnessMachine::new(data)))
-                        as Box<dyn ErasedMachine>,
+                    Box::new(sven_hsm::Hsm::new(machine)) as Box<dyn ErasedMachine>,
                     policy,
                 )
             }
@@ -757,7 +749,9 @@ impl HarnessRun {
             .map(|result| super::artifacts::publish_outputs(&self.plan, result, root.as_deref()))
             .map(|result| super::run_support::check_outputs(&self.plan, result));
         let state_label = report.state_label.clone();
-        if stopped.is_none() && result.is_none() {
+        // A superseded run ends without a verdict and leaves its state for
+        // the run that continues it.
+        if stopped.is_none() && result.is_none() && state_label != "Superseded" {
             return match failure {
                 Some(message) => Err(CallError::Infrastructure(anyhow::anyhow!(message))),
                 None => Err(CallError::Infrastructure(anyhow::anyhow!(

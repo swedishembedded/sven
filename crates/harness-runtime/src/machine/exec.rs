@@ -69,6 +69,12 @@ impl HarnessMachine {
                 ctx,
             );
         };
+        if run.superseding && self.run.plan().between_tasks(&step_id) {
+            return self.supersede_now(run, ctx);
+        }
+        if let Some(exit) = self.carried_exit(run, &step_id) {
+            return self.walk_to(run, &exit, ctx);
+        }
         if let Some(task) = self.uncertain_task(run, &step_id) {
             return self.wait_on_uncertain(run, task, ctx);
         }

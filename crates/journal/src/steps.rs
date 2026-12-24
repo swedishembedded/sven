@@ -104,6 +104,10 @@ pub fn run_steps(entries: &[Entry], run: Option<&str>) -> Option<RunSteps> {
             } if *run == wanted => set(step, StepState::WaitingForPerson),
             Body::RunProgress {
                 run,
+                event: HarnessEvent::TaskCarried { step, .. },
+            } if *run == wanted => set(step, StepState::Completed),
+            Body::RunProgress {
+                run,
                 event: HarnessEvent::Uncertain { step, .. },
             } if *run == wanted => set(step, StepState::Uncertain),
             Body::RunProgress {

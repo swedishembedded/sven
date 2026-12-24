@@ -37,6 +37,7 @@ mod harness_children;
 mod harness_command_task;
 mod harness_compact_profile;
 mod harness_compile;
+mod harness_continuation;
 mod harness_conversation_trace;
 mod harness_cost;
 mod harness_cut_off;

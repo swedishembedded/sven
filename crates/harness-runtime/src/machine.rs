@@ -67,6 +67,7 @@ mod goal;
 mod iteration;
 mod person;
 mod publish;
+mod supersede;
 mod uncertain;
 
 pub use command_gate::{plan_reads_trajectory, INTERRUPTED_OPERATION};
@@ -98,6 +99,9 @@ pub struct HarnessMachine {
     step_effect_cache: Option<Effect>,
     /// The outcome, once a terminal step executed.
     outcome_cache: Option<Value>,
+    /// The superseded run this one continues (SL-SPEC-002 RUN-3): seeds
+    /// the run's state when it starts.
+    continuation: Option<Box<crate::Continuation>>,
 }
 
 impl HarnessMachine {
@@ -110,6 +114,7 @@ impl HarnessMachine {
             run,
             step_effect_cache: None,
             outcome_cache: None,
+            continuation: None,
         }
     }
 
@@ -339,6 +344,9 @@ impl Machine for HarnessMachine {
             if name == sven_vocab::turn::STEER_SIGNAL && !state.is_terminal() {
                 return self.on_steer(payload, ctx);
             }
+            if name == sven_vocab::SUPERSEDE_SIGNAL && !state.is_terminal() {
+                return self.on_supersede(ctx);
+            }
             if name == sven_vocab::UNCERTAIN_SIGNAL && !state.is_terminal() {
                 return self.on_uncertain(payload, ctx);
             }
@@ -358,9 +366,10 @@ impl Machine for HarnessMachine {
             HarnessState::WaitingForVerifier => self.on_verifier(event, ctx),
             HarnessState::WaitingForChild => self.on_child(event, ctx),
             HarnessState::WaitingForPerson => self.on_person(event, ctx),
-            HarnessState::Completed | HarnessState::Failed | HarnessState::Cancelled => {
-                Reaction::Ignored
-            }
+            HarnessState::Completed
+            | HarnessState::Failed
+            | HarnessState::Cancelled
+            | HarnessState::Superseded => Reaction::Ignored,
         };
         // A transition's target is where the walk now rests; keep the
         // tracked leaf in step so snapshots name it.
@@ -396,6 +405,9 @@ impl HarnessMachine {
         }
         state.delegate_depth = self.run.delegate_depth();
         state.ceiling = self.run.ceiling();
+        if let Some(continuation) = self.continuation.as_deref() {
+            continuation.seed(&mut state);
+        }
         state.store(ctx);
         Reaction::Transition {
             target: HarnessState::Advancing,

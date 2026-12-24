@@ -180,6 +180,15 @@ pub fn harness_event(record: &TraceRecord, step_duration_ms: u64) -> HarnessEven
             instructions: instructions.clone(),
             evidence: evidence.clone(),
         },
+        TraceRecord::Continued { from_run, carried } => HarnessEvent::Continued {
+            from_run: from_run.clone(),
+            carried: carried.clone(),
+        },
+        TraceRecord::TaskCarried { step, task } => HarnessEvent::TaskCarried {
+            step: step.clone(),
+            task: task.clone(),
+        },
+        TraceRecord::Superseded { step } => HarnessEvent::Superseded { step: step.clone() },
         TraceRecord::Uncertain { step, task } => HarnessEvent::Uncertain {
             step: step.clone(),
             task: task.clone(),
