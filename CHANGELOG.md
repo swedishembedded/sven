@@ -11,6 +11,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- A conversation on `sven rc` needs no model chosen to run a loop whose plan takes no model turn: command tasks and
+  `publish:` run to completion and make no request to the model endpoint. A message or a loop step that asks a model
+  while none is chosen is refused with the reason; the conversation stays usable and continues with a model chosen
+  later.
 - The live loop document (`sven-loop-doc`): a harness bundle as a Yjs document that people and agents edit at the
   same time. Edit operations become document updates, replicas merge them in any order, a merge that leaves the
   document invalid is kept and reports every problem with its path, and a revision is a validated snapshot with its

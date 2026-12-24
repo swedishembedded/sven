@@ -437,16 +437,15 @@ impl SessionActor {
     }
 
     /// A harness engine for this conversation's loop runs: the session's
-    /// model through the server, the host's configuration with what its
+    /// model through the server (none until one is chosen: a plan that takes
+    /// no model turn needs none), the host's configuration with what its
     /// environment lends, the coding tools, rooted in the conversation's
     /// directory.
     pub(super) fn engine(&self) -> anyhow::Result<sven_sdk::Engine> {
-        let model = self.model_config()?;
-        let provider = sven_bootstrap::model_provider::unprobed(&model)?;
         let config = self.context.environment.merged(&self.context.config);
         Ok(sven_sdk::Engine::builder()
             .config(config)
-            .model_provider(provider)
+            .model_provider(self.run_model_provider()?)
             .toolset(sven_sdk::Toolset::coding())
             .project_root(self.conversation_dir()?)
             .build()?)

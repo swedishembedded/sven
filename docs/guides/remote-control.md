@@ -714,6 +714,14 @@ idle, and closing the conversation cancels the run. The run's tools are the
 host's coding tools in the conversation's directory, with the host's
 configuration and the session's model through the server.
 
+A conversation needs no model for a loop whose plan takes no model turn
+(`HarnessPlan::takes_model_turns`: command tasks, gates and `publish:` only):
+the run completes with no model chosen and sends the model endpoint no
+request. A message, or a loop step that asks a model, is refused while none
+is chosen, with the reason ("no model is chosen for this conversation yet;
+choose one to continue"); the conversation stays usable, and a model chosen
+later is the one it continues with.
+
 A host keeps each loop's revision and, while a run has not ended, the run's
 latest checkpoint (`<session id>.loop.json` beside the kept conversation,
 written at every step boundary the run reaches). A host that restarts

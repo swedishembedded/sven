@@ -102,7 +102,7 @@ fn outcomes(entries: &[sven_journal::Entry]) -> Vec<(String, bool, Option<Comman
 }
 
 /// Waits for the conversation's journal to satisfy `done`.
-async fn journal_until(
+pub(super) async fn journal_until(
     root: &std::path::Path,
     conversation: Uuid,
     done: impl Fn(&[sven_journal::Entry]) -> bool,
@@ -122,7 +122,7 @@ async fn journal_until(
     }
 }
 
-fn ended(entries: &[sven_journal::Entry]) -> Vec<RunConclusion> {
+pub(super) fn ended(entries: &[sven_journal::Entry]) -> Vec<RunConclusion> {
     entries
         .iter()
         .filter_map(|e| match &e.body {

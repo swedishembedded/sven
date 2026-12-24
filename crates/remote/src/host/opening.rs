@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use sven_frontend::{SessionController, SessionOptions, SessionSpec};
+use sven_model::{CompletionRequest, ModelProvider, ResponseStream};
 use sven_model_drivers::ModelConfig;
 use sven_vocab::goal::GoalCommand;
 
@@ -20,6 +21,32 @@ use super::hosted::{connectors_tool, session_runtime, MOVE_OFFER_TOOLS};
 use super::{attachments, SessionActor};
 use crate::approvals::{RemoteApprovals, APPROVAL_TIMEOUT};
 use sven_tool_api::files::ConversationFiles;
+
+/// Why a turn is refused while the conversation has no model. The
+/// conversation itself is not: it opens, runs loops that take no model turn,
+/// and continues as soon as a model is chosen.
+const NO_MODEL_CHOSEN: &str =
+    "no model is chosen for this conversation yet; choose one to continue";
+
+/// The model of a conversation that has none: it stands where one would be,
+/// so a loop whose plan takes no model turn needs no model, and a turn that
+/// asks for one is refused with [`NO_MODEL_CHOSEN`].
+struct NoModelChosen;
+
+#[async_trait::async_trait]
+impl ModelProvider for NoModelChosen {
+    fn name(&self) -> &str {
+        "none"
+    }
+
+    fn model_name(&self) -> &str {
+        "none"
+    }
+
+    async fn complete(&self, _req: CompletionRequest) -> anyhow::Result<ResponseStream> {
+        anyhow::bail!(NO_MODEL_CHOSEN)
+    }
+}
 
 impl SessionActor {
     /// Where this conversation's tools, attachments and files live
@@ -32,17 +59,15 @@ impl SessionActor {
         )
     }
 
-    /// The model this conversation talks to, through the server.
-    pub(super) fn model_config(&self) -> anyhow::Result<ModelConfig> {
+    /// The model this conversation talks to, through the server; none until
+    /// one is chosen.
+    fn chosen_model(&self) -> Option<ModelConfig> {
         #[cfg(test)]
         if let Some(model) = &self.scripted_model {
-            return Ok(model.clone());
+            return Some(model.clone());
         }
-        let name = self
-            .model
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("no model was chosen for this conversation"))?;
-        Ok(ModelConfig {
+        let name = self.model.clone()?;
+        Some(ModelConfig {
             provider: "openai".into(),
             name,
             base_url: Some(self.context.openai_base_url.clone()),
@@ -52,6 +77,22 @@ impl SessionActor {
             session: Some(self.id.to_string()),
             ..ModelConfig::default()
         })
+    }
+
+    /// The model this conversation talks to, or the refusal of a turn that
+    /// needs one before one is chosen.
+    pub(super) fn model_config(&self) -> anyhow::Result<ModelConfig> {
+        self.chosen_model()
+            .ok_or_else(|| anyhow::anyhow!(NO_MODEL_CHOSEN))
+    }
+
+    /// The provider a loop run of this conversation asks its model turns of:
+    /// the chosen model's, or [`NoModelChosen`] when there is none.
+    pub(super) fn run_model_provider(&self) -> anyhow::Result<Arc<dyn ModelProvider>> {
+        match self.chosen_model() {
+            Some(model) => sven_bootstrap::model_provider::unprobed(&model),
+            None => Ok(Arc::new(NoModelChosen)),
+        }
     }
 
     /// Opens the live session on the conversation kept so far.

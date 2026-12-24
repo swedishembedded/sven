@@ -2068,6 +2068,41 @@ mod tests {
         );
     }
 
+    /// A session context on a scratch directory: its client reaches the
+    /// server at `client_url`, and a model chosen for it is asked at
+    /// `openai_base_url`.
+    fn test_context(
+        dir: &std::path::Path,
+        uploads: mpsc::Sender<Upload>,
+        asks: mpsc::Sender<ControlEvent>,
+        client_url: &str,
+        openai_base_url: String,
+    ) -> Arc<SessionContext> {
+        Arc::new(SessionContext {
+            config: Arc::new(mock_config()),
+            working_dir: dir.to_path_buf(),
+            hosted: false,
+            shared_workdir: false,
+            share_reach: ShareReach::WorkingDirectory,
+            openai_base_url,
+            token: String::new(),
+            client: crate::client::RemoteClient::new(client_url, "token").unwrap(),
+            uploads,
+            sessions: SessionStore::new(dir.join("kept")),
+            asks,
+            mcp_tools_wait_ms: 0,
+            environment: Arc::default(),
+            questions: Arc::default(),
+            terminals: Arc::default(),
+            previews: Arc::default(),
+            subagent_slots: Arc::default(),
+            document_budget: Arc::default(),
+            memory_stores: Default::default(),
+            journals: super::journals::offline(dir.join("kept").join("journal")),
+            loop_revisions: Arc::default(),
+        })
+    }
+
     /// A session on the scripted model of `responses`, opened, with what it
     /// uploads and the permission it asks for.
     async fn scripted_session(
@@ -2082,29 +2117,7 @@ mod tests {
         std::fs::write(&script, responses).unwrap();
         let (uploads, sent) = mpsc::channel(UPLOAD_QUEUE);
         let (asks, asked) = mpsc::channel(8);
-        let context = Arc::new(SessionContext {
-            config: Arc::new(mock_config()),
-            working_dir: dir.to_path_buf(),
-            hosted: false,
-            shared_workdir: false,
-            share_reach: ShareReach::WorkingDirectory,
-            openai_base_url: String::new(),
-            token: String::new(),
-            client: crate::client::RemoteClient::new("http://127.0.0.1:9/api", "token").unwrap(),
-            uploads,
-            sessions: SessionStore::new(dir.join("kept")),
-            asks,
-            mcp_tools_wait_ms: 0,
-            environment: Arc::default(),
-            questions: Arc::default(),
-            terminals: Arc::default(),
-            previews: Arc::default(),
-            subagent_slots: Arc::default(),
-            document_budget: Arc::default(),
-            memory_stores: Default::default(),
-            journals: super::journals::offline(dir.join("kept").join("journal")),
-            loop_revisions: Arc::default(),
-        });
+        let context = test_context(dir, uploads, asks, "http://127.0.0.1:9/api", String::new());
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
             provider: "mock".into(),
@@ -3057,4 +3070,5 @@ responses:
     mod log_content;
     mod loop_commands;
     mod loop_person;
+    mod model_free;
 }
