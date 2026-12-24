@@ -163,7 +163,7 @@ next safe point and records it as a message of the conversation; with no such
 turn the request is an error, and a server that does not steer refuses it as a
 message to a busy conversation. The `initialize` response lists the extension
 requests the front answers, by wire name, in `_meta["sven.extensions"]`
-(`["_sven/conversation/steer"]`).
+(`_sven/conversation/steer` and the loop and journal requests below).
 `sven/cancel_tool` stops one call, as for `sven acp serve`.
 
 An agent's question (its `ask_question` tool) is put to whoever has the
@@ -214,6 +214,43 @@ drops it. What it hears comes as `sven/voice/event` `{kind}`: `level`
 `error` `{message}` (no microphone, for one) and `stopped` `{reason}`. The
 client puts the text into the person's draft; nothing is sent on its own. A
 sven built without the `voice` feature refuses `sven/voice/start`.
+
+### Loops and the journal
+
+A conversation's loop and its journal are reached as through the server's
+loop commands (`loop_command`, [remote control](../guides/remote-control.md)):
+the host carries out a command from a client with the same code, once per
+request id, only against the state it was made against, and records its
+outcome in the conversation's journal. Each request is listed in
+`_meta["sven.extensions"]`.
+
+| Request | Params | Answer |
+|---------|--------|--------|
+| `sven/loop/command` | exactly `loop_command` without `type`: `{session_id, request_id, against: {run?, revision_digest?, step?, attempt?}, action, ...}`, `action` one of `start` (`revision`, `digest`, `inputs?`, `thread?`), `pause`, `resume`, `cancel`, `edit` (`ops`), `steer` (`text`) | `{outcome: "accepted" \| "refused", reason?, state, entry}`: `state` is the state the command left (accepted) or the state as it is (refused, what a stale command should have been made against); `entry` is the outcome's journal entry id |
+| `sven/loop/plan_view` | `{sessionId}` | `{revisionDigest, view}`: the plan view (`sven-plan-view/1`, [harnesses](harnesses.md)) of the revision the loop holds, both `null` when it holds none |
+| `sven/journal/read` | `{sessionId, after?, thread?, kinds?, limit?}` | `{entries, head, more}`: the entries numbered after `after` (default 0) of that thread and those kinds (all when absent), at most `limit` (at most 500), as written; `head` is the number of the journal's last entry, `more` says more matching entries follow |
+| `sven/journal/entry` | `{id}` (`<conversation>#<seq>`) | `{entry}`, `null` when there is none |
+
+A request id the journal already holds an outcome for is answered with that
+outcome and has no second effect, whichever client or the server sent it
+first. A command the host never journals an outcome for (it cannot write the
+journal) is an error after two minutes; its outcome, if any, is in the
+journal later. A malformed request (no request id, a session or entry id that
+is not one) is `invalid_params`.
+
+Once a client has read a conversation's journal, it is told each entry
+numbered after the `head` of that read with the notification
+`sven/journal/appended` `{sessionId, entries}`, in order and once, as the
+host writes them: a loop's entries at each step, a turn's when it ends, a
+command's outcome at once. Every attached client is told the same entries.
+Entries are kept by number: one may be both in a read and in a notification.
+A client that got `sven/resync` is told what it missed. Draw a loop from
+`sven/loop/plan_view` and the entries; prefer them to the `sven.harness`
+thought lines of the [event mapping](#event-mapping), which stay for clients
+of `sven acp serve`.
+
+Answering a person's gate and changing a step's goal are not loop actions of
+this release; an action the host does not know is refused and recorded.
 
 ## IDE configuration
 

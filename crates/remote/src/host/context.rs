@@ -56,4 +56,6 @@ pub(super) struct SessionContext {
     pub(super) memory_stores: sven_bootstrap::memory_stores::MemoryStores,
     /// The conversations' journals, kept with the server.
     pub(super) journals: super::journals::SharedJournals,
+    /// The revision each conversation's loop holds, shared with the fronts.
+    pub(super) loop_revisions: Arc<super::loops::LoopRevisions>,
 }

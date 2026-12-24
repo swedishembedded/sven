@@ -30,6 +30,10 @@
 //!   conversation's messages, whole), [`USER_MESSAGE_METHOD`],
 //!   [`PERMISSION_RESOLVED_METHOD`], [`SESSIONS_CHANGED_METHOD`],
 //!   [`HOST_EVENT_METHOD`], [`RESYNC_METHOD`].
+//! * A conversation's loop and journal (`loops`): [`LOOP_COMMAND_METHOD`],
+//!   [`LOOP_PLAN_VIEW_METHOD`], [`JOURNAL_READ_METHOD`],
+//!   [`JOURNAL_ENTRY_METHOD`], and the notification
+//!   [`JOURNAL_APPENDED_METHOD`].
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -51,12 +55,17 @@ use uuid::Uuid;
 mod agent;
 mod attachments;
 mod history;
+mod loops;
 mod manage;
 mod refusal;
 mod signin;
 mod voice;
 mod watch;
 
+pub use loops::{
+    JOURNAL_APPENDED_METHOD, JOURNAL_ENTRY_METHOD, JOURNAL_READ_METHOD, LOOP_COMMAND_METHOD,
+    LOOP_PLAN_VIEW_METHOD,
+};
 pub use manage::{
     COST_METHOD, DELETE_METHOD, EDIT_METHOD, FILE_METHOD, REGENERATE_METHOD, UPDATE_METHOD,
 };
@@ -94,8 +103,15 @@ pub const STEER_METHOD: &str = "sven/conversation/steer";
 pub const EXTENSIONS_META_KEY: &str = "sven.extensions";
 /// What [`EXTENSIONS_META_KEY`] lists: only methods whose answer the front
 /// can back. Capabilities, requirements and specifications wait for a
-/// service read the front can relay.
-pub const ADVERTISED_EXTENSIONS: [&str; 1] = ["_sven/conversation/steer"];
+/// service read the front can relay. A client that sees the loop and
+/// journal methods is also told [`JOURNAL_APPENDED_METHOD`].
+pub const ADVERTISED_EXTENSIONS: [&str; 5] = [
+    "_sven/conversation/steer",
+    "_sven/loop/command",
+    "_sven/loop/plan_view",
+    "_sven/journal/read",
+    "_sven/journal/entry",
+];
 /// Request: answer a session's next messages with this model
 /// (`{sessionId, model}`); the server keeps it as the conversation's model.
 pub const SET_MODEL_METHOD: &str = "sven/set_model";
@@ -224,6 +240,9 @@ pub(crate) fn watch_host(
 ) {
     let _ = to_client.send(ToClient::Ext(ext(STATUS_METHOD, &host_status(Some(&link)))));
     let mut observed = link.observe();
+    let (follow, follows) = mpsc::unbounded_channel();
+    loops::follow_journals(link.clone(), follows, to_client.clone());
+    shared.borrow_mut().follow = Some(follow.clone());
     tokio::task::spawn_local(async move {
         // The host's slash commands, for the client to offer before any
         // conversation is open (asked once subscribed, so the answer is seen).
@@ -234,6 +253,7 @@ pub(crate) fn watch_host(
             let item = match observed.recv().await {
                 Ok(item) => item,
                 Err(RecvError::Lagged(missed)) => {
+                    let _ = follow.send(loops::Follow::All);
                     let _ = to_client.send(ToClient::Ext(ext(
                         RESYNC_METHOD,
                         &serde_json::json!({"missed": missed}),
@@ -242,6 +262,10 @@ pub(crate) fn watch_host(
                 }
                 Err(RecvError::Closed) => break,
             };
+            if let Observed::Journal { session_id } = item {
+                let _ = follow.send(loops::Follow::Due(session_id));
+                continue;
+            }
             let ended = ending_of(&item);
             let outs = shared.borrow_mut().watch.observe(item);
             for out in outs {
@@ -449,6 +473,7 @@ where
                 dictation: voice::Dictation::default(),
                 lent: Vec::new(),
                 full_events: false,
+                follow: None,
             }));
             let (to_client, mut to_client_rx) = mpsc::unbounded_channel::<ToClient>();
             let host = Rc::new(RefCell::new(link.clone()));

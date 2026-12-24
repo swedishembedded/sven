@@ -99,7 +99,13 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
             // The extension methods the front answers, by wire name.
             assert_eq!(
                 hello.meta.as_ref().unwrap()["sven.extensions"],
-                serde_json::json!(["_sven/conversation/steer"])
+                serde_json::json!([
+                    "_sven/conversation/steer",
+                    "_sven/loop/command",
+                    "_sven/loop/plan_view",
+                    "_sven/journal/read",
+                    "_sven/journal/entry"
+                ])
             );
             let session = conn
                 .new_session(NewSessionRequest::new(std::env::temp_dir()))

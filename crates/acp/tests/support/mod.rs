@@ -252,6 +252,9 @@ impl Server {
 pub struct Recorder {
     pub updates: Arc<Mutex<Vec<SessionNotification>>>,
     pub notes: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
+    /// Told after each notification is kept, so a test waits for what it
+    /// expects instead of sleeping.
+    pub changed: Arc<tokio::sync::Notify>,
 }
 
 #[async_trait::async_trait(?Send)]
@@ -291,6 +294,7 @@ impl Client for Recorder {
             .lock()
             .unwrap()
             .push((args.method.to_string(), params));
+        self.changed.notify_one();
         Ok(())
     }
 }

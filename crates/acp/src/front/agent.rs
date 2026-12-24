@@ -49,6 +49,9 @@ pub(crate) struct Shared {
     /// The client renders sven's own events, in full
     /// ([`SVEN_EVENTS_META_KEY`]).
     pub(crate) full_events: bool,
+    /// The task that tells the client what the journals it read gain, once
+    /// a host runs.
+    pub(crate) follow: Option<tokio::sync::mpsc::UnboundedSender<super::loops::Follow>>,
 }
 
 pub(crate) struct HostFront {
@@ -332,6 +335,14 @@ impl agent_client_protocol::Agent for HostFront {
                 .map_err(|e| Error::internal_error().data(e.to_string()))
         };
         if let Ok(host) = self.host() {
+            if let Some(result) =
+                super::loops::handle(&args.method, args.params.get(), &host, &self.shared).await
+            {
+                let value = result?;
+                let raw = serde_json::value::to_raw_value(&value)
+                    .map_err(|e| Error::internal_error().data(e.to_string()))?;
+                return Ok(ExtResponse::new(raw.into()));
+            }
             if let Some(result) = super::manage::handle(
                 &args.method,
                 args.params.get(),

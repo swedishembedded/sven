@@ -76,7 +76,7 @@ mod workspace_read;
 
 pub use hosted::{restrict_remote_session, restrict_to_hosted, HOSTED_SYSTEM_PROMPT, HOSTED_TOOLS};
 use inbox::command_loop;
-pub use link::{EnvironmentTools, HostIdentity, HostLink, Observed};
+pub use link::{loop_control, EnvironmentTools, HostIdentity, HostLink, Observed};
 use offers::{connected_line, host_offers};
 use router::{list_slash_commands, router};
 use services::use_server_services;
@@ -199,6 +199,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         &options.working_dir,
         telemetry,
         Some(Arc::clone(&journals)),
+        options.sessions.journal_root(),
     );
     let uploads = taps.uploads.clone();
     // Permission requests travel with the sessions' events, in order.
@@ -242,6 +243,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         document_budget: Arc::default(),
         memory_stores: Default::default(),
         journals,
+        loop_revisions: Arc::clone(&taps.loop_revisions),
     });
 
     // What a session here can run, so the server can offer it as it is typed.
@@ -422,6 +424,7 @@ impl SessionActor {
         ));
         Self {
             id,
+            loops: loops::LoopHost::new(id, Arc::clone(&context.loop_revisions)),
             context,
             model: None,
             ocr_model: sven_tool_api::preference::PreferredModel::default(),
@@ -435,7 +438,6 @@ impl SessionActor {
             goal: None,
             controller: None,
             journal: None,
-            loops: loops::LoopHost::default(),
             working: false,
             closed: false,
             released: false,
@@ -1200,6 +1202,7 @@ mod tests {
             document_budget: Arc::default(),
             memory_stores: Default::default(),
             journals: super::journals::offline(dir.join("kept").join("journal")),
+            loop_revisions: Arc::default(),
         });
         (
             SessionActor::new(Uuid::new_v4(), context, Arc::default()),
@@ -1825,6 +1828,7 @@ mod tests {
             document_budget: Arc::default(),
             memory_stores: Default::default(),
             journals: super::journals::offline(dir.path().join("kept").join("journal")),
+            loop_revisions: Arc::default(),
         });
         let activity = Arc::new(router::Activity::default());
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::clone(&activity));
@@ -1882,6 +1886,7 @@ mod tests {
             document_budget: Arc::default(),
             memory_stores: Default::default(),
             journals: super::journals::offline(dir.path().join("kept").join("journal")),
+            loop_revisions: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         actor
@@ -1939,6 +1944,7 @@ mod tests {
             document_budget: Arc::default(),
             memory_stores: Default::default(),
             journals: super::journals::offline(dir.path().join("kept").join("journal")),
+            loop_revisions: Arc::default(),
         });
         let id = Uuid::new_v4();
         let mut kept = Goal::new("goal-1".into(), "port the parser".into(), Some(20), None);
@@ -1991,6 +1997,7 @@ mod tests {
             document_budget: Arc::default(),
             memory_stores: Default::default(),
             journals: super::journals::offline(dir.path().join("kept").join("journal")),
+            loop_revisions: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
@@ -2105,6 +2112,7 @@ mod tests {
             document_budget: Arc::default(),
             memory_stores: Default::default(),
             journals: super::journals::offline(dir.join("kept").join("journal")),
+            loop_revisions: Arc::default(),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {

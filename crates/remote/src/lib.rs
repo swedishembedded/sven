@@ -52,6 +52,7 @@ pub use client::{
     TokenRefused, UnreadableCommand,
 };
 pub use console::WAITING_LINE;
+pub use host::loop_control::{JournalPage, JournalQuery, LoopDecision, LoopOutcome, LoopView};
 pub use host::{
     restrict_to_hosted, run_host, EnvironmentTools, HostIdentity, HostLink, HostOptions, Observed,
     ShareReach, HOSTED_TOOLS,

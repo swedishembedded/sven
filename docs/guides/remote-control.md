@@ -712,7 +712,14 @@ host's coding tools in the conversation's directory, with the host's
 configuration and the session's model through the server.
 
 A run lives in the host process: a host that restarts does not continue it
-(the journal keeps what it did).
+(the journal keeps what it did). The revision the host holds stays while the
+host runs, also across a session released while idle; closing the
+conversation drops it.
+
+An editor attached to the host with `sven rc --acp` sends the same commands
+and reads the same journal (`sven/loop/command`, `sven/journal/read`,
+[ACP](../reference/acp.md#loops-and-the-journal)); the host carries them out
+with the same code and records their outcomes in the same journal.
 
 ## Tool approvals
 

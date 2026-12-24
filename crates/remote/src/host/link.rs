@@ -20,6 +20,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+pub mod loop_control;
+
 use sven_control::{ControlCommand, ControlEvent};
 use tokio::sync::{broadcast, mpsc, Notify};
 use uuid::Uuid;
@@ -40,6 +42,10 @@ pub enum Observed {
     Command(ControlCommand),
     /// An event one of its sessions sent.
     Event(ControlEvent),
+    /// A conversation's journal has entries written since its last such
+    /// news (a turn ended, a loop step moved, a command's outcome): a
+    /// front that follows it reads what came after what it has.
+    Journal { session_id: Uuid },
 }
 
 /// Who the host is and where it works, once attached.
@@ -65,6 +71,10 @@ pub struct HostLink {
     observed: broadcast::Sender<Observed>,
     client: RemoteClient,
     stop: Arc<Notify>,
+    /// Where the host keeps its conversations' journals.
+    journal_root: PathBuf,
+    /// The revision each conversation's loop holds.
+    loop_revisions: Arc<super::loops::LoopRevisions>,
 }
 
 impl HostLink {
@@ -135,6 +145,7 @@ pub(super) struct LinkTaps {
     pub(super) uploads: mpsc::Sender<Upload>,
     pub(super) stop: Arc<Notify>,
     pub(super) environment: Arc<super::environment::Environment>,
+    pub(super) loop_revisions: Arc<super::loops::LoopRevisions>,
 }
 
 /// Starts the uploader for the run `client` attached with, and the taps in
@@ -147,6 +158,7 @@ pub(super) fn wire(
     working_dir: &std::path::Path,
     telemetry: super::upload::Telemetry,
     journals: Option<super::journals::SharedJournals>,
+    journal_root: PathBuf,
 ) -> (LinkTaps, mpsc::Receiver<ControlCommand>) {
     let (environment_id, run) = client.attached().unwrap_or_default();
     let identity = HostIdentity {
@@ -174,6 +186,7 @@ pub(super) fn wire(
         routed,
         to_uploader,
         super::SESSION_QUEUE,
+        journal_root,
     );
     (taps, routed_rx)
 }
@@ -206,6 +219,7 @@ pub(super) fn tap(
     routed: mpsc::Sender<ControlCommand>,
     to_uploader: mpsc::Sender<Upload>,
     queue: usize,
+    journal_root: PathBuf,
 ) -> LinkTaps {
     let (observed, _) = broadcast::channel(OBSERVED);
     let (inbound, mut inbound_rx) = mpsc::channel::<ControlCommand>(queue);
@@ -223,8 +237,16 @@ pub(super) fn tap(
     let seen = observed.clone();
     tokio::spawn(async move {
         while let Some(upload) = uploads_rx.recv().await {
-            if let Upload::Event(event) = &upload {
-                let _ = seen.send(Observed::Event(event.as_ref().clone()));
+            match &upload {
+                Upload::Event(event) => {
+                    let _ = seen.send(Observed::Event(event.as_ref().clone()));
+                }
+                Upload::Journal(session_id) => {
+                    let _ = seen.send(Observed::Journal {
+                        session_id: *session_id,
+                    });
+                }
+                _ => {}
             }
             if to_uploader.send(upload).await.is_err() {
                 break;
@@ -233,6 +255,7 @@ pub(super) fn tap(
     });
     let stop = Arc::new(Notify::new());
     let environment = Arc::new(super::environment::Environment::default());
+    let loop_revisions = Arc::new(super::loops::LoopRevisions::default());
     LinkTaps {
         link: HostLink {
             identity,
@@ -242,11 +265,14 @@ pub(super) fn tap(
             observed,
             client,
             stop: Arc::clone(&stop),
+            journal_root,
+            loop_revisions: Arc::clone(&loop_revisions),
         },
         inbound,
         uploads,
         stop,
         environment,
+        loop_revisions,
     }
 }
 
@@ -280,6 +306,7 @@ mod tests {
             routed,
             to_uploader,
             8,
+            PathBuf::from("/kept/journal"),
         );
         let mut front = taps.link.observe();
         let session = Uuid::new_v4();
@@ -351,6 +378,7 @@ mod tests {
             routed,
             to_uploader,
             8,
+            PathBuf::from("/kept/journal"),
         );
         let session = Uuid::new_v4();
         taps.inbound

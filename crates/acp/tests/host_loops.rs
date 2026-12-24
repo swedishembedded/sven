@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// Swedish Embedded AB implements solutions for steering and watching
+// long-running agent workflows from the editor, for its clients. If your team
+// needs expertise in editor integration of agent runs then you can procure
+// our services by sending an email to info@swedishembedded.com.
+
+//! Spec (SL-SPEC-002 PRO-5): the host front carries the same loop commands
+//! and journal as the remote-control path. An editor starts and steers a
+//! conversation's loop with `_sven/loop/command` (the `loop_command`
+//! payload, answered accepted or refused with the state), reads the journal
+//! with `_sven/journal/read` and `_sven/journal/entry`, reads the plan view
+//! of the loop's revision with `_sven/loop/plan_view`, and is told each new
+//! entry with `_sven/journal/appended`; every attached front is told the
+//! same entries. Requests are written as an editor writes them, as literal
+//! JSON.
+
+mod support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use agent_client_protocol::{Agent, ClientSideConnection, InitializeRequest, ProtocolVersion};
+use serde_json::{json, Value};
+use support::{Recorder, Server};
+use sven_control::ControlCommand;
+use tokio::sync::{mpsc, oneshot};
+use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+use uuid::Uuid;
+
+const GREET: &str = "api_version: \"2\"\nname: greet\nexecution: { limits: { model_turns: 4 } }\nworkflow:\n  - name: ask\n    model_only: true\n    task: \"Name one word.\"\n";
+
+/// The longest any one step of a test may take before it is a hang; never
+/// what a test asserts.
+const HANG: Duration = Duration::from_secs(120);
+
+fn login(server: &Server) -> sven_remote::RemoteLogin {
+    sven_remote::RemoteLogin {
+        server: server.base.clone(),
+        control_url: format!("{}/api", server.base),
+        openai_base_url: format!("{}/v1", server.base),
+        mcp_url: None,
+        mcp_token_url: None,
+        transfer_origins: Vec::new(),
+        token: "machine-key".into(),
+        workspace_id: Uuid::nil(),
+        workspace_name: "box".into(),
+        account: "Acme".into(),
+    }
+}
+
+type Call = (String, String, oneshot::Sender<Result<Value, String>>);
+
+/// An editor attached to the host's front: requests go to its connection
+/// on a thread of its own (ACP connections are not `Send`), notifications
+/// are kept in `notes`.
+struct Editor {
+    calls: mpsc::UnboundedSender<Call>,
+    recorder: Recorder,
+    extensions: Value,
+}
+
+impl Editor {
+    async fn attach(link: sven_remote::HostLink) -> Self {
+        let (agent_io, client_io) = tokio::io::duplex(1 << 20);
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let (read, write) = tokio::io::split(agent_io);
+            let _ = runtime.block_on(sven_acp::front::serve_host_front(
+                Some(link),
+                None,
+                read.compat(),
+                write.compat_write(),
+            ));
+        });
+        let recorder = Recorder::default();
+        let client = recorder.clone();
+        let (calls, mut calls_rx) = mpsc::unbounded_channel::<Call>();
+        let (hello_tx, hello_rx) = oneshot::channel();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let local = tokio::task::LocalSet::new();
+            local.block_on(&runtime, async move {
+                let (read, write) = tokio::io::split(client_io);
+                let (conn, io) =
+                    ClientSideConnection::new(client, write.compat_write(), read.compat(), |f| {
+                        tokio::task::spawn_local(f);
+                    });
+                tokio::task::spawn_local(io);
+                let hello = conn
+                    .initialize(InitializeRequest::new(ProtocolVersion::V1))
+                    .await
+                    .unwrap();
+                let _ = hello_tx.send(hello.meta.unwrap()["sven.extensions"].clone());
+                let conn = Arc::new(conn);
+                while let Some((method, params, reply)) = calls_rx.recv().await {
+                    let conn = Arc::clone(&conn);
+                    tokio::task::spawn_local(async move {
+                        let raw = serde_json::value::RawValue::from_string(params).unwrap();
+                        let answer = conn
+                            .ext_method(agent_client_protocol::ExtRequest::new(
+                                method.as_str(),
+                                raw.into(),
+                            ))
+                            .await
+                            .map(|r| serde_json::from_str(r.0.get()).unwrap())
+                            .map_err(|e| e.to_string());
+                        let _ = reply.send(answer);
+                    });
+                }
+            });
+        });
+        let extensions = tokio::time::timeout(HANG, hello_rx).await.unwrap().unwrap();
+        Self {
+            calls,
+            recorder,
+            extensions,
+        }
+    }
+
+    /// Calls `method` (its wire name without ACP's leading `_`) with the
+    /// literal `params`.
+    async fn call(&self, method: &str, params: String) -> Result<Value, String> {
+        let (reply, answer) = oneshot::channel();
+        self.calls.send((method.into(), params, reply)).unwrap();
+        tokio::time::timeout(HANG, answer).await.unwrap().unwrap()
+    }
+
+    /// The entries `_sven/journal/appended` told this editor for `session`,
+    /// in the order told.
+    fn appended(&self, session: Uuid) -> Vec<Value> {
+        self.recorder
+            .notes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(method, params)| {
+                method == "sven/journal/appended" && params["sessionId"] == session.to_string()
+            })
+            .flat_map(|(_, params)| params["entries"].as_array().cloned().unwrap_or_default())
+            .collect()
+    }
+
+    /// Waits until the entries told for `session` satisfy `done`.
+    async fn told_until(&self, session: Uuid, done: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+        let waited = tokio::time::timeout(HANG, async {
+            loop {
+                let told = self.appended(session);
+                if done(&told) {
+                    return told;
+                }
+                self.recorder.changed.notified().await;
+            }
+        })
+        .await;
+        waited.unwrap_or_else(|_| panic!("never told: {:?}", kinds(&self.appended(session))))
+    }
+}
+
+fn kinds(entries: &[Value]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|e| e["body"]["kind"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+fn digest(text: &str) -> String {
+    sven_sdk::harness_edit::revision_digest(&sven_sdk::parse_revision(text).unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_editor_runs_a_loop_and_every_front_is_told_its_journal() {
+    let server = Server::start().await;
+    let work = tempfile::tempdir().unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    let link = support::start_host(
+        login(&server),
+        work.path().canonicalize().unwrap(),
+        kept.path().to_path_buf(),
+    )
+    .await
+    .unwrap();
+    let session = Uuid::new_v4();
+    // The conversation is open on the host with its model, as the server
+    // opens one; through the host's own queue, so before any command below.
+    link.send(ControlCommand::NewSession {
+        id: session,
+        working_dir: None,
+        history: Vec::new(),
+        replace_history: false,
+    })
+    .await
+    .unwrap();
+    link.send(ControlCommand::SetModel {
+        session_id: session,
+        model: "mock-model".into(),
+    })
+    .await
+    .unwrap();
+
+    let editor = Editor::attach(link.clone()).await;
+    let other = Editor::attach(link).await;
+    for advertised in [
+        "_sven/loop/command",
+        "_sven/loop/plan_view",
+        "_sven/journal/read",
+        "_sven/journal/entry",
+    ] {
+        assert!(
+            editor
+                .extensions
+                .as_array()
+                .unwrap()
+                .contains(&json!(advertised)),
+            "{advertised} is advertised: {}",
+            editor.extensions
+        );
+    }
+
+    // Both fronts read the journal (empty) and are told what comes after.
+    for front in [&editor, &other] {
+        let read = front
+            .call(
+                "sven/journal/read",
+                format!(r#"{{"sessionId":"{session}","after":0}}"#),
+            )
+            .await
+            .unwrap();
+        assert_eq!(read["entries"], json!([]));
+        assert_eq!(read["head"], 0);
+    }
+    let none = editor
+        .call(
+            "sven/loop/plan_view",
+            format!(r#"{{"sessionId":"{session}"}}"#),
+        )
+        .await
+        .unwrap();
+    assert_eq!(none["view"], Value::Null, "no revision yet: {none}");
+
+    // The editor starts a run, as a server would.
+    let start = format!(
+        r#"{{"session_id":"{session}","request_id":"r1","against":{{}},"action":"start","revision":{},"digest":"{}"}}"#,
+        serde_json::to_string(GREET).unwrap(),
+        digest(GREET)
+    );
+    let accepted = editor
+        .call("sven/loop/command", start.clone())
+        .await
+        .unwrap();
+    assert_eq!(accepted["outcome"], "accepted", "{accepted}");
+    assert_eq!(accepted["state"]["revision_digest"], digest(GREET));
+    let run = accepted["state"]["run"]
+        .as_str()
+        .expect("names its run")
+        .to_string();
+    // The same request id again: no second effect, the same answer.
+    let again = other.call("sven/loop/command", start).await.unwrap();
+    assert_eq!(again["outcome"], "accepted");
+    assert_eq!(
+        again["entry"], accepted["entry"],
+        "the one outcome: {again}"
+    );
+
+    // A command made against another run is refused with the current state.
+    let stale = editor
+        .call(
+            "sven/loop/command",
+            format!(
+                r#"{{"session_id":"{session}","request_id":"r2","against":{{"run":"another"}},"action":"pause"}}"#
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stale["outcome"], "refused", "{stale}");
+    assert!(stale["reason"].as_str().is_some_and(|r| !r.is_empty()));
+    assert_eq!(stale["state"]["revision_digest"], digest(GREET));
+
+    // The plan view of the revision the loop holds.
+    let view = editor
+        .call(
+            "sven/loop/plan_view",
+            format!(r#"{{"sessionId":"{session}"}}"#),
+        )
+        .await
+        .unwrap();
+    assert_eq!(view["revisionDigest"], digest(GREET));
+    assert_eq!(view["view"]["format"], "sven-plan-view/1");
+    assert_eq!(view["view"]["name"], "greet");
+
+    // Both fronts are told the run to its end: the same entries, each once,
+    // in order.
+    let ran_to_end = |told: &[Value]| {
+        told.iter()
+            .any(|e| e["body"]["kind"] == "run_ended" && e["body"]["run"] == run.as_str())
+            && told.iter().any(|e| e["body"]["kind"] == "command_refused")
+    };
+    let told = editor.told_until(session, ran_to_end).await;
+    let told_other = other.told_until(session, ran_to_end).await;
+    let seqs = |told: &[Value]| {
+        told.iter()
+            .map(|e| e["seq"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        seqs(&told).windows(2).all(|w| w[0] < w[1]),
+        "each entry once, in order: {:?}",
+        seqs(&told)
+    );
+    let common = seqs(&told).len().min(seqs(&told_other).len());
+    assert_eq!(seqs(&told)[..common], seqs(&told_other)[..common]);
+    let kinds = kinds(&told);
+    for kind in [
+        "command_accepted",
+        "run_started",
+        "run_ended",
+        "command_refused",
+    ] {
+        assert!(kinds.iter().any(|k| k == kind), "{kind} told: {kinds:?}");
+    }
+
+    // Reading by kind, and one entry by its id.
+    let refused = editor
+        .call(
+            "sven/journal/read",
+            format!(r#"{{"sessionId":"{session}","after":0,"kinds":["command_refused"]}}"#),
+        )
+        .await
+        .unwrap();
+    let refused = refused["entries"].as_array().unwrap();
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0]["body"]["request_id"], "r2");
+    let id = accepted["entry"].as_str().unwrap();
+    let entry = editor
+        .call("sven/journal/entry", format!(r#"{{"id":"{id}"}}"#))
+        .await
+        .unwrap();
+    assert_eq!(entry["entry"]["body"]["kind"], "command_accepted");
+    assert_eq!(entry["entry"]["body"]["request_id"], "r1");
+}
+
+/// What an editor of the previous release could send wrongly is refused as
+/// invalid, never taken: a command with no request id, a session that is
+/// not an id, an entry id that names no conversation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn malformed_loop_and_journal_requests_are_refused() {
+    let server = Server::start().await;
+    let work = tempfile::tempdir().unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    let link = support::start_host(
+        login(&server),
+        work.path().canonicalize().unwrap(),
+        kept.path().to_path_buf(),
+    )
+    .await
+    .unwrap();
+    let editor = Editor::attach(link).await;
+    let session = Uuid::new_v4();
+    for (method, params) in [
+        (
+            "sven/loop/command",
+            format!(r#"{{"session_id":"{session}","request_id":"","action":"pause"}}"#),
+        ),
+        (
+            "sven/loop/command",
+            r#"{"session_id":"not-an-id","request_id":"r1","action":"pause"}"#.to_string(),
+        ),
+        (
+            "sven/journal/read",
+            r#"{"sessionId":"../../etc","after":0}"#.to_string(),
+        ),
+        ("sven/journal/entry", r#"{"id":"../x#1"}"#.to_string()),
+    ] {
+        let answer = editor.call(method, params.clone()).await;
+        assert!(answer.is_err(), "{method} {params} is refused: {answer:?}");
+    }
+    // A conversation with no journal yet reads as empty, not as an error.
+    let read = editor
+        .call(
+            "sven/journal/read",
+            format!(r#"{{"sessionId":"{session}"}}"#),
+        )
+        .await
+        .unwrap();
+    assert_eq!(read, json!({"entries": [], "head": 0, "more": false}));
+    let missing = editor
+        .call("sven/journal/entry", format!(r#"{{"id":"{session}#7"}}"#))
+        .await
+        .unwrap();
+    assert_eq!(missing, json!({"entry": null}));
+}

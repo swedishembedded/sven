@@ -179,6 +179,7 @@ async fn a_turns_entries_reach_the_server_before_its_end_and_a_relayed_message_i
         document_budget: Arc::default(),
         memory_stores: Default::default(),
         journals,
+        loop_revisions: Arc::default(),
     });
     let conversation = Uuid::new_v4();
     let mut actor = SessionActor::new(conversation, context, Arc::default());

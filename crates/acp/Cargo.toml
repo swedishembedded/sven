@@ -27,6 +27,7 @@ sven-vocab       = { path = "../vocab" }
 sven-turn        = { path = "../turn" }
 sven-frontend    = { path = "../frontend" }
 sven-control     = { path = "../control" }
+sven-journal     = { path = "../journal" }
 sven-remote      = { path = "../remote" }
 sven-mcp-client  = { path = "../mcp-client" }
 sven-voice       = { path = "../voice", default-features = false }
@@ -49,5 +50,6 @@ tokio-util       = { version = "0.7", features = ["compat"] }
 
 [dev-dependencies]
 sven-test-support = { path = "../test-support" }
+sven-sdk = { path = "../sdk" }
 tokio  = { workspace = true, features = ["rt-multi-thread"] }
 tempfile = { workspace = true }

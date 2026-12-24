@@ -20,31 +20,37 @@
 //! a restarted host still knows.
 //!
 //! The revision the host holds is the one the last start named, changed by
-//! each edit since; a run keeps the revision it started with (LOOP-5).
+//! each edit since ([`LoopRevisions`]); a run keeps the revision it started
+//! with (LOOP-5).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};
 use sven_journal::{Body, Journal};
 use sven_sdk::harness_edit::{apply_edits, revision_digest, EditOp, EditRefusal};
 use sven_sdk::harness_plan::HarnessBundle;
+use uuid::Uuid;
 
 use super::loop_run::{Forward, LoopRun, Status};
 use super::SessionActor;
 
 /// A conversation's loop on this host.
-#[derive(Default)]
 pub(super) struct LoopHost {
-    revision: Option<Revision>,
+    /// The conversation.
+    id: Uuid,
+    /// Where its revision is held, shared with the host's fronts.
+    revisions: Arc<LoopRevisions>,
     run: Option<LoopRun>,
     /// The request ids the journal holds an outcome for, read from it on
     /// the first loop command.
     handled: Option<HashSet<String>>,
 }
 
-struct Revision {
-    bundle: HarnessBundle,
-    digest: String,
+/// A revision of a loop as the host holds it: its bundle and digest.
+pub(super) struct Revision {
+    pub(super) bundle: HarnessBundle,
+    pub(super) digest: String,
 }
 
 impl Revision {
@@ -57,7 +63,47 @@ impl Revision {
     }
 }
 
+/// The revision each conversation's loop holds on this host: the one place
+/// it is kept, written by the conversation's session and read by the
+/// host's fronts (the plan view an editor draws). It outlives a released
+/// session, so its next session edits and starts from it; a closed
+/// conversation's is dropped.
+#[derive(Default)]
+pub(super) struct LoopRevisions(Mutex<HashMap<Uuid, Arc<Revision>>>);
+
+impl LoopRevisions {
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Arc<Revision>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The revision conversation `id`'s loop holds.
+    pub(super) fn get(&self, id: Uuid) -> Option<Arc<Revision>> {
+        self.map().get(&id).cloned()
+    }
+
+    fn set(&self, id: Uuid, revision: Revision) {
+        self.map().insert(id, Arc::new(revision));
+    }
+
+    fn forget(&self, id: Uuid) {
+        self.map().remove(&id);
+    }
+}
+
 impl LoopHost {
+    pub(super) fn new(id: Uuid, revisions: Arc<LoopRevisions>) -> Self {
+        Self {
+            id,
+            revisions,
+            run: None,
+            handled: None,
+        }
+    }
+
+    fn revision(&self) -> Option<Arc<Revision>> {
+        self.revisions.get(self.id)
+    }
+
     /// Whether its run has not ended.
     pub(super) fn active(&self) -> bool {
         self.run
@@ -65,8 +111,10 @@ impl LoopHost {
             .is_some_and(|run| run.status() != Status::Ended)
     }
 
-    /// Its conversation is closed: a run that has not ended is cancelled.
+    /// Its conversation is closed: a run that has not ended is cancelled,
+    /// and the revision is no longer held.
     pub(super) async fn end(&mut self) {
+        self.revisions.forget(self.id);
         if let Some(run) = self.run.take() {
             if run.status() != Status::Ended {
                 run.cancel().await;
@@ -83,7 +131,7 @@ impl LoopHost {
         let position = run.and_then(LoopRun::position);
         LoopState {
             run: run.map(|run| run.id().to_string()),
-            revision_digest: self.revision.as_ref().map(|r| r.digest.clone()),
+            revision_digest: self.revision().map(|r| r.digest.clone()),
             step: position.as_ref().map(|(step, _)| step.clone()),
             attempt: position.map(|(_, attempt)| attempt),
         }
@@ -247,7 +295,7 @@ impl SessionActor {
                 )
                 .map_err(|e| format!("{e:#}"))?;
                 self.loops.run = Some(run);
-                self.loops.revision = Some(revision);
+                self.loops.revisions.set(self.id, revision);
                 Ok(())
             }
             LoopAction::Pause => match (&self.loops.run, active) {
@@ -269,7 +317,7 @@ impl SessionActor {
                 _ => Err("no run of this loop has to end".into()),
             },
             LoopAction::Edit { ops } => {
-                let Some(held) = &self.loops.revision else {
+                let Some(held) = self.loops.revision() else {
                     return Err("this host holds no revision of the loop to edit".into());
                 };
                 let ops: Vec<EditOp> = ops
@@ -290,10 +338,13 @@ impl SessionActor {
                     document: edited.document,
                     ..held.bundle.clone()
                 };
-                self.loops.revision = Some(Revision {
-                    bundle,
-                    digest: edited.revision_digest,
-                });
+                self.loops.revisions.set(
+                    self.id,
+                    Revision {
+                        bundle,
+                        digest: edited.revision_digest,
+                    },
+                );
                 Ok(())
             }
             LoopAction::Steer { text } => match (&self.loops.run, active) {

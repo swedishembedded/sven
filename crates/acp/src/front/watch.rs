@@ -154,6 +154,8 @@ impl Watch {
         match observed {
             Observed::Command(command) => self.command(command),
             Observed::Event(event) => self.event(event),
+            // The journal is followed apart (`loops`).
+            Observed::Journal { .. } => Vec::new(),
         }
     }
 
