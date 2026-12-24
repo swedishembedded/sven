@@ -54,4 +54,6 @@ pub(super) struct SessionContext {
     pub(super) document_budget: Arc<sven_tool_api::document_budget::DocumentBudget>,
     /// The memory stores of every session here, each home's opened once.
     pub(super) memory_stores: sven_bootstrap::memory_stores::MemoryStores,
+    /// The conversations' journals, kept with the server.
+    pub(super) journals: super::journals::SharedJournals,
 }

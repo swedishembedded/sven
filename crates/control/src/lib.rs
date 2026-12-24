@@ -321,6 +321,17 @@ pub enum ControlCommand {
     /// to a host that says [`limits::LIMITS_CAPABILITY`]; the latest taken
     /// applies to the whole host.
     SetLimits(limits::HostLimits),
+
+    /// Facts the server decided for a conversation whose journal this host
+    /// numbers (a person's message, an approval decided at the server): the
+    /// host appends each, in order, exactly as given (writer included), and
+    /// uploads them with its own entries. Sent only to a host that says
+    /// [`JOURNAL_CAPABILITY`].
+    JournalAppend {
+        session_id: Uuid,
+        #[serde(default)]
+        entries: Vec<sven_journal::Fact>,
+    },
 }
 
 // ── Agent → Operator events ───────────────────────────────────────────────────
@@ -1070,6 +1081,7 @@ mod tests {
                 "ask-every-tool",
                 "cancel-tool",
                 "goal-unlimited",
+                "journal",
                 "limits",
                 "peer-notice",
                 "replace-history",
@@ -1153,7 +1165,7 @@ mod tests {
         };
         assert_eq!(
             host_capabilities(all),
-            "ask-every-tool,cancel-tool,goal-unlimited,limits,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
+            "ask-every-tool,cancel-tool,goal-unlimited,journal,limits,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,

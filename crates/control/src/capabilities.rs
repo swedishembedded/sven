@@ -36,11 +36,12 @@
 /// and editor of this sven on that computer report their person's presence
 /// themselves ([`crate::presence`]), so the server stops counting the
 /// computer as a client it cannot see; `limits`, it keeps the limits of
-/// [`ControlCommand::SetLimits`](crate::ControlCommand::SetLimits) ([`crate::limits`]).
+/// [`ControlCommand::SetLimits`](crate::ControlCommand::SetLimits) ([`crate::limits`]); `journal`
+/// ([`JOURNAL_CAPABILITY`]).
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
-    "ask-every-tool,cancel-tool,goal-unlimited,limits,peer-notice,replace-history,steer,workspace-read";
+    "ask-every-tool,cancel-tool,goal-unlimited,journal,limits,peer-notice,replace-history,steer,workspace-read";
 /// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
 pub const TERMINAL_CAPABILITY: &str = "terminal";
 /// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].
@@ -48,10 +49,11 @@ pub const PREVIEW_CAPABILITY: &str = "preview";
 /// What a host that reports its machine's load adds to [`HOST_CAPABILITIES`].
 pub const USAGE_CAPABILITY: &str = "usage-report";
 
-/// What a host that uploads its conversations' journals (`sven-journal`) to
-/// [`remote::JOURNAL_ENDPOINT`](crate::remote::JOURNAL_ENDPOINT) adds to
-/// [`HOST_CAPABILITIES`]; a server reads journal batches only from a host that
-/// says so. No host offers it yet: the upload is still to be built.
+/// Among [`HOST_CAPABILITIES`]: the host numbers its conversations' journals
+/// (`sven-journal`) and keeps them with the server at
+/// [`remote::JOURNAL_ENDPOINT`](crate::remote::JOURNAL_ENDPOINT), and takes
+/// [`ControlCommand::JournalAppend`](crate::ControlCommand::JournalAppend). A
+/// server reads journal batches only from a host that says so.
 pub const JOURNAL_CAPABILITY: &str = "journal";
 
 /// What a host chooses to offer on top of [`HOST_CAPABILITIES`].

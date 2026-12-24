@@ -239,6 +239,7 @@ impl super::SessionContext {
     /// its kept session, its files (where the working directory is shared)
     /// and its scratch directory. A paused one keeps them all.
     pub(super) fn forget_conversation(&self, id: uuid::Uuid) {
+        self.journals.release(id);
         if let Err(e) = self.sessions.forget(id) {
             tracing::warn!("session {id}: could not forget it: {e:#}");
         }

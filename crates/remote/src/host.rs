@@ -53,6 +53,8 @@ mod describe;
 mod environment;
 mod hosted;
 mod inbox;
+mod journaling;
+mod journals;
 mod keeping;
 mod link;
 mod mentions;
@@ -182,12 +184,19 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         client: options.client,
         process: Some(Box::new(move || sampler.sample())),
     };
+    // The conversations' journals, numbered here and kept with the server.
+    let journals = Arc::new(journals::Journals::new(
+        options.sessions.journal_root(),
+        client.clone(),
+        run,
+    ));
     let (taps, routed_rx) = link::wire(
         &options.login,
         &who,
         &client,
         &options.working_dir,
         telemetry,
+        Some(Arc::clone(&journals)),
     );
     let uploads = taps.uploads.clone();
     // Permission requests travel with the sessions' events, in order.
@@ -230,6 +239,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         subagent_slots: Arc::default(),
         document_budget: Arc::default(),
         memory_stores: Default::default(),
+        journals,
     });
 
     // What a session here can run, so the server can offer it as it is typed.
@@ -291,6 +301,8 @@ enum SessionCommand {
     ReportGoal,
     /// Its conversation was archived or deleted: end it and forget it.
     Close,
+    /// Facts the server decided, for the conversation's journal.
+    JournalAppend(Vec<sven_journal::Fact>),
 }
 
 /// What lists the skills the connected server serves a session, as
@@ -547,9 +559,12 @@ impl SessionActor {
                 }
                 self.keep();
                 self.released = true;
+                self.context.journals.release(self.id);
             }
+            SessionCommand::JournalAppend(facts) => self.append_facts(facts).await,
             SessionCommand::Close => {
                 self.closed = true;
+                self.context.journals.release(self.id);
                 if let Some(controller) = &self.controller {
                     controller.cancel().await;
                 }
@@ -792,24 +807,6 @@ impl SessionActor {
         }
     }
 
-    /// A background command ended: the server is told, and a server that
-    /// can starts a turn on it (or holds it for the turn running), so the
-    /// agent tells the person without anyone typing.
-    async fn job_ended(&self, ended: sven_tool_api::jobs::JobEnded) {
-        self.note_jobs_running();
-        crate::console::say!(
-            "[{}]   background job {} ended: {}",
-            self.short(),
-            ended.id,
-            ended.exit.described
-        );
-        self.send(ControlEvent::JobEnded {
-            session_id: self.id,
-            text: ended.notice_text(),
-        })
-        .await;
-    }
-
     async fn send(&self, event: ControlEvent) {
         self.send_upload(Upload::Event(Box::new(event))).await;
     }
@@ -819,6 +816,10 @@ impl SessionActor {
     }
 
     async fn upload(&self, event: AgentEvent, answer_id: Option<String>) {
+        // The turn's journal entries reach the server before its end does.
+        if matches!(event, AgentEvent::TurnComplete | AgentEvent::Aborted { .. }) {
+            self.journal_due().await;
+        }
         self.send(ControlEvent::Session {
             session_id: self.id,
             event,
@@ -828,6 +829,9 @@ impl SessionActor {
     }
 
     async fn state(&mut self, state: SessionState) {
+        if state != SessionState::Running {
+            self.journal_due().await;
+        }
         self.working = state == SessionState::Running;
         // What is in flight is kept from a turn's start to its end.
         if !self.closed {
@@ -1182,6 +1186,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            journals: super::journals::offline(dir.join("kept").join("journal")),
         });
         (
             SessionActor::new(Uuid::new_v4(), context, Arc::default()),
@@ -1806,6 +1811,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            journals: super::journals::offline(dir.path().join("kept").join("journal")),
         });
         let activity = Arc::new(router::Activity::default());
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::clone(&activity));
@@ -1862,6 +1868,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            journals: super::journals::offline(dir.path().join("kept").join("journal")),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         actor
@@ -1918,6 +1925,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            journals: super::journals::offline(dir.path().join("kept").join("journal")),
         });
         let id = Uuid::new_v4();
         let mut kept = Goal::new("goal-1".into(), "port the parser".into(), Some(20), None);
@@ -1969,6 +1977,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            journals: super::journals::offline(dir.path().join("kept").join("journal")),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
@@ -2082,6 +2091,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            journals: super::journals::offline(dir.join("kept").join("journal")),
         });
         let mut actor = SessionActor::new(Uuid::new_v4(), context, Arc::default());
         let model = ModelConfig {
@@ -3031,5 +3041,6 @@ responses:
         assert!(text_of(&seen, "b").contains("second done"), "{seen:?}");
     }
 
+    mod journal_upload;
     mod log_content;
 }

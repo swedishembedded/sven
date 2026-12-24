@@ -364,6 +364,10 @@ async fn route(
             set_limits(context, limits);
             return;
         }
+        ControlCommand::JournalAppend {
+            session_id,
+            entries,
+        } => (session_id, SessionCommand::JournalAppend(entries)),
         ControlCommand::CloseSession { session_id } => {
             // A session this run started ends itself; one it never started
             // has only what an earlier run kept.
@@ -570,6 +574,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            journals: super::super::journals::offline(dir.path().join("kept").join("journal")),
         });
         (dir, context, uploaded)
     }

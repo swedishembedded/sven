@@ -146,6 +146,7 @@ pub(super) fn wire(
     client: &RemoteClient,
     working_dir: &std::path::Path,
     telemetry: super::upload::Telemetry,
+    journals: Option<super::journals::SharedJournals>,
 ) -> (LinkTaps, mpsc::Receiver<ControlCommand>) {
     let (environment_id, run) = client.attached().unwrap_or_default();
     let identity = HostIdentity {
@@ -162,6 +163,7 @@ pub(super) fn wire(
         upload_rx,
         run,
         telemetry,
+        journals,
     ));
     let (routed, routed_rx) = mpsc::channel(super::SESSION_QUEUE);
     let models = (login.openai_base_url.clone(), login.token.clone());

@@ -54,49 +54,6 @@ impl SessionActor {
         })
     }
 
-    /// The conversation's journal, opened on first use under the host's
-    /// session store and written as this host run. A journal that cannot be
-    /// opened (another process writes it) is reported, and the session runs
-    /// without one.
-    fn journal(&mut self) -> Option<sven_journal::Journal> {
-        if self.journal.is_none() {
-            let writer = sven_journal::Writer::host(
-                self.context
-                    .client
-                    .attached()
-                    .map_or_else(|| "unattached".to_string(), |(_, run)| run.to_string()),
-            );
-            let root = self.context.sessions.journal_root();
-            self.journal = sven_journal::Journal::open(&root, &self.id.to_string(), writer)
-                .map_err(|e| tracing::warn!("session {}: no journal: {e}", self.id))
-                .ok();
-        }
-        self.journal.clone()
-    }
-
-    /// Records in the journal what the host did with the server's command
-    /// being handled (the input answered as `self.asking`): accepted, or
-    /// refused for `refused`.
-    pub(super) async fn journal_command(&mut self, command: &str, refused: Option<&str>) {
-        let Some(journal) = self.journal() else {
-            return;
-        };
-        let request_id = self.asking.clone().unwrap_or_default();
-        let command = command.to_string();
-        let body = match refused {
-            None => sven_journal::Body::CommandAccepted {
-                request_id,
-                command,
-            },
-            Some(reason) => sven_journal::Body::CommandRefused {
-                request_id,
-                command,
-                reason: reason.to_string(),
-            },
-        };
-        sven_frontend::journal::record_body(&journal, body).await;
-    }
-
     /// Opens the live session on the conversation kept so far.
     pub(super) async fn open_controller(
         &mut self,
@@ -157,7 +114,7 @@ impl SessionActor {
             runtime,
             self.events_tx.clone(),
         );
-        options.journal = self.journal();
+        options.journal = self.journal().await;
         // A tool that asks first asks the person at the server.
         options.permission_requester = Some(Arc::new(RemoteApprovals {
             session_id: self.id,

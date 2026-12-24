@@ -17,6 +17,7 @@ mod conversations;
 mod discovery;
 mod environment;
 mod errors;
+mod journal;
 mod manage;
 pub(crate) mod presence;
 mod upload;
@@ -27,6 +28,7 @@ pub use errors::{
     admission_refusal, AdmissionRefusal, Busy, ConversationNotFound, ConversationsUnavailable,
     Disconnected, EnvironmentTaken, ServerRefused, TokenRefused, UnreadableCommand,
 };
+pub use journal::{JournalRead, JournalUnavailable};
 pub use manage::{ConversationFile, MAX_FILE_BYTES};
 pub use upload::UploadSource;
 

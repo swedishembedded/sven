@@ -8,6 +8,13 @@
 //! same batch right after it, and each batch carries the host's status.
 //! Nothing a session does waits for this: the tracker is a few maps, and
 //! the process tree is measured at most every [`PROCESS_SAMPLE`].
+//!
+//! It uploads the conversations' journals too ([`super::journals`]): an
+//! [`Upload::Journal`] says a conversation has entries the server lacks,
+//! and they are uploaded before the batch that holds the events queued
+//! after it, so a turn's entries reach the server before the event that ends
+//! the turn. A journal the server does not take within [`HEARTBEAT`] stays
+//! pending and the events go on: the host stays alive to the server.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -54,6 +61,9 @@ pub(super) enum Upload {
         session: Uuid,
         context: Option<TraceContext>,
     },
+    /// The conversation's journal has entries the server may lack: they
+    /// go before anything queued after this.
+    Journal(Uuid),
     /// A restart of the host cut off an operation of a session, found as
     /// it opened again.
     Interrupted {
@@ -114,6 +124,7 @@ fn payload_bytes(upload: &Upload) -> usize {
         Upload::Ack(_)
         | Upload::Background { .. }
         | Upload::Trace { .. }
+        | Upload::Journal(_)
         | Upload::Interrupted { .. } => 0,
     }
 }
@@ -126,6 +137,7 @@ pub(super) async fn upload_loop(
     mut rx: mpsc::Receiver<Upload>,
     run: Uuid,
     mut telemetry: Telemetry,
+    journals: Option<super::journals::SharedJournals>,
 ) {
     // Numbered from 1 within this run; the server tells runs apart by `run`,
     // so a restarted host is never taken for one replaying old events.
@@ -155,6 +167,7 @@ pub(super) async fn upload_loop(
             Some(upload) => Ok(Some(upload)),
             None => tokio::time::timeout(HEARTBEAT, rx.recv()).await,
         };
+        let mut journal_due: Vec<Uuid> = Vec::new();
         let mut take = |upload: Upload, batch: &mut EventBatch| {
             let mut push =
                 |batch: &mut EventBatch,
@@ -206,6 +219,7 @@ pub(super) async fn upload_loop(
                 Upload::Background { session, running } => {
                     tracker.background(session, running, now_ms());
                 }
+                Upload::Journal(session) => journal_due.push(session),
                 Upload::Interrupted {
                     session,
                     operation,
@@ -223,9 +237,11 @@ pub(super) async fn upload_loop(
             }
         };
         let mut payload = 0;
+        let mut journal_marked = false;
         match first {
             Ok(Some(upload)) => {
                 payload += payload_bytes(&upload);
+                journal_marked = matches!(upload, Upload::Journal(_));
                 take(upload, &mut batch);
             }
             Ok(None) => return,
@@ -233,7 +249,7 @@ pub(super) async fn upload_loop(
         }
         let window = tokio::time::sleep(BATCH_WINDOW);
         tokio::pin!(window);
-        while batch.events.len() < BATCH_EVENTS && !batch.events.is_empty() {
+        while batch.events.len() < BATCH_EVENTS && (!batch.events.is_empty() || journal_marked) {
             tokio::select! {
                 upload = rx.recv() => match upload {
                     Some(upload) => {
@@ -248,6 +264,14 @@ pub(super) async fn upload_loop(
                     None => break,
                 },
                 () = &mut window => break,
+            }
+        }
+        // A turn's journal entries go before the event that ends the turn.
+        if let Some(journals) = &journals {
+            let due = std::mem::take(&mut journal_due);
+            if let Err(e) = journals.sync_all(due, HEARTBEAT).await {
+                tracing::warn!("journal upload: {e:#}");
+                return;
             }
         }
         // An upload at least every HEARTBEAT, idle or not, is how the server
@@ -368,7 +392,7 @@ mod tests {
                 reason: "unsupported_platform".into(),
             })),
         };
-        upload_loop(client, rx, Uuid::nil(), telemetry).await;
+        upload_loop(client, rx, Uuid::nil(), telemetry, None).await;
         let posted: Vec<serde_json::Value> = server
             .requests()
             .iter()
@@ -447,7 +471,7 @@ mod tests {
             client: ClientKind::Hosted,
             process: None,
         };
-        upload_loop(client, rx, Uuid::nil(), telemetry).await;
+        upload_loop(client, rx, Uuid::nil(), telemetry, None).await;
         let posted: Vec<serde_json::Value> = server
             .requests()
             .iter()
@@ -485,7 +509,7 @@ mod tests {
             client: ClientKind::Hosted,
             process: None,
         };
-        let uploader = tokio::spawn(upload_loop(client, rx, Uuid::nil(), telemetry));
+        let uploader = tokio::spawn(upload_loop(client, rx, Uuid::nil(), telemetry, None));
         tx.send(state(stays, SessionState::Running)).await.unwrap();
         tx.send(state(stops, SessionState::Running)).await.unwrap();
         tokio::time::sleep(BATCH_WINDOW * 3).await;

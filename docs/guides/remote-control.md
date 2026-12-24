@@ -639,6 +639,41 @@ about here as in a local session; answer it here or wherever else the
 conversation is open, and the first answer counts (the other question is
 withdrawn).
 
+## The conversation's journal
+
+Each conversation's journal (`docs/internals/journal.md`) is numbered on the
+machine it runs on and kept with the server (capability `journal`), so the
+server holds the same one record:
+
+- **Before it numbers a conversation** in a run, the host reads the entries
+  the server holds after the last one both share
+  (`GET <control>/journal?conversation=<id>&after=<n>`, at most 10 s) and
+  goes on from them. A server it cannot reach does not hold the session up:
+  it numbers on and catches up later.
+- **The server's facts** (a person's message, an approval decided in the
+  browser) arrive as `journal_append` and are appended as the server wrote
+  them, once each, in the order received. A person's message the server
+  relayed this way is not recorded a second time when the session takes
+  it, nor the session's own note of an approval the server decided.
+- **Uploads** (`POST <control>/journal`) carry what the server lacks, read
+  from the journal file itself: nothing is dropped while the server is
+  away, and what was not confirmed is sent again, after a restart too. A
+  turn's entries go before the event that ends the turn; a journal the
+  server does not take within 15 s waits, and the events go on.
+- **Each entry names its answer** (`answer_id`), the one the server opened
+  for the input whose turn wrote it.
+- **When the two differ** (the server answers `conflict`, or numbered the
+  conversation while the host could not reach it), the host rebases onto
+  the server's entries: theirs keep their numbers, its own follow after
+  them, and the journal as it was is kept beside it. A fact the server will
+  never take (`not_decided`) is left out; both are flagged in the journal.
+  `gap` sends again from the server's head. A refusal this release does not
+  know, or a conversation that now runs elsewhere, ends that conversation's
+  upload for the run; a server without journals ends it for every
+  conversation. The journal always stays on the machine.
+
+Losing the server never stops a turn or a run.
+
 ## Tool approvals
 
 A tool whose policy is to ask before it runs asks the person at the server:

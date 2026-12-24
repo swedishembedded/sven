@@ -172,8 +172,13 @@ never entries (`EventFold::is_live_only`).
   not opened: that session runs without one, and says so in the log.
 - **`sven rc`.** Each hosted session records into
   `<data dir>/sven/remote/sessions/journal/<session id>/`, written as the
-  host's run. The journal goes with the session when its conversation is
-  closed, and is pruned with it when unused.
+  host's run, and keeps it with the server (`docs/guides/remote-control.md`,
+  "The conversation's journal"): it reads the server's entries before it
+  numbers the conversation, appends the server's facts as written, and
+  uploads its entries, each naming its answer, before it reports a turn's
+  end. Beside the journal, `uploaded` names the highest number known to be
+  the same at the server. The journal goes with the session when its
+  conversation is closed, and is pruned with it when unused.
 - **A harness run.** `HarnessRun::with_journal` (`sven-sdk`, which re-exports
   the crate as `sven_sdk::journal`) records the run as it goes. Its start is
   on disk before the run is kicked. Its progress (steps started, attempts

@@ -35,8 +35,8 @@ impl SessionActor {
     }
 
     /// A turn starts, as the answer `answer_id`: what its calls are judged by,
-    /// and, when the server sent a trace context with that answer's input, a
-    /// stage of that trace. A turn the previous one flows into (steering)
+    /// what its journal entries name, and, when the server sent a trace context
+    /// with that answer's input, a stage of that trace. A turn the previous one flows into (steering)
     /// ends it first.
     pub(super) async fn start_turn(&mut self, answer_id: Option<String>, ask_every_tool: bool) {
         let caller = answer_id.as_deref().and_then(|answer| {
@@ -56,6 +56,9 @@ impl SessionActor {
                 context,
             })
             .await;
+        }
+        if let Some(journal) = &self.journal {
+            journal.answering(answer_id.clone());
         }
         self.turn.set(Turn {
             answer_id,

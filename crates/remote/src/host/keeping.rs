@@ -32,6 +32,24 @@ impl SessionActor {
         }
     }
 
+    /// A background command ended: the server is told, and a server that
+    /// can starts a turn on it (or holds it for the turn running), so the
+    /// agent tells the person without anyone typing.
+    pub(super) async fn job_ended(&self, ended: sven_tool_api::jobs::JobEnded) {
+        self.note_jobs_running();
+        crate::console::say!(
+            "[{}]   background job {} ended: {}",
+            self.short(),
+            ended.id,
+            ended.exit.described
+        );
+        self.send(sven_control::ControlEvent::JobEnded {
+            session_id: self.id,
+            text: ended.notice_text(),
+        })
+        .await;
+    }
+
     /// Tells the router whether background commands of this session still
     /// run: they end with it, so it is not to be released while one does.
     /// The server's accounting hears of it too, when it changed.

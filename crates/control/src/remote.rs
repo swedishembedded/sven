@@ -118,12 +118,19 @@
 //!    `GET` of the same endpoint answers [`ConversationPage`]: the host's
 //!    conversations, latest activity first, `cursor` for the next page
 //!    ([`CONVERSATIONS_ENDPOINT`]).
-//! 9. **Journals** (designed, not yet sent by any host). A host that says
-//!    `journal` among its capabilities `POST`s `{control_url}/journal` with a
-//!    [`JournalBatch`]: its conversations' journal entries (`sven-journal`),
-//!    batches numbered from 1 within its `run`. The server stores each entry
-//!    once by `(conversation, seq)` and refuses one whose number it holds
-//!    from another writer ([`JOURNAL_ENDPOINT`]).
+//! 9. **Journals.** A host that says `journal` among its capabilities
+//!    numbers its conversations' journals (`sven-journal`) and keeps them
+//!    with the server ([`JOURNAL_ENDPOINT`]). Before it numbers a
+//!    conversation it reads `GET {control_url}/journal?conversation=ID&
+//!    after=N` ([`JournalPage`]) and goes on from the server's entries. It
+//!    `POST`s [`JournalBatch`]es, numbered from 1 within its `run`; the server
+//!    stores each entry once by `(conversation, seq)`, only at the next
+//!    number, and answers a [`JournalReceipt`] that names the first entry it
+//!    refused (`conflict`, `gap`, `not_decided`). The server's own facts (a
+//!    person's message, an approval decided at the server) reach the host as
+//!    [`ControlCommand::JournalAppend`]: the host appends them as written and
+//!    uploads them back with its own. A turn's entries are uploaded before
+//!    the event that ends the turn.
 //!
 //! The server is trusted with the conversation and nothing else: it can ask
 //! a session to do work, and the session's own permission policy still
@@ -271,8 +278,66 @@ pub struct JournalBatch {
     pub run: Uuid,
     /// Strictly increasing within `run`, from 1.
     pub batch: u64,
+    /// Each body as it was written ([`sven_journal::RawEntry`]): an entry
+    /// of a kind this release does not know (the server's own, adopted)
+    /// goes back unchanged.
     #[serde(default)]
-    pub entries: Vec<sven_journal::Entry>,
+    pub entries: Vec<sven_journal::RawEntry>,
+}
+
+/// What `GET {control_url}/journal?conversation=ID&after=N` answers: the
+/// entries the server holds after `N` (at most a page; read on while the last
+/// is below `head`), and the highest number it holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JournalPage {
+    pub head: u64,
+    #[serde(default)]
+    pub entries: Vec<sven_journal::RawEntry>,
+}
+
+/// What the server did with one upload, for each conversation in it that
+/// runs on this host. A conversation the upload named and the receipt does
+/// not runs elsewhere.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalReceipt {
+    #[serde(default)]
+    pub conversations: Vec<ConversationReceipt>,
+}
+
+/// One conversation's part of a [`JournalReceipt`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationReceipt {
+    pub conversation: String,
+    /// The highest number the server now holds.
+    pub head: u64,
+    /// How many of the upload's entries it stored now.
+    #[serde(default)]
+    pub accepted: u64,
+    /// The first entry it refused; every entry after it was refused too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<JournalRefusal>,
+}
+
+/// An entry the server refused, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalRefusal {
+    pub seq: u64,
+    pub reason: RefusalReason,
+}
+
+/// Why the server refused an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefusalReason {
+    /// The server holds a different entry at that number.
+    Conflict,
+    /// The number is past the server's head plus one.
+    Gap,
+    /// A server's entry that is not the next fact the server sent.
+    NotDecided,
+    /// A reason a later server gives.
+    #[serde(other)]
+    Unknown,
 }
 
 /// `control_url` joined with one of its endpoints, without a doubled slash.
@@ -593,11 +658,70 @@ mod tests {
         let json = r#"{"run":"0b5f3c2e-1d4a-4e8b-9f10-2a3b4c5d6e7f","batch":4,"entries":[{"conversation":"c1","thread":"main","seq":7,"writer":{"kind":"host","id":"0b5f3c2e-1d4a-4e8b-9f10-2a3b4c5d6e7f"},"at_ms":5,"body":{"kind":"message","role":"user","content":{"form":"inline","text":"hi"}}}]}"#;
         let batch: JournalBatch = serde_json::from_str(json).unwrap();
         assert_eq!(batch.batch, 4);
-        assert_eq!(batch.entries[0].id().to_string(), "c1#7");
-        assert_eq!(serde_json::to_string(&batch).unwrap(), json);
+        assert_eq!(batch.entries[0].seq, 7);
+        let as_sent = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        assert_eq!(serde_json::to_value(&batch).unwrap(), as_sent(json));
+        // A kind this release does not know reads as unknown, and goes back
+        // to the server as it was written.
         let later = json.replace(r#""kind":"message","role""#, r#""kind":"later","role""#);
         let batch: JournalBatch = serde_json::from_str(&later).unwrap();
-        assert_eq!(batch.entries[0].body, sven_journal::Body::Unknown);
+        assert_eq!(batch.entries[0].typed_body(), sven_journal::Body::Unknown);
+        assert_eq!(serde_json::to_value(&batch).unwrap(), as_sent(&later));
+        // The answer an entry belongs to is only added.
+        let named = json.replace(r#""at_ms":5,"#, r#""at_ms":5,"answer_id":"a1","#);
+        let batch: JournalBatch = serde_json::from_str(&named).unwrap();
+        assert_eq!(batch.entries[0].answer_id.as_deref(), Some("a1"));
+    }
+
+    /// The server's facts as it sends them on the command stream.
+    #[test]
+    fn a_journal_append_parses_as_a_server_sends_it() {
+        let envelope: CommandEnvelope = serde_json::from_str(&format!(
+            r#"{{"seq":9,"command":{{"type":"journal_append","session_id":"{SESSION}","entries":[
+            {{"thread":"main","at_ms":1766000000000,"writer":{{"kind":"server","id":"s"}},
+              "body":{{"kind":"message","role":"user","content":{{"form":"inline","text":"hi"}}}}}}]}}}}"#
+        ))
+        .unwrap();
+        let ControlCommand::JournalAppend { entries, .. } = envelope.command else {
+            panic!("expected journal_append");
+        };
+        assert_eq!(entries[0].writer, sven_journal::Writer::server("s"));
+        assert_eq!(entries[0].body["content"]["text"], "hi");
+    }
+
+    /// The literals a server answers a journal read and upload with.
+    #[test]
+    fn a_servers_journal_page_and_receipt_parse() {
+        let page: JournalPage = serde_json::from_str(
+            r#"{"head":2,"entries":[{"conversation":"c1","thread":"main","seq":2,"writer":{"kind":"server","id":"s"},"at_ms":9,"body":{"kind":"shown_part","role":"user","part":{"type":"file"}}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(page.head, 2);
+        assert_eq!(page.entries[0].body["part"]["type"], "file");
+        let receipt: JournalReceipt = serde_json::from_str(
+            r#"{"conversations":[{"conversation":"c1","head":7,"accepted":3},
+            {"conversation":"c2","head":4,"accepted":0,"refused":{"seq":5,"reason":"conflict"}},
+            {"conversation":"c3","head":1,"accepted":0,"refused":{"seq":3,"reason":"gap"}},
+            {"conversation":"c4","head":1,"accepted":1,"refused":{"seq":3,"reason":"not_decided"}},
+            {"conversation":"c5","head":1,"accepted":0,"refused":{"seq":2,"reason":"from_the_future"}}]}"#,
+        )
+        .unwrap();
+        let reasons: Vec<Option<RefusalReason>> = receipt
+            .conversations
+            .iter()
+            .map(|c| c.refused.as_ref().map(|r| r.reason))
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                None,
+                Some(RefusalReason::Conflict),
+                Some(RefusalReason::Gap),
+                Some(RefusalReason::NotDecided),
+                Some(RefusalReason::Unknown)
+            ]
+        );
+        assert_eq!(receipt.conversations[0].head, 7);
     }
 
     #[test]

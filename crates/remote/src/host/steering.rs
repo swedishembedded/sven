@@ -31,7 +31,12 @@ impl SessionActor {
     /// winding a long tool down), never refused.
     pub(super) async fn hold_for_running_turn(&mut self, input: attachments::Attached) {
         let same_authority = self.turn.get().ask_every_tool == self.asking_every_tool;
-        let steers = self.steering_input && same_authority && self.steer(&input).await;
+        let may_steer = self.steering_input && same_authority;
+        // Its journal entries name its answer from where the turn takes it.
+        if let (true, Some(journal)) = (may_steer, &self.journal) {
+            journal.steering(self.asking.clone());
+        }
+        let steers = may_steer && self.steer(&input).await;
         let held = Steer {
             answer_id: self.asking.clone(),
             ask_every_tool: self.asking_every_tool,
