@@ -113,6 +113,9 @@ pub(super) struct SpawnArgs {
     pub(super) calls: Option<Arc<dyn sven_tool_api::nested_calls::NestedCalls>>,
     /// The child's share of the run budget, settled when the session ends.
     pub(super) budget: ShareHold,
+    /// The child's own context, sent in its prompt's `_meta`; `None` when the
+    /// parent's turn is not traced.
+    pub(super) trace: Option<sven_vocab::TraceContext>,
 }
 
 // ── The protocol exchange ─────────────────────────────────────────────────────
@@ -192,6 +195,8 @@ struct DriveArgs<'a, Exit> {
     pending: Rc<Cell<usize>>,
     /// Where the child's calls are registered so each can be stopped alone.
     calls: Option<Arc<dyn sven_tool_api::nested_calls::NestedCalls>>,
+    /// The child's context, put in its prompt's `_meta`.
+    trace: Option<sven_vocab::TraceContext>,
 }
 
 /// Runs one prompt against `agent`: handshake, mode switch, then the prompt
@@ -220,6 +225,7 @@ where
         inactivity: silence,
         pending,
         calls,
+        trace,
     } = args;
     let mut final_text = String::new();
 
@@ -279,7 +285,12 @@ where
     blocks.extend(images.into_iter().map(|(mime, data)| {
         ContentBlock::Image(agent_client_protocol::ImageContent::new(data, mime))
     }));
-    let prompt_req = PromptRequest::new(session_id.clone(), blocks);
+    let mut prompt_req = PromptRequest::new(session_id.clone(), blocks);
+    if let Some(trace) = &trace {
+        let mut meta = agent_client_protocol::Meta::new();
+        trace.write_meta(&mut meta);
+        prompt_req = prompt_req.meta(meta);
+    }
     let prompter = Rc::clone(&agent);
     // Spawned locally so `agent` stays usable for the cancel branches.
     let mut prompt_task =
@@ -401,6 +412,7 @@ pub(super) async fn run_acp_session(args: SpawnArgs, depth: u32) -> ToolOutput {
         reporting,
         calls,
         mut budget,
+        trace,
     } = args;
 
     // ── Spawn child process ───────────────────────────────────────────────────
@@ -599,6 +611,7 @@ pub(super) async fn run_acp_session(args: SpawnArgs, depth: u32) -> ToolOutput {
             inactivity: INACTIVITY_TIMEOUT,
             pending,
             calls,
+            trace,
         },
     )
     .await;
@@ -990,6 +1003,8 @@ mod tests {
         images: std::cell::RefCell<Vec<String>>,
         /// The calls its parent stopped one by one.
         stopped_calls: std::cell::RefCell<Vec<String>>,
+        /// The `_meta` its prompt carried.
+        prompt_meta: std::cell::RefCell<Option<agent_client_protocol::Meta>>,
     }
 
     #[async_trait(?Send)]
@@ -1022,6 +1037,7 @@ mod tests {
         }
         async fn prompt(&self, request: PromptRequest) -> AcpResult<PromptResponse> {
             self.prompted.set(true);
+            *self.prompt_meta.borrow_mut() = request.meta;
             for block in request.prompt {
                 if let ContentBlock::Image(image) = block {
                     self.images.borrow_mut().push(image.mime_type);
@@ -1104,6 +1120,7 @@ mod tests {
                         inactivity: INACTIVITY_TIMEOUT,
                         pending: Rc::new(Cell::new(0)),
                         calls: Some(Arc::new(Scoped(turn.clone()))),
+                        trace: None,
                     },
                 );
                 let person = async {
@@ -1160,6 +1177,17 @@ mod tests {
         pending_requests: usize,
         exited: impl Future<Output = ()>,
     ) -> SessionEnd {
+        run_traced(agent, deadline, inactivity, pending_requests, exited, None).await
+    }
+
+    async fn run_traced(
+        agent: Rc<FakeAgent>,
+        deadline: Option<Instant>,
+        inactivity: Duration,
+        pending_requests: usize,
+        exited: impl Future<Output = ()>,
+        trace: Option<sven_vocab::TraceContext>,
+    ) -> SessionEnd {
         let (tool_event_tx, _events) = mpsc::channel(16);
         let updates = UpdateSink {
             tool_event_tx,
@@ -1187,10 +1215,42 @@ mod tests {
                     inactivity,
                     pending: Rc::new(Cell::new(pending_requests)),
                     calls: None,
+                    trace,
                 },
             ))
             .await;
         end
+    }
+
+    /// The child's context goes to the child in its prompt's `_meta`, under
+    /// the two W3C keys and nothing else; a parent that is not traced sends no
+    /// `_meta` at all.
+    #[tokio::test]
+    async fn the_childs_context_is_in_its_prompts_meta_and_only_then() {
+        let traced = Rc::new(FakeAgent::default());
+        let context = sven_vocab::TraceContext::parse(
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+            Some("vendor=1"),
+        )
+        .unwrap();
+        let end = run_traced(
+            Rc::clone(&traced),
+            None,
+            INACTIVITY_TIMEOUT,
+            0,
+            std::future::pending::<()>(),
+            Some(context.clone()),
+        )
+        .await;
+        assert!(matches!(end, SessionEnd::Finished(..)), "{end:?}");
+        let meta = traced.prompt_meta.borrow().clone().expect("a _meta");
+        assert_eq!(sven_vocab::TraceContext::from_meta(&meta), Some(context));
+        assert_eq!(meta.len(), 2, "{meta:?}");
+
+        let plain = Rc::new(FakeAgent::default());
+        run(Rc::clone(&plain), None).await;
+        assert!(plain.prompted.get());
+        assert!(plain.prompt_meta.borrow().is_none());
     }
 
     #[tokio::test]

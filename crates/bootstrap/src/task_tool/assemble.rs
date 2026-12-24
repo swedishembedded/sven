@@ -29,6 +29,7 @@ pub(crate) struct SessionTaskParts {
     pub subagents: Arc<SessionSubagents>,
     /// The host's sub-agent slots, when it keeps a limit across sessions.
     pub host_slots: Option<Arc<sven_tool_api::subagent_slots::SubagentSlots>>,
+    pub trace: sven_turn::trace::TurnTrace,
 }
 
 impl TaskTool {
@@ -57,6 +58,7 @@ impl TaskTool {
         .with_executable(cfg.agent.child_executable.clone())
         .with_subagents(parts.subagents)
         .with_host_slots(parts.host_slots)
+        .with_trace(parts.trace)
     }
 }
 
@@ -96,7 +98,16 @@ impl TaskTool {
             is_subagent: std::env::var(SUBAGENT_DEPTH_ENV).is_ok(),
             subagents: Arc::default(),
             host_slots: None,
+            trace: sven_turn::trace::TurnTrace::default(),
         }
+    }
+
+    /// Runs each sub-agent as a stage of `trace`'s turn and hands it a child
+    /// of the turn's trace context in its prompt's `_meta`.
+    #[must_use]
+    pub fn with_trace(mut self, trace: sven_turn::trace::TurnTrace) -> Self {
+        self.trace = trace;
+        self
     }
 
     /// Holds every sub-agent to the host's slots too, shared by all its

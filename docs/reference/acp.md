@@ -316,7 +316,14 @@ a trace of its own. A `tracestate` longer than 512 bytes, or holding anything
 but printable ASCII, is dropped; the trace is kept. The context identifies, it
 never authorizes.
 
-Each finished stage of a turn (`turn`, `model_request`) is one `tracing` event
+When the `task` tool starts a sub-agent inside a traced turn, the run is a
+`sub_agent` stage of the turn, and the sub-agent's `session/prompt` carries a
+child of the turn's context in its `_meta["traceparent"]` (and
+`_meta["tracestate"]`), exactly as a client would send it: the sub-agent's turn,
+and the model requests it makes, join the same trace. Outside a traced turn the
+sub-agent is started without them.
+
+Each finished stage of a turn (`turn`, `model_request`, `sub_agent`) is one `tracing` event
 on the `sven::trace` target with the fields `trace_id`, `span_id`,
 `parent_span_id`, `stage`, `start_unix_ms`, `duration_ms` and `outcome`
 (`ok`, `error`, `cancelled`), and one entry in the session's bounded record

@@ -439,6 +439,7 @@ fn build_profile_full(p: FullProfileParams<'_>) -> ToolRegistry {
             approval_mode: p.approval_mode,
             subagents,
             host_slots: p.runtime.subagent_slots.clone(),
+            trace: p.runtime.trace.clone(),
         },
     ));
     crate::task_tool::orchestrate::register(&mut reg, task, p.cfg, &p.runtime.path_scope);
@@ -497,6 +498,7 @@ fn build_profile_research(
             approval_mode: integrations.approval_mode,
             subagents,
             host_slots: runtime.subagent_slots.clone(),
+            trace: runtime.trace.clone(),
         },
     ));
 

@@ -118,6 +118,8 @@ mod serve;
 mod session;
 mod subgoals;
 mod terms;
+#[cfg(test)]
+mod trace_tests;
 mod updates;
 mod voi;
 mod weigh;
@@ -244,6 +246,9 @@ pub struct TaskTool {
     /// The host's slots, shared by all its sessions, when the host keeps a
     /// limit its server set (`sven rc`).
     host_slots: Option<Arc<sven_tool_api::subagent_slots::SubagentSlots>>,
+    /// The session's trace: each sub-agent run is a stage of the turn that
+    /// called `task`, and its child context goes to the sub-agent's prompt.
+    trace: sven_turn::trace::TurnTrace,
 }
 
 #[async_trait]
@@ -624,6 +629,7 @@ impl Tool for TaskTool {
         // never together get more than the run has left.
         let budget = budget::ShareHold::take();
 
+        let span = self.trace.open(sven_turn::trace::Stage::SubAgent);
         let args = SpawnArgs {
             exe,
             prompt: format!("{prompt}{}", handed.note),
@@ -667,8 +673,14 @@ impl Tool for TaskTool {
             // The child's calls are stopped one by one as the parent's are.
             calls: sven_tool_api::nested_calls::current(),
             budget,
+            trace: span.context().cloned(),
         };
         let mut output = self.runner.run(args).await;
+        span.finish(if output.is_error {
+            sven_turn::trace::Outcome::Error
+        } else {
+            sven_turn::trace::Outcome::Ok
+        });
         if permit.waited {
             output.content = format!(
                 "(started once another sub-agent finished: the person's limit on how many run at once)\n{}",
