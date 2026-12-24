@@ -69,6 +69,35 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   host and turn reports, as it ends, the kernel's usage of its tree (pidfd,
   `waitid` with `WNOWAIT`), so turns shorter than a sample are attributed.
 
+## Measured
+
+Each comparison is a baseline against a candidate, interleaved A B, after a
+warm-up, on an otherwise idle 48-core host (busy cores in the windows around
+every run 1.4 to 1.7 of the 4.8 allowed; 1-minute load 1.4 to 2.6), median
+[range]. The runner's `sven.capacity/1` form held the capacity runs; the
+reader benchmark has no form yet and was read with the same host probe.
+
+- Exit accounting (`process_tree.at_exit`): WK-009 on the bench hello-world
+  task, 4 instances, 5 turns each, the same `sven` binary on both sides,
+  5 runs a side. The share of the tool's own children's CPU
+  (`RUSAGE_CHILDREN`) that the result attributes to instances: 0.000 [0.000
+  to 0.000] before (the one-second samples saw no turn), 0.859 [0.856 to
+  0.865] after, 5.0 to 5.3 CPU seconds of 5.8 to 6.2; the rest is the
+  tool's own workspace preparation. Turn p50 277 [269..282] ms against
+  276 [269..281] ms and completed turns a second are indistinguishable:
+  the accounting costs the turn nothing measurable. Peak memory per
+  instance 36.7 [31.8..47.5] MB against 32.0 [31.5..38.2] MB, intervals
+  overlapping.
+- The event stream reader (`crates/http/benches/sse.rs`, 5 runs a side of 5
+  repeats each, median of the runs' medians [range], per pass): a 3 MiB event
+  in 16 KiB reads 180 [179..188] ms to 4.2 [3.1..6.6] ms; a 1 MiB image event
+  in segments 164 [158..190] ms to 1.4 [1.0..1.5] ms; a 2 MiB model line in
+  segments 1074 [1070..1081] ms to 3.2 [3.1..3.3] ms; 2000 commands in 1 to
+  7 byte reads 36.7 [17.0..49.0] ms to 2.8 [2.1..4.6] ms; a model's 40000
+  small lines in segments 4.23 [4.20..4.51] ms against 4.05 [3.88..5.63] ms,
+  ranges overlapping (indistinguishable). Every other scenario's slowest
+  candidate run is faster than its fastest baseline run.
+
 ## Finish for release
 
 - **Delegated sub-agents' conversions are outside the document budget.** A
