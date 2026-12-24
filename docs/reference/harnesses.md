@@ -120,7 +120,11 @@ digests the files with the harness's digest tool and records
 `Published {step, task, files: [{path, digest}]}` in the trace; a file that is
 not there fails the run with `publish_failed`. A publishing task derives
 `ReadFile`. It is refused on a loop, a task inside one and a `use` task, which
-finish more than once or not by themselves. A host gets each publication with
+finish more than once or not by themselves. A task skipped by its `when` does nothing: its
+`skipped` step goes past the publish step, so nothing is digested or
+published and a missing file is no failure. A loop whose earlier task finds
+nothing changed can therefore skip the later tasks and complete publishing
+nothing. A host gets each publication with
 a checkpoint of the run right after it (`HarnessRun::on_publish`, below).
 A host with a store of versions gives the run an `ArtifactPublisher`
 (`with_artifact_publisher`): each published file is stored as a version of its

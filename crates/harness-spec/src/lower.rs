@@ -169,7 +169,7 @@ pub(super) fn lower_task(
         return crate::lower_imports::lower_use(cx, b, task, &offered.name, next);
     }
     let publish_id = crate::lower_publish::lower(cx, b, task, through, vars, next)?;
-    let next = publish_id.as_deref().unwrap_or(next);
+    let (after_task, next) = (next, publish_id.as_deref().unwrap_or(next));
     let looping = task.for_each.is_some() || task.until.is_some();
     let conversation = crate::lower_body::conversation(cx, task, vars, before)?;
     let item_failure = crate::lower_body::item_failure_entry(w, task);
@@ -519,7 +519,7 @@ pub(super) fn lower_task(
     if let Some(condition) = &task.when {
         let scope = cx.scope(format!("{place}: when"), before, LoopVars::default());
         let entered = if looping { iter_id(task) } else { work };
-        let skipped = skip_step(cx, b, task, next);
+        let skipped = skip_step(cx, b, task, after_task);
         b.add(
             &entry_of(task),
             StepSpec::Branch(Box::new(BranchStepSpec {

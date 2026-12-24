@@ -24,6 +24,7 @@ mod harness_gate_data;
 mod harness_item_failure;
 mod harness_iterate;
 mod harness_machine;
+mod harness_publish;
 mod harness_registry;
 mod harness_scratchpad;
 mod harness_script_gate;

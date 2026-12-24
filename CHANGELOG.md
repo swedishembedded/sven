@@ -105,6 +105,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- A task skipped by its `when` no longer runs its `publish:` step: it did nothing, so nothing is digested or
+  published, a file it never wrote is no `publish_failed`, and the run goes on. A loop whose earlier task finds the
+  revision unchanged can skip the later tasks and complete publishing nothing.
 - A loop task is completed only once the run went past it, its checks included: an edit of a task whose work ended
   while its gate runs is refused as running, not as completed, and `harness_read` shows it running
   (`sven_journal::task_states`). The refusal used to depend on whether the gate's start was journaled yet.
