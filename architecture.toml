@@ -278,6 +278,17 @@ why  = "The kernel owns dispatch, effects and permissions; it names tools and mo
 
 # ── Legitimate same-tier edges. Each needs a `why`. ─────────────────────────
 [[same_layer]]
+from = "sven-harness-runtime"
+to   = "sven-machines"
+why  = """
+Both are "machines" tier and pure. A task's goal is driven by the goal policy
+an interactive goal uses (sven_machines::machines::goal: after_turn,
+after_check, mark_met, the turn instruction), so there is one policy, one TLA
+model and one Lean proof of it rather than a copy in the harness. The policy
+module is pure functions over sven-vocab's Goal; nothing in it reaches I/O.
+"""
+
+[[same_layer]]
 from = "sven-config"
 to   = "sven-roots"
 why  = """

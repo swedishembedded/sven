@@ -508,6 +508,7 @@ fn on_failure(
                 max_repeated_results: plan.max_repeated_results,
                 decoding: plan.decoding.clone(),
                 attach: Vec::new(),
+                goal: None,
                 then: again,
             })),
         };

@@ -191,6 +191,20 @@ impl HarnessMachine {
                     );
                 }
                 let thread = conversation_thread(self.run.plan(), run, conversation.as_ref());
+                let goal = self.goal_begins(run, &step);
+                let mut tools = tools.clone();
+                if goal.is_some() {
+                    // The goal's report tool: in the step's list, or loaded
+                    // into a session whose agent-mode tools the step offers.
+                    let report = sven_vocab::goal::UPDATE_GOAL_TOOL.to_string();
+                    match tools.as_mut() {
+                        Some(list) => list.push(report),
+                        None => {
+                            ctx.activate_tools(&[report]);
+                        }
+                    }
+                }
+                let tools = &tools;
                 run.agent = Some(AgentLoop {
                     grants: vars.clone(),
                     stop_as: stop_as.clone(),
@@ -215,7 +229,7 @@ impl HarnessMachine {
                     run,
                     prompt,
                     tools,
-                    attachments,
+                    (attachments, goal),
                     TurnShape {
                         thread: &thread,
                         system: system.as_ref(),

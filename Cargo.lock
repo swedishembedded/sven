@@ -5366,6 +5366,7 @@ dependencies = [
  "sha2",
  "sven-harness-spec",
  "sven-hsm",
+ "sven-machines",
  "sven-vocab",
  "thiserror 1.0.69",
  "uuid",

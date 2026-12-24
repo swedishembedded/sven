@@ -487,6 +487,22 @@
             { "$ref": "#/$defs/command_gate" }
           ]
         },
+        "goal": {
+          "description": "The standing goal of the task's agent: it is prompted again until the goal is met or it gives up (which fails the task's attempt). An objective, or {objective, check, max_turns}: check names a command gate that decides it (without one the agent's report decides, unverified); max_turns defaults to 20.",
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            {
+              "type": "object",
+              "required": ["objective"],
+              "additionalProperties": false,
+              "properties": {
+                "objective": { "type": "string", "minLength": 1, "description": "What the agent works toward: a template over inputs and earlier task outputs." },
+                "check": { "$ref": "#/$defs/identifier", "description": "A command gate whose passing run meets the goal." },
+                "max_turns": { "type": "integer", "minimum": 1, "maximum": 500 }
+              }
+            }
+          ]
+        },
         "vars": { "type": "object", "additionalProperties": { "enum": ["read", "write", "required"] }, "description": "The variables the task may see: read, write, or required (set it before the task ends)." },
         "conversation": { "type": "string", "minLength": 1, "description": "The conversation the task's turns are in (a template). Absent, the task has its own: one per item in a for_each, one per pass in an until. Tasks naming the same conversation share it." },
         "do": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/task" }, "description": "The tasks a loop runs for each item or pass, in order, each with its own prompt, tools, conversation and checks." },

@@ -8,6 +8,8 @@ license     = "Apache-2.0"
 [dependencies]
 sven-harness-spec = { path = "../harness-spec" }
 sven-hsm          = { path = "../hsm" }
+# A task's goal is decided by the goal policy interactive goals use.
+sven-machines     = { path = "../machines" }
 sven-vocab        = { path = "../vocab" }
 serde            = { workspace = true }
 serde_json       = { workspace = true }

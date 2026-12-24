@@ -293,6 +293,37 @@ task with `verify` and no `task` prompt is a *check task*: its checks run with
 no model turn and its output is empty (useful for steps such as recording a
 base commit or committing).
 
+**Task goals.** `goal:` on an agent task gives its agent a standing goal:
+an objective (`goal: every parser test passes`) or `{objective, check,
+max_turns}`. `objective` is a template over inputs and earlier outputs;
+`check` names a command gate that decides the goal (without one the agent's
+own report decides and the goal is marked unverified); `max_turns` (1 to 500,
+default 20) bounds the goal turns. The workflow itself has no goal: a
+top-level `goal` is refused. The goal travels in the task's `agent` step and
+the [goal policy](../guides/goals.md) of interactive goals drives it: the
+first turn's prompt is the task followed by the goal's instruction, and when
+the agent's loop ends (it answered without calling a tool) the check runs
+through the gate tool (a `<task>__goal_check` gate step, `ExecuteShell`) and
+the policy decides. A goal not yet met earns another turn in the task's
+conversation (origin `goal`) with what the check printed; a passing check
+(or, without one, the agent's `update_goal` report of completion) meets it
+and the step completes with the agent's last answer. A goal the agent gives
+up on (the same blocker reported on three turns in a row, three turns without
+any action, its turns used up, or a check that reaches no verdict) ends the
+task's attempt as failed with `goal_given_up` and the goal's reason, through
+`<task>__goal_given_up` (so `on_failure: return` and `on_item_failure`
+apply). The agent reports with `update_goal`, which the machine answers and
+which never runs as a tool. Every change is a `Goal {step, change, goal, by}`
+trace record (`set`, `turn`, `checked`, `changed`, `cleared`, `met`,
+`given_up`) and a `goal` harness event, journaled with the goal entry kinds.
+A person controls the goal of the step that runs through the steering
+channel (`HarnessSteering::goal(task, &GoalControl, by)`): `Change
+{objective}` (the agent is told at its next turn), `Clear` (the step ends as
+a plain agent step when its loop does) or `Met` (completed unverified on the
+person's word; the run goes on to the next step once the turn in flight
+ends). The person's decision is recorded with `by`, and the journal's
+`goal_met` entry names them.
+
 **Person gates.** `gates: <name>: {person: {instructions, evidence}}` is a
 gate whose verdict a person gives: `instructions` (a template over inputs and
 earlier outputs) says what to judge, `evidence` (templates) what to look at.
@@ -1026,6 +1057,7 @@ assert_eq!(replay.trace, outcome.trace);
 | `HarnessRun::{with_scratchpad, scratchpad}` | choose the run's private directory; read it once the run executed |
 | `HarnessRun::with_artifact_resolver(resolver)` | resolve the run's `artifact` inputs through an `ArtifactResolver` (`ArtifactDirectory::new(dir)`: versions are files named by their id); see [Artifact values](#the-language) |
 | `HarnessRun::steering()` | a `HarnessSteering` whose `steer(text)` hands a person's message to the run while it executes ([Steering](#agent-steps)) and `answer(gate, &PersonAnswer)` a person's verdict at a person gate; `false` when it is not executing or its queue is full |
+| `HarnessSteering::goal(task, &GoalControl, by)` | a person changes, clears or marks met the goal of the task's agent while its step runs ([Task goals](#the-language)) |
 | `HarnessCheckpoint::state()` | the state a stopped run rests in (`WaitingForPerson` at a person gate) |
 | `HarnessOutcome { conclusion, result, usage, trace, steps }` | `result` is the plan's verdict, `None` when a bound stopped the run first |
 | `TraceRecord`, `HarnessEvent`, `harness_plan::*` | re-exported so an application need not name the crates behind the facade |

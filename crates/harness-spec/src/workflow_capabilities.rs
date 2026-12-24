@@ -48,6 +48,9 @@ pub(super) fn needed(w: &WorkflowSpec) -> BTreeSet<String> {
         if !task.outputs.is_empty() {
             note(None);
         }
+        if let Some(check) = task.goal.as_ref().and_then(|g| g.check.as_ref()) {
+            note(w.gates.get(check));
+        }
         if let Some(command) = &task.command {
             note(Some(&GateDef::Command(command.clone())));
         }

@@ -250,6 +250,7 @@ pub(super) fn lower_corrections(
             max_repeated_results: t.task.max_repeated_results,
             decoding: t.decoding.clone(),
             attach: Vec::new(),
+            goal: None,
             then: recheck,
         })),
         at("correction"),

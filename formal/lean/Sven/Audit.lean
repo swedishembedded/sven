@@ -19,6 +19,8 @@ open Sven.Goal
 #print axioms blocked_only_after_a_streak
 #print axioms the_same_blocker_three_times_blocks
 #print axioms a_report_completes_an_unchecked_goal
+#print axioms marked_met_is_completed_unverified
+#print axioms a_marked_goal_takes_no_turn
 
 open Sven.HostStops
 

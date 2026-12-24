@@ -48,7 +48,7 @@ Recall builds on these ids.
 | `tool_result` | `call_id`, `tool`, `is_error`, `output` (the tool's own), `shown` (what the model was shown, where it differs), `artifacts` (file handles), `cut` (the tool cut its output before sven got it: `total_bytes`, `kept_bytes`, and where the `rest` was), `file` (the version of the file it read: `path`, `sha256`, `bytes`, `modified_ms`) |
 | `approval_asked`, `approval_answered` | `call_id`, `tool`, `capability`; `approved`, `by` |
 | `question_asked`, `question_answered` | `id`, `questions`, `link`; `answer` |
-| `goal_set`, `goal_changed`, `goal_met`, `goal_given_up`, `goal_cleared` | the whole `goal` as it stands; `note`; `reason` (given up); `goal_id` (cleared) |
+| `goal_set`, `goal_changed`, `goal_met`, `goal_given_up`, `goal_cleared` | the whole `goal` as it stands; `note`; `reason` (given up); `goal_id` (cleared). The goal of a loop step's agent is journaled with the same kinds (from the run's `goal` harness events); its `goal_met` also names the `run` and `step`, and `by`, the person, when a person marked it met (absent when its check or the agent's report did) |
 | `loop_revision_accepted` | `loop_id`, `revision`, `digest` |
 | `run_started` | `run`, `plan_digest`, `bundle_digest`, `input_digest` |
 | `step_started` | `run`, `step`, `primitive`, `item`, `attempt`, `environment` (`id`, `working_dir`), `repositories` |

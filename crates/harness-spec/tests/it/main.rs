@@ -25,3 +25,4 @@ mod workflow_roles;
 mod workflow_schema;
 mod workflow_scratchpad;
 mod workflow_script_gates;
+mod workflow_task_goal;

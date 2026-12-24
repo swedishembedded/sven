@@ -32,6 +32,9 @@
 //!    that it is stuck for the session to stop.
 //! 5. Out of turns, it stops as such - never as done.
 //! 6. Otherwise it continues, with what the last turn and check showed.
+//!
+//! Beside the rules, the person has the final word: [`mark_met`] completes a
+//! goal on their decision, unverified.
 
 use sven_vocab::goal::{
     bounded, BlockerReport, CheckResult, Goal, GoalReport, GoalStatus, BLOCKED_AFTER, IDLE_AFTER,
@@ -213,6 +216,16 @@ fn idle_report(goal: &Goal) -> BlockerReport {
     }
 }
 
+/// The person decides that the goal is met: it is completed on their word,
+/// so it is not verified, and it takes no further turn. What the agent does
+/// next (a report, a check that fails) cannot reopen it.
+pub fn mark_met(goal: &mut Goal, by: &str) {
+    goal.status = GoalStatus::Completed;
+    goal.verified = false;
+    goal.blocker = None;
+    goal.reason = Some(format!("marked met by {by}"));
+}
+
 /// The last check result in a line.
 #[must_use]
 pub fn check_summary(goal: &Goal) -> String {
@@ -314,6 +327,25 @@ mod tests {
                 timeout_secs: 60,
             }),
         )
+    }
+
+    #[test]
+    fn a_goal_the_person_marks_met_is_completed_unverified_and_takes_no_turn() {
+        let mut g = goal(5, true);
+        mark_met(&mut g, "ana");
+        assert_eq!(g.status, GoalStatus::Completed);
+        assert!(!g.verified);
+        assert_eq!(g.reason.as_deref(), Some("marked met by ana"));
+        assert_eq!(after_turn(&mut g, &acted()), Next::Stop);
+        let failed = VerifierVerdict::Failed {
+            reason: "still red".into(),
+        };
+        assert_eq!(after_check(&mut g, &failed, &acted()), Next::Stop);
+        assert_eq!(
+            g.status,
+            GoalStatus::Completed,
+            "a failing check cannot reopen it"
+        );
     }
 
     #[test]

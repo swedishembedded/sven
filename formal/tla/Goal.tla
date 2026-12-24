@@ -12,7 +12,10 @@
 \* open from an input at rest until its turn ends, `TurnComplete` or
 \* `Aborted`). The policy that decides
 \* after each turn (`goal.rs`) is abstracted to its outcome classes here and
-\* proved in full in `formal/lean/Sven/Goal.lean`.
+\* proved in full in `formal/lean/Sven/Goal.lean`. A person marking a goal met
+\* (`mark_met`) is a decision of a harness step's goal, not a command of this
+\* protocol; the Lean model proves it completes the goal unverified and ends
+\* its turns.
 \*
 \* The claims, for every interleaving of commands, replies, verdicts and
 \* cancels the bounds allow:

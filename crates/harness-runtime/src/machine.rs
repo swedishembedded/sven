@@ -63,12 +63,14 @@ mod command_gate;
 mod coverage;
 mod delegation;
 mod exec;
+mod goal;
 mod iteration;
 mod person;
 mod publish;
 
 pub use command_gate::{plan_reads_trajectory, INTERRUPTED_OPERATION};
 pub use delegation::child_result;
+pub use goal::goal_control_payload;
 
 /// The machine's internal advance signal: the kernel's executor re-enters
 /// it as `InternalEvent::Custom`, and the handler executes the step the
@@ -335,6 +337,9 @@ impl Machine for HarnessMachine {
             if name == sven_vocab::turn::STEER_SIGNAL && !state.is_terminal() {
                 return self.on_steer(payload, ctx);
             }
+            if name == goal::GOAL_CONTROL_SIGNAL && !state.is_terminal() {
+                return self.on_goal_control(payload, ctx);
+            }
         }
         let reaction = match state {
             HarnessState::Root => Reaction::Ignored,
@@ -499,14 +504,17 @@ impl HarnessMachine {
                 call_id,
                 observation,
             } => {
+                if let Some(r) = self.goal_check_settled(&mut run, *call_id, Ok(observation), ctx) {
+                    return r;
+                }
                 let answer = observation
                     .as_str()
                     .map_or_else(|| observation.to_string(), str::to_string);
                 self.on_agent_tool_settled(&mut run, *call_id, &answer, ctx)
             }
-            Event::ToolFailed { call_id, error } => {
-                self.on_agent_tool_failed(&mut run, *call_id, error, ctx)
-            }
+            Event::ToolFailed { call_id, error } => self
+                .goal_check_settled(&mut run, *call_id, Err(error), ctx)
+                .unwrap_or_else(|| self.on_agent_tool_failed(&mut run, *call_id, error, ctx)),
             _ => self.on_gate_event(&mut run, event, ctx),
         }
     }

@@ -336,7 +336,12 @@ impl EventFold {
                 if !same {
                     Body::GoalSet { goal }
                 } else if status_changed && goal.status == GoalStatus::Completed {
-                    Body::GoalMet { goal }
+                    Body::GoalMet {
+                        goal,
+                        by: None,
+                        run: None,
+                        step: None,
+                    }
                 } else if status_changed && goal.status == GoalStatus::Blocked {
                     let reason = goal
                         .blocker
@@ -487,12 +492,54 @@ impl EventFold {
                 outcome: None,
                 reason: Some(format!("budget {budget} exhausted ({consumed} of {limit})")),
             },
+            HarnessEvent::Goal {
+                step,
+                change,
+                goal,
+                by,
+            } => step_goal(run, step, change, goal, by.clone()),
             other => Body::RunProgress {
                 run,
                 event: other.clone(),
             },
         };
         vec![body]
+    }
+}
+
+/// The entry of a change of a loop step's goal: the goal kinds of the
+/// conversation's own goal, with the run, the step and the person who
+/// decided a goal met.
+fn step_goal(run: String, step: &str, change: &str, goal: &Goal, by: Option<String>) -> Body {
+    let goal = goal.clone();
+    match change {
+        "set" => Body::GoalSet { goal },
+        "met" => Body::GoalMet {
+            goal,
+            by,
+            run: Some(run),
+            step: Some(step.to_string()),
+        },
+        "given_up" => {
+            let reason = goal
+                .blocker
+                .as_ref()
+                .map(|b| b.blocker.clone())
+                .or_else(|| goal.reason.clone())
+                .unwrap_or_default();
+            Body::GoalGivenUp { goal, reason }
+        }
+        "cleared" => Body::GoalCleared {
+            goal_id: Some(goal.id),
+            note: by.map(|by| format!("cleared by {by}")).unwrap_or_default(),
+        },
+        other => Body::GoalChanged {
+            goal,
+            note: match by {
+                Some(by) => format!("{other} by {by}"),
+                None => other.to_string(),
+            },
+        },
     }
 }
 

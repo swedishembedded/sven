@@ -359,6 +359,7 @@ fn validate_task(
         validate_allowance(w, &format!("{place}: repair"), &repair.allowance)?;
     }
     validate_corrections(w, task, &place)?;
+    crate::task_goal::validate(w, task, &place)?;
     for (j, turn) in task.follow_ups.iter().enumerate() {
         let place = format!("{place}: follow_ups[{j}]");
         validate_allowance(w, &place, &turn.allowance)?;
@@ -713,6 +714,9 @@ fn validate_use(w: &WorkflowSpec) -> Result<(), HarnessError> {
         if let Some(c) = &task.corrections {
             used.insert(&c.check);
             used.insert(&c.accept);
+        }
+        if let Some(check) = task.goal.as_ref().and_then(|g| g.check.as_ref()) {
+            used.insert(check);
         }
         if let Some(until) = &task.until {
             used.extend(split_metric(&until.metric).map(|(g, _)| g));

@@ -257,8 +257,21 @@ pub enum Body {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         note: String,
     },
-    /// The goal is met.
-    GoalMet { goal: Goal },
+    /// The goal is met: by its check, the agent's report, or a person's
+    /// decision (`by`).
+    GoalMet {
+        goal: Goal,
+        /// The person who decided it is met; absent when the goal's own
+        /// rules did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+        /// The run whose step's goal it is, for the goal of a loop step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
+        /// That step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<String>,
+    },
     /// The agent cannot meet the goal.
     GoalGivenUp { goal: Goal, reason: String },
     /// A loop revision was accepted.

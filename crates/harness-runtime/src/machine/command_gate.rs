@@ -503,6 +503,51 @@ impl HarnessMachine {
     }
 }
 
+/// What one run of a goal's check found: the verdict the goal policy reads
+/// (a command that cannot run reaches no verdict), and what a gate step
+/// records.
+pub(super) struct CheckOutcome {
+    pub verdict: sven_vocab::verify::VerifierVerdict,
+    pub value: Value,
+    pub passed: bool,
+    pub kind: &'static str,
+    pub exit_code: Option<i64>,
+}
+
+/// Judges a goal check's report as a gate step judges its own.
+pub(super) fn check_outcome(report: Result<&Value, &str>, timeout_secs: u64) -> CheckOutcome {
+    use sven_vocab::verify::VerifierVerdict;
+    let result = match report {
+        Ok(observation) => GateResult::from_report(observation, timeout_secs),
+        Err(error) => GateResult::exec_error(format!("the gate tool failed: {error}")),
+    };
+    let tail = |text: &str| {
+        let start = text.len().saturating_sub(1_500);
+        text.get(start..).unwrap_or(text).to_string()
+    };
+    let verdict = match result.kind {
+        "passed" => VerifierVerdict::Passed,
+        "exec_error" => VerifierVerdict::Unknown {
+            reason: result.detail.clone(),
+        },
+        _ => VerifierVerdict::Failed {
+            reason: format!(
+                "{}\n{}{}",
+                result.detail,
+                tail(&result.stdout),
+                tail(&result.stderr)
+            ),
+        },
+    };
+    CheckOutcome {
+        verdict,
+        value: result.to_value(),
+        passed: result.passed,
+        kind: result.kind,
+        exit_code: result.exit_code,
+    }
+}
+
 /// The value a passing gate's standard output gives the variable `name`:
 /// JSON for a `json` variable, a number or a boolean as such, trimmed text
 /// for a string; checked against the declaration like any value.

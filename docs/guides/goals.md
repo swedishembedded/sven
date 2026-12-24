@@ -123,6 +123,23 @@ session, a change of mode or model) comes back **paused**: the work it was
 doing may or may not have taken effect, so nothing runs again until you say
 `/goal resume`.
 
+## Goals of loop steps
+
+A task of a harness workflow can give its agent a goal (`goal:` on the task,
+[Harnesses](../reference/harnesses.md#the-language)). The same rules decide
+it: a check (a command gate of the workflow) runs after every turn, the agent
+reports with `update_goal`, and the goal stops as above. Two things differ:
+
+- A goal that is not met when it stops (blocked, out of turns, or a check
+  without a verdict) fails the task's attempt with `goal_given_up` and the
+  goal's reason; a met goal lets the run go on to the next task. There is no
+  `/goal resume` inside a run.
+- The person's control comes through the run's steering channel instead of
+  `/goal` lines: change the objective, clear the goal, or mark it met. Marking
+  it met completes it unverified, on the person's word, and is recorded as
+  their decision; the run goes on once the turn in flight ends. The workflow
+  itself never has a goal.
+
 ## For integrators
 
 Every change of the goal is a `GoalUpdated` session event: the goal as it

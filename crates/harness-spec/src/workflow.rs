@@ -641,6 +641,8 @@ pub struct TaskSpec {
     /// model turn, run like a command gate; its typed result is the task's
     /// output (`tasks.<name>.output.exit_code`, `.stdout`, ...).
     pub command: Option<CommandGate>,
+    /// The standing goal of the task's agent.
+    pub goal: Option<crate::workflow_goal::TaskGoal>,
     /// The conversation the task's turns are in. Absent, the task has a
     /// conversation of its own (one per item inside a `for_each`, one per
     /// pass inside an `until`); tasks that name the same conversation share

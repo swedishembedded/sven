@@ -78,72 +78,12 @@ pub struct HarnessPlan {
     pub digest: String,
 }
 
-/// One command of a compiled gate.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PlanGateStep {
-    /// What the gate's result calls the step.
-    pub name: String,
-    /// The argv, one template per element.
-    pub argv: Vec<Template>,
-}
-
 /// A template parsed from text the validator has already accepted.
 fn parsed(text: &str) -> Template {
     Template::parse(text).unwrap_or_else(|_| Template::empty())
 }
 
-/// The plan-level limits, canonicalized (defaults applied).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlanLimits {
-    /// Most steps per run.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_steps: Option<u64>,
-    /// Most model turns per run.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_model_turns: Option<u64>,
-    /// Most tool calls per run.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_tool_calls: Option<u64>,
-    /// The run input that holds the tool-call limit, when it comes from one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_tool_calls_input: Option<String>,
-    /// Deepest delegation chain.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_delegate_depth: Option<u64>,
-    /// The most the run may spend on model calls, in millionths of a USD.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_cost_microusd: Option<u64>,
-}
-
-/// The compiled form of an `iterate` step's repetition, bounds applied.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PlanIteration {
-    /// Once per item of a collection frozen on the first visit.
-    ForEach {
-        /// Where the collection is read from.
-        source: crate::steps::IterateSource,
-        /// The item field that names an item, if the items are objects.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        /// The most items taken.
-        max_items: u64,
-        /// What a resume does with a changed collection.
-        #[serde(default, skip_serializing_if = "crate::iterate::Reconcile::is_frozen")]
-        reconcile: crate::iterate::Reconcile,
-        /// The files an item covers, as templates over the item.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        covers: Vec<Template>,
-    },
-    /// Until another step ends the loop, at most `max_iterations` times.
-    Until {
-        /// The most body entries.
-        max_iterations: u64,
-        /// The run input that lowers the bound for a run.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_iterations_input: Option<String>,
-    },
-}
+pub use crate::plan_parts::{PlanGateStep, PlanIteration, PlanLimits};
 
 /// A compiled step: the primitive plus its resolved successor edges.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -244,6 +184,9 @@ pub enum PlanPrimitive {
         /// Files attached to the prompt, parsed.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attach: Vec<Template>,
+        /// The standing goal of the step's agent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        goal: Option<crate::steps::StepGoal>,
         /// Successor.
         then: String,
     },
@@ -394,6 +337,16 @@ impl PlanPrimitive {
             PlanEdge { to, label }
         }
         match self {
+            // A goal's check runs inside the step, and a goal given up on
+            // leaves it for its own failure.
+            Self::Agent {
+                then,
+                goal: Some(goal),
+                ..
+            } => std::iter::once(edge(then, ""))
+                .chain(goal.check.iter().map(|check| edge(check, "goal_check")))
+                .chain(std::iter::once(edge(&goal.on_given_up, "given_up")))
+                .collect(),
             Self::Predict { then, .. }
             | Self::Agent { then, .. }
             | Self::Verify { then, .. }
@@ -693,6 +646,7 @@ fn compile_step(id: &str, step: &StepSpec) -> PlanStep {
                 .iter()
                 .filter_map(|t| Template::parse(t).ok())
                 .collect(),
+            goal: a.goal.clone(),
             then: a.then.clone(),
         },
         StepSpec::Verify(v) => PlanPrimitive::Verify {

@@ -48,6 +48,7 @@ pub mod package;
 mod parse;
 mod person_gate;
 mod plan;
+mod plan_parts;
 pub mod plan_view;
 pub mod resources;
 mod rewrite;
@@ -56,6 +57,7 @@ mod source_map;
 mod steps;
 mod steps_validate;
 mod task_digest;
+mod task_goal;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod threshold;
@@ -63,6 +65,7 @@ mod value_type;
 pub mod vars;
 mod workflow;
 mod workflow_capabilities;
+mod workflow_goal;
 mod workflow_validate;
 mod workflow_vars;
 
@@ -79,6 +82,7 @@ pub use plan::{
     PLAN_FORMAT_VERSION,
 };
 pub use source_map::{Lowering, SourceRef};
+pub use steps::StepGoal;
 pub use steps::{
     AgentStepSpec, AssignStepSpec, BranchStepSpec, CapabilityName, DelegateStepSpec, FailStepSpec,
     ForEachSpec, GateStepSpec, HarnessSpec, IOType, InputValue, IterateSource, IterateStepSpec,
@@ -90,6 +94,7 @@ pub use steps::{
 };
 pub use value_type::{is_digest, is_workspace_path, ArtifactRef};
 pub use workflow::Imported;
+pub use workflow_goal::MAX_GOAL_TURNS;
 
 /// The JSON Schema (draft 2020-12) of a harness document, for editors and
 /// `sven harness schema`: the declarative workflow language of ADR 0005. It

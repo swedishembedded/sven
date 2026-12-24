@@ -34,6 +34,7 @@ use crate::error::HarnessRunError;
 pub(crate) mod agent_loop;
 pub(crate) mod approval;
 pub(crate) mod budget;
+pub(crate) mod goal;
 pub(crate) mod host_values;
 pub(crate) mod iteration;
 
@@ -457,6 +458,19 @@ pub enum TraceRecord {
         /// The resolved outcome value.
         outcome: Value,
     },
+    /// The goal of an agent step changed.
+    Goal {
+        /// The agent step.
+        step: String,
+        /// `set`, `turn`, `checked`, `changed`, `cleared`, `met` or
+        /// `given_up`.
+        change: String,
+        /// The goal after the change.
+        goal: Box<sven_vocab::goal::Goal>,
+        /// The person who decided it, for a person's change.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
     /// A person gate asks a person and the run waits.
     PersonAsked {
         /// The gate step.
@@ -530,6 +544,9 @@ pub struct HarnessRunState {
     /// before the cancel that ends the turn); `None` when none did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watchdog: Option<String>,
+    /// The goal of the agent step that runs, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<goal::StepGoalState>,
     /// What a person sent while the run worked, not yet read by a model:
     /// the next model turn of an agent step carries it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

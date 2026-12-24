@@ -325,6 +325,7 @@ pub(super) fn lower_required(
                     max_repeated_results: turn.max_repeated_results,
                     decoding: turn.decoding.clone(),
                     attach: Vec::new(),
+                    goal: None,
                     then: check,
                 })),
                 at.clone(),

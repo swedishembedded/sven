@@ -457,8 +457,31 @@ pub struct AgentStepSpec {
     /// Files attached to the step's prompt (templates, workspace-relative).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attach: Vec<String>,
+    /// The standing goal of the step's agent: the step ends when the goal
+    /// is met, or continues at the goal's `on_given_up`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<StepGoal>,
     /// The next step.
     pub then: String,
+}
+
+/// The goal an `agent` step carries in the plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepGoal {
+    /// What the agent works toward (a template).
+    pub objective: String,
+    /// The most goal turns; the interactive default when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_turns: Option<u32>,
+    /// The gate step the goal's check runs, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+    /// The fact the goal is kept in once it ended unmet, for the step that
+    /// follows to name its reason.
+    pub fact: String,
+    /// Where the run continues when the agent gave up on the goal.
+    pub on_given_up: String,
 }
 
 /// `verify`: one declarative verification.

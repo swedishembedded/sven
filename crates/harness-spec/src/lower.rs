@@ -403,6 +403,7 @@ pub(super) fn lower_task(
                     max_repeated_results: task.max_repeated_results,
                     decoding: decoding.clone(),
                     attach: Vec::new(),
+                    goal: None,
                     then: following.clone(),
                 })),
                 origin(Some(&task.name), "follow_up"),
@@ -450,6 +451,13 @@ pub(super) fn lower_task(
         None => task_prompt,
     };
     let work = format!("{}__work", task.name);
+    let goal = crate::task_goal::lower(
+        cx,
+        b,
+        task,
+        (vars, before),
+        (&following, item_failure.as_deref()),
+    )?;
     let work_step = if crate::lower_body::is_check_task(task) {
         // A check task has no turn: its work is to record an empty output and
         // go on to its checks.
@@ -492,6 +500,7 @@ pub(super) fn lower_task(
                 .iter()
                 .map(|path| rewrite_text(path, &scope))
                 .collect::<Result<_, _>>()?,
+            goal,
             then: following,
         }))
     };
@@ -697,8 +706,7 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
         })),
         origin(None, "complete"),
     );
-    // A task's mistakes do not hide another's: each is lowered, and every
-    // failure is reported together.
+    // Every task is lowered, so one task's mistakes do not hide another's.
     let mut lowered = Vec::new();
     for task in w.workflow.iter().rev() {
         lowered.push(if task.body.is_empty() {

@@ -366,6 +366,7 @@ fn template_texts(step: &StepSpec) -> Vec<String> {
             a.system.clone(),
             a.conversation.clone(),
             a.allowance.clone(),
+            a.goal.as_ref().map(|g| g.objective.clone()),
         ]
         .into_iter()
         .flatten()
@@ -407,7 +408,14 @@ fn successors(step: &StepSpec) -> Vec<String> {
         StepSpec::Predict(p) => std::iter::once(p.then.clone())
             .chain(p.on_unusable_answer.clone())
             .collect(),
-        StepSpec::Agent(a) => vec![a.then.clone()],
+        StepSpec::Agent(a) => std::iter::once(a.then.clone())
+            .chain(a.goal.iter().flat_map(|g| {
+                g.check
+                    .iter()
+                    .cloned()
+                    .chain(std::iter::once(g.on_given_up.clone()))
+            }))
+            .collect(),
         StepSpec::Verify(v) => vec![v.then.clone()],
         StepSpec::Assign(a) => vec![a.then.clone()],
         StepSpec::Branch(b) => vec![b.when_true.clone(), b.when_false.clone()],

@@ -24,6 +24,8 @@
 --     most `maxTurns` turns, whatever each turn reports.
 --   * A goal is blocked only after the same blocker on `blockedAfter`
 --     consecutive turns, or `idleAfter` turns in a row with no action.
+--   * A goal a person marks met (`mark_met`) is completed, never verified,
+--     and takes no further turn.
 --
 -- Swedish Embedded AB implements solutions for agents that keep working
 -- toward an objective and stop for the right reasons. If your team needs
@@ -272,5 +274,22 @@ theorem a_report_completes_an_unchecked_goal (g : Goal) (ha : g.status = .active
     (afterTurn g ⟨true, .complete⟩).1.status = .completed ∧
     (afterTurn g ⟨true, .complete⟩).1.verified = false := by
   simp [afterTurn, ha, hc, decide]
+
+/-! ## The person's decision -/
+
+/-- `mark_met` in `goal.rs`: the person decides that the goal is met. It is
+completed on their word, so it is not verified. -/
+def markMet (g : Goal) : Goal := { g with status := .completed, verified := false }
+
+/-- A goal a person marked met is completed and unverified. -/
+theorem marked_met_is_completed_unverified (g : Goal) :
+    (markMet g).status = .completed ∧ (markMet g).verified = false := by
+  simp [markMet]
+
+/-- A goal a person marked met takes no further turn, whatever the turn
+reports: the agent cannot reopen it. -/
+theorem a_marked_goal_takes_no_turn (g : Goal) (t : Turn) :
+    afterTurn (markMet g) t = (markMet g, .stop) :=
+  a_stopped_goal_takes_no_turn _ t (by simp [markMet])
 
 end Sven.Goal

@@ -232,6 +232,19 @@ pub enum HarnessEvent {
         /// The resolved outcome value.
         outcome: Value,
     },
+    /// The goal of an agent step changed: it was set, took a turn, was
+    /// checked, or a person changed, cleared or met it, or the agent gave up.
+    Goal {
+        /// The agent step whose goal it is.
+        step: String,
+        /// `set`, `turn`, `checked`, `changed`, `cleared`, `met` or
+        /// `given_up`.
+        change: String,
+        /// The goal as it stands after the change.
+        goal: Box<crate::goal::Goal>,
+        /// The person who decided it, for a person's change.
+        by: Option<String>,
+    },
     /// The run waits for a person's verdict at a person gate: what to show
     /// them. Nothing is in flight until the answer arrives.
     PersonAsked {
@@ -257,6 +270,27 @@ pub enum HarnessEvent {
         /// Who answered, when the host said.
         by: Option<String>,
     },
+}
+
+/// The name of the internal signal that carries a [`GoalControl`] to a run
+/// (`Event::Internal(Custom { name: GOAL_CONTROL_SIGNAL, payload })`, the
+/// payload `{task, control, by}`), sent through the run's steering channel.
+pub const GOAL_CONTROL_SIGNAL: &str = "harness.goal_control";
+
+/// What a person does to the goal of the step that runs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum GoalControl {
+    /// Work toward this objective from now on.
+    Change {
+        /// The new objective.
+        objective: String,
+    },
+    /// Drop the goal: the step ends as a plain agent step does.
+    Clear,
+    /// The goal is met, on the person's word: the step completes and the
+    /// run goes on.
+    Met,
 }
 
 /// The name of the internal signal that carries a [`PersonAnswer`] to a run
@@ -451,6 +485,12 @@ impl std::fmt::Display for HarnessEvent {
             },
             Self::Completed { outcome } => write!(f, "completed: {outcome}"),
             Self::PersonAsked { gate, .. } => write!(f, "gate `{gate}` waits for a person"),
+            Self::Goal {
+                step, change, by, ..
+            } => match by {
+                Some(by) => write!(f, "step `{step}`: goal {change} by {by}"),
+                None => write!(f, "step `{step}`: goal {change}"),
+            },
             Self::PersonAnswered {
                 gate, verdict, by, ..
             } => write!(

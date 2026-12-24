@@ -56,6 +56,13 @@ pub fn parse_workflow(value: Value) -> Result<WorkflowSpec, HarnessError> {
             "a workflow document is a map".to_string(),
         ));
     };
+    if map.contains_key("goal") {
+        return Err(HarnessError::Parse(
+            "`goal`: a loop has no goal of its own; give the goal to the task whose agent works \
+             toward it (`goal:` on a task)"
+                .into(),
+        ));
+    }
     if let Some(unknown) = map.keys().find(|k| !TOP_LEVEL_KEYS.contains(&k.as_str())) {
         return Err(HarnessError::Parse(format!(
             "unknown top-level field `{unknown}` (known: {})",
@@ -210,6 +217,8 @@ struct RawTask {
     #[serde(default)]
     command: Option<Value>,
     #[serde(default)]
+    goal: Option<Value>,
+    #[serde(default)]
     tools: Option<Vec<String>>,
     #[serde(default)]
     when: Option<Value>,
@@ -349,6 +358,10 @@ fn parse_task(raw: Value, label: &str) -> Result<TaskSpec, HarnessError> {
         use_import: raw.use_import,
         with: raw.with,
         command,
+        goal: raw
+            .goal
+            .map(|g| crate::workflow_goal::TaskGoal::from_value(g, label))
+            .transpose()?,
         conversation: raw.conversation,
         vars: raw.vars,
         body,

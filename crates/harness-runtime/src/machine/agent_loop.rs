@@ -40,22 +40,29 @@ use crate::state::HarnessState;
 const AGENT_MODE: &str = "agent";
 
 impl HarnessMachine {
-    /// The agent step's first turn: its prompt and the files attached to it,
-    /// with the tools the step declared (`Some`) or the session's agent-mode
-    /// tools (`None`).
+    /// The agent step's first turn: its prompt (and its goal's instruction)
+    /// and the files attached to it, with the tools the step declared (`Some`)
+    /// or the session's agent-mode tools (`None`).
     pub(super) fn agent_turn_effect(
         &self,
         state: &HarnessRunState,
         prompt: &Template,
         tools: &Option<Vec<String>>,
-        attachments: Vec<String>,
+        (attachments, goal): (Vec<String>, Option<String>),
         shape: TurnShape<'_>,
     ) -> Effect {
-        let instruction = state.resolve_template(prompt);
+        let prompt = state.resolve_template(prompt);
+        let prompt = prompt.as_str().unwrap_or_default();
+        // A step with a goal says, after its prompt, what the goal is and how
+        // it is decided.
+        let instruction = match &goal {
+            Some(goal) => format!("{prompt}\n\n{goal}"),
+            None => prompt.to_string(),
+        };
         agent_request(
             TurnRequest {
                 thread: shape.thread.to_string(),
-                instruction: instruction.as_str().unwrap_or_default().to_string(),
+                instruction,
                 tools: tools.as_deref().unwrap_or_default().to_vec(),
                 system: system_text(state, shape.system),
                 origin: shape.origin.map(str::to_string),
@@ -186,9 +193,26 @@ impl HarnessMachine {
         self.on_agent_tool_settled(run, failed, &answer, ctx)
     }
 
-    /// Ends the loop: records how it ended where the step asked, and
-    /// completes the step with `text`.
+    /// Ends the loop: a step with a goal asks its goal what follows;
+    /// otherwise (or once the goal is met) it records how the loop ended
+    /// where the step asked, and completes the step with `text`.
     fn end_agent_loop(
+        &mut self,
+        run: &mut HarnessRunState,
+        agent: &AgentLoop,
+        stop: &str,
+        text: &str,
+        ctx: &mut Context,
+    ) -> Reaction<HarnessState> {
+        if let Some(reaction) = self.goal_turn_ended(run, agent, stop, text, ctx) {
+            return reaction;
+        }
+        self.complete_agent_step(run, agent, stop, text, ctx)
+    }
+
+    /// Records how the loop ended where the step asked, and completes the
+    /// step with `text`.
+    pub(super) fn complete_agent_step(
         &mut self,
         run: &mut HarnessRunState,
         agent: &AgentLoop,
@@ -311,6 +335,7 @@ impl HarnessMachine {
             .into_iter()
             .partition(|call| crate::vars::is_var_tool(&call.name) && !agent.grants.is_empty());
         let mut admitted = rest;
+        Self::goal_reports(run, &mut agent, tool_calls, &mut admitted);
         for call in &served {
             let content =
                 crate::vars::answer(self.plan(), run, &agent.grants, &call.name, &call.args);
@@ -413,7 +438,7 @@ impl HarnessMachine {
 
 /// One agent-loop `CallLlm`: no schema, no tool rounds inside the turn (the
 /// machine owns the loop). `turn` carries what differs from turn to turn.
-fn agent_request(turn: TurnRequest, all_tools: bool) -> Effect {
+pub(super) fn agent_request(turn: TurnRequest, all_tools: bool) -> Effect {
     let request = TurnRequest {
         all_tools_mode: if all_tools { AGENT_MODE } else { "" }.to_string(),
         max_tool_rounds: Some(0),

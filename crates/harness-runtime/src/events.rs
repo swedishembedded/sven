@@ -158,6 +158,17 @@ pub fn harness_event(record: &TraceRecord, step_duration_ms: u64) -> HarnessEven
         TraceRecord::Outcome { outcome } => HarnessEvent::Completed {
             outcome: outcome.clone(),
         },
+        TraceRecord::Goal {
+            step,
+            change,
+            goal,
+            by,
+        } => HarnessEvent::Goal {
+            step: step.clone(),
+            change: change.clone(),
+            goal: goal.clone(),
+            by: by.clone(),
+        },
         TraceRecord::PersonAsked {
             step,
             gate,

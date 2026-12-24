@@ -52,6 +52,20 @@ impl HarnessSteering {
         )
     }
 
+    /// A person's control of the goal of task `task`'s agent while its step
+    /// runs: change the objective, clear the goal, or mark it met so the run
+    /// goes on to the next step. Recorded as the decision of `by`. A control
+    /// for a task whose agent is not working toward a goal changes nothing.
+    /// `false`, and nothing was handed over, when the run is not executing or
+    /// its event queue is full.
+    #[must_use]
+    pub fn goal(&self, task: &str, control: &sven_vocab::GoalControl, by: Option<&str>) -> bool {
+        self.signal(
+            sven_vocab::GOAL_CONTROL_SIGNAL,
+            sven_harness_runtime::goal_control_payload(task, control, by),
+        )
+    }
+
     /// Sends the run's machine the input event `name` with `payload`, as the
     /// steering channel does: a recording holds it and a replay re-dispatches
     /// it.

@@ -123,6 +123,8 @@ pub(super) fn harness_tools(
     for tool in sven_tools_agent::HarnessVarTool::all() {
         tools.push(Arc::new(tool));
     }
+    // So is a task goal's report tool: a step with a goal offers it.
+    tools.push(Arc::new(sven_tools_agent::UpdateGoalTool));
     tools.extend(host);
     tools
 }
