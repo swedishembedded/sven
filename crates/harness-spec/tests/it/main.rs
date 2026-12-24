@@ -19,6 +19,7 @@ mod workflow_command_task;
 mod workflow_gaps;
 mod workflow_gates;
 mod workflow_io_contract;
+mod workflow_person_gate;
 mod workflow_repair_allowance;
 mod workflow_roles;
 mod workflow_schema;

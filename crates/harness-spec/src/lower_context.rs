@@ -25,7 +25,7 @@ pub(super) struct Context<'a> {
     pub(super) inputs: Option<BTreeSet<String>>,
     /// Tasks with a `schema`, whose output fields templates can read.
     pub(super) structured: Vec<String>,
-    /// Command gates, whose latest result templates can read.
+    /// Command and person gates, whose latest result templates can read.
     pub(super) command_gates: Vec<String>,
     /// The authors of corrections, whose messages the accept gates read.
     pub(super) authors: Vec<String>,
@@ -156,6 +156,19 @@ impl Context<'_> {
     ) -> Result<Resolved, HarnessError> {
         let kind = match self.w.gates.get(name) {
             Some(GateDef::Command(c)) => Kind::Command(self.command_run(name, c, vars, tasks)?),
+            Some(GateDef::Person(p)) => {
+                let scope = self.scope(format!("gate `{name}`"), tasks, vars);
+                Kind::Person {
+                    instructions: rewrite_text(&p.person.instructions, &scope)?,
+                    evidence: p
+                        .person
+                        .evidence
+                        .iter()
+                        .map(|e| rewrite_text(e, &scope))
+                        .collect::<Result<_, _>>()?,
+                    store_as: format!("gate_{name}"),
+                }
+            }
             Some(GateDef::Artifact(a)) => Kind::File {
                 path: a.artifact.clone(),
                 min_bytes: a.min_bytes,

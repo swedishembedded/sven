@@ -46,6 +46,7 @@ mod lower_system;
 mod names;
 pub mod package;
 mod parse;
+mod person_gate;
 mod plan;
 pub mod plan_view;
 pub mod resources;
@@ -72,6 +73,7 @@ pub use bundle::{CompiledBundle, HarnessBundle, BUNDLE_FORMAT_VERSION};
 pub use error::HarnessError;
 pub use expr::{Expr, Path, PathRewrite, Template};
 pub use gate_command::GateCommand;
+pub use person_gate::PersonStepSpec;
 pub use plan::{
     HarnessPlan, PlanEdge, PlanGateStep, PlanIteration, PlanLimits, PlanPrimitive, PlanStep,
     PLAN_FORMAT_VERSION,

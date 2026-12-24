@@ -174,7 +174,7 @@ Read a harness workflow document, whole or the part at a key path (the paths
 part as YAML. The digest is the revision's bundle digest when it compiles,
 else a digest of the document's text. Given a journal, a third YAML document
 follows: the run's id, how it ended (`ended`, once it has) and `tasks`, each
-task's state (`running`, `completed`, `failed`) from the journal alone; steps
+task's state (`running`, `waiting_for_person`, `completed`, `failed`) from the journal alone; steps
 of the workflow's own success checks are under `$success`.
 
 | Parameter | Description |

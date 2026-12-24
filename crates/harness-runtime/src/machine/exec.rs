@@ -276,6 +276,7 @@ impl HarnessMachine {
             }
             PlanPrimitive::Gate { .. } => self.run_gate(run, &step, ctx),
             PlanPrimitive::Publish { .. } => self.run_publish(run, &step, ctx),
+            PlanPrimitive::Person { .. } => self.run_person(run, &step, ctx),
             PlanPrimitive::Iterate { .. } => self.run_iterate(run, &step, ctx),
             PlanPrimitive::Delegate { .. } => self.run_delegate(run, &step, ctx),
         }

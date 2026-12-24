@@ -172,6 +172,13 @@ fn validate_gates(w: &WorkflowSpec) -> Result<(), HarnessError> {
         match gate {
             GateDef::Artifact(a) => validate_artifact(&place, a, false)?,
             GateDef::Command(c) => validate_command(w, &place, c)?,
+            GateDef::Person(p) => {
+                if p.person.instructions.trim().is_empty() {
+                    return Err(invalid(format!(
+                        "{place}: `person.instructions` says what the person decides; it is empty"
+                    )));
+                }
+            }
         }
     }
     Ok(())
@@ -265,6 +272,9 @@ pub(super) fn check_metric_ref(
         ))),
         Some(GateDef::Artifact(_)) => Err(invalid(format!(
             "{place}: gate `{gate}` is an artifact check and has no metrics"
+        ))),
+        Some(GateDef::Person(_)) => Err(invalid(format!(
+            "{place}: gate `{gate}` is a person's verdict and has no metrics"
         ))),
         None => Err(unknown_gate(w, place, gate)),
     }

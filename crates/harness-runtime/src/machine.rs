@@ -64,6 +64,7 @@ mod coverage;
 mod delegation;
 mod exec;
 mod iteration;
+mod person;
 mod publish;
 
 pub use command_gate::{plan_reads_trajectory, INTERRUPTED_OPERATION};
@@ -343,6 +344,7 @@ impl Machine for HarnessMachine {
             HarnessState::WaitingForTool => self.on_tool(event, ctx),
             HarnessState::WaitingForVerifier => self.on_verifier(event, ctx),
             HarnessState::WaitingForChild => self.on_child(event, ctx),
+            HarnessState::WaitingForPerson => self.on_person(event, ctx),
             HarnessState::Completed | HarnessState::Failed | HarnessState::Cancelled => {
                 Reaction::Ignored
             }
@@ -688,6 +690,7 @@ fn primitive_word(primitive: &PlanPrimitive) -> &'static str {
         PlanPrimitive::Gate { .. } => "gate",
         PlanPrimitive::Publish { .. } => "publish",
         PlanPrimitive::Iterate { .. } => "iterate",
+        PlanPrimitive::Person { .. } => "person",
     }
 }
 
@@ -717,6 +720,7 @@ fn then_of(primitive: &PlanPrimitive) -> String {
         | PlanPrimitive::Delegate { then, .. } => then.clone(),
         PlanPrimitive::Gate { then, .. }
         | PlanPrimitive::Iterate { then, .. }
+        | PlanPrimitive::Person { then, .. }
         | PlanPrimitive::Publish { then, .. } => then.clone(),
         PlanPrimitive::Branch { .. }
         | PlanPrimitive::Return { .. }

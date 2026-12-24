@@ -139,15 +139,17 @@ fn parse_gates(
             (
                 o.contains_key("command") || o.contains_key("run"),
                 o.contains_key("artifact"),
+                o.contains_key("person"),
             )
         });
         let gate = match kind {
-            Some((true, false)) => GateDef::Command(decode::<CommandGate>(raw, &where_)?),
-            Some((false, true)) => GateDef::Artifact(decode::<ArtifactCheck>(raw, &where_)?),
+            Some((true, false, false)) => GateDef::Command(decode::<CommandGate>(raw, &where_)?),
+            Some((false, true, false)) => GateDef::Artifact(decode::<ArtifactCheck>(raw, &where_)?),
+            Some((false, false, true)) => GateDef::Person(decode(raw, &where_)?),
             _ => {
                 return Err(HarnessError::Parse(format!(
                     "{where_}: a gate has exactly one of `command` (run an argv), `run` (run a \
-                     script) or `artifact` (a file must exist)"
+                     script), `artifact` (a file must exist) or `person` (a person decides)"
                 )))
             }
         };

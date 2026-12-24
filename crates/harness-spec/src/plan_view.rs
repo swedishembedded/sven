@@ -118,6 +118,9 @@ pub enum NodeKind {
     /// A check: a gate, file or metric that decides whether its parent
     /// succeeded.
     Check,
+    /// A check whose verdict a person gives (a person gate): the run waits
+    /// for the answer there.
+    Person,
     /// The repair turns a failed check of its parent earns.
     Repair,
     /// The files its parent hands the host when it finishes.
@@ -206,8 +209,8 @@ pub struct ExecutionEdge {
     pub from: String,
     /// The node it enters.
     pub to: String,
-    /// The outcome that takes it: `passes`, `fails`, `true`, `false`,
-    /// `body`, `done`, `exhausted`; empty for an unconditional one.
+    /// The outcome that takes it: `passes`, `fails`, `blocked`, `true`,
+    /// `false`, `body`, `done`, `exhausted`; empty for an unconditional one.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
 }
@@ -479,7 +482,12 @@ impl Builder<'_> {
             let source = gate
                 .is_some()
                 .then(|| location(&format!("gates.{check}"), &format!("/gates/{check}")));
-            (NodeKind::Check, source, gate.cloned(), Some(!soft))
+            let kind = if gate.is_some_and(|g| g.get("person").is_some()) {
+                NodeKind::Person
+            } else {
+                NodeKind::Check
+            };
+            (kind, source, gate.cloned(), Some(!soft))
         };
         Node {
             id: id.to_string(),

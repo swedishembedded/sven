@@ -273,6 +273,16 @@ pub struct HarnessCheckpoint {
     pub spent_microusd: u64,
 }
 
+impl HarnessCheckpoint {
+    /// The state the run rests in: `WaitingForPerson` for a run that waits
+    /// at a person gate, a waiting or advancing state for one a bound or a
+    /// suspension stopped.
+    #[must_use]
+    pub fn state(&self) -> &str {
+        &self.snapshot.state
+    }
+}
+
 impl Harness {
     /// The plan's own name: what a `delegate` step resolves.
     #[must_use]

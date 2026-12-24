@@ -392,6 +392,7 @@ fn the_state_hierarchy_is_fixed_regardless_of_plan_size() {
         "WaitingForTool",
         "WaitingForVerifier",
         "WaitingForChild",
+        "WaitingForPerson",
         "Completed",
         "Failed",
         "Cancelled",
@@ -410,8 +411,8 @@ fn the_state_hierarchy_is_fixed_regardless_of_plan_size() {
     let (m3, _c, _s) = start(GREET, serde_json::json!({}));
     assert_eq!(
         m3.all_states().len(),
-        10,
-        "the hierarchy is fixed: ten states"
+        11,
+        "the hierarchy is fixed: eleven states"
     );
 }
 

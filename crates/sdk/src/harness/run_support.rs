@@ -58,6 +58,9 @@ pub(super) fn interrupted_failure(state: &HarnessRunState) -> Option<Event> {
             kind: EffectKind::InstantiateSubmachine,
             error: SUSPENDED.to_string(),
         }),
+        // Nothing was in flight: the resumed run goes on waiting for the
+        // person.
+        Waiting::Person => None,
     }
 }
 
@@ -360,6 +363,51 @@ pub(super) fn project_instructions(
                 file.display()
             ))
         }),
+    }
+}
+
+/// How many captures may be served with nothing processed in between
+/// before a resting run is judged stuck.
+const STALLED_CAPTURES: u32 = 128;
+
+/// How a run is resting, between the captures its driver is served.
+///
+/// A capture is only served when the machine has nothing left to do; many in
+/// a row over the very same processed count mean it can no longer make
+/// progress - most plausibly it ignored the event that was meant to settle
+/// it - and the run reports that rather than re-arming forever. A run that
+/// waits for a person rests on purpose: no capture is asked for, and nothing
+/// is counted, until something is dispatched to it again.
+#[derive(Default)]
+pub(super) struct Rest {
+    idle_captures: u32,
+    last_processed: u64,
+    person: bool,
+}
+
+impl Rest {
+    /// Whether the run waits for a person (no capture is asked for).
+    pub(super) fn awaits_person(&self) -> bool {
+        self.person
+    }
+
+    /// A capture was served at `snapshot` with `processed` events handled:
+    /// `true` when the run is stuck.
+    pub(super) fn stalled(&mut self, snapshot: &Snapshot, processed: u64) -> bool {
+        self.person = HarnessRunState::load(&snapshot.context).awaiting == Some(Waiting::Person);
+        if self.person || processed != self.last_processed {
+            self.idle_captures = 0;
+        } else {
+            self.idle_captures += 1;
+        }
+        self.last_processed = processed;
+        self.idle_captures > STALLED_CAPTURES
+    }
+
+    /// The machine handled an event: `true` when a capture must be asked for
+    /// again because none is pending while the run waited for a person.
+    pub(super) fn dispatched(&mut self) -> bool {
+        std::mem::take(&mut self.person)
     }
 }
 

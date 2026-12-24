@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The harness machine's fixed state hierarchy.
 //!
-//! Whatever a plan's size, a run lives in exactly one of these ten states:
+//! Whatever a plan's size, a run lives in exactly one of these eleven states:
 //! the current step id and every step result are data in the
 //! [`RUN_STATE_FACT`](crate::RUN_STATE_FACT) context fact, not machine states.
 //! The hierarchy is flat — every state sits directly under [`HarnessState::Root`]
@@ -31,6 +31,9 @@ pub enum HarnessState {
     WaitingForVerifier,
     /// A delegated child run is in flight.
     WaitingForChild,
+    /// The run waits for a person's verdict at a person gate. Nothing is in
+    /// flight: a checkpoint taken here resumes waiting.
+    WaitingForPerson,
     /// The run reached a `return` step. Terminal: nothing moves it.
     Completed,
     /// The run reached a `fail` step or exhausted a bound. Terminal.
@@ -60,10 +63,10 @@ pub(super) fn superstate_of(state: HarnessState) -> HarnessState {
     }
 }
 
-/// The `Machine::all_states` of the harness hierarchy: all ten, Root
+/// The `Machine::all_states` of the harness hierarchy: all eleven, Root
 /// included (coverage tooling enumerates the whole set; snapshot restore
 /// separately refuses Root because other states live under it).
-pub(super) const ALL_STATES: [HarnessState; 10] = [
+pub(super) const ALL_STATES: [HarnessState; 11] = [
     HarnessState::Root,
     HarnessState::Ready,
     HarnessState::Advancing,
@@ -71,6 +74,7 @@ pub(super) const ALL_STATES: [HarnessState; 10] = [
     HarnessState::WaitingForTool,
     HarnessState::WaitingForVerifier,
     HarnessState::WaitingForChild,
+    HarnessState::WaitingForPerson,
     HarnessState::Completed,
     HarnessState::Failed,
     HarnessState::Cancelled,

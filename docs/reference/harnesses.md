@@ -293,6 +293,26 @@ task with `verify` and no `task` prompt is a *check task*: its checks run with
 no model turn and its output is empty (useful for steps such as recording a
 base commit or committing).
 
+**Person gates.** `gates: <name>: {person: {instructions, evidence}}` is a
+gate whose verdict a person gives: `instructions` (a template over inputs and
+earlier outputs) says what to judge, `evidence` (templates) what to look at.
+It is checked wherever a gate may be (`verify`, `success.gates`), always
+required (never `required: false`), has no metrics, and needs no capability.
+It lowers to a `person` step: the run records `PersonAsked {step, gate,
+instructions, evidence}` (a `person_asked` harness event, which a host shows)
+and rests in the state `WaitingForPerson` with nothing in flight, until the
+answer arrives through the steering channel (below): `accept`, `reject` with
+findings, or `block`. The answer is recorded (`PersonAnswered`, with who
+answered) and is the gate's typed result: `gates.<name>.verdict`,
+`.findings`, `.by` (`a person` when the host did not say), `.passed` and
+`.detail` (the findings). A rejection is a failed check: it earns the task's
+repair turns, whose `failure.detail` is the findings, and the next attempt
+asks the person again; once the repairs are spent the run fails with
+`gate_failed`. A block ends the run with `blocked_by_person` (inside a
+`for_each` with `on_item_failure`, the item). A run suspended or checkpointed
+while it waits resumes waiting, and `HarnessCheckpoint::state()` says
+`WaitingForPerson`; a host that does not answer leaves the run waiting.
+
 **Command tasks.** `command:` on a task makes a trusted command the task's
 work instead of a model turn: an argv (`command: [make, all]`), a script
 (`command: make all`, run as a gate's `run:` is) or a command gate's object
@@ -466,7 +486,7 @@ by a test; `make generate/harness/plan-view-schema` rewrites it).
 |---|---|
 | `name`, `description`, `plan_digest`, `bundle_digest`, `entry` | the revision and the node a run starts in |
 | `inputs`, `outputs`, `variables` | the declared fields: `name`, `type`, `required` (inputs), `description` |
-| `nodes` | one per unit: `agent`, `model` (`model_only`), `command`, `use`, `for_each`, `until` tasks; under a task its `check` nodes (`<task>/check/<check>`, `required: false` for a recorded-only check), its `repair` (`<task>/repair`) and `publish` (`<task>/publish`); `$start` (the system message chosen before the first task) and `$success` with the workflow's own checks (`$success/check/<gate>`) |
+| `nodes` | one per unit: `agent`, `model` (`model_only`), `command`, `use`, `for_each`, `until` tasks; under a task its `check` nodes (`<task>/check/<check>`, `required: false` for a recorded-only check; `person` for a person gate), its `repair` (`<task>/repair`) and `publish` (`<task>/publish`); `$start` (the system message chosen before the first task) and `$success` with the workflow's own checks (`$success/check/<gate>`) |
 | `nodes[].parent`, `children` | the hierarchy: a loop holds its `do:` tasks, a task its checks, repair and publication |
 | `nodes[].digest` | a task's definition digest (above) |
 | `nodes[].source` | where it is written: the key `path` the edit operations take (`tasks.implement`, `gates.test`), its JSON Pointer and, for a task written in block style, its line |
@@ -486,7 +506,7 @@ the revision and the operations (the caller keeps the document). `sven
 harness get PATH [KEY]`, the `harness_read` tool and `harness_edit::read_part`
 read the document or one part. Given a conversation's journal, `harness_read`
 also shows where each task of a run stands (`sven_journal::run_steps` is the
-projection: a step is `running`, `completed` or `failed` as the journal last
+projection: a step is `running`, `waiting_for_person`, `completed` or `failed` as the journal last
 left it).
 
 A path is dotted names. `tasks.<name>` is the task of that name wherever it
@@ -740,7 +760,7 @@ the engine has; a host tool of the same name (a fixture) replaces them.
 
 ## Runtime
 
-`HarnessMachine` is one `Machine` with a fixed hierarchy of ten states,
+`HarnessMachine` is one `Machine` with a fixed hierarchy of eleven states,
 whatever the plan's size; the current step and every result live in a durable
 context fact, so a run snapshots and restores like any kernel machine.
 
@@ -752,6 +772,7 @@ context fact, so a run snapshots and restores like any kernel machine.
 | `WaitingForTool` | waiting for a tool result (also while a person is asked to approve it) |
 | `WaitingForVerifier` | waiting for a verdict |
 | `WaitingForChild` | in a `delegate` |
+| `WaitingForPerson` | at a person gate, waiting for the answer; nothing is in flight |
 | `Completed`, `Failed`, `Cancelled` | terminal; further events are absorbed |
 
 (`Root` is the fixpoint superstate.) The machine only emits typed effects
@@ -785,6 +806,12 @@ session announces `Steered`. An agent whose model answers before reading it is
 asked again with it instead of ending its step. Sent while no agent step runs
 (a gate, a `predict`), it waits for the next agent step; one the run never
 reaches again is not delivered.
+
+**A person's answer.** The same channel carries the answer at a person gate
+(`HarnessSteering::answer(gate, &PersonAnswer {verdict, findings, by})`): an
+input event, recorded and replayed like a steer. It settles the gate only
+while the run waits there; an answer for another gate, or one sent while the
+run does something else, changes nothing.
 
 ### MCP servers the launcher names
 
@@ -998,7 +1025,8 @@ assert_eq!(replay.trace, outcome.trace);
 | `HarnessRun::on_item_conversations(sink)` | the conversations that changed (`ConversationUpdate`: index, name, trajectory) each time a loop item finishes |
 | `HarnessRun::{with_scratchpad, scratchpad}` | choose the run's private directory; read it once the run executed |
 | `HarnessRun::with_artifact_resolver(resolver)` | resolve the run's `artifact` inputs through an `ArtifactResolver` (`ArtifactDirectory::new(dir)`: versions are files named by their id); see [Artifact values](#the-language) |
-| `HarnessRun::steering()` | a `HarnessSteering` whose `steer(text)` hands a person's message to the run while it executes ([Steering](#agent-steps)); `false` when it is not executing or its queue is full |
+| `HarnessRun::steering()` | a `HarnessSteering` whose `steer(text)` hands a person's message to the run while it executes ([Steering](#agent-steps)) and `answer(gate, &PersonAnswer)` a person's verdict at a person gate; `false` when it is not executing or its queue is full |
+| `HarnessCheckpoint::state()` | the state a stopped run rests in (`WaitingForPerson` at a person gate) |
 | `HarnessOutcome { conclusion, result, usage, trace, steps }` | `result` is the plan's verdict, `None` when a bound stopped the run first |
 | `TraceRecord`, `HarnessEvent`, `harness_plan::*` | re-exported so an application need not name the crates behind the facade |
 

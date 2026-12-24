@@ -37,10 +37,6 @@ use crate::meter::Meter;
 use crate::run::{RunConclusion, RunOptions};
 use crate::session::{answer_gates, project_context, SessionParts};
 
-/// How many captures may be served with nothing processed in between
-/// before a resting run is judged stuck.
-const STALLED_CAPTURES: u32 = 128;
-
 /// The mode string a harness run builds under. The machine and its policy
 /// come from [`sven_bootstrap::RuntimeBuilder::with_machine`]; the mode
 /// only picks the built-in tool profile's default, which the engine's
@@ -592,11 +588,7 @@ impl HarnessRun {
             session.runtime.cancel();
         }
         let mut emitted_trace = resumed_trace_len;
-        // Captures served with nothing having been processed in between: a
-        // machine resting where nothing can reach it. Bounded so a stuck run
-        // reports rather than spins.
-        let mut idle_captures: u32 = 0;
-        let mut last_processed: u64 = 0;
+        let mut rest = super::run_support::Rest::default();
         let cancel = bounds.cancel.clone().unwrap_or_default();
         let suspend = bounds.suspend.clone().unwrap_or_default();
         let deadline = tokio::time::sleep(bounds.deadline.unwrap_or(Duration::MAX / 4));
@@ -675,6 +667,11 @@ impl HarnessRun {
                     },
                     changed = tap.changed(), if tap_open => {
                         tap_open = changed.is_ok();
+                        // Something was dispatched: a run that waited for a
+                        // person may have its answer; watch it come to rest.
+                        if rest.dispatched() {
+                            settled = Box::pin(session.runtime.capture());
+                        }
                         let latest = tap.borrow_and_update().clone();
                         if let Some(snapshot) = latest {
                             let completed_loops = publish_trace(
@@ -688,7 +685,7 @@ impl HarnessRun {
                             live_trajectory::hand_over_finished(handoff.as_mut(), &completed_loops);
                         }
                     },
-                    captured = settled.as_mut() => match captured {
+                    captured = settled.as_mut(), if !rest.awaits_person() => match captured {
                         Some(snapshot) => {
                             let completed_loops = publish_trace(
                                 &snapshot.context,
@@ -699,33 +696,19 @@ impl HarnessRun {
                                 &mut observed,
                             );
                             live_trajectory::hand_over_finished(handoff.as_mut(), &completed_loops);
-                            // A capture is only served when the machine has
-                            // nothing left to do; two in a row over the very
-                            // same processed count mean it can no longer make
-                            // progress - most plausibly it ignored the event
-                            // that was meant to settle it. Report that rather
-                            // than re-arming forever.
                             let processed = session.runtime.status().processed;
-                            if processed == last_processed {
-                                idle_captures += 1;
-                                if idle_captures > STALLED_CAPTURES {
-                                    failure.get_or_insert_with(|| {
-                                        format!(
-                                            "the harness stopped making progress while \
-                                             waiting in state {}",
-                                            snapshot.state
-                                        )
-                                    });
-                                    stopped.get_or_insert(RunConclusion::AgentError);
-                                    session.runtime.cancel();
-                                    wind_down.as_mut().reset(
-                                        tokio::time::Instant::now() + WIND_DOWN,
-                                    );
-                                }
-                            } else {
-                                idle_captures = 0;
+                            if rest.stalled(&snapshot, processed) {
+                                failure.get_or_insert_with(|| {
+                                    format!(
+                                        "the harness stopped making progress while \
+                                         waiting in state {}",
+                                        snapshot.state
+                                    )
+                                });
+                                stopped.get_or_insert(RunConclusion::AgentError);
+                                session.runtime.cancel();
+                                wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
                             }
-                            last_processed = processed;
                             settled = Box::pin(session.runtime.capture());
                         }
                         None => break,

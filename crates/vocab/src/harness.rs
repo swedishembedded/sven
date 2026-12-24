@@ -232,6 +232,74 @@ pub enum HarnessEvent {
         /// The resolved outcome value.
         outcome: Value,
     },
+    /// The run waits for a person's verdict at a person gate: what to show
+    /// them. Nothing is in flight until the answer arrives.
+    PersonAsked {
+        /// The gate step.
+        step: String,
+        /// The gate's name, which the answer names.
+        gate: String,
+        /// What the person is asked to judge, resolved.
+        instructions: String,
+        /// What they are pointed at (paths, references), resolved.
+        evidence: Vec<String>,
+    },
+    /// A person answered a person gate.
+    PersonAnswered {
+        /// The gate step.
+        step: String,
+        /// The gate's name.
+        gate: String,
+        /// `accept`, `reject` or `block`.
+        verdict: PersonVerdict,
+        /// What they found.
+        findings: String,
+        /// Who answered, when the host said.
+        by: Option<String>,
+    },
+}
+
+/// The name of the internal signal that carries a [`PersonAnswer`] to a run
+/// (`Event::Internal(Custom { name: PERSON_ANSWER_SIGNAL, payload })`, the
+/// payload `{gate, answer}`), sent through the run's steering channel.
+pub const PERSON_ANSWER_SIGNAL: &str = "harness.person_answer";
+
+/// A person's verdict at a person gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonVerdict {
+    /// The work passes the gate.
+    Accept,
+    /// It does not pass; the findings say why, and the task's repair turns
+    /// read them.
+    Reject,
+    /// The run must not go on.
+    Block,
+}
+
+impl PersonVerdict {
+    /// The verdict as it is written.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Accept => "accept",
+            Self::Reject => "reject",
+            Self::Block => "block",
+        }
+    }
+}
+
+/// A person's answer at a person gate.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PersonAnswer {
+    /// What they decided.
+    pub verdict: PersonVerdict,
+    /// What they found: why a rejection or a block, notes on an acceptance.
+    #[serde(default)]
+    pub findings: String,
+    /// Who answered, as the host knows them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 impl std::fmt::Display for HarnessEvent {
@@ -382,6 +450,15 @@ impl std::fmt::Display for HarnessEvent {
                 None => write!(f, "failed at step `{step}` ({code}): {message}"),
             },
             Self::Completed { outcome } => write!(f, "completed: {outcome}"),
+            Self::PersonAsked { gate, .. } => write!(f, "gate `{gate}` waits for a person"),
+            Self::PersonAnswered {
+                gate, verdict, by, ..
+            } => write!(
+                f,
+                "gate `{gate}`: {} by {}",
+                verdict.as_str(),
+                by.as_deref().unwrap_or("a person")
+            ),
         }
     }
 }

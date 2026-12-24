@@ -166,6 +166,8 @@ fn step_of(record: &TraceRecord) -> Option<&str> {
         | TraceRecord::GateEvaluated { step, .. }
         | TraceRecord::ChildStarted { step, .. }
         | TraceRecord::ChildCompleted { step, .. }
+        | TraceRecord::PersonAsked { step, .. }
+        | TraceRecord::PersonAnswered { step, .. }
         | TraceRecord::Failed { step, .. } => Some(step),
         TraceRecord::Verified { .. } | TraceRecord::Outcome { .. } => None,
     }

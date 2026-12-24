@@ -38,6 +38,8 @@ pub(super) fn needed(w: &WorkflowSpec) -> BTreeSet<String> {
         Some(GateDef::Command(_)) => {
             needed.insert("ExecuteShell".to_string());
         }
+        // A person decides: nothing runs on the machine.
+        Some(GateDef::Person(_)) => {}
         _ => {
             needed.insert("RunVerifier".to_string());
         }

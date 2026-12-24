@@ -40,6 +40,33 @@ impl HarnessSteering {
             .is_some_and(|session| session.try_steer(text.to_string()))
     }
 
+    /// Hands a person's answer at the person gate `gate` to the run. It
+    /// settles the gate when the run waits there; an answer for a gate the
+    /// run does not wait at changes nothing. `false`, and nothing was handed
+    /// over, when the run is not executing or its event queue is full.
+    #[must_use]
+    pub fn answer(&self, gate: &str, answer: &sven_vocab::PersonAnswer) -> bool {
+        self.signal(
+            sven_vocab::PERSON_ANSWER_SIGNAL,
+            serde_json::json!({ "gate": gate, "answer": answer }),
+        )
+    }
+
+    /// Sends the run's machine the input event `name` with `payload`, as the
+    /// steering channel does: a recording holds it and a replay re-dispatches
+    /// it.
+    fn signal(&self, name: &str, payload: serde_json::Value) -> bool {
+        let event = sven_hsm::Event::Internal(sven_hsm::InternalEvent::Custom {
+            name: name.to_string(),
+            payload,
+        });
+        self.session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|session| session.sink().try_emit(event))
+    }
+
     /// The run's session started (`Some`) or ended (`None`).
     pub(super) fn attach(&self, session: Option<RuntimeHandle>) {
         *self

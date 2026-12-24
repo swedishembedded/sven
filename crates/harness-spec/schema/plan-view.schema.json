@@ -122,7 +122,7 @@
           "type": "string"
         },
         "label": {
-          "description": "The outcome that takes it: `passes`, `fails`, `true`, `false`,\n`body`, `done`, `exhausted`; empty for an unconditional one.",
+          "description": "The outcome that takes it: `passes`, `fails`, `blocked`, `true`,\n`false`, `body`, `done`, `exhausted`; empty for an unconditional one.",
           "type": "string"
         },
         "to": {
@@ -315,6 +315,11 @@
           "description": "A check: a gate, file or metric that decides whether its parent\nsucceeded.",
           "type": "string",
           "const": "check"
+        },
+        {
+          "description": "A check whose verdict a person gives (a person gate): the run waits\nfor the answer there.",
+          "type": "string",
+          "const": "person"
         },
         {
           "description": "The repair turns a failed check of its parent earns.",

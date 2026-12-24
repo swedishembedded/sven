@@ -252,8 +252,27 @@
     "gate": {
       "oneOf": [
         { "$ref": "#/$defs/command_gate" },
-        { "$ref": "#/$defs/artifact_check" }
+        { "$ref": "#/$defs/artifact_check" },
+        { "$ref": "#/$defs/person_gate" }
       ]
+    },
+    "person_gate": {
+      "type": "object",
+      "required": ["person"],
+      "additionalProperties": false,
+      "description": "A gate whose verdict a person gives: the run waits until the answer (accept, reject with findings, or block) arrives. Templates read gates.<name>.verdict, .findings, .by, .passed and .detail.",
+      "properties": {
+        "description": { "type": "string" },
+        "person": {
+          "type": "object",
+          "required": ["instructions"],
+          "additionalProperties": false,
+          "properties": {
+            "instructions": { "type": "string", "minLength": 1, "description": "What the person judges and how: a template over inputs and earlier task outputs." },
+            "evidence": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "What to look at: workspace paths or references (templates)." }
+          }
+        }
+      }
     },
     "artifact_check": {
       "type": "object",

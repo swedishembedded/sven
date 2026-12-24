@@ -236,6 +236,8 @@ pub enum Waiting {
     Verifier,
     /// A delegated child run.
     Child,
+    /// A person's verdict at a person gate (nothing is in flight).
+    Person,
 }
 
 /// The delegated child run currently in flight: the machine id the
@@ -454,6 +456,31 @@ pub enum TraceRecord {
     Outcome {
         /// The resolved outcome value.
         outcome: Value,
+    },
+    /// A person gate asks a person and the run waits.
+    PersonAsked {
+        /// The gate step.
+        step: String,
+        /// The gate's name.
+        gate: String,
+        /// What the person is asked, resolved.
+        instructions: String,
+        /// What they are pointed at, resolved.
+        evidence: Vec<String>,
+    },
+    /// A person answered a person gate.
+    PersonAnswered {
+        /// The gate step.
+        step: String,
+        /// The gate's name.
+        gate: String,
+        /// Their verdict.
+        verdict: sven_vocab::PersonVerdict,
+        /// What they found.
+        findings: String,
+        /// Who answered, when the host said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
     },
 }
 

@@ -322,6 +322,25 @@ pub enum PlanPrimitive {
         /// The next step.
         then: String,
     },
+    /// Compiled `person`.
+    Person {
+        /// The gate's name, which an answer names.
+        gate: String,
+        /// What the person is asked, parsed.
+        instructions: Template,
+        /// What they are pointed at, parsed.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        evidence: Vec<Template>,
+        /// Where the typed result is stored.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        store_as: Option<String>,
+        /// Successor on an acceptance.
+        then: String,
+        /// Successor on a rejection.
+        on_reject: String,
+        /// Successor on a block.
+        on_block: String,
+    },
     /// Compiled `gate` .
     Gate {
         /// The commands, run in order, each an argv of templates.
@@ -387,6 +406,16 @@ impl PlanPrimitive {
                 ..
             } => vec![edge(when_true, "true"), edge(when_false, "false")],
             Self::Gate { then, on_fail, .. } => vec![edge(then, "passes"), edge(on_fail, "fails")],
+            Self::Person {
+                then,
+                on_reject,
+                on_block,
+                ..
+            } => vec![
+                edge(then, "passes"),
+                edge(on_reject, "fails"),
+                edge(on_block, "blocked"),
+            ],
             Self::Iterate {
                 body,
                 then,
@@ -744,6 +773,15 @@ fn compile_step(id: &str, step: &StepSpec) -> PlanStep {
             capture: g.capture.clone(),
             then: g.then.clone(),
             on_fail: g.on_fail.clone(),
+        },
+        StepSpec::Person(p) => PlanPrimitive::Person {
+            gate: p.gate.clone(),
+            instructions: parsed(&p.instructions),
+            evidence: p.evidence.iter().map(|e| parsed(e)).collect(),
+            store_as: p.store_as.clone(),
+            then: p.then.clone(),
+            on_reject: p.on_reject.clone(),
+            on_block: p.on_block.clone(),
         },
         StepSpec::Publish(p) => PlanPrimitive::Publish {
             task: p.task.clone(),

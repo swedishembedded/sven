@@ -382,6 +382,10 @@ fn template_texts(step: &StepSpec) -> Vec<String> {
             .cloned()
             .collect(),
         StepSpec::Publish(p) => p.files.clone(),
+        StepSpec::Person(p) => std::iter::once(&p.instructions)
+            .chain(&p.evidence)
+            .cloned()
+            .collect(),
         StepSpec::Verify(_) | StepSpec::Branch(_) | StepSpec::Iterate(_) | StepSpec::Return(_) => {
             Vec::new()
         }
@@ -410,6 +414,7 @@ fn successors(step: &StepSpec) -> Vec<String> {
         StepSpec::Delegate(d) => vec![d.then.clone()],
         StepSpec::Gate(g) => vec![g.then.clone(), g.on_fail.clone()],
         StepSpec::Publish(p) => vec![p.then.clone()],
+        StepSpec::Person(p) => vec![p.then.clone(), p.on_reject.clone(), p.on_block.clone()],
         StepSpec::Iterate(i) => {
             let mut out = vec![i.body.clone(), i.then.clone()];
             out.extend(i.on_exhausted.clone());
@@ -495,6 +500,8 @@ fn required_capability(step: &StepSpec) -> Option<&'static str> {
                 _ => None,
             }
         }
+        // A person decides; nothing runs.
+        StepSpec::Person(_) => return None,
         StepSpec::Predict(_)
         | StepSpec::Assign(_)
         | StepSpec::Branch(_)

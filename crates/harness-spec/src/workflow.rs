@@ -336,9 +336,12 @@ pub enum GateDef {
     Command(CommandGate),
     /// A file that must exist.
     Artifact(ArtifactCheck),
+    /// A person's verdict.
+    Person(PersonGate),
 }
 
 pub use crate::gate_steps::CommandGate;
+pub use crate::person_gate::PersonGate;
 
 /// A file that must exist, optionally of a minimum size or exact content.
 #[derive(Debug, Clone, PartialEq, Deserialize)]

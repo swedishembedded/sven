@@ -54,7 +54,7 @@ pub use artifact::{
     MAX_ARTIFACT_URI_BYTES, TOO_MANY_ARTIFACTS_NOTE,
 };
 pub use cost::Amount;
-pub use harness::{HarnessEvent, PublishedFile};
+pub use harness::{HarnessEvent, PersonAnswer, PersonVerdict, PublishedFile, PERSON_ANSWER_SIGNAL};
 pub use ledger::{
     ContextBlock, ContextRecovery, ContextView, DecisionInference, DecisionTraceRecord,
     DemotionRecord, LedgerSummary, ReportedUsage, RequestBreakdown, ToolActivity,

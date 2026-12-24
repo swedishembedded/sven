@@ -87,6 +87,12 @@ pub(super) enum Kind {
         /// What failing it means, for the failure message.
         failure: String,
     },
+    /// A person's verdict (already moved into run namespaces).
+    Person {
+        instructions: String,
+        evidence: Vec<String>,
+        store_as: String,
+    },
     /// A number in a JSON file the command wrote, after the command ran.
     Metric {
         run: Option<CommandRun>,
@@ -332,6 +338,27 @@ pub(super) fn lower_checks(
                     };
                     b.add(&base, gate_step(run, &after, &to), at);
                 }
+                Kind::Person {
+                    instructions,
+                    evidence,
+                    store_as,
+                } => {
+                    let to = fail(b, Failed::Command(base.clone()))?;
+                    let blocked = blocked_step(b, phase, (&base, &check.label, attempt));
+                    b.add(
+                        &base,
+                        StepSpec::Person(Box::new(crate::person_gate::PersonStepSpec {
+                            gate: check.label.clone(),
+                            instructions: instructions.clone(),
+                            evidence: evidence.clone(),
+                            store_as: Some(store_as.clone()),
+                            then: after.clone(),
+                            on_reject: to,
+                            on_block: blocked,
+                        })),
+                        at,
+                    );
+                }
                 Kind::File {
                     path,
                     min_bytes,
@@ -544,6 +571,29 @@ fn failure_step(
     };
     b.add(&id, step, origin(phase, "failure", label, attempt));
     id
+}
+
+/// The step that ends the run (or fails the item) because a person blocked
+/// gate `label`: no repair can answer a block.
+fn blocked_step(
+    b: &mut Builder,
+    phase: &Phase<'_>,
+    (id, label, attempt): (&str, &str, u32),
+) -> String {
+    let step = format!("{id}_blocked");
+    let message = format!(
+        "{}: gate `{label}` was blocked by {{{{ steps.{id}.by }}}}: {{{{ steps.{id}.findings }}}}",
+        phase.what
+    );
+    let spec = match &phase.item_failure {
+        Some(target) => fail_item(&message, target),
+        None => StepSpec::Fail(Box::new(FailStepSpec {
+            code: Some("blocked_by_person".to_string()),
+            message: Some(message),
+        })),
+    };
+    b.add(&step, spec, origin(phase, "failure", label, attempt));
+    step
 }
 
 /// The step that records why an item failed and continues at `target`, the

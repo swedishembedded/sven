@@ -668,7 +668,7 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
         command_gates: w
             .gates
             .iter()
-            .filter(|(_, g)| matches!(g, GateDef::Command(_)))
+            .filter(|(_, g)| matches!(g, GateDef::Command(_) | GateDef::Person(_)))
             .map(|(name, _)| name.clone())
             .collect(),
         structured: w

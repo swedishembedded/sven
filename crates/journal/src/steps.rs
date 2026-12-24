@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use sven_vocab::HarnessEvent;
 
 use crate::body::{AttemptOutcome, Body, RunConclusion};
 use crate::entry::Entry;
@@ -25,6 +26,8 @@ use crate::entry::Entry;
 pub enum StepState {
     /// It started and has not ended.
     Running,
+    /// The run waits for a person's verdict at it (a person gate).
+    WaitingForPerson,
     /// Its attempt completed.
     Completed,
     /// Its attempt failed.
@@ -92,6 +95,10 @@ pub fn run_steps(entries: &[Entry], run: Option<&str>) -> Option<RunSteps> {
                     set(step, StepState::Running);
                 }
             },
+            Body::RunProgress {
+                run,
+                event: HarnessEvent::PersonAsked { step, .. },
+            } if *run == wanted => set(step, StepState::WaitingForPerson),
             Body::RunEnded {
                 run, conclusion, ..
             } if *run == wanted => out.ended = Some(*conclusion),

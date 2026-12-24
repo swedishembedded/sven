@@ -6,7 +6,8 @@
 //!
 //! [`HarnessSpec`] is a map of steps, each one of the closed set of
 //! primitives of [`StepSpec`] (`predict`, `agent`, `verify`, `assign`,
-//! `branch`, `delegate`, `gate`, `iterate`, `return`, `fail`). It is not a
+//! `branch`, `delegate`, `gate`, `iterate`, `publish`, `person`, `return`,
+//! `fail`). It is not a
 //! document format: a harness document is a workflow
 //! ([`crate::workflow`]), and nothing but the lowering writes this. Every
 //! field the compiler needs is typed; nothing is left as an opaque map for
@@ -339,6 +340,8 @@ pub enum StepSpec {
     /// Hand a finished task's files to the host, each with its digest: the
     /// boundary a host checkpoints at and publishes from.
     Publish(Box<PublishStepSpec>),
+    /// Wait for a person's verdict at a person gate.
+    Person(Box<crate::person_gate::PersonStepSpec>),
 }
 
 /// `predict`: one constrained model turn.
@@ -624,6 +627,7 @@ impl StepSpec {
             Self::Gate(_) => "gate",
             Self::Iterate(_) => "iterate",
             Self::Publish(_) => "publish",
+            Self::Person(_) => "person",
         }
     }
 }
@@ -681,6 +685,9 @@ impl TryFrom<serde_json::Value> for StepSpec {
             "publish" => serde_json::from_str(&text)
                 .map(|p| Self::Publish(Box::new(p)))
                 .map_err(|e| format!("bad `publish` step: {e}")),
+            "person" => serde_json::from_str(&text)
+                .map(|p| Self::Person(Box::new(p)))
+                .map_err(|e| format!("bad `person` step: {e}")),
             other => Err(format!("unknown step primitive `{other}`")),
         }
     }
@@ -700,6 +707,7 @@ impl From<StepSpec> for serde_json::Value {
             StepSpec::Gate(g) => ("gate", serde_json::to_value(g).unwrap_or_default()),
             StepSpec::Iterate(i) => ("iterate", serde_json::to_value(i).unwrap_or_default()),
             StepSpec::Publish(p) => ("publish", serde_json::to_value(p).unwrap_or_default()),
+            StepSpec::Person(p) => ("person", serde_json::to_value(p).unwrap_or_default()),
         };
         serde_json::json!({ key: body })
     }
