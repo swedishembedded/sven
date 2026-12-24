@@ -5680,6 +5680,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sven-plan-model"
+version = "9.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sven-harness-spec",
+ "sven-journal",
+]
+
+[[package]]
 name = "sven-remote"
 version = "9.1.1"
 dependencies = [

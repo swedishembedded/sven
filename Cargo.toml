@@ -9,6 +9,8 @@ members = [
     "crates/harness-spec",
     # The live loop document: a harness bundle as a CRDT
     "crates/loop-doc",
+    # The pure model a client draws a loop with
+    "crates/plan-model",
     "crates/harness-runtime",
     "crates/kernel",
     "crates/chain",

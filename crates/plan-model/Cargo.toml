@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+#
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name        = "sven-plan-model"
+version.workspace = true
+edition     = "2021"
+description = "The pure model clients draw a loop with: a run's journal entries projected onto the nodes of its plan view, and the task-by-task difference between two revisions."
+license     = "Apache-2.0"
+
+[dependencies]
+sven-harness-spec = { path = "../harness-spec" }
+sven-journal      = { path = "../journal" }
+serde             = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

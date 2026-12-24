@@ -15,6 +15,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   same time. Edit operations become document updates, replicas merge them in any order, a merge that leaves the
   document invalid is kept and reports every problem with its path, and a revision is a validated snapshot with its
   bundle digest. The encoding, shared with JavaScript `yjs`, is `docs/internals/loop-document.md`.
+- The pure model clients draw a loop with (`sven-plan-model`): a run's journal entries projected onto the nodes of its
+  plan view, and the task-by-task difference between two revisions.
 - Every saved session and every SDK trajectory records the revision its directory held when it started
   (`extra.sven.workspace_revision`: the repository's HEAD commit and whether the working tree differed), read from git
   with a timeout; none outside a git repository.

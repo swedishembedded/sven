@@ -527,6 +527,19 @@ by a test; `make generate/harness/plan-view-schema` rewrites it).
 | `edges` | execution: the plan's step edges between nodes, labelled with the outcome that takes them (`passes`, `fails`, `body`, `done`, ...) |
 | `bindings` | data: `{from, to, path}` for each input (`$input/<name>`), variable (`$variable/<name>`) and task output a task or a declared output (`$output/<name>`) reads, and each variable a task may set |
 
+A run is drawn on the plan view of its revision by the crate
+`sven-plan-model`: `project_run(&view, &entries, run)` folds the run's
+[journal](../internals/journal.md) entries onto the nodes, through the steps
+each node stands for. `step_started` makes a node `running` (with its attempt
+and loop item), `attempt_ended` makes it `passed`, `failed` or `retrying` and
+counts the loop items done, `gate_verdict` gives a check node its verdict, and
+`run_ended` gives the run its conclusion and stops what was still running. A
+node whose own steps have not started is `running` while a node it holds is,
+and a node the run has not reached is `pending`. Without a run named, the
+last run the entries start is shown; other runs' entries are skipped.
+`diff_revisions(&before, &after)` lists the tasks added, removed, changed and
+unchanged between two revisions, by their definition digests.
+
 ### Editing a workflow
 
 A document is changed by an ordered list of operations on key paths, applied
