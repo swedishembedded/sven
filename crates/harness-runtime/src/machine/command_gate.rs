@@ -530,6 +530,7 @@ fn captured(
             other => return Err(format!("`{other}` is not true or false")),
         },
         IOType::String | IOType::File => Value::String(text.to_string()),
+        IOType::Artifact => serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?,
     };
     sven_harness_spec::vars::admit(decl, value)
 }

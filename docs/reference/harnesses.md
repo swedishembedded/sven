@@ -35,7 +35,7 @@ schema` (`crates/harness-spec/schema/harness-document.schema.json`,
 |-----|---|
 | `api_version` | required, `"2"` |
 | `name`, `description` | `name` is lowercase letters, digits, `-`, `_`; no `__`; at most 48 characters |
-| `inputs` | typed per-run inputs (`name: type` or `{type, description, required, default, schema}`, type `string`, `number`, `boolean`, `json` or `file`); templates read `{{ inputs.<name> }}` and an undeclared one is an error. Every input is required unless it has a `default` (the value it takes when a run leaves it out, checked against its type at compile time) or says `required: false` (it is then `null`); `required: true` with a `default` is refused. A `json` input may name a JSON Schema (`schema`) its value must satisfy; a run whose inputs miss a required one, have the wrong type or fail a schema is refused before anything starts. A `file` input is a workspace-relative path (no `..`, not absolute) to a file that must exist in the run's workspace before the run starts; templates read the path |
+| `inputs` | typed per-run inputs (`name: type` or `{type, description, required, default, schema}`, type `string`, `number`, `boolean`, `json`, `file` or `artifact`); templates read `{{ inputs.<name> }}` and an undeclared one is an error. Every input is required unless it has a `default` (the value it takes when a run leaves it out, checked against its type at compile time) or says `required: false` (it is then `null`); `required: true` with a `default` is refused. A `json` input may name a JSON Schema (`schema`) its value must satisfy; a run whose inputs miss a required one, have the wrong type or fail a schema is refused before anything starts. A `file` input is a workspace-relative path (no `..`, not absolute) to a file that must exist in the run's workspace before the run starts; templates read the path |
 | `outputs` | `name: {type, value, description, schema}`; the value is a template over inputs and task outputs; a `json` output's `schema` is checked when the run returns, and a returned value that does not satisfy it fails the run with `invalid_output`; without `outputs` the run returns `{"status": "completed"}` |
 | `agent` | `profile` (`none`, `coding` or `compact`; `compact` is the host's [compact run profile](../guides/run-profiles.md)), `instructions` (prepended to every task prompt), `system` (the model's system message for the agent's conversation, a template over inputs; or a list of `{when, text}` variants, see below), `tools` (an allowlist for every task, also enforced on proposed calls), and `sampling`, `thinking`, `turn` defaults for every task |
 | `execution` | `limits` (`model_turns` is required; `steps`, `tool_calls`, `delegate_depth` and `cost_usd` optional), `workspace: repository`, `resume: true`, `scratchpad` (the run's private directory, below) |
@@ -122,6 +122,21 @@ not there fails the run with `publish_failed`. A publishing task derives
 `ReadFile`. It is refused on a loop, a task inside one and a `use` task, which
 finish more than once or not by themselves. A host gets each publication with
 a checkpoint of the run right after it (`HarnessRun::on_publish`, below).
+
+**Artifact values.** `type: artifact` declares an input, output or variable
+whose value is an artifact version, `{id, digest}`: an identity the store
+that keeps it gave it and `sha256:<64 hex digits>` of its bytes. Before a run
+starts, the host resolves every artifact input to a local file: through the
+`ArtifactResolver` it was given (the SDK's `ArtifactDirectory` keeps versions
+as files named by their id; a resolver for a server's store is the host's),
+or, without one, the workspace file the input's own `path` names. The bytes
+are read and checked against the digest, and a missing file or a digest that
+does not match refuses the run before anything runs. Templates read
+`inputs.<name>.id`, `.digest` and `.path` (the resolved file). An artifact
+output may be written as a workspace path (`report: {type: artifact, value:
+out/report.pdf}`); when the run returns, the host replaces it with the
+artifact of that file, `{id, digest, path}` (locally the id is its digest),
+and a file that is not there fails the run with `invalid_output`.
 
 **Tasks that must not repeat.** `retry: never` marks a task with effects
 outside the run (a deployment, a device). A checkpoint taken after the task
@@ -982,6 +997,7 @@ assert_eq!(replay.trace, outcome.trace);
 | `HarnessRun::on_item_checkpoint(sink)` | an `ItemCheckpoint` (task, item, checkpoint) each time a `for_each` item finishes |
 | `HarnessRun::on_item_conversations(sink)` | the conversations that changed (`ConversationUpdate`: index, name, trajectory) each time a loop item finishes |
 | `HarnessRun::{with_scratchpad, scratchpad}` | choose the run's private directory; read it once the run executed |
+| `HarnessRun::with_artifact_resolver(resolver)` | resolve the run's `artifact` inputs through an `ArtifactResolver` (`ArtifactDirectory::new(dir)`: versions are files named by their id); see [Artifact values](#the-language) |
 | `HarnessRun::steering()` | a `HarnessSteering` whose `steer(text)` hands a person's message to the run while it executes ([Steering](#agent-steps)); `false` when it is not executing or its queue is full |
 | `HarnessOutcome { conclusion, result, usage, trace, steps }` | `result` is the plan's verdict, `None` when a bound stopped the run first |
 | `TraceRecord`, `HarnessEvent`, `harness_plan::*` | re-exported so an application need not name the crates behind the facade |

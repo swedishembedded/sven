@@ -26,6 +26,7 @@ fn type_word(ty: &IOType) -> &'static str {
         IOType::Boolean => "a boolean",
         IOType::Json => "any JSON value",
         IOType::File => "a workspace-relative file path",
+        IOType::Artifact => "an artifact {id, digest}",
     }
 }
 

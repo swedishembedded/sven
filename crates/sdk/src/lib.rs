@@ -73,9 +73,10 @@ pub use events::{EventStream, RunEvent};
 pub use gates::HumanGate;
 pub use harness::{
     compile_harness, harness_plan_view, parse_revision, read_conversations,
-    write_trajectory_images, ConversationUpdate, Correction, Harness, HarnessCheckpoint,
-    HarnessFailure, HarnessOutcome, HarnessRecording, HarnessReplay, HarnessRun, HarnessSteering,
-    ItemCheckpoint, NamedConversation, Publication, RefusedMessage, TrajectoryImage, UsageRecord,
+    write_trajectory_images, ArtifactDirectory, ArtifactResolver, ConversationUpdate, Correction,
+    Harness, HarnessCheckpoint, HarnessFailure, HarnessOutcome, HarnessRecording, HarnessReplay,
+    HarnessRun, HarnessSteering, ItemCheckpoint, NamedConversation, Publication, RefusedMessage,
+    TrajectoryImage, UsageRecord,
 };
 pub use memory_scope::MemoryScope;
 pub use method::{Method, Strategy, DEFAULT_MAX_REPAIRS, REPAIR_EXCERPT_BYTES};

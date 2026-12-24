@@ -591,6 +591,13 @@ fn validate_outputs(spec: &HarnessSpec) -> Result<(), HarnessError> {
                 if Template::parse(text)?.is_single_hole() {
                     continue;
                 }
+                // An artifact output may name the workspace file it is the
+                // artifact of; the host turns it into one when the run returns.
+                if decl.ty == crate::value_type::IOType::Artifact
+                    && (text.contains("{{") || crate::value_type::is_workspace_path(text))
+                {
+                    continue;
+                }
             }
             if !decl.ty.matches(value) {
                 return Err(HarnessError::Invalid(format!(

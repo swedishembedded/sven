@@ -350,6 +350,7 @@ fn reminder_text(name: &str, ty: &IOType, description: Option<&str>) -> String {
     let ty = match ty {
         IOType::String => "a string",
         IOType::File => "a workspace file path",
+        IOType::Artifact => "an artifact {id, digest}",
         IOType::Number => "a number",
         IOType::Boolean => "a boolean",
         IOType::Json => "a JSON value",

@@ -86,6 +86,7 @@ pub use steps::{
     MAX_COVERS, MAX_GATE_TIMEOUT_SECS, MAX_ITEMS_LIMIT, MAX_ITERATIONS_LIMIT, RESERVED_TOOLS,
     SNAPSHOT_TOOL,
 };
+pub use value_type::{is_digest, is_workspace_path, ArtifactRef};
 pub use workflow::Imported;
 
 /// The JSON Schema (draft 2020-12) of a harness document, for editors and

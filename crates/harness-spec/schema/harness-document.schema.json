@@ -62,7 +62,7 @@
         "required": ["type"],
         "additionalProperties": false,
         "properties": {
-          "type": { "enum": ["string", "number", "boolean", "json", "file"] },
+          "type": { "enum": ["string", "number", "boolean", "json", "file", "artifact"] },
           "scope": { "enum": ["run", "item"], "description": "run (default): kept for the whole run; item: cleared when each loop item or pass begins." },
           "schema": { "type": "object", "description": "For a json variable, the shape its value must have." },
           "description": { "type": "string" }
@@ -85,7 +85,7 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9_-]{0,47}$"
     },
-    "io_type": { "enum": ["string", "number", "boolean", "json", "file"] },
+    "io_type": { "enum": ["string", "number", "boolean", "json", "file", "artifact"] },
     "io_value": {
       "oneOf": [
         { "$ref": "#/$defs/io_type" },

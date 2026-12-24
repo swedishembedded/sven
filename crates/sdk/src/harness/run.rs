@@ -100,6 +100,8 @@ pub struct HarnessRun {
     /// What the run's records may be used for, when the host said.
     pub(super) usage_record: Option<super::UsageRecord>,
     pub(super) steering: super::HarnessSteering,
+    /// Where the run's artifact inputs are resolved, when the host said.
+    pub(super) artifacts: Option<Arc<dyn super::ArtifactResolver>>,
     /// What the run has spent on model calls, in micro-dollars (see
     /// `budgets.rs`); a resumed run starts from its checkpoint's.
     pub(super) spent: Arc<std::sync::atomic::AtomicU64>,
@@ -185,6 +187,7 @@ impl HarnessRun {
             run_values: RunValues::default(),
             usage_record: None,
             steering: super::HarnessSteering::default(),
+            artifacts: None,
             spent: Arc::default(),
         }
     }
@@ -354,6 +357,15 @@ impl HarnessRun {
         let mut restored_state = resumed
             .as_ref()
             .map(|restored| HarnessRunState::load(&restored.snapshot.context));
+        if resumed.is_none() {
+            let resolver = self.artifacts.as_deref();
+            super::artifacts::resolve_inputs(
+                &self.plan,
+                &mut self.inputs,
+                root.as_deref(),
+                resolver,
+            )?;
+        }
         let fresh = match resumed {
             Some(_) => None,
             None => Some(self.fresh_data()?),
@@ -742,6 +754,7 @@ impl HarnessRun {
             &mut observed,
         );
         let result = outcome_of(&report.state_label, report.ctx.fact(OUTCOME_FACT))
+            .map(|result| super::artifacts::publish_outputs(&self.plan, result, root.as_deref()))
             .map(|result| super::run_support::check_outputs(&self.plan, result));
         let state_label = report.state_label.clone();
         if stopped.is_none() && result.is_none() {

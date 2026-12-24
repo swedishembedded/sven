@@ -127,6 +127,7 @@ pub fn admit(decl: &VariableDecl, value: Value) -> Result<Value, String> {
     let fits = match decl.ty {
         IOType::String => value.is_string(),
         IOType::File => IOType::File.matches(&value),
+        IOType::Artifact => IOType::Artifact.matches(&value),
         IOType::Number => value.is_number(),
         IOType::Boolean => value.is_boolean(),
         IOType::Json => true,
@@ -154,6 +155,7 @@ fn io_name(ty: &IOType) -> &'static str {
     match ty {
         IOType::String => "string",
         IOType::File => "workspace file path",
+        IOType::Artifact => "artifact {id, digest}",
         IOType::Number => "number",
         IOType::Boolean => "boolean",
         IOType::Json => "JSON value",

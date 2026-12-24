@@ -38,6 +38,7 @@ use sven_hsm::Snapshot;
 use crate::engine::Engine;
 use crate::error::CallError;
 
+mod artifacts;
 mod budgets;
 mod conversations;
 mod handoff;
@@ -53,6 +54,7 @@ mod steering;
 mod trajectory;
 mod usage_record;
 
+pub use artifacts::{ArtifactDirectory, ArtifactResolver};
 pub use conversations::{read_conversations, NamedConversation};
 pub use handoff::{ItemCheckpoint, Publication};
 pub use live_trajectory::ConversationUpdate;

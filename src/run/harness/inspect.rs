@@ -253,6 +253,7 @@ fn type_word(ty: &IOType) -> &'static str {
         IOType::Boolean => "boolean",
         IOType::Json => "json",
         IOType::File => "file",
+        IOType::Artifact => "artifact",
     }
 }
 
