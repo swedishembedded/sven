@@ -59,11 +59,14 @@ pub enum LoopAction {
     /// or a package with `document` and `imports`), `digest` the revision
     /// digest the sender computed for it (`harness_edit::revision_digest`).
     /// The host compiles it and refuses one that does not compile or whose
-    /// digest differs. The run's entries go to `thread` of the
+    /// digest differs. A sender that cannot compute the digest leaves it out:
+    /// the host answers the digest it computed in the accepted outcome's
+    /// `state`, and later commands name that one. The run's entries go to `thread` of the
     /// conversation's journal.
     Start {
         revision: String,
-        digest: String,
+        #[serde(default)]
+        digest: Option<String>,
         #[serde(default)]
         inputs: Value,
         #[serde(default = "main_thread")]

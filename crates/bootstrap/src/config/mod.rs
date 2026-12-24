@@ -292,6 +292,18 @@ impl Config {
         Ok(Self::from_document(&document))
     }
 
+    /// Gives a run the toolkits a package declared as its MCP servers: with
+    /// a toolkit's hundreds of tools and large results, its agents load the
+    /// definitions they need and older results shrink to a reference they can
+    /// expand.
+    pub fn use_package_servers(&mut self, servers: McpServers) {
+        if !servers.is_empty() {
+            self.tools.disclosure.mode = sven_tool_registry::Disclosure::Deferred;
+            self.context.assembly.mode = AssemblyMode::Demote;
+        }
+        self.mcp_servers = servers;
+    }
+
     /// How much of each skill, subagent and knowledge entry the system prompt
     /// carries.
     #[must_use]

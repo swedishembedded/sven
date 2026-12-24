@@ -84,3 +84,78 @@ async fn a_run_finds_its_packages_scripts_and_skills_and_is_told_where_the_packa
         "skills are where agents find them"
     );
 }
+
+fn kinds(entries: &[sven_journal::Entry]) -> Vec<&'static str> {
+    entries.iter().map(|e| e.body.kind()).collect()
+}
+
+#[tokio::test]
+async fn a_run_whose_declared_toolkit_does_not_start_never_completes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+
+    let bundle = HarnessBundle {
+        document: GREET.into(),
+        resources: BTreeMap::from([(
+            "mcp.yaml".into(),
+            resource(
+                "servers: {absent: {command: no-such-toolkit-program, timeout_secs: 2}}\n",
+                false,
+            ),
+        )]),
+        ..HarnessBundle::default()
+    };
+    let text = serde_yaml::to_string(&bundle).unwrap();
+    commands
+        .send(start(id, "r1", &text, digest(&text)))
+        .await
+        .unwrap();
+    let entries = journal_until(&root, id, |e| {
+        !outcomes(e).is_empty() && (!ended(e).is_empty() || !outcomes(e)[0].1)
+    })
+    .await;
+    task.abort();
+
+    assert!(
+        !ended(&entries).contains(&RunConclusion::Completed),
+        "a toolkit that does not start fails the run before its first step: {:?}",
+        kinds(&entries)
+    );
+}
+
+#[tokio::test]
+async fn a_start_without_a_digest_is_accepted_and_names_the_digest_the_host_computed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+
+    commands
+        .send(command(
+            id,
+            "r1",
+            LoopState::default(),
+            LoopAction::Start {
+                revision: GREET.into(),
+                digest: None,
+                inputs: json!({}),
+                thread: "main".into(),
+            },
+        ))
+        .await
+        .unwrap();
+    let entries = journal_until(&root, id, |e| !ended(e).is_empty()).await;
+    task.abort();
+
+    let seen = outcomes(&entries);
+    assert!(seen[0].1, "accepted: {seen:?}");
+    assert_eq!(
+        seen[0].2.clone().unwrap().revision_digest,
+        Some(digest(GREET)),
+        "the host answers the digest later commands name"
+    );
+}

@@ -3,10 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! MCP servers the launcher of a harness run names: HTTP servers reached from
 //! the trusted process with a token the launcher gives, never from the
-//! agent's confined commands, and never named by the package itself (a
-//! package declares only the stdio toolkits it brings). A served run takes
-//! them from its descriptor's `mcp_servers`; `sven harness run` from
-//! `--mcp-server NAME=URL` and `--mcp-token-file NAME=FILE`.
+//! agent's commands, and never named by the package itself (a package
+//! declares only the stdio toolkits it brings). `sven harness run` takes them
+//! from `--mcp-server NAME=URL` and `--mcp-token-file NAME=FILE`.
 //!
 //! Swedish Embedded AB implements solutions for connecting confined agent
 //! workflows to the services they need, under the launcher's control, for its
@@ -19,7 +18,7 @@ use std::collections::HashMap;
 use anyhow::{bail, Result};
 use sven_mcp_client::{McpServerConfig, McpTransport};
 
-use super::package_mcp::{server_name_ok, SERVER_NAME_RULE};
+use sven_mcp_client::package::{server_name_ok, SERVER_NAME_RULE};
 
 /// One HTTP MCP server a launcher names for a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,9 +27,6 @@ pub(super) struct LaunchedServer {
     pub url: String,
     /// The bearer token it is reached with, if any.
     pub token: Option<String>,
-    /// The run its tool calls are told apart in (`sven/call_id`), when the
-    /// launcher names one that outlives this process.
-    pub call_scope: Option<String>,
 }
 
 /// Adds `launched` to `servers` (the package's own), refusing a name that is
@@ -72,7 +68,6 @@ pub(super) fn add(
                     url: server.url,
                     headers,
                 },
-                call_scope: server.call_scope,
                 ..McpServerConfig::default()
             },
         );
@@ -89,7 +84,6 @@ mod tests {
             name: name.into(),
             url: url.into(),
             token: Some("t".into()),
-            call_scope: None,
         }
     }
 

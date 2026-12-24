@@ -60,22 +60,15 @@ fn invalid(message: String) -> HarnessError {
     HarnessError::Invalid(message)
 }
 
-/// Checks a resource's package path: relative, under one of
-/// [`RESOURCE_DIRS`], every component a plain name.
+/// Checks a resource's package path: relative, at least one component,
+/// every component a plain name. A package carries any file a run needs
+/// (gates, libraries, profiles, an `mcp.yaml`), not only [`RESOURCE_DIRS`].
 ///
 /// # Errors
 ///
 /// [`HarnessError::Invalid`] naming the path and the rule it breaks.
 pub fn check_path(path: &str) -> Result<(), HarnessError> {
-    let mut parts = path.split('/');
-    let top = parts.next().unwrap_or_default();
-    if !RESOURCE_DIRS.contains(&top) {
-        return Err(invalid(format!(
-            "package resource {path} is not under {}",
-            RESOURCE_DIRS.join("/ or ")
-        )));
-    }
-    let rest: Vec<&str> = parts.collect();
+    let rest: Vec<&str> = path.split('/').collect();
     let plain = |part: &&str| {
         !part.is_empty()
             && *part != "."
@@ -84,7 +77,7 @@ pub fn check_path(path: &str) -> Result<(), HarnessError> {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
     };
-    if rest.is_empty() || !rest.iter().all(plain) {
+    if !rest.iter().all(plain) {
         return Err(invalid(format!(
             "package resource {path} must be a relative path of plain names \
              (letters, digits, `.`, `_`, `-`)"

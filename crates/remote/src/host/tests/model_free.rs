@@ -99,7 +99,7 @@ fn start_loop(session: Uuid, text: &str) -> SessionCommand {
         against: LoopState::default(),
         action: LoopAction::Start {
             revision: text.into(),
-            digest,
+            digest: Some(digest),
             inputs: json!({}),
             thread: "main".into(),
         },

@@ -308,7 +308,7 @@ impl SessionActor {
                 if matches!(active, Some(Status::Running | Status::Paused)) {
                     return Err("a run of this loop has not ended; cancel it first".into());
                 }
-                let revision = compiled(&revision, &digest)?;
+                let revision = compiled(&revision, digest.as_deref())?;
                 let harness = self.harness_of(&revision).map_err(|e| format!("{e:#}"))?;
                 let journal = journal.on_thread(thread.clone());
                 let keeper = Keeper::new(
@@ -451,6 +451,17 @@ impl SessionActor {
         // The package's scripts are found by the commands the run's tools
         // start; this process's `PATH` is not changed.
         config.tools.path_prefix = package.and_then(Package::bin).into_iter().collect();
+        // The package's toolkits, confined, beside the environment's; the
+        // run does not start without them.
+        if let Some(package) = package {
+            let mut servers = config.mcp_servers.clone();
+            for (name, server) in package.servers()? {
+                if servers.insert(name.clone(), server).is_some() {
+                    anyhow::bail!("the package's MCP server `{name}` is named twice");
+                }
+            }
+            config.use_package_servers(servers);
+        }
         Ok(sven_sdk::Engine::builder()
             .config(Arc::new(config))
             .model_provider(self.run_model_provider()?)
@@ -460,15 +471,15 @@ impl SessionActor {
     }
 }
 
-/// The revision `text` stands for, refused unless it compiles and its digest
-/// is `digest`.
-fn compiled(text: &str, digest: &str) -> Result<Revision, String> {
+/// The revision `text` stands for, refused unless it compiles and, when the
+/// sender computed one, its digest is `digest`.
+fn compiled(text: &str, digest: Option<&str>) -> Result<Revision, String> {
     let bundle = sven_sdk::parse_revision(text).map_err(|e| e.to_string())?;
     if let Err(e) = bundle.compile() {
         return Err(format!("the revision does not compile: {e}"));
     }
     let computed = revision_digest(&bundle);
-    if computed != digest {
+    if let Some(digest) = digest.filter(|digest| *digest != computed) {
         return Err(format!("the revision's digest is {computed}, not {digest}"));
     }
     Ok(Revision {

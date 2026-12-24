@@ -289,7 +289,7 @@ impl Assembly {
                 .map_err(|e| usage(format!("{e:#}")))?;
         super::launcher_mcp::add(&mut servers, self.launched)
             .map_err(|e| usage(format!("--mcp-server: {e:#}")))?;
-        super::package_mcp::apply(&mut config, servers);
+        config.use_package_servers(servers);
         config.agent.first_byte_timeout_secs = self.first_byte_timeout_secs;
         let mut builder = Engine::builder();
         if let Some(server) = self.server {
@@ -524,13 +524,7 @@ fn launched_servers(
     for text in &args.mcp_servers {
         let (name, url) = pair("--mcp-server", text)?;
         let token = tokens.remove(&name);
-        // A local run has no identity that outlives it to tell calls apart in.
-        launched.push(super::launcher_mcp::LaunchedServer {
-            name,
-            url,
-            token,
-            call_scope: None,
-        });
+        launched.push(super::launcher_mcp::LaunchedServer { name, url, token });
     }
     if let Some(name) = tokens.keys().next() {
         return Err(usage(format!(

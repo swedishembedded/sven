@@ -690,7 +690,7 @@ A host that says `loops` runs a conversation's loop (a harness document,
 
 | Action | Does | Names in `against` |
 |---|---|---|
-| `start` | compiles `revision` (a document, or a package with `document` and `imports`) and starts a run of it on `inputs`, journaled on `thread` (`main` unless named); refused unless it compiles and its revision digest is `digest`, or while a run has not ended | nothing it must |
+| `start` | compiles `revision` (a document, or a package with `document` and `imports`) and starts a run of it on `inputs`, journaled on `thread` (`main` unless named); refused unless it compiles and, when `digest` is sent, its revision digest is `digest` (a sender that cannot compute it leaves it out and reads the one the host computed in the outcome's `state.revision_digest`), or while a run has not ended | nothing it must |
 | `pause` | suspends the run where it next rests, keeping its checkpoint (recorded as `run_ended` `stopped`, reason `paused`); the step it interrupted runs again from its start on resume | `run` |
 | `resume` | continues a paused run from its checkpoint, under the same run id | `run` |
 | `cancel` | ends the run as cancelled | `run` |
@@ -721,6 +721,28 @@ request. A message, or a loop step that asks a model, is refused while none
 is chosen, with the reason ("no model is chosen for this conversation yet;
 choose one to continue"); the conversation stays usable, and a model chosen
 later is the one it continues with.
+
+A revision that is a package (`resources`: any files of the package, such as
+`skills/`, `bin/`, gates, libraries, profiles and an `mcp.yaml`) runs with
+them: before each run the host writes them, read-only, to `.sven/package` in
+the conversation's directory (replacing the previous package), copies the
+skills to `.agents/skills`, puts `bin` first on the `PATH` of the commands the
+run's tools and gates start, gives a loop that declares the input
+`package_dir` the package's directory (replacing any value sent), and replaces
+an input value that is exactly `{"package": "<path>"}` by the absolute path of
+that entry of the package (the run does not start when the path leaves the
+package or names nothing). The servers its `mcp.yaml` declares
+([Harnesses](../reference/harnesses.md#toolkits-as-mcp-servers)) run beside the
+host's own, each under its own Landlock domain (the workspace and a private tmp
+for writing, its `read_only` directories, the package's `bin`, the `PATH` and
+the system set for reading, no network, a clean environment); the run is
+refused when the kernel cannot confine them, and fails before its first step
+when one does not start and offer a tool within its `timeout_secs`. Package
+files are read-only, not out of an agent's reach: the commands run as the
+host's user inside the conversation's directory. A call whose provider reports
+no cost counts against a loop's `execution.limits.cost_usd` at the host's
+`cost.prices` entry for the conversation's model (`openai/<model>`); with none
+declared such a call stops a run that has a cost ceiling.
 
 A host keeps each loop's revision and, while a run has not ended, the run's
 latest checkpoint (`<session id>.loop.json` beside the kept conversation,

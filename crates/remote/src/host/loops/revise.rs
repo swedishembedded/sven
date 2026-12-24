@@ -43,8 +43,8 @@ impl SessionActor {
             .load_harness_from_str(&revision.text()?)?)
     }
 
-    /// `inputs` for a fresh run of `harness`: with the package directory,
-    /// when the revision carries a package the loop wants to read.
+    /// `inputs` for a fresh run of `harness`: with the package directory and
+    /// the package's own places, when the revision carries a package.
     pub(super) fn run_inputs(
         &self,
         revision: &Revision,
@@ -52,10 +52,10 @@ impl SessionActor {
         inputs: Value,
     ) -> anyhow::Result<Value> {
         let workspace = self.conversation_dir()?;
-        Ok(match Package::of(&revision.bundle, &workspace) {
+        match Package::of(&revision.bundle, &workspace) {
             Some(package) => package.bind_inputs(harness.plan(), inputs),
-            None => inputs,
-        })
+            None => Ok(inputs),
+        }
     }
 
     /// What a run of this conversation needs around it.

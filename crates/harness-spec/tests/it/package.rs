@@ -332,7 +332,7 @@ fn package_resources_materialize_with_their_modes() {
 }
 
 #[test]
-fn package_resources_refuse_symlinks_and_paths_outside_their_directories() {
+fn package_resources_refuse_symlinks_and_paths_outside_the_package() {
     let (_root, pkg) = package_with_resources("#!/bin/sh\nexit 0\n");
     #[cfg(unix)]
     {
@@ -341,17 +341,16 @@ fn package_resources_refuse_symlinks_and_paths_outside_their_directories() {
         assert!(refused.contains("symlink"), "{refused}");
         std::fs::remove_file(pkg.join("bin/passwd")).unwrap();
     }
-    for bad in [
-        "etc/passwd",
-        "bin/../x",
-        "bin/",
-        "skills//x",
-        "/bin/x",
-        "bin/a b",
-    ] {
+    for bad in ["bin/../x", "bin/", "skills//x", "/bin/x", "bin/a b", ""] {
         assert!(
             sven_harness_spec::resources::check_path(bad).is_err(),
             "{bad} must be refused"
+        );
+    }
+    for fine in ["gates/check.py", "mcp.yaml", "lib/a/b.json"] {
+        assert!(
+            sven_harness_spec::resources::check_path(fine).is_ok(),
+            "{fine} travels with a package"
         );
     }
     let mut bundle = load_package(&pkg).unwrap();

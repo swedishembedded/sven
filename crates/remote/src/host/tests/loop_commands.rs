@@ -79,7 +79,7 @@ fn start(session: Uuid, request: &str, text: &str, digest: String) -> SessionCom
         LoopState::default(),
         LoopAction::Start {
             revision: text.into(),
-            digest,
+            digest: Some(digest),
             inputs: json!({}),
             thread: "main".into(),
         },

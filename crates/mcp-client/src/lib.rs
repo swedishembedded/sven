@@ -35,6 +35,7 @@ pub mod exchange;
 pub mod files;
 pub mod health;
 pub mod manager;
+pub mod package;
 pub mod served_skills;
 
 // ── Public re-exports ─────────────────────────────────────────────────────────
