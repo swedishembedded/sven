@@ -20,7 +20,8 @@ use sven_vocab::trace::{TRACEPARENT_KEY, TRACESTATE_KEY};
 use sven_vocab::TraceContext;
 use tokio::sync::mpsc;
 
-use crate::agent::{ConnMessage, SvenAcpAgent};
+use crate::agent::SvenAcpAgent;
+use crate::conn::ConnMessage;
 
 const CALLER: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
 const REPLY: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";

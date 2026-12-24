@@ -18,7 +18,9 @@ pub mod bridge;
 pub mod cli;
 
 mod agent;
+mod conn;
 pub mod front;
+mod permission;
 mod turn_report;
 
 use std::sync::Arc;
@@ -32,7 +34,8 @@ use tracing::debug;
 
 use sven_bootstrap::Config;
 
-use agent::{ConnMessage, SvenAcpAgent};
+use agent::SvenAcpAgent;
+use conn::ConnMessage;
 
 #[cfg(test)]
 mod agent_trace_tests;

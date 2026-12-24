@@ -21,7 +21,7 @@
 //! [`crate::serve_stdio`].
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,10 +29,8 @@ use std::time::Duration;
 use agent_client_protocol::{
     AgentCapabilities, AuthenticateRequest, AuthenticateResponse, CancelNotification, Error,
     ErrorCode, InitializeRequest, InitializeResponse, NewSessionRequest, NewSessionResponse,
-    PermissionOption, PermissionOptionKind, PromptCapabilities, PromptRequest, PromptResponse,
-    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    Result as AcpResult, SelectedPermissionOutcome, SessionNotification, SetSessionModeRequest,
-    SetSessionModeResponse, StopReason, ToolCallUpdate, ToolCallUpdateFields,
+    PromptCapabilities, PromptRequest, PromptResponse, Result as AcpResult, SessionNotification,
+    SetSessionModeRequest, SetSessionModeResponse, StopReason,
 };
 use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, warn};
@@ -52,151 +50,19 @@ const NOTIFY_ACK_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_PERMISSION_TIMEOUT: Duration = Duration::from_secs(60);
 
 use sven_bootstrap::memory_stores::MemoryStores;
-use sven_bootstrap::session_handles::HumanGate;
 use sven_bootstrap::task_tool::{CancelToolParams, CANCEL_TOOL_METHOD, SESSION_MODE_META_KEY};
 use sven_bootstrap::{Config, RuntimeContext};
 use sven_frontend::{Gates, SessionController, SessionOptions, SessionSpec};
-use sven_hsm::ToolCapability;
 use sven_machines::AgentEvent;
 use sven_turn::trace::{Outcome, TurnTrace};
 use sven_vocab::{AgentMode, ApprovalMode, TraceContext};
 
-/// `_meta` key under which a permission request names the capability the call
-/// exercises, as the agent's kernel classed it (`"WriteFile"`, ...). A `task`
-/// parent answering its sub-agent reads it; a client may ignore it.
-pub use sven_bootstrap::task_tool::CAPABILITY_META_KEY;
-
 use crate::bridge::agent_event_to_session_update;
+use crate::conn::ConnMessage;
+use crate::permission::{gate_responder, AcpPermissionRequester};
 use crate::turn_report::{budget_stop_reason, spent_meta, TurnUsage};
 
 const SVEN_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-// ─── Inter-task messaging ─────────────────────────────────────────────────────
-
-/// Messages sent from the `Agent` trait methods to the background task that
-/// owns the [`AgentSideConnection`] so it can call `conn.session_notification`
-/// or `conn.request_permission`.
-pub enum ConnMessage {
-    SessionUpdate(SessionNotification, oneshot::Sender<()>),
-    /// Request IDE permission for a tool call.  The background task calls
-    /// `conn.request_permission(request)` and sends the result back.
-    RequestPermission {
-        request: RequestPermissionRequest,
-        response_tx: oneshot::Sender<RequestPermissionResponse>,
-    },
-}
-
-// ─── AcpPermissionRequester ───────────────────────────────────────────────────
-
-/// Implements [`sven_tool_api::PermissionRequester`] by forwarding permission
-/// requests to the IDE over ACP via the `session/request_permission` method.
-///
-/// Created per session in [`SvenAcpAgent::new_session`] and passed to
-/// [`SessionOptions::permission_requester`] so that tools with
-/// `ApprovalPolicy::Ask` gate their execution on an explicit IDE approval.
-struct AcpPermissionRequester {
-    session_id: String,
-    conn_tx: mpsc::UnboundedSender<ConnMessage>,
-    /// How long to wait for the answer before denying the call. Always
-    /// bounded: a client that never answers must not stall the session.
-    timeout: Duration,
-}
-
-#[async_trait::async_trait]
-impl sven_tool_api::PermissionRequester for AcpPermissionRequester {
-    async fn request_permission(
-        &self,
-        call: &sven_tool_api::ToolCall,
-        capability: ToolCapability,
-    ) -> bool {
-        self.ask(call, capability).await
-    }
-}
-
-impl AcpPermissionRequester {
-    /// Asks the client about `call`, naming `capability` in the request's
-    /// `_meta`; `false` unless the client allows it within the timeout.
-    async fn ask(&self, call: &sven_tool_api::ToolCall, capability: ToolCapability) -> bool {
-        // Clone all borrowed data up-front so the future is 'static and Send.
-        let call_id = call.id.clone();
-        let call_name = call.name.clone();
-        let call_args = call.args.clone();
-        let session_id = self.session_id.clone();
-        let conn_tx = self.conn_tx.clone();
-
-        // A unit variant always serializes, to its name.
-        let meta = serde_json::to_value(capability).ok().map(|cap| {
-            let mut meta = serde_json::Map::new();
-            meta.insert(CAPABILITY_META_KEY.to_string(), cap);
-            meta
-        });
-        let tool_call_update = ToolCallUpdate::new(
-            call_id,
-            ToolCallUpdateFields::new()
-                .title(call_name.clone())
-                .raw_input(call_args),
-        )
-        .meta(meta);
-
-        let allow_once_id = "allow_once";
-        let reject_once_id = "reject_once";
-
-        let options = vec![
-            PermissionOption::new(allow_once_id, "Allow once", PermissionOptionKind::AllowOnce),
-            PermissionOption::new(reject_once_id, "Reject", PermissionOptionKind::RejectOnce),
-        ];
-
-        let allow_ids: HashSet<String> = options
-            .iter()
-            .filter(|o| {
-                matches!(
-                    o.kind,
-                    PermissionOptionKind::AllowOnce | PermissionOptionKind::AllowAlways
-                )
-            })
-            .map(|o| o.option_id.0.to_string())
-            .collect();
-
-        let request = RequestPermissionRequest::new(session_id, tool_call_update, options);
-
-        let (response_tx, response_rx) = oneshot::channel();
-        if conn_tx
-            .send(ConnMessage::RequestPermission {
-                request,
-                response_tx,
-            })
-            .is_err()
-        {
-            warn!(
-                tool = %call_name,
-                "ACP permission request failed: conn_tx closed - denying"
-            );
-            return false;
-        }
-
-        let answered = tokio::time::timeout(self.timeout, response_rx).await;
-        match answered {
-            Ok(Ok(response)) => match &response.outcome {
-                RequestPermissionOutcome::Selected(SelectedPermissionOutcome {
-                    option_id, ..
-                }) => allow_ids.contains(&option_id.0.to_string()),
-                RequestPermissionOutcome::Cancelled | _ => false,
-            },
-            Ok(Err(_)) => {
-                warn!(tool = %call_name, "ACP permission response channel dropped - denying");
-                false
-            }
-            Err(_) => {
-                warn!(
-                    tool = %call_name,
-                    "ACP permission request timed out after {}s - denying",
-                    self.timeout.as_secs()
-                );
-                false
-            }
-        }
-    }
-}
 
 // ─── Session entry ────────────────────────────────────────────────────────────
 
@@ -301,7 +167,8 @@ impl SvenAcpAgent {
     /// (`session/request_permission`) - how a `task` parent under manual
     /// approval sees its sub-agent's calls. Under auto only a tool whose
     /// policy is `Ask` is put to the client: the host's own policy. Every
-    /// request carries the call's capability under [`CAPABILITY_META_KEY`].
+    /// request carries the call's capability under
+    /// [`CAPABILITY_META_KEY`](sven_bootstrap::task_tool::CAPABILITY_META_KEY).
     #[must_use]
     pub fn with_approval_mode(mut self, approval: ApprovalMode) -> Self {
         self.approval = approval;
@@ -384,42 +251,6 @@ impl SvenAcpAgent {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(model);
         }
     }
-}
-
-/// Answers a session's kernel gates. ACP carries no question from the agent
-/// to the client, so nobody can answer one: it is answered at once, saying
-/// so. An approval (manual only) goes to the client with the call's
-/// capability, bounded by the permission timeout.
-fn gate_responder(
-    requester: Arc<AcpPermissionRequester>,
-) -> sven_bootstrap::session_handles::HumanGateResponder {
-    Arc::new(move |gate| match gate {
-        HumanGate::Question { reply_tx, .. } => {
-            let _ = reply_tx.send(sven_tool_api::NO_USER_ANSWER.to_string());
-        }
-        HumanGate::Approval {
-            capability,
-            call,
-            reply_tx,
-            ..
-        } => {
-            let requester = Arc::clone(&requester);
-            tokio::spawn(async move {
-                let approved = match call {
-                    Some(call) => {
-                        let call = sven_tool_api::ToolCall {
-                            id: uuid::Uuid::new_v4().to_string(),
-                            name: call.name,
-                            args: call.args,
-                        };
-                        requester.ask(&call, capability).await
-                    }
-                    None => false,
-                };
-                let _ = reply_tx.send(approved);
-            });
-        }
-    })
 }
 
 impl SvenAcpAgent {
@@ -816,6 +647,12 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agent_client_protocol::{
+        RequestPermissionOutcome, RequestPermissionResponse, SelectedPermissionOutcome,
+    };
+    use sven_bootstrap::session_handles::HumanGate;
+    use sven_bootstrap::task_tool::CAPABILITY_META_KEY;
+    use sven_hsm::ToolCapability;
 
     fn usage(input: u32, output: u32) -> AgentEvent {
         AgentEvent::TokenUsage {
