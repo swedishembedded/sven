@@ -76,6 +76,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- A loop task is completed only once the run went past it, its checks included: an edit of a task whose work ended
+  while its gate runs is refused as running, not as completed, and `harness_read` shows it running
+  (`sven_journal::task_states`). The refusal used to depend on whether the gate's start was journaled yet.
 - An editor is offered the slash commands before any conversation is open also when the host was running before the
   editor said hello; until now its "/" menu could stay empty until the first conversation.
 

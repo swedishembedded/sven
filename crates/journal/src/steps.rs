@@ -9,8 +9,9 @@
 //! The state of each step of a run, from the journal alone (JNL-6).
 //!
 //! A run's steps are the plan's compiled step ids; a view that knows the
-//! plan folds them into its own units (a task, a check). The projection reads
-//! the entries one run wrote, in order, and keeps where each step last stood.
+//! plan folds them into its own units (a task, a check) with
+//! [`task_states`]. The projection reads the entries one run wrote, in
+//! order, and keeps where each step last stood.
 
 use std::collections::BTreeMap;
 
@@ -123,4 +124,62 @@ pub fn run_steps(entries: &[Entry], run: Option<&str>) -> Option<RunSteps> {
         }
     }
     found.then_some(out)
+}
+
+/// Where each task of a run stands, folding the steps of `steps` into the
+/// task `task_of` names for each (a step it names none of is no task's).
+///
+/// A task lowers to several steps (its work, its checks, their repairs), and
+/// the walk runs one step at a time, so a task whose steps the journal shows
+/// all settled may still be between two of them: its work completed and its
+/// gate not yet started. A task is therefore settled (`Completed` or
+/// `Failed`, as its last step) only once the run went past it: a step that
+/// is not the task's changed after the task's last step did, or the run
+/// ended. Until then it is `Running`, or waits for a person, or is
+/// uncertain, as its most recent unsettled step. Each status names the
+/// entry that last changed one of the task's steps.
+#[must_use]
+pub fn task_states(
+    steps: &RunSteps,
+    task_of: impl Fn(&str) -> Option<String>,
+) -> BTreeMap<String, StepStatus> {
+    let mut by_task: BTreeMap<String, Vec<StepStatus>> = BTreeMap::new();
+    let mut latest_of_no_task = 0;
+    for (step, status) in &steps.steps {
+        match task_of(step) {
+            Some(task) => by_task.entry(task).or_default().push(*status),
+            None => latest_of_no_task = latest_of_no_task.max(status.seq),
+        }
+    }
+    let latest_of = |task: &str| -> u64 {
+        by_task
+            .iter()
+            .filter(|(other, _)| other.as_str() != task)
+            .flat_map(|(_, statuses)| statuses.iter().map(|s| s.seq))
+            .chain([latest_of_no_task])
+            .max()
+            .unwrap_or(0)
+    };
+    by_task
+        .iter()
+        .filter_map(|(task, statuses)| {
+            let last = statuses.iter().max_by_key(|s| s.seq)?;
+            let unsettled = statuses
+                .iter()
+                .filter(|s| !matches!(s.state, StepState::Completed | StepState::Failed))
+                .max_by_key(|s| s.seq);
+            let state = match unsettled {
+                Some(step) => step.state,
+                None if steps.ended.is_some() || latest_of(task) > last.seq => last.state,
+                None => StepState::Running,
+            };
+            Some((
+                task.clone(),
+                StepStatus {
+                    state,
+                    seq: last.seq,
+                },
+            ))
+        })
+        .collect()
 }

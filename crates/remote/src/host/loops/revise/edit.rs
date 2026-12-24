@@ -11,7 +11,8 @@
 //! or completed, keeps its definition. Its work goes on, is steered, or is a
 //! new task or a new attempt; an edit that changes or removes it is refused
 //! with its path. The tasks the run started are the ones its journal names a
-//! step of, and those a continuation carried into it.
+//! step of, and those a continuation carried into it. A task runs until the
+//! run went past it, its checks included (`sven_journal::task_states`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,20 +41,17 @@ pub(super) fn started_tasks(
     let Some(steps) = sven_journal::run_steps(entries, Some(run)) else {
         return started;
     };
-    for (step, status) in &steps.steps {
-        let Some(task) = plan.task_of(step) else {
-            continue;
-        };
+    let tasks = sven_journal::task_states(&steps, |step| plan.task_of(step).map(str::to_string));
+    for (task, status) in tasks {
         let now = match status.state {
             StepState::Completed | StepState::Failed => Started::Completed,
             StepState::Running | StepState::WaitingForPerson | StepState::Uncertain => {
                 Started::Running
             }
         };
-        let entry = started.entry(task.to_string()).or_insert(now);
-        if now == Started::Running {
-            *entry = Started::Running;
-        }
+        // A carried task completed in an earlier run, whatever this one's
+        // walk shows of it while it carries it.
+        started.entry(task).or_insert(now);
     }
     started
 }

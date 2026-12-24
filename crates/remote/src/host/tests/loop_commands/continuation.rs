@@ -287,6 +287,14 @@ fn steps_started(entries: &[Entry], run: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether a gate step of `task` of `run` started.
+fn gate_started(entries: &[Entry], run: &str, task: &str) -> bool {
+    entries.iter().any(|e| {
+        matches!(&e.body, Body::StepStarted { run: r, step, primitive, .. }
+            if r == run && primitive == "gate" && step.starts_with(&format!("{task}__")))
+    })
+}
+
 fn refusal(entries: &[Entry], request: &str) -> Option<String> {
     entries.iter().find_map(|e| match &e.body {
         Body::CommandRefused {
@@ -382,15 +390,16 @@ async fn an_edit_of_a_task_the_run_started_is_refused_with_its_path() {
     let task = tokio::spawn(actor.run(inbox));
 
     commands.send(start(id, "r1", REPORT)).await.unwrap();
+    // `write`'s gate started: `collect` completed before it, and `write`
+    // runs until the test releases its gate.
     watch
         .until(|_, e| {
             runs_started(e)
                 .first()
-                .is_some_and(|run| attempts_ended(e, run, 2))
+                .is_some_and(|run| gate_started(e, run, "write"))
         })
         .await;
     let current = digest(REPORT);
-    // `collect` completed, `write` runs.
     commands
         .send(edit_task(
             id,

@@ -274,9 +274,10 @@ impl Tool for HarnessReadTool {
 }
 
 /// Where each task of a run stands, as YAML: the run's id, how it ended (once
-/// it has) and each task's state, from the journal in `dir` alone. A task's
-/// state is that of its compiled step the journal changed last; steps of the
-/// workflow's own success checks are filed under `$success`.
+/// it has) and each task's state, from the journal in `dir` alone. A task runs
+/// until the run went past it, its checks included
+/// (`sven_journal::task_states`); steps of the workflow's own success checks
+/// are filed under `$success`.
 fn run_state(
     bundle: &sven_harness_spec::HarnessBundle,
     dir: &std::path::Path,
@@ -301,19 +302,14 @@ fn run_state(
         .compile()
         .map_err(|e| format!("the document does not compile: {e}"))?
         .plan;
-    let mut tasks: std::collections::BTreeMap<String, sven_journal::StepStatus> =
-        std::collections::BTreeMap::new();
-    for (step, status) in &steps.steps {
-        let task = plan
-            .source_map
-            .get(step)
-            .and_then(|origin| origin.task.clone())
-            .unwrap_or_else(|| "$success".to_string());
-        let newer = tasks.get(&task).is_none_or(|known| known.seq < status.seq);
-        if newer {
-            tasks.insert(task, *status);
-        }
-    }
+    let tasks = sven_journal::task_states(&steps, |step| {
+        Some(
+            plan.source_map
+                .get(step)
+                .and_then(|origin| origin.task.clone())
+                .unwrap_or_else(|| "$success".to_string()),
+        )
+    });
     let view = json!({
         "run": steps.run,
         "ended": steps.ended,
