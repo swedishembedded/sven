@@ -167,15 +167,16 @@ impl Diagnosis {
             stream: true,
             ..CompletionRequest::default()
         };
-        let answer = match sven_turn::complete_text(self.model.as_ref(), request, self.limits).await
-        {
-            Ok(answer) => answer,
-            Err(e) => {
-                return self
-                    .failed(&thread, format!("the model failed: {e:#}"))
-                    .await
-            }
-        };
+        let answer =
+            match sven_turn::complete_text(self.model.as_ref(), request, self.limits.clone()).await
+            {
+                Ok(answer) => answer,
+                Err(e) => {
+                    return self
+                        .failed(&thread, format!("the model failed: {e:#}"))
+                        .await
+                }
+            };
         self.say(&thread, Role::Assistant, sven_sources::redact(&answer))
             .await;
         let found = match prompt::parse(&answer, &snapshot.seen) {
