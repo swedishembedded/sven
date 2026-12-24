@@ -68,6 +68,28 @@ pub struct RewriteFact {
     pub replaced: Option<ReplacedSpan>,
 }
 
+impl From<sven_vocab::RewriteRecord> for RewriteFact {
+    fn from(record: sven_vocab::RewriteRecord) -> Self {
+        Self {
+            segment: record.segment,
+            cause: record.cause,
+            replaced: record.replaced,
+        }
+    }
+}
+
+/// The rewrites a store kept for a thread, as the facts the steps are built
+/// from.
+#[must_use]
+pub fn rewrite_facts(
+    records: Vec<(usize, sven_vocab::RewriteRecord)>,
+) -> Vec<(usize, RewriteFact)> {
+    records
+        .into_iter()
+        .map(|(at, record)| (at, record.into()))
+        .collect()
+}
+
 /// The steps of `facts`. `as_sent` gives a call's raw argument text when the
 /// model's arguments were not valid JSON, so the step keeps and flags it.
 pub fn conversation_steps(

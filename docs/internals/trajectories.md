@@ -155,10 +155,10 @@ name the system texts or tools, and every history rewrite has `kept`, `replaced_
 recorded stays valid; only the strict check refuses it.
 
 What does not rebuild: an image or a sound is digested by its data, which a trajectory does not
-hold, so a request that carried one does not rebuild; a harness run's plan thread and its
-children record each request's digest but not their rewrites, so after a rewrite their requests
-do not rebuild and the strict check refuses them; and an agent whose events were lost has its
-record replaced by the kernel's thread, which drops the rewrites of that run.
+hold, so a request that carried one does not rebuild; and an agent whose events were lost has its
+record replaced by the kernel's thread, which drops the rewrites of that run. A harness run's
+conversations and children keep their rewrites in the conversation store beside its compactions
+(`ThreadStore::record_rewrite`, written when the request is built), so their prompts rebuild too.
 
 ## Every run of an agent keeps its metrics
 

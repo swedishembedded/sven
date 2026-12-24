@@ -33,13 +33,6 @@ turn caps are the run budget. Sven records; applications consume.
 
 ## Not started (outside this release)
 
-- **Served prompts of harness threads.** A harness run's plan thread and its
-  children record each request's prompt digest but not their
-  `context_rewritten` steps, so after a rewrite their prompts do not rebuild
-  and `validate_trajectory_strict` refuses them. Closing it: keep each
-  rewrite (with its `ReplacedSpan`) in the conversation store beside the
-  compactions, at its position in the thread's transcript, and file it in
-  `record_steps` as the agent's export does.
 - `Agent::trajectory()` embedding a run's children (collected by
   `ChildRecords`, exported only by harness runs).
 - File tools rooted in a given directory, so an application can run an agent

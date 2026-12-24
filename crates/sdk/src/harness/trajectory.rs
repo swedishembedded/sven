@@ -38,6 +38,7 @@ struct Conversation {
     reasonings: Vec<(usize, String)>,
     messages: Vec<Message>,
     compactions: Vec<(usize, sven_vocab::CompactionRecord)>,
+    rewrites: Vec<(usize, sven_session_store::record_steps::RewriteFact)>,
     requests: Vec<(usize, sven_vocab::RequestRecord)>,
     /// The tools the conversation's requests offered the model, as sent.
     tools: Vec<sven_model::ToolSchema>,
@@ -49,6 +50,7 @@ struct Conversation {
 pub(super) struct Evidence {
     messages: Vec<Message>,
     compactions: Vec<(usize, sven_vocab::CompactionRecord)>,
+    rewrites: Vec<(usize, sven_session_store::record_steps::RewriteFact)>,
     requests: Vec<(usize, sven_vocab::RequestRecord)>,
     origins: Vec<(usize, String)>,
     reasonings: Vec<(usize, String)>,
@@ -92,6 +94,7 @@ impl Evidence {
         let (
             messages,
             compactions,
+            rewrites,
             requests,
             origins,
             reasonings,
@@ -108,6 +111,9 @@ impl Evidence {
                 (
                     store.transcript(&thread),
                     store.transcript_compactions(&thread),
+                    sven_session_store::record_steps::rewrite_facts(
+                        store.transcript_rewrites(&thread),
+                    ),
                     store.transcript_requests(&thread),
                     store.transcript_origins(&thread),
                     store.transcript_reasonings(&thread),
@@ -143,6 +149,9 @@ impl Evidence {
                                 role,
                                 messages: store.transcript(&thread),
                                 compactions: store.transcript_compactions(&thread),
+                                rewrites: sven_session_store::record_steps::rewrite_facts(
+                                    store.transcript_rewrites(&thread),
+                                ),
                                 requests: store.transcript_requests(&thread),
                                 origins: store.transcript_origins(&thread),
                                 reasonings: store.transcript_reasonings(&thread),
@@ -177,6 +186,7 @@ impl Evidence {
         Self {
             messages,
             compactions,
+            rewrites,
             requests,
             origins,
             reasonings,
@@ -288,7 +298,7 @@ pub(super) fn build_trajectory(
             &sven_session_store::record_steps::ConversationFacts {
                 messages: &evidence.messages,
                 compactions: &evidence.compactions,
-                rewrites: &[],
+                rewrites: &evidence.rewrites,
                 requests: &evidence.requests,
                 origins: &evidence.origins,
                 reasonings: &evidence.reasonings,
@@ -472,7 +482,7 @@ fn conversation_trajectory(
         &sven_session_store::record_steps::ConversationFacts {
             messages: &conversation.messages,
             compactions: &conversation.compactions,
-            rewrites: &[],
+            rewrites: &conversation.rewrites,
             requests: &conversation.requests,
             origins: &conversation.origins,
             reasonings: &conversation.reasonings,

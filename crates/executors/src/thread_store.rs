@@ -22,7 +22,7 @@ use sven_tool_registry::ToolRegistry;
 
 use sven_model::{Message, MessageContent, PromptSections, Role, ToolSchema};
 use sven_turn::prompts::ComposedPrompt;
-use sven_vocab::{CompactionRecord, RequestRecord};
+use sven_vocab::{CompactionRecord, RequestRecord, RewriteRecord};
 
 /// Stable string identifier for a conversation thread (e.g. `"intake"`).
 pub type ThreadId = String;
@@ -78,6 +78,9 @@ pub struct ThreadStore {
     origins: Vec<(ThreadId, usize, String)>,
     /// The thread's transcript length at each entry of `compactions`.
     compaction_positions: Vec<usize>,
+    /// Every request that rewrote what its thread sent before, with the
+    /// thread's transcript length when it was sent, oldest first.
+    rewrites: Vec<(usize, RewriteRecord)>,
     /// Each model request's account, with the thread and the transcript
     /// length when its response was complete (before the response's own
     /// messages were appended).
@@ -467,6 +470,24 @@ impl ThreadStore {
         let position = self.transcript_len(&record.thread);
         self.compaction_positions.push(position);
         self.compactions.push(record);
+    }
+
+    /// Notes that a request on a thread did not extend what the thread sent
+    /// before. Call when the request is built, before its response.
+    pub fn record_rewrite(&mut self, record: RewriteRecord) {
+        let position = self.transcript_len(&record.thread);
+        self.rewrites.push((position, record));
+    }
+
+    /// The requests on `id` that rewrote what was sent before and where in its
+    /// [`transcript`](Self::transcript) each was sent, oldest first.
+    #[must_use]
+    pub fn transcript_rewrites(&self, id: &str) -> Vec<(usize, RewriteRecord)> {
+        self.rewrites
+            .iter()
+            .filter(|(_, record)| record.thread == id)
+            .cloned()
+            .collect()
     }
 
     /// Every message ever appended to `id`, in order, whatever a compaction

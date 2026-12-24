@@ -487,6 +487,23 @@ pub struct CompactionRecord {
     pub turn: u32,
 }
 
+/// A request that did not extend what its thread sent before, kept where a
+/// lagging or dropped event stream cannot lose it: the same facts as
+/// [`SessionEvent::ContextRewritten`], with the thread they belong to.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RewriteRecord {
+    /// The conversation thread whose request rewrote.
+    pub thread: String,
+    /// The segment the request opened.
+    pub segment: u32,
+    /// What was rewritten.
+    pub cause: ContextRewrite,
+    /// What the history kept and what replaced the rest, when the history is
+    /// what did not extend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced: Option<served_prompt::ReplacedSpan>,
+}
+
 /// Information about a connected peer (node proxy / list_peers).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PeerInfo {

@@ -82,6 +82,8 @@ pub(crate) fn record_child(
             let messages = store.transcript(thread);
             let compactions = store.transcript_compactions(thread);
             let requests = store.transcript_requests(thread);
+            let rewrites =
+                sven_session_store::record_steps::rewrite_facts(store.transcript_rewrites(thread));
             let mut agent = sven_session_store::default_agent_profile();
             agent.model_name = Some(model.to_string());
             let mut trajectory =
@@ -95,7 +97,7 @@ pub(crate) fn record_child(
                 &ConversationFacts {
                     messages: &messages,
                     compactions: &compactions,
-                    rewrites: &[],
+                    rewrites: &rewrites,
                     requests: &requests,
                     gate_decisions: &gate_decisions,
                     memory_retrievals: store.memory_retrievals(),

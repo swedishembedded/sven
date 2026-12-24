@@ -11,6 +11,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- A harness run's conversations and its children record the rewrites of their requests (a compaction's `kept`,
+  `replaced_sha256` and `replacement`), kept in the conversation store beside the compactions, so their served prompts
+  rebuild and `atif::validate_trajectory_strict` accepts them.
 - Every saved session and every SDK trajectory records the revision its directory held when it started
   (`extra.sven.workspace_revision`: the repository's HEAD commit and whether the working tree differed), read from git
   with a timeout; none outside a git repository.

@@ -553,6 +553,17 @@ impl EffectExecutor for TurnExecutor {
         let (tx, mut rx) = mpsc::channel::<UiEvent>(256);
         let observed = self.segments.observe(&thread_id, &messages, &tool_schemas);
         if let Some((segment, cause, replaced)) = observed.rewrite {
+            // Kept in the store too, beside the compactions: a conversation
+            // that is exported from its store (a harness thread, a child)
+            // rebuilds its served prompts from it.
+            if let Ok(mut store) = self.store.lock() {
+                store.record_rewrite(sven_vocab::RewriteRecord {
+                    thread: thread_id.clone(),
+                    segment,
+                    cause,
+                    replaced: replaced.clone(),
+                });
+            }
             obs.emit(UiEvent::ContextRewritten {
                 segment,
                 cause,
