@@ -54,7 +54,7 @@ Recall builds on these ids.
 | `step_started` | `run`, `step`, `primitive`, `item`, `attempt`, `environment` (`id`, `working_dir`), `repositories` |
 | `attempt_ended` | `run`, `step`, `outcome` (`completed`, `failed`, `retried`), `item`, `call_id`, `duration_ms`, `reason`, `repositories` |
 | `gate_verdict` | `run`, `step`, `passed`, `gate`, `exit_code` |
-| `run_progress` | `run`, `event`: any other harness event, as `HarnessEvent` spells it |
+| `run_progress` | `run`, `event`: any other harness event, as `HarnessEvent` spells it; an event of a later release reads as `HarnessEvent::Unknown`, so the entry stays readable |
 | `context_transition` | `segment` (the one that opens), `cause` (`compaction` with its strategy and token counts, or `rewrite` of `system`, `tools` or `history`), `summary`, `refs` (entry ids) |
 
 A compaction is a `context_transition` that closes its segment and opens the

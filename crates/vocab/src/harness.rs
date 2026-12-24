@@ -270,6 +270,10 @@ pub enum HarnessEvent {
         /// Who answered, when the host said.
         by: Option<String>,
     },
+    /// An event a later release adds: read, so the record it is in stays
+    /// readable, and otherwise ignored.
+    #[serde(other)]
+    Unknown,
 }
 
 /// The name of the internal signal that carries a [`GoalControl`] to a run
@@ -499,6 +503,7 @@ impl std::fmt::Display for HarnessEvent {
                 verdict.as_str(),
                 by.as_deref().unwrap_or("a person")
             ),
+            Self::Unknown => write!(f, "an event of a later release"),
         }
     }
 }

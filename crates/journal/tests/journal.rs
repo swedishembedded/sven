@@ -241,6 +241,36 @@ fn a_kind_of_a_later_release_is_skipped_and_this_releases_entries_read_as_record
     );
 }
 
+/// A run's progress of a kind a later release adds (a harness event this
+/// release does not know) reads as progress of an unknown event, not as a
+/// damaged journal, and the entries after it are read.
+#[test]
+fn a_harness_event_of_a_later_release_is_progress_of_an_unknown_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let conversation_dir = dir.path().join(CONVERSATION);
+    std::fs::create_dir_all(&conversation_dir).unwrap();
+    let lines = [
+        r#"{"conversation":"0b5f3c2e-1d4a-4e8b-9f10-2a3b4c5d6e7f","thread":"main","seq":1,"writer":{"kind":"host","id":"r1"},"at_ms":5,"body":{"kind":"run_progress","run":"run-1","event":{"event":"hologram_projected","angle":42}}}"#,
+        r#"{"conversation":"0b5f3c2e-1d4a-4e8b-9f10-2a3b4c5d6e7f","thread":"main","seq":2,"writer":{"kind":"host","id":"r1"},"at_ms":6,"body":{"kind":"message","role":"user","content":{"form":"inline","text":"hi"}}}"#,
+    ];
+    std::fs::write(
+        conversation_dir.join("journal.jsonl"),
+        lines.join("\n") + "\n",
+    )
+    .unwrap();
+
+    let entries = read(dir.path(), CONVERSATION).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(
+        entries[0].body,
+        Body::RunProgress {
+            run: "run-1".into(),
+            event: sven_vocab::HarnessEvent::Unknown,
+        }
+    );
+    assert_eq!(rendered(dir.path()), ["User: hi"]);
+}
+
 #[test]
 fn large_content_is_stored_once_by_digest_and_referenced() {
     let dir = tempfile::tempdir().unwrap();
