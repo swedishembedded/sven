@@ -5747,6 +5747,7 @@ dependencies = [
  "sven-bootstrap",
  "sven-config",
  "sven-control",
+ "sven-diagnostics",
  "sven-executors",
  "sven-frontend",
  "sven-hsm",

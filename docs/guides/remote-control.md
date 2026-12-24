@@ -674,6 +674,15 @@ server holds the same one record:
 
 Losing the server never stops a turn or a run.
 
+## Diagnostic reports
+
+A host started with `diagnostics.mode: automatic` says `diagnostics` among its
+capabilities and sends each conversation's bug report to the server
+(`GET`/`PUT <control>/conversations/<id>/diagnostic-report`). It reads the
+server's setting first and analyses nothing while it is `off` or the server
+answers `404 feature_off`. The request, its retry and refusal rules are in
+[diagnostic reports](diagnostics.md).
+
 ## Loops
 
 A host that says `loops` runs a conversation's loop (a harness document,

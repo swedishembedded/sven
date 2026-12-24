@@ -492,6 +492,14 @@ pub fn conversation_doc_endpoint(id: Uuid) -> String {
     format!("conversations/{id}/doc")
 }
 
+/// The conversation `id`'s diagnostic report on the server (capability
+/// `diagnostics`): `GET` says what the person wants done with reports and
+/// what the server holds, `PUT` takes the findings of one analysis.
+#[must_use]
+pub fn conversation_diagnostic_report_endpoint(id: Uuid) -> String {
+    format!("conversations/{id}/diagnostic-report")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

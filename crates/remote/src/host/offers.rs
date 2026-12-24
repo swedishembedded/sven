@@ -41,5 +41,8 @@ pub(super) fn host_offers(options: &HostOptions) -> sven_control::HostOffers {
         // The interactive clients of a person's own computer report their
         // presence with its sign-in; no other host has any.
         presence: options.client == ClientKind::Machine,
+        // Only a host whose person lets reports go out (`automatic`).
+        diagnostics: options.config.diagnostics.mode
+            == sven_diagnostics::DiagnosticsMode::Automatic,
     }
 }

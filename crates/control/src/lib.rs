@@ -1169,10 +1169,11 @@ mod tests {
             preview: true,
             usage: true,
             presence: true,
+            diagnostics: true,
         };
         assert_eq!(
             host_capabilities(all),
-            "ask-every-tool,cancel-tool,goal-unlimited,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
+            "ask-every-tool,cancel-tool,diagnostics,goal-unlimited,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,

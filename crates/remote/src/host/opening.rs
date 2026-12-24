@@ -115,6 +115,13 @@ impl SessionActor {
             self.events_tx.clone(),
         );
         options.journal = self.journal().await;
+        // Reports go to the server only when the person lets them
+        // (`automatic`); the server's own setting still decides each one.
+        if config.diagnostics.mode == sven_diagnostics::DiagnosticsMode::Automatic {
+            options.diagnostics_submitter = Some(Arc::new(
+                crate::client::ConversationReports::new(self.context.client.clone(), self.id),
+            ));
+        }
         // A tool that asks first asks the person at the server.
         options.permission_requester = Some(Arc::new(RemoteApprovals {
             session_id: self.id,

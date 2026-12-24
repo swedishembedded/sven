@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 mod conversation;
 mod conversations;
+mod diagnostics;
 mod discovery;
 mod environment;
 mod errors;
@@ -22,6 +23,7 @@ mod manage;
 pub(crate) mod presence;
 mod upload;
 
+pub use diagnostics::ConversationReports;
 pub use discovery::{discover, normalize_server};
 pub(crate) use discovery::{discover_once, ensure_on_server, http, Discovery};
 pub use errors::{

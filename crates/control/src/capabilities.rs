@@ -49,6 +49,11 @@ pub const TERMINAL_CAPABILITY: &str = "terminal";
 pub const PREVIEW_CAPABILITY: &str = "preview";
 /// What a host that reports its machine's load adds to [`HOST_CAPABILITIES`].
 pub const USAGE_CAPABILITY: &str = "usage-report";
+/// What a host that sends a conversation's diagnostic report to its server
+/// adds to [`HOST_CAPABILITIES`]: it reads and writes
+/// [`remote::conversation_diagnostic_report_endpoint`](crate::remote::conversation_diagnostic_report_endpoint)
+/// (`docs/guides/diagnostics.md`).
+pub const DIAGNOSTICS_CAPABILITY: &str = "diagnostics";
 
 /// Among [`HOST_CAPABILITIES`]: the host numbers its conversations' journals
 /// (`sven-journal`) and keeps them with the server at
@@ -69,6 +74,8 @@ pub struct HostOffers {
     /// Its interactive clients report presence
     /// ([`crate::presence::PRESENCE_CAPABILITY`]).
     pub presence: bool,
+    /// Diagnostic reports of its conversations ([`DIAGNOSTICS_CAPABILITY`]).
+    pub diagnostics: bool,
 }
 
 /// The value of [`HOST_CAPABILITIES_HEADER`] for a host, alphabetical.
@@ -82,6 +89,9 @@ pub fn host_capabilities(offers: HostOffers) -> String {
     }
     if offers.usage {
         all.push(USAGE_CAPABILITY);
+    }
+    if offers.diagnostics {
+        all.push(DIAGNOSTICS_CAPABILITY);
     }
     if offers.presence {
         all.push(crate::presence::PRESENCE_CAPABILITY);
