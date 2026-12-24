@@ -602,6 +602,7 @@ impl Tool for TaskTool {
                 handle_id: handle_id.clone(),
                 description: description.clone(),
                 prompt: prompt.clone(),
+                workdir: Some(workdir.clone()),
             })
             .await;
 

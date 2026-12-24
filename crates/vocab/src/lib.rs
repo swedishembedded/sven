@@ -802,6 +802,11 @@ pub enum SessionEvent {
         description: String,
         /// Full prompt sent to the subagent; shown as the first user message.
         prompt: String,
+        /// The directory the subagent works in, when it has one of its own
+        /// (a recorded session names the revision it held). Omitted from the
+        /// wire when unknown, so an older reader ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workdir: Option<std::path::PathBuf>,
     },
     /// A structured event streamed from a running subagent.
     SubagentEvent {

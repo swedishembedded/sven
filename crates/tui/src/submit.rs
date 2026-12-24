@@ -1148,6 +1148,7 @@ mod submit_integration_tests {
                 handle_id: "buf_0001".into(),
                 description: "look around".into(),
                 prompt: "look".into(),
+                workdir: None,
             },
         )
         .await;

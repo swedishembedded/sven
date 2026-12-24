@@ -78,9 +78,33 @@ pub(super) struct SubagentChildState {
     /// text a turn boundary flushes leaves `text_buf` empty, so the buffer
     /// alone cannot say whether the reported final text is already recorded.
     produced_text: bool,
+    /// The directory the child works in and what it held when the child
+    /// started, when the parent said where the child runs.
+    workdir: Option<(
+        std::path::PathBuf,
+        Option<sven_workspace::WorkspaceRevision>,
+    )>,
 }
 
 impl SubagentChildState {
+    /// A child that has just been started with `prompt` in `workdir`: the
+    /// revision the directory held is read now, before the child acts in it.
+    fn start(prompt: &str, workdir: Option<&std::path::Path>) -> Self {
+        let mut assembler = StepAssembler::new();
+        if !prompt.is_empty() {
+            assembler.push_message(&Message::user(prompt));
+        }
+        Self {
+            trajectory_id: trace_session::new_session_id(),
+            assembler,
+            text_buf: String::new(),
+            thinking_buf: String::new(),
+            produced_text: false,
+            workdir: workdir
+                .map(|dir| (dir.to_path_buf(), sven_workspace::workspace_revision(dir))),
+        }
+    }
+
     /// Fold the buffered thinking and text into the child's assembler.
     fn flush_buffered(&mut self) {
         if !self.thinking_buf.is_empty() {
@@ -466,24 +490,14 @@ pub(super) fn handle_event(event: AgentEvent, s: &mut StepState<'_>) {
             handle_id,
             description,
             prompt,
+            workdir,
         } => {
             write_stderr(&format!(
                 "[sven:subagent:started] call_id=\"{call_id}\" handle_id=\"{handle_id}\" description={description:?}"
             ));
-            let trajectory_id = trace_session::new_session_id();
-            let mut child_assembler = StepAssembler::new();
-            if !prompt.is_empty() {
-                child_assembler.push_message(&Message::user(&prompt));
-            }
             subagent_children.insert(
                 handle_id,
-                SubagentChildState {
-                    trajectory_id,
-                    assembler: child_assembler,
-                    text_buf: String::new(),
-                    thinking_buf: String::new(),
-                    produced_text: false,
-                },
+                SubagentChildState::start(&prompt, workdir.as_deref()),
             );
         }
         AgentEvent::SubagentEvent {
@@ -696,6 +710,7 @@ fn finalize_subagent_child(
         text_buf,
         thinking_buf,
         produced_text,
+        workdir,
     } = child;
 
     if !thinking_buf.is_empty() {
@@ -726,6 +741,19 @@ fn finalize_subagent_child(
     );
     child_trajectory.trajectory_id = Some(trajectory_id.clone());
     child_trajectory.steps = assembler.finish();
+    if let Some((directory, revision)) = &workdir {
+        sven_session_store::working_directory::record_working_directory(
+            &mut child_trajectory,
+            directory,
+        );
+        if let Some(revision) = revision {
+            sven_session_store::working_directory::record_workspace_revision(
+                &mut child_trajectory,
+                &revision.head,
+                revision.dirty,
+            );
+        }
+    }
 
     parent_assembler.push_subagent_embedded(Some(call_id), &trajectory_id, None);
     completed_subagents.push(child_trajectory);
@@ -740,14 +768,9 @@ mod tests {
     use super::*;
 
     fn child_with_prompt(prompt: &str) -> SubagentChildState {
-        let mut assembler = StepAssembler::new();
-        assembler.push_message(&Message::user(prompt));
         SubagentChildState {
             trajectory_id: "child".into(),
-            assembler,
-            text_buf: String::new(),
-            thinking_buf: String::new(),
-            produced_text: false,
+            ..SubagentChildState::start(prompt, None)
         }
     }
 
@@ -851,6 +874,65 @@ mod tests {
         assert_eq!(
             result.extra.as_ref().unwrap()["sven"]["raw_output"],
             "the whole output"
+        );
+    }
+
+    #[test]
+    fn a_subagent_records_the_revision_its_directory_held_when_it_started() {
+        let repository = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .current_dir(repository.path())
+                .output()
+                .expect("git runs");
+            assert!(output.status.success(), "git {args:?}");
+            String::from_utf8(output.stdout).unwrap().trim().to_string()
+        };
+        git(&["init", "-q"]);
+        std::fs::write(repository.path().join("f"), "x").unwrap();
+        git(&["add", "f"]);
+        git(&["commit", "-q", "-m", "c"]);
+        let head = git(&["rev-parse", "HEAD"]);
+
+        let child = SubagentChildState::start("ping", Some(repository.path()));
+        let mut parent = StepAssembler::new();
+        let mut completed = Vec::new();
+        finalize_subagent_child(
+            "c",
+            "h",
+            child,
+            Some("pong".into()),
+            None,
+            &mut parent,
+            &mut completed,
+        );
+        let trajectory = &completed[0];
+        assert_eq!(
+            sven_session_store::working_directory::workspace_revision(trajectory),
+            Some((head, false))
+        );
+        assert!(trajectory
+            .extra
+            .as_ref()
+            .is_some_and(|e| e["sven"]["working_directory"].is_string()));
+
+        let outside = tempfile::tempdir().unwrap();
+        let mut completed = Vec::new();
+        finalize_subagent_child(
+            "c",
+            "h",
+            SubagentChildState::start("ping", Some(outside.path())),
+            Some("pong".into()),
+            None,
+            &mut parent,
+            &mut completed,
+        );
+        assert_eq!(
+            sven_session_store::working_directory::workspace_revision(&completed[0]),
+            None,
+            "a directory outside a repository has no revision"
         );
     }
 

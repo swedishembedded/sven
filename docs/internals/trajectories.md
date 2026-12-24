@@ -121,8 +121,11 @@ timeout and a cap on what is read (`sven_workspace::workspace_revision`), never 
 tree, and taken once: by the SDK at an agent's first run (kept in its saved state), by the
 terminal when a session is created, by the headless runner when it starts (a continued trace
 keeps the one it loaded). A directory outside a git repository, a repository without a commit
-or a git that does not answer records none; nothing is guessed. A harness run's trajectory and a
-subagent's session record none.
+or a git that does not answer records none; nothing is guessed. A harness run reads it when `execute` starts, before a task acts (a resumed run reads what
+its directory holds then), and a `task` sub-agent's session in a headless trajectory reads it when the
+parent is told the sub-agent started, from the directory the sub-agent works in (also recorded as its
+`working_directory`; a worktree-isolated child names its worktree). Children a harness run starts share
+the run's directory and record neither.
 
 ## The prompt each request was served
 

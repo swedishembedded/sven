@@ -499,6 +499,7 @@ impl App {
                 description,
                 handle_id,
                 prompt,
+                ..
             } => {
                 let parent_id = session_id.clone();
                 let mut entry = crate::app::session_manager::SessionEntry::new_subagent(

@@ -45,6 +45,9 @@ pub enum ToolEvent {
         description: String,
         /// Full prompt text sent to the subagent; shown as the first user message.
         prompt: String,
+        /// The directory the subagent works in (a recorded session names the
+        /// revision it held).
+        workdir: Option<std::path::PathBuf>,
     },
     /// A structured event from a running subagent, streamed over ACP.
     /// The TUI uses these to build a proper conversation view for the subagent session.

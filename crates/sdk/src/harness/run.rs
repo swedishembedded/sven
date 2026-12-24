@@ -81,6 +81,9 @@ pub struct HarnessRun {
     pub(super) evidence: Option<Evidence>,
     /// The directory this run works in, when it is not the engine's.
     pub(super) workspace: Option<sven_tool_api::PathScope>,
+    /// What the run's directory held when [`Self::execute`] began, before any
+    /// task acted in it.
+    pub(super) workspace_revision: Option<sven_workspace::WorkspaceRevision>,
     /// Told of a checkpoint whenever a `for_each` item has completed.
     item_checkpoint: Option<ItemCheckpointSink>,
     publication: Option<PublicationSink>,
@@ -170,6 +173,7 @@ impl HarnessRun {
             recorder: None,
             evidence: None,
             workspace: None,
+            workspace_revision: None,
             item_checkpoint: None,
             publication: None,
             item_conversations: None,
@@ -319,6 +323,9 @@ impl HarnessRun {
             ));
         }
         self.executed = true;
+        self.workspace_revision = self
+            .working_directory()
+            .and_then(|dir| sven_workspace::workspace_revision(&dir));
         let mut resumed = self.restored.take();
 
         // A project root is discovered from the way the CLI discovers its

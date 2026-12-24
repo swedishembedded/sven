@@ -55,6 +55,7 @@ async fn spawn(app: &mut App, handle: &str, description: &str) {
             handle_id: handle.into(),
             description: description.into(),
             prompt: format!("please {description}"),
+            workdir: None,
         },
     )
     .await;

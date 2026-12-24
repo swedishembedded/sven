@@ -20,7 +20,7 @@ cost, per-tool
 wall time, and replies kept exactly as they arrived
 (`SampledReply`, `ContextRewritten{segment, cause}`), observation results as the
 model was shown them with failures marked, the directory each session
-worked in and the revision it held, and the digest of the prompt each request was served with what
+(a harness run's and a `task` sub-agent's included) worked in and the revision it held, and the digest of the prompt each request was served with what
 rebuilds it (an opt-in strict validator checks it). Completion-token and
 turn caps are the run budget. Sven records; applications consume.
 
@@ -33,12 +33,19 @@ turn caps are the run budget. Sven records; applications consume.
 
 ## Not started (outside this release)
 
-- `Agent::trajectory()` embedding a run's children (collected by
-  `ChildRecords`, exported only by harness runs).
+- `Agent::trajectory()` embedding children: nothing to embed yet. A child is collected
+  (`ChildRecords`) only where the kernel services `InstantiateSubmachine`, which the harness machine
+  emits and the agent machine never does, and an `Agent`'s sessions register no harness documents.
+  An agent's `task` sub-agents are ACP processes, recorded by the headless runner. Revisit when an
+  agent mode can delegate to harness children.
 - File tools rooted in a given directory, so an application can run an agent
   against a copy of a repository without a sandbox shell.
 - **RS-S2** Shortcut telemetry as facts: per tool call, paths read or written
   that match host-given patterns, commands naming a version-control
-  directory, network attempts.
+  directory, network attempts. Not specified enough to build: the ledger names no
+  pattern syntax or host interface, no rule for finding paths inside a shell command, and no
+  definition of a network attempt (a refused call, a socket, a tool that fetches). Needs the
+  consuming application's field list first.
 - **CL-S4** An opaque session token passed to a model provider that keeps
-  per-session state, absent from prompts and logs.
+  per-session state, absent from prompts and logs. Not specified enough to build: no provider
+  that keeps such state, wire field, token lifetime or redaction rule is named.

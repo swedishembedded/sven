@@ -239,6 +239,7 @@ fn sub_agents_and_waits_for_the_person_are_reported() {
         handle_id: "h1".into(),
         description: "d".into(),
         prompt: "p".into(),
+        workdir: None,
     });
     let mut all = feed(
         &mut tracker,

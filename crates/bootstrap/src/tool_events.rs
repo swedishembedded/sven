@@ -16,11 +16,11 @@ use tokio::sync::mpsc;
 /// # Why this exists
 ///
 /// Tools report side-band state changes through
-/// `sven_tool_api::events::ToolEvent` — `TodoTool` (todo list updates),
+/// `sven_tool_api::events::ToolEvent` - `TodoTool` (todo list updates),
 /// `TaskTool` (`SubagentStarted`/`SubagentEvent`), `SystemTool`
 /// (`ModeChanged`). `TurnExecutor` only reads the kernel's own `UiEvent`
 /// observation plane, so without this forwarder those events would reach no
-/// surface (TUI, CI, ACP, SDK) — `RuntimeBuilder` is the one assembly point
+/// surface (TUI, CI, ACP, SDK) - `RuntimeBuilder` is the one assembly point
 /// every one of them goes through.
 ///
 /// This function re-threads the side channel onto the observation plane,
@@ -30,7 +30,7 @@ use tokio::sync::mpsc;
 /// value).
 ///
 /// `ToolEvent::McpServerAdded`/`McpServerRemoved` are deliberately **not**
-/// forwarded — they are registry mutations (add/remove a tool from the live
+/// forwarded - they are registry mutations (add/remove a tool from the live
 /// `ToolRegistry`), not renderable observations, and have no `UiEvent`
 /// counterpart.
 pub(crate) fn spawn_tool_event_forwarder(
@@ -72,11 +72,13 @@ pub(crate) fn spawn_tool_event_forwarder(
                     handle_id,
                     description,
                     prompt,
+                    workdir,
                 } => UiEvent::SubagentStarted {
                     call_id,
                     handle_id,
                     description,
                     prompt,
+                    workdir,
                 },
                 ToolEvent::SubagentEvent {
                     call_id,
@@ -88,7 +90,7 @@ pub(crate) fn spawn_tool_event_forwarder(
                     update,
                 },
                 ToolEvent::Notice(text) => UiEvent::Warning(text),
-                // No `UiEvent` counterpart — see the doc comment above.
+                // No `UiEvent` counterpart - see the doc comment above.
                 ToolEvent::McpServerAdded(_) | ToolEvent::McpServerRemoved(_) => continue,
             };
             obs.emit(ui_event);

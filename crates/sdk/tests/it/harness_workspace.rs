@@ -77,3 +77,64 @@ async fn a_workspace_that_is_not_a_directory_is_refused_before_the_run() {
     let refused = run.in_workspace("/no/such/directory/anywhere").err();
     assert!(refused.is_some_and(|e| e.to_string().contains("not usable")));
 }
+
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "git {args:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+/// Two runs in one directory at different revisions are told apart: the
+/// run's trajectory records the commit the repository's HEAD named when the
+/// run started and whether the tree differed from it, read once, so what the
+/// run itself changes does not move it.
+#[tokio::test]
+async fn a_run_s_trajectory_names_the_revision_its_workspace_held_when_it_started() {
+    let engine = Engine::builder()
+        .model_provider(Arc::new(ScriptedMockProvider::always_text("done")) as Arc<_>)
+        .build()
+        .expect("an engine builds");
+    let harness = engine.load_harness_from_str(WORKFLOW).expect("loads");
+
+    let repository = tempfile::tempdir().unwrap();
+    git(repository.path(), &["init", "-q"]);
+    std::fs::write(repository.path().join("f"), "x").unwrap();
+    git(repository.path(), &["add", "f"]);
+    git(repository.path(), &["commit", "-q", "-m", "c"]);
+    let head = git(repository.path(), &["rev-parse", "HEAD"]);
+    std::fs::write(repository.path().join("f"), "edited").unwrap();
+    let mut run = harness
+        .start(json!({}))
+        .expect("starts")
+        .in_workspace(repository.path())
+        .expect("a directory");
+    tokio::time::timeout(Duration::from_secs(30), run.execute(RunOptions::new()))
+        .await
+        .expect("the run ends")
+        .expect("an outcome");
+    assert_eq!(
+        sven_session_store::working_directory::workspace_revision(&run.trajectory().unwrap()),
+        Some((head, true))
+    );
+
+    let plain = tempfile::tempdir().unwrap();
+    let mut run = harness
+        .start(json!({}))
+        .expect("starts")
+        .in_workspace(plain.path())
+        .expect("a directory");
+    tokio::time::timeout(Duration::from_secs(30), run.execute(RunOptions::new()))
+        .await
+        .expect("the run ends")
+        .expect("an outcome");
+    assert_eq!(
+        sven_session_store::working_directory::workspace_revision(&run.trajectory().unwrap()),
+        None,
+        "a directory outside a repository has no revision, never a made-up one"
+    );
+}

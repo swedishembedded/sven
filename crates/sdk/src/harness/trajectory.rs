@@ -235,12 +235,19 @@ impl HarnessRun {
                 &directory,
             );
         }
+        if let Some(revision) = &self.workspace_revision {
+            sven_session_store::working_directory::record_workspace_revision(
+                &mut trajectory,
+                &revision.head,
+                revision.dirty,
+            );
+        }
         Some((trajectory, images))
     }
 
     /// The directory the run's tools are rooted in: its own workspace, else
     /// the engine's.
-    fn working_directory(&self) -> Option<std::path::PathBuf> {
+    pub(super) fn working_directory(&self) -> Option<std::path::PathBuf> {
         match self
             .workspace
             .as_ref()

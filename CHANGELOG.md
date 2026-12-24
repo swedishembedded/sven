@@ -11,6 +11,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- A harness run's trajectory and a `task` sub-agent's trajectory in a headless run record the revision their directory
+  held when they started (`extra.sven.workspace_revision`), and a sub-agent its `working_directory`; the session event
+  `SubagentStarted` carries the directory (`workdir`, omitted when unknown).
 - A `task` sub-agent's observations in a headless trajectory are what its model was shown: `sven acp serve` sends a
   `tool_call_update` with `_meta` `sven.result_shown` before each call finishes (an editor that does not read it sees an
   update with no fields), and the parent folds it into the child's trajectory as it does its own results.
