@@ -20,7 +20,6 @@ use std::time::Duration;
 
 use serde_json::json;
 use sven_model::{MessageContent, ResponseEvent, Role};
-use sven_model_mock::CallbackProvider;
 use sven_sdk::journal::{Body, Journal, RunConclusion, Writer};
 use sven_sdk::{
     CallError, Engine, Harness, HarnessCheckpoint, HarnessRun, HarnessSteering, RunOptions,
@@ -43,12 +42,39 @@ outputs:
   report: { type: string, value: "{{ tasks.report.output }}" }
 "#;
 
+/// A model that answers each request as its function says, or never.
+struct Answers(
+    Arc<dyn Fn(sven_model::CompletionRequest) -> Option<Vec<ResponseEvent>> + Send + Sync>,
+);
+
+#[async_trait::async_trait]
+impl sven_model::ModelProvider for Answers {
+    fn name(&self) -> &str {
+        "answers"
+    }
+
+    fn model_name(&self) -> &str {
+        "answers"
+    }
+
+    async fn complete(
+        &self,
+        request: sven_model::CompletionRequest,
+    ) -> anyhow::Result<sven_model::ResponseStream> {
+        match (self.0)(request) {
+            Some(events) => Ok(Box::pin(futures::stream::iter(events.into_iter().map(Ok)))),
+            None => Ok(Box::pin(futures::stream::pending())),
+        }
+    }
+}
+
 /// Every prompt the model was sent, and the run to tell when `build` is
 /// asked.
 #[derive(Clone, Default)]
 struct Script {
     asked: Arc<Mutex<Vec<String>>>,
     supersede_at_build: Arc<Mutex<Option<HarnessSteering>>>,
+    suspend_at_report: Arc<Mutex<Option<sven_sdk::CancelToken>>>,
     journal: Arc<Mutex<Option<Journal>>>,
 }
 
@@ -56,7 +82,7 @@ impl Script {
     fn engine(&self) -> Engine {
         let script = self.clone();
         Engine::builder()
-            .model_provider(Arc::new(CallbackProvider::new(move |request| {
+            .model_provider(Arc::new(Answers(Arc::new(move |request| {
                 let last = request
                     .messages
                     .iter()
@@ -72,10 +98,18 @@ impl Script {
                         assert!(steering.supersede(), "the run takes the change");
                     }
                 }
+                script.asked.lock().unwrap().push(last.clone());
+                if last.starts_with("Report") {
+                    if let Some(stop) = script.suspend_at_report.lock().unwrap().take() {
+                        // Suspends the run and never answers: it cannot finish
+                        // the turn before it sees the suspension.
+                        stop.cancel();
+                        return None;
+                    }
+                }
                 let answer = format!("answer to: {last}");
-                script.asked.lock().unwrap().push(last);
-                vec![ResponseEvent::TextDelta(answer), ResponseEvent::Done]
-            })) as Arc<_>)
+                Some(vec![ResponseEvent::TextDelta(answer), ResponseEvent::Done])
+            }))) as Arc<_>)
             .build()
             .expect("an engine builds")
     }
@@ -256,4 +290,41 @@ async fn a_start_without_a_continuation_is_a_clean_run() {
     let outcome = execute(&mut run).await;
     assert!(carried(&outcome.trace).is_empty());
     assert_eq!(script.asked().len(), 3, "every task runs");
+}
+
+/// A host that keeps the latest checkpoint a run hands over resumes a run
+/// that was killed from there: finished tasks are not asked again.
+#[tokio::test]
+async fn the_latest_step_checkpoint_resumes_a_killed_run_past_its_finished_tasks() {
+    let script = Script::default();
+    let harness = script.engine().load_harness_from_str(V1).unwrap();
+    let latest: Arc<Mutex<Option<HarnessCheckpoint>>> = Arc::default();
+    let sink = Arc::clone(&latest);
+    let mut run = harness
+        .start(json!({}))
+        .unwrap()
+        .on_checkpoint(move |checkpoint| *sink.lock().unwrap() = Some(checkpoint));
+    // The run is suspended as `report` is asked: what the host kept by then
+    // is all a killed host would have.
+    let stop = sven_sdk::CancelToken::new();
+    *script.suspend_at_report.lock().unwrap() = Some(stop.clone());
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        run.execute(RunOptions::new().suspend_on(stop)),
+    )
+    .await
+    .expect("the run stops")
+    .expect("an outcome");
+    let kept = latest.lock().unwrap().clone().expect("steps were kept");
+    script.asked();
+
+    let mut resumed = harness.resume(kept).expect("it resumes");
+    let outcome = execute(&mut resumed).await;
+
+    assert!(outcome.result.is_some(), "{:?}", outcome.trace.last());
+    assert_eq!(
+        script.asked(),
+        ["Report v1."],
+        "plan and build were finished when the step was kept"
+    );
 }

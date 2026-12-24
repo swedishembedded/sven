@@ -1120,6 +1120,7 @@ assert_eq!(replay.trace, outcome.trace);
 | `HarnessRun::{events, subscribe_trace, run_id, checkpoint, with_recording, recording, trajectory, conversations}` | observation and export |
 | `HarnessRun::on_item_checkpoint(sink)` | an `ItemCheckpoint` (task, item, checkpoint) each time a `for_each` item finishes |
 | `HarnessRun::on_item_conversations(sink)` | the conversations that changed (`ConversationUpdate`: index, name, trajectory) each time a loop item finishes |
+| `HarnessRun::on_checkpoint(sink)` | the run as it rests at every step boundary (a step began or finished, a task became uncertain, a wait for a person, a supersede); keep the latest and a killed run resumes from it |
 | `HarnessRun::{with_scratchpad, scratchpad}` | choose the run's private directory; read it once the run executed |
 | `HarnessRun::with_artifact_resolver(resolver)` | resolve the run's `artifact` inputs through an `ArtifactResolver` (`ArtifactDirectory::new(dir)`: versions are files named by their id); see [Artifact values](#the-language) |
 | `HarnessRun::steering()` | a `HarnessSteering` whose `steer(text)` hands a person's message to the run while it executes ([Steering](#agent-steps)) and `answer(gate, &PersonAnswer)` a person's verdict at a person gate; `false` when it is not executing or its queue is full |

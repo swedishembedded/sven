@@ -18,7 +18,9 @@ use sven_hsm::Snapshot;
 use sven_vocab::{HarnessEvent, SessionEvent};
 use tokio::sync::broadcast;
 
-use super::handoff::{check_input_files, ItemCheckpointSink, Keepers, PublicationSink};
+use super::handoff::{
+    check_input_files, ItemCheckpointSink, Keepers, PublicationSink, StepCheckpointSink,
+};
 use super::live_trajectory;
 pub use super::outcome::{HarnessFailure, HarnessOutcome};
 use super::record::{start_checkpoint, Recorder};
@@ -87,6 +89,7 @@ pub struct HarnessRun {
     pub(super) artifact_publisher: Option<Arc<dyn super::ArtifactPublisher>>,
     /// The first publication the publisher refused.
     pub(super) publish_failure: super::artifact_store::Failure,
+    pub(super) step_checkpoint: Option<StepCheckpointSink>,
     /// Told of the conversations that changed whenever an item has finished.
     pub(super) item_conversations: Option<live_trajectory::ConversationSink>,
     /// Whether the trajectory file a gate reads outlives the run.
@@ -186,6 +189,7 @@ impl HarnessRun {
             publication: None,
             artifact_publisher: None,
             publish_failure: super::artifact_store::Failure::default(),
+            step_checkpoint: None,
             item_conversations: None,
             keep_trajectory_file: false,
             scratchpad_choice: None,
@@ -494,6 +498,7 @@ impl HarnessRun {
                     journal: self.journal.clone(),
                 })
             }),
+            step_checkpoint: self.step_checkpoint.clone(),
             spent: Arc::clone(&self.spent),
         };
         // The journal's barrier first: a checkpoint never covers an entry

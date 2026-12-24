@@ -26,7 +26,6 @@ use sven_harness_runtime::{TraceRecord, RUN_STATE_FACT};
 use sven_harness_spec::HarnessPlan;
 use sven_hsm::{Context, Snapshot};
 
-use super::run::HarnessRun;
 use super::run_support::{checkpoint_at, finished_item};
 use super::HarnessCheckpoint;
 use crate::error::CallError;
@@ -44,37 +43,6 @@ pub struct Publication {
     pub files: Vec<sven_vocab::PublishedFile>,
     /// The run as it rests after the publication.
     pub checkpoint: HarnessCheckpoint,
-}
-
-impl HarnessRun {
-    /// Hands `sink` a checkpoint each time an item of a `for_each`
-    /// finishes, so a host can keep the latest one durable: a run killed
-    /// without warning then resumes at the item it was on
-    /// ([`super::Harness::resume`]) and never repeats a finished one. The
-    /// checkpoint is taken at the step that finishes the item, which may
-    /// already start the next one; the run holds that step's work (the next
-    /// model call) until `sink` has returned, so what `sink` writes is kept
-    /// before anything after it.
-    #[must_use]
-    pub fn on_item_checkpoint(
-        mut self,
-        sink: impl Fn(ItemCheckpoint) + Send + Sync + 'static,
-    ) -> Self {
-        self.item_checkpoint = Some(Arc::new(sink));
-        self
-    }
-
-    /// Hands `sink` every publication of a task that names `publish:`, with
-    /// a checkpoint of the run as it rests after it. A host that keeps the
-    /// files and the checkpoint together resumes a killed run past every
-    /// task it published, and can replace a published file before resuming:
-    /// the tasks after it then read the replacement. As with
-    /// [`Self::on_item_checkpoint`], the run goes on once `sink` returns.
-    #[must_use]
-    pub fn on_publish(mut self, sink: impl Fn(Publication) + Send + Sync + 'static) -> Self {
-        self.publication = Some(Arc::new(sink));
-        self
-    }
 }
 
 pub(super) type PublicationSink = Arc<dyn Fn(Publication) + Send + Sync>;
@@ -95,6 +63,9 @@ pub struct ItemCheckpoint {
 /// Receives the checkpoint a host asked for at each finished work item.
 pub(super) type ItemCheckpointSink = Arc<dyn Fn(ItemCheckpoint) + Send + Sync>;
 
+/// Receives the run as it rests at each step boundary.
+pub(super) type StepCheckpointSink = Arc<dyn Fn(HarnessCheckpoint) + Send + Sync>;
+
 /// The sinks a host keeps a run's progress with, and the run they are for.
 pub(super) struct Keepers {
     pub plan: Arc<HarnessPlan>,
@@ -104,6 +75,7 @@ pub(super) struct Keepers {
     /// Where the published files are stored as versions, when the host has
     /// such a store (`artifact_store.rs`).
     pub store: Option<Arc<super::artifact_store::Store>>,
+    pub step_checkpoint: Option<StepCheckpointSink>,
     /// What the run has spent, carried by every checkpoint handed over.
     pub spent: Arc<std::sync::atomic::AtomicU64>,
 }
@@ -113,7 +85,11 @@ impl Keepers {
     /// before the transition's effects run; `None` when no sink is set.
     /// `seen` trace records are already the host's (a resumed run's).
     pub fn barrier(self, seen: usize) -> Option<DispatchBarrier> {
-        if self.item_checkpoint.is_none() && self.publication.is_none() && self.store.is_none() {
+        if self.item_checkpoint.is_none()
+            && self.publication.is_none()
+            && self.store.is_none()
+            && self.step_checkpoint.is_none()
+        {
             return None;
         }
         let keepers = Arc::new(self);
@@ -148,7 +124,20 @@ impl Keepers {
             && records
                 .iter()
                 .any(|r| matches!(r, TraceRecord::Published { .. }));
-        if finished.is_none() && !published {
+        // A step began or finished, or the run came to rest waiting for a
+        // person: a point a killed run resumes from.
+        let at_boundary = self.step_checkpoint.is_some()
+            && (state == "WaitingForPerson"
+                || records.iter().any(|r| {
+                    matches!(
+                        r,
+                        TraceRecord::StepStarted { .. }
+                            | TraceRecord::StepCompleted { .. }
+                            | TraceRecord::Uncertain { .. }
+                            | TraceRecord::Superseded { .. }
+                    )
+                }));
+        if finished.is_none() && !published && !at_boundary {
             return None;
         }
         let snapshot = Snapshot {
@@ -185,6 +174,9 @@ impl Keepers {
                         item,
                         checkpoint: checkpoint(),
                     });
+                }
+                if let (true, Some(sink)) = (at_boundary, &self.step_checkpoint) {
+                    sink(checkpoint());
                 }
                 if let (true, Some(sink)) = (published, &self.publication) {
                     for record in records {
@@ -259,5 +251,51 @@ pub(super) fn check_input_files(
         Ok(())
     } else {
         Err(CallError::Precondition(problems.join("; ")))
+    }
+}
+
+impl super::HarnessRun {
+    /// Hands `sink` a checkpoint each time an item of a `for_each`
+    /// finishes, so a host can keep the latest one durable: a run killed
+    /// without warning then resumes at the item it was on
+    /// ([`super::Harness::resume`]) and never repeats a finished one. The
+    /// checkpoint is taken at the step that finishes the item, which may
+    /// already start the next one; the run holds that step's work (the next
+    /// model call) until `sink` has returned, so what `sink` writes is kept
+    /// before anything after it.
+    #[must_use]
+    pub fn on_item_checkpoint(
+        mut self,
+        sink: impl Fn(ItemCheckpoint) + Send + Sync + 'static,
+    ) -> Self {
+        self.item_checkpoint = Some(Arc::new(sink));
+        self
+    }
+
+    /// Hands `sink` every publication of a task that names `publish:`, with
+    /// a checkpoint of the run as it rests after it. A host that keeps the
+    /// files and the checkpoint together resumes a killed run past every
+    /// task it published, and can replace a published file before resuming:
+    /// the tasks after it then read the replacement. As with
+    /// [`Self::on_item_checkpoint`], the run goes on once `sink` returns.
+    #[must_use]
+    pub fn on_publish(mut self, sink: impl Fn(Publication) + Send + Sync + 'static) -> Self {
+        self.publication = Some(Arc::new(sink));
+        self
+    }
+
+    /// Hands `sink` the run as it rests at every step boundary: a step
+    /// began or finished, a task became uncertain, the run waits for a
+    /// person or ended superseded. A host that keeps the latest one resumes
+    /// a killed run from there (a step that was running starts again from
+    /// its start), and a run that waited for a person waits again. As with
+    /// [`Self::on_item_checkpoint`], the run goes on once `sink` returns.
+    #[must_use]
+    pub fn on_checkpoint(
+        mut self,
+        sink: impl Fn(HarnessCheckpoint) + Send + Sync + 'static,
+    ) -> Self {
+        self.step_checkpoint = Some(Arc::new(sink));
+        self
     }
 }
