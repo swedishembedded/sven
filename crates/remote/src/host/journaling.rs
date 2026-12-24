@@ -39,11 +39,13 @@ impl SessionActor {
             None => sven_journal::Body::CommandAccepted {
                 request_id,
                 command,
+                state: None,
             },
             Some(reason) => sven_journal::Body::CommandRefused {
                 request_id,
                 command,
                 reason: reason.to_string(),
+                state: None,
             },
         };
         record(move || journal.record_in_answer(body, answer).map(drop)).await;

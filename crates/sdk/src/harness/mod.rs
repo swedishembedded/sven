@@ -76,6 +76,25 @@ pub fn compile_harness(yaml: &str) -> Result<HarnessPlan, CallError> {
     sven_harness_spec::compile_str(yaml).map_err(|e| CallError::Precondition(e.to_string()))
 }
 
+/// The revision a harness text stands for, as [`Engine::load_harness_from_str`]
+/// reads it: a package (top-level `document`, `imports`) as its bundle, a
+/// bare document as a bundle of that document alone. Not compiled: an edit
+/// may be what repairs it.
+///
+/// # Errors
+///
+/// [`CallError::Precondition`] when the text is not YAML or not a valid
+/// bundle.
+pub fn parse_revision(text: &str) -> Result<HarnessBundle, CallError> {
+    match bundle_or_document(text).map_err(CallError::Precondition)? {
+        Either::Bundle(bundle) => Ok(bundle),
+        Either::Document(document) => Ok(HarnessBundle {
+            document,
+            ..HarnessBundle::default()
+        }),
+    }
+}
+
 /// The plan view of a revision: its compiled graph in the author's units
 /// (tasks, checks, repairs, loops, imports, publications) with stable ids,
 /// execution edges, data bindings, per-task definition digests and where each

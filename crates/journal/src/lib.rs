@@ -53,7 +53,7 @@ mod store;
 mod writer;
 
 pub use body::{
-    Access, AttemptOutcome, Body, Content, ContextCause, DiagnosticKind, Environment,
+    Access, AttemptOutcome, Body, CommandState, Content, ContextCause, DiagnosticKind, Environment,
     RepositoryUse, Role, RunConclusion, INLINE_LIMIT,
 };
 pub use chat::{chat, ChatItem, ToolOutcome};

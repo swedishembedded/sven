@@ -674,6 +674,37 @@ server holds the same one record:
 
 Losing the server never stops a turn or a run.
 
+## Loops
+
+A host that says `loops` runs a conversation's loop (a harness document,
+`docs/reference/harnesses.md`) on the server's `loop_command`s:
+
+| Action | Does | Names in `against` |
+|---|---|---|
+| `start` | compiles `revision` (a document, or a package with `document` and `imports`) and starts a run of it on `inputs`, journaled on `thread` (`main` unless named); refused unless it compiles and its revision digest is `digest`, or while a run has not ended | nothing it must |
+| `pause` | suspends the run where it next rests, keeping its checkpoint (recorded as `run_ended` `stopped`, reason `paused`); the step it interrupted runs again from its start on resume | `run` |
+| `resume` | continues a paused run from its checkpoint, under the same run id | `run` |
+| `cancel` | ends the run as cancelled | `run` |
+| `edit` | applies the edit operations of `harness_edit` (`ops`) to the revision the host holds; the next run starts from it, a running one keeps its own | `revision_digest` |
+| `steer` | hands `text` to the step execution's next model turn | `run`, `step`, `attempt` |
+
+Every command carries a `request_id`: one the conversation's journal holds
+an outcome for has no second effect, after a restart too. A command whose
+`against` names a run, revision, step execution or attempt that is not the
+current one is refused. Each outcome is a journal entry, `command_accepted`
+or `command_refused` (with its reason), and both carry `state`: the run, the
+revision digest and the step execution and attempt as the command left them,
+so a refused sender knows what to make its command against. An action this
+release does not know is refused the same way. The run's entries go to the
+conversation's journal and its harness events to the event stream. A
+session whose run has not ended (running or paused) is not released while
+idle, and closing the conversation cancels the run. The run's tools are the
+host's coding tools in the conversation's directory, with the host's
+configuration and the session's model through the server.
+
+A run lives in the host process: a host that restarts does not continue it
+(the journal keeps what it did).
+
 ## Tool approvals
 
 A tool whose policy is to ask before it runs asks the person at the server:

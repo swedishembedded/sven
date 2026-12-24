@@ -27,6 +27,7 @@
 pub mod activity;
 mod capabilities;
 pub mod limits;
+pub mod loops;
 pub mod presence;
 pub mod remote;
 pub mod work;
@@ -332,6 +333,11 @@ pub enum ControlCommand {
         #[serde(default)]
         entries: Vec<sven_journal::Fact>,
     },
+
+    /// A command for the loop of a conversation ([`loops`]): start, pause,
+    /// resume, cancel, edit, steer. Sent only to a host that says
+    /// [`loops::LOOPS_CAPABILITY`].
+    LoopCommand(loops::LoopCommand),
 }
 
 // ── Agent → Operator events ───────────────────────────────────────────────────
@@ -1083,6 +1089,7 @@ mod tests {
                 "goal-unlimited",
                 "journal",
                 "limits",
+                "loops",
                 "peer-notice",
                 "replace-history",
                 "steer",
@@ -1165,7 +1172,7 @@ mod tests {
         };
         assert_eq!(
             host_capabilities(all),
-            "ask-every-tool,cancel-tool,goal-unlimited,journal,limits,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
+            "ask-every-tool,cancel-tool,goal-unlimited,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,

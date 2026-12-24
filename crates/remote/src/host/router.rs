@@ -92,6 +92,9 @@ pub(super) struct Activity {
     working: AtomicBool,
     /// Its background commands end with it, so it is in use while one runs.
     jobs_running: AtomicBool,
+    /// Its loop's run has not ended (running or paused): it lives with the
+    /// session, so the session is in use.
+    loop_active: AtomicBool,
     last: Mutex<Instant>,
 }
 
@@ -100,6 +103,7 @@ impl Default for Activity {
         Self {
             working: AtomicBool::new(false),
             jobs_running: AtomicBool::new(false),
+            loop_active: AtomicBool::new(false),
             last: Mutex::new(Instant::now()),
         }
     }
@@ -121,6 +125,12 @@ impl Activity {
         was != running
     }
 
+    /// Its loop's run has not ended (true) or has (false).
+    pub(super) fn set_loop_active(&self, active: bool) {
+        self.loop_active.store(active, Ordering::Release);
+        self.touch();
+    }
+
     /// In use now.
     pub(super) fn touch(&self) {
         self.set_last(Instant::now());
@@ -136,7 +146,10 @@ impl Activity {
     /// How long it has been idle, or `None` while a turn or a background
     /// command of it runs.
     pub(super) fn idle_for(&self, now: Instant) -> Option<Duration> {
-        if self.working.load(Ordering::Acquire) || self.jobs_running.load(Ordering::Acquire) {
+        if self.working.load(Ordering::Acquire)
+            || self.jobs_running.load(Ordering::Acquire)
+            || self.loop_active.load(Ordering::Acquire)
+        {
             return None;
         }
         let last = *self
@@ -368,6 +381,7 @@ async fn route(
             session_id,
             entries,
         } => (session_id, SessionCommand::JournalAppend(entries)),
+        ControlCommand::LoopCommand(command) => (command.session_id, SessionCommand::Loop(command)),
         ControlCommand::CloseSession { session_id } => {
             // A session this run started ends itself; one it never started
             // has only what an earlier run kept.

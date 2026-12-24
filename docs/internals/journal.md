@@ -65,7 +65,7 @@ messages and tool results of the thread since its last compaction, which
 stay in the journal. Its `summary` is the notes the next segment starts
 from, which end with the recall index (below).
 | `artifact_published` | `run`, `step`, `path`, `digest`, `version` |
-| `command_accepted`, `command_refused` | `request_id`, `command`, `reason` |
+| `command_accepted`, `command_refused` | `request_id`, `command`, `reason`; `state` for a loop command (`run`, `revision_digest`, `step`, `attempt` as the command left them) |
 | `diagnostic_flag` | `flag` (`error`, `events_dropped`, `refused`, `reported`), `detail`, `refs` |
 | `run_ended` | `run`, `conclusion` (`completed`, `failed`, `cancelled`, `superseded`, `stopped`), `outcome`, `reason` |
 | `thread_forked` | `thread`, `from_thread`, `after` (the last parent entry the thread keeps) |
@@ -154,8 +154,9 @@ never entries (`EventFold::is_live_only`).
   `approval_asked` with the call's tool and capability, a kernel approval's
   id standing for its call) and when answered, before the answer reaches the
   kernel. A session nobody is at records its answers as by `unattended`.
-- **Commands.** `sven rc` records what it does with each message the server
-  sends, under the answer id the server gave it: `command_accepted`, or
+- **Commands.** `sven rc` records each loop command's outcome with the
+  state it left (`docs/guides/remote-control.md`, "Loops"), and what it does
+  with each message the server sends, under the answer id the server gave it: `command_accepted`, or
   `command_refused` with the reason (a message over the size limit, a
   compaction asked while a turn runs). A command refused before the
   session's actor runs (a host with no room for another conversation) has no

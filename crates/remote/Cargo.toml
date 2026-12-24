@@ -33,6 +33,8 @@ sven-tools-fs      = { path = "../tools-fs" }
 sven-turn          = { path = "../turn" }
 sven-vocab         = { path = "../vocab" }
 sven-journal       = { path = "../journal" }
+# Loop runs: harness runs of a conversation's loop revisions.
+sven-sdk           = { path = "../sdk" }
 sven-workspace     = { path = "../workspace" }
 async-trait        = { workspace = true }
 anyhow     = { workspace = true }

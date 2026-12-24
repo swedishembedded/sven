@@ -84,6 +84,7 @@ fn every_entry_names_the_answer_it_belongs_to_through_steering_to_the_turns_end(
             Body::CommandAccepted {
                 request_id: "c".into(),
                 command: "message".into(),
+                state: None,
             },
             Some("c".into()),
         )

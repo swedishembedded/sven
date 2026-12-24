@@ -5696,6 +5696,7 @@ dependencies = [
  "sven-model",
  "sven-model-drivers",
  "sven-roots",
+ "sven-sdk",
  "sven-session-store",
  "sven-session-sync",
  "sven-test-support",

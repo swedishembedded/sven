@@ -57,6 +57,8 @@ mod journaling;
 mod journals;
 mod keeping;
 mod link;
+mod loop_run;
+mod loops;
 mod mentions;
 mod offers;
 mod opening;
@@ -303,6 +305,8 @@ enum SessionCommand {
     Close,
     /// Facts the server decided, for the conversation's journal.
     JournalAppend(Vec<sven_journal::Fact>),
+    /// A command for the conversation's loop.
+    Loop(sven_control::loops::LoopCommand),
 }
 
 /// What lists the skills the connected server serves a session, as
@@ -344,6 +348,8 @@ struct SessionActor {
     /// The conversation's journal, opened with its first controller and
     /// kept for the actor's life: every controller it opens records there.
     journal: Option<sven_journal::Journal>,
+    /// The conversation's loop: its revision and run (`loops.rs`).
+    loops: loops::LoopHost,
     /// A turn or a compaction is running: the last state told to the server
     /// was `Running`.
     working: bool,
@@ -429,6 +435,7 @@ impl SessionActor {
             goal: None,
             controller: None,
             journal: None,
+            loops: loops::LoopHost::default(),
             working: false,
             closed: false,
             released: false,
@@ -554,7 +561,7 @@ impl SessionActor {
             SessionCommand::Release => {
                 // Never while a turn runs: the router releases only an idle
                 // session, and one that became busy since keeps going.
-                if self.working {
+                if self.working || self.loops.active() {
                     return;
                 }
                 self.keep();
@@ -562,8 +569,10 @@ impl SessionActor {
                 self.context.journals.release(self.id);
             }
             SessionCommand::JournalAppend(facts) => self.append_facts(facts).await,
+            SessionCommand::Loop(command) => self.loop_command(command).await,
             SessionCommand::Close => {
                 self.closed = true;
+                self.loops.end().await;
                 self.context.journals.release(self.id);
                 if let Some(controller) = &self.controller {
                     controller.cancel().await;
@@ -3043,4 +3052,5 @@ responses:
 
     mod journal_upload;
     mod log_content;
+    mod loop_commands;
 }

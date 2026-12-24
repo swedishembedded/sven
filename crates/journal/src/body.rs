@@ -143,6 +143,21 @@ pub enum ContextCause {
     Unknown,
 }
 
+/// The state a command that changes a loop is made against, and the state
+/// its accepted or refused entry names (PRO-4): the run, the revision, and
+/// the step execution and attempt running. A field left out names nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CommandState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<u64>,
+}
+
 /// What kind of possible defect a diagnostic flag marks (DIA-1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -328,12 +343,22 @@ pub enum Body {
         version: Option<String>,
     },
     /// A command was accepted.
-    CommandAccepted { request_id: String, command: String },
+    CommandAccepted {
+        request_id: String,
+        command: String,
+        /// The state the command left, for a command that changes a loop.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<CommandState>,
+    },
     /// A command was refused.
     CommandRefused {
         request_id: String,
         command: String,
         reason: String,
+        /// The state as it is, for a command that changes a loop: what a
+        /// command refused as stale should have been made against.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<CommandState>,
     },
     /// Something that can show a defect (DIA-1).
     DiagnosticFlag {
