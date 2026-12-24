@@ -18,9 +18,7 @@ use sven_hsm::{Event, Snapshot};
 use sven_vocab::{HarnessEvent, SessionEvent};
 use tokio::sync::broadcast;
 
-use super::handoff::{
-    check_input_files, ItemCheckpoint, ItemCheckpointSink, Keepers, Publication, PublicationSink,
-};
+use super::handoff::{check_input_files, ItemCheckpointSink, Keepers, PublicationSink};
 use super::live_trajectory;
 pub use super::outcome::{HarnessFailure, HarnessOutcome};
 use super::record::{start_checkpoint, Recorder};
@@ -83,8 +81,12 @@ pub struct HarnessRun {
     /// task acted in it.
     pub(super) workspace_revision: Option<sven_workspace::WorkspaceRevision>,
     /// Told of a checkpoint whenever a `for_each` item has completed.
-    item_checkpoint: Option<ItemCheckpointSink>,
-    publication: Option<PublicationSink>,
+    pub(super) item_checkpoint: Option<ItemCheckpointSink>,
+    pub(super) publication: Option<PublicationSink>,
+    /// Where the published files are kept as versions, when the host has one.
+    pub(super) artifact_publisher: Option<Arc<dyn super::ArtifactPublisher>>,
+    /// The first publication the publisher refused.
+    pub(super) publish_failure: super::artifact_store::Failure,
     /// Told of the conversations that changed whenever an item has finished.
     pub(super) item_conversations: Option<live_trajectory::ConversationSink>,
     /// Whether the trajectory file a gate reads outlives the run.
@@ -177,6 +179,8 @@ impl HarnessRun {
             workspace_revision: None,
             item_checkpoint: None,
             publication: None,
+            artifact_publisher: None,
+            publish_failure: super::artifact_store::Failure::default(),
             item_conversations: None,
             keep_trajectory_file: false,
             scratchpad_choice: None,
@@ -273,35 +277,6 @@ impl HarnessRun {
         self
     }
 
-    /// Hands `sink` a checkpoint each time an item of a `for_each`
-    /// finishes, so a host can keep the latest one durable: a run killed
-    /// without warning then resumes at the item it was on
-    /// ([`super::Harness::resume`]) and never repeats a finished one. The
-    /// checkpoint is taken at the step that finishes the item, which may
-    /// already start the next one; the run holds that step's work (the next
-    /// model call) until `sink` has returned, so what `sink` writes is kept
-    /// before anything after it.
-    #[must_use]
-    pub fn on_item_checkpoint(
-        mut self,
-        sink: impl Fn(ItemCheckpoint) + Send + Sync + 'static,
-    ) -> Self {
-        self.item_checkpoint = Some(Arc::new(sink));
-        self
-    }
-
-    /// Hands `sink` every publication of a task that names `publish:`, with
-    /// a checkpoint of the run as it rests after it. A host that keeps the
-    /// files and the checkpoint together resumes a killed run past every
-    /// task it published, and can replace a published file before resuming:
-    /// the tasks after it then read the replacement. As with
-    /// [`Self::on_item_checkpoint`], the run goes on once `sink` returns.
-    #[must_use]
-    pub fn on_publish(mut self, sink: impl Fn(Publication) + Send + Sync + 'static) -> Self {
-        self.publication = Some(Arc::new(sink));
-        self
-    }
-
     /// The checkpoint of a run that a bound stopped, after
     /// [`Self::execute`].
     ///
@@ -364,7 +339,8 @@ impl HarnessRun {
                 &mut self.inputs,
                 root.as_deref(),
                 resolver,
-            )?;
+            )
+            .await?;
         }
         let fresh = match resumed {
             Some(_) => None,
@@ -509,12 +485,29 @@ impl HarnessRun {
             run_id: self.run_id.clone(),
             item_checkpoint: self.item_checkpoint.clone(),
             publication: self.publication.clone(),
+            store: self.artifact_publisher.clone().map(|publisher| {
+                Arc::new(super::artifact_store::Store {
+                    publisher,
+                    workspace: root.clone(),
+                    run_id: self.run_id.clone(),
+                    failure: self.publish_failure.clone(),
+                    journal: self.journal.clone(),
+                })
+            }),
             spent: Arc::clone(&self.spent),
         };
         // The journal's barrier first: a checkpoint never covers an entry
         // the journal lacks (`run_journal.rs`).
         if let Some(barrier) = super::run_journal::chain(
-            self.events.trace_barrier(resumed_trace_len, root.clone()),
+            self.events.trace_barrier(
+                resumed_trace_len,
+                root.clone(),
+                super::run_artifacts::ArtifactNotes::of(
+                    &self.plan,
+                    &run_inputs,
+                    self.artifact_publisher.is_some(),
+                ),
+            ),
             keepers.barrier(resumed_trace_len),
         ) {
             builder = builder.with_dispatch_barrier(barrier);
@@ -591,6 +584,7 @@ impl HarnessRun {
             stopped = Some(stop.conclusion);
             session.runtime.cancel();
         }
+        let mut publish_failed = false;
         let mut emitted_trace = resumed_trace_len;
         let mut rest = super::run_support::Rest::default();
         let cancel = bounds.cancel.clone().unwrap_or_default();
@@ -640,6 +634,17 @@ impl HarnessRun {
                         stopped = Some(RunConclusion::Timeout);
                         session.runtime.cancel();
                         wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
+                    }
+                    () = self.publish_failure.failed(), if !publish_failed => {
+                        publish_failed = true;
+                        if stopped.is_none() {
+                            if let Some(event) = self.publish_failure.event(&self.run_id) {
+                                self.events.send(event);
+                            }
+                            stopped = Some(RunConclusion::AgentError);
+                            settle_cancel(&session.handle, &abort_slot, wind_down.as_mut()).await;
+                        }
+                        self.publish_failure.acknowledge();
                     }
                     () = &mut wind_down, if stopped.is_some() => break,
                     event = observations.recv() => {

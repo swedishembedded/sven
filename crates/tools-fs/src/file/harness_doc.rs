@@ -428,6 +428,7 @@ mod tests {
             attempt: None,
             environment: None,
             repositories: Vec::new(),
+            artifacts_used: Vec::new(),
         };
         for body in [
             Body::RunStarted {
@@ -446,6 +447,7 @@ mod tests {
                 duration_ms: None,
                 reason: None,
                 repositories: Vec::new(),
+                artifacts_used: Vec::new(),
             },
             step("build__work"),
         ] {

@@ -381,6 +381,7 @@ impl EventFold {
                 attempt: None,
                 environment: self.environment.clone(),
                 repositories: Vec::new(),
+                artifacts_used: Vec::new(),
             },
             HarnessEvent::ItemStarted {
                 step,
@@ -395,6 +396,7 @@ impl EventFold {
                 attempt: Some(*attempt),
                 environment: self.environment.clone(),
                 repositories: Vec::new(),
+                artifacts_used: Vec::new(),
             },
             HarnessEvent::StepCompleted {
                 step,
@@ -561,6 +563,7 @@ fn attempt(
         duration_ms: None,
         reason,
         repositories: Vec::new(),
+        artifacts_used: Vec::new(),
     }
 }
 

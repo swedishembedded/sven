@@ -93,6 +93,24 @@ impl RemoteClient {
         source: UploadSource,
         shared: bool,
     ) -> anyhow::Result<String> {
+        Ok(self
+            .declare_upload_versioned(id, source, shared, None)
+            .await?
+            .0)
+    }
+
+    /// [`Self::declare_and_upload`] that, given `versioned`, declares the file
+    /// as a version of a path made by a step, and answers the version the
+    /// server numbered for it once it has checked the bytes, when it says one. A file the
+    /// conversation already holds at that path with those bytes answers its
+    /// version without a second upload.
+    pub(super) async fn declare_upload_versioned(
+        &self,
+        id: Uuid,
+        source: UploadSource,
+        shared: bool,
+        versioned: Option<&super::versions::VersionedFile<'_>>,
+    ) -> anyhow::Result<(String, Option<super::versions::PublishedVersion>)> {
         let (source, sha256) = source.hashed().await?;
         let name = source.name().to_owned();
         let size = source.size();
@@ -109,12 +127,13 @@ impl RemoteClient {
             .post(self.url(&endpoint))
             .bearer_auth(&self.token)
             .timeout(REQUEST_TIMEOUT)
-            .json(&serde_json::json!({
-                "name": name,
-                "mimeType": source.mime_type(),
-                "size": size,
-                "sha256": sha256,
-            }))
+            .json(&super::versions::declaration(
+                &name,
+                source.mime_type(),
+                size,
+                &sha256,
+                versioned,
+            ))
             .send()
             .await?;
         let declared = refused_unless_ok(declared, id, "attaching the file").await?;
@@ -127,7 +146,10 @@ impl RemoteClient {
             .to_string();
         // Bytes the conversation already holds: that file, nothing to send.
         if shared && answer.get("upload").is_none() {
-            return Ok(file_id);
+            let version = versioned
+                .map(|_| super::versions::accept(&answer, &sha256))
+                .transpose()?;
+            return Ok((file_id, version.flatten()));
         }
         let mut pending = Abandoned::new(self.clone(), id, file_id.clone());
         let url = answer["upload"]["url"]
@@ -162,9 +184,21 @@ impl RemoteClient {
             .json(&serde_json::json!({}))
             .send()
             .await?;
-        refused_unless_ok(completed, id, "completing the upload").await?;
+        let completed = refused_unless_ok(completed, id, "completing the upload").await?;
         pending.done();
-        Ok(file_id)
+        // Only a server that keeps versions answers one; the body of an older
+        // server's completion is not read.
+        let version = match versioned {
+            Some(_) => {
+                let answer = completed.json::<serde_json::Value>().await.ok();
+                answer
+                    .map(|answer| super::versions::accept(&answer, &sha256))
+                    .transpose()?
+                    .flatten()
+            }
+            None => None,
+        };
+        Ok((file_id, version))
     }
 
     /// Takes back file `file_id` of conversation `id`, declared and never

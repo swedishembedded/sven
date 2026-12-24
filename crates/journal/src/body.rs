@@ -93,6 +93,19 @@ pub struct RepositoryUse {
     pub commit_after: Option<String>,
 }
 
+/// One artifact version a step execution used as an input (SL-SPEC-002
+/// ART-5): the version the run resolved for an input the step reads, named by
+/// the id and digest the input carried.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactUse {
+    /// The run's input that named the version.
+    pub input: String,
+    /// The version's id.
+    pub version: String,
+    /// `sha256:<hex>` of its bytes, as the run checked them.
+    pub digest: String,
+}
+
 /// What a step did with a repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -305,6 +318,9 @@ pub enum Body {
         environment: Option<Environment>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         repositories: Vec<RepositoryUse>,
+        /// The artifact versions the step read as inputs.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        artifacts_used: Vec<ArtifactUse>,
     },
     /// One attempt of a step execution ended.
     AttemptEnded {
@@ -321,6 +337,9 @@ pub enum Body {
         reason: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         repositories: Vec<RepositoryUse>,
+        /// The artifact versions the step read as inputs.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        artifacts_used: Vec<ArtifactUse>,
     },
     /// A gate or verifier gave its verdict.
     GateVerdict {

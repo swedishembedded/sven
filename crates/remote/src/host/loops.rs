@@ -287,6 +287,11 @@ impl SessionActor {
                     session_id: self.id,
                     uploads: self.context.uploads.clone(),
                     activity: std::sync::Arc::clone(&self.activity),
+                    versions: std::sync::Arc::new(super::versions::ServerVersions::new(
+                        self.context.client.clone(),
+                        self.id,
+                        workspace.clone(),
+                    )),
                 };
                 let run = LoopRun::start(
                     harness,

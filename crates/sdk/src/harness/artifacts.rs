@@ -19,6 +19,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sven_harness_spec::{ArtifactRef, HarnessPlan, IOType};
@@ -27,6 +28,7 @@ use super::run::{HarnessFailure, HarnessRun};
 use crate::error::CallError;
 
 /// Finds the local file that holds an artifact version's bytes.
+#[async_trait]
 pub trait ArtifactResolver: Send + Sync {
     /// The file holding `artifact`'s bytes. The run checks them against the
     /// digest; the resolver need not.
@@ -34,7 +36,7 @@ pub trait ArtifactResolver: Send + Sync {
     /// # Errors
     ///
     /// Why the version cannot be had, for the person who started the run.
-    fn resolve(&self, artifact: &ArtifactRef) -> Result<PathBuf, String>;
+    async fn resolve(&self, artifact: &ArtifactRef) -> Result<PathBuf, String>;
 }
 
 /// Artifact versions kept as files in one directory, each named by its id.
@@ -51,8 +53,9 @@ impl ArtifactDirectory {
     }
 }
 
+#[async_trait]
 impl ArtifactResolver for ArtifactDirectory {
-    fn resolve(&self, artifact: &ArtifactRef) -> Result<PathBuf, String> {
+    async fn resolve(&self, artifact: &ArtifactRef) -> Result<PathBuf, String> {
         let plain = !artifact.id.contains(['/', '\\', '\0']) && artifact.id != "..";
         if !plain {
             return Err(format!("`{}` cannot name a file", artifact.id));
@@ -82,7 +85,7 @@ impl HarnessRun {
 
 /// The file `path` names inside the workspace `root`, links resolved; `None`
 /// when it is not a file there.
-fn inside(root: &Path, path: &str) -> Option<PathBuf> {
+pub(super) fn inside(root: &Path, path: &str) -> Option<PathBuf> {
     if !sven_harness_spec::is_workspace_path(path) {
         return None;
     }
@@ -99,7 +102,7 @@ fn file_digest(path: &Path) -> std::io::Result<String> {
 /// Gives every artifact input of `inputs` the `path` of its bytes, checked
 /// against its digest: the resolver's file, else the workspace file the input
 /// names. Inputs of other types and absent ones are left alone.
-pub(super) fn resolve_inputs(
+pub(super) async fn resolve_inputs(
     plan: &HarnessPlan,
     inputs: &mut Value,
     root: Option<&Path>,
@@ -118,7 +121,7 @@ pub(super) fn resolve_inputs(
             continue;
         };
         let file = match (resolver, &artifact.path, root) {
-            (Some(resolver), _, _) => resolver.resolve(&artifact),
+            (Some(resolver), _, _) => resolver.resolve(&artifact).await,
             (None, Some(path), Some(root)) => {
                 inside(root, path).ok_or_else(|| format!("{path} is not a file in the workspace"))
             }

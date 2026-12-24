@@ -50,6 +50,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - `sven_sdk::evaluation`: a fixed `Panel` of harness tasks that verify their own outcome, evaluated against one engine's
   model with `Engine::evaluate`; every task is reported in order (passed, failed, stopped or unable to run) with its
   trajectory, so an embedding application compares successive checkpoints on the same tasks.
+- Artifact versions of a conversation (capability `artifact-versions`): the files of a loop run's `publish` steps are
+  stored on the server as verified versions of their path, naming the run, step and attempt, and a failed publication
+  ends the run as `publish_failed`; a run's `artifact` inputs are fetched by version id and refused unless their bytes
+  hash to the digest. `step_started` and `attempt_ended` entries name the versions a step read (`artifacts_used`). SDK:
+  `HarnessRun::with_artifact_publisher`, `ArtifactPublisher`.
+- **BREAKING** (SDK): `ArtifactResolver::resolve` is `async`, so a resolver can fetch from a server.
 
 ### Removed
 

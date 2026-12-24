@@ -53,6 +53,9 @@ pub(super) struct Forward {
     pub(super) uploads: mpsc::Sender<Upload>,
     /// The session is in use while the run has not ended.
     pub(super) activity: Arc<super::router::Activity>,
+    /// The conversation's artifact versions on its server: the run's files
+    /// are published to it and its artifact inputs resolved through it.
+    pub(super) versions: Arc<super::versions::ServerVersions>,
 }
 
 /// One run of a loop revision.
@@ -87,7 +90,9 @@ impl LoopRun {
         let run = harness
             .start(inputs)?
             .in_workspace(workspace)?
-            .with_journal(journal.clone());
+            .with_journal(journal.clone())
+            .with_artifact_publisher(forward.versions.clone())
+            .with_artifact_resolver(forward.versions.clone());
         let mut this = Self {
             id: run.run_id().to_string(),
             harness,
@@ -255,7 +260,9 @@ impl LoopRun {
             .harness
             .resume(checkpoint)?
             .in_workspace(&self.workspace)?
-            .with_journal(self.journal.clone());
+            .with_journal(self.journal.clone())
+            .with_artifact_publisher(self.forward.versions.clone())
+            .with_artifact_resolver(self.forward.versions.clone());
         self.shared().status = Status::Running;
         self.drive(run);
         Ok(())

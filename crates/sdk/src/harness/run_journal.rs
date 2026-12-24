@@ -35,6 +35,7 @@ use sven_vocab::SessionEvent;
 use tokio::sync::{broadcast, mpsc};
 
 use super::run::{HarnessOutcome, HarnessRun};
+use super::run_artifacts::ArtifactNotes;
 use super::run_repositories::Repositories;
 use crate::error::CallError;
 use crate::run::RunOptions;
@@ -106,10 +107,12 @@ impl RunEvents {
         &self,
         seen: usize,
         workspace: Option<std::path::PathBuf>,
+        artifacts: ArtifactNotes,
     ) -> Option<DispatchBarrier> {
         let trace = Arc::clone(&self.journal.as_ref()?.trace);
         {
             let mut cursor = trace.lock();
+            cursor.artifacts = artifacts;
             cursor.recorded = seen;
             cursor.repositories = Repositories::in_workspace(workspace);
         }
@@ -159,6 +162,8 @@ struct Cursor {
     observed: Option<std::time::Instant>,
     /// The workspace's repositories, between a step's start and its end.
     repositories: Repositories,
+    /// The artifact versions the run's steps used.
+    artifacts: ArtifactNotes,
 }
 
 impl TraceJournal {
@@ -202,10 +207,15 @@ impl TraceJournal {
                 run_id: self.run_id.clone(),
                 event: harness_event(&record, duration_ms),
             };
-            let repositories = &mut cursor.repositories;
-            let written = self
-                .journal
-                .record_event_with(&event, |folded| repositories.complete(folded));
+            let Cursor {
+                repositories,
+                artifacts,
+                ..
+            } = &mut *cursor;
+            let written = self.journal.record_event_with(&event, |folded| {
+                artifacts.complete(folded);
+                repositories.complete(folded);
+            });
             if let Err(e) = written {
                 tracing::warn!("the run's journal could not be written: {e}");
             }

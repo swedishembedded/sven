@@ -485,6 +485,16 @@ pub fn conversation_file_complete_endpoint(id: Uuid, file_id: &str) -> String {
     format!("conversations/{id}/files/{file_id}/complete")
 }
 
+/// The endpoint, relative to `control_url`, of artifact version `version` of
+/// conversation `id` (capability `artifact-versions`): `GET` answers
+/// `{"version": ..., "download": {"method", "url", "expiresAt"}}`, or `404`
+/// with `"code": "version_not_found"` for a version the host's key does not
+/// reach. A server that has no such endpoint answers a `404` without a code.
+#[must_use]
+pub fn conversation_artifact_endpoint(id: Uuid, version: &str) -> String {
+    format!("conversations/{id}/artifacts/{version}")
+}
+
 /// The endpoint, relative to `control_url`, of conversation `id`'s shared
 /// document.
 #[must_use]

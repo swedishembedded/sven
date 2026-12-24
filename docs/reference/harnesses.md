@@ -122,13 +122,20 @@ not there fails the run with `publish_failed`. A publishing task derives
 `ReadFile`. It is refused on a loop, a task inside one and a `use` task, which
 finish more than once or not by themselves. A host gets each publication with
 a checkpoint of the run right after it (`HarnessRun::on_publish`, below).
+A host with a store of versions gives the run an `ArtifactPublisher`
+(`with_artifact_publisher`): each published file is stored as a version of its
+path, naming the run, step and attempt, before the run goes on, and a file the
+store does not take fails the run with `publish_failed`. The store records the
+publication in the journal, so the run writes no `artifact_published` itself.
 
 **Artifact values.** `type: artifact` declares an input, output or variable
 whose value is an artifact version, `{id, digest}`: an identity the store
 that keeps it gave it and `sha256:<64 hex digits>` of its bytes. Before a run
 starts, the host resolves every artifact input to a local file: through the
 `ArtifactResolver` it was given (the SDK's `ArtifactDirectory` keeps versions
-as files named by their id; a resolver for a server's store is the host's),
+as files named by their id; `sven rc` resolves a version by its id from its
+server, downloads it into the conversation's `.artifacts/` and refuses bytes
+that do not hash to the digest the server names),
 or, without one, the workspace file the input's own `path` names. The bytes
 are read and checked against the digest, and a missing file or a digest that
 does not match refuses the run before anything runs. Templates read

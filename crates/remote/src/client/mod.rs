@@ -22,6 +22,7 @@ mod journal;
 mod manage;
 pub(crate) mod presence;
 mod upload;
+mod versions;
 
 pub use diagnostics::ConversationReports;
 pub use discovery::{discover, normalize_server};
@@ -33,6 +34,7 @@ pub use errors::{
 pub use journal::{JournalRead, JournalUnavailable};
 pub use manage::{ConversationFile, MAX_FILE_BYTES};
 pub use upload::UploadSource;
+pub use versions::{PublishedVersion, VersionedFile, VersionsUnavailable};
 
 /// How long a request that is not the command stream may take.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);

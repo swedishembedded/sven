@@ -1006,7 +1006,9 @@ language, the authorization model and the full API are in
 For a workflow the run adds: `in_workspace(dir)` roots one run's
 tools and gates in a directory (one engine serves many concurrent runs);
 `with_artifact_resolver(resolver)` resolves its `artifact` inputs to local
-files (an `ArtifactResolver`, such as `ArtifactDirectory`);
+files (an async `ArtifactResolver`, such as `ArtifactDirectory`);
+`with_artifact_publisher(publisher)` stores the files of its `publish` steps
+as verified versions (an `ArtifactPublisher`) before the run goes on;
 `on_item_checkpoint(sink)` hands a durable checkpoint to the host each time an
 item of a `for_each` finishes (an `ItemCheckpoint`: task, item, checkpoint); `EngineBuilder::model_role`
 maps the roles a document names to providers; `corrections()`,

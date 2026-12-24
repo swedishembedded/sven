@@ -73,10 +73,10 @@ pub use events::{EventStream, RunEvent};
 pub use gates::HumanGate;
 pub use harness::{
     compile_harness, harness_plan_view, parse_revision, read_conversations,
-    write_trajectory_images, ArtifactDirectory, ArtifactResolver, ConversationUpdate, Correction,
-    Harness, HarnessCheckpoint, HarnessFailure, HarnessOutcome, HarnessRecording, HarnessReplay,
-    HarnessRun, HarnessSteering, ItemCheckpoint, NamedConversation, Publication, RefusedMessage,
-    TrajectoryImage, UsageRecord,
+    write_trajectory_images, ArtifactDirectory, ArtifactPublisher, ArtifactResolver,
+    ConversationUpdate, Correction, Harness, HarnessCheckpoint, HarnessFailure, HarnessOutcome,
+    HarnessRecording, HarnessReplay, HarnessRun, HarnessSteering, ItemCheckpoint,
+    NamedConversation, Publication, PublishedAs, RefusedMessage, TrajectoryImage, UsageRecord,
 };
 pub use memory_scope::MemoryScope;
 pub use method::{Method, Strategy, DEFAULT_MAX_REPAIRS, REPAIR_EXCERPT_BYTES};
@@ -112,7 +112,8 @@ pub mod harness_plan {
         PLAN_VIEW_FORMAT, PLAN_VIEW_SCHEMA, START_NODE, SUCCESS_NODE,
     };
     pub use sven_harness_spec::{
-        HarnessBundle, HarnessPlan, IOType, PlanEdge, PlanLimits, PlanPrimitive, PlanStep,
+        ArtifactRef, HarnessBundle, HarnessPlan, IOType, PlanEdge, PlanLimits, PlanPrimitive,
+        PlanStep,
     };
 }
 

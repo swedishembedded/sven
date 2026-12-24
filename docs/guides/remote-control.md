@@ -723,6 +723,34 @@ and reads the same journal (`sven/loop/command`, `sven/journal/read`,
 [ACP](../reference/acp.md#loops-and-the-journal)); the host carries them out
 with the same code and records their outcomes in the same journal.
 
+### Artifact versions
+
+A host says `artifact-versions` (`x-sven-capabilities`) when its loop runs keep
+their files as versions on the server. The files of a `publish` step are
+declared under the conversation's files (`POST files?origin=shared`) with
+`path` (the workspace-relative path, the key of the file's versions) and
+`producer` (`run`, `step`, `attempt`: how often the run started that step),
+uploaded, and completed (`POST files/{file}/complete`). The step goes on only
+once the server answers the `version` after it verified the bytes, and the
+host refuses an answer whose digest is not the file's. A refusal, or bytes the
+store did not take, ends the run as `publish_failed` (the journal flags it)
+and records no file. The server records the `artifact_published` entry
+itself; it reaches the host through the journal path, and the host writes none
+of its own for that file. Publishing the same bytes at the same path again
+answers the existing version.
+
+A run's `artifact` input `{id, digest}` is resolved with `GET
+artifacts/{version}`: the host downloads the answer's `download` into the
+conversation's `.artifacts/<version>/` and refuses bytes that do not hash to
+the digest the server named, and a version whose digest is not the input's.
+Each step's `step_started` and `attempt_ended` entries name the versions it
+read (`artifacts_used`).
+
+A server without versions (a `404` with no `code` for the version, or a
+completion that names no version) is not asked again in the run: the host then
+publishes nothing as a version, writes its own `artifact_published` (with no
+`version`), and refuses an `artifact` input that needs the server.
+
 ## Tool approvals
 
 A tool whose policy is to ask before it runs asks the person at the server:

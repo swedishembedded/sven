@@ -26,6 +26,7 @@ use sven_harness_runtime::{TraceRecord, RUN_STATE_FACT};
 use sven_harness_spec::HarnessPlan;
 use sven_hsm::{Context, Snapshot};
 
+use super::run::HarnessRun;
 use super::run_support::{checkpoint_at, finished_item};
 use super::HarnessCheckpoint;
 use crate::error::CallError;
@@ -43,6 +44,37 @@ pub struct Publication {
     pub files: Vec<sven_vocab::PublishedFile>,
     /// The run as it rests after the publication.
     pub checkpoint: HarnessCheckpoint,
+}
+
+impl HarnessRun {
+    /// Hands `sink` a checkpoint each time an item of a `for_each`
+    /// finishes, so a host can keep the latest one durable: a run killed
+    /// without warning then resumes at the item it was on
+    /// ([`super::Harness::resume`]) and never repeats a finished one. The
+    /// checkpoint is taken at the step that finishes the item, which may
+    /// already start the next one; the run holds that step's work (the next
+    /// model call) until `sink` has returned, so what `sink` writes is kept
+    /// before anything after it.
+    #[must_use]
+    pub fn on_item_checkpoint(
+        mut self,
+        sink: impl Fn(ItemCheckpoint) + Send + Sync + 'static,
+    ) -> Self {
+        self.item_checkpoint = Some(Arc::new(sink));
+        self
+    }
+
+    /// Hands `sink` every publication of a task that names `publish:`, with
+    /// a checkpoint of the run as it rests after it. A host that keeps the
+    /// files and the checkpoint together resumes a killed run past every
+    /// task it published, and can replace a published file before resuming:
+    /// the tasks after it then read the replacement. As with
+    /// [`Self::on_item_checkpoint`], the run goes on once `sink` returns.
+    #[must_use]
+    pub fn on_publish(mut self, sink: impl Fn(Publication) + Send + Sync + 'static) -> Self {
+        self.publication = Some(Arc::new(sink));
+        self
+    }
 }
 
 pub(super) type PublicationSink = Arc<dyn Fn(Publication) + Send + Sync>;
@@ -69,6 +101,9 @@ pub(super) struct Keepers {
     pub run_id: String,
     pub item_checkpoint: Option<ItemCheckpointSink>,
     pub publication: Option<PublicationSink>,
+    /// Where the published files are stored as versions, when the host has
+    /// such a store (`artifact_store.rs`).
+    pub store: Option<Arc<super::artifact_store::Store>>,
     /// What the run has spent, carried by every checkpoint handed over.
     pub spent: Arc<std::sync::atomic::AtomicU64>,
 }
@@ -78,7 +113,7 @@ impl Keepers {
     /// before the transition's effects run; `None` when no sink is set.
     /// `seen` trace records are already the host's (a resumed run's).
     pub fn barrier(self, seen: usize) -> Option<DispatchBarrier> {
-        if self.item_checkpoint.is_none() && self.publication.is_none() {
+        if self.item_checkpoint.is_none() && self.publication.is_none() && self.store.is_none() {
             return None;
         }
         let keepers = Arc::new(self);
@@ -109,7 +144,7 @@ impl Keepers {
             .as_ref()
             .and_then(|_| records.iter().rev().find_map(finished_item))
             .map(|(step, item)| (self.task_of(step), item.to_string()));
-        let published = self.publication.is_some()
+        let published = (self.publication.is_some() || self.store.is_some())
             && records
                 .iter()
                 .any(|r| matches!(r, TraceRecord::Published { .. }));
@@ -120,9 +155,21 @@ impl Keepers {
             state: state.to_string(),
             context: ctx.clone(),
         };
+        let attempts = self
+            .store
+            .as_ref()
+            .map(|_| super::artifact_store::Attempts::of_trace(ctx));
         // The sinks are the host's and may block (a durable write): they run
         // off the runtime's threads while the transition's effects wait.
         Some(Box::pin(async move {
+            // Versions first: a file the store did not take stops the run
+            // before any host sink keeps the publication as done.
+            if let (Some(store), Some(attempts)) = (&self.store, &attempts) {
+                if !store.publish(&records, attempts).await {
+                    store.failure.acknowledged().await;
+                    return;
+                }
+            }
             let handed = tokio::task::spawn_blocking(move || {
                 let checkpoint = || {
                     checkpoint_at(

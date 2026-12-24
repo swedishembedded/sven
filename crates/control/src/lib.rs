@@ -1084,6 +1084,7 @@ mod tests {
         assert_eq!(
             HOST_CAPABILITIES.split(',').collect::<Vec<_>>(),
             [
+                "artifact-versions",
                 "ask-every-tool",
                 "cancel-tool",
                 "goal-unlimited",
@@ -1173,7 +1174,7 @@ mod tests {
         };
         assert_eq!(
             host_capabilities(all),
-            "ask-every-tool,cancel-tool,diagnostics,goal-unlimited,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
+            "artifact-versions,ask-every-tool,cancel-tool,diagnostics,goal-unlimited,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,

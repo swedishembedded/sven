@@ -51,8 +51,8 @@ Recall builds on these ids.
 | `goal_set`, `goal_changed`, `goal_met`, `goal_given_up`, `goal_cleared` | the whole `goal` as it stands; `note`; `reason` (given up); `goal_id` (cleared). The goal of a loop step's agent is journaled with the same kinds (from the run's `goal` harness events); its `goal_met` also names the `run` and `step`, and `by`, the person, when a person marked it met (absent when its check or the agent's report did) |
 | `loop_revision_accepted` | `loop_id`, `revision`, `digest` |
 | `run_started` | `run`, `plan_digest`, `bundle_digest`, `input_digest` |
-| `step_started` | `run`, `step`, `primitive`, `item`, `attempt`, `environment` (`id`, `working_dir`), `repositories` |
-| `attempt_ended` | `run`, `step`, `outcome` (`completed`, `failed`, `retried`), `item`, `call_id`, `duration_ms`, `reason`, `repositories` |
+| `step_started` | `run`, `step`, `primitive`, `item`, `attempt`, `environment` (`id`, `working_dir`), `repositories`, `artifacts_used` |
+| `attempt_ended` | `run`, `step`, `outcome` (`completed`, `failed`, `retried`), `item`, `call_id`, `duration_ms`, `reason`, `repositories`, `artifacts_used` |
 | `gate_verdict` | `run`, `step`, `passed`, `gate`, `exit_code` |
 | `run_progress` | `run`, `event`: any other harness event, as `HarnessEvent` spells it; an event of a later release reads as `HarnessEvent::Unknown`, so the entry stays readable |
 | `context_transition` | `segment` (the one that opens), `cause` (`compaction` with its strategy and token counts, or `rewrite` of `system`, `tools` or `history`), `summary`, `refs` (entry ids) |
@@ -69,6 +69,14 @@ from, which end with the recall index (below).
 | `diagnostic_flag` | `flag` (`error`, `events_dropped`, `refused`, `reported`), `detail`, `refs` |
 | `run_ended` | `run`, `conclusion` (`completed`, `failed`, `cancelled`, `superseded`, `stopped`), `outcome`, `reason` |
 | `thread_forked` | `thread`, `from_thread`, `after` (the last parent entry the thread keeps) |
+
+The artifact versions a step read as inputs (`artifacts_used`, additive, empty
+when none) name the run's `input`, the `version` id and the `digest` the run
+checked; a step used an input when one of its templates reads `inputs.<name>`.
+An `artifact_published` that a server records (capability `artifact-versions`,
+writer `server`) carries the `version` it numbered and the lowercase hex
+SHA-256 as `digest`; the host does not write its own for a file the server
+published, and writes one with no `version` only when it has no such server.
 
 A repository a step used (`repositories`) names its `path`, its `access`
 (`read` or `write`) and its `commit_before` and `commit_after`, for

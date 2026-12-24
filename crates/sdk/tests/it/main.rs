@@ -29,6 +29,7 @@ mod extension;
 mod fork;
 mod gates;
 mod goal;
+mod harness_artifact_versions;
 mod harness_artifacts;
 mod harness_authz;
 mod harness_child_records;

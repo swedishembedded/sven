@@ -72,6 +72,7 @@ mod stops;
 mod terminal;
 mod turn_trace;
 mod upload;
+mod versions;
 mod workspace_read;
 
 pub use hosted::{restrict_remote_session, restrict_to_hosted, HOSTED_SYSTEM_PROMPT, HOSTED_TOOLS};
