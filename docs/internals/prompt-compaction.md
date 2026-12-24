@@ -147,6 +147,12 @@ requested with reasoning switched off (`enable_thinking: false`), so the
 budget cannot be spent thinking, and the thinking-token cap does not apply to
 it.
 
+In a session that recalls from its conversation journal, the notes end with
+the recall index of the calls they replace, by call id, made from the messages
+rather than by the model, and carried from one compaction to the next
+([journal.md](journal.md#the-recall-index)); every earlier output stays
+recallable exactly, so a compaction loses no evidence, only context.
+
 `apply_summary` rebuilds the history as
 `[system, user(task), user(notes + todo list), ...rest]`. The task is the first
 user message, kept verbatim, as is the todo list (the `todo` tool's state), so

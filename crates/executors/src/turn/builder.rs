@@ -95,6 +95,16 @@ impl TurnExecutor {
         self
     }
 
+    /// Says, after the notes of every compaction, which tool calls they
+    /// replace and how to get their outputs back by id
+    /// ([`sven_turn::recall_index`]): for a session whose tools recall from
+    /// its journal. Without it the notes are left as the model wrote them.
+    #[must_use]
+    pub fn with_recall(mut self, recall: bool) -> Self {
+        self.recovery.recall = recall;
+        self
+    }
+
     /// Configure the limits on each streamed turn (see
     /// [`sven_turn::TurnLimits`]). Defaults to `TurnLimits::default()` (10% of
     /// the model's context window for thinking, 600s thinking stall, 300s

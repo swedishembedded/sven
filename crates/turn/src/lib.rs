@@ -36,6 +36,7 @@ pub mod trace;
 mod prompt_composer;
 pub mod prompts;
 pub mod provenance;
+mod recall_index;
 pub mod reconstruct;
 mod runtime_context;
 pub mod server_instructions;
@@ -50,6 +51,7 @@ pub use fork::{
 };
 pub use oneshot::complete_text;
 pub use prompts::system_prompt;
+pub use recall_index::{recall_index, KEPT_FAILURES, KEPT_RECENT, RECALL_INDEX_MARKER};
 pub use runtime_context::AgentRuntimeContext;
 pub use stall::{default_first_byte, default_stream_idle, StallLimits, NOTICE_INTERVAL};
 pub use stream_turn::{

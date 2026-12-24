@@ -62,7 +62,7 @@ past the highest the thread has seen (segments are numbered from 1; a
 rewrite's number is the one its request gave), and `refs` names the
 messages and tool results of the thread since its last compaction, which
 stay in the journal. Its `summary` is the notes the next segment starts
-from.
+from, which end with the recall index (below).
 | `artifact_published` | `run`, `step`, `path`, `digest`, `version` |
 | `command_accepted`, `command_refused` | `request_id`, `command`, `reason` |
 | `diagnostic_flag` | `flag` (`error`, `events_dropped`, `refused`, `reported`), `detail`, `refs` |
@@ -256,6 +256,18 @@ the content with a full SHA-256, or the 16-digit prefix an evidence chunk id
 `c-<16 hex>` is named by. `select` lists entries by exact filters (`Filter`:
 kind, thread, tool, run, step, failures only, after a number); nothing is
 ranked and nothing is searched by meaning.
+
+### The recall index
+
+When a session recalls, every compaction ends its notes with an index made
+from the messages it replaced (`sven_turn::recall_index`), so the ids are
+exact whatever the notes say: each tool call by its call id, its tool and
+whether it failed, and how to get any of them back. A later compaction reads
+the earlier index back and continues it, so the first call of a long session
+is still named after any number of compactions. It lists the first and last
+25 failures and the newest 20 other calls, and counts the rest, which
+`journal` lists. The compaction prompt also asks the model to copy the ids of
+outputs it may need again.
 
 ## Views are projections
 

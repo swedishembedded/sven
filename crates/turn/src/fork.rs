@@ -44,6 +44,8 @@ what it shows, in as much detail as the work still needs, and the handle or \
 path it can be attached again from, verbatim;
 - exact identifiers, names, paths, numbers, codes and strings the task still \
 needs, copied verbatim - never paraphrased or rounded;
+- the ids of earlier tool outputs you may need again (call ids, chunk ids \
+`c-...`), verbatim: outputs are kept, and an id gets one back exactly;
 - the current state: what is done, what is half done, what is untested;
 - open questions and assumptions that still need checking;
 - the concrete next steps, in order.
@@ -74,6 +76,21 @@ pub struct ForkPlan {
     /// because even the smallest piece of conversation did not fit. Zero in
     /// every normal case; non-zero is data loss the caller must report.
     pub clipped_tokens: usize,
+}
+
+impl ForkPlan {
+    /// The messages of `messages` (the conversation it was planned from)
+    /// that the request covers, in order: what its notes replace.
+    #[must_use]
+    pub fn covered_messages(&self, messages: &[Message]) -> Vec<Message> {
+        let system = messages.first().filter(|m| m.role == Role::System);
+        messages[usize::from(system.is_some())..]
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.taken.get(*i).copied().unwrap_or(false))
+            .map(|(_, m)| m.clone())
+            .collect()
+    }
 }
 
 /// Estimated tokens of `messages`, scaled by `calibration` (the server's

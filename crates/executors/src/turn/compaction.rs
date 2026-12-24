@@ -71,6 +71,9 @@ pub(super) struct Recovery {
     overflow_retried: std::collections::HashSet<String>,
     /// Threads whose turn was already asked again after its reasoning looped.
     pub(super) loop_retried: std::collections::HashSet<String>,
+    /// The session recalls outputs by id: a compaction's notes end with the
+    /// index of the calls they replace.
+    pub(super) recall: bool,
 }
 
 /// What a compaction works against: the window and how the server counts.
@@ -458,6 +461,15 @@ impl TurnExecutor {
                 }
             };
             rounds += 1;
+            let notes = match self
+                .recovery
+                .recall
+                .then(|| sven_turn::recall_index(&plan.covered_messages(&history)))
+                .flatten()
+            {
+                Some(index) => format!("{}\n\n{index}", notes.trim_end()),
+                None => notes,
+            };
             history = apply_summary(&history, &plan, &notes, &todos);
             summary = Some(notes.clone());
             let after = estimate(&history, calibration);
