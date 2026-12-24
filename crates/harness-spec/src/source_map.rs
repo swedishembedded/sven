@@ -49,7 +49,7 @@ pub struct Lowering {
     pub scratchpad: Option<String>,
     /// Generated step id to its authored origin.
     pub source_map: BTreeMap<String, SourceRef>,
-    /// The tasks declared `retry: never`.
+    /// The tasks declared `effect: external` (or `retry: never`).
     pub no_retry: std::collections::BTreeSet<String>,
     /// The digest of each authored task's definition, by task name.
     pub task_digests: BTreeMap<String, String>,

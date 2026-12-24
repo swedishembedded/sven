@@ -49,6 +49,7 @@ mod parse;
 mod person_gate;
 mod plan;
 mod plan_parts;
+mod plan_tasks;
 pub mod plan_view;
 pub mod resources;
 mod rewrite;

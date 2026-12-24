@@ -69,6 +69,9 @@ impl HarnessMachine {
                 ctx,
             );
         };
+        if let Some(task) = self.uncertain_task(run, &step_id) {
+            return self.wait_on_uncertain(run, task, ctx);
+        }
         if let Some(spent) = self.begin_step(run, &step, ctx) {
             return spent;
         }

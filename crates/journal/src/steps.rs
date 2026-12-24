@@ -32,6 +32,9 @@ pub enum StepState {
     Completed,
     /// Its attempt failed.
     Failed,
+    /// It has an effect outside the machine and was interrupted: the run
+    /// waits for a person to decide what it did (RUN-6).
+    Uncertain,
 }
 
 /// One step's state and the entry that last changed it.
@@ -99,6 +102,16 @@ pub fn run_steps(entries: &[Entry], run: Option<&str>) -> Option<RunSteps> {
                 run,
                 event: HarnessEvent::PersonAsked { step, .. },
             } if *run == wanted => set(step, StepState::WaitingForPerson),
+            Body::RunProgress {
+                run,
+                event: HarnessEvent::Uncertain { step, .. },
+            } if *run == wanted => set(step, StepState::Uncertain),
+            Body::RunProgress {
+                run,
+                event: HarnessEvent::UncertainResolved { step, decision, .. },
+            } if *run == wanted && *decision != sven_vocab::Resolution::Redo => {
+                set(step, StepState::Completed);
+            }
             Body::RunEnded {
                 run, conclusion, ..
             } if *run == wanted => out.ended = Some(*conclusion),

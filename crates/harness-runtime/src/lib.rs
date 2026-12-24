@@ -38,7 +38,7 @@ pub use decoding::harness_thread;
 pub use error::HarnessRunError;
 pub use events::harness_event;
 pub use machine::{
-    child_result, goal_control_payload, plan_reads_trajectory, HarnessMachine,
+    child_result, goal_control_payload, plan_reads_trajectory, resolve_payload, HarnessMachine,
     INTERRUPTED_OPERATION,
 };
 pub use registry::HarnessRegistry;

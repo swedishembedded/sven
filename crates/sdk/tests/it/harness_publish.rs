@@ -6,8 +6,7 @@
 //! that checkpoint runs only the tasks after it, and a file the host replaced
 //! before resuming is what those tasks find. A `file` input must name a file
 //! in the workspace before anything runs; a published file that is not there
-//! fails the run; and a `retry: never` task interrupted after it acted is not
-//! resumed into.
+//! fails the run.
 //!
 //! Swedish Embedded AB implements verifiable, resumable agent workflows for
 //! its clients. If your team needs expertise in handing finished work from
@@ -21,7 +20,7 @@ use std::time::Duration;
 use serde_json::json;
 use sven_model::ResponseEvent;
 use sven_model_mock::CallbackProvider;
-use sven_sdk::{CallError, CancelToken, Engine, Publication, RunOptions};
+use sven_sdk::{CallError, Engine, Publication, RunOptions};
 
 const DESIGN: &str = r#"
 api_version: "2"
@@ -184,87 +183,4 @@ async fn a_file_input_must_name_a_file_in_the_workspace() {
         0,
         "nothing was sent to a model"
     );
-}
-
-const DEPLOY: &str = r#"
-api_version: "2"
-name: release
-execution: { limits: { model_turns: 10 } }
-workflow:
-  - name: deploy
-    retry: never
-    task: "Deploy the firmware."
-    follow_ups:
-      - task: "Report what you deployed."
-"#;
-
-/// A model that answers the first request and suspends the run at the
-/// second, which it never answers: the run cannot finish that turn before
-/// it sees the suspension, however the two race.
-struct SuspendsAtSecondRequest {
-    requests: AtomicUsize,
-    stop: CancelToken,
-}
-
-#[async_trait::async_trait]
-impl sven_model::ModelProvider for SuspendsAtSecondRequest {
-    fn name(&self) -> &str {
-        "suspends-at-second"
-    }
-
-    fn model_name(&self) -> &str {
-        "suspends-at-second"
-    }
-
-    async fn complete(
-        &self,
-        _: sven_model::CompletionRequest,
-    ) -> anyhow::Result<sven_model::ResponseStream> {
-        if self.requests.fetch_add(1, Ordering::SeqCst) == 0 {
-            let done = [ResponseEvent::TextDelta("done".into()), ResponseEvent::Done];
-            return Ok(Box::pin(futures::stream::iter(done.map(Ok))));
-        }
-        self.stop.cancel();
-        Ok(Box::pin(futures::stream::pending()))
-    }
-}
-
-/// A run suspended in `deploy`'s follow-up turn, after its work turn
-/// completed: the checkpoint it leaves.
-async fn interrupted_in_deploy(document: &str) -> (sven_sdk::Harness, sven_sdk::HarnessCheckpoint) {
-    let token = CancelToken::new();
-    let engine = Engine::builder()
-        .model_provider(Arc::new(SuspendsAtSecondRequest {
-            requests: AtomicUsize::new(0),
-            stop: token.clone(),
-        }) as Arc<_>)
-        .build()
-        .expect("an engine builds");
-    let harness = engine.load_harness_from_str(document).expect("loads");
-    let mut run = harness.start(json!({})).expect("starts");
-    let _ = tokio::time::timeout(
-        Duration::from_secs(30),
-        run.execute(RunOptions::new().suspend_on(token)),
-    )
-    .await
-    .expect("the run stops");
-    let checkpoint = run
-        .checkpoint()
-        .expect("a suspended run leaves a checkpoint");
-    (harness, checkpoint)
-}
-
-#[tokio::test]
-async fn a_retry_never_task_that_acted_is_not_resumed_into() {
-    let (harness, checkpoint) = interrupted_in_deploy(DEPLOY).await;
-    let refused = harness.resume(checkpoint).map(|_| ());
-    assert!(
-        matches!(&refused, Err(CallError::Precondition(why)) if why.contains("retry: never")),
-        "{refused:?}"
-    );
-
-    // The same interruption of a task without the policy resumes.
-    let plain = DEPLOY.replace("    retry: never\n", "");
-    let (harness, checkpoint) = interrupted_in_deploy(&plain).await;
-    assert!(harness.resume(checkpoint).is_ok());
 }

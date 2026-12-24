@@ -791,7 +791,7 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
             no_retry: w
                 .all_tasks()
                 .into_iter()
-                .filter(|t| t.retry == Some(crate::workflow::RetryPolicy::Never))
+                .filter(|t| t.has_external_effect())
                 .map(|t| t.name.clone())
                 .collect(),
             task_digests: std::collections::BTreeMap::new(),

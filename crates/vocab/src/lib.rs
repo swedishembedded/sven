@@ -55,8 +55,8 @@ pub use artifact::{
 };
 pub use cost::Amount;
 pub use harness::{
-    GoalControl, HarnessEvent, PersonAnswer, PersonVerdict, PublishedFile, GOAL_CONTROL_SIGNAL,
-    PERSON_ANSWER_SIGNAL,
+    GoalControl, HarnessEvent, PersonAnswer, PersonVerdict, PublishedFile, Resolution,
+    GOAL_CONTROL_SIGNAL, PERSON_ANSWER_SIGNAL, RESOLVE_SIGNAL, UNCERTAIN_SIGNAL,
 };
 pub use ledger::{
     ContextBlock, ContextRecovery, ContextView, DecisionInference, DecisionTraceRecord,

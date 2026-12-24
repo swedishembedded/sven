@@ -66,6 +66,7 @@ mod harness_system_variants;
 mod harness_task_goal;
 mod harness_trajectory_metrics;
 mod harness_truncated;
+mod harness_uncertain;
 mod harness_usage_record;
 mod harness_watchdog;
 mod harness_workspace;

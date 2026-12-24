@@ -99,3 +99,26 @@ must fit the run and journal model unchanged.
   one that does not leaves the run waiting, which a checkpoint keeps.
 - Artifact resolution through a server is a resolver implementation, added
   without a change to the language or the plan.
+
+## Amendment 1 (2026-12-24): outside effects
+
+SL-SPEC-002 RUN-6 asks that an interrupted operation with an effect outside
+the machine is never repeated until a person decides. The language says which
+work has such an effect, on the task: `effect: external`. It is a field of the
+task like `retry: never`, which already meant "has effects outside the run"
+and stays accepted as its earlier spelling; both put the task in the plan's
+`no_retry`, so they compile to the same plan digest. The effect is declared
+per task rather than per tool call: a command task's command and an agent
+task's tool calls are the task's work, and the task is the unit a person can
+see, redo or skip.
+
+What changes is what a resume does with such a task interrupted after it
+acted. Before, `Harness::resume` refused the checkpoint and left the host to
+find out what happened. Now the resumed run marks the task uncertain and
+waits for a person in the person-gate state (nothing in flight, so it
+checkpoints and resumes waiting), and a decision - `done`, `redo` or `skip` -
+is an input event of the run (`harness.resolve`), recorded with who made it.
+A continuation of a superseded run carries an uncertain task as uncertain.
+No construct widens what a run may do: a decision can only settle the
+uncertain task the run waits on.
+

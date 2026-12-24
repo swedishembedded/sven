@@ -270,6 +270,26 @@ pub enum HarnessEvent {
         /// Who answered, when the host said.
         by: Option<String>,
     },
+    /// A task with an effect outside the machine was interrupted: whether
+    /// the effect happened is not known, so the run waits for a person to
+    /// decide ([`Resolution`]) and does not run it again by itself.
+    Uncertain {
+        /// The step the task was interrupted at.
+        step: String,
+        /// The task.
+        task: String,
+    },
+    /// A person decided what an uncertain task did.
+    UncertainResolved {
+        /// The step the run waited at.
+        step: String,
+        /// The task.
+        task: String,
+        /// `done`, `redo` or `skip`.
+        decision: Resolution,
+        /// Who decided, when the host said.
+        by: Option<String>,
+    },
     /// An event a later release adds: read, so the record it is in stays
     /// readable, and otherwise ignored.
     #[serde(other)]
@@ -323,6 +343,41 @@ impl PersonVerdict {
             Self::Accept => "accept",
             Self::Reject => "reject",
             Self::Block => "block",
+        }
+    }
+}
+
+/// The name of the internal signal that resolves an uncertain task
+/// (`Event::Internal(Custom { name: RESOLVE_SIGNAL, payload })`, the payload
+/// `{task, decision, by}`), sent through the run's steering channel.
+pub const RESOLVE_SIGNAL: &str = "harness.resolve";
+
+/// The name of the internal signal a host sends a resumed run whose task
+/// with an outside effect was interrupted (payload `{task}`): the run marks
+/// it uncertain and waits for a person.
+pub const UNCERTAIN_SIGNAL: &str = "harness.uncertain";
+
+/// A person's decision on an uncertain task (SL-SPEC-002 RUN-6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolution {
+    /// The effect happened: the run goes on after the task.
+    Done,
+    /// Run the task again, as a new attempt.
+    Redo,
+    /// The effect did not happen and is not wanted: the run goes on after
+    /// the task without it.
+    Skip,
+}
+
+impl Resolution {
+    /// The decision as it is written.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::Redo => "redo",
+            Self::Skip => "skip",
         }
     }
 }
@@ -495,6 +550,17 @@ impl std::fmt::Display for HarnessEvent {
                 Some(by) => write!(f, "step `{step}`: goal {change} by {by}"),
                 None => write!(f, "step `{step}`: goal {change}"),
             },
+            Self::Uncertain { task, .. } => {
+                write!(f, "task `{task}` is uncertain: a person decides")
+            }
+            Self::UncertainResolved {
+                task, decision, by, ..
+            } => write!(
+                f,
+                "task `{task}`: {} by {}",
+                decision.as_str(),
+                by.as_deref().unwrap_or("a person")
+            ),
             Self::PersonAnswered {
                 gate, verdict, by, ..
             } => write!(

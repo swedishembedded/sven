@@ -14,7 +14,7 @@ use sven_harness_runtime::{
 };
 use sven_harness_spec::{HarnessBundle, HarnessPlan};
 use sven_hsm::submachine::ErasedMachine;
-use sven_hsm::{Event, Snapshot};
+use sven_hsm::{Event, InternalEvent, Snapshot};
 use sven_vocab::{HarnessEvent, SessionEvent};
 use tokio::sync::broadcast;
 
@@ -103,6 +103,9 @@ pub struct HarnessRun {
     /// What the run has spent on model calls, in micro-dollars (see
     /// `budgets.rs`); a resumed run starts from its checkpoint's.
     pub(super) spent: Arc<std::sync::atomic::AtomicU64>,
+    /// The task with an outside effect a resumed run's checkpoint
+    /// interrupted: the run starts by marking it uncertain.
+    pub(super) uncertain: Option<String>,
 }
 
 struct RestoredMachine {
@@ -189,6 +192,7 @@ impl HarnessRun {
             steering: super::HarnessSteering::default(),
             artifacts: None,
             spent: Arc::default(),
+            uncertain: None,
         }
     }
 
@@ -417,6 +421,10 @@ impl HarnessRun {
         // step's declared retry policy answers).
         let resumed_trace_len = resumed.as_ref().map_or(0, |r| r.trace_len);
         let kickoff = match &restored_state {
+            Some(_) if self.uncertain.is_some() => Event::Internal(InternalEvent::Custom {
+                name: sven_vocab::UNCERTAIN_SIGNAL.to_string(),
+                payload: serde_json::json!({ "task": self.uncertain }),
+            }),
             Some(state) => match interrupted_failure(state) {
                 Some(event) => event,
                 None => Event::user_message("start"),

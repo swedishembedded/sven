@@ -473,7 +473,8 @@ pub struct ItemFailure {
     pub verify: Vec<String>,
 }
 
-/// Whether a task may be run again after it was interrupted.
+/// Whether a task may be run again after it was interrupted: the earlier
+/// spelling of [`TaskEffect::External`], which means the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetryPolicy {
@@ -481,6 +482,16 @@ pub enum RetryPolicy {
     /// device), so a run interrupted inside it is not resumed into it; the
     /// host decides what happened instead.
     Never,
+}
+
+/// What a task's work does outside the machine it runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskEffect {
+    /// External: it pushes, deploys, sends a message or writes through a
+    /// connector. Interrupted, it becomes uncertain and is not run again
+    /// until a person decides (SL-SPEC-002 RUN-6).
+    External,
 }
 
 /// When a task hands the host a durable checkpoint. Every finished item of
@@ -627,8 +638,10 @@ pub struct TaskSpec {
     /// Files the finished task hands its host (workspace-relative path
     /// templates), each with its digest, at a boundary the host checkpoints.
     pub publish: Vec<String>,
-    /// `never`: a run interrupted inside this task is not resumed into it.
+    /// `never`: the earlier spelling of `effect: external`.
     pub retry: Option<RetryPolicy>,
+    /// `external`: the task's work has an effect outside the machine.
+    pub effect: Option<TaskEffect>,
     /// A supervisor that writes the messages the agent is sent after its
     /// result was judged.
     pub corrections: Option<Corrections>,
@@ -654,6 +667,15 @@ pub struct TaskSpec {
     /// place of a single prompt. Each has its own prompt, tools,
     /// conversation, checks and repairs.
     pub body: Vec<TaskSpec>,
+}
+
+impl TaskSpec {
+    /// Whether the task's work has an effect outside the machine:
+    /// `effect: external`, or its earlier spelling `retry: never`.
+    #[must_use]
+    pub fn has_external_effect(&self) -> bool {
+        self.effect == Some(TaskEffect::External) || self.retry == Some(RetryPolicy::Never)
+    }
 }
 
 impl WorkflowSpec {

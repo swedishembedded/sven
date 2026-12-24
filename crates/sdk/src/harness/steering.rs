@@ -66,6 +66,20 @@ impl HarnessSteering {
         )
     }
 
+    /// A person's decision on the uncertain task `task` the run waits at: an
+    /// interrupted task with an effect outside the machine (`effect:
+    /// external`). `Done` and `Skip` go on after it, `Redo` runs it again as
+    /// a new attempt. Recorded as the decision of `by`. A decision for a task
+    /// the run does not wait on changes nothing. `false`, and nothing was
+    /// handed over, when the run is not executing or its queue is full.
+    #[must_use]
+    pub fn resolve(&self, task: &str, decision: sven_vocab::Resolution, by: Option<&str>) -> bool {
+        self.signal(
+            sven_vocab::RESOLVE_SIGNAL,
+            sven_harness_runtime::resolve_payload(task, decision, by),
+        )
+    }
+
     /// Sends the run's machine the input event `name` with `payload`, as the
     /// steering channel does: a recording holds it and a replay re-dispatches
     /// it.

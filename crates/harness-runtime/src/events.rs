@@ -180,6 +180,21 @@ pub fn harness_event(record: &TraceRecord, step_duration_ms: u64) -> HarnessEven
             instructions: instructions.clone(),
             evidence: evidence.clone(),
         },
+        TraceRecord::Uncertain { step, task } => HarnessEvent::Uncertain {
+            step: step.clone(),
+            task: task.clone(),
+        },
+        TraceRecord::UncertainResolved {
+            step,
+            task,
+            decision,
+            by,
+        } => HarnessEvent::UncertainResolved {
+            step: step.clone(),
+            task: task.clone(),
+            decision: *decision,
+            by: by.clone(),
+        },
         TraceRecord::PersonAnswered {
             step,
             gate,

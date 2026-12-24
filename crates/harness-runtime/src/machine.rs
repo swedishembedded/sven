@@ -67,10 +67,12 @@ mod goal;
 mod iteration;
 mod person;
 mod publish;
+mod uncertain;
 
 pub use command_gate::{plan_reads_trajectory, INTERRUPTED_OPERATION};
 pub use delegation::child_result;
 pub use goal::goal_control_payload;
+pub use uncertain::resolve_payload;
 
 /// The machine's internal advance signal: the kernel's executor re-enters
 /// it as `InternalEvent::Custom`, and the handler executes the step the
@@ -336,6 +338,12 @@ impl Machine for HarnessMachine {
         if let Event::Internal(InternalEvent::Custom { name, payload }) = event {
             if name == sven_vocab::turn::STEER_SIGNAL && !state.is_terminal() {
                 return self.on_steer(payload, ctx);
+            }
+            if name == sven_vocab::UNCERTAIN_SIGNAL && !state.is_terminal() {
+                return self.on_uncertain(payload, ctx);
+            }
+            if name == sven_vocab::RESOLVE_SIGNAL && !state.is_terminal() {
+                return self.on_resolve(payload, ctx);
             }
             if name == goal::GOAL_CONTROL_SIGNAL && !state.is_terminal() {
                 return self.on_goal_control(payload, ctx);

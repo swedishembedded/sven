@@ -145,13 +145,23 @@ out/report.pdf}`); when the run returns, the host replaces it with the
 artifact of that file, `{id, digest, path}` (locally the id is its digest),
 and a file that is not there fails the run with `invalid_output`.
 
-**Tasks that must not repeat.** `retry: never` marks a task with effects
-outside the run (a deployment, a device). A checkpoint taken after the task
-acted (a step of it completed, a tool call of it is in flight, or its agent
-loop proposed or ran tools) is refused by `Harness::resume` with
-`Precondition`: the host finds out what happened before running it again. A
-checkpoint resting before that resumes as usual. The plan lists these tasks in
-`no_retry`.
+**Tasks with an outside effect.** `effect: external` marks a task whose work
+has an effect outside the machine: a push, a deployment, a message, a
+connector write (`retry: never` is the earlier spelling and means the same).
+When a run is resumed from a checkpoint taken after such a task acted (a step
+of it completed, a tool call of it is in flight, or its agent loop proposed or
+ran tools), whether the effect happened is not known: the task is
+**uncertain**. The resumed run does not run it again; it records `uncertain`
+(`HarnessEvent::Uncertain`) and waits at the task's entry for a person, with
+nothing in flight, so a checkpoint taken while it waits resumes waiting
+(`HarnessCheckpoint::state()` is `WaitingForPerson`). The person decides
+through the run's steering (`HarnessSteering::resolve(task, decision, by)`):
+`done` (it happened) and `skip` (it did not, and is not wanted) go on after
+the task, `redo` runs it again as a new attempt whose steps the step budget
+does not count twice; the decision is recorded (`uncertain_resolved`, with
+who decided). A checkpoint resting before the task acted resumes as usual. The
+plan lists these tasks in `no_retry`, and the journal's step state of an
+uncertain step is `uncertain`.
 
 **Attached files.** `attach: [<path>, ...]` on an agent task sends files with
 its prompt, as parts of the task's first message: paths relative to the
@@ -1082,6 +1092,7 @@ assert_eq!(replay.trace, outcome.trace);
 | `HarnessRun::{with_scratchpad, scratchpad}` | choose the run's private directory; read it once the run executed |
 | `HarnessRun::with_artifact_resolver(resolver)` | resolve the run's `artifact` inputs through an `ArtifactResolver` (`ArtifactDirectory::new(dir)`: versions are files named by their id); see [Artifact values](#the-language) |
 | `HarnessRun::steering()` | a `HarnessSteering` whose `steer(text)` hands a person's message to the run while it executes ([Steering](#agent-steps)) and `answer(gate, &PersonAnswer)` a person's verdict at a person gate; `false` when it is not executing or its queue is full |
+| `HarnessSteering::resolve(task, Resolution, by)` | a person's decision on an uncertain task: `Done`, `Redo` or `Skip` ([Tasks with an outside effect](#the-language)) |
 | `HarnessSteering::goal(task, &GoalControl, by)` | a person changes, clears or marks met the goal of the task's agent while its step runs ([Task goals](#the-language)) |
 | `HarnessCheckpoint::state()` | the state a stopped run rests in (`WaitingForPerson` at a person gate) |
 | `HarnessOutcome { conclusion, result, usage, trace, steps }` | `result` is the plan's verdict, `None` when a bound stopped the run first |

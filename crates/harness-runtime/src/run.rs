@@ -496,6 +496,26 @@ pub enum TraceRecord {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
     },
+    /// A task with an effect outside the machine was interrupted; the run
+    /// waits for a person to decide what it did.
+    Uncertain {
+        /// The step the run waits at (the task's entry).
+        step: String,
+        /// The task.
+        task: String,
+    },
+    /// A person decided what an uncertain task did.
+    UncertainResolved {
+        /// The step the run waited at.
+        step: String,
+        /// The task.
+        task: String,
+        /// `done`, `redo` or `skip`.
+        decision: sven_vocab::Resolution,
+        /// Who decided, when the host said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
 }
 
 /// The whole run state, serialized under [`RUN_STATE_FACT`].
@@ -566,6 +586,11 @@ pub struct HarnessRunState {
     /// bundle is refused even when the plan itself is unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle_digest: Option<String>,
+    /// The tasks with an effect outside the machine that were interrupted
+    /// and that no person has decided on yet, by task, with the step each
+    /// was interrupted at. The walk does not enter one; it waits.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub uncertain: BTreeMap<String, String>,
     /// Calls the permission gate holds for a person, oldest first: the
     /// first is being asked about, the rest wait their turn.
     #[serde(default)]

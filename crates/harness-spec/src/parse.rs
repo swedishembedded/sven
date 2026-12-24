@@ -259,6 +259,8 @@ struct RawTask {
     #[serde(default)]
     retry: Option<crate::workflow::RetryPolicy>,
     #[serde(default)]
+    effect: Option<crate::workflow::TaskEffect>,
+    #[serde(default)]
     corrections: Option<crate::workflow::Corrections>,
     #[serde(default)]
     checkpoint: Option<crate::workflow::CheckpointPolicy>,
@@ -353,6 +355,7 @@ fn parse_task(raw: Value, label: &str) -> Result<TaskSpec, HarnessError> {
         attach: raw.attach,
         publish: raw.publish,
         retry: raw.retry,
+        effect: raw.effect,
         corrections: raw.corrections,
         checkpoint: raw.checkpoint,
         use_import: raw.use_import,

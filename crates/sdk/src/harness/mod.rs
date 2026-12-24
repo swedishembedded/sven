@@ -399,7 +399,7 @@ impl Harness {
                 checkpoint.plan_digest, self.plan.digest
             )));
         }
-        refuse_unretryable(&self.plan, &checkpoint)?;
+        let uncertain = interrupted_external_task(&self.plan, &checkpoint);
         let (machine, _) = match &self.source {
             HarnessSource::Document(text) => {
                 HarnessMachine::restore(text.clone(), checkpoint.snapshot.clone())
@@ -410,7 +410,7 @@ impl Harness {
         }
         .map_err(|e| CallError::Precondition(format!("cannot resume: {e}")))?;
         let policy = HarnessMachine::permission_policy_for(machine.run());
-        let run = HarnessRun::resumed(
+        let mut run = HarnessRun::resumed(
             self.engine.clone(),
             Arc::clone(&self.plan),
             Box::new(sven_hsm::Hsm::new(machine)),
@@ -418,6 +418,7 @@ impl Harness {
             checkpoint.snapshot,
             checkpoint.run_id,
         );
+        run.uncertain = uncertain;
         run.spent.store(
             checkpoint.spent_microusd,
             std::sync::atomic::Ordering::SeqCst,
@@ -426,26 +427,24 @@ impl Harness {
     }
 }
 
-/// A checkpoint taken while a `retry: never` task was under way is not
-/// resumed into it: that task has effects outside the run, which may or may
-/// not have happened. "Under way" means it acted: one of its steps completed,
-/// a tool call of it is in flight, or its agent loop has proposed or run
-/// tools. A checkpoint resting before that (its first model turn not yet
-/// answered, which has no effect outside the run) resumes as usual.
-fn refuse_unretryable(plan: &HarnessPlan, checkpoint: &HarnessCheckpoint) -> Result<(), CallError> {
+/// The task with an effect outside the machine (`effect: external`) that a
+/// checkpoint interrupted after it acted, if any: its effect may or may not
+/// have happened, so the resumed run marks it uncertain and waits for a
+/// person instead of running it again (SL-SPEC-002 RUN-6). "Acted" means one
+/// of its steps completed, a tool call of it is in flight, or its agent loop
+/// has proposed or run tools. A checkpoint resting before that (its first
+/// model turn not yet answered, which has no effect outside the run) resumes
+/// as usual, and one already waiting on the task goes on waiting.
+fn interrupted_external_task(plan: &HarnessPlan, checkpoint: &HarnessCheckpoint) -> Option<String> {
     if plan.no_retry.is_empty() {
-        return Ok(());
+        return None;
     }
     let state = sven_harness_runtime::HarnessRunState::load(&checkpoint.snapshot.context);
-    let task_of = |step: &str| {
-        plan.source_map
-            .get(step)
-            .and_then(|origin| origin.task.clone())
-    };
-    let Some(task) = task_of(&state.current).filter(|task| plan.no_retry.contains(task)) else {
-        return Ok(());
-    };
-    let ours = |step: &str| task_of(step).as_deref() == Some(task.as_str());
+    let task = plan
+        .task_of(&state.current)
+        .filter(|task| plan.no_retry.contains(*task) && !state.uncertain.contains_key(*task))?
+        .to_string();
+    let ours = |step: &str| plan.task_of(step) == Some(task.as_str());
     let completed = state.trace.iter().any(|record| {
         matches!(record, sven_harness_runtime::TraceRecord::StepCompleted { step, .. } if ours(step))
     });
@@ -457,11 +456,5 @@ fn refuse_unretryable(plan: &HarnessPlan, checkpoint: &HarnessCheckpoint) -> Res
         .agent
         .as_ref()
         .is_some_and(|agent| ours(&agent.step) && (!agent.pending.is_empty() || agent.rounds > 1));
-    if completed || calling || looping {
-        return Err(CallError::Precondition(format!(
-            "task `{task}` was interrupted and is declared `retry: never`: it has effects outside \
-             the run, so it is not resumed; find out what it did before running it again"
-        )));
-    }
-    Ok(())
+    (completed || calling || looping).then_some(task)
 }

@@ -169,6 +169,8 @@ fn step_of(record: &TraceRecord) -> Option<&str> {
         | TraceRecord::Goal { step, .. }
         | TraceRecord::PersonAsked { step, .. }
         | TraceRecord::PersonAnswered { step, .. }
+        | TraceRecord::Uncertain { step, .. }
+        | TraceRecord::UncertainResolved { step, .. }
         | TraceRecord::Failed { step, .. } => Some(step),
         TraceRecord::Verified { .. } | TraceRecord::Outcome { .. } => None,
     }

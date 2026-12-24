@@ -99,7 +99,7 @@ pub use sven_hsm::ApprovalId;
 /// reads them here instead of keeping a copy.
 pub use sven_turn::{default_first_byte, default_stream_idle};
 pub use sven_vocab::goal::{Goal, GoalCheck, GoalCommand, GoalStatus, TurnBudget};
-pub use sven_vocab::{GoalControl, HarnessEvent, PersonAnswer, PersonVerdict};
+pub use sven_vocab::{GoalControl, HarnessEvent, PersonAnswer, PersonVerdict, Resolution};
 pub use transcript::{ToolCallRecord, Turn};
 
 /// The compiled form of a harness: what [`Harness::plan`] returns and its

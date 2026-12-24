@@ -63,7 +63,8 @@ pub struct HarnessPlan {
     /// Where each generated step came from in the authored document.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub source_map: std::collections::BTreeMap<String, SourceRef>,
-    /// The tasks declared `retry: never`: a run interrupted inside one is
+    /// The tasks whose work has an effect outside the machine
+    /// (`effect: external`, or the earlier `retry: never`): a run interrupted inside one is
     /// not resumed into it.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub no_retry: std::collections::BTreeSet<String>,
