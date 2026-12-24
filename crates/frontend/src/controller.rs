@@ -512,9 +512,13 @@ impl SessionController {
     }
 
     /// Records the person's message in the journal, before the turn that
-    /// answers it records anything.
+    /// answers it records anything; unless the writer that relayed it (a
+    /// server) recorded it already.
     async fn journal_user(&self, text: String) {
         if let Some(journal) = &self.options.journal {
+            if journal.person_message_relayed() {
+                return;
+            }
             let body = sven_journal::Body::message(sven_journal::Role::User, text);
             crate::journal::record_body(journal, body).await;
         }
@@ -538,7 +542,7 @@ impl SessionController {
                 }
             }
         }
-        if words.is_empty() && attachments.is_empty() {
+        if (words.is_empty() && attachments.is_empty()) || journal.person_message_relayed() {
             return;
         }
         let body = sven_journal::Body::Message {

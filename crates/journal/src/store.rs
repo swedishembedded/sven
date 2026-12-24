@@ -32,16 +32,17 @@ use sha2::{Digest, Sha256};
 use crate::body::{Body, Content, INLINE_LIMIT};
 use crate::entry::{Entry, Writer};
 use crate::id::EntryId;
+use crate::raw::{Fact, RawEntry};
 use crate::reader::{conversation_dir, parse, JournalReader, Kept, JOURNAL_FILE, PAYLOAD_DIR};
 
 /// A conversation's journal, open for appending.
 #[derive(Debug)]
 pub struct JournalFile {
-    conversation: String,
-    dir: PathBuf,
+    pub(crate) conversation: String,
+    pub(crate) dir: PathBuf,
     reader: JournalReader,
-    file: File,
-    next_seq: u64,
+    pub(crate) file: File,
+    pub(crate) next_seq: u64,
 }
 
 impl JournalFile {
@@ -71,7 +72,7 @@ impl JournalFile {
         let mut bytes = Vec::new();
         file.seek(SeekFrom::Start(0))?;
         file.read_to_end(&mut bytes)?;
-        let (entries, good) = parse(&bytes, &path)?;
+        let (entries, good) = parse::<RawEntry>(&bytes, &path)?;
         if good < bytes.len() as u64 {
             file.set_len(good)?;
             file.sync_data()?;
@@ -113,6 +114,22 @@ impl JournalFile {
         at_ms: u64,
         bodies: Vec<Body>,
     ) -> io::Result<Vec<Entry>> {
+        self.append_in(thread, writer, at_ms, None, bodies)
+    }
+
+    /// [`Self::append`], each entry naming the answer `answer_id`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::append`].
+    pub fn append_in(
+        &mut self,
+        thread: &str,
+        writer: &Writer,
+        at_ms: u64,
+        answer_id: Option<&str>,
+        bodies: Vec<Body>,
+    ) -> io::Result<Vec<Entry>> {
         let mut entries = Vec::with_capacity(bodies.len());
         let mut batch = Vec::new();
         for (offset, mut body) in bodies.into_iter().enumerate() {
@@ -128,19 +145,113 @@ impl JournalFile {
                 seq: self.next_seq + offset as u64,
                 writer: writer.clone(),
                 at_ms,
+                answer_id: answer_id.map(str::to_string),
                 body,
             };
             serde_json::to_writer(&mut batch, &entry).map_err(io::Error::other)?;
             batch.push(b'\n');
             entries.push(entry);
         }
-        if entries.is_empty() {
-            return Ok(entries);
-        }
-        self.file.write_all(&batch)?;
-        self.file.sync_data()?;
-        self.next_seq += entries.len() as u64;
+        self.write_batch(&batch, entries.len())?;
         Ok(entries)
+    }
+
+    /// Writes `count` serialized lines in one write, durably, and takes
+    /// their numbers.
+    fn write_batch(&mut self, batch: &[u8], count: usize) -> io::Result<()> {
+        if count == 0 {
+            return Ok(());
+        }
+        self.file.write_all(batch)?;
+        self.file.sync_data()?;
+        self.next_seq += count as u64;
+        Ok(())
+    }
+
+    /// Appends `facts`, numbered on from the last entry, each exactly as it
+    /// was written: its writer, thread, time and body (no content is moved
+    /// out, so the body stays the one its writer compares it with).
+    ///
+    /// # Errors
+    ///
+    /// A fact's body is not an object with a `kind`, or the batch cannot be
+    /// written; then nothing is.
+    pub fn append_facts(&mut self, facts: Vec<Fact>) -> io::Result<Vec<RawEntry>> {
+        let entries: Vec<RawEntry> = facts
+            .into_iter()
+            .enumerate()
+            .map(|(offset, fact)| RawEntry {
+                conversation: self.conversation.clone(),
+                thread: fact.thread,
+                seq: self.next_seq + offset as u64,
+                writer: fact.writer,
+                at_ms: fact.at_ms,
+                answer_id: None,
+                body: fact.body,
+            })
+            .collect();
+        self.write_raw(&entries)?;
+        Ok(entries)
+    }
+
+    /// Appends entries another writer numbered (the server's, read before
+    /// this host numbers the conversation), exactly as they are.
+    ///
+    /// # Errors
+    ///
+    /// [`io::ErrorKind::InvalidInput`] when they are not of this
+    /// conversation or do not continue its numbering without a gap; nothing
+    /// is written then.
+    pub fn adopt(&mut self, entries: &[RawEntry]) -> io::Result<()> {
+        for (offset, entry) in entries.iter().enumerate() {
+            if entry.conversation != self.conversation || entry.seq != self.next_seq + offset as u64
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "entry {} of {} does not continue {} at {}",
+                        entry.seq,
+                        entry.conversation,
+                        self.conversation,
+                        self.next_seq + offset as u64
+                    ),
+                ));
+            }
+        }
+        self.write_raw(entries)
+    }
+
+    fn write_raw(&mut self, entries: &[RawEntry]) -> io::Result<()> {
+        let mut batch = Vec::new();
+        for entry in entries {
+            if entry
+                .body
+                .get("kind")
+                .and_then(serde_json::Value::as_str)
+                .is_none()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "an entry's body is an object that names its kind",
+                ));
+            }
+            serde_json::to_writer(&mut batch, entry).map_err(io::Error::other)?;
+            batch.push(b'\n');
+        }
+        self.write_batch(&batch, entries.len())
+    }
+
+    /// Every entry written so far, each body as written.
+    ///
+    /// # Errors
+    ///
+    /// As [`read`].
+    pub fn raw_entries(&self) -> io::Result<Vec<RawEntry>> {
+        crate::reader::read_raw(self.root(), &self.conversation)
+    }
+
+    fn root(&self) -> &Path {
+        self.dir.parent().unwrap_or(Path::new("."))
     }
 
     /// Moves `content` out to a payload when it is longer than `limit` bytes.

@@ -20,9 +20,12 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use serde::de::DeserializeOwned;
+
 use crate::body::Content;
 use crate::entry::Entry;
 use crate::id::{is_conversation_id, EntryId};
+use crate::raw::RawEntry;
 
 pub(crate) const JOURNAL_FILE: &str = "journal.jsonl";
 pub(crate) const PAYLOAD_DIR: &str = "payloads";
@@ -44,6 +47,19 @@ pub(crate) fn conversation_dir(root: &Path, conversation: &str) -> io::Result<Pa
 ///
 /// The file cannot be read, or a line before the last is not an entry.
 pub fn read(root: &Path, conversation: &str) -> io::Result<Vec<Entry>> {
+    read_as(root, conversation)
+}
+
+/// [`read`], each body kept exactly as written ([`RawEntry`]).
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn read_raw(root: &Path, conversation: &str) -> io::Result<Vec<RawEntry>> {
+    read_as(root, conversation)
+}
+
+fn read_as<T: DeserializeOwned>(root: &Path, conversation: &str) -> io::Result<Vec<T>> {
     let path = conversation_dir(root, conversation)?.join(JOURNAL_FILE);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
@@ -55,14 +71,14 @@ pub fn read(root: &Path, conversation: &str) -> io::Result<Vec<Entry>> {
 
 /// The entries of `bytes` and the length of the part that holds them: a
 /// last line without its newline, or one that does not parse, is torn.
-pub(crate) fn parse(bytes: &[u8], path: &Path) -> io::Result<(Vec<Entry>, u64)> {
+pub(crate) fn parse<T: DeserializeOwned>(bytes: &[u8], path: &Path) -> io::Result<(Vec<T>, u64)> {
     let mut entries = Vec::new();
     let mut good = 0usize;
     let mut lines = bytes.split_inclusive(|b| *b == b'\n').peekable();
     while let Some(line) = lines.next() {
         let last = lines.peek().is_none();
         let complete = line.ends_with(b"\n");
-        match serde_json::from_slice::<Entry>(line) {
+        match serde_json::from_slice::<T>(line) {
             Ok(entry) if complete => {
                 entries.push(entry);
                 good += line.len();

@@ -31,6 +31,11 @@ pub struct Entry {
     pub writer: Writer,
     /// When it was written, in milliseconds since the Unix epoch (UTC).
     pub at_ms: u64,
+    /// The answer it belongs to: the id a server gave the input whose turn
+    /// wrote it. Absent for an entry of no answer, and in every entry of a
+    /// release before it; a reader that predates it ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_id: Option<String>,
     /// What happened.
     pub body: Body,
 }
@@ -62,6 +67,15 @@ impl Writer {
     pub fn host(id: impl Into<String>) -> Self {
         Self {
             kind: WriterKind::Host,
+            id: id.into(),
+        }
+    }
+
+    /// The server named `id`.
+    #[must_use]
+    pub fn server(id: impl Into<String>) -> Self {
+        Self {
+            kind: WriterKind::Server,
             id: id.into(),
         }
     }

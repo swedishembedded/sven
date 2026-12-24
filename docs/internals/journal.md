@@ -32,6 +32,7 @@ Each line of a journal is one entry:
 | `seq` | The entry's number in the conversation, from 1, with no gap |
 | `writer` | `kind` `host` (the process that runs turns and runs) or `server`, and its `id` (a host's run id is fresh each time it starts) |
 | `at_ms` | When it was written, milliseconds since the Unix epoch (UTC) |
+| `answer_id` | Optional: the answer the entry belongs to (the id a server gave the input whose turn wrote it). Written only when set; a release before it writes none, and a reader that predates it ignores it |
 | `body` | What happened; its kind in `kind` |
 
 An entry never changes once it is written; a correction is a new entry. Its id
@@ -295,6 +296,45 @@ is still named after any number of compactions. It lists the first and last
 25 failures and the newest 20 other calls, and counts the rest, which
 `journal` lists. The compaction prompt also asks the model to copy the ids of
 outputs it may need again.
+
+## Kept with a server
+
+A host that runs conversations for a server keeps their journals with it
+(the upload is in `docs/guides/remote-control.md`). The crate gives it what
+that needs, and nothing of the transport:
+
+- **Answers.** `Journal::answering` names the answer a turn starts as, and
+  every entry from there names it in `answer_id`, until the turn ends
+  (`TurnComplete`, `Aborted`). `Journal::steering` names the answer of a
+  message handed to the running turn: the entries from where the turn takes
+  it (`Steered`) name that answer. `record_in_answer` names an answer
+  explicitly (what the host did with one input). A thread of its own
+  (`on_thread`, a run's) is in no answer.
+- **The server's facts.** `Journal::append_facts` appends facts another
+  writer decided (a person's message, an approval decided in the browser)
+  exactly as written: writer, thread, time and body, no content moved out,
+  so the server finds them unchanged. One already there (delivered again)
+  is not appended twice. A person's message among them was relayed as input
+  too: the session does not record it again (`person_message_relayed`,
+  consulted where the controller records a message and where a turn takes a
+  steering message), nor its own answer to an approval the server decided
+  (`decided_elsewhere`).
+- **Raw entries.** `RawEntry` and `read_raw` keep each body as written, so a
+  kind this release does not know (the server's own, a later release's)
+  goes back to the server unchanged; a typed `Entry` would read it as
+  `Unknown`.
+- **Adopting.** `Journal::adopt` appends entries the server numbered, as
+  they are, only where they continue the numbering: a host reads the
+  server's entries before it numbers a conversation and goes on from them.
+- **Rebasing.** When the two diverged (the server numbered the
+  conversation while the host could not reach it, or will never take one
+  entry), `Journal::rebase` makes the server's entries the journal's, with
+  their numbers, and renumbers the host's own entries the server lacks after
+  them, in order; an entry the server already holds (the same thread, writer
+  and body) is not written twice, every `<conversation>#<seq>` reference to
+  a moved entry follows it, and one entry can be left out. The file is
+  replaced whole, the new one locked before it is moved in, and the old one
+  is kept beside it as `journal.<n>.diverged.jsonl`.
 
 ## Views are projections
 

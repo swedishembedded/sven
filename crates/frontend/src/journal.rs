@@ -230,6 +230,10 @@ impl PermissionRequester for JournaledRequester {
         let asked = approval_asked(call.id.clone(), call.name.clone(), capability);
         record_body(&self.journal, asked).await;
         let answer = self.inner.decide(call, capability).await;
+        // A decision the server made is its own fact, recorded by it.
+        if self.journal.decided_elsewhere(&call.id) {
+            return answer;
+        }
         let answered = Body::ApprovalAnswered {
             call_id: call.id.clone(),
             approved: matches!(answer, Permission::Allowed),

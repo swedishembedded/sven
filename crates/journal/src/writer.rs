@@ -10,6 +10,7 @@
 //! store, the fold and who is writing, and is shared (cloned) by everything
 //! that records into one conversation.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -21,6 +22,7 @@ use crate::chat::thread_entries;
 use crate::entry::{Entry, Writer, MAIN_THREAD};
 use crate::fold::{EventFold, Folded};
 use crate::id::EntryId;
+use crate::raw::{Fact, RawEntry, Rebased};
 use crate::reader::JournalReader;
 use crate::store::JournalFile;
 
@@ -37,6 +39,20 @@ fn system_clock() -> u64 {
 struct Shared {
     file: JournalFile,
     fold: EventFold,
+    /// Persons' messages another writer (the server) recorded and relayed
+    /// as input, not yet reached: each is not recorded a second time.
+    relayed: usize,
+    /// The calls whose approval another writer decided and recorded.
+    decided: HashSet<String>,
+}
+
+/// Which answer the entries being written belong to.
+#[derive(Debug, Default)]
+struct Answering {
+    current: Option<String>,
+    /// The answer of the message handed to the running turn to steer it:
+    /// current from where the turn takes it.
+    steered: Option<String>,
 }
 
 /// A conversation's journal, open for one writer. Cheap to clone; every
@@ -50,6 +66,7 @@ struct Shared {
 pub struct Journal {
     shared: Arc<Mutex<Shared>>,
     thread: Arc<Mutex<String>>,
+    answering: Arc<Mutex<Answering>>,
     writer: Writer,
     clock: Clock,
 }
@@ -75,8 +92,11 @@ impl Journal {
             shared: Arc::new(Mutex::new(Shared {
                 file: JournalFile::open(root, conversation)?,
                 fold: EventFold::default(),
+                relayed: 0,
+                decided: HashSet::new(),
             })),
             thread: Arc::new(Mutex::new(MAIN_THREAD.to_string())),
+            answering: Arc::default(),
             writer,
             clock: Arc::new(system_clock),
         })
@@ -97,13 +117,59 @@ impl Journal {
         self
     }
 
-    /// A handle that writes to `thread` of the same conversation.
+    /// A handle that writes to `thread` of the same conversation, in no
+    /// answer of this one's.
     #[must_use]
     pub fn on_thread(&self, thread: impl Into<String>) -> Self {
         Self {
             thread: Arc::new(Mutex::new(thread.into())),
+            answering: Arc::default(),
             ..self.clone()
         }
+    }
+
+    fn answer_state(&self) -> std::sync::MutexGuard<'_, Answering> {
+        self.answering
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A turn starts as the answer `answer`: every entry from here names it,
+    /// until the turn ends (`TurnComplete`, `Aborted`) or a steering message
+    /// it takes starts another. Shared by every clone on this thread.
+    pub fn answering(&self, answer: Option<String>) {
+        *self.answer_state() = Answering {
+            current: answer,
+            steered: None,
+        };
+    }
+
+    /// A message was handed to the running turn to steer it, as the answer
+    /// `answer`: the entries from where the turn takes it (`Steered`) name
+    /// that answer. A later one replaces it: the turn takes all at once and
+    /// goes on as the last one's answer.
+    pub fn steering(&self, answer: Option<String>) {
+        self.answer_state().steered = answer;
+    }
+
+    /// The answer the next entry names, after `event` (when one is given)
+    /// moved it.
+    fn answer_after(&self, event: Option<&SessionEvent>) -> Option<String> {
+        let mut state = self.answer_state();
+        match event {
+            Some(SessionEvent::Steered { .. }) => {
+                if let Some(steered) = state.steered.take() {
+                    state.current = Some(steered);
+                }
+            }
+            Some(SessionEvent::TurnComplete | SessionEvent::Aborted { .. }) => {
+                let ended = state.current.take();
+                state.steered = None;
+                return ended;
+            }
+            _ => {}
+        }
+        state.current.clone()
     }
 
     /// The thread this handle (and every clone of it) writes to.
@@ -172,12 +238,126 @@ impl Journal {
     ///
     /// As [`JournalFile::append`].
     pub fn record(&self, body: Body) -> std::io::Result<Entry> {
+        let answer = self.answer_after(None);
+        self.record_in_answer(body, answer)
+    }
+
+    /// Appends one entry that names the answer `answer` (what the host did
+    /// with the input of that answer), whichever answer is being written.
+    ///
+    /// # Errors
+    ///
+    /// As [`JournalFile::append`].
+    pub fn record_in_answer(&self, body: Body, answer: Option<String>) -> std::io::Result<Entry> {
         let at = (self.clock)();
         let mut shared = self.lock();
         // Read under the journal's lock: a fork moves the thread under it.
         let thread = self.thread();
-        let mut written = shared.file.append(&thread, &self.writer, at, vec![body])?;
+        let mut written =
+            shared
+                .file
+                .append_in(&thread, &self.writer, at, answer.as_deref(), vec![body])?;
         Ok(written.remove(0))
+    }
+
+    /// Appends facts another writer decided (a server's `journal_append`),
+    /// each exactly as written, in order. A fact already in the journal (the
+    /// same writer, thread, time and body: one delivered again) is not
+    /// appended twice. A person's message among them was relayed as input
+    /// too, so the session does not record it again
+    /// ([`Self::person_message_relayed`]); nor an approval they decided
+    /// ([`Self::decided_elsewhere`]). Returns what was appended.
+    ///
+    /// # Errors
+    ///
+    /// As [`JournalFile::append_facts`].
+    pub fn append_facts(&self, facts: Vec<Fact>) -> std::io::Result<Vec<RawEntry>> {
+        let mut shared = self.lock();
+        let kept = shared.file.raw_entries()?;
+        let fresh: Vec<Fact> = facts
+            .into_iter()
+            .filter(|fact| {
+                !kept.iter().any(|e| {
+                    e.writer == fact.writer
+                        && e.thread == fact.thread
+                        && e.at_ms == fact.at_ms
+                        && e.body == fact.body
+                })
+            })
+            .collect();
+        let person = fresh
+            .iter()
+            .any(|fact| fact.body.get("role").and_then(serde_json::Value::as_str) == Some("user"));
+        let decided: Vec<String> = fresh
+            .iter()
+            .filter(|fact| {
+                fact.body.get("kind").and_then(serde_json::Value::as_str)
+                    == Some("approval_answered")
+            })
+            .filter_map(|fact| fact.body.get("call_id").and_then(serde_json::Value::as_str))
+            .map(str::to_string)
+            .collect();
+        let written = shared.file.append_facts(fresh)?;
+        if person {
+            shared.relayed += 1;
+        }
+        shared.decided.extend(decided);
+        Ok(written)
+    }
+
+    /// Whether the person's message the session is about to record was
+    /// already recorded by the writer that relayed it; takes it if so.
+    #[must_use]
+    pub fn person_message_relayed(&self) -> bool {
+        let mut shared = self.lock();
+        let relayed = shared.relayed > 0;
+        shared.relayed = shared.relayed.saturating_sub(1);
+        relayed
+    }
+
+    /// Whether another writer recorded the decision on call `call_id`.
+    #[must_use]
+    pub fn decided_elsewhere(&self, call_id: &str) -> bool {
+        self.lock().decided.contains(call_id)
+    }
+
+    /// Appends entries another writer numbered, exactly as they are
+    /// ([`JournalFile::adopt`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`JournalFile::adopt`].
+    pub fn adopt(&self, entries: &[RawEntry]) -> std::io::Result<()> {
+        self.lock().file.adopt(entries)
+    }
+
+    /// Rebases the journal on the server's ([`JournalFile::rebase`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`JournalFile::rebase`].
+    pub fn rebase(
+        &self,
+        confirmed: u64,
+        server: &[RawEntry],
+        drop: Option<u64>,
+    ) -> std::io::Result<Rebased> {
+        self.lock().file.rebase(confirmed, server, drop)
+    }
+
+    /// Every entry, each body as written.
+    ///
+    /// # Errors
+    ///
+    /// As [`crate::read`].
+    pub fn raw_entries(&self) -> std::io::Result<Vec<RawEntry>> {
+        self.lock().file.raw_entries()
+    }
+
+    /// The number of the last entry (0 when it has none).
+    #[must_use]
+    pub fn last_seq(&self) -> u64 {
+        self.lock().file.next_seq() - 1
     }
 
     /// Appends what `event` adds to the journal (often nothing: a delta).
@@ -203,6 +383,15 @@ impl Journal {
     ) -> std::io::Result<Vec<Entry>> {
         let mut shared = self.lock();
         let thread = self.thread();
+        let answer = self.answer_after(Some(event));
+        let person = matches!(
+            event,
+            SessionEvent::UserMessage(_) | SessionEvent::Steered { .. }
+        );
+        if person && shared.relayed > 0 {
+            shared.relayed -= 1;
+            return Ok(Vec::new());
+        }
         let mut folded = shared.fold.observe(event, &thread);
         if folded.is_empty() {
             return Ok(Vec::new());
@@ -223,20 +412,27 @@ impl Journal {
             while let Some(next) = folded.next_if(|f| f.thread == first.thread) {
                 bodies.push(next.body);
             }
-            written.extend(
-                shared
-                    .file
-                    .append(&first.thread, &self.writer, at, bodies)?,
-            );
+            written.extend(shared.file.append_in(
+                &first.thread,
+                &self.writer,
+                at,
+                answer.as_deref(),
+                bodies,
+            )?);
         }
         Ok(written)
     }
 
-    /// Whether `event` adds anything to the journal, without recording it:
-    /// lets an async caller skip a blocking hop for a delta.
+    /// Whether `event` adds anything to the journal or ends the answer its
+    /// entries name, without recording it: lets an async caller skip a
+    /// blocking hop for a delta.
     #[must_use]
     pub fn journals(event: &SessionEvent) -> bool {
         !EventFold::is_live_only(event)
+            || matches!(
+                event,
+                SessionEvent::TurnComplete | SessionEvent::Aborted { .. }
+            )
     }
 
     /// Every entry, in order.
