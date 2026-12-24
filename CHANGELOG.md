@@ -15,6 +15,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `publish:` run to completion and make no request to the model endpoint. A message or a loop step that asks a model
   while none is chosen is refused with the reason; the conversation stays usable and continues with a model chosen
   later.
+- A loop step's agent on `sven rc` asks the server before a call whose tool asks first, as a turn does:
+  `tool_needs_approval` names the loop's `run`, `approve_tool`/`deny_tool` answer it, and both are journaled on the
+  run's thread (`approval_asked`, `approval_answered`); the loop's own gates and commands ask nobody, and the run's
+  capability ceiling bounds every call. `HarnessRun::with_permission_requester` gives any run such a requester, and
+  `sven_sdk::tool` re-exports `PermissionRequester` and `Permission`.
+
 - The live loop document (`sven-loop-doc`): a harness bundle as a Yjs document that people and agents edit at the
   same time. Edit operations become document updates, replicas merge them in any order, a merge that leaves the
   document invalid is kept and reports every problem with its path, and a revision is a validated snapshot with its

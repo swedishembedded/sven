@@ -797,6 +797,15 @@ the call waits until it is approved or denied there, and a call nobody
 answers within ten minutes is denied. The terminal prints which tool is
 waiting.
 
+A loop step's agent asks the same way: its `tool_needs_approval` names the
+loop's `run` (and no `answer_id`, since a run is in no answer), the server
+answers it with `approve_tool` or `deny_tool` as it answers a turn's, and the
+question and its answer are `approval_asked` and `approval_answered` entries
+on the run's thread. A denied call does not run and the step goes on with the
+denial. The gates and commands the loop's revision declares were accepted
+with it and ask nobody. Every call of a run stays within its capability
+ceiling, whatever the server answers.
+
 The server alone answers: `sven rc` takes no input, so there is no local
 approval step, and a server that approves every request (as the hosted
 service's default does) approves everything the tool list allows. Treat the

@@ -170,8 +170,8 @@ pub mod config {
 pub mod tool {
     pub use sven_tool_api::call_records::record_memory_retrieval;
     pub use sven_tool_api::{
-        ApprovalPolicy, FailureOrigin, OutputCategory, Tool, ToolCall, ToolCapability, ToolDisplay,
-        ToolOutput, ToolOutputPart, NO_USER_ANSWER,
+        ApprovalPolicy, FailureOrigin, OutputCategory, Permission, PermissionRequester, Tool,
+        ToolCall, ToolCapability, ToolDisplay, ToolOutput, ToolOutputPart, NO_USER_ANSWER,
     };
 }
 

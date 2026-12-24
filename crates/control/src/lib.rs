@@ -382,6 +382,11 @@ pub enum ControlEvent {
         /// host, or for a turn the server named no answer for.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         answer_id: Option<String>,
+        /// The loop run whose step asks, when a loop step's agent made the
+        /// call (it is in no answer). Absent for a turn, and from an older
+        /// host.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
     },
 
     /// A tool call as a person reads it, for a surface that only has the
@@ -1077,10 +1082,22 @@ mod tests {
             tool_name: "read_file".into(),
             args: serde_json::json!({}),
             answer_id: Some("a1".into()),
+            run: None,
         })
         .unwrap();
         assert_eq!(asked["type"], "tool_needs_approval");
         assert_eq!(asked["answer_id"], "a1");
+        assert!(asked.get("run").is_none(), "a turn's request names no run");
+        let step = serde_json::to_value(ControlEvent::ToolNeedsApproval {
+            session_id: Uuid::nil(),
+            call_id: "c2".into(),
+            tool_name: "shell".into(),
+            args: serde_json::json!({}),
+            answer_id: None,
+            run: Some("r1".into()),
+        })
+        .unwrap();
+        assert_eq!(step["run"], "r1");
         assert_eq!(
             HOST_CAPABILITIES.split(',').collect::<Vec<_>>(),
             [

@@ -15,6 +15,11 @@
 //! by that turn, never by whichever it is answering when the request
 //! arrives. A turn someone other than the owner started asks about every
 //! call, a tool that would run unasked included.
+//!
+//! A loop run's step agents ask the same way, naming the run instead of an
+//! answer ([`LoopStepApprovals`]). The run's capability ceiling still bounds
+//! every call: an approval only decides whether an allowed call runs, and a
+//! server-relayed one is no security boundary.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -101,6 +106,8 @@ pub struct RemoteApprovals {
     pub(crate) timeout: Duration,
     /// The turn the calls belong to.
     pub(crate) turn: TurnAuthority,
+    /// The loop run the calls belong to, for a run's step agents.
+    pub(crate) run: Option<String>,
     /// Calls the server already approved: one asked of it twice (by the
     /// session's approval mode, then by the tool registry under
     /// [`Turn::ask_every_tool`]) is not asked again.
@@ -129,6 +136,7 @@ impl PermissionRequester for RemoteApprovals {
             tool_name: call.name.clone(),
             args: call.args.clone(),
             answer_id: self.turn.get().answer_id,
+            run: self.run.clone(),
         };
         let short = &self.session_id.to_string()[..8];
         crate::console::say!(
@@ -174,6 +182,31 @@ impl PermissionRequester for RemoteApprovals {
     }
 }
 
+/// The requester of a loop run: a call of the harness's own reserved tools
+/// (the gates and commands the loop's revision declares, accepted with it)
+/// runs unasked; every call a step's agent makes is put to `inner`, the
+/// session's requester for the run, as a turn's would be. The model is
+/// never offered a reserved tool.
+pub struct LoopStepApprovals(pub Arc<dyn PermissionRequester>);
+
+#[async_trait::async_trait]
+impl PermissionRequester for LoopStepApprovals {
+    async fn request_permission(&self, call: &ToolCall, capability: ToolCapability) -> bool {
+        self.decide(call, capability).await == Permission::Allowed
+    }
+
+    async fn decide(&self, call: &ToolCall, capability: ToolCapability) -> Permission {
+        if sven_harness_spec::RESERVED_TOOLS.contains(&call.name.as_str()) {
+            return Permission::Allowed;
+        }
+        self.0.decide(call, capability).await
+    }
+
+    fn asks_every_call(&self) -> bool {
+        self.0.asks_every_call()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +219,7 @@ mod tests {
             ask,
             timeout,
             turn: TurnAuthority::default(),
+            run: None,
             approved: Arc::default(),
         };
         (approvals, asked)

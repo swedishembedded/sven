@@ -37,10 +37,9 @@ use crate::meter::Meter;
 use crate::run::{RunConclusion, RunOptions};
 use crate::session::{answer_gates, project_context, SessionParts};
 
-/// The mode string a harness run builds under. The machine and its policy
-/// come from [`sven_bootstrap::RuntimeBuilder::with_machine`]; the mode
-/// only picks the built-in tool profile's default, which the engine's
-/// toolset overrides.
+/// The mode a harness run builds under: it only picks the built-in tool
+/// profile's default (the engine's toolset overrides it); the machine and
+/// its policy come from [`sven_bootstrap::RuntimeBuilder::with_machine`].
 const HARNESS_MODE: &str = "agent";
 
 /// One execution of a harness: an independent kernel session, run to a
@@ -52,15 +51,14 @@ const HARNESS_MODE: &str = "agent";
 pub struct HarnessRun {
     pub(super) engine: Engine,
     pub(super) plan: Arc<HarnessPlan>,
-    /// A fresh run's inputs (unset for a resumed one - the restored run
-    /// state carries them).
+    /// A fresh run's inputs (unset for a resumed one: its state has them).
     pub(super) inputs: Value,
     /// The bundle a fresh run builds from, when the harness is a package
     /// with imports: the imports travel with the run and the run pins the
     /// bundle's digest.
     bundle: Option<Arc<HarnessBundle>>,
     /// The pinned bundle digest (unset for a document-only harness and a
-    /// resumed run, whose snapshot state carries its own).
+    /// resumed run, whose state has its own).
     pub(super) bundle_digest: Option<String>,
     /// The id this run's events are published under.
     pub(super) run_id: String,
@@ -111,6 +109,8 @@ pub struct HarnessRun {
     pub(super) uncertain: Option<String>,
     /// The superseded run a fresh run continues.
     pub(super) continuation: Option<sven_harness_runtime::Continuation>,
+    /// Who a call of a tool that asks first asks (`requester.rs`).
+    pub(super) permission_requester: Option<Arc<dyn sven_tool_api::PermissionRequester>>,
 }
 
 struct RestoredMachine {
@@ -200,6 +200,7 @@ impl HarnessRun {
             spent: Arc::default(),
             uncertain: None,
             continuation: None,
+            permission_requester: None,
         }
     }
 
@@ -311,9 +312,8 @@ impl HarnessRun {
             .and_then(|dir| sven_workspace::workspace_revision(&dir));
         let mut resumed = self.restored.take();
 
-        // A project root is discovered from the way the CLI discovers its
-        // project, and confines the built-in tools; without one the session
-        // knows no project at all.
+        // A project root, discovered as the CLI discovers its project,
+        // confines the built-in tools; without one there is no project.
         let paths = self
             .workspace
             .clone()
@@ -417,6 +417,9 @@ impl HarnessRun {
             ));
         if let Some(roles) = self.engine.model_roles() {
             builder = builder.with_model_roles(roles);
+        }
+        if let Some(requester) = self.permission_requester.clone() {
+            builder = builder.with_permission_requester(requester);
         }
 
         let resumed_trace_len = resumed.as_ref().map_or(0, |r| r.trace_len);

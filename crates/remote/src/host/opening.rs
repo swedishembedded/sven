@@ -170,6 +170,7 @@ impl SessionActor {
             ask: self.context.asks.clone(),
             timeout: APPROVAL_TIMEOUT,
             turn: self.turn.clone(),
+            run: None,
             approved: Arc::default(),
         }));
         // The first answer can already use the servers' tools, and a server

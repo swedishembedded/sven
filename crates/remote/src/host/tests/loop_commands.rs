@@ -16,6 +16,7 @@
 
 use super::*;
 
+mod approvals;
 mod continuation;
 mod package;
 

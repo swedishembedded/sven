@@ -137,6 +137,7 @@ fn a_waiting_call_is_asked_and_withdrawn_once_decided_anywhere() {
         tool_name: "shell".into(),
         args: serde_json::json!({"command": "ls"}),
         answer_id: Some("a1".into()),
+        run: None,
     }));
     assert!(matches!(&asked[..], [Out::Ask { call_id, .. }] if call_id == "c1"));
     // Decided in the web: the server relays it to the host.

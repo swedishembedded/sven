@@ -755,10 +755,9 @@ async fn assemble(
     }
     if let Some(requester) = &options.permission_requester {
         let requester: Arc<dyn PermissionRequester> = match &options.journal {
-            Some(journal) => Arc::new(crate::journal::JournaledRequester {
-                inner: Arc::clone(requester),
-                journal: journal.clone(),
-            }),
+            Some(journal) => {
+                crate::journal::journaled_requester(Arc::clone(requester), journal.clone())
+            }
             None => Arc::clone(requester),
         };
         builder = builder.with_permission_requester(requester);

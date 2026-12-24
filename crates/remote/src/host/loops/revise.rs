@@ -79,6 +79,8 @@ impl SessionActor {
                 activity: std::sync::Arc::clone(&self.activity),
                 versions,
                 superseded: self.loops.superseded.clone(),
+                approvals: self.approvals.clone(),
+                asks: self.context.asks.clone(),
             },
             keeper: keeper.clone(),
             token_prices: self.token_prices(),

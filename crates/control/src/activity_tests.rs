@@ -287,6 +287,7 @@ fn sub_agents_and_waits_for_the_person_are_reported() {
             tool_name: "shell".into(),
             args: serde_json::Value::Null,
             answer_id: None,
+            run: None,
         },
         6,
     );

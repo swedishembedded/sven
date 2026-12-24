@@ -224,11 +224,21 @@ fn approval_asked(call_id: String, tool: String, capability: ToolCapability) -> 
     }
 }
 
+/// `inner`, with its every question (a tool whose policy asks first) and its
+/// answer journaled in `journal`, on the thread it writes: how a session
+/// records its approvals, and a loop run its step agents'.
+pub fn journaled_requester(
+    inner: Arc<dyn PermissionRequester>,
+    journal: Journal,
+) -> Arc<dyn PermissionRequester> {
+    Arc::new(JournaledRequester { inner, journal })
+}
+
 /// A [`PermissionRequester`] whose every question (a tool whose policy asks
 /// first) and its answer are journaled.
-pub(crate) struct JournaledRequester {
-    pub(crate) inner: Arc<dyn PermissionRequester>,
-    pub(crate) journal: Journal,
+struct JournaledRequester {
+    inner: Arc<dyn PermissionRequester>,
+    journal: Journal,
 }
 
 #[async_trait::async_trait]
