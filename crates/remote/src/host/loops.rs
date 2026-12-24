@@ -39,11 +39,13 @@ use uuid::Uuid;
 
 use tokio::sync::mpsc;
 
+use self::package::Package;
 use super::loop_run::keep::Keeper;
 use super::loop_run::{LoopRun, Status, Superseded};
 use super::SessionActor;
 use crate::sessions::{KeptLoop, KeptRun};
 
+mod package;
 mod revise;
 
 /// A conversation's loop on this host.
@@ -320,6 +322,9 @@ impl SessionActor {
                     },
                     Arc::clone(&self.loops.kept_written),
                 );
+                let inputs = self
+                    .run_inputs(&revision, &harness, inputs)
+                    .map_err(|e| format!("{e:#}"))?;
                 let run = harness
                     .start(inputs.clone())
                     .map_err(|e| format!("{e:#}"))?;
@@ -441,10 +446,13 @@ impl SessionActor {
     /// no model turn needs none), the host's configuration with what its
     /// environment lends, the coding tools, rooted in the conversation's
     /// directory.
-    pub(super) fn engine(&self) -> anyhow::Result<sven_sdk::Engine> {
-        let config = self.context.environment.merged(&self.context.config);
+    fn engine(&self, package: Option<&Package>) -> anyhow::Result<sven_sdk::Engine> {
+        let mut config = (*self.context.environment.merged(&self.context.config)).clone();
+        // The package's scripts are found by the commands the run's tools
+        // start; this process's `PATH` is not changed.
+        config.tools.path_prefix = package.and_then(Package::bin).into_iter().collect();
         Ok(sven_sdk::Engine::builder()
-            .config(config)
+            .config(Arc::new(config))
             .model_provider(self.run_model_provider()?)
             .toolset(sven_sdk::Toolset::coding())
             .project_root(self.conversation_dir()?)

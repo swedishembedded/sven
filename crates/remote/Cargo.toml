@@ -36,6 +36,8 @@ sven-journal       = { path = "../journal" }
 sven-diagnostics   = { path = "../diagnostics" }
 # Loop runs: harness runs of a conversation's loop revisions.
 sven-sdk           = { path = "../sdk" }
+# The skills and scripts a loop revision carries.
+sven-harness-spec  = { path = "../harness-spec" }
 sven-workspace     = { path = "../workspace" }
 async-trait        = { workspace = true }
 anyhow     = { workspace = true }

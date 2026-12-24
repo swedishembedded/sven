@@ -22,12 +22,13 @@ use serde_json::Value;
 use sven_journal::{Body, DiagnosticKind, Journal, RunConclusion};
 use sven_sdk::harness_edit::{apply_edits, revision_digest, EditOp, EditRefusal};
 use sven_sdk::harness_plan::HarnessBundle;
-use sven_sdk::{Harness, HarnessCheckpoint};
+use sven_sdk::{Harness, HarnessCheckpoint, TokenPrices};
 
 use self::edit::{carried_into, refusals, started_tasks};
 use super::super::loop_run::keep::Keeper;
 use super::super::loop_run::{Forward, LoopRun, RunContext, Status, Superseded};
 use super::super::SessionActor;
+use super::package::Package;
 use super::Revision;
 use crate::sessions::{KeptLoop, KeptRun};
 
@@ -36,7 +37,25 @@ mod edit;
 impl SessionActor {
     /// The harness a run of `revision` executes.
     pub(super) fn harness_of(&self, revision: &Revision) -> anyhow::Result<Harness> {
-        Ok(self.engine()?.load_harness_from_str(&revision.text()?)?)
+        let package = Package::lay_out(&revision.bundle, &self.conversation_dir()?)?;
+        Ok(self
+            .engine(package.as_ref())?
+            .load_harness_from_str(&revision.text()?)?)
+    }
+
+    /// `inputs` for a fresh run of `harness`: with the package directory,
+    /// when the revision carries a package the loop wants to read.
+    pub(super) fn run_inputs(
+        &self,
+        revision: &Revision,
+        harness: &Harness,
+        inputs: Value,
+    ) -> anyhow::Result<Value> {
+        let workspace = self.conversation_dir()?;
+        Ok(match Package::of(&revision.bundle, &workspace) {
+            Some(package) => package.bind_inputs(harness.plan(), inputs),
+            None => inputs,
+        })
     }
 
     /// What a run of this conversation needs around it.
@@ -62,7 +81,16 @@ impl SessionActor {
                 superseded: self.loops.superseded.clone(),
             },
             keeper: keeper.clone(),
+            token_prices: self.token_prices(),
         })
+    }
+
+    /// The price the host's configuration declares for the conversation's
+    /// model; a call whose provider reports no cost is priced at it. None
+    /// declared: such a call under a cost ceiling stops the run.
+    fn token_prices(&self) -> Option<TokenPrices> {
+        let model = self.model_config().ok()?;
+        declared_prices(&self.context.config, &model.provider, &model.name)
     }
 
     /// The `edit` action: applies `ops` to the revision the host holds, unless
@@ -324,6 +352,48 @@ impl SessionActor {
     }
 }
 
+/// The price `config` declares (`cost.prices`, by `provider/model`) for
+/// `model` at `provider`.
+fn declared_prices(
+    config: &sven_bootstrap::Config,
+    provider: &str,
+    model: &str,
+) -> Option<TokenPrices> {
+    let price = config.cost.prices.get(&format!("{provider}/{model}"))?;
+    Some(TokenPrices {
+        input: price.input_per_mtok,
+        output: price.output_per_mtok,
+        cached_input: price.cache.map(|cache| cache.read_per_mtok),
+    })
+}
+
 fn short(run: &str) -> &str {
     run.get(..8).unwrap_or(run)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_declared_price_prices_the_conversations_model_and_no_other() {
+        let mut config = sven_bootstrap::Config::default();
+        config.cost.prices = serde_json::from_value(serde_json::json!({
+            "openai/m": {
+                "input_per_mtok": 3.0,
+                "output_per_mtok": 15.0,
+                "cache": {"read_per_mtok": 0.3, "write_per_mtok": 3.75}
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            declared_prices(&config, "openai", "m"),
+            Some(TokenPrices {
+                input: 3.0,
+                output: 15.0,
+                cached_input: Some(0.3),
+            })
+        );
+        assert_eq!(declared_prices(&config, "openai", "other"), None);
+    }
 }

@@ -24,7 +24,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use sven_control::ControlEvent;
 use sven_journal::{Body, EventFold, Journal, RunConclusion};
 use sven_sdk::harness_plan::HarnessBundle;
-use sven_sdk::{CancelToken, Harness, HarnessCheckpoint, HarnessRun, HarnessSteering, RunOptions};
+use sven_sdk::{
+    CancelToken, Harness, HarnessCheckpoint, HarnessRun, HarnessSteering, RunOptions, TokenPrices,
+};
 use sven_vocab::{HarnessEvent, SessionEvent};
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -84,6 +86,9 @@ pub(super) struct RunContext {
     pub(super) journal: Journal,
     pub(super) forward: Forward,
     pub(super) keeper: Keeper,
+    /// What the run's model calls cost when its provider reports none, for
+    /// the loop's `execution.limits.cost_usd`.
+    pub(super) token_prices: Option<TokenPrices>,
 }
 
 /// One run of a loop revision.
@@ -98,6 +103,7 @@ pub(super) struct LoopRun {
     forward: Forward,
     workspace: std::path::PathBuf,
     keeper: Keeper,
+    token_prices: Option<TokenPrices>,
     shared: Arc<Mutex<Shared>>,
     cancel: CancelToken,
     suspend: CancelToken,
@@ -172,6 +178,7 @@ impl LoopRun {
             forward: context.forward,
             workspace: context.workspace,
             keeper: context.keeper,
+            token_prices: context.token_prices,
             shared: Arc::new(Mutex::new(Shared {
                 status,
                 position: None,
@@ -303,9 +310,12 @@ impl LoopRun {
             self.forward.clone(),
             self.keeper.clone(),
         );
-        let options = RunOptions::new()
+        let mut options = RunOptions::new()
             .cancel(self.cancel.clone())
             .suspend_on(self.suspend.clone());
+        if let Some(prices) = self.token_prices.clone() {
+            options = options.token_prices(prices);
+        }
         let suspend = self.suspend.clone();
         let settled = Arc::clone(&self.settled);
         let driving = tokio::spawn(async move {
