@@ -151,6 +151,13 @@ pub const SESSION_MODE_META_KEY: &str = "sven.session_mode";
 /// parent relays them with its own result and its client shows them.
 pub const ARTIFACTS_META_KEY: &str = "sven.artifacts";
 
+/// `_meta` key under which `sven acp serve` tells, in a `tool_call_update`
+/// sent just before a call finishes, what its model was shown of the result:
+/// `{"is_error", "shown", "raw"}` (`raw` only where the tool's own output
+/// differs). A parent that records the child's run keeps that text; a parent
+/// or editor that does not read the key sees an update without fields.
+pub const RESULT_SHOWN_META_KEY: &str = "sven.result_shown";
+
 /// The extension notification by which a parent stops one call of its
 /// `sven acp serve` child, by the id the child reported it under; the turn
 /// goes on. Its params are [`CancelToolParams`].

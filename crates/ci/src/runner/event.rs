@@ -609,6 +609,21 @@ fn handle_subagent_update(
                 .assembler
                 .push_message(&Message::tool_result(&id, &output));
         }
+        SubagentUpdate::ResultShown {
+            id,
+            is_error,
+            shown,
+            raw,
+        } => {
+            if let Some(child) = subagent_children.get_mut(&handle_id) {
+                child.assembler.push_call_result(atif::CallResult {
+                    call_id: id,
+                    is_error,
+                    shown: Some(shown),
+                    raw,
+                });
+            }
+        }
         SubagentUpdate::Finished { final_text } => {
             let Some(child) = subagent_children.remove(&handle_id) else {
                 return;
@@ -788,6 +803,55 @@ mod tests {
             finished("looking"),
         ]);
         assert_eq!(messages, vec!["looking"]);
+    }
+
+    #[test]
+    fn a_subagents_observation_is_what_its_model_was_shown() {
+        let mut children = HashMap::from([("h".to_string(), child_with_prompt("ping"))]);
+        let mut parent = StepAssembler::new();
+        let mut completed = Vec::new();
+        for update in [
+            SubagentUpdate::ToolCallStarted {
+                id: "t".into(),
+                name: "read".into(),
+                args: serde_json::json!({}),
+            },
+            SubagentUpdate::ResultShown {
+                id: "t".into(),
+                is_error: false,
+                shown: "TRUNCATED".into(),
+                raw: Some("the whole output".into()),
+            },
+            SubagentUpdate::ToolCallFinished {
+                id: "t".into(),
+                name: "read".into(),
+                output: "the whole output".into(),
+                is_error: false,
+            },
+            finished("done"),
+        ] {
+            handle_subagent_update(
+                "c",
+                "h".into(),
+                update,
+                &mut children,
+                &mut parent,
+                &mut completed,
+            );
+        }
+        let result = completed[0]
+            .steps
+            .iter()
+            .find_map(|s| s.observation.as_ref()?.results.first().cloned())
+            .expect("the child's call has a result");
+        assert_eq!(
+            result.content.as_ref().and_then(|c| c.as_text()),
+            Some("TRUNCATED")
+        );
+        assert_eq!(
+            result.extra.as_ref().unwrap()["sven"]["raw_output"],
+            "the whole output"
+        );
     }
 
     #[test]

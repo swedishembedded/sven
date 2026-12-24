@@ -11,6 +11,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- A `task` sub-agent's observations in a headless trajectory are what its model was shown: `sven acp serve` sends a
+  `tool_call_update` with `_meta` `sven.result_shown` before each call finishes (an editor that does not read it sees an
+  update with no fields), and the parent folds it into the child's trajectory as it does its own results.
 - A harness run's conversations and its children record the rewrites of their requests (a compaction's `kept`,
   `replaced_sha256` and `replacement`), kept in the conversation store beside the compactions, so their served prompts
   rebuild and `atif::validate_trajectory_strict` accepts them.

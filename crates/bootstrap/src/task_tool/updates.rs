@@ -11,6 +11,16 @@ use tracing::debug;
 use sven_tool_api::events::SubagentUpdate;
 use sven_vocab::STEP_METRICS_EXTRA_KEY;
 
+/// What a child's `sven.result_shown` record holds.
+#[derive(serde::Deserialize)]
+struct ResultShown {
+    #[serde(default)]
+    is_error: bool,
+    shown: String,
+    #[serde(default)]
+    raw: Option<String>,
+}
+
 /// Convert one ACP [`SessionUpdate`] into zero or more [`SubagentUpdate`]s and
 /// an optional text chunk to append to `final_text`.
 ///
@@ -85,6 +95,21 @@ pub(super) fn session_update_to_subagent_updates(
                 _ => {}
             }
         }
+        SessionUpdate::ToolCallUpdate(update) => {
+            let shown = update
+                .meta
+                .as_ref()
+                .and_then(|meta| meta.get(super::RESULT_SHOWN_META_KEY))
+                .and_then(|value| serde_json::from_value::<ResultShown>(value.clone()).ok());
+            if let Some(shown) = shown {
+                updates.push(SubagentUpdate::ResultShown {
+                    id: update.tool_call_id.to_string(),
+                    is_error: shown.is_error,
+                    shown: shown.shown,
+                    raw: shown.raw,
+                });
+            }
+        }
         SessionUpdate::Plan(plan) => {
             // Serialize the plan to a text delta so the parent TUI can display
             // the child's todo list without needing a separate SubagentUpdate
@@ -127,4 +152,61 @@ pub(super) fn session_update_to_subagent_updates(
     }
 
     (updates, text_chunk)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent_client_protocol::{ToolCallUpdate, ToolCallUpdateFields};
+
+    #[test]
+    fn the_text_a_child_s_model_was_shown_is_read_from_its_update() {
+        let mut meta = agent_client_protocol::Meta::new();
+        meta.insert(
+            crate::task_tool::RESULT_SHOWN_META_KEY.to_string(),
+            serde_json::json!({"is_error": true, "shown": "error: boom", "raw": "boom"}),
+        );
+        let update = SessionUpdate::ToolCallUpdate(
+            ToolCallUpdate::new("t1", ToolCallUpdateFields::new()).meta(meta),
+        );
+        let (updates, text) = session_update_to_subagent_updates(&update);
+        assert_eq!(text, None);
+        assert_eq!(
+            updates,
+            vec![SubagentUpdate::ResultShown {
+                id: "t1".into(),
+                is_error: true,
+                shown: "error: boom".into(),
+                raw: Some("boom".into()),
+            }]
+        );
+    }
+
+    #[test]
+    fn an_update_without_the_record_is_ignored_as_before() {
+        let update =
+            SessionUpdate::ToolCallUpdate(ToolCallUpdate::new("t1", ToolCallUpdateFields::new()));
+        assert_eq!(session_update_to_subagent_updates(&update).0, vec![]);
+    }
+
+    /// v9.1.1 sent no `sven.result_shown` update: a child of that release
+    /// still yields exactly its finished call, whose output stands as the
+    /// observation.
+    #[test]
+    fn a_child_of_v9_1_1_still_finishes_its_calls_with_their_output() {
+        let update: SessionUpdate = serde_json::from_str(
+            r#"{"sessionUpdate":"tool_call","toolCallId":"t1","title":"read_file",
+                "kind":"read","status":"completed","rawOutput":"hello"}"#,
+        )
+        .expect("a v9.1.1 tool call parses");
+        assert_eq!(
+            session_update_to_subagent_updates(&update).0,
+            vec![SubagentUpdate::ToolCallFinished {
+                id: "t1".into(),
+                name: "read_file".into(),
+                output: "hello".into(),
+                is_error: false,
+            }]
+        );
+    }
 }

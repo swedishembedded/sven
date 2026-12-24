@@ -9,7 +9,8 @@
 
 use agent_client_protocol::{
     ContentBlock, ContentChunk, Cost, Meta, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus,
-    SessionUpdate, ToolCall as AcpToolCall, ToolCallStatus, ToolKind, UsageUpdate,
+    SessionUpdate, ToolCall as AcpToolCall, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
+    ToolKind, UsageUpdate,
 };
 use sven_hsm::UiEvent;
 use sven_machines::AgentEvent;
@@ -79,6 +80,25 @@ pub fn agent_event_to_session_update(event: &AgentEvent) -> Option<SessionUpdate
                 acp_tc = acp_tc.meta(meta);
             }
             Some(SessionUpdate::ToolCall(acp_tc))
+        }
+
+        // What the model was shown of the result, for a parent that records
+        // the run; a client that does not read the key sees an update with no
+        // fields.
+        AgentEvent::ResultShown {
+            call_id,
+            is_error,
+            shown,
+            raw,
+        } => {
+            let mut meta = Meta::new();
+            meta.insert(
+                sven_bootstrap::task_tool::RESULT_SHOWN_META_KEY.to_string(),
+                serde_json::json!({ "is_error": is_error, "shown": shown, "raw": raw }),
+            );
+            Some(SessionUpdate::ToolCallUpdate(
+                ToolCallUpdate::new(call_id.clone(), ToolCallUpdateFields::new()).meta(meta),
+            ))
         }
 
         AgentEvent::TodoUpdate(todos) => {
@@ -252,6 +272,24 @@ fn todo_item_to_plan_entry(item: &TodoItem) -> PlanEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_text_the_model_was_shown_of_a_result_rides_a_tool_call_update_under_meta() {
+        let ev = AgentEvent::ResultShown {
+            call_id: "c1".into(),
+            is_error: true,
+            shown: "error: boom".into(),
+            raw: Some("boom".into()),
+        };
+        let Some(SessionUpdate::ToolCallUpdate(update)) = agent_event_to_session_update(&ev) else {
+            panic!("a tool call update");
+        };
+        assert_eq!(update.tool_call_id.to_string(), "c1");
+        assert_eq!(
+            update.meta.unwrap()[sven_bootstrap::task_tool::RESULT_SHOWN_META_KEY],
+            serde_json::json!({"is_error": true, "shown": "error: boom", "raw": "boom"})
+        );
+    }
 
     #[test]
     fn a_request_ledger_rides_a_usage_update_with_the_record_under_meta() {

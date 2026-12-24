@@ -536,6 +536,17 @@ pub enum SubagentUpdate {
         output: String,
         is_error: bool,
     },
+    /// What the subagent's model was shown of a tool result, sent just before
+    /// the call's `ToolCallFinished` (which carries the tool's own output):
+    /// the counterpart of [`SessionEvent::ResultShown`] for a sub-agent.
+    ResultShown {
+        id: String,
+        is_error: bool,
+        shown: String,
+        /// The tool's own output, where it differs from `shown`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        raw: Option<String>,
+    },
     /// The subagent's turn is complete; `final_text` is the accumulated
     /// assistant response that the parent agent should use as the task result.
     Finished { final_text: String },

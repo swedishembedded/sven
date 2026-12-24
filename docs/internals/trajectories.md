@@ -86,8 +86,10 @@ both. The executor tells every surface what the model was shown of a result
 tool's own output for people), so a step the headless runner streams while the turn runs
 already holds it; the terminal keeps it for the session it saves while its chat shows the
 tool's output. A `task` sub-agent's steps embedded in a headless trajectory are folded from
-the updates it streams over ACP, which carry its tool's own output, so its observations are
-that output. A continuation that runs the loaded trajectory's calls again (`--rerun-toolcalls`) rewrites both marks from the new
+the updates it streams over ACP: its `sven acp serve` sends, just before each call finishes, a
+`tool_call_update` whose `_meta` `sven.result_shown` holds `{is_error, shown, raw}`, so its observations
+are what its model was shown, with the tool's own output in `raw_output` where it differs. A child
+of an earlier release sends none, and its observations are the tool's own output. A continuation that runs the loaded trajectory's calls again (`--rerun-toolcalls`) rewrites both marks from the new
 result. `validate_trajectory` refuses an `is_error` that is not a boolean and a
 `raw_output` that is not a string.
 

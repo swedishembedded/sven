@@ -102,7 +102,9 @@ impl SubagentActivity {
                 self.input_tokens = *input_tokens;
                 self.output_tokens = *output_tokens;
             }
-            SubagentUpdate::TextDelta(_) | SubagentUpdate::ThinkingDelta(_) => {}
+            SubagentUpdate::TextDelta(_)
+            | SubagentUpdate::ThinkingDelta(_)
+            | SubagentUpdate::ResultShown { .. } => {}
         }
     }
 
