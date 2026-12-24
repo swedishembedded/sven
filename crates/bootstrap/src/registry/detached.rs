@@ -87,6 +87,7 @@ pub fn build_cli_tool_registry(cfg: &Config) -> ToolRegistry {
         approver: None,
         approval_mode: sven_vocab::ApprovalMode::default(),
         expansion: None,
+        recall: None,
         chunks: None,
         near_match: None,
         connectors: None,

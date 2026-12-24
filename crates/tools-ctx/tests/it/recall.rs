@@ -1,0 +1,190 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for agents that can quote exactly
+// what they saw hours ago for its clients. If your team needs expertise in
+// exact recall over long agent sessions then you can procure our services by
+// sending an email to info@swedishembedded.com.
+//! Recall by id (SL-SPEC-002 CTX-3, CTX-4, CTX-5): content comes back as it
+//! was kept, and what is not there is answered in words that say why.
+
+use serde_json::json;
+use sven_journal::{Body, Content, Journal, Writer, INLINE_LIMIT};
+use sven_tool_api::tool::ToolCall;
+use sven_tool_api::PathScope;
+use sven_tools_ctx::JournalRecall;
+use sven_vocab::{FileVersion, OutputCut};
+
+fn call(args: serde_json::Value) -> ToolCall {
+    ToolCall {
+        id: "r".into(),
+        name: "context".into(),
+        args,
+    }
+}
+
+fn result(call_id: &str, output: &str, is_error: bool) -> Body {
+    result_with(call_id, output, is_error, None, None)
+}
+
+fn result_with(
+    call_id: &str,
+    output: &str,
+    is_error: bool,
+    cut: Option<OutputCut>,
+    file: Option<FileVersion>,
+) -> Body {
+    Body::ToolResult {
+        call_id: call_id.into(),
+        tool: "shell".into(),
+        is_error,
+        output: Content::text(output),
+        shown: None,
+        artifacts: Vec::new(),
+        cut,
+        file,
+    }
+}
+
+#[test]
+fn what_cannot_be_recalled_is_answered_with_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Journal::open(dir.path(), "c1", Writer::host("h")).unwrap();
+    journal.record(result("a", "fine", false)).unwrap(); // 1
+    let big = "q".repeat(INLINE_LIMIT + 1);
+    let stored = journal.record(result("b", &big, false)).unwrap(); // 2
+    journal
+        .record(Body::ToolCall {
+            call_id: "c".into(),
+            tool: "shell".into(),
+            arguments: Content::text("{}"),
+        })
+        .unwrap(); // 3
+    journal
+        .record(result_with(
+            "d",
+            "head ... tail",
+            true,
+            Some(OutputCut {
+                total_bytes: 50_000,
+                kept_bytes: 8_000,
+                rest: "the session's output buffer b4 (it ends with the session)".into(),
+            }),
+            None,
+        ))
+        .unwrap(); // 4
+    let Body::ToolResult {
+        output: Content::Stored { digest, .. },
+        ..
+    } = &stored.body
+    else {
+        panic!("stored by digest")
+    };
+    std::fs::remove_file(dir.path().join("c1/payloads").join(digest)).unwrap();
+    let recall = JournalRecall::new(journal.reader());
+    let ask = |id: &str| recall.recall(&call(json!({"action": "recall", "id": id})), None);
+
+    let missing = ask("c1#99");
+    assert!(missing.is_error);
+    assert!(
+        missing.content.contains("never captured") && missing.content.contains("4 entries"),
+        "{}",
+        missing.content
+    );
+    let other = ask("c2#1");
+    assert!(other.is_error && other.content.contains("not an entry of this conversation"));
+    let unknown = ask("call-that-never-was");
+    assert!(unknown.is_error && unknown.content.contains("never captured"));
+    let unfinished = ask("c");
+    assert!(
+        unfinished.is_error && unfinished.content.contains("no result of it was recorded"),
+        "{}",
+        unfinished.content
+    );
+    let deleted = ask("c1#2");
+    assert!(
+        deleted.is_error && deleted.content.contains("deleted by retention"),
+        "{}",
+        deleted.content
+    );
+    let cut = ask("d");
+    assert!(!cut.is_error, "{}", cut.content);
+    assert!(
+        cut.content.contains("CUT by the tool")
+            && cut.content.contains("8000 of 50000 bytes")
+            && cut.content.contains("output buffer b4"),
+        "{}",
+        cut.content
+    );
+    let fine = ask("a");
+    assert!(!fine.is_error);
+    assert!(
+        fine.content.ends_with("--- output (4 bytes) ---\nfine"),
+        "{}",
+        fine.content
+    );
+}
+
+#[test]
+fn a_recalled_file_read_says_whether_the_file_changed_since() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("a.txt"), "now").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Journal::open(dir.path(), "c1", Writer::host("h")).unwrap();
+    let read = |sha256: &str| {
+        let file = FileVersion {
+            path: "a.txt".into(),
+            sha256: sha256.into(),
+            bytes: 4,
+            modified_ms: None,
+        };
+        result_with("x", "L1:then", false, None, Some(file))
+    };
+    journal.record(read(&"0".repeat(64))).unwrap();
+    journal
+        .record(read(
+            "ed5eb9a37e2d8231af3388319b941995f6dc8755c56043d0cc52b5fe405a87de",
+        ))
+        .unwrap();
+    let recall =
+        JournalRecall::new(journal.reader()).with_scope(PathScope::confined(root.path()).unwrap());
+    let ask = |id: &str| recall.recall(&call(json!({"id": id})), None).content;
+
+    let stale = ask("c1#1");
+    assert!(
+        stale.contains("STALE: the file has changed since") && stale.ends_with("L1:then"),
+        "{stale}"
+    );
+    assert!(ask("c1#2").contains("The file is unchanged since."));
+    std::fs::remove_file(root.path().join("a.txt")).unwrap();
+    assert!(ask("c1#2").contains("STALE: the file no longer exists"));
+}
+
+#[test]
+fn the_journal_is_listed_by_exact_filters_a_page_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Journal::open(dir.path(), "c1", Writer::host("h")).unwrap();
+    for n in 1..=5 {
+        journal
+            .record(result(&format!("k{n}"), &format!("FAIL {n}"), true))
+            .unwrap();
+    }
+    let recall = JournalRecall::new(journal.reader());
+    let page = recall
+        .list(&call(
+            json!({"action": "journal", "errors": true, "limit": 2}),
+        ))
+        .content;
+    assert_eq!(
+        page,
+        "5 entries match\n\
+         c1#1 main tool_result shell call k1 failed 6 B: FAIL 1\n\
+         c1#2 main tool_result shell call k2 failed 6 B: FAIL 2\n\
+         ... 3 more: list them with after=2"
+    );
+    let next = recall
+        .list(&call(json!({"errors": true, "after": 4})))
+        .content;
+    assert!(next.starts_with("1 entries match\nc1#5 "), "{next}");
+}

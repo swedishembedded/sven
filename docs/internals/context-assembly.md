@@ -183,6 +183,12 @@ definition, actions and modes are exactly what they were, and with it the tool
 is offered in `plan` and `research` as well as `agent`, so a reference is never
 a dead end. Its permission is that of a file read.
 
+A session with a conversation journal also recalls by id what the evidence
+store never held or no longer has: `action=recall` takes a chunk id too, and
+answers from the journal content with that digest when the store lacks it
+([journal.md](journal.md#recall-by-id)). Keeping evidence does not
+depend on assembly: the journal keeps every result whether it is on or not.
+
 ### Recovery events
 
 Every expansion is a recovery event. The token ledger counts them over the

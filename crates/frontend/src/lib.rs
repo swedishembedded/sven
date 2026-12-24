@@ -52,6 +52,8 @@ pub mod markdown;
 pub mod printable;
 pub mod projection;
 pub mod queue;
+#[cfg(test)]
+mod recall_tests;
 pub mod segment;
 pub mod settings;
 pub mod slash;

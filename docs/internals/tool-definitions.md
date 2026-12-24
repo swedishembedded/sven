@@ -37,6 +37,13 @@ the totals of the default build, which has the most tool text (image-capable
 definition can only grow if the change raises the ceiling too, which makes the
 growth a visible decision.
 
+An engine has no conversation journal, so these sets carry no recall. A
+session that keeps a journal (the terminal, a headless run, an editor
+session, `sven rc`) has the `context` tool's `recall` and `journal` actions:
+without the full `context` tool that is a `context` of those actions alone,
+about 330 estimated tokens (more with `expand` beside them), the price
+of getting any earlier output back exactly after a compaction.
+
 The research set is the coding set without `edit_file`, `write_file`, `shell`,
 `attach_file`, `harness_edit` and `harness_read`. `skill` is measured with no skills installed: its description
 does not list them, because the system prompt already does. The set is also
@@ -83,5 +90,5 @@ its paths through the scope and refuses anything outside the root.
 | `todo` | yes | none (the list lives in the session) | none |
 | `task` | yes | sub-agents get the same jailed tools | the session's model; a child process per sub-agent |
 | `ask_question`, `system` | yes | `system` can write the MCP server list in a configuration file | `system` can add an MCP server, which starts a command, in `agent` mode only |
-| `context` | no (full tool set only); with addressable context, an `expand`-only `context` | `open` is jailed since the scope reaches it, and a directory walk skips symbolic links | `query` and `reduce` send file chunks to the session's own model, no other model |
+| `context` | no (full tool set only); with addressable context or a conversation journal, a `context` of only `expand`, `recall` and `journal` | `open` is jailed since the scope reaches it, and a directory walk skips symbolic links; `recall` reads only the session's evidence and its conversation's journal, and hashes a recalled file through the scope | `query` and `reduce` send file chunks to the session's own model, no other model |
 | `gdb` | no (full tool set only) | `executable` is only checked for existence, not jailed | connects to any `host:port`; runs `gdb_path` and, for `start_server`, any command via `sh -c`; a command matching `tools.deny_patterns` is refused |

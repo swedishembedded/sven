@@ -244,8 +244,9 @@ history's own cap (`tool_result_token_cap`) is not a gap: `output` is the
 tool's whole output and `shown` what the model was given of it. A delegated
 agent's results are kept as its updates carry them.
 
-## Recall (CTX-3, CTX-4, CTX-5)
+## Recall by id
 
+Recall (SL-SPEC-002 CTX-3 to CTX-5) gives earlier content back by id, as it was kept.
 `JournalReader` reads a conversation's journal without taking its lock, so
 recall runs beside the writer and after it is gone. `Kept` says what became
 of a content: its text as kept, `Removed` (a payload named by an entry is no
@@ -256,6 +257,32 @@ the content with a full SHA-256, or the 16-digit prefix an evidence chunk id
 `c-<16 hex>` is named by. `select` lists entries by exact filters (`Filter`:
 kind, thread, tool, run, step, failures only, after a number); nothing is
 ranked and nothing is searched by meaning.
+
+A session with a journal gets the `context` tool's `recall` and `journal`
+actions (`sven_tools_ctx::JournalRecall`; the full `context` tool carries
+them, and a profile without it gets a `context` tool of the actions that give
+evidence back). `recall` takes one `id`:
+
+| id | answer |
+|---|---|
+| `<conversation>#<seq>` | that entry of any thread of the conversation; a tool result with its output as kept |
+| a call id | the result of that tool call; a call id two results share is answered with their entry ids |
+| `c-<16 hex>` | the evidence store's chunk when the session has it, else the journal content with that digest |
+| a SHA-256 | the stored content, or the artifact version published with that digest |
+
+The tool is never run again. A recalled file read says whether the file is
+unchanged, changed (`STALE`, with the digest it has now) or gone, comparing
+digests through the session's path scope. A cut result says how much its tool
+kept and where the rest was. What is not there is an error result that says
+why: never captured (no such entry, call or id, or a call with no recorded
+result), deleted by retention, damaged, kept by the artifact store, or an
+entry of another conversation. `journal` lists matching entries one line
+each (id, thread, kind, tool and call, failed, cut, size, the start of the
+text), 50 at a time (`limit`, at most 500), with the `after` that lists the
+next page; `run` and `step` list one step execution's entries.
+
+Every thread of the conversation is readable: the conversation is the unit of
+access. Nothing of another conversation is.
 
 ### The recall index
 

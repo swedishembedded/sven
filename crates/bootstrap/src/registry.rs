@@ -23,7 +23,6 @@ use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex};
 
 use crate::Config;
-use sven_chunks::EXPAND_TOOL_NAME;
 use sven_model::ModelProvider;
 use sven_tool_api::events::{TodoItem, ToolEvent};
 use sven_tool_api::PathScope;
@@ -31,7 +30,7 @@ use sven_tool_registry::ToolRegistry;
 use sven_tools_agent::{
     ModelCatalogEntry, SetGoalTool, SkillTool, SystemTool, TodoTool, UpdateGoalTool,
 };
-use sven_tools_ctx::{ChunkExpandTool, ChunkExpander, ContextStore};
+use sven_tools_ctx::{ChunkExpander, ContextStore, JournalRecall};
 #[cfg(feature = "media")]
 use sven_tools_fs::AttachFileTool;
 use sven_tools_fs::{
@@ -54,6 +53,7 @@ use crate::task_tool::{ChildApprover, TaskTool};
 mod completion;
 mod detached;
 mod documents;
+mod evidence;
 pub(crate) use completion::{complete, Completion, DeferredDisclosure};
 pub use detached::{build_cli_tool_registry, detached_tool_registry};
 
@@ -87,6 +87,9 @@ pub struct IntegrationProviders {
     /// Where the session's `connector_find` and `connector_auth` get their
     /// answers; the pair is offered only when it is set.
     pub connectors: Option<Arc<dyn sven_mcp_client::connect::ConnectorProvider>>,
+    /// The session's conversation journal: the `context` tool then recalls
+    /// any earlier output of the conversation by id.
+    pub journal: Option<sven_journal::JournalReader>,
 }
 
 /// What a session's integrations are opened from.
@@ -104,6 +107,7 @@ pub(crate) struct SessionIntegrations<'a> {
     pub(crate) near_match: Option<Arc<dyn crate::task_tool::NearMatch>>,
     pub chunks: Option<Arc<sven_executors::ChunkSession>>,
     pub connectors: Option<Arc<dyn sven_mcp_client::connect::ConnectorProvider>>,
+    pub journal: Option<sven_journal::JournalReader>,
 }
 
 impl IntegrationProviders {
@@ -122,41 +126,10 @@ impl IntegrationProviders {
             ),
             approval_mode: session.approval_mode,
             chunks: session.chunks,
-            shared_evidence: shared_evidence(session.config),
+            shared_evidence: evidence::shared_evidence(session.config),
             near_match: session.near_match,
             connectors: session.connectors,
-        }
-    }
-
-    /// The expansion the session's tools offer: of its own chunks when
-    /// addressable context is on, and of the delegating session's snapshot
-    /// when it was briefed with one.
-    fn expander(&self) -> Option<ChunkExpander> {
-        let own = self
-            .chunks
-            .as_ref()
-            .map(|c| ChunkExpander::new(c.store().clone(), c.probe()));
-        match (own, &self.shared_evidence) {
-            (Some(own), Some(shared)) => Some(own.with_snapshot(shared.store.clone())),
-            (None, Some(shared)) => Some(ChunkExpander::new(
-                shared.store.clone(),
-                Arc::clone(&shared.probe),
-            )),
-            (own, None) => own,
-        }
-    }
-}
-
-/// The delegating session's store, when this session was started with one.
-/// A store that cannot be opened is logged: the child then works from the
-/// brief's own text, and an expansion of a shared id says the chunk is unknown.
-fn shared_evidence(config: &Config) -> Option<crate::evidence_share::SharedEvidence> {
-    let dir = config.context.evidence_store.as_deref()?;
-    match crate::evidence_share::SharedEvidence::open(dir) {
-        Ok(shared) => Some(shared),
-        Err(e) => {
-            tracing::warn!(error = %e, "the delegating session's chunk store could not be opened");
-            None
+            journal: session.journal,
         }
     }
 }
@@ -242,6 +215,7 @@ pub fn build_tool_registry_with_integrations(
             approver: integrations.approver.clone(),
             approval_mode: integrations.approval_mode,
             expansion: integrations.expander(),
+            recall: integrations.journal.clone().map(JournalRecall::new),
             chunks: integrations.chunks.clone(),
             near_match: integrations.near_match.clone(),
             connectors: integrations.connectors.clone(),
@@ -263,6 +237,7 @@ pub fn build_tool_registry_with_integrations(
             approver: integrations.approver.clone(),
             approval_mode: integrations.approval_mode,
             expansion: integrations.expander(),
+            recall: integrations.journal.clone().map(JournalRecall::new),
             chunks: integrations.chunks.clone(),
             near_match: integrations.near_match.clone(),
             connectors: integrations.connectors.clone(),
@@ -290,13 +265,7 @@ pub fn build_tool_registry_with_integrations(
         ),
     };
 
-    // A profile without the full `context` tool still has to answer the
-    // references a shortened result carries.
-    if let Some(expander) = integrations.expander() {
-        if reg.get(EXPAND_TOOL_NAME).is_none() {
-            reg.register(ChunkExpandTool::new(expander));
-        }
-    }
+    evidence::register_reference_tool(&mut reg, &integrations, &sub_agent_runtime.path_scope);
 
     // Register integration tools if providers are available.
     register_integration_tools(&mut reg, integrations);
@@ -380,6 +349,7 @@ struct FullProfileParams<'a> {
     approver: Option<ChildApprover>,
     approval_mode: sven_vocab::ApprovalMode,
     expansion: Option<ChunkExpander>,
+    recall: Option<JournalRecall>,
     chunks: Option<Arc<sven_executors::ChunkSession>>,
     near_match: Option<Arc<dyn crate::task_tool::NearMatch>>,
     connectors: Option<Arc<dyn sven_mcp_client::connect::ConnectorProvider>>,
@@ -413,6 +383,7 @@ fn build_profile_full(p: FullProfileParams<'_>) -> ToolRegistry {
             buffers_readable,
             include_full: p.include_gdb_context,
             expansion: p.expansion,
+            recall: p.recall,
             consent: terminal_consent(&p.questions),
         },
     );
@@ -533,6 +504,7 @@ fn build_profile_subagent(
             buffers_readable: false, // No `task` tool to read them with
             include_full: false,     // No GDB/context in sub-agents
             expansion: None,
+            recall: None,
             consent: None, // Sub-agents run headless.
         },
     );
@@ -560,6 +532,9 @@ struct BaseTools<'a> {
     /// Lets the `context` tool expand shortened results; only the Full
     /// profile has that tool.
     expansion: Option<ChunkExpander>,
+    /// Lets the `context` tool recall from the conversation's journal; only
+    /// the Full profile has that tool.
+    recall: Option<JournalRecall>,
     /// Who `run_model` asks before a model that may keep data runs; only a
     /// session someone answers has one.
     consent: Option<Arc<dyn SharingConsent>>,
@@ -582,6 +557,7 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
         buffers_readable,
         include_full,
         expansion,
+        recall,
         consent,
     } = params;
     // ── File I/O ─────────────────────────────────────────────────────────────
@@ -720,8 +696,12 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
                 Some(tool_event_tx),
             )
             .with_scope(paths.clone());
-            reg.register(match expansion {
+            let context = match expansion {
                 Some(expander) => context.with_expansion(expander),
+                None => context,
+            };
+            reg.register(match recall {
+                Some(recall) => context.with_recall(recall.with_scope(paths.clone())),
                 None => context,
             });
         }
@@ -732,7 +712,7 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
         sven_tools_gdb::register(reg, &cfg.tools.gdb, cfg.tools.policy(), paths.clone());
     } else {
         // Suppress the unused warnings for what only those tools take.
-        let _ = (tool_event_tx, expansion, model);
+        let _ = (tool_event_tx, expansion, recall, model);
     }
 }
 
@@ -794,7 +774,7 @@ mod tests {
         cfg.context.evidence_store = Some(dir);
         assert!(IntegrationProviders::default().expander().is_none());
         let providers = IntegrationProviders {
-            shared_evidence: shared_evidence(&cfg),
+            shared_evidence: evidence::shared_evidence(&cfg),
             ..IntegrationProviders::default()
         };
         let out = providers

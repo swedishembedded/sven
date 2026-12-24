@@ -54,6 +54,7 @@ reqwest = { workspace = true }
 tracing-subscriber = { workspace = true }
 tempfile = { workspace = true }
 sven-model-mock = { path = "../model-mock" }
+futures = { workspace = true }
 
 # A plain binary, so `--bless` is a real command-line flag (see the file).
 [[test]]

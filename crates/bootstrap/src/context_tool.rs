@@ -25,7 +25,7 @@ use sven_tool_api::{
     tool::{Tool, ToolCall, ToolOutput},
 };
 use sven_tools_ctx::{
-    ChunkExpander, ContextGrepTool, ContextOpenTool, ContextReadTool, ContextStore,
+    ChunkExpander, ContextGrepTool, ContextOpenTool, ContextReadTool, ContextStore, JournalRecall,
 };
 use sven_turn::TurnLimits;
 use sven_vocab::AgentMode;
@@ -42,7 +42,62 @@ pub struct ContextTool {
     /// Present when demoted tool results can be expanded (see
     /// [`Self::with_expansion`]).
     expand: Option<ChunkExpander>,
+    /// Present when the session has a journal to recall from (see
+    /// [`Self::with_recall`]).
+    recall: Option<JournalRecall>,
 }
+
+// The description is assembled from fixed pieces, so each combination of
+// the optional actions is one literal and a session without them is sent
+// exactly the description it always had.
+macro_rules! workflow {
+    () => {
+        "\n\nWorkflow: open → grep (locate) → read (inspect) → query (map) → reduce (synthesize)\n\
+         - open: load a file or directory into a handle; content stays OUT of context\n\
+         - read: random-access line range from a handle (use after grep to narrow)\n\
+         - grep: regex search over a handle; cheap pre-filter before read or query\n\
+         - query: dispatch analysis prompt to sub-agents over chunks; returns new handle\n\
+         - reduce: synthesize/aggregate a results handle into a final answer"
+    };
+}
+macro_rules! expand_line {
+    () => {
+        "\n- expand: return the raw text of a chunk (c-...) that an earlier tool result showed \
+         in a shorter form; optional first_line/last_line. Says when the source file changed."
+    };
+}
+macro_rules! recall_lines {
+    () => {
+        "\n- recall: an earlier output of this conversation exactly as kept, by id (entry id, \
+         call id, c-..., sha256); never reruns a tool; says if it was cut or is gone\n\
+         - journal: list this conversation's entries by kind, thread, tool, run/step, errors"
+    };
+}
+macro_rules! description {
+    ($actions:literal $(, $line:expr)*) => {
+        concat!(
+            "Memory-mapped analysis for content too large for the context window.\naction: ",
+            $actions,
+            workflow!()
+            $(, $line)*,
+            "\n\nUse for: files >500 lines, build logs, large codebases, binary analysis."
+        )
+    };
+}
+const DESCRIPTION: &str = description!("open | read | grep | query | reduce");
+const DESCRIPTION_EXPAND: &str = description!(
+    "open | read | grep | query | reduce | expand",
+    expand_line!()
+);
+const DESCRIPTION_RECALL: &str = description!(
+    "open | read | grep | query | reduce | recall | journal",
+    recall_lines!()
+);
+const DESCRIPTION_EXPAND_RECALL: &str = description!(
+    "open | read | grep | query | reduce | expand | recall | journal",
+    expand_line!(),
+    recall_lines!()
+);
 
 /// Modes that offer the tool without expansion.
 const BASE_MODES: &[AgentMode] = &[AgentMode::Agent];
@@ -68,6 +123,7 @@ impl ContextTool {
             query,
             reduce,
             expand: None,
+            recall: None,
         }
     }
 
@@ -77,6 +133,16 @@ impl ContextTool {
     #[must_use]
     pub fn with_expansion(mut self, expander: ChunkExpander) -> Self {
         self.expand = Some(expander);
+        self
+    }
+
+    /// Enables `action=recall` (one thing of the conversation by its exact
+    /// id, as it was kept) and `action=journal` (entries by exact filters),
+    /// read from the session's journal. Until then the tool's definition,
+    /// modes and actions are exactly what they are without a journal.
+    #[must_use]
+    pub fn with_recall(mut self, recall: JournalRecall) -> Self {
+        self.recall = Some(recall);
         self
     }
 
@@ -103,28 +169,12 @@ impl Tool for ContextTool {
     }
 
     fn description(&self) -> &str {
-        if self.expand.is_some() {
-            return "Memory-mapped analysis for content too large for the context window.\n\
-         action: open | read | grep | query | reduce | expand\n\n\
-         Workflow: open → grep (locate) → read (inspect) → query (map) → reduce (synthesize)\n\
-         - open: load a file or directory into a handle; content stays OUT of context\n\
-         - read: random-access line range from a handle (use after grep to narrow)\n\
-         - grep: regex search over a handle; cheap pre-filter before read or query\n\
-         - query: dispatch analysis prompt to sub-agents over chunks; returns new handle\n\
-         - reduce: synthesize/aggregate a results handle into a final answer\n\
-         - expand: return the raw text of a chunk (c-...) that an earlier tool result showed \
-         in a shorter form; optional first_line/last_line. Says when the source file changed.\n\n\
-         Use for: files >500 lines, build logs, large codebases, binary analysis.";
+        match (self.expand.is_some(), self.recall.is_some()) {
+            (false, false) => DESCRIPTION,
+            (true, false) => DESCRIPTION_EXPAND,
+            (false, true) => DESCRIPTION_RECALL,
+            (true, true) => DESCRIPTION_EXPAND_RECALL,
         }
-        "Memory-mapped analysis for content too large for the context window.\n\
-         action: open | read | grep | query | reduce\n\n\
-         Workflow: open → grep (locate) → read (inspect) → query (map) → reduce (synthesize)\n\
-         - open: load a file or directory into a handle; content stays OUT of context\n\
-         - read: random-access line range from a handle (use after grep to narrow)\n\
-         - grep: regex search over a handle; cheap pre-filter before read or query\n\
-         - query: dispatch analysis prompt to sub-agents over chunks; returns new handle\n\
-         - reduce: synthesize/aggregate a results handle into a final answer\n\n\
-         Use for: files >500 lines, build logs, large codebases, binary analysis."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -166,7 +216,7 @@ impl Tool for ContextTool {
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "[action=grep] Max matches to return (default 50)"
+                    "description": "[action=grep|journal] Max matches to return (default 50)"
                 },
                 "prompt": {
                     "type": "string",
@@ -207,6 +257,16 @@ impl Tool for ContextTool {
                 .expect("properties is an object");
             properties.extend(ChunkExpander::parameters());
         }
+        if self.recall.is_some() {
+            let actions = schema["properties"]["action"]["enum"]
+                .as_array_mut()
+                .expect("action is an enum");
+            actions.extend([json!("recall"), json!("journal")]);
+            let properties = schema["properties"]
+                .as_object_mut()
+                .expect("properties is an object");
+            properties.extend(JournalRecall::parameters());
+        }
         schema
     }
 
@@ -231,13 +291,15 @@ impl Tool for ContextTool {
                 ("query", NetworkAccess),
                 ("reduce", NetworkAccess),
                 ("expand", ReadFile),
+                ("recall", ReadFile),
+                ("journal", ReadFile),
             ],
             NetworkAccess,
         )
     }
 
     fn modes(&self) -> &[AgentMode] {
-        if self.expand.is_some() {
+        if self.expand.is_some() || self.recall.is_some() {
             EXPANDING_MODES
         } else {
             BASE_MODES
@@ -252,6 +314,11 @@ impl Tool for ContextTool {
 
         if let (Some(expander), "expand") = (&self.expand, action.as_str()) {
             return expander.expand(call);
+        }
+        match (&self.recall, action.as_str()) {
+            (Some(recall), "recall") => return recall.recall(call, self.expand.as_ref()),
+            (Some(recall), "journal") => return recall.list(call),
+            _ => {}
         }
 
         match action.as_str() {
@@ -454,6 +521,44 @@ mod tests {
             .await;
         assert!(out.is_error);
         assert!(out.content.contains("unknown action"));
+    }
+
+    #[tokio::test]
+    async fn recall_is_offered_only_with_a_journal_and_reads_it() {
+        let plain = make_tool();
+        assert!(!plain.parameters_schema().to_string().contains("recall"));
+        assert!(!plain.description().contains("recall"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let journal =
+            sven_journal::Journal::open(dir.path(), "c1", sven_journal::Writer::host("h")).unwrap();
+        journal
+            .record(sven_journal::Body::message(
+                sven_journal::Role::User,
+                "kept",
+            ))
+            .unwrap();
+        let t = make_tool().with_recall(sven_tools_ctx::JournalRecall::new(journal.reader()));
+        let schema = t.parameters_schema();
+        let actions = schema["properties"]["action"]["enum"].as_array().unwrap();
+        assert!(actions.contains(&json!("recall")) && actions.contains(&json!("journal")));
+        assert!(t.modes().contains(&AgentMode::Plan));
+        assert_eq!(
+            t.call_capability(&json!({"action": "recall"})),
+            sven_tool_api::ToolCapability::ReadFile
+        );
+        let out = t
+            .execute(&call(json!({"action": "recall", "id": "c1#1"})))
+            .await;
+        assert!(
+            !out.is_error && out.content.ends_with("kept"),
+            "{}",
+            out.content
+        );
+        let listed = t.execute(&call(json!({"action": "journal"}))).await;
+        assert!(listed
+            .content
+            .starts_with("1 entries match\nc1#1 main message"));
     }
 
     #[tokio::test]

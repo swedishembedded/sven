@@ -138,14 +138,9 @@ impl RuntimeBuilder {
     /// `mode` selects the machine from [`crate::mode_registry`] (e.g.
     /// `"agent"` or `"verified-task"`). Defaults to `"agent"` if empty.
     pub fn new(config: Arc<Config>, mode: impl Into<String>) -> Self {
-        let mode = {
-            let s = mode.into();
-            if s.is_empty() {
-                "agent".to_string()
-            } else {
-                s
-            }
-        };
+        let mode = Some(mode.into())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "agent".to_string());
         Self {
             config,
             mode,
@@ -641,6 +636,7 @@ impl RuntimeBuilder {
                 near_match: crate::delegation_decision::for_session(&decision, &decision_notices),
                 chunks: context.as_ref().map(ContextWiring::session),
                 connectors: crate::connectors::provider_for(&self.config, &mcp_manager),
+                journal: self.runtime_ctx.journal.clone(),
             })
             .await;
 
@@ -830,6 +826,7 @@ impl RuntimeBuilder {
                 usage_gate: self.runtime_ctx.usage_gate.clone(),
                 mentioned_tools: runtime.mentioned_tools.clone(),
                 trace: self.runtime_ctx.trace.clone(),
+                recall: self.runtime_ctx.journal.is_some(),
             },
         );
 

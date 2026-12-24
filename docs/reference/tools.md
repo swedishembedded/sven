@@ -76,7 +76,7 @@ the rest ([Core and deferred disclosure](#core-and-deferred-disclosure)).
 | [`ask_question`](#ask_question) | read | all | deferred |
 | [`connector_find`](#connector_find) | network | `agent`, `plan` | deferred |
 | [`connector_auth`](#connector_auth) | network | `agent` | deferred |
-| [`context`](#context) | read or network, per action | `agent`; all three with expansion | deferred |
+| [`context`](#context) | read or network, per action | `agent`; all three with expansion or recall | deferred |
 | [`gdb`](#gdb) | shell | `agent` | deferred |
 | [`android`](#android) | device | all | deferred |
 
@@ -674,14 +674,16 @@ addresses on the public internet are connected.
 ### `context`
 
 Memory-mapped analysis of content too large for the prompt. Full profile only
-(see above), except that a session with addressable context offers a `context`
-tool that carries `expand` alone, so a shortened tool result is never a dead end.
+(see above), except that a session with addressable context or a conversation
+journal offers a `context` tool that carries only the actions that give evidence
+back (`expand`; `recall` and `journal`), so a shortened tool result or an id a
+compaction listed is never a dead end.
 See [Large content](../guides/large-content.md) and
 [Context tools](../internals/rlm-context-tools.md).
 
 | Parameter | Description |
 |-----------|-------------|
-| `action` (required) | `open`, `read`, `grep`, `query`, `reduce`; `expand` with addressable context |
+| `action` (required) | `open`, `read`, `grep`, `query`, `reduce`; `expand` with addressable context; `recall` and `journal` with a conversation journal |
 | `path` | `open`: file or directory |
 | `include_pattern`, `recursive` | `open`, directories: file-name wildcard filter, recurse (default `true`); accepted though not listed in the definition |
 | `handle` | `read`, `grep`, `query`, `reduce`: handle from `open` or `query` |
@@ -690,8 +692,10 @@ See [Large content](../guides/large-content.md) and
 | `prompt` | `query`, `reduce`: analysis or synthesis prompt |
 | `ranges`, `chunk_lines`, `max_parallel` | `query`: explicit line ranges, lines per chunk, concurrent sub-queries |
 | `chunk`, `first_line`, `last_line` | `expand`: chunk id (`c-` and 16 hex digits) and optional line range |
+| `id` | `recall`: an entry id (`<conversation>#<n>`), a call id, a chunk id or a SHA-256; the answer is the output as it was kept, or why it is not there ([Recall](../internals/journal.md#recall-by-id)) |
+| `kind`, `thread`, `tool`, `run`, `step`, `errors`, `after`, `limit` | `journal`: exact filters on the conversation's entries, failures only, entries after a number, at most `limit` lines (default 50) |
 
-`open`, `read`, `grep` and `expand` are read calls. `query` and `reduce` send
+`open`, `read`, `grep`, `expand`, `recall` and `journal` are read calls. `query` and `reduce` send
 content to the session's model and are network calls.
 
 ### `gdb`

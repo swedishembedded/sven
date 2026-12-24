@@ -123,6 +123,10 @@ pub struct RuntimeContext {
     /// The document processing budget every session of the host shares
     /// (`sven rc`; see [`sven_turn::AgentRuntimeContext::document_budget`]).
     pub document_budget: Option<std::sync::Arc<sven_tool_api::document_budget::DocumentBudget>>,
+    /// The conversation's journal, which the session's `context` tool
+    /// recalls earlier outputs from by id, and whose compactions then end
+    /// with the index of the calls they replace. `None`: no recall.
+    pub journal: Option<sven_journal::JournalReader>,
 }
 
 impl RuntimeContext {
@@ -209,6 +213,7 @@ impl RuntimeContext {
             subagent_slots: None,
             trace: sven_turn::trace::TurnTrace::default(),
             document_budget: None,
+            journal: None,
         }
     }
 

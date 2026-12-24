@@ -10,3 +10,4 @@
 mod context_integration;
 mod directory_grep;
 mod expand;
+mod recall;

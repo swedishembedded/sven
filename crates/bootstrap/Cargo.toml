@@ -15,6 +15,7 @@ sven-tool-registry = { path = "../tool-registry" }
 sven-tools-fs      = { path = "../tools-fs", default-features = false }
 sven-tools-exec    = { path = "../tools-exec" }
 sven-tools-ctx     = { path = "../tools-ctx" }
+sven-journal       = { path = "../journal" }
 sven-tools-agent   = { path = "../tools-agent" }
 sven-tools-web     = { path = "../tools-web" }
 sven-tools-media   = { path = "../tools-media" }

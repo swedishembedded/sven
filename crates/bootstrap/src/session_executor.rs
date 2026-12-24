@@ -171,6 +171,10 @@ pub(crate) struct ExecutorParts {
     pub mentioned_tools: Option<sven_tool_registry::MentionedTools>,
     /// The session's trace: each model request is a stage of its turn.
     pub trace: sven_turn::trace::TurnTrace,
+    /// The session recalls from its journal: compactions end with the index
+    /// of the calls they replace (`TurnExecutor::with_recall`), when the
+    /// session has the `context` tool that answers it.
+    pub recall: bool,
 }
 
 /// A caller-supplied executor replaces the default composite wholesale;
@@ -206,6 +210,7 @@ pub(crate) fn compose(
     .with_mentions(parts.mentioned_tools)
     .with_trace(parts.trace)
     .with_compaction_config(parts.config.agent.compaction())
+    .with_recall(parts.recall && parts.tool_registry.get("context").is_some())
     .with_turn_limits(
         parts
             .config

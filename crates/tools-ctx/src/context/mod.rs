@@ -21,11 +21,15 @@ pub mod grep;
 pub mod open;
 pub mod query_runner;
 pub mod read;
+pub mod recall;
+pub mod reference;
 pub mod store;
 
-pub use expand::{ChunkExpandTool, ChunkExpander};
+pub use expand::ChunkExpander;
 pub use grep::ContextGrepTool;
 pub use open::ContextOpenTool;
 pub use query_runner::SubQueryRunner;
 pub use read::ContextReadTool;
+pub use recall::JournalRecall;
+pub use reference::ReferenceTool;
 pub use store::ContextStore;

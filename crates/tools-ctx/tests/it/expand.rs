@@ -19,7 +19,7 @@ use sven_chunks::{
 };
 use sven_tool_api::tool::Tool;
 use sven_tool_api::tool::ToolCall;
-use sven_tools_ctx::{ChunkExpandTool, ChunkExpander};
+use sven_tools_ctx::{ChunkExpander, ReferenceTool};
 use sven_vocab::AgentMode;
 
 struct Fixture {
@@ -177,7 +177,7 @@ fn an_expansion_of_a_changed_file_says_the_chunk_is_stale() {
 async fn the_expansion_tool_is_the_context_tool_with_only_the_expand_action() {
     let f = fixture();
     let id = record(&f, "x\ny\n", draft(ChunkKind::CommandOutput, None, None));
-    let tool = ChunkExpandTool::new(f.expander);
+    let tool = ReferenceTool::new(Some(f.expander), None).unwrap();
     assert_eq!(tool.name(), "context");
     assert!(tool.summary().len() <= 100, "{}", tool.summary());
     let schema = tool.parameters_schema();

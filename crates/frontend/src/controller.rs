@@ -728,8 +728,11 @@ async fn assemble(
     history: Vec<Message>,
     mcp: Option<Arc<McpManager>>,
 ) -> anyhow::Result<(KernelAgentSession, mpsc::Receiver<McpEvent>)> {
+    // The session recalls earlier outputs from its journal by id (CTX-3).
+    let mut runtime = options.runtime.clone();
+    runtime.journal = options.journal.as_ref().map(sven_journal::Journal::reader);
     let mut builder = RuntimeBuilder::new(Arc::clone(&options.config), spec.machine.clone())
-        .with_runtime_context(options.runtime.clone())
+        .with_runtime_context(runtime)
         .with_model_config(spec.model.clone())
         .with_agent_mode(spec.permissions)
         .with_approval_mode(options.approval)
