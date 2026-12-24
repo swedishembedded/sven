@@ -49,6 +49,16 @@ Built (`docs/reference/telemetry.md`; `make test/e2e/presence`,
   asserted (`make test/e2e/recovery`). Its safe-call half (a read the host
   may repeat) is unit-tested in `sven-session-store`, not at host level.
 
+- Trace context across sven's protocols (W3C `traceparent`/`tracestate`):
+  `session/prompt` `_meta`, the model requests' HTTP headers, the `task`
+  tool's sub-agent prompt `_meta`, and `send_input` plus the uploaded events'
+  envelopes (`docs/reference/acp.md` "Trace context",
+  `docs/reference/telemetry.md` "Trace context"). Each turn, model request and
+  sub-agent run is one bounded stage record in the session's `TurnTrace` and
+  one `sven::trace` tracing event. Not carried: Bedrock requests and brain over
+  D-Bus (no HTTP header to set), and tool and MCP HTTP calls (a tool call has
+  no turn context to hand its client yet).
+
 - WP-H, `make test/capacity/clients` (`crates/capacity`,
   `docs/reference/telemetry.md` "Capacity verification"), the profiles under
   the ids of SE-CAP-001 appendix C: N instances of WK-003 (a connected `sven rc`
@@ -97,6 +107,15 @@ reader benchmark has no form yet and was read with the same host probe.
   small lines in segments 4.23 [4.20..4.51] ms against 4.05 [3.88..5.63] ms,
   ranges overlapping (indistinguishable). Every other scenario's slowest
   candidate run is faster than its fastest baseline run.
+- Trace context overhead (`crates/turn/benches/trace.rs`, 9 repeats): a
+  request's stage with no turn open 36 ns, in a traced turn (child span,
+  `traceparent` text, record, `tracing` event with no subscriber) 2.0 us,
+  parsing a `traceparent` 64 ns, against a model request of milliseconds. The
+  event stream reader is unchanged by it: `sven-http` is not touched, and the
+  `sse` bench binary built from the commit before and after is byte-identical;
+  its A B A B runs on a host at load 6 to 9 of 48 cores varied by up to 2.2x
+  between identical binaries, so that comparison is marked invalid, not
+  passed.
 
 ## Finish for release
 

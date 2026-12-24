@@ -39,3 +39,8 @@ sha2        = { workspace = true }
 # tests/image_limits.rs builds real PNG headers.
 image       = { workspace = true }
 base64      = { workspace = true }
+
+# What tracing adds to one model request (std only; no threshold).
+[[bench]]
+name    = "trace"
+harness = false
