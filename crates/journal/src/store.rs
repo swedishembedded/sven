@@ -26,6 +26,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 
@@ -43,6 +44,18 @@ pub struct JournalFile {
     reader: JournalReader,
     pub(crate) file: File,
     pub(crate) next_seq: u64,
+    /// Called after every durable append.
+    appended: Option<AppendedHook>,
+}
+
+/// What is told that entries were appended; see [`JournalFile::on_appended`].
+#[derive(Clone)]
+struct AppendedHook(Arc<dyn Fn() + Send + Sync>);
+
+impl std::fmt::Debug for AppendedHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AppendedHook")
+    }
 }
 
 impl JournalFile {
@@ -84,7 +97,16 @@ impl JournalFile {
             dir,
             file,
             next_seq,
+            appended: None,
         })
+    }
+
+    /// Has `hook` called after every append of entries is durable, whoever
+    /// made it: how a front learns of an entry no one told it of. It runs
+    /// under the journal's lock, so it must not block (wake a task, send
+    /// on an unbounded channel). A later call replaces the hook.
+    pub fn on_appended(&mut self, hook: impl Fn() + Send + Sync + 'static) {
+        self.appended = Some(AppendedHook(Arc::new(hook)));
     }
 
     /// The conversation this journal records.
@@ -165,6 +187,9 @@ impl JournalFile {
         self.file.write_all(batch)?;
         self.file.sync_data()?;
         self.next_seq += count as u64;
+        if let Some(AppendedHook(hook)) = &self.appended {
+            hook();
+        }
         Ok(())
     }
 

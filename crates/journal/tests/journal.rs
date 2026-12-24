@@ -508,3 +508,22 @@ fn a_delegated_agents_turns_go_to_their_own_thread_linked_to_the_parent() {
         .collect();
     assert_eq!(parent, ["task"], "the parent keeps only its own call");
 }
+
+/// A front learns of an entry through the hook, whichever clone wrote it, and
+/// only once the entry can be read back.
+#[test]
+fn every_append_tells_the_hook_after_the_entry_is_durable() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    let (told, seen) = std::sync::mpsc::channel();
+    let reader = journal.reader();
+    journal.on_appended(move || {
+        told.send(reader.entries().unwrap().len()).unwrap();
+    });
+    journal.record(Body::message(Role::User, "one")).unwrap();
+    journal
+        .on_thread("side")
+        .record(Body::message(Role::User, "two"))
+        .unwrap();
+    assert_eq!(seen.try_iter().collect::<Vec<_>>(), [1, 2]);
+}

@@ -423,3 +423,79 @@ async fn malformed_loop_and_journal_requests_are_refused() {
         .unwrap();
     assert_eq!(missing, json!({"entry": null}));
 }
+
+const REVIEWED: &str = "api_version: \"2\"\nname: reviewed\nexecution: { limits: { model_turns: 4 } }\ngates:\n  review:\n    person:\n      instructions: \"Is this plan sound?\"\nworkflow:\n  - name: plan\n    model_only: true\n    task: \"Name one word.\"\n    verify: [review]\n";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_editor_answers_the_gate_a_run_waits_at_and_the_run_goes_on() {
+    let server = Server::start().await;
+    let work = tempfile::tempdir().unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    let link = support::start_host(
+        login(&server),
+        work.path().canonicalize().unwrap(),
+        kept.path().to_path_buf(),
+    )
+    .await
+    .unwrap();
+    let session = Uuid::new_v4();
+    link.send(ControlCommand::NewSession {
+        id: session,
+        working_dir: None,
+        history: Vec::new(),
+        replace_history: false,
+    })
+    .await
+    .unwrap();
+    link.send(ControlCommand::SetModel {
+        session_id: session,
+        model: "mock-model".into(),
+    })
+    .await
+    .unwrap();
+    let editor = Editor::attach(link).await;
+    // An editor is told the entries after the ones it has read.
+    editor
+        .call(
+            "sven/journal/read",
+            format!(r#"{{"sessionId":"{session}","after":0}}"#),
+        )
+        .await
+        .unwrap();
+    let started = editor
+        .call(
+            "sven/loop/command",
+            format!(
+                r#"{{"session_id":"{session}","request_id":"r1","against":{{}},"action":"start","revision":{},"digest":"{}"}}"#,
+                serde_json::to_string(REVIEWED).unwrap(),
+                digest(REVIEWED)
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(started["outcome"], "accepted", "{started}");
+    let run = started["state"]["run"].as_str().unwrap().to_string();
+
+    // The editor is told the run waits at the gate, and answers it.
+    editor
+        .told_until(session, |told| {
+            told.iter()
+                .any(|e| e["body"]["event"]["event"] == "person_asked")
+        })
+        .await;
+    let answered = editor
+        .call(
+            "sven/loop/command",
+            format!(
+                r#"{{"session_id":"{session}","request_id":"r2","against":{{"run":"{run}"}},"action":"answer_gate","gate":"review","verdict":"accept","by":"ana"}}"#
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(answered["outcome"], "accepted", "{answered}");
+    let told = editor
+        .told_until(session, |told| kinds(told).contains(&"run_ended".into()))
+        .await;
+    let ended = told.iter().find(|e| e["body"]["kind"] == "run_ended");
+    assert_eq!(ended.unwrap()["body"]["conclusion"], "completed");
+}

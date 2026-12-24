@@ -128,6 +128,12 @@ impl Journal {
         }
     }
 
+    /// Has `hook` called after every append to the conversation's file, from
+    /// whichever clone made it; see [`JournalFile::on_appended`].
+    pub fn on_appended(&self, hook: impl Fn() + Send + Sync + 'static) {
+        self.lock().file.on_appended(hook);
+    }
+
     fn answer_state(&self) -> std::sync::MutexGuard<'_, Answering> {
         self.answering
             .lock()
