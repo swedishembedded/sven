@@ -310,6 +310,8 @@ enum SessionCommand {
     JournalAppend(Vec<sven_journal::Fact>),
     /// A command for the conversation's loop.
     Loop(sven_control::loops::LoopCommand),
+    /// The host restarted: resume the loop run it kept for this session.
+    ResumeLoop,
 }
 
 /// What lists the skills the connected server serves a session, as
@@ -487,6 +489,7 @@ impl SessionActor {
                 },
                 Some(event) = self.events_rx.recv() => self.forward(event).await,
                 Some(ended) = self.job_ends.recv() => self.job_ended(ended).await,
+                Some(ended) = self.loops.superseded_rx.recv() => self.loop_superseded(ended).await,
                 () = sleep_until(deadline), if deadline.is_some() => {
                     tracing::debug!("session {}: a stopped answer never ended", self.id);
                     self.answers.give_up();
@@ -573,6 +576,7 @@ impl SessionActor {
             }
             SessionCommand::JournalAppend(facts) => self.append_facts(facts).await,
             SessionCommand::Loop(command) => self.loop_command(command).await,
+            SessionCommand::ResumeLoop => self.resume_loop().await,
             SessionCommand::Close => {
                 self.closed = true;
                 self.loops.end().await;

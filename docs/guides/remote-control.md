@@ -694,10 +694,11 @@ A host that says `loops` runs a conversation's loop (a harness document,
 | `pause` | suspends the run where it next rests, keeping its checkpoint (recorded as `run_ended` `stopped`, reason `paused`); the step it interrupted runs again from its start on resume | `run` |
 | `resume` | continues a paused run from its checkpoint, under the same run id | `run` |
 | `cancel` | ends the run as cancelled | `run` |
-| `edit` | applies the edit operations of `harness_edit` (`ops`) to the revision the host holds; the next run starts from it, a running one keeps its own | `revision_digest` |
+| `edit` | applies the edit operations of `harness_edit` (`ops`) to the revision the host holds. An edit that changes or removes a task the run has started (running or completed) is refused, with the path of each (`tasks.<name>: ...`). Any other edit supersedes a run that has not ended: it stops at its next safe boundary (the task in flight finishes) and ends `superseded`, and a run of the new revision continues it ([Supersede and continuation](../reference/harnesses.md#checkpoints-recordings-and-replay)) | `revision_digest` |
 | `steer` | hands `text` to the step execution's next model turn | `run`, `step`, `attempt` |
 | `answer_gate` | a person's verdict at the person gate `gate` the run waits at: `verdict` `accept`, `reject` (with `findings`) or `block`, `by` who answered; refused for a gate the run does not wait at | `run` |
 | `goal` | a person's control of the running step's goal: `control` `change` (with `objective`), `clear` or `met` (the step completes and the loop goes on), recorded as the decision of `by`; the goal is that of the task the running step execution (`step` as `step_started` names it) belongs to | `run`, `step`, `attempt` |
+| `resolve` | a person's decision (`decision`: `done`, `redo` or `skip`; `by` optional) on the task `task`, which the run waits at because it declares `effect: external` and was interrupted, so whether its effect happened is not known; the task is never run again until this arrives | `run` |
 
 Every command carries a `request_id`: one the conversation's journal holds
 an outcome for has no second effect, after a restart too. A command whose
@@ -713,10 +714,18 @@ idle, and closing the conversation cancels the run. The run's tools are the
 host's coding tools in the conversation's directory, with the host's
 configuration and the session's model through the server.
 
-A run lives in the host process: a host that restarts does not continue it
-(the journal keeps what it did). The revision the host holds stays while the
-host runs, also across a session released while idle; closing the
-conversation drops it.
+A host keeps each loop's revision and, while a run has not ended, the run's
+latest checkpoint (`<session id>.loop.json` beside the kept conversation,
+written at every step boundary the run reaches). A host that restarts
+resumes those runs on its own, under the same run ids, from the last
+checkpoint and the journal: a step that was running starts again from its
+start, a finished task is not run again, a paused run stays paused, a run
+that waited for a person or for a decision on an uncertain task waits again,
+and a run that was superseded gets its continuation. A task with an outside
+effect that the restart interrupted becomes uncertain (it waits for
+`resolve`). A run that was killed before its first step starts again on its
+inputs. Losing the host's disk loses these runs; the journal keeps what they
+did.
 
 An editor attached to the host with `sven rc --acp` sends the same commands
 and reads the same journal (`sven/loop/command`, `sven/journal/read`,

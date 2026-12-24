@@ -16,6 +16,8 @@
 
 use super::*;
 
+mod continuation;
+
 use serde_json::json;
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};
 use sven_journal::{Body, CommandState, RunConclusion};

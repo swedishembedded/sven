@@ -25,7 +25,9 @@
 use std::path::{Path, PathBuf};
 
 mod inflight;
+mod loops;
 pub use inflight::{mark_retry_safe, InFlight, InFlightCall, INTERRUPTED_SAFE_CALL};
+pub use loops::{KeptLoop, KeptRun};
 
 use sven_model::{Message, MessageContent, Role};
 use sven_vocab::goal::Goal;
@@ -140,6 +142,7 @@ impl SessionStore {
         remove(&self.file(session))?;
         remove(&self.inflight_file(session))?;
         remove(&self.goal_file(session))?;
+        self.forget_loop(session)?;
         match std::fs::remove_dir_all(self.journal_root().join(session.to_string())) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
@@ -193,6 +196,7 @@ impl SessionStore {
                         let id = stem
                             .strip_suffix(".goal")
                             .or_else(|| stem.strip_suffix(".inflight"))
+                            .or_else(|| stem.strip_suffix(".loop"))
                             .unwrap_or(stem);
                         Uuid::parse_str(id).is_ok()
                     });

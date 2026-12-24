@@ -35,6 +35,7 @@ use super::{slash, workspace_read, SessionActor, SessionCommand, SessionContext,
 /// conversation from wherever it is open (`sven rc attach`, the server).
 pub(super) async fn router(mut rx: mpsc::Receiver<ControlCommand>, context: Arc<SessionContext>) {
     let mut sessions: HashMap<Uuid, Mailbox> = HashMap::new();
+    resume_kept_loops(&mut sessions, &context);
     let mut check = tokio::time::interval(RELEASE_CHECK);
     loop {
         tokio::select! {
@@ -46,6 +47,22 @@ pub(super) async fn router(mut rx: mpsc::Receiver<ControlCommand>, context: Arc<
             // The environment's tools changed: every idle session opens again
             // with the tools there are now.
             () = context.environment.changed.notified() => release_idle_now(&mut sessions),
+        }
+    }
+}
+
+/// A host that restarted starts the sessions whose loop run it kept, so each
+/// run goes on from its last checkpoint without waiting for the server to
+/// write to its conversation (SL-SPEC-002 RUN-8).
+fn resume_kept_loops(sessions: &mut HashMap<Uuid, Mailbox>, context: &Arc<SessionContext>) {
+    for id in context.sessions.unfinished_loops() {
+        if !room_for_one_more(sessions) {
+            tracing::warn!("session {id}: its loop run is not resumed, the host is full");
+            continue;
+        }
+        let actor = Mailbox::start(id, context);
+        if actor.commands.try_send(SessionCommand::ResumeLoop).is_ok() {
+            sessions.insert(id, actor);
         }
     }
 }

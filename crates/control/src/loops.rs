@@ -77,8 +77,12 @@ pub enum LoopAction {
     /// End the run as cancelled.
     Cancel,
     /// Apply edit operations (`harness_edit::EditOp`, as JSON) to the
-    /// revision the host holds for the loop. A run keeps the revision it
-    /// started with; the next run starts from the edited one.
+    /// revision the host holds for the loop. A run of an earlier revision
+    /// that has not ended stops at its next safe boundary and ends
+    /// superseded; a run of the edited revision continues it, carrying over
+    /// the tasks whose definition and reads did not change (SL-SPEC-002
+    /// RUN-3). An edit that changes a task the run started is refused, with
+    /// the paths (RUN-4, RUN-5).
     Edit { ops: Vec<Value> },
     /// A person's message to the step execution and attempt `against`
     /// names, taken at its next model turn.
@@ -100,6 +104,17 @@ pub enum LoopAction {
         control: GoalChange,
         #[serde(default)]
         objective: Option<String>,
+        #[serde(default)]
+        by: Option<String>,
+    },
+    /// A person's decision on a task the run waits at because an outside
+    /// effect it declared was interrupted and may or may not have happened:
+    /// `done` (it happened, go on after it), `redo` (run it again) or
+    /// `skip` (it did not happen and is not wanted). `by` names the person
+    /// when the sender knows them.
+    Resolve {
+        task: String,
+        decision: sven_vocab::Resolution,
         #[serde(default)]
         by: Option<String>,
     },
@@ -155,6 +170,7 @@ impl LoopAction {
             Self::Steer { .. } => "loop.steer",
             Self::AnswerGate { .. } => "loop.answer_gate",
             Self::Goal { .. } => "loop.goal",
+            Self::Resolve { .. } => "loop.resolve",
             Self::Unknown => "loop.unknown",
         }
     }
@@ -167,7 +183,11 @@ impl LoopAction {
     pub fn needs(&self) -> &'static [&'static str] {
         match self {
             Self::Start { .. } | Self::Unknown => &[],
-            Self::Pause | Self::Resume | Self::Cancel | Self::AnswerGate { .. } => &["run"],
+            Self::Pause
+            | Self::Resume
+            | Self::Cancel
+            | Self::AnswerGate { .. }
+            | Self::Resolve { .. } => &["run"],
             Self::Edit { .. } => &["revision_digest"],
             Self::Steer { .. } | Self::Goal { .. } => &["run", "step", "attempt"],
         }
@@ -220,6 +240,18 @@ mod tests {
 
         let pause = parsed(&format!(
             r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"r4","against":{{"run":"run-1"}},"action":"pause"}}"#
+        ));
+        let resolve = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"r6","against":{{"run":"run-1"}},
+            "action":"resolve","task":"deploy","decision":"redo","by":"ada"}}"#
+        ));
+        assert_eq!(resolve.action.needs(), ["run"]);
+        assert!(matches!(
+            &resolve.action,
+            LoopAction::Resolve {
+                decision: sven_vocab::Resolution::Redo,
+                ..
+            }
         ));
         assert_eq!(pause.action, LoopAction::Pause);
         assert_eq!(pause.action.command(), "loop.pause");

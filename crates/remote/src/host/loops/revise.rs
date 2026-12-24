@@ -1,0 +1,329 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for steering long-running agent
+// workflows from anywhere without ever doing the same thing twice, for its
+// clients. If your team needs expertise in resumable, verifiable agent
+// workflows then you can procure our services by sending an email to
+// info@swedishembedded.com.
+//! What happens to a conversation's run when its loop changes or its host
+//! restarts (SL-SPEC-002 RUN-3, RUN-4, RUN-5, RUN-8).
+//!
+//! An edit is refused when it changes a task the run started. Any other edit
+//! tells the run, which ends superseded at its next safe boundary; the run
+//! of the new revision then starts from a continuation of what it left,
+//! checked before it starts. A host that restarts resumes each run it kept
+//! from its last checkpoint under the same run id: a run that was paused
+//! stays paused, one that waited for a person or a decision waits again,
+//! one that was superseded gets its continuation.
+
+use serde_json::Value;
+use sven_journal::{Body, DiagnosticKind, Journal, RunConclusion};
+use sven_sdk::harness_edit::{apply_edits, revision_digest, EditOp, EditRefusal};
+use sven_sdk::harness_plan::HarnessBundle;
+use sven_sdk::{Harness, HarnessCheckpoint};
+
+use self::edit::{carried_into, refusals, started_tasks};
+use super::super::loop_run::keep::Keeper;
+use super::super::loop_run::{Forward, LoopRun, RunContext, Status, Superseded};
+use super::super::SessionActor;
+use super::Revision;
+use crate::sessions::{KeptLoop, KeptRun};
+
+mod edit;
+
+impl SessionActor {
+    /// The harness a run of `revision` executes.
+    pub(super) fn harness_of(&self, revision: &Revision) -> anyhow::Result<Harness> {
+        Ok(self.engine()?.load_harness_from_str(&revision.text()?)?)
+    }
+
+    /// What a run of this conversation needs around it.
+    pub(super) fn run_context(
+        &self,
+        journal: Journal,
+        keeper: &Keeper,
+    ) -> anyhow::Result<RunContext> {
+        let workspace = self.conversation_dir()?;
+        let versions = std::sync::Arc::new(super::super::versions::ServerVersions::new(
+            self.context.client.clone(),
+            self.id,
+            workspace.clone(),
+        ));
+        Ok(RunContext {
+            workspace,
+            journal,
+            forward: Forward {
+                session_id: self.id,
+                uploads: self.context.uploads.clone(),
+                activity: std::sync::Arc::clone(&self.activity),
+                versions,
+                superseded: self.loops.superseded.clone(),
+            },
+            keeper: keeper.clone(),
+        })
+    }
+
+    /// The `edit` action: applies `ops` to the revision the host holds, unless
+    /// a run of the loop has started a task the edit changes.
+    pub(super) async fn edit(
+        &mut self,
+        ops: Vec<Value>,
+        active: Option<Status>,
+        journal: &Journal,
+    ) -> Result<(), String> {
+        let Some(held) = self.loops.revision() else {
+            return Err("this host holds no revision of the loop to edit".into());
+        };
+        let ops: Vec<EditOp> = ops
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<_, _>>()
+            .map_err(|e| format!("an edit operation is not one this host knows: {e}"))?;
+        let edited = apply_edits(&held.bundle, &ops, None).map_err(|refusal| match refusal {
+            EditRefusal::Invalid { errors } => errors
+                .iter()
+                .map(|e| format!("{}: {}", e.path, e.message))
+                .collect::<Vec<_>>()
+                .join("; "),
+            EditRefusal::Stale { current } => format!("the revision is now {current}"),
+        })?;
+        let bundle = HarnessBundle {
+            document: edited.document,
+            ..held.bundle.clone()
+        };
+        let running = matches!(active, Some(Status::Running | Status::Paused));
+        if let (true, Some(run)) = (running, &self.loops.run) {
+            let plan = bundle.compile().map_err(|e| e.to_string())?.plan;
+            let reading = journal.clone();
+            let entries =
+                tokio::task::spawn_blocking(move || reading.entries().unwrap_or_default())
+                    .await
+                    .map_err(|e| e.to_string())?;
+            let carried = carried_into(&entries, run.id());
+            let started = started_tasks(run.harness().plan(), &entries, run.id(), &carried);
+            let refused = refusals(run.harness().plan(), &plan, &started);
+            if !refused.is_empty() {
+                return Err(refused.join("; "));
+            }
+        }
+        if let Some(keeper) = &self.loops.keeper {
+            keeper.revised(bundle.clone());
+        }
+        if let (true, Some(run)) = (active == Some(Status::Running), &self.loops.run) {
+            if revision_digest(run.revision()) != edited.revision_digest {
+                run.supersede();
+            }
+        }
+        self.loops.revisions.set(
+            self.id,
+            Revision {
+                bundle,
+                digest: edited.revision_digest,
+            },
+        );
+        Ok(())
+    }
+
+    /// A run ended superseded: starts the run of the loop's latest revision
+    /// from a continuation of it.
+    pub(in crate::host) async fn loop_superseded(&mut self, ended: Superseded) {
+        let Some(old) = self.loops.run.as_ref().filter(|run| run.id() == ended.run) else {
+            return;
+        };
+        let previous = (old.harness().clone(), old.earlier_runs().to_vec());
+        self.continue_run(ended.run, previous, ended.checkpoint)
+            .await;
+    }
+
+    /// Starts the continuation of run `from`, which left `checkpoint` under
+    /// `previous` (its harness and the runs it continued itself).
+    async fn continue_run(
+        &mut self,
+        from: String,
+        previous: (Harness, Vec<String>),
+        checkpoint: Option<HarnessCheckpoint>,
+    ) {
+        let Some(journal) = self.journal().await else {
+            return;
+        };
+        let (Some(revision), Some(keeper)) = (self.loops.revision(), self.loops.keeper.clone())
+        else {
+            return;
+        };
+        let bundle = revision.bundle.clone();
+        let started = (|| -> anyhow::Result<LoopRun> {
+            let left = checkpoint
+                .ok_or_else(|| anyhow::anyhow!("the superseded run left no checkpoint"))?;
+            let harness = self.harness_of(&revision)?;
+            let continuation = harness.continuation(&previous.0, &left, &previous.1)?;
+            let (inputs, earlier_runs) = (
+                continuation.inputs.clone(),
+                continuation.earlier_runs.clone(),
+            );
+            let run = harness.start_continuation(continuation)?;
+            let kept = KeptRun {
+                id: run.run_id().to_string(),
+                revision: bundle.clone(),
+                inputs,
+                earlier_runs,
+                checkpoint: None,
+                paused: false,
+                superseded: false,
+            };
+            let context = self.run_context(journal.clone(), &keeper)?;
+            LoopRun::launch(harness, bundle.clone(), run, kept, context)
+        })();
+        match started {
+            Ok(run) => {
+                crate::console::say!("[{}] continues run {}", self.short(), short(&from));
+                self.loops.run = Some(run);
+            }
+            Err(e) => {
+                let detail = format!("the run that continues {from} did not start: {e:#}");
+                tracing::warn!("session {}: {detail}", self.id);
+                crate::console::say!("[{}] {detail}", self.short());
+                keeper.ended(&from);
+                self.loops.run = None;
+                let written = tokio::task::spawn_blocking(move || {
+                    journal.record(Body::DiagnosticFlag {
+                        flag: DiagnosticKind::Error,
+                        detail,
+                        refs: Vec::new(),
+                    })
+                })
+                .await;
+                if !matches!(written, Ok(Ok(_))) {
+                    tracing::warn!("a loop continuation's failure was not journaled");
+                }
+            }
+        }
+    }
+
+    /// The host restarted: resumes the loop run it kept for this session.
+    pub(in crate::host) async fn resume_loop(&mut self) {
+        let Some(kept) = self.context.sessions.load_loop(self.id) else {
+            return;
+        };
+        let Some(journal) = self.journal().await else {
+            return;
+        };
+        let journal = journal.on_thread(kept.thread.clone());
+        if self.model.is_none() {
+            self.model.clone_from(&kept.model);
+        }
+        let keeper = Keeper::new(
+            self.context.sessions.clone(),
+            self.id,
+            kept.clone(),
+            std::sync::Arc::clone(&self.loops.kept_written),
+        );
+        self.loops
+            .revisions
+            .set(self.id, Revision::of(kept.revision.clone()));
+        self.loops.keeper = Some(keeper.clone());
+        let Some(run) = kept.run.clone() else {
+            return;
+        };
+        match self
+            .restore_run(&kept, run.clone(), journal.clone(), &keeper)
+            .await
+        {
+            Ok(()) => crate::console::say!("[{}] resumed run {}", self.short(), short(&run.id)),
+            Err(e) => {
+                let detail = format!("run {} could not be resumed: {e:#}", run.id);
+                tracing::warn!("session {}: {detail}", self.id);
+                crate::console::say!("[{}] {detail}", self.short());
+                keeper.ended(&run.id);
+                let written = tokio::task::spawn_blocking(move || {
+                    journal.record(Body::DiagnosticFlag {
+                        flag: DiagnosticKind::Error,
+                        detail,
+                        refs: Vec::new(),
+                    })
+                })
+                .await;
+                if !matches!(written, Ok(Ok(_))) {
+                    tracing::warn!("a loop resume's failure was not journaled");
+                }
+            }
+        }
+    }
+
+    async fn restore_run(
+        &mut self,
+        kept: &KeptLoop,
+        run: KeptRun,
+        journal: Journal,
+        keeper: &Keeper,
+    ) -> anyhow::Result<()> {
+        let revision = Revision::of(run.revision.clone());
+        let harness = self.harness_of(&revision)?;
+        if run.superseded {
+            // It ended superseded and its continuation never started.
+            self.continue_run(
+                run.id.clone(),
+                (harness, run.earlier_runs.clone()),
+                run.checkpoint.clone(),
+            )
+            .await;
+            return Ok(());
+        }
+        let context = self.run_context(journal.clone(), keeper)?;
+        let Some(checkpoint) = run.checkpoint.clone() else {
+            // The host went down before the run's first step: nothing of it
+            // is to be resumed; its inputs start a run of the same revision.
+            let fresh = harness.start(run.inputs.clone())?;
+            let id = run.id.clone();
+            let ended = tokio::task::spawn_blocking(move || {
+                journal.record(Body::RunEnded {
+                    run: id,
+                    conclusion: RunConclusion::Stopped,
+                    outcome: None,
+                    reason: Some("the host restarted before the run's first step".into()),
+                })
+            })
+            .await;
+            if !matches!(ended, Ok(Ok(_))) {
+                tracing::warn!("a restarted loop run's end was not journaled");
+            }
+            let kept_run = KeptRun {
+                id: fresh.run_id().to_string(),
+                checkpoint: None,
+                ..run
+            };
+            self.loops.run = Some(LoopRun::launch(
+                harness,
+                revision.bundle,
+                fresh,
+                kept_run,
+                context,
+            )?);
+            return Ok(());
+        };
+        if run.paused {
+            self.loops.run = Some(LoopRun::paused(
+                harness,
+                revision.bundle,
+                &run,
+                checkpoint,
+                context,
+            ));
+            return Ok(());
+        }
+        let resumed = harness.resume(checkpoint)?;
+        let launched = LoopRun::launch(harness, revision.bundle, resumed, run, context)?;
+        // The loop changed since the run began: it is superseded as soon
+        // as it executes again.
+        if revision_digest(launched.revision()) != revision_digest(&kept.revision) {
+            launched.supersede();
+        }
+        self.loops.run = Some(launched);
+        Ok(())
+    }
+}
+
+fn short(run: &str) -> &str {
+    run.get(..8).unwrap_or(run)
+}

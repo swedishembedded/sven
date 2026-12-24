@@ -23,19 +23,28 @@
 //!
 //! The revision the host holds is the one the last start named, changed by
 //! each edit since ([`LoopRevisions`]); a run keeps the revision it started
-//! with (LOOP-5).
+//! with (LOOP-5). An edit that changes what a run of an earlier revision
+//! started is refused with the paths (RUN-4, RUN-5); any other edit
+//! supersedes that run, and a run of the new revision continues it (RUN-3,
+//! `revise.rs`). A host that restarts resumes the runs it kept (RUN-8).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};
 use sven_journal::{Body, Journal};
-use sven_sdk::harness_edit::{apply_edits, revision_digest, EditOp, EditRefusal};
+use sven_sdk::harness_edit::revision_digest;
 use sven_sdk::harness_plan::HarnessBundle;
 use uuid::Uuid;
 
-use super::loop_run::{Forward, LoopRun, Status};
+use tokio::sync::mpsc;
+
+use super::loop_run::keep::Keeper;
+use super::loop_run::{LoopRun, Status, Superseded};
 use super::SessionActor;
+use crate::sessions::{KeptLoop, KeptRun};
+
+mod revise;
 
 /// A conversation's loop on this host.
 pub(super) struct LoopHost {
@@ -44,6 +53,13 @@ pub(super) struct LoopHost {
     /// Where its revision is held, shared with the host's fronts.
     revisions: Arc<LoopRevisions>,
     run: Option<LoopRun>,
+    /// What the loop keeps of itself for a restart.
+    keeper: Option<Keeper>,
+    /// Told by a run that ended superseded; taken by the session.
+    superseded: mpsc::UnboundedSender<Superseded>,
+    pub(super) superseded_rx: mpsc::UnboundedReceiver<Superseded>,
+    /// Told when the keeper has written the loop's record.
+    pub(super) kept_written: Arc<tokio::sync::Notify>,
     /// The request ids the journal holds an outcome for, read from it on
     /// the first loop command.
     handled: Option<HashSet<String>>,
@@ -56,8 +72,16 @@ pub(super) struct Revision {
 }
 
 impl Revision {
+    /// The revision `bundle` stands for.
+    pub(super) fn of(bundle: HarnessBundle) -> Self {
+        Self {
+            digest: revision_digest(&bundle),
+            bundle,
+        }
+    }
+
     /// The text a harness engine loads: the document alone, or the package.
-    fn text(&self) -> anyhow::Result<String> {
+    pub(super) fn text(&self) -> anyhow::Result<String> {
         if self.bundle.imports.is_empty() && self.bundle.resources.is_empty() {
             return Ok(self.bundle.document.clone());
         }
@@ -94,15 +118,20 @@ impl LoopRevisions {
 
 impl LoopHost {
     pub(super) fn new(id: Uuid, revisions: Arc<LoopRevisions>) -> Self {
+        let (superseded, superseded_rx) = mpsc::unbounded_channel();
         Self {
             id,
             revisions,
             run: None,
+            keeper: None,
+            superseded,
+            superseded_rx,
+            kept_written: Arc::default(),
             handled: None,
         }
     }
 
-    fn revision(&self) -> Option<Arc<Revision>> {
+    pub(super) fn revision(&self) -> Option<Arc<Revision>> {
         self.revisions.get(self.id)
     }
 
@@ -278,31 +307,39 @@ impl SessionActor {
                     return Err("a run of this loop has not ended; cancel it first".into());
                 }
                 let revision = compiled(&revision, &digest)?;
-                let harness = self
-                    .engine()
-                    .and_then(|engine| Ok(engine.load_harness_from_str(&revision.text()?)?));
-                let harness = harness.map_err(|e| format!("{e:#}"))?;
-                let workspace = self.conversation_dir().map_err(|e| format!("{e:#}"))?;
-                let forward = Forward {
-                    session_id: self.id,
-                    uploads: self.context.uploads.clone(),
-                    activity: std::sync::Arc::clone(&self.activity),
-                    versions: std::sync::Arc::new(super::versions::ServerVersions::new(
-                        self.context.client.clone(),
-                        self.id,
-                        workspace.clone(),
-                    )),
-                };
-                let run = LoopRun::start(
-                    harness,
+                let harness = self.harness_of(&revision).map_err(|e| format!("{e:#}"))?;
+                let journal = journal.on_thread(thread.clone());
+                let keeper = Keeper::new(
+                    self.context.sessions.clone(),
+                    self.id,
+                    KeptLoop {
+                        model: self.model.clone(),
+                        thread,
+                        revision: revision.bundle.clone(),
+                        run: None,
+                    },
+                    Arc::clone(&self.loops.kept_written),
+                );
+                let run = harness
+                    .start(inputs.clone())
+                    .map_err(|e| format!("{e:#}"))?;
+                let kept = KeptRun {
+                    id: run.run_id().to_string(),
+                    revision: revision.bundle.clone(),
                     inputs,
-                    &workspace,
-                    journal.on_thread(thread),
-                    forward,
-                )
-                .map_err(|e| format!("{e:#}"))?;
+                    earlier_runs: Vec::new(),
+                    checkpoint: None,
+                    paused: false,
+                    superseded: false,
+                };
+                let context = self
+                    .run_context(journal, &keeper)
+                    .map_err(|e| format!("{e:#}"))?;
+                let run = LoopRun::launch(harness, revision.bundle.clone(), run, kept, context)
+                    .map_err(|e| format!("{e:#}"))?;
                 self.loops.run = Some(run);
                 self.loops.revisions.set(self.id, revision);
+                self.loops.keeper = Some(keeper);
                 Ok(())
             }
             LoopAction::Pause => match (&self.loops.run, active) {
@@ -312,10 +349,21 @@ impl SessionActor {
                 }
                 _ => Err("no run of this loop is running".into()),
             },
-            LoopAction::Resume => match (&mut self.loops.run, active) {
-                (Some(run), Some(Status::Paused)) => run.resume().map_err(|e| format!("{e:#}")),
-                _ => Err("no run of this loop is paused".into()),
-            },
+            LoopAction::Resume => {
+                let held = self.loops.revision().map(|r| r.digest.clone());
+                match (&mut self.loops.run, active) {
+                    (Some(run), Some(Status::Paused)) => {
+                        run.resume().map_err(|e| format!("{e:#}"))?;
+                        // The loop changed while the run was paused: it
+                        // stops at its next boundary and is continued.
+                        if held.is_some_and(|held| held != revision_digest(run.revision())) {
+                            run.supersede();
+                        }
+                        Ok(())
+                    }
+                    _ => Err("no run of this loop is paused".into()),
+                }
+            }
             LoopAction::Cancel => match (&self.loops.run, active) {
                 (Some(run), Some(Status::Running | Status::Paused)) => {
                     run.cancel().await;
@@ -323,37 +371,20 @@ impl SessionActor {
                 }
                 _ => Err("no run of this loop has to end".into()),
             },
-            LoopAction::Edit { ops } => {
-                let Some(held) = self.loops.revision() else {
-                    return Err("this host holds no revision of the loop to edit".into());
-                };
-                let ops: Vec<EditOp> = ops
-                    .into_iter()
-                    .map(serde_json::from_value)
-                    .collect::<Result<_, _>>()
-                    .map_err(|e| format!("an edit operation is not one this host knows: {e}"))?;
-                let edited =
-                    apply_edits(&held.bundle, &ops, None).map_err(|refusal| match refusal {
-                        EditRefusal::Invalid { errors } => errors
-                            .iter()
-                            .map(|e| format!("{}: {}", e.path, e.message))
-                            .collect::<Vec<_>>()
-                            .join("; "),
-                        EditRefusal::Stale { current } => format!("the revision is now {current}"),
-                    })?;
-                let bundle = HarnessBundle {
-                    document: edited.document,
-                    ..held.bundle.clone()
-                };
-                self.loops.revisions.set(
-                    self.id,
-                    Revision {
-                        bundle,
-                        digest: edited.revision_digest,
-                    },
-                );
-                Ok(())
-            }
+            LoopAction::Edit { ops } => self.edit(ops, active, journal).await,
+            LoopAction::Resolve { task, decision, by } => match (&self.loops.run, active) {
+                (Some(run), Some(Status::Running))
+                    if run.harness().plan().task_digests.contains_key(&task) =>
+                {
+                    if run.resolve(&task, decision, by.as_deref()) {
+                        Ok(())
+                    } else {
+                        Err("the run is not taking decisions now".into())
+                    }
+                }
+                (Some(_), Some(Status::Running)) => Err(format!("the loop has no task `{task}`")),
+                _ => Err("no run of this loop is running".into()),
+            },
             LoopAction::Steer { text } => match (&self.loops.run, active) {
                 (Some(run), Some(Status::Running)) if run.steer(&text) => Ok(()),
                 _ => Err("the step execution is not taking messages now".into()),
@@ -409,7 +440,7 @@ impl SessionActor {
     /// model through the server, the host's configuration with what its
     /// environment lends, the coding tools, rooted in the conversation's
     /// directory.
-    fn engine(&self) -> anyhow::Result<sven_sdk::Engine> {
+    pub(super) fn engine(&self) -> anyhow::Result<sven_sdk::Engine> {
         let model = self.model_config()?;
         let provider = sven_bootstrap::model_provider::unprobed(&model)?;
         let config = self.context.environment.merged(&self.context.config);
