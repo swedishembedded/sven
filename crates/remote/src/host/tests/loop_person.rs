@@ -17,7 +17,7 @@ use super::*;
 use serde_json::json;
 use sven_control::loops::{GoalChange, LoopAction, LoopCommand, LoopState};
 use sven_journal::{Body, RunConclusion};
-use sven_vocab::{HarnessEvent, PersonVerdict};
+use sven_vocab::{HarnessEvent, PersonVerdict, SessionEvent};
 
 const REVIEWED: &str = r#"api_version: "2"
 name: reviewed
@@ -35,14 +35,15 @@ outputs:
   verdict: { type: string, value: "{{ gates.review.verdict }}" }
 "#;
 
-/// Its goal's check runs until the test creates `open`, says it started by
-/// creating `started`, and never passes: only a person meets the goal.
+/// Its goal's check says it started by writing the FIFO `started`, then
+/// blocks reading the FIFO `open` the test releases, and never passes: only a
+/// person meets the goal.
 const GOAL: &str = r#"api_version: "2"
 name: goal
 execution: { limits: { model_turns: 12 } }
 gates:
   made:
-    command: [sh, -c, 'touch started; until [ -e open ]; do sleep 0.05; done; false']
+    command: [sh, -c, 'echo go > started; cat open; false']
     timeout: 600
 workflow:
   - name: work
@@ -123,49 +124,76 @@ fn ended(entries: &[sven_journal::Entry]) -> Vec<RunConclusion> {
         .collect()
 }
 
-/// Waits for the conversation's journal to satisfy `done`.
+/// Waits for the conversation's journal to satisfy `done`: reads it, and
+/// when it does not yet, waits for the host's next upload notice (the host
+/// sends one for every journal append) instead of polling. The timeout only
+/// guards against a hang; no outcome depends on it.
 async fn journal_until(
     root: &std::path::Path,
     conversation: Uuid,
+    sent: &mut mpsc::Receiver<Upload>,
     done: impl Fn(&[sven_journal::Entry]) -> bool,
 ) -> Vec<sven_journal::Entry> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    loop {
-        let entries = sven_journal::read(root, &conversation.to_string()).unwrap_or_default();
-        if done(&entries) {
-            return entries;
+    let wait = async {
+        loop {
+            let entries = sven_journal::read(root, &conversation.to_string()).unwrap_or_default();
+            if done(&entries) {
+                return entries;
+            }
+            assert!(sent.recv().await.is_some(), "the host stopped");
         }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the journal never got there: {:?}",
-            entries.iter().map(|e| e.body.kind()).collect::<Vec<_>>()
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    };
+    tokio::time::timeout(Duration::from_secs(600), wait)
+        .await
+        .expect("the journal never got there")
 }
 
-fn asked(entries: &[sven_journal::Entry]) -> bool {
-    entries.iter().any(|e| {
-        matches!(
-            &e.body,
-            Body::RunProgress {
-                event: HarnessEvent::PersonAsked { .. },
-                ..
+/// Waits for the host to forward the harness event `wanted` accepts. The
+/// harness journals its events itself, so the journal is not read for them.
+async fn event_until(sent: &mut mpsc::Receiver<Upload>, wanted: impl Fn(&HarnessEvent) -> bool) {
+    let wait = async {
+        while let Some(upload) = sent.recv().await {
+            if let Upload::Event(event) = upload {
+                if let ControlEvent::Session {
+                    event: SessionEvent::Harness { event, .. },
+                    ..
+                } = *event
+                {
+                    if wanted(&event) {
+                        return;
+                    }
+                }
             }
-        )
-    })
+        }
+        panic!("the host stopped");
+    };
+    tokio::time::timeout(Duration::from_secs(600), wait)
+        .await
+        .expect("the event never came");
+}
+
+/// A FIFO at `path`, so a reader or writer blocks until the test is at the
+/// other end.
+fn fifo(path: std::path::PathBuf) -> std::path::PathBuf {
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&path)
+        .status()
+        .unwrap()
+        .success());
+    path
 }
 
 #[tokio::test]
 async fn a_person_answers_only_the_gate_the_run_waits_at() {
     let dir = tempfile::tempdir().unwrap();
-    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (actor, mut sent, _asked) = scripted_session(dir.path(), REPLIES).await;
     let (root, id) = (actor.context.sessions.journal_root(), actor.id);
     let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
     let task = tokio::spawn(actor.run(inbox));
 
     commands.send(start(id, REVIEWED)).await.unwrap();
-    let entries = journal_until(&root, id, asked).await;
+    event_until(&mut sent, |e| matches!(e, HarnessEvent::PersonAsked { .. })).await;
+    let entries = journal_until(&root, id, &mut sent, |e| !outcomes(e).is_empty()).await;
     let run = outcomes(&entries)[0].2.clone();
     let on_run = LoopState {
         run: run.clone(),
@@ -201,7 +229,7 @@ async fn a_person_answers_only_the_gate_the_run_waits_at() {
         .send(answer("r4", "elsewhere", PersonVerdict::Accept))
         .await
         .unwrap();
-    let entries = journal_until(&root, id, |e| {
+    let entries = journal_until(&root, id, &mut sent, |e| {
         !ended(e).is_empty() && outcomes(e).len() == 4
     })
     .await;
@@ -225,34 +253,20 @@ async fn a_person_answers_only_the_gate_the_run_waits_at() {
 #[tokio::test]
 async fn a_person_marks_the_running_steps_goal_met_and_the_loop_goes_on() {
     let dir = tempfile::tempdir().unwrap();
-    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (actor, mut sent, _asked) = scripted_session(dir.path(), REPLIES).await;
     let (root, id) = (actor.context.sessions.journal_root(), actor.id);
     let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
     let task = tokio::spawn(actor.run(inbox));
 
+    fifo(dir.path().join("started"));
+    let open = fifo(dir.path().join("open"));
     commands.send(start(id, GOAL)).await.unwrap();
-    let entries = journal_until(&root, id, |e| !outcomes(e).is_empty()).await;
+    let entries = journal_until(&root, id, &mut sent, |e| !outcomes(e).is_empty()).await;
     let run = outcomes(&entries)[0].2.clone();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    while !dir.path().join("started").exists() {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the check never started"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    // The running step execution, as the journal names it.
-    let entries = journal_until(&root, id, |e| {
-        e.iter()
-            .any(|e| matches!(&e.body, Body::StepStarted { step, .. } if step.starts_with("work")))
-    })
-    .await;
-    let work = entries
-        .iter()
-        .find_map(|e| match &e.body {
-            Body::StepStarted { step, .. } if step.starts_with("work") => Some(step.clone()),
-            _ => None,
-        })
+    // The check is running once it writes the FIFO.
+    let started = dir.path().join("started");
+    tokio::task::spawn_blocking(move || std::fs::read(started).unwrap())
+        .await
         .unwrap();
     let met = |request: &str, step: &str| {
         command(
@@ -271,13 +285,24 @@ async fn a_person_marks_the_running_steps_goal_met_and_the_loop_goes_on() {
             },
         )
     };
-    // Another step execution than the running one: stale.
+    // Another step execution than the running one: stale. Its outcome is
+    // journaled after the running step's start, which names the step.
     commands.send(met("r2", "after")).await.unwrap();
+    let entries = journal_until(&root, id, &mut sent, |e| outcomes(e).len() == 2).await;
+    let work = entries
+        .iter()
+        .find_map(|e| match &e.body {
+            Body::StepStarted { step, .. } if step.starts_with("work") => Some(step.clone()),
+            _ => None,
+        })
+        .expect("the running step started before the goal check ran");
     commands.send(met("r3", &work)).await.unwrap();
-    journal_until(&root, id, |e| outcomes(e).len() == 3).await;
+    journal_until(&root, id, &mut sent, |e| outcomes(e).len() == 3).await;
     // The check that was running ends (and fails); the person's word stands.
-    std::fs::write(dir.path().join("open"), "").unwrap();
-    let entries = journal_until(&root, id, |e| !ended(e).is_empty()).await;
+    tokio::task::spawn_blocking(move || std::fs::write(open, "").unwrap())
+        .await
+        .unwrap();
+    let entries = journal_until(&root, id, &mut sent, |e| !ended(e).is_empty()).await;
     task.abort();
 
     let verdicts: Vec<(String, bool)> = outcomes(&entries)
