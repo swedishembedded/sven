@@ -164,6 +164,8 @@ fn input(session: Uuid, text: &str) -> ControlCommand {
         ask_every_tool: false,
         ocr_model: None,
         mentioned_connectors: Vec::new(),
+        traceparent: None,
+        tracestate: None,
     }
 }
 

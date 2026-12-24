@@ -126,7 +126,7 @@ impl SessionActor {
             // the owner's, as the answer the site began for it, so its tool
             // requests are judged as that answer's.
             self.asking = answer_id;
-            self.start_turn(self.asking.clone(), false);
+            self.start_turn(self.asking.clone(), false).await;
             self.expect_ending();
         }
         let Some(controller) = &self.controller else {
@@ -169,7 +169,8 @@ impl SessionActor {
         if at_rest {
             // The goal's first turn is this input's answer: its tool calls
             // ask for permission as it, as any message's turn does.
-            self.start_turn(self.asking.clone(), self.asking_every_tool);
+            self.start_turn(self.asking.clone(), self.asking_every_tool)
+                .await;
             self.state(SessionState::Running).await;
             self.expect_ending();
         }

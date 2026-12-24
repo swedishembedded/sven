@@ -110,6 +110,7 @@ impl SessionActor {
         runtime.preferred_ocr_model = Some(self.ocr_model.clone());
         // The tools of the apps the person names are offered in full.
         runtime.mentioned_tools = Some(self.mentioned.clone());
+        runtime.trace = self.trace.clone();
         let skills = runtime.skills.clone();
         self.skills = Some(Arc::new(move || {
             skills

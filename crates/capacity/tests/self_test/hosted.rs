@@ -86,6 +86,8 @@ impl HostedTurns for ScriptedTurns {
                 ask_every_tool: false,
                 ocr_model: None,
                 mentioned_connectors: Vec::new(),
+                traceparent: None,
+                tracestate: None,
             },
         );
         self.server.turn_completed(session).await;

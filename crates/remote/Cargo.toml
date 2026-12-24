@@ -30,6 +30,7 @@ sven-tools-agent   = { path = "../tools-agent" }
 sven-tools-exec    = { path = "../tools-exec" }
 # Loading an attached image as the model's own input (the `media` feature).
 sven-tools-fs      = { path = "../tools-fs" }
+sven-turn          = { path = "../turn" }
 sven-vocab         = { path = "../vocab" }
 sven-journal       = { path = "../journal" }
 sven-workspace     = { path = "../workspace" }

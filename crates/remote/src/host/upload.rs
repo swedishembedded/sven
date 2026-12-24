@@ -16,6 +16,7 @@ use sven_control::activity::{ActivityTracker, Operation, ProcessResources};
 use sven_control::presence::ClientKind;
 use sven_control::remote::{EventBatch, EventEnvelope};
 use sven_control::{ControlEvent, SessionState};
+use sven_vocab::TraceContext;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -46,6 +47,13 @@ pub(super) enum Upload {
         session: Uuid,
         running: bool,
     },
+    /// The trace a session's turn runs under, or none any more: the events
+    /// of that session are uploaded with the context as long as it is set
+    /// ([`EventEnvelope::traceparent`]).
+    Trace {
+        session: Uuid,
+        context: Option<TraceContext>,
+    },
     /// A restart of the host cut off an operation of a session, found as
     /// it opened again.
     Interrupted {
@@ -54,6 +62,10 @@ pub(super) enum Upload {
         resumable: bool,
     },
 }
+
+/// The most sessions whose trace is held at once; a session past it is
+/// uploaded without one (the trace is for correlation, never for delivery).
+const MAX_TRACED_SESSIONS: usize = 1024;
 
 /// The longest a measurement of the process tree is reused: uploads can come
 /// every 150 ms while a session streams, and reading `/proc` for each would
@@ -99,7 +111,10 @@ fn payload_bytes(upload: &Upload) -> usize {
             }
             _ => 0,
         },
-        Upload::Ack(_) | Upload::Background { .. } | Upload::Interrupted { .. } => 0,
+        Upload::Ack(_)
+        | Upload::Background { .. }
+        | Upload::Trace { .. }
+        | Upload::Interrupted { .. } => 0,
     }
 }
 
@@ -118,6 +133,10 @@ pub(super) async fn upload_loop(
     // Only the sessions running now: a long-lived host sees many sessions
     // come and go, and none it no longer runs is kept or listed again.
     let mut running: HashSet<Uuid> = HashSet::new();
+    // The trace of each session's turn in flight, bounded by the sessions
+    // running (an entry goes with its turn, or when the session stops).
+    let mut traces: std::collections::HashMap<Uuid, TraceContext> =
+        std::collections::HashMap::new();
     let mut last_upload = Instant::now();
     // An upload that would have taken a batch over its payload bound, kept
     // to open the next one.
@@ -137,13 +156,22 @@ pub(super) async fn upload_loop(
             None => tokio::time::timeout(HEARTBEAT, rx.recv()).await,
         };
         let mut take = |upload: Upload, batch: &mut EventBatch| {
-            let mut push = |batch: &mut EventBatch, event: ControlEvent| {
-                batch.events.push(EventEnvelope {
-                    seq: next_seq,
-                    event,
-                });
-                next_seq += 1;
-            };
+            let mut push =
+                |batch: &mut EventBatch,
+                 event: ControlEvent,
+                 traces: &std::collections::HashMap<Uuid, TraceContext>| {
+                    let trace = match &event {
+                        ControlEvent::Session { session_id, .. } => traces.get(session_id),
+                        _ => None,
+                    };
+                    batch.events.push(EventEnvelope {
+                        seq: next_seq,
+                        traceparent: trace.map(TraceContext::traceparent),
+                        tracestate: trace.and_then(|t| t.tracestate().map(str::to_string)),
+                        event,
+                    });
+                    next_seq += 1;
+                };
             match upload {
                 Upload::Ack(seq) => batch.acked_through = Some(seq),
                 Upload::Event(event) => {
@@ -153,14 +181,28 @@ pub(super) async fn upload_loop(
                             running.insert(*session_id);
                         } else {
                             running.remove(session_id);
+                            traces.remove(session_id);
                         }
                     }
                     let made = tracker.observe(&event, now_ms());
-                    push(batch, event);
+                    push(batch, event, &traces);
                     for activity in made {
-                        push(batch, ControlEvent::Activity(activity));
+                        push(batch, ControlEvent::Activity(activity), &traces);
                     }
                 }
+                Upload::Trace { session, context } => match context {
+                    Some(context)
+                        if traces.len() < MAX_TRACED_SESSIONS || traces.contains_key(&session) =>
+                    {
+                        traces.insert(session, context);
+                    }
+                    Some(_) => {
+                        tracing::warn!("event upload: too many traced sessions; one dropped")
+                    }
+                    None => {
+                        traces.remove(&session);
+                    }
+                },
                 Upload::Background { session, running } => {
                     tracker.background(session, running, now_ms());
                 }
@@ -176,6 +218,7 @@ pub(super) async fn upload_loop(
                         resumable,
                         now_ms(),
                     )),
+                    &traces,
                 ),
             }
         };
@@ -360,6 +403,70 @@ mod tests {
         assert_eq!(status["active"]["background"], true);
         assert_eq!(status["process"]["state"], "unavailable");
         assert_eq!(status["version"], env!("CARGO_PKG_VERSION"));
+    }
+
+    /// The events of a session carry the context of its turn while one is set,
+    /// and none after it ends or for another session.
+    #[tokio::test]
+    async fn events_carry_the_trace_of_their_sessions_turn_only_while_it_runs() {
+        use sven_test_support::http::{Response, Server};
+        let server = Server::start(|_| Response::new(204));
+        let client = RemoteClient::new(&server.url(), "key").unwrap();
+        let (tx, rx) = mpsc::channel(16);
+        let (traced, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let context = TraceContext::parse(
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+            Some("vendor=1"),
+        )
+        .unwrap();
+        let said = |session_id| {
+            Upload::Event(Box::new(ControlEvent::Session {
+                session_id,
+                event: sven_vocab::SessionEvent::TextDelta("x".into()),
+                answer_id: None,
+            }))
+        };
+        for upload in [
+            said(traced),
+            Upload::Trace {
+                session: traced,
+                context: Some(context.clone()),
+            },
+            said(traced),
+            said(other),
+            Upload::Trace {
+                session: traced,
+                context: None,
+            },
+            said(traced),
+        ] {
+            tx.send(upload).await.unwrap();
+        }
+        drop(tx);
+        let telemetry = Telemetry {
+            client: ClientKind::Hosted,
+            process: None,
+        };
+        upload_loop(client, rx, Uuid::nil(), telemetry).await;
+        let posted: Vec<serde_json::Value> = server
+            .requests()
+            .iter()
+            .map(|r| serde_json::from_slice(&r.body).unwrap())
+            .collect();
+        let events: Vec<&serde_json::Value> = posted
+            .iter()
+            .flat_map(|b| b["events"].as_array().unwrap())
+            .collect();
+        let carried: Vec<Option<&str>> = events
+            .iter()
+            .filter(|e| e["event"]["type"] == "session")
+            .map(|e| e["traceparent"].as_str())
+            .collect();
+        assert_eq!(
+            carried,
+            [None, Some(context.traceparent().as_str()), None, None]
+        );
+        assert_eq!(events[1]["tracestate"], "vendor=1");
     }
 
     /// `working` names the sessions running when a batch is sent, and a

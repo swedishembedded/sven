@@ -109,6 +109,26 @@ every activity event of the run, so it grows strictly within a session too
 (with gaps); with `run` it tells an event sent again after a reconnect from a
 new one, as the batch's envelope `seq` does.
 
+### Trace context
+
+A server that traces its requests puts the W3C Trace Context of a message in
+its `send_input` command: `traceparent` and, optionally, `tracestate` (at most
+512 bytes; a longer one is dropped). The host's turn for that message is a
+child span of that trace, and every `session` event the host uploads while the
+turn runs carries the turn's own context on its envelope, so the server joins
+the trace by its id:
+
+```json
+{"seq": 43, "traceparent": "00-0af7651916cd43dd8448eb211c80319c-9c1d0e2b7a4f5e66-01",
+  "tracestate": "vendor=1", "event": {"type": "session", "session_id": "6f1c...", "event": {...}}}
+```
+
+Events outside a traced turn, and from a host or server that does not send
+the fields, carry none. A missing or invalid `traceparent` starts a trace of
+the host's own and sends none; the context identifies and never authorizes.
+The model requests of a traced turn carry it as HTTP headers and its
+sub-agents get it in their prompt (`docs/reference/acp.md`, "Trace context").
+
 ### Status
 
 Every batch carries `status`, the host as it is when the batch is sent:

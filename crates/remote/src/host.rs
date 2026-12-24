@@ -31,7 +31,7 @@ use sven_vocab::goal::Goal;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::approvals::{PendingApprovals, Turn, TurnAuthority};
+use crate::approvals::{PendingApprovals, TurnAuthority};
 use crate::client::RemoteClient;
 use crate::console::WAITING_LINE;
 use crate::login::RemoteLogin;
@@ -66,6 +66,7 @@ mod slash;
 mod steering;
 mod stops;
 mod terminal;
+mod turn_trace;
 mod upload;
 mod workspace_read;
 
@@ -379,6 +380,17 @@ struct SessionActor {
     scripted_model: Option<sven_model_drivers::ModelConfig>,
     events_tx: mpsc::Sender<AgentEvent>,
     events_rx: mpsc::Receiver<AgentEvent>,
+    /// The session's trace: shared with its controller, so the model
+    /// requests and sub-agents of a turn are stages of the turn's trace.
+    trace: sven_turn::trace::TurnTrace,
+    /// The running turn's stage, open from [`Self::start_turn`] to its end.
+    turn_span: Option<sven_turn::trace::StageSpan>,
+    /// Whether the uploader holds the running turn's context: only a turn
+    /// that came with one is told to it, so an untraced host says nothing.
+    trace_uploaded: bool,
+    /// The trace context the server sent with each input not yet turned into
+    /// a turn, by its answer; at most [`MAX_ANSWER_TRACES`], oldest dropped.
+    answer_traces: std::collections::VecDeque<(String, sven_vocab::TraceContext)>,
 }
 
 impl SessionActor {
@@ -426,6 +438,10 @@ impl SessionActor {
             scripted_model: None,
             events_tx,
             events_rx,
+            trace: sven_turn::trace::TurnTrace::default(),
+            turn_span: None,
+            trace_uploaded: false,
+            answer_traces: std::collections::VecDeque::new(),
         }
     }
 
@@ -602,7 +618,8 @@ impl SessionActor {
         if self.working {
             return self.hold_for_running_turn(input).await;
         }
-        self.start_turn(self.asking.clone(), self.asking_every_tool);
+        self.start_turn(self.asking.clone(), self.asking_every_tool)
+            .await;
         if let Err(e) = self.submit(input).await {
             self.fail(&format!("{e:#}")).await;
         }
@@ -637,6 +654,7 @@ impl SessionActor {
                 &prefixes,
             ));
         self.mention_named.clone_from(&input.mentioned_connectors);
+        self.remember_trace(input.answer_id.as_deref(), input.trace);
         self.asking = input.answer_id;
         self.asking_every_tool = input.ask_every_tool;
         self.expecting = false;
@@ -645,14 +663,6 @@ impl SessionActor {
         self.steering_input = false;
         self.asking = None;
         self.asking_every_tool = false;
-    }
-
-    /// A turn starts, as the answer `answer_id`: what its calls are judged by.
-    fn start_turn(&self, answer_id: Option<String>, ask_every_tool: bool) {
-        self.turn.set(Turn {
-            answer_id,
-            ask_every_tool,
-        });
     }
 
     /// The session is asked for the answer of the input being handled.
@@ -765,6 +775,12 @@ impl SessionActor {
                 self.work_log.turn_ended(stopped, Instant::now())
             );
             self.answers.ended();
+            self.end_turn_trace(if stopped {
+                sven_turn::trace::Outcome::Cancelled
+            } else {
+                sven_turn::trace::Outcome::Ok
+            })
+            .await;
             self.state(SessionState::Idle).await;
             self.steer_left_over(stopped).await;
             self.answer_queued().await;
@@ -792,11 +808,11 @@ impl SessionActor {
     }
 
     async fn send(&self, event: ControlEvent) {
-        let _ = self
-            .context
-            .uploads
-            .send(Upload::Event(Box::new(event)))
-            .await;
+        self.send_upload(Upload::Event(Box::new(event))).await;
+    }
+
+    async fn send_upload(&self, upload: Upload) {
+        let _ = self.context.uploads.send(upload).await;
     }
 
     async fn upload(&self, event: AgentEvent, answer_id: Option<String>) {
@@ -1129,9 +1145,19 @@ mod tests {
     }
 
     fn idle_session(dir: &std::path::Path, config: Config, mcp_tools_wait_ms: u64) -> SessionActor {
-        let (uploads, _kept_open) = mpsc::channel(64);
+        let (actor, kept_open) = uploading_session(dir, config, mcp_tools_wait_ms);
+        std::mem::forget(kept_open);
+        actor
+    }
+
+    /// [`idle_session`], with what the session uploads left to be read.
+    fn uploading_session(
+        dir: &std::path::Path,
+        config: Config,
+        mcp_tools_wait_ms: u64,
+    ) -> (SessionActor, mpsc::Receiver<Upload>) {
+        let (uploads, uploaded) = mpsc::channel(256);
         let (asks, _asks_open) = mpsc::channel(8);
-        std::mem::forget(_kept_open);
         std::mem::forget(_asks_open);
         let context = Arc::new(SessionContext {
             config: Arc::new(config),
@@ -1154,7 +1180,10 @@ mod tests {
             document_budget: Arc::default(),
             memory_stores: Default::default(),
         });
-        SessionActor::new(Uuid::new_v4(), context, Arc::default())
+        (
+            SessionActor::new(Uuid::new_v4(), context, Arc::default()),
+            uploaded,
+        )
     }
 
     /// An MCP server over Streamable HTTP with one tool, `ping`, that lists
@@ -1383,6 +1412,7 @@ mod tests {
                     account: "main".into(),
                     tool_prefix: "notes_main__".into(),
                 }],
+                trace: None,
             })
             .await;
         let controller = actor.controller.as_ref().expect("the session opened");
@@ -1601,6 +1631,84 @@ mod tests {
         assert!(actor.held_notices.is_empty(), "the held notice was told");
     }
 
+    /// Spec: an input that arrives with a trace context makes its turn a stage
+    /// of that trace, and the events the session uploads while it runs carry
+    /// the turn's context; they carry none once it ends. An input without one
+    /// (or with a context that is not valid) is served as before, uploading
+    /// no trace.
+    #[tokio::test]
+    async fn a_turn_runs_under_the_trace_its_input_came_with_and_uploads_it() {
+        use sven_turn::trace::Stage;
+        let dir = tempfile::tempdir().unwrap();
+        let (mut actor, mut uploaded) = uploading_session(dir.path(), mock_config(), 0);
+        actor.scripted_model = Some(ModelConfig {
+            provider: "mock".into(),
+            name: "mock-model".into(),
+            ..ModelConfig::default()
+        });
+        let caller = sven_vocab::TraceContext::parse(
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+            None,
+        )
+        .unwrap();
+        let input = |answer: &str, trace| answers::Input {
+            text: "hello".into(),
+            answer_id: Some(answer.into()),
+            attachments: Vec::new(),
+            steer: false,
+            ask_every_tool: false,
+            ocr_model: None,
+            mentioned_connectors: Vec::new(),
+            trace,
+        };
+        async fn finish(actor: &mut SessionActor) {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+            loop {
+                let event = tokio::time::timeout_at(deadline, actor.events_rx.recv())
+                    .await
+                    .expect("the turn ends in time")
+                    .expect("the session is alive");
+                let over = matches!(event, AgentEvent::TurnComplete);
+                actor.forward(event).await;
+                if over {
+                    break;
+                }
+            }
+        }
+
+        actor.take(input("traced", Some(caller.clone()))).await;
+        finish(&mut actor).await;
+        actor.take(input("plain", None)).await;
+        finish(&mut actor).await;
+
+        let mut traces = Vec::new();
+        while let Ok(upload) = uploaded.try_recv() {
+            if let Upload::Trace { context, .. } = upload {
+                traces.push(context);
+            }
+        }
+        // Set when the traced turn began, cleared when it ended; the plain
+        // turn says nothing.
+        assert_eq!(traces.len(), 2, "{traces:?}");
+        let turn_context = traces[0]
+            .as_ref()
+            .expect("the traced turn uploads its trace");
+        assert_eq!(turn_context.trace_id(), caller.trace_id());
+        assert_ne!(turn_context.span_id(), caller.span_id());
+        assert!(traces[1].is_none());
+
+        let records = actor.trace.records();
+        let turns: Vec<_> = records.iter().filter(|r| r.stage == Stage::Turn).collect();
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].trace_id, caller.trace_id());
+        assert_eq!(
+            turns[0].parent_span_id.as_deref(),
+            Some(caller.span_id().as_str())
+        );
+        assert_eq!(turns[0].span_id, turn_context.span_id());
+        assert_eq!(turns[1].parent_span_id, None);
+    }
+
     /// A goal set at rest starts a turn as the answer of the `/goal` input:
     /// a tool call of that turn asks for permission as that answer, never as
     /// the one before it, which the server has ended and would neither show
@@ -1610,7 +1718,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut actor = running_session(dir.path()).await;
         // The answer before, already ended.
-        actor.start_turn(Some("before".into()), false);
+        actor.start_turn(Some("before".into()), false).await;
         actor.asking = Some("goal".into());
         actor.answer("/goal tidy the readme".into(), &[]).await;
         assert!(actor.working, "the goal's answer is running");
@@ -1877,6 +1985,7 @@ mod tests {
                 ask_every_tool: false,
                 ocr_model: None,
                 mentioned_connectors: Vec::new(),
+                trace: None,
             })
         };
         commands
@@ -1993,6 +2102,7 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            trace: None,
         })
     }
 
@@ -2123,6 +2233,7 @@ mod tests {
             ask_every_tool: true,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            trace: None,
         })
     }
 

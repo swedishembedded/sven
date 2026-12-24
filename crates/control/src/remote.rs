@@ -216,6 +216,16 @@ pub struct EventEnvelope {
     /// deduplication key.
     pub seq: u64,
     pub event: ControlEvent,
+    /// The W3C trace context (`traceparent`) of the turn the event belongs
+    /// to, when that turn is traced: the turn's own span, so the receiver
+    /// joins the trace by its id and parents what it records under the turn.
+    /// Never together with content; the id correlates records only. Absent
+    /// from an older host and for events outside a traced turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub traceparent: Option<String>,
+    /// The `tracestate` that goes with `traceparent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracestate: Option<String>,
 }
 
 /// One upload: events in the order they happened, and how far the host has
@@ -604,6 +614,8 @@ mod tests {
                         event: SessionEvent::TextDelta("Hel".into()),
                         answer_id: None,
                     },
+                    traceparent: None,
+                    tracestate: None,
                 },
                 EventEnvelope {
                     seq: 2,
@@ -616,6 +628,8 @@ mod tests {
                         }),
                         answer_id: None,
                     },
+                    traceparent: None,
+                    tracestate: None,
                 },
                 EventEnvelope {
                     seq: 3,
@@ -631,6 +645,8 @@ mod tests {
                         },
                         answer_id: None,
                     },
+                    traceparent: None,
+                    tracestate: None,
                 },
                 EventEnvelope {
                     seq: 4,
@@ -639,6 +655,8 @@ mod tests {
                         event: SessionEvent::TurnComplete,
                         answer_id: None,
                     },
+                    traceparent: None,
+                    tracestate: None,
                 },
                 EventEnvelope {
                     seq: 5,
@@ -646,6 +664,8 @@ mod tests {
                         session_id: session,
                         state: crate::SessionState::Idle,
                     },
+                    traceparent: None,
+                    tracestate: None,
                 },
             ],
             acked_through: Some(11),
@@ -696,6 +716,53 @@ mod tests {
             with_status,
             serde_json::from_str::<serde_json::Value>(&v9_0_0).unwrap()
         );
+    }
+
+    /// Trace context only ever adds: a v9.1.0 host's upload and a v9.1.0
+    /// server's input parse as before and are written back byte for byte;
+    /// with a context, the two fields are the W3C header names.
+    #[test]
+    fn trace_context_is_only_added_to_inputs_and_uploaded_events() {
+        const PARENT: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        let event = format!(
+            r#"{{"seq":1,"event":{{"type":"session_state","session_id":"{SESSION}","state":"running"}}}}"#
+        );
+        let mut envelope: EventEnvelope = serde_json::from_str(&event).unwrap();
+        assert_eq!(envelope.traceparent, None);
+        assert_eq!(serde_json::to_string(&envelope).unwrap(), event);
+        envelope.traceparent = Some(PARENT.into());
+        envelope.tracestate = Some("vendor=1".into());
+        let traced = serde_json::to_value(&envelope).unwrap();
+        assert_eq!(traced["traceparent"], PARENT);
+        assert_eq!(traced["tracestate"], "vendor=1");
+
+        let input = format!(
+            r#"{{"type":"send_input","session_id":"{SESSION}","text":"hello","answer_id":"a1"}}"#
+        );
+        let parsed: crate::ControlCommand = serde_json::from_str(&input).unwrap();
+        let crate::ControlCommand::SendInput {
+            traceparent,
+            tracestate,
+            ..
+        } = &parsed
+        else {
+            panic!("{parsed:?}");
+        };
+        assert_eq!((traceparent, tracestate), (&None, &None));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&serde_json::to_string(&parsed).unwrap())
+                .unwrap(),
+            serde_json::from_str::<serde_json::Value>(&input).unwrap()
+        );
+        let traced: crate::ControlCommand = serde_json::from_value(serde_json::json!({
+            "type": "send_input", "session_id": SESSION, "text": "hello",
+            "traceparent": PARENT, "tracestate": "vendor=1",
+        }))
+        .unwrap();
+        let crate::ControlCommand::SendInput { traceparent, .. } = traced else {
+            panic!("not an input");
+        };
+        assert_eq!(traceparent.as_deref(), Some(PARENT));
     }
 
     #[test]

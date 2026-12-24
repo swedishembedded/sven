@@ -194,6 +194,8 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
         ask_every_tool: false,
         ocr_model: None,
         mentioned_connectors: Vec::new(),
+        traceparent: None,
+        tracestate: None,
     });
     let before = observed.agent_chunks(&session);
     eventually("the server's turn reached the editor", || {

@@ -256,6 +256,8 @@ impl Shared {
                 ask_every_tool,
                 ocr_model,
                 mentioned_connectors,
+                traceparent: _,
+                tracestate: _,
             } => {
                 if session_id != self.info.id {
                     return Answer::refused(NOT_FOUND, not_served(session_id));

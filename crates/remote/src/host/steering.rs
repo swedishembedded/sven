@@ -81,7 +81,8 @@ impl SessionActor {
         }
         // The turn goes on as the last steering message's answer, of the
         // same authority (only such a message steers it).
-        self.start_turn(last.answer_id.clone(), last.ask_every_tool);
+        self.start_turn(last.answer_id.clone(), last.ask_every_tool)
+            .await;
         self.answers.expect(last.answer_id);
     }
 
@@ -113,7 +114,8 @@ impl SessionActor {
         self.expecting = false;
         // Only messages of one authority steer one turn, so the joined ones
         // are of `last`'s.
-        self.start_turn(self.asking.clone(), last.ask_every_tool);
+        self.start_turn(self.asking.clone(), last.ask_every_tool)
+            .await;
         if let Err(e) = self.submit(input).await {
             self.fail(&format!("{e:#}")).await;
         }
@@ -131,7 +133,8 @@ impl SessionActor {
         };
         self.asking = next.answer_id;
         self.expecting = false;
-        self.start_turn(self.asking.clone(), next.ask_every_tool);
+        self.start_turn(self.asking.clone(), next.ask_every_tool)
+            .await;
         if let Err(e) = self.submit(next.input).await {
             self.fail(&format!("{e:#}")).await;
         }

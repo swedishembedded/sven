@@ -132,6 +132,18 @@ pub enum ControlCommand {
         /// what skills they serve. Only ever adds; an older host ignores it.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         mentioned_connectors: Vec<MentionedConnector>,
+        /// The W3C trace context of the request this input belongs to
+        /// (`traceparent`): the host's turn for it is a child span of that
+        /// trace, and its uploaded events carry the turn's context
+        /// ([`remote::EventEnvelope::traceparent`]). Malformed, all-zero or
+        /// absent: the host starts a trace of its own. Only ever adds; an
+        /// older host ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        traceparent: Option<String>,
+        /// The `tracestate` that goes with `traceparent`, opaque, at most 512
+        /// bytes (longer is dropped).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tracestate: Option<String>,
     },
 
     /// Tell a session something the system hosting it says: a job finished,
@@ -867,6 +879,8 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            traceparent: None,
+            tracestate: None,
         };
         match control_command_to_kernel_event(&cmd) {
             Some(sven_hsm::Event::UserMessage { text }) => assert_eq!(text, "do the thing"),
@@ -898,6 +912,8 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            traceparent: None,
+            tracestate: None,
         })
         .unwrap();
         assert!(plain.get("ocr_model").is_none());
@@ -940,6 +956,8 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            traceparent: None,
+            tracestate: None,
         })
         .unwrap();
         assert!(plain.get("mentioned_connectors").is_none());
@@ -990,6 +1008,8 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            traceparent: None,
+            tracestate: None,
         })
         .unwrap();
         assert!(plain.get("attachments").is_none());
@@ -1475,6 +1495,8 @@ mod tests {
                 ask_every_tool: false,
                 ocr_model: None,
                 mentioned_connectors: Vec::new(),
+                traceparent: None,
+                tracestate: None,
             }),
             Some(sid)
         );

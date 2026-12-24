@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use sven_control::{ControlCommand, ControlEvent, SessionState};
 use sven_machines::AgentEvent;
 use sven_tool_api::Permission;
+use sven_vocab::TraceContext;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -223,6 +224,8 @@ async fn route(
             ask_every_tool,
             ocr_model,
             mentioned_connectors,
+            traceparent,
+            tracestate,
         } => (
             session_id,
             SessionCommand::Input(Input {
@@ -233,6 +236,10 @@ async fn route(
                 ask_every_tool,
                 ocr_model,
                 mentioned_connectors,
+                // An unusable context is no reason to refuse the input: the
+                // turn starts a trace of its own.
+                trace: traceparent
+                    .and_then(|parent| TraceContext::parse(&parent, tracestate.as_deref()).ok()),
             }),
         ),
         ControlCommand::Notify {

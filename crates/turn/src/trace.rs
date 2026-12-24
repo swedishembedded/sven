@@ -246,7 +246,14 @@ impl StageSpan {
             return;
         };
         if live.stage == Stage::Turn {
-            *lock(&live.trace.inner.turn) = None;
+            // Only its own turn: a turn opened since is still the current one.
+            let mut current = lock(&live.trace.inner.turn);
+            if current
+                .as_ref()
+                .is_some_and(|c| c.span_id() == live.context.span_id())
+            {
+                *current = None;
+            }
         }
         live.trace.record(StageRecord {
             trace_id: live.context.trace_id(),
@@ -323,6 +330,26 @@ mod tests {
             trace.open(Stage::ModelRequest).context().is_none(),
             "the turn ended"
         );
+    }
+
+    #[test]
+    fn a_turn_that_ends_after_the_next_one_opened_leaves_the_next_current() {
+        let trace = TurnTrace::default();
+        let first = trace.open_turn(None);
+        let second = trace.open_turn(None);
+        let current = second.context().unwrap().span_id();
+        first.finish(Outcome::Ok);
+        let stage = trace.open(Stage::ModelRequest);
+        let parent = trace.records()[0].span_id.clone();
+        assert_ne!(parent, current);
+        assert_eq!(
+            stage.context().unwrap().trace_id(),
+            second.context().unwrap().trace_id()
+        );
+        stage.finish(Outcome::Ok);
+        second.finish(Outcome::Ok);
+        let records = trace.records();
+        assert_eq!(records[1].parent_span_id.as_deref(), Some(current.as_str()));
     }
 
     #[test]

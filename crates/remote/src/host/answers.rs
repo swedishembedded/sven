@@ -45,6 +45,8 @@ pub(super) struct Input {
     pub ocr_model: Option<String>,
     /// The connected apps the person named in it.
     pub mentioned_connectors: Vec<sven_control::MentionedConnector>,
+    /// The trace context the server sent with it; its turn runs under it.
+    pub trace: Option<sven_vocab::TraceContext>,
 }
 
 #[derive(Debug)]
@@ -192,6 +194,7 @@ mod tests {
             ask_every_tool: false,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
+            trace: None,
         }
     }
 
