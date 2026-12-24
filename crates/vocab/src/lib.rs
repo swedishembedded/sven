@@ -43,6 +43,7 @@ pub mod served_prompt;
 pub mod subagents;
 mod todo;
 mod tool_image;
+pub mod trace;
 pub mod turn;
 pub mod verify;
 pub mod wait;
@@ -73,6 +74,7 @@ pub use served::{
     LogprobKind, PolicyLineage, ServedHistory, ServedIdentity,
 };
 pub use todo::{TodoItem, TodoStatus};
+pub use trace::{TraceContext, TraceError};
 pub use turn::{AnsweredCall, TurnDecoding, TurnRequest, TURN_KIND};
 pub use wait::ModelWaitPhase;
 
