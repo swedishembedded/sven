@@ -800,6 +800,7 @@ mod thinking_watchdog_tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_stream_silent_past_the_configured_limit_fails_the_turn() {
+        let _guard = locked_no_override();
         let (tx, drain) = drained_channel();
         let started = tokio::time::Instant::now();
         let result = stream_turn(
@@ -846,6 +847,7 @@ mod thinking_watchdog_tests {
 
     #[tokio::test]
     async fn the_reasoning_before_a_call_completes_before_the_call_is_announced() {
+        let _guard = locked_no_override();
         let provider = ScriptProvider(vec![
             ResponseEvent::ThinkingDelta("ask the tool".into()),
             ResponseEvent::ToolCall {
