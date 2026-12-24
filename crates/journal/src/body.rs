@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sven_vocab::goal::Goal;
 use sven_vocab::harness::HarnessEvent;
-use sven_vocab::{CompactionStrategyUsed, ContextRewrite};
+use sven_vocab::{CompactionStrategyUsed, ContextRewrite, FileVersion, OutputCut};
 
 use crate::id::EntryId;
 
@@ -197,6 +197,13 @@ pub enum Body {
         /// Files the result names, by handle.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         artifacts: Vec<String>,
+        /// The tool cut its output before sven got it: how much it kept and
+        /// where the rest was (CTX-1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cut: Option<OutputCut>,
+        /// The version of the file the output was read from (CTX-5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<FileVersion>,
     },
     /// A call waits for a person's approval.
     ApprovalAsked {
@@ -296,14 +303,16 @@ pub enum Body {
     RunProgress { run: String, event: HarnessEvent },
     /// A context segment ended and the next one opened (CTX-2).
     ContextTransition {
-        /// The segment that opens, when the request numbered it.
+        /// The segment that opens: segments of a thread are numbered from 1,
+        /// and each transition opens the next.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         segment: Option<u32>,
         cause: ContextCause,
         /// What the next segment starts from.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary: Option<Content>,
-        /// The entries the summary stands for.
+        /// The entries the summary stands for: the messages and tool results
+        /// of the segment it closes, each still in the journal.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         refs: Vec<EntryId>,
     },
@@ -398,6 +407,28 @@ impl Body {
             Self::RunEnded { .. } => "run_ended",
             Self::ThreadForked { .. } => "thread_forked",
             Self::Unknown => "unknown",
+        }
+    }
+
+    /// Every content the body carries, attachments included.
+    pub(crate) fn contents(&self) -> Vec<&Content> {
+        match self {
+            Self::Message {
+                content,
+                reasoning,
+                attachments,
+                ..
+            } => std::iter::once(content)
+                .chain(reasoning)
+                .chain(attachments)
+                .collect(),
+            Self::ToolCall { arguments, .. } => vec![arguments],
+            Self::ToolResult { output, shown, .. } => {
+                std::iter::once(output).chain(shown).collect()
+            }
+            Self::QuestionAnswered { answer, .. } => vec![answer],
+            Self::ContextTransition { summary, .. } => summary.iter().collect(),
+            _ => Vec::new(),
         }
     }
 

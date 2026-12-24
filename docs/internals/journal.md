@@ -44,7 +44,7 @@ Recall builds on these ids.
 |---|---|
 | `message` | `role` (`user`, `assistant`, `note`, `host`, `peer`), `content`, `reasoning`, `attachments` (images and sounds) |
 | `tool_call` | `call_id`, `tool`, `arguments` (the argument text as the model wrote it) |
-| `tool_result` | `call_id`, `tool`, `is_error`, `output` (the tool's own), `shown` (what the model was shown, where it differs), `artifacts` (file handles) |
+| `tool_result` | `call_id`, `tool`, `is_error`, `output` (the tool's own), `shown` (what the model was shown, where it differs), `artifacts` (file handles), `cut` (the tool cut its output before sven got it: `total_bytes`, `kept_bytes`, and where the `rest` was), `file` (the version of the file it read: `path`, `sha256`, `bytes`, `modified_ms`) |
 | `approval_asked`, `approval_answered` | `call_id`, `tool`, `capability`; `approved`, `by` |
 | `question_asked`, `question_answered` | `id`, `questions`, `link`; `answer` |
 | `goal_set`, `goal_changed`, `goal_met`, `goal_given_up`, `goal_cleared` | the whole `goal` as it stands; `note`; `reason` (given up); `goal_id` (cleared) |
@@ -55,6 +55,14 @@ Recall builds on these ids.
 | `gate_verdict` | `run`, `step`, `passed`, `gate`, `exit_code` |
 | `run_progress` | `run`, `event`: any other harness event, as `HarnessEvent` spells it |
 | `context_transition` | `segment` (the one that opens), `cause` (`compaction` with its strategy and token counts, or `rewrite` of `system`, `tools` or `history`), `summary`, `refs` (entry ids) |
+
+A compaction is a `context_transition` that closes its segment and opens the
+next (CTX-2). The journal completes it as it is written: `segment` is one
+past the highest the thread has seen (segments are numbered from 1; a
+rewrite's number is the one its request gave), and `refs` names the
+messages and tool results of the thread since its last compaction, which
+stay in the journal. Its `summary` is the notes the next segment starts
+from.
 | `artifact_published` | `run`, `step`, `path`, `digest`, `version` |
 | `command_accepted`, `command_refused` | `request_id`, `command`, `reason` |
 | `diagnostic_flag` | `flag` (`error`, `events_dropped`, `refused`, `reported`), `detail`, `refs` |
@@ -221,6 +229,33 @@ sharing that store, because the two make different promises:
 Both name content by the full SHA-256 of its bytes, so a payload has one
 address in either: once the evidence store is durable and kept per
 conversation, the journal's payloads can move into it with no entry changed.
+
+## Gaps are said, not hidden (CTX-1)
+
+The journal keeps every completed part whether context assembly is on or
+not. What it cannot keep is said in the entry: a tool that cuts its own
+output before sven gets it attaches the cut to its result
+(`sven_vocab::ResultRecord`, carried by `SessionEvent::ResultShown`), and
+the `tool_result` keeps it. `shell` does so when it shows part of a long
+output (the rest lives in the session's output buffer, which ends with the
+session); `read_file` attaches the version of the file it read, even when it
+shows only part of it (the rest is in that version of the file). The
+history's own cap (`tool_result_token_cap`) is not a gap: `output` is the
+tool's whole output and `shown` what the model was given of it. A delegated
+agent's results are kept as its updates carry them.
+
+## Recall (CTX-3, CTX-4, CTX-5)
+
+`JournalReader` reads a conversation's journal without taking its lock, so
+recall runs beside the writer and after it is gone. `Kept` says what became
+of a content: its text as kept, `Removed` (a payload named by an entry is no
+longer in the store; payloads are written before the entries that name them,
+so only retention or a person removes one), `Damaged` (it no longer matches
+its digest) or `Artifact` (kept by the artifact store). `find_digest` finds
+the content with a full SHA-256, or the 16-digit prefix an evidence chunk id
+`c-<16 hex>` is named by. `select` lists entries by exact filters (`Filter`:
+kind, thread, tool, run, step, failures only, after a number); nothing is
+ranked and nothing is searched by meaning.
 
 ## Views are projections
 

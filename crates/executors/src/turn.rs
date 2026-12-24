@@ -362,6 +362,7 @@ impl EffectExecutor for TurnExecutor {
                 is_error: true,
                 shown: call.answer.clone(),
                 raw: None,
+                record: None,
             });
             obs.emit(UiEvent::ToolCallFinished {
                 call_id: call.call_id,

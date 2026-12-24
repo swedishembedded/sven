@@ -301,6 +301,7 @@ pub(super) fn handle_ui_event(ev: UiEvent, state: &mut CiOutState) -> Option<i32
             is_error,
             shown,
             raw,
+            ..
         } => state.assembler.push_call_result(atif::CallResult {
             call_id,
             is_error,
@@ -1015,6 +1016,7 @@ mod tests {
                 is_error: false,
                 shown: "line 1\n[truncated]".into(),
                 raw: Some("line 1\nline 2".into()),
+                record: None,
             },
             &mut st,
         );

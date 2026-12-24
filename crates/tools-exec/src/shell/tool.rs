@@ -23,11 +23,12 @@ use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolDisplay, ToolOutpu
 use sven_tool_api::PathScope;
 use sven_tool_registry::ToolPolicy;
 use sven_tools_fs::{BufferSource, OutputBufferStore};
+use sven_vocab::OutputCut;
 
 use super::capture::{run_child, Exit, Sink};
 use super::render::{
-    render, BufferAccess, Captured, Footer, Limits, OutputMode, DEFAULT_VISIBLE_BYTES,
-    DEFAULT_VISIBLE_LINES, MAX_VISIBLE_BYTES, MAX_VISIBLE_LINES,
+    left_output_out, render, BufferAccess, Captured, Footer, Limits, OutputMode,
+    DEFAULT_VISIBLE_BYTES, DEFAULT_VISIBLE_LINES, MAX_VISIBLE_BYTES, MAX_VISIBLE_LINES,
 };
 
 /// The ceiling on a call's `timeout_secs` unless `tools.max_timeout_secs`
@@ -563,10 +564,28 @@ impl Tool for ShellTool {
             }),
         };
         let content = render(&captured, limits, &footer);
-        if outcome.exit.is_failure(silent) {
+        // The rest of a long output lives in the session's buffer, which ends
+        // with the session: a record of the result says it is partial.
+        let cut = left_output_out(&content).then(|| OutputCut {
+            total_bytes: captured.observed_bytes as u64,
+            kept_bytes: content.len() as u64,
+            rest: if self.buffers_readable {
+                format!(
+                    "the session's output buffer {} (it ends with the session)",
+                    sink.handle
+                )
+            } else {
+                "not kept".into()
+            },
+        });
+        let output = if outcome.exit.is_failure(silent) {
             ToolOutput::err(&call.id, content)
         } else {
             ToolOutput::ok(&call.id, content)
+        };
+        match cut {
+            Some(cut) => output.with_cut(cut),
+            None => output,
         }
     }
 }

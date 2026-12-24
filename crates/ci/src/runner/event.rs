@@ -243,6 +243,7 @@ pub(super) fn handle_event(event: AgentEvent, s: &mut StepState<'_>) {
             is_error,
             shown,
             raw,
+            ..
         } => assembler.push_call_result(atif::CallResult {
             call_id,
             is_error,

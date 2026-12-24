@@ -31,73 +31,15 @@ use sha2::{Digest, Sha256};
 
 use crate::body::{Body, Content, INLINE_LIMIT};
 use crate::entry::{Entry, Writer};
-use crate::id::{is_conversation_id, EntryId};
-
-const JOURNAL_FILE: &str = "journal.jsonl";
-const PAYLOAD_DIR: &str = "payloads";
-fn conversation_dir(root: &Path, conversation: &str) -> io::Result<PathBuf> {
-    if !is_conversation_id(conversation) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{conversation:?} cannot name a journal"),
-        ));
-    }
-    Ok(root.join(conversation))
-}
-
-/// Every entry of `conversation`'s journal under `root`, in order; none when
-/// it has no journal. A torn last line (a write in progress or cut by a
-/// crash) is not read.
-///
-/// # Errors
-///
-/// The file cannot be read, or a line before the last is not an entry.
-pub fn read(root: &Path, conversation: &str) -> io::Result<Vec<Entry>> {
-    let path = conversation_dir(root, conversation)?.join(JOURNAL_FILE);
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
-    Ok(parse(&bytes, &path)?.0)
-}
-
-/// The entries of `bytes` and the length of the part that holds them: a
-/// last line without its newline, or one that does not parse, is torn.
-fn parse(bytes: &[u8], path: &Path) -> io::Result<(Vec<Entry>, u64)> {
-    let mut entries = Vec::new();
-    let mut good = 0usize;
-    let mut lines = bytes.split_inclusive(|b| *b == b'\n').peekable();
-    while let Some(line) = lines.next() {
-        let last = lines.peek().is_none();
-        let complete = line.ends_with(b"\n");
-        match serde_json::from_slice::<Entry>(line) {
-            Ok(entry) if complete => {
-                entries.push(entry);
-                good += line.len();
-            }
-            _ if last => break,
-            Err(e) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "{}: entry {} is damaged: {e}",
-                        path.display(),
-                        entries.len() + 1
-                    ),
-                ))
-            }
-            Ok(_) => unreachable!("only the last line can lack its newline"),
-        }
-    }
-    Ok((entries, good as u64))
-}
+use crate::id::EntryId;
+use crate::reader::{conversation_dir, parse, JournalReader, Kept, JOURNAL_FILE, PAYLOAD_DIR};
 
 /// A conversation's journal, open for appending.
 #[derive(Debug)]
 pub struct JournalFile {
     conversation: String,
     dir: PathBuf,
+    reader: JournalReader,
     file: File,
     next_seq: u64,
 }
@@ -137,6 +79,7 @@ impl JournalFile {
         let next_seq = entries.last().map_or(1, |e| e.seq + 1);
         Ok(Self {
             conversation: conversation.to_string(),
+            reader: JournalReader::new(root, conversation),
             dir,
             file,
             next_seq,
@@ -220,61 +163,45 @@ impl JournalFile {
         Ok(())
     }
 
+    /// A reader of this journal, which takes no lock.
+    #[must_use]
+    pub fn reader(&self) -> JournalReader {
+        self.reader.clone()
+    }
+
     /// Every entry written so far.
     ///
     /// # Errors
     ///
-    /// As [`read`].
+    /// As [`crate::read`].
     pub fn entries(&self) -> io::Result<Vec<Entry>> {
-        read(
-            self.dir.parent().unwrap_or(Path::new(".")),
-            &self.conversation,
-        )
+        self.reader.entries()
     }
 
     /// The entry `id` names, if this journal holds it.
     ///
     /// # Errors
     ///
-    /// As [`read`].
+    /// As [`crate::read`].
     pub fn get(&self, id: &EntryId) -> io::Result<Option<Entry>> {
-        if id.conversation != self.conversation || id.seq >= self.next_seq {
+        if id.seq >= self.next_seq {
             return Ok(None);
         }
-        // Numbers have no gap, so entry `seq` is the `seq`th line.
-        let entries = self.entries()?;
-        Ok(entries
-            .get(id.seq as usize - 1)
-            .filter(|e| e.seq == id.seq)
-            .cloned()
-            .or_else(|| entries.into_iter().find(|e| e.seq == id.seq)))
+        self.reader.get(id)
     }
 
     /// The text `content` stands for: inline text, or a stored payload
     /// (checked against its digest). `None` for an artifact, which another
-    /// store keeps, and for a payload that is missing or does not match.
+    /// store keeps, and for a payload that is missing or does not match;
+    /// [`JournalReader::kept`] says which.
     ///
     /// # Errors
     ///
     /// The payload exists but cannot be read.
     pub fn content(&self, content: &Content) -> io::Result<Option<String>> {
-        match content {
-            Content::Inline { text } => Ok(Some(text.clone())),
-            Content::Stored { digest, .. } => {
-                if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return Ok(None);
-                }
-                let bytes = match std::fs::read(self.dir.join(PAYLOAD_DIR).join(digest)) {
-                    Ok(bytes) => bytes,
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-                    Err(e) => return Err(e),
-                };
-                if hex::encode(Sha256::digest(&bytes)) != *digest {
-                    return Ok(None);
-                }
-                Ok(String::from_utf8(bytes).ok())
-            }
-            Content::Artifact { .. } => Ok(None),
-        }
+        Ok(match self.reader.kept(content)? {
+            Kept::Text(text) => Some(text),
+            _ => None,
+        })
     }
 }

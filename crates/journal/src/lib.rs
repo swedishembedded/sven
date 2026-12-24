@@ -24,6 +24,8 @@
 //!   append-only file per conversation. [`Journal`]: the handle a session
 //!   writes through.
 //! - [`chat`]: the chat view, from the entries alone.
+//! - [`JournalReader`], [`Kept`] and [`select`]: recall by exact id and
+//!   filter, and what became of a content (kept, cut, removed, damaged).
 //!
 //! # Why a crate of its own, at the foundation tier
 //!
@@ -43,6 +45,8 @@ mod chat;
 mod entry;
 mod fold;
 mod id;
+mod reader;
+mod select;
 mod store;
 mod writer;
 
@@ -54,5 +58,7 @@ pub use chat::{chat, ChatItem, ToolOutcome};
 pub use entry::{Entry, Writer, WriterKind, MAIN_THREAD};
 pub use fold::{EventFold, Folded};
 pub use id::{is_conversation_id, EntryId, EntryIdError};
-pub use store::{read, JournalFile};
+pub use reader::{read, JournalReader, Kept};
+pub use select::{is_failure, select, Filter};
+pub use store::JournalFile;
 pub use writer::{Clock, Journal};

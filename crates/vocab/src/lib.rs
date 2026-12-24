@@ -37,6 +37,7 @@ pub mod notice;
 pub mod provenance;
 pub mod reply;
 pub mod request;
+mod result_record;
 pub mod sampling;
 pub mod served;
 pub mod served_prompt;
@@ -59,6 +60,7 @@ pub use ledger::{
     DemotionRecord, LedgerSummary, ReportedUsage, RequestBreakdown, ToolActivity,
     STEP_DECISIONS_EXTRA_KEY, STEP_METRICS_EXTRA_KEY,
 };
+pub use result_record::{FileVersion, OutputCut, ResultRecord};
 pub use tool_image::{ShownImages, ToolImage, MAX_IMAGES, MAX_IMAGE_BASE64_BYTES};
 
 pub use conclusion::announces_unfinished_work;
@@ -164,7 +166,14 @@ pub struct ToolOutput {
     /// their bytes are never in the output. When a result carries artifacts
     /// its inline images are for the model only (see
     /// `SessionEvent::ToolCallFinished`).
-    pub artifacts: Vec<ArtifactRef>,
+    ///
+    /// A boxed slice, not a `Vec`, for the reason `provenance` is boxed: it
+    /// keeps the struct under clippy's `result_large_err` threshold.
+    pub artifacts: Box<[ArtifactRef]>,
+    /// What a record of the result keeps beside its text: whether the tool
+    /// cut its output, and which version of a file it read. Boxed: most
+    /// results carry neither.
+    pub record: Option<Box<ResultRecord>>,
 }
 
 /// The answer a question gets when no person can answer it: a session with
@@ -245,7 +254,8 @@ impl ToolOutput {
             is_error: false,
             provenance: None,
             parked: None,
-            artifacts: Vec::new(),
+            artifacts: Box::default(),
+            record: None,
         }
     }
 
@@ -260,7 +270,8 @@ impl ToolOutput {
             is_error: true,
             provenance: None,
             parked: None,
-            artifacts: Vec::new(),
+            artifacts: Box::default(),
+            record: None,
         }
     }
 
@@ -282,7 +293,8 @@ impl ToolOutput {
             is_error: false,
             provenance: None,
             parked: Some(Box::new(ParkedAnswer { prompt, options })),
-            artifacts: Vec::new(),
+            artifacts: Box::default(),
+            record: None,
         }
     }
 
@@ -297,7 +309,22 @@ impl ToolOutput {
     /// Names the artifacts this result made or refers to, by handle.
     #[must_use]
     pub fn with_artifacts(mut self, artifacts: Vec<ArtifactRef>) -> Self {
-        self.artifacts = artifacts;
+        self.artifacts = artifacts.into_boxed_slice();
+        self
+    }
+
+    /// Says the tool cut its output before returning it, and where the rest
+    /// was ([`OutputCut`]), so a record of the result says it is partial.
+    #[must_use]
+    pub fn with_cut(mut self, cut: OutputCut) -> Self {
+        self.record.get_or_insert_with(Box::default).cut = Some(cut);
+        self
+    }
+
+    /// Names the version of the file the output was read from.
+    #[must_use]
+    pub fn with_file_version(mut self, file: FileVersion) -> Self {
+        self.record.get_or_insert_with(Box::default).file = Some(file);
         self
     }
 
@@ -320,7 +347,8 @@ impl ToolOutput {
             is_error: false,
             provenance: None,
             parked: None,
-            artifacts: Vec::new(),
+            artifacts: Box::default(),
+            record: None,
         }
     }
 
@@ -631,6 +659,10 @@ pub enum SessionEvent {
         shown: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         raw: Option<String>,
+        /// What the tool said of its output beyond the text: a cut, the
+        /// file version it read ([`ResultRecord`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        record: Option<Box<ResultRecord>>,
     },
     /// A tool call finished.
     ToolCallFinished {

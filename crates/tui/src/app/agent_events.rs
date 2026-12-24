@@ -196,6 +196,7 @@ impl App {
                 is_error,
                 shown,
                 raw,
+                ..
             } => self
                 .chat
                 .record_shown_result(&call_id, is_error, shown, raw),

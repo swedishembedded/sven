@@ -16,11 +16,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sven_vocab::SessionEvent;
 
-use crate::body::{Body, Content, Environment};
+use crate::body::{Body, Content, ContextCause, Environment};
 use crate::chat::thread_entries;
 use crate::entry::{Entry, Writer, MAIN_THREAD};
 use crate::fold::{EventFold, Folded};
 use crate::id::EntryId;
+use crate::reader::JournalReader;
 use crate::store::JournalFile;
 
 /// What a journal reads the time from, in milliseconds since the Unix epoch.
@@ -207,6 +208,12 @@ impl Journal {
             return Ok(Vec::new());
         }
         complete(&mut folded);
+        if folded.iter().any(|f| is_compaction(&f.body)) {
+            let entries = shared.file.entries()?;
+            for f in &mut folded {
+                close_segment(&entries, &f.thread, &mut f.body);
+            }
+        }
         let at = (self.clock)();
         // Consecutive bodies of one thread go in one write.
         let mut written = Vec::with_capacity(folded.len());
@@ -250,6 +257,13 @@ impl Journal {
         self.lock().file.get(id)
     }
 
+    /// A reader of this journal, which takes no lock: for recall beside the
+    /// writer, and after it is gone.
+    #[must_use]
+    pub fn reader(&self) -> JournalReader {
+        self.lock().file.reader()
+    }
+
     /// The text `content` stands for, as kept.
     ///
     /// # Errors
@@ -257,5 +271,51 @@ impl Journal {
     /// As [`JournalFile::content`].
     pub fn content(&self, content: &Content) -> std::io::Result<Option<String>> {
         self.lock().file.content(content)
+    }
+}
+
+fn is_compaction(body: &Body) -> bool {
+    matches!(
+        body,
+        Body::ContextTransition {
+            cause: ContextCause::Compaction { .. },
+            ..
+        }
+    )
+}
+
+/// Completes a compaction's transition from what `thread` holds so far
+/// (CTX-2): the segment it opens, one past the highest the thread has seen
+/// (segments are numbered from 1), and, as the entries its summary stands
+/// for, the messages and tool results since the thread's last compaction.
+/// Nothing is removed: the entries it names stay in the journal.
+fn close_segment(entries: &[Entry], thread: &str, body: &mut Body) {
+    if !is_compaction(body) {
+        return;
+    }
+    let Body::ContextTransition { segment, refs, .. } = body else {
+        return;
+    };
+    let read = thread_entries(entries, thread, 0);
+    let highest = read
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::ContextTransition { segment, .. } => segment,
+            _ => None,
+        })
+        .max()
+        .unwrap_or(1);
+    segment.get_or_insert(highest + 1);
+    if refs.is_empty() {
+        let since = read
+            .iter()
+            .rposition(|e| is_compaction(&e.body))
+            .map_or(0, |at| at + 1);
+        refs.extend(
+            read[since..]
+                .iter()
+                .filter(|e| matches!(e.body, Body::Message { .. } | Body::ToolResult { .. }))
+                .map(|e| e.id()),
+        );
     }
 }

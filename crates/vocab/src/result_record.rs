@@ -1,0 +1,67 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for agent records that say what
+// they hold and what they lost for its clients. If your team needs expertise
+// in auditable agent evidence then you can procure our services by sending an
+// email to info@swedishembedded.com.
+//! What a record of a tool result needs to know that the result's text does
+//! not say: whether the tool cut its output before sven got it, and which
+//! version of a file the output was read from (SL-SPEC-002 CTX-1, CTX-5).
+//!
+//! The tool that produced the result is the only party that knows either, so
+//! it attaches a [`ResultRecord`] to its output
+//! ([`ToolOutput::with_cut`](crate::ToolOutput::with_cut),
+//! [`ToolOutput::with_file_version`](crate::ToolOutput::with_file_version)),
+//! and the executor hands it on with the result
+//! ([`SessionEvent::ResultShown`](crate::SessionEvent::ResultShown)) to
+//! whoever keeps the record.
+
+use serde::{Deserialize, Serialize};
+
+/// The facts about a result a record keeps beside its text.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ResultRecord {
+    /// The tool kept only part of what it produced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<OutputCut>,
+    /// The file the output was read from, as it was then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileVersion>,
+}
+
+impl ResultRecord {
+    /// Whether there is nothing to record.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.cut.is_none() && self.file.is_none()
+    }
+}
+
+/// A tool's output that the tool itself cut before it returned it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputCut {
+    /// Bytes the tool produced.
+    pub total_bytes: u64,
+    /// Bytes of it the result holds.
+    pub kept_bytes: u64,
+    /// Where the rest was, and for how long (for example a session's output
+    /// buffer, which ends with the session).
+    pub rest: String,
+}
+
+/// One version of a file, as a tool read it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileVersion {
+    /// The path as the call named it.
+    pub path: String,
+    /// The SHA-256 of the file's bytes, lowercase hex.
+    pub sha256: String,
+    /// The file's size in bytes.
+    pub bytes: u64,
+    /// When the file was last modified, in milliseconds since the Unix epoch,
+    /// when the file system said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_ms: Option<u64>,
+}

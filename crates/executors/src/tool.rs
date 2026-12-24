@@ -595,6 +595,7 @@ impl EffectExecutor for ToolExecutor {
                     is_error: result.is_error,
                     shown: result.shown.clone().unwrap_or_default(),
                     raw: result.raw.clone(),
+                    record: output.record.clone(),
                 };
                 if let Ok(mut s) = store.lock() {
                     s.append(&tid, message);

@@ -163,10 +163,22 @@ pub(super) fn render(captured: &Captured, limits: Limits, footer: &Footer<'_>) -
         out.push('\n');
     }
     if truncated {
-        out.push_str("[output truncated]\n");
+        out.push_str(TRUNCATED_HEADING);
     }
     out.push_str(&text);
     out
+}
+
+/// The line that opens the footer of a result that left output out.
+const TRUNCATED_HEADING: &str = "[output truncated]\n";
+
+/// Whether `rendered`, a result [`render`] made, left part of the command's
+/// output out. The footer is the end of the result, so its heading is the
+/// last one in it and is followed by the line count.
+pub(super) fn left_output_out(rendered: &str) -> bool {
+    rendered
+        .rfind(TRUNCATED_HEADING)
+        .is_some_and(|at| rendered[at + TRUNCATED_HEADING.len()..].starts_with("Lines: "))
 }
 
 /// Room kept for the `[... N lines omitted ...]` line.

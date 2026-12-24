@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use sven_vocab::goal::{Goal, GoalStatus};
 use sven_vocab::harness::HarnessEvent;
-use sven_vocab::{NoticeFrom, SessionEvent, SubagentUpdate};
+use sven_vocab::{NoticeFrom, ResultRecord, SessionEvent, SubagentUpdate};
 
 use crate::body::{
     AttemptOutcome, Body, Content, ContextCause, DiagnosticKind, Environment, Role, RunConclusion,
@@ -49,8 +49,9 @@ fn delegated_thread(handle_id: &str) -> String {
 /// The fold's state between events.
 #[derive(Debug, Default)]
 pub struct EventFold {
-    /// What the model was shown of a call, by call id, until it finishes.
-    shown: HashMap<String, String>,
+    /// What the model was shown of a call, and what its tool said of its
+    /// output beyond the text, by call id, until it finishes.
+    shown: HashMap<String, (String, Option<Box<ResultRecord>>)>,
     /// The goal as the last update left it.
     goal: Option<Goal>,
     /// Where this writer's steps run, recorded on every step it starts.
@@ -179,6 +180,8 @@ impl EventFold {
                 output: Content::text(output.clone()),
                 shown: None,
                 artifacts: Vec::new(),
+                cut: None,
+                file: None,
             }],
             SubagentUpdate::Finished { final_text } => {
                 let said = said(turn, final_text);
@@ -232,8 +235,14 @@ impl EventFold {
                 }));
                 bodies
             }
-            SessionEvent::ResultShown { call_id, shown, .. } => {
-                self.shown.insert(call_id.clone(), shown.clone());
+            SessionEvent::ResultShown {
+                call_id,
+                shown,
+                record,
+                ..
+            } => {
+                self.shown
+                    .insert(call_id.clone(), (shown.clone(), record.clone()));
                 Vec::new()
             }
             SessionEvent::ToolCallFinished {
@@ -244,11 +253,9 @@ impl EventFold {
                 artifacts,
                 ..
             } => {
-                let shown = self
-                    .shown
-                    .remove(call_id)
-                    .filter(|shown| shown != output)
-                    .map(Content::text);
+                let (shown, record) = self.shown.remove(call_id).unzip();
+                let record = record.flatten().map(|r| *r).unwrap_or_default();
+                let shown = shown.filter(|shown| shown != output).map(Content::text);
                 vec![Body::ToolResult {
                     call_id: call_id.clone(),
                     tool: tool_name.clone(),
@@ -256,6 +263,8 @@ impl EventFold {
                     output: Content::text(output.clone()),
                     shown,
                     artifacts: artifacts.iter().map(|a| a.uri.clone()).collect(),
+                    cut: record.cut,
+                    file: record.file,
                 }]
             }
             SessionEvent::Question {

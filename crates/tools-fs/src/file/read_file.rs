@@ -6,10 +6,12 @@ use serde_json::{json, Value};
 
 use sven_hsm::ToolCapability;
 
+use sha2::{Digest, Sha256};
 use sven_tool_api::params::{opt_u64, require_str};
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolDisplay, ToolOutput};
 use sven_tool_api::{OpenError, OpenMode, PathScope};
+use sven_vocab::FileVersion;
 
 /// Default number of lines returned when the caller does not specify a limit.
 /// Kept small to avoid flooding the model context on the first read; the agent
@@ -167,9 +169,21 @@ impl Tool for ReadFileTool {
         }
 
         // ── Read raw bytes ────────────────────────────────────────────────────
+        let modified_ms = modified_ms(&file);
         let bytes = match read_all(file).await {
             Ok(b) => b,
             Err(e) => return ToolOutput::err(&call.id, format!("read error: {e}")),
+        };
+        // CTX-5: the record of the result names the version it was read
+        // from, so a later recall can tell it from the file as it is then.
+        let version = FileVersion {
+            path: path.clone(),
+            sha256: Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+            bytes: bytes.len() as u64,
+            modified_ms,
         };
 
         // ── Binary detection ──────────────────────────────────────────────────
@@ -205,7 +219,7 @@ impl Tool for ReadFileTool {
             if let Some(note) = resolved_note {
                 content = format!("{}{}", note, content);
             }
-            return ToolOutput::ok(&call.id, content);
+            return ToolOutput::ok(&call.id, content).with_file_version(version);
         }
 
         // ── Text file ─────────────────────────────────────────────────────────
@@ -251,8 +265,16 @@ impl Tool for ReadFileTool {
             content = format!("{}{}", note, content);
         }
 
-        ToolOutput::ok(&call.id, content)
+        ToolOutput::ok(&call.id, content).with_file_version(version)
     }
+}
+
+/// When `file` was last modified, in milliseconds since the Unix epoch, if
+/// the file system says.
+fn modified_ms(file: &std::fs::File) -> Option<u64> {
+    let modified = file.metadata().ok()?.modified().ok()?;
+    let since = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
 }
 
 /// All of `file`, read without blocking the executor.
@@ -529,6 +551,27 @@ mod tests {
             tool.description().contains("Images"),
             cfg!(feature = "media")
         );
+    }
+
+    /// CTX-5: a read names the version of the file it read, even when it
+    /// shows only part of it.
+    #[tokio::test]
+    async fn a_read_names_the_version_of_the_file_it_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "alpha\nbeta\n").unwrap();
+        let path = path.display().to_string();
+        let out = ReadFileTool::default()
+            .execute(&call(json!({"path": path, "limit": 1})))
+            .await;
+        let file = out.record.and_then(|r| r.file).expect("a file version");
+        assert_eq!(file.path, path);
+        assert_eq!(file.bytes, 11);
+        assert_eq!(
+            file.sha256,
+            "e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee"
+        );
+        assert!(file.modified_ms.is_some());
     }
 
     // ── Basic text reading ────────────────────────────────────────────────────

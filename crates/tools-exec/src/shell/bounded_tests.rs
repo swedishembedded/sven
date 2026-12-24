@@ -271,6 +271,22 @@ async fn the_exit_code_and_footer_survive_truncation() {
 }
 
 #[tokio::test]
+async fn a_cut_output_says_so_for_the_record_and_a_whole_one_does_not() {
+    // CTX-1: what the tool left out is not in the result, so its record
+    // says how much was kept and where the rest was.
+    let out = run(&tool(), "seq 1 5000").await;
+    let cut = out
+        .record
+        .as_ref()
+        .and_then(|r| r.cut.clone())
+        .expect("a cut");
+    assert_eq!(cut.total_bytes, 23_893);
+    assert_eq!(cut.kept_bytes, out.content.len() as u64);
+    assert!(cut.rest.contains(&handle_of(&out)), "{}", cut.rest);
+    assert!(run(&tool(), "echo hi").await.record.is_none());
+}
+
+#[tokio::test]
 async fn short_output_carries_no_buffer_advice() {
     let out = run(&tool(), "echo hi").await;
     assert!(
