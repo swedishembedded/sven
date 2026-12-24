@@ -446,6 +446,7 @@ fn a_delegated_agents_turns_go_to_their_own_thread_linked_to_the_parent() {
             handle_id: "h1".into(),
             description: "look".into(),
             prompt: "find the bug".into(),
+            workdir: None,
         },
         update(SubagentUpdate::TextDelta("let me ".into())),
         update(SubagentUpdate::TextDelta("look".into())),

@@ -164,6 +164,7 @@ fn entries_are_selected_by_exact_filters() {
             handle_id: "x".into(),
             prompt: "look".into(),
             description: String::new(),
+            workdir: None,
         })
         .unwrap(); // 5 fork, 6 prompt
     journal

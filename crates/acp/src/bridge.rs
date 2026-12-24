@@ -90,6 +90,8 @@ pub fn agent_event_to_session_update(event: &AgentEvent) -> Option<SessionUpdate
             is_error,
             shown,
             raw,
+            // The journal's own note of the result; a parent has no use for it.
+            record: _,
         } => {
             let mut meta = Meta::new();
             meta.insert(
@@ -280,6 +282,7 @@ mod tests {
             is_error: true,
             shown: "error: boom".into(),
             raw: Some("boom".into()),
+            record: None,
         };
         let Some(SessionUpdate::ToolCallUpdate(update)) = agent_event_to_session_update(&ev) else {
             panic!("a tool call update");

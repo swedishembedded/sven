@@ -54,7 +54,7 @@ pub use artifact::{
     ArtifactRef, ShownArtifacts, MAX_ARTIFACTS, MAX_ARTIFACT_MIME_BYTES, MAX_ARTIFACT_NAME_BYTES,
     MAX_ARTIFACT_URI_BYTES, TOO_MANY_ARTIFACTS_NOTE,
 };
-pub use compaction::{CompactionRecord, CompactionStrategyUsed};
+pub use compaction::{CompactionRecord, CompactionStrategyUsed, RewriteRecord};
 pub use cost::Amount;
 pub use harness::{
     CarriedTask, GoalControl, HarnessEvent, PersonAnswer, PersonVerdict, PublishedFile, Resolution,

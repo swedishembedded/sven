@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 //! The vocabulary of a context compaction: which strategy ran, and the
-//! record the conversation store keeps of it.
+//! records the conversation store keeps of it and of a rewritten request.
 
 /// Which compaction strategy was executed when context compaction fired.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -44,4 +44,21 @@ pub struct CompactionRecord {
     pub strategy: CompactionStrategyUsed,
     /// Agentic loop round in which compaction fired (0 = pre-submit).
     pub turn: u32,
+}
+
+/// A request that did not extend what its thread sent before, kept where a
+/// lagging or dropped event stream cannot lose it: the same facts as
+/// [`SessionEvent::ContextRewritten`](crate::SessionEvent::ContextRewritten), with the thread they belong to.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RewriteRecord {
+    /// The conversation thread whose request rewrote.
+    pub thread: String,
+    /// The segment the request opened.
+    pub segment: u32,
+    /// What was rewritten.
+    pub cause: crate::ContextRewrite,
+    /// What the history kept and what replaced the rest, when the history is
+    /// what did not extend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced: Option<crate::served_prompt::ReplacedSpan>,
 }
