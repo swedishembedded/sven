@@ -89,8 +89,8 @@ what its own tools do.
 
 ## Confined commands and sub-agents
 
-Where sven confines the commands of a session (a served run, `sven rc
---hosted`), the threat model is a prompt-poisoned model: a tool spawned for it
+Where sven confines the commands of a session (`sven rc
+--hosted`, an embedding application), the threat model is a prompt-poisoned model: a tool spawned for it
 must not reveal more than the work needs. Its commands reach the working
 tree, the package's tools, the system program directories and a few
 machine-wide files, and no network. No `/proc/<pid>` entry of any process is

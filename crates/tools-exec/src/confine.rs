@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Linux Landlock confinement, shared by the two places that need it: a
 //! whole process (`sven rc --hosted`, in `sven-remote`) and the commands an
-//! agent's tools start inside a trusted worker (`sven harness work`).
+//! agent's tools start inside a trusted process of an embedding application
+//! (`Config::tools.confine`).
 //!
 //! # Confining a command
 //!
@@ -89,8 +90,8 @@ pub fn keep_memory_private() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What the commands of an agent's tools may reach. Set by sven itself for a
-/// served run, never read from a configuration file.
+/// What the commands of an agent's tools may reach. Set by the
+/// embedding application, never read from a configuration file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandConfinement {
     /// Directories a command may read, write, create in and execute from:

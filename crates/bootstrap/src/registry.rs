@@ -575,7 +575,7 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
     // read_file already handles images (auto-detected by extension). Every
     // path-taking tool resolves through the session's scope.
     //
-    // Where the shell's commands are confined (a served run), a confined
+    // Where the shell's commands are confined (an embedding application's process), a confined
     // process can still rearrange the workspace while these tools run. The
     // tools that open a file (read, write, edit) do so through a race-free
     // scope. Those that hand a path to a library, a walker or another
@@ -728,7 +728,7 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
 }
 
 /// The scope the file tools that open files are built with. Where the shell's
-/// commands are confined (a served run) the scope is race-free; if it cannot
+/// commands are confined (an embedding application's process) the scope is race-free; if it cannot
 /// be made so, `None`: those tools are not offered rather than offered with
 /// a window the confinement exists to close.
 fn tool_scope(cfg: &Config, scope: &PathScope) -> Option<PathScope> {
@@ -854,7 +854,7 @@ mod tests {
             .collect()
     }
 
-    /// Where the shell's commands are confined (a served run), the tools that
+    /// Where the shell's commands are confined (an embedding application's process), the tools that
     /// open a file by name (and the document tools, which work on private
     /// copies) are offered with a race-free scope, and the ones that hand a
     /// path to a walker, a library or another process are not offered at all.

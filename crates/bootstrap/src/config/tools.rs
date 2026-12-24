@@ -89,15 +89,15 @@ pub struct ToolsConfig {
     #[serde(default)]
     pub disclosure: DisclosureConfig,
     /// Directories that go first on the `PATH` of the commands the `shell`
-    /// tool and the harness gate runner start: the programs a served run's
+    /// tool and the harness gate runner start: the programs a
     /// package brought. Set by sven itself, never read from a configuration
     /// file; the process's own `PATH` is not changed.
     #[serde(skip)]
     pub path_prefix: Vec<PathBuf>,
     /// Confines every command the `shell` tool starts to these directories
     /// and no network (Linux Landlock), refusing to run where the kernel
-    /// cannot. Gates are not affected. Set by sven itself for a served run,
-    /// never read from a configuration file.
+    /// cannot. Gates are not affected. Set by the embedding
+    /// application, never read from a configuration file.
     #[serde(skip)]
     pub confine: Option<sven_tools_exec::confine::CommandConfinement>,
     /// `[program, args...]`: the `shell` tool starts `program args... bash -c

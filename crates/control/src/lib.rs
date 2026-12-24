@@ -30,7 +30,6 @@ pub mod limits;
 pub mod loops;
 pub mod presence;
 pub mod remote;
-pub mod work;
 
 pub use capabilities::{
     host_capabilities, HostOffers, HOST_CAPABILITIES, HOST_CAPABILITIES_HEADER, JOURNAL_CAPABILITY,

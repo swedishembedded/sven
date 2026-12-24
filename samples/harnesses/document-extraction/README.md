@@ -24,7 +24,7 @@ What it shows:
   `sven document convert --ocr never` and finds every quote on the page it
   names;
 - bounded repair with the gate's findings, and the record published with its
-  digest (`publish`), which a served run uploads at the task's boundary.
+  digest (`publish`), which a `sven rc` host publishes as an artifact version at the task's boundary.
 
 A quote on a page that has no text layer (a scanned page) cannot be checked by
 `check_quotes.py` and fails the gate: this sample verifies text-layer documents
@@ -42,7 +42,8 @@ sven harness run samples/harnesses/document-extraction --workspace /tmp/work \
               "package_dir": "'"$PWD"'/samples/harnesses/document-extraction"}'
 ```
 
-A served run (`sven harness work`) sets `package_dir` itself. The result is
+A loop run on a `sven rc` host sets `package_dir` itself, to where it wrote the
+revision's package files (the `gates/` directory travels with it). The result is
 `extraction.json` in the workspace:
 
 ```json

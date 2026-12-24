@@ -408,7 +408,7 @@ records `ItemFailed` with the reason.
 `for_each` (completed, or failed under `on_item_failure`) hands the host's
 sink a checkpoint (`HarnessRun::on_item_checkpoint(sink)`; `sven harness run
 --checkpoint-out FILE` keeps the latest one in FILE, replaced atomically; a
-served run commits it to its server). `checkpoint: each_item` is accepted for
+`sven rc` host keeps it with the loop's run). `checkpoint: each_item` is accepted for
 compatibility and changes nothing. A crash loses at most
 the item in flight; the checkpoint resumes like one a bound left. The host sees the
 machine after a dispatch, so the item that was in flight is settled as
@@ -659,7 +659,9 @@ together or not at all.
 and `bin/` directories (`HarnessBundle::resources`, `sven_harness_spec::resources`):
 each by its bytes and whether it is executable, pinned by the bundle digest, so
 a changed script or a changed mode is a changed pin. A bundle without them keeps
-the digest it had. Their paths are plain names under those two directories; a
+the digest it had. A directory is read from its `skills/` and `bin/`; a bundle
+a server builds may carry any other file of the package too (gates, libraries,
+profiles, an `mcp.yaml`). Their paths are plain names; a
 symlink is refused, not followed; at most 512 files, 16 MiB each and 64 MiB in
 all. A directory with `skills/` or `bin/` beside its `harness.yaml` is read as a
 package even without imports. A host writes them out with
@@ -860,7 +862,7 @@ not fail the run.
 
 Every tool a `tools` list names must be one the host offers the run: which
 tools exist is the host's to know (its tool set, its build, the confinement of
-a served run, the MCP servers it starts), so the compiler does not check names,
+the host, the MCP servers it starts), so the compiler does not check names,
 and a run naming one the host does not offer is refused before its first step
 with an error naming each missing tool, before any model is asked.
 
@@ -885,16 +887,17 @@ run does something else, changes nothing.
 
 The person or server that starts a run may give its agents HTTP MCP servers
 the package cannot name: `--mcp-server NAME=URL` (with `--mcp-token-file
-NAME=FILE`) on `sven harness run`, the descriptor's `mcp_servers` for a served
-run. sven reaches them itself with the token it was given; the agent sees their
+NAME=FILE`) on `sven harness run`. sven reaches them itself with the token it was given; the agent sees their
 tools as `NAME-<tool>`, under `NetworkAccess`, which the workflow must declare
 in `capabilities`.
 
 ### Toolkits as MCP servers
 
 A package brings a toolkit (a decompiler, a CAD kernel) as an MCP server:
-`mcp.yaml` beside its main workflow names each server, and both
-`sven harness run` and a served run (`sven harness work`) start them.
+`mcp.yaml` beside its main workflow names each server, and
+`sven harness run` starts them as the person running it. A `sven rc` host
+starts those of a revision's `mcp.yaml` resource, each confined (see
+[Remote control](../guides/remote-control.md#loops)).
 
 ```yaml
 servers:
@@ -902,7 +905,7 @@ servers:
     command: rea                 # a program in the package's bin or on PATH
     args: [mcp]
     env: { REA_MCP_OUTPUT_SCHEMA_PROFILE: "off" }   # literal values only
-    read_only: [/proc]           # served runs: directories it may read
+    read_only: [/proc]           # a confined host: directories it may read
     timeout_secs: 1800           # the longest one call may take
     tools: { "*": allow, gdb_console: deny }        # allow or deny, never ask
 ```
@@ -916,9 +919,6 @@ it does not start and offer a tool. A step names the tools it may call
 that server required in a run configured some other way. MCP tools have the
 `NetworkAccess` capability, so a harness that uses them declares it, and
 `sven harness run` grants it only with `--allow-capability NetworkAccess`.
-In a served run the server runs under the agent's confinement, never as the
-worker (see `harness work` in [the CLI reference](cli.md)).
-
 ### Children
 
 `delegate` starts a child run through the kernel's child spawner (a `use` task

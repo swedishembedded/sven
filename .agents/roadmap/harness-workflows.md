@@ -40,18 +40,6 @@ int8 KV).
   budgets is not built. `harness_read` does not yet show the state of each
   step of a current run beside the document.
 - A cheaper per-file check than the project's full `make test`.
-- **Trajectory of a served run mid-run** (SVEN-013). Heartbeats stream the
-  trace and the audit log (revision 3); the trajectory is uploaded at a pause
-  and at the finish only.
-- **A served run refused before its first step reports nothing.** A
-  precondition (a tool the document names that the worker does not offer, a
-  server that does not connect) ends `harness work` with an error and no
-  `finish`, so the server sees a worker that exited. Report it as a failed
-  verdict with its code.
-- **Tools a served run offers that cannot work there.** `Toolset::coding()`
-  gives a served run `web_fetch`, `web_search` and `http_request`, which a
-  worker without egress cannot use. Offer them only when the descriptor names
-  a proxied web endpoint, as `media_base_url` does for video.
 - **Capabilities from a tools list.** A document whose `agent.tools` names
   `write_file` but sets no `profile` derives only `ReadFile`, so its agent's
   writes are refused; derive the capabilities of the named tools.

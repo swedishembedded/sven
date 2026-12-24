@@ -411,8 +411,7 @@ same way for video), one line each: its id, what it reads and makes (text,
 image, audio, speech, video), the operation it is run as, its voices and its
 prices. Offered in sven's own sessions while that provider has a key, and in
 hosted sessions; a harness run or an embedding host gets it only with an API
-and key of its own (`sven harness run --media-endpoint`, a served run's
-descriptor), never from this machine's sign-in.
+and key of its own (`sven harness run --media-endpoint`), never from this machine's sign-in.
 
 | Parameter | Description |
 |-----------|-------------|

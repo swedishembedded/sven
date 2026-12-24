@@ -42,11 +42,10 @@ the only consent and no approval mode stands in for it.
 - An inspector you act from (today a read-only pager; acting is `/mcp`).
 - MCP tools default to `NetworkAccess` with `Ask`; annotations beyond
   `destructiveHint` are not used.
-- **Call identity beyond a served run** (C01, INT-008). A served run sends
-  `sven/call_id` to the servers its launcher names; a local
-  `sven harness run` and a conversation send none, having no identity that
-  outlives the process. A `--run-id` for `harness run` would give a local run
-  the same guarantee.
+- **Call identity across a restart** (C01, INT-008). A `sven harness run` and
+  a conversation send no `sven/call_id` to the servers they use, having no
+  identity that outlives the process. A `--run-id` for `harness run`, or the
+  run id of a loop run on a host, would give a call the same guarantee.
 - An `external` mark on the audit record of a call with an effect outside the
   run (SVEN-005b): `NetworkAccess`, `GitOperation` and `ControlDevice` calls
   that are not read-only, MCP calls by `destructiveHint`.

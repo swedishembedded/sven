@@ -575,8 +575,7 @@ the jobs it was used for are tasks:
 
 The `tool_calls` and `model_turns` limits are under `execution.limits`, with
 `cost_usd`, the most a run may spend on model calls: each call costs what
-the provider reported, or else its tokens at `--token-prices` (a served run:
-the descriptor's `models.token_prices`). A run that reaches it stops
+the provider reported, or else its tokens at `--token-prices` (a `sven rc` host: the `cost.prices` entry of the conversation's model). A run that reaches it stops
 `suspended` with a `BudgetExhausted` event (budget `cost_microusd`) and a
 checkpoint that carries what it spent, so its resume asks no model; under a
 ceiling, a call nobody can price stops the run instead of being made blind. A

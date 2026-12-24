@@ -195,7 +195,6 @@ sven-sdk         = { path = "crates/sdk", default-features = false }
 # Schema) and the machine's run state (`status`).
 sven-harness-spec = { path = "crates/harness-spec" }
 sven-harness-runtime = { path = "crates/harness-runtime" }
-base64           = { workspace = true }
 # `sven task run`: Task/VerifiedTaskSeed/ContentDigest to build the seed a
 # freshly-loaded `.task.toml` is posted as. Zero-dependency foundation crate,
 # so this is unconditional (not gated behind `memory`).
@@ -216,10 +215,6 @@ sven-mcp         = { path = "crates/mcp", optional = true }
 sven-acp         = { path = "crates/acp", optional = true }
 sven-remote      = { path = "crates/remote", optional = true }
 sven-tools-exec  = { path = "crates/tools-exec" }
-# `sven harness work`: reads a tar package a server distributes. MIT OR
-# Apache-2.0, maintained by the Rust project's long-standing contributors; no
-# default features, so no extended-attribute (xattr) support is built.
-tar              = { version = "0.4", default-features = false, optional = true }
 anyhow      = { workspace = true }
 tokio       = { workspace = true }
 futures     = { workspace = true }
@@ -278,7 +273,6 @@ network = [
     "dep:sven-acp",
     "dep:sven-remote",
     "dep:sven-mcp",
-    "dep:tar",
 ]
 # Portable headless-only build: `sven`/`sven -f workflow.md` (CI mode),
 # `sven tool`, `sven map`/`tee`/`reduce`. No TUI, no HTTP

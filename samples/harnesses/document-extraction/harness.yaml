@@ -31,7 +31,7 @@ inputs:
           name: { type: string, pattern: "^[a-z][a-z0-9_]*$" }
           description: { type: string }
           required: { type: boolean }
-  package_dir: { type: string, description: "Absolute directory of this package; the trusted gate scripts live there, outside the workspace. A served run sets it." }
+  package_dir: { type: string, description: "Absolute directory of this package; the trusted gate scripts live there, outside the workspace. A `sven rc` host sets it." }
 outputs:
   extraction: { type: string, value: "extraction.json" }
   summary: { type: string, value: "{{ tasks.extract.output }}" }

@@ -36,7 +36,7 @@ pub(super) fn register_document_tools(
     // Page text goes from the OCR model to the file; the model gets a record.
     // document_locate finds the pages (outline, text search) to convert.
     // Both read and write only through the scope (race-free where commands
-    // are confined), so a served run is offered them too.
+    // are confined), so a confined embedding is offered them too.
     #[cfg(feature = "document")]
     if let Some(scope) = super::tool_scope(cfg, paths) {
         match document_access(cfg, runtime, scope) {

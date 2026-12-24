@@ -74,6 +74,16 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Removed
 
+- **BREAKING**: the served-run protocol and its worker are removed: `sven harness work` (and its `--login-file`,
+  `--workspace` and `--scratch` flags), the `sven_control::work` module (descriptor, uploads, commit, heartbeat,
+  finish, approvals, records, steering), tar packages with their `{"package": path}` input replacement, and the
+  `test/harness/toolkit` target with its kit. A server runs a loop only with loop commands to a `sven rc` host that
+  says `loops` (`sven rc --hosted` on a disposable machine); it must do so from this release on. What the worker did
+  moves to the host: a loop run writes a revision's package files out read-only (any file, not only `skills/` and
+  `bin/`; `bin` first on the `PATH` of the commands its tools start, the directory given to a loop's `package_dir`
+  input, `{"package": path}` input values replaced by that file's place), starts the servers of its `mcp.yaml` under
+  Landlock, and prices a call its provider reports no cost for at the host's `cost.prices` entry for the
+  conversation's model. A `start` may leave out `digest`; the host answers the one it computed.
 - **BREAKING**: Markdown workflow files are removed, with no replacement and no compatibility shim. `--file`/`-f`
   (a workflow file, a saved conversation or an ATIF `.json` as `--load-trace`), `--var`, `--dry-run` and
   `sven validate` are gone, and with them the YAML frontmatter, the `##` step headings, the preamble, the
