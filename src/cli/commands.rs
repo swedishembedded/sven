@@ -19,8 +19,7 @@ use super::DocumentCommands;
 use super::{AcpCommands, McpCommands};
 use super::{
     AgentCommands, AuthCommands, ConfigCommands, DecisionsCommands, DoctorCommands,
-    HarnessCommands, IndexCommands, MediaCommands, QuestionsCommands, ReplayArgs, TaskCommands,
-    ToolCommands,
+    HarnessCommands, MediaCommands, QuestionsCommands, ReplayArgs, TaskCommands, ToolCommands,
 };
 
 #[derive(Subcommand, Debug)]
@@ -214,19 +213,6 @@ pub enum Commands {
     Document {
         #[command(subcommand)]
         command: DocumentCommands,
-    },
-
-    /// Build and query a repository context index.
-    ///
-    /// The index captures the file tree, public API symbols, and import graph.
-    /// It is stored in `.sven/index/index.json` inside the repository root.
-    ///
-    ///   sven index build          - build or rebuild the index
-    ///   sven index query "auth"   - find symbols related to auth
-    ///   sven index stats          - show index statistics
-    Index {
-        #[command(subcommand)]
-        command: IndexCommands,
     },
 
     /// See and answer parked questions.

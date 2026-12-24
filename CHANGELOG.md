@@ -73,6 +73,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   takes `prompt-file` instead of `workflow-file` and loses `dry-run` and `vars`. The terminal no longer queues a
   workflow's steps (`AppOptions::initial_queue`, `FrontendOptions::initial_queue` are removed). The harness
   workflow language (`sven harness`) is a different feature and is unchanged.
+- **BREAKING**: `sven index` (`build`, `query`, `stats`) is removed, with no replacement in sven, and with it
+  `sven_ci::index` and the `.sven/index/index.json` file it wrote (a file left behind is no longer read and can be
+  deleted). It was a regex extractor of symbols and imports; repository analysis now belongs to a dedicated tool
+  whose output an agent reads as files.
 
 ### Fixed
 

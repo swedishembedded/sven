@@ -281,7 +281,7 @@ network = [
     "dep:tar",
 ]
 # Portable headless-only build: `sven`/`sven -f workflow.md` (CI mode),
-# `sven tool`, `sven map`/`tee`/`reduce`, `sven index`. No TUI, no HTTP
+# `sven tool`, `sven map`/`tee`/`reduce`. No TUI, no HTTP
 # server, no D-Bus. The `xtask arch --profile minimal` check asserts this
 # excludes ratatui/libp2p/git2/webauthn-rs/rusqlite/axum/gdbmi/zbus from the
 # resolved dependency closure.

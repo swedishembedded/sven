@@ -19,7 +19,6 @@ pub(crate) mod decisions;
 #[cfg(feature = "document")]
 pub(crate) mod document;
 pub(crate) mod harness;
-pub(crate) mod index;
 pub(crate) mod ledger;
 pub(crate) mod logging;
 pub(crate) mod media;

@@ -19,7 +19,6 @@ use run::decisions::{run_decisions_models, run_doctor_decisions};
 #[cfg(feature = "document")]
 use run::document::run_document_command;
 use run::harness::run_harness_command;
-use run::index::run_index_command;
 use run::ledger::run_ledger_command;
 use run::logging::init_logging;
 use run::media::run_media_command;
@@ -394,9 +393,6 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
                     std::process::exit(code);
                 }
                 return Ok(());
-            }
-            Commands::Index { command } => {
-                return run_index_command(command);
             }
             Commands::Questions { command } => {
                 return run_questions_command(command);

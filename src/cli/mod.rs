@@ -21,7 +21,6 @@ mod disclosure;
 #[cfg(feature = "document")]
 mod document;
 mod harness;
-mod index;
 mod media;
 mod orchestration;
 mod output_format;
@@ -53,7 +52,6 @@ pub use decisions::{DecisionsCommands, DoctorCommands};
 #[cfg(feature = "document")]
 pub use document::{ConvertArgs, DocumentCommands, WorkerArgs};
 pub use harness::{ApprovalsArg, GraphArg, HarnessCommands, HarnessRunArgs, PlanFormatArg};
-pub use index::IndexCommands;
 pub use media::{GenerateArgs, MediaCommands};
 pub use output_format::OutputFormatArg;
 pub use questions::QuestionsCommands;
