@@ -125,6 +125,21 @@ build/wasm:
 	done
 	@echo "built target/wasm-pkg/web and target/wasm-pkg/node"
 
+## build/loop - the npm package of sven's loop logic and loop views
+##   (packages/loop, @swedishembedded/sven-loop): sven-loop-wasm for wasm32,
+##   its wasm-bindgen glue, then the bundled ES modules in packages/loop/dist.
+##   Installs the package's locked dependencies (npm ci) when they are
+##   missing. Needs Node, the wasm32 target and wasm-bindgen-cli of the exact
+##   version crates/loop-wasm pins; RUSTUP_RUN as for check/wasm.
+LOOP_WASM = $(or $(CARGO_TARGET_DIR),target)/wasm/wasm32-unknown-unknown/release/sven_loop_wasm.wasm
+LOOP_BINDGEN = $(shell sed -n 's/^wasm-bindgen *= *"=\(.*\)"/\1/p' crates/loop-wasm/Cargo.toml)
+build/loop:
+	@v=$$(wasm-bindgen --version 2>/dev/null | awk '{print $$2}'); [ "$$v" = "$(LOOP_BINDGEN)" ] || { \
+		echo "build/loop: needs wasm-bindgen $(LOOP_BINDGEN) (found: $${v:-none}); run: cargo install wasm-bindgen-cli --version $(LOOP_BINDGEN) --locked" >&2; exit 1; }
+	$(RUSTUP_RUN) $(CARGO) build $(CARGO_FLAGS) -p sven-loop-wasm --release --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
+	rm -rf packages/loop/wasm && wasm-bindgen $(LOOP_WASM) --out-dir packages/loop/wasm --target web
+	cd packages/loop && { [ -d node_modules ] || npm ci; } && node build.mjs
+
 ## install - install this checkout's sven from its Debian package; idempotent
 ##   As a user: builds the release package unless a current one exists and
 ##   unpacks it under PREFIX (default ~/.local), no sudo. Under `sudo make install`:
@@ -178,6 +193,15 @@ package/deb/release: build/release
 # Earlier packages of this version are removed first: cargo-deb names its file
 # with a Debian revision and build-deb.sh without, and package/deb/debug writes
 # the release name, so only a fresh build may be the one that is published.
+## package/loop - the npm package as a tarball in target/loop-pkg, stamped
+##   with the workspace version (build/loop first); `npm publish` that file.
+package/loop: build/loop
+	rm -rf target/loop-pkg && mkdir -p target/loop-pkg/stage
+	cp -r packages/loop/dist packages/loop/types packages/loop/README.md packages/loop/LICENSE target/loop-pkg/stage/
+	node scripts/loop-package.mjs packages/loop/package.json target/loop-pkg/stage/package.json $(VERSION)
+	cd target/loop-pkg/stage && npm pack --pack-destination .. --ignore-scripts
+	@ls target/loop-pkg/*.tgz
+
 ## package/deb/publish - sign the release package and attach it to the GitHub release of v<version> (created if missing; an earlier upload is replaced); needs gh, a GnuPG key and the tag on GitHub (RELEASE_REMOTE, default the remote of RELEASE_REPO)
 package/deb/publish:
 	@[ -z "$(SUBDIRECTORY)" ] || { echo "error: publish from sven's own repository, not from one that contains it" >&2; exit 1; }
@@ -237,6 +261,13 @@ test/wasm:
 		$(RUSTUP_RUN) $(CARGO) test $(CARGO_FLAGS) -p sven-executors --test portable_session --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
 	$(MAKE) --no-print-directory build/wasm
 	SVEN_WASM_PKG=target/wasm-pkg/node node --test crates/wasm/tests/session.mjs crates/wasm/tests/conversation-doc.mjs
+
+## test/loop - the npm package's tests in Node (packages/loop/test): the
+##   WebAssembly functions, two yjs documents converging through the binding
+##   and plain yjs edits, and the components rendered by React and by Preact
+##   on a light DOM. Builds the package first (build/loop).
+test/loop: build/loop
+	cd packages/loop && node --test test/*.test.js
 
 ## test/wasm/browser - the web build in a real browser: a module Web Worker
 ##   runs a session, and a tool of its own, against a fake model on the same
@@ -496,7 +527,7 @@ check/features:
 ##   a browser (an OS thread, a socket, OS randomness) fails here, not later,
 ##   and so does any warning. Needs `rustup target add wasm32-unknown-unknown`.
 ##   Its own target dir: the wasm build must not invalidate the native one.
-WASM_PACKAGES = sven-rt sven-session-sync sven-loop-doc sven-plan-model sven-vocab sven-hsm sven-machines sven-control sven-kernel sven-model sven-model-drivers sven-turn sven-decision sven-executors sven-wasm
+WASM_PACKAGES = sven-rt sven-session-sync sven-loop-doc sven-plan-model sven-loop-wasm sven-vocab sven-hsm sven-machines sven-control sven-kernel sven-model sven-model-drivers sven-turn sven-decision sven-executors sven-wasm
 WASM_PACKAGE_ARGS = $(foreach p,$(WASM_PACKAGES),-p $(p))
 check/wasm:
 	@if ! $(RUSTUP_RUN) rustc --print sysroot | xargs -I{} test -d {}/lib/rustlib/wasm32-unknown-unknown; then \
@@ -892,6 +923,7 @@ fmt:
 clean:
 	$(CARGO) clean
 	rm -rf target/debian target/debian-staging target/completions $(DOCS_TARGET) target/benchmark $(DIST)
+	rm -rf packages/loop/dist packages/loop/wasm packages/loop/LICENSE
 
 ## help - show every target as a tree, grouped by section
 help:
@@ -938,11 +970,11 @@ generate/roadmap/index:
         test/benchmarks test/e2e/delegation test/e2e/delegation/local-model test/e2e/presence test/e2e/recovery test/capacity test/capacity/clients test/harness $(HARNESS_TARGETS) \
         generate \
         generate/config generate/config/golden generate/harness generate/harness/plan-view-schema generate/roadmap generate/roadmap/index \
-        test/crate $(TEST_CRATE_TARGETS) test/formal test/formal/tla test/formal/lean test/wasm test/wasm/browser build/wasm \
+        test/crate $(TEST_CRATE_TARGETS) test/formal test/formal/tla test/formal/lean test/wasm test/wasm/browser build/wasm build/loop test/loop \
         check check/fmt check/features check/wasm check/windows check/clippy check/doc check/arch \
         check/gates $(GATE_TARGETS) \
         fmt clean help \
-        package package/dist package/deb package/deb/debug package/deb/release package/deb/publish \
+        package package/dist package/loop package/deb package/deb/debug package/deb/release package/deb/publish \
         docs docs/build docs/check docs/clean docs/pdf _docs-publisher-pin papers papers/pdf $(PAPER_DIRS) $(PAPER_TARGETS) \
         samples hooks hooks/install $(SAMPLE_CATEGORY_TARGETS) $(SAMPLE_NAME_TARGETS) \
         $(SAMPLE_BUILD_TARGETS) $(SAMPLE_RUN_TARGETS) \

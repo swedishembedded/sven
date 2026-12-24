@@ -104,6 +104,17 @@ What a merge can leave is resolved the same way everywhere:
   at `tasks.<name>`. The next edit of the document places it where it is
   shown, or the person moves or removes it.
 
+## From JavaScript
+
+The npm package `@swedishembedded/sven-loop` (`packages/loop`, built with
+`make build/loop`) carries this crate compiled to WebAssembly. Its
+`LoopDocument` binds a yjs `Y.Doc`: a replica of the Rust mapping follows
+every update of the document, and what it writes (a bundle, edit operations)
+is applied to the document as one update, so the document's own provider
+sends it to the other editors. Plain yjs edits of the same document, such as
+a text editor bound to a task's `Y.Text`, merge with it; the package's tests
+show both converging.
+
 ## Revisions
 
 The live document may be invalid for a while after a merge: two edits that

@@ -1,0 +1,127 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Spec (UI-3, UI-4, UI-5): the rendering components are presentational
+// (data in, callbacks out) and serve React and Preact alike. A loop with
+// many items is one node until it is opened; execution and data edges are
+// told apart; the message input says where a message goes.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import * as esbuild from "esbuild";
+import { Window } from "happy-dom";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+
+import { DIST, bundle, entry, loadModule } from "./fixtures.js";
+
+const loop = await loadModule();
+const components = await import(new URL("components.js", `file://${DIST}`).href);
+const { view } = loop.planView(bundle());
+const step = (id) => view.nodes.find((n) => n.id === id).steps[0];
+const runState = loop.projectRun(view, [
+  entry(1, { kind: "run_started", run: "r1", plan_digest: view.plan_digest, input_digest: "i" }),
+  entry(2, { kind: "step_started", run: "r1", step: step("plan"), primitive: "agent" }),
+  entry(3, { kind: "attempt_ended", run: "r1", step: step("plan"), outcome: "failed", reason: "boom" }),
+]);
+
+test("the layout keeps a loop one node until it is opened", () => {
+  const closed = components.layoutPlan(view, { expanded: [] });
+  const ids = closed.nodes.map((n) => n.id);
+  assert.ok(ids.includes("sweep"));
+  assert.ok(!ids.includes("tidy"), "the body of a closed loop is not drawn");
+  assert.equal(closed.nodes.find((n) => n.id === "sweep").collapsed, true);
+  assert.ok(closed.edges.every((e) => ids.includes(e.from) && ids.includes(e.to)));
+
+  const open = components.layoutPlan(view, { expanded: ["sweep"] });
+  const sweep = open.nodes.find((n) => n.id === "sweep");
+  const tidy = open.nodes.find((n) => n.id === "tidy");
+  assert.equal(sweep.collapsed, false);
+  assert.ok(tidy.y > sweep.y && tidy.y + tidy.height <= sweep.y + sweep.height, "the body is inside its loop");
+  assert.ok(open.edges.some((e) => e.kind === "data" && e.from === "plan" && e.to === "lint"));
+  assert.ok(open.edges.some((e) => e.kind === "execution"));
+});
+
+test("React renders the graph, the inspector, the diff and the destination", () => {
+  const graph = renderToString(createElement(components.LoopGraph, { view, runState, expanded: ["sweep"] }));
+  assert.match(graph, /data-node="plan"[^>]*data-status="failed"/);
+  assert.match(graph, /data-node="tidy"/);
+  assert.match(graph, /class="sven-loop-edge sven-loop-edge-data"/);
+  assert.match(graph, /class="sven-loop-edge sven-loop-edge-execution"/);
+
+  const node = view.nodes.find((n) => n.id === "plan");
+  const inspector = renderToString(
+    createElement(components.NodeInspector, { node, state: runState.nodes.plan }),
+  );
+  assert.match(inspector, /tasks\.plan/);
+  assert.match(inspector, /boom/);
+
+  const diff = renderToString(
+    createElement(components.RevisionDiffView, {
+      diff: { added: ["review"], removed: [], changed: ["plan"], unchanged: ["implement"] },
+    }),
+  );
+  assert.match(diff, /data-change="added"[^>]*>[\s\S]*review/);
+
+  const destination = renderToString(
+    createElement(components.MessageDestination, { value: "discussion", running: false, onChange() {} }),
+  );
+  assert.match(destination, /<input(?=[^>]*value="running_step")(?=[^>]*disabled)[^>]*>/);
+  assert.doesNotMatch(destination, /<input(?=[^>]*value="change_loop")(?=[^>]*disabled)[^>]*>/);
+});
+
+/** The components built for Preact, as a Preact application builds them. */
+async function preactComponents() {
+  const result = await esbuild.build({
+    stdin: {
+      contents: `export * from ${JSON.stringify(`${DIST}components.js`)};
+        export { render, h } from "preact";`,
+      resolveDir: DIST,
+    },
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "neutral",
+    nodePaths: [new URL("../node_modules", import.meta.url).pathname],
+    alias: { react: "preact/compat", "react-dom": "preact/compat" },
+  });
+  const code = result.outputFiles[0].text;
+  assert.ok(!/from\s*["']react["']/.test(code), "nothing imports React");
+  return import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+}
+
+test("Preact renders the same components, and they report what a person does", async () => {
+  const preact = await preactComponents();
+  const window = new Window();
+  const root = window.document.createElement("div");
+  window.document.body.appendChild(root);
+  const seen = [];
+  preact.render(
+    preact.h(preact.LoopGraph, {
+      view,
+      runState,
+      onSelect: (id) => seen.push(["select", id]),
+      onToggle: (id) => seen.push(["toggle", id]),
+    }),
+    root,
+  );
+  assert.equal(root.querySelector('[data-node="plan"]').getAttribute("data-status"), "failed");
+  assert.equal(root.querySelector('[data-node="tidy"]'), null);
+  root.querySelector('[data-node="implement"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  root.querySelector('[data-toggle="sweep"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  assert.deepEqual(seen, [
+    ["select", "implement"],
+    ["toggle", "sweep"],
+  ]);
+
+  const chosen = [];
+  preact.render(
+    preact.h(preact.MessageDestination, { value: "discussion", running: true, onChange: (v) => chosen.push(v) }),
+    root,
+  );
+  root.querySelector('input[value="change_loop"]').dispatchEvent(new window.Event("change", { bubbles: true }));
+  assert.deepEqual(chosen, ["change_loop"]);
+  await window.happyDOM.close();
+});

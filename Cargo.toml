@@ -11,6 +11,8 @@ members = [
     "crates/loop-doc",
     # The pure model a client draws a loop with
     "crates/plan-model",
+    # The loop logic for JavaScript (packages/loop)
+    "crates/loop-wasm",
     "crates/harness-runtime",
     "crates/kernel",
     "crates/chain",

@@ -1,0 +1,51 @@
+{
+  "name": "@swedishembedded/sven-loop",
+  "version": "0.0.0",
+  "description": "sven's loop logic and loop views for JavaScript: compile and validate a harness bundle, its plan view, the edit operations, the live loop document over yjs, a run projected onto the plan view, and presentational components for React and Preact.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./components": {
+      "types": "./types/components.d.ts",
+      "default": "./dist/components.js"
+    },
+    "./styles.css": "./dist/styles.css",
+    "./sven_loop_wasm_bg.wasm": "./dist/sven_loop_wasm_bg.wasm",
+    "./package.json": "./package.json"
+  },
+  "types": "./types/index.d.ts",
+  "files": [
+    "dist",
+    "types",
+    "README.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "react": ">=19.0.0",
+    "yjs": "^13.6.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
+    "preact": "11.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "yjs": "13.6.33"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.js"
+  }
+}

@@ -5470,6 +5470,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sven-loop-wasm"
+version = "9.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sven-harness-spec",
+ "sven-journal",
+ "sven-loop-doc",
+ "sven-plan-model",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "sven-machines"
 version = "9.1.1"
 dependencies = [

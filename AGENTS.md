@@ -62,6 +62,7 @@ exception is README.md, whose opening introduces sven's sibling projects.
 | `crates/sdk/` | The public framework surface | `docs/reference/sdk.md` |
 | `crates/harness-spec/`, `crates/harness-runtime/` | The harness workflow language and its machine | `docs/reference/harnesses.md` |
 | `samples/` | Standalone applications built on `sven-sdk` alone | `samples/README.md` |
+| `packages/` | npm packages built from the workspace: `packages/loop`, the loop logic (wasm) and views | `packages/loop/README.md` |
 | `tests/` | Workspace integration tests, bats e2e suites (`tests/e2e/`), gate self-tests (`tests/gates/`) | `.agents/skills/repo-structure/SKILL.md` |
 | `formal/` | TLA+ models of the kernel | `formal/README.md` |
 | `docs/` | Published user and internals documentation | `docs/manifest.yaml` |

@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+#
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name        = "sven-loop-wasm"
+version.workspace = true
+edition     = "2021"
+description = "JavaScript bindings for sven's loop logic: compiling and validating a harness bundle, the plan view, the edit operations, the live loop document (Yjs) and the projection of a run onto the plan view. Built into the npm package in packages/loop."
+license     = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sven-harness-spec = { path = "../harness-spec" }
+sven-journal      = { path = "../journal" }
+sven-loop-doc     = { path = "../loop-doc" }
+sven-plan-model   = { path = "../plan-model" }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+# An exact version: the JavaScript glue `wasm-bindgen` generates must match the
+# CLI that builds the package (`make build/loop`).
+wasm-bindgen = "=0.2.130"

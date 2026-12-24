@@ -1,0 +1,121 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import type * as Y from "yjs";
+
+import type { PlanView } from "./plan-view.js";
+
+export type * from "./plan-view.js";
+
+/** A harness bundle: the main document and what it imports. */
+export interface Bundle {
+  document: string;
+  /** Imported workflows by path relative to the package root. */
+  imports?: Record<string, string>;
+  /** Skills and scripts: base64 content. */
+  resources?: Record<string, { content: string; executable?: boolean }>;
+}
+
+/** A problem with its key path (`tasks.implement`; empty for the document). */
+export interface LoopError {
+  op?: number;
+  path: string;
+  message: string;
+}
+
+export type Refused = { ok: false; errors: LoopError[]; refusal?: { refused: "stale"; current: string } };
+
+export type EditOp =
+  | { op: "set"; path: string; value: unknown }
+  | { op: "remove"; path: string }
+  | { op: "insert"; task: { name: string; [key: string]: unknown }; before?: string; after?: string; into?: string }
+  | { op: "move"; task: string; before?: string; after?: string; into?: string }
+  | { op: "rename"; task: string; to: string };
+
+export interface Edited {
+  document: string;
+  plan_digest: string;
+  revision_digest: string;
+  summary: {
+    added: string[];
+    removed: string[];
+    changed: string[];
+    renamed: [string, string][];
+    keys_changed: string[];
+  };
+  /** The summary in one line. */
+  text: string;
+}
+
+export interface Revision {
+  bundle: Bundle;
+  /** The bundle digest a run pins. */
+  digest: string;
+  plan_digest: string;
+}
+
+export type NodeStatus = "pending" | "running" | "passed" | "failed" | "retrying" | "stopped";
+export type RunStatus = "not_started" | "running" | "completed" | "failed" | "cancelled" | "superseded" | "stopped";
+
+export interface NodeState {
+  status: NodeStatus;
+  attempts: number;
+  items_completed: number;
+  items_failed: number;
+  item?: string;
+  passed?: boolean;
+  reason?: string;
+}
+
+export interface RunState {
+  run: string | null;
+  status: RunStatus;
+  reason?: string;
+  /** By node id; a node that is absent is pending. */
+  nodes: Record<string, NodeState>;
+}
+
+export interface RevisionDiff {
+  added: string[];
+  removed: string[];
+  changed: string[];
+  unchanged: string[];
+}
+
+/** A conversation journal entry, as sven writes it. */
+export interface JournalEntry {
+  conversation: string;
+  thread: string;
+  seq: number;
+  writer: { kind: string; id: string };
+  at_ms: number;
+  body: { kind: string; [key: string]: unknown };
+}
+
+export type MessageDestinationValue = "running_step" | "change_loop" | "discussion";
+
+export function init(source?: BufferSource | Response | URL | string | WebAssembly.Module): Promise<void>;
+export function initSync(bytes: BufferSource | WebAssembly.Module): void;
+export function versions(): { sven: string; loop_document: string; plan_view: string };
+export function compile(
+  bundle: Bundle,
+): { ok: true; plan_digest: string; bundle_digest: string; task_digests: Record<string, string> } | Refused;
+export function planView(bundle: Bundle): { ok: true; view: PlanView } | Refused;
+export function applyEdits(bundle: Bundle, ops: EditOp[], base?: string): { ok: true; edited: Edited } | Refused;
+export function readPart(document: string, path?: string): { ok: true; value: unknown } | Refused;
+export function projectRun(view: PlanView, entries: JournalEntry[], run?: string): RunState;
+export function diffRevisions(before: PlanView, after: PlanView): RevisionDiff;
+export const MESSAGE_DESTINATIONS: readonly MessageDestinationValue[];
+
+/** The live loop document held in a yjs `Y.Doc`. */
+export class LoopDocument {
+  constructor(ydoc: Y.Doc, options?: { clientId?: number });
+  load(bundle: Bundle): void;
+  applyEdits(ops: EditOp[], base?: string): { ok: true; edited: Edited } | Refused;
+  toBundle(): { bundle: Bundle; errors: LoopError[] };
+  validate(): { document: string; errors: LoopError[] };
+  snapshot(): { ok: true; revision: Revision } | Refused;
+  planView(): { ok: true; view: PlanView } | Refused;
+  destroy(): void;
+}

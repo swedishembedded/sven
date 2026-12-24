@@ -1,0 +1,72 @@
+/*
+ * Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The visual specification of a loop, as CSS. Every colour is a custom
+ * property, so an application maps them onto its own theme (an editor's
+ * theme variables, a site's palette) without changing the components.
+ */
+
+:root {
+  --sven-loop-font: system-ui, sans-serif;
+  --sven-loop-text: #1f2328;
+  --sven-loop-muted: #59636e;
+  --sven-loop-surface: #ffffff;
+  --sven-loop-border: #d1d9e0;
+  --sven-loop-loop-surface: #f6f8fa;
+  --sven-loop-selected: #0969da;
+  --sven-loop-execution: #59636e;
+  --sven-loop-data: #8250df;
+  --sven-loop-pending: #818b98;
+  --sven-loop-running: #0969da;
+  --sven-loop-passed: #1a7f37;
+  --sven-loop-failed: #d1242f;
+  --sven-loop-retrying: #9a6700;
+  --sven-loop-stopped: #59636e;
+  --sven-loop-added: #1a7f37;
+  --sven-loop-changed: #9a6700;
+}
+
+.sven-loop-graph { font-family: var(--sven-loop-font); color: var(--sven-loop-text); }
+.sven-loop-node { cursor: pointer; }
+.sven-loop-box { fill: var(--sven-loop-surface); stroke: var(--sven-loop-border); stroke-width: 1; }
+.sven-loop-node[data-kind="for_each"] > .sven-loop-box,
+.sven-loop-node[data-kind="until"] > .sven-loop-box { fill: var(--sven-loop-loop-surface); }
+.sven-loop-node[data-selected="true"] > .sven-loop-box { stroke: var(--sven-loop-selected); stroke-width: 2; }
+.sven-loop-node[data-change="added"] > .sven-loop-box { stroke: var(--sven-loop-added); stroke-dasharray: 4 2; }
+.sven-loop-node[data-change="changed"] > .sven-loop-box { stroke: var(--sven-loop-changed); stroke-dasharray: 4 2; }
+.sven-loop-name { font-size: 14px; font-weight: 600; fill: var(--sven-loop-text); }
+.sven-loop-detail { font-size: 12px; fill: var(--sven-loop-muted); }
+.sven-loop-toggle rect { fill: var(--sven-loop-surface); stroke: var(--sven-loop-border); }
+.sven-loop-toggle text { font-size: 14px; fill: var(--sven-loop-text); }
+.sven-loop-edge { fill: none; stroke-width: 1.5; marker-end: url(#sven-loop-arrow); }
+.sven-loop-edge-execution { stroke: var(--sven-loop-execution); }
+.sven-loop-edge-data { stroke: var(--sven-loop-data); stroke-dasharray: 5 4; }
+.sven-loop-node.sven-loop-status-running > .sven-loop-box { stroke: var(--sven-loop-running); stroke-width: 2; }
+.sven-loop-node.sven-loop-status-failed > .sven-loop-box { stroke: var(--sven-loop-failed); stroke-width: 2; }
+.sven-loop-chip.sven-loop-status-pending { fill: var(--sven-loop-pending); }
+.sven-loop-chip.sven-loop-status-running { fill: var(--sven-loop-running); }
+.sven-loop-chip.sven-loop-status-passed { fill: var(--sven-loop-passed); }
+.sven-loop-chip.sven-loop-status-failed { fill: var(--sven-loop-failed); }
+.sven-loop-chip.sven-loop-status-retrying { fill: var(--sven-loop-retrying); }
+.sven-loop-chip.sven-loop-status-stopped { fill: var(--sven-loop-stopped); }
+
+.sven-loop-badge { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 12px; line-height: 20px; color: #ffffff; }
+.sven-loop-badge.sven-loop-status-pending { background: var(--sven-loop-pending); }
+.sven-loop-badge.sven-loop-status-running { background: var(--sven-loop-running); }
+.sven-loop-badge.sven-loop-status-passed { background: var(--sven-loop-passed); }
+.sven-loop-badge.sven-loop-status-failed { background: var(--sven-loop-failed); }
+.sven-loop-badge.sven-loop-status-retrying { background: var(--sven-loop-retrying); }
+.sven-loop-badge.sven-loop-status-stopped { background: var(--sven-loop-stopped); }
+
+.sven-loop-inspector, .sven-loop-diff, .sven-loop-destination { font-family: var(--sven-loop-font); color: var(--sven-loop-text); }
+.sven-loop-inspector header { display: flex; gap: 8px; align-items: center; }
+.sven-loop-inspector dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+.sven-loop-inspector dt { color: var(--sven-loop-muted); }
+.sven-loop-definition { overflow: auto; font-size: 12px; }
+.sven-loop-diff-added h4 { color: var(--sven-loop-added); }
+.sven-loop-diff-changed h4 { color: var(--sven-loop-changed); }
+.sven-loop-diff-removed h4 { color: var(--sven-loop-failed); }
+.sven-loop-destination { display: flex; gap: 12px; border: none; padding: 0; }
+.sven-loop-destination legend { color: var(--sven-loop-muted); }
