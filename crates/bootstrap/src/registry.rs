@@ -273,6 +273,17 @@ pub fn build_tool_registry_with_integrations(
     reg
 }
 
+/// The registry of a session with no built-in tools: only the `context`
+/// tool that gives earlier evidence back, when the session has any to give.
+pub(crate) fn evidence_only(
+    integrations: &IntegrationProviders,
+    scope: &PathScope,
+) -> ToolRegistry {
+    let mut reg = ToolRegistry::new();
+    evidence::register_reference_tool(&mut reg, integrations, scope);
+    reg
+}
+
 /// Register integration tools into an existing registry based on available providers.
 fn register_integration_tools(_reg: &mut ToolRegistry, _providers: IntegrationProviders) {
     // `memory` is a feature (see this crate's Cargo.toml) so a `minimal`

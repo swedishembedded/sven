@@ -53,6 +53,7 @@ mod harness_project_instructions;
 mod harness_publish;
 mod harness_questions;
 mod harness_reasoning;
+mod harness_recall;
 mod harness_replay;
 mod harness_roles;
 mod harness_run;

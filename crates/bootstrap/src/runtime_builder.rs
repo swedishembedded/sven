@@ -670,7 +670,9 @@ impl RuntimeBuilder {
                 runtime.clone(),
                 integration_providers,
             ),
-            None => sven_tool_registry::ToolRegistry::new(),
+            // No built-in tools, yet a journaled session's earlier outputs
+            // stay recallable by id (D-11, CTX-3).
+            None => crate::registry::evidence_only(&integration_providers, &runtime.path_scope),
         };
 
         #[cfg(feature = "android")]

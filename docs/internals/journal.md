@@ -267,8 +267,12 @@ ranked and nothing is searched by meaning.
 
 A session with a journal gets the `context` tool's `recall` and `journal`
 actions (`sven_tools_ctx::JournalRecall`; the full `context` tool carries
-them, and a profile without it gets a `context` tool of the actions that give
-evidence back). `recall` takes one `id`:
+them, and a profile without it, or a session with no built-in tools at all,
+gets a `context` tool of the actions that give evidence back). The agent steps
+of a harness run given a journal (`HarnessRun::with_journal`) recall from it
+too, read only: every step reads the whole conversation the run records into,
+so a later step gets an earlier step's output by its id however often either
+was compacted. A step that lists its `tools` names `context` to have it. `recall` takes one `id`:
 
 | id | answer |
 |---|---|

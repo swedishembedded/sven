@@ -336,6 +336,10 @@ impl HarnessRun {
             .unwrap_or_else(|| self.engine.paths());
         let root = paths.root().map(std::path::Path::to_path_buf);
         let mut runtime_ctx = project_context(&self.engine, paths);
+        // The run's agent steps recall any earlier output of the run's
+        // conversation by id, read only (CTX-3): the conversation is the
+        // unit a run may read.
+        runtime_ctx.journal = self.journal.as_ref().map(sven_journal::Journal::reader);
         // What the run's model requests cost is counted by the executor that
         // makes them, so a request that spends the budget is also the last.
         let budgets = Arc::new(super::budgets::Budgets::new(
