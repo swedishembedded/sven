@@ -32,6 +32,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 pub(super) mod keep;
+mod records;
 
 use self::keep::Keeper;
 use super::upload::Upload;
@@ -84,6 +85,8 @@ pub(super) struct Forward {
     pub(super) approvals: crate::approvals::PendingApprovals,
     /// Where a call's request goes: the host's uploader.
     pub(super) asks: mpsc::Sender<ControlEvent>,
+    /// Where the run's records are kept with the server.
+    pub(super) journals: super::journals::SharedJournals,
 }
 
 /// What a run is of and where it is kept.
@@ -207,6 +210,7 @@ impl LoopRun {
         Ok(run
             .in_workspace(&self.workspace)?
             .with_journal(self.journal.clone())
+            .hold_run_end()
             .with_permission_requester(self.step_approvals())
             .with_artifact_publisher(self.forward.versions.clone())
             .with_artifact_resolver(self.forward.versions.clone())
@@ -371,6 +375,24 @@ impl LoopRun {
                 Ok(_) if paused => Some((RunConclusion::Stopped, "paused".to_string())),
                 Ok(_) => None,
             };
+            // The run's end, the trace's (held back) or the host's own,
+            // names the records the server kept; it is journaled before the
+            // status changes, as the trace's end always was.
+            let end = run.take_run_end().or_else(|| {
+                ending.map(|(conclusion, reason)| Body::RunEnded {
+                    run: run_id.clone(),
+                    conclusion,
+                    outcome: None,
+                    reason: Some(reason),
+                    trajectory: None,
+                    audit: None,
+                })
+            });
+            if let Some(end) = end {
+                let kept =
+                    records::keep(&forward.journals, forward.session_id, run.records()).await;
+                end_with_records(&journal, end, &kept).await;
+            }
             {
                 let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
                 shared.position = None;
@@ -381,21 +403,6 @@ impl LoopRun {
                 } else {
                     shared.status = Status::Ended;
                     forward.activity.set_loop_active(false);
-                }
-            }
-            if let Some((conclusion, reason)) = ending {
-                let run_id = run_id.clone();
-                let written = tokio::task::spawn_blocking(move || {
-                    journal.record(Body::RunEnded {
-                        run: run_id,
-                        conclusion,
-                        outcome: None,
-                        reason: Some(reason),
-                    })
-                })
-                .await;
-                if !matches!(written, Ok(Ok(_))) {
-                    tracing::warn!("a loop run's end was not journaled");
                 }
             }
             settled.notify_waiters();
@@ -462,6 +469,8 @@ impl LoopRun {
                 conclusion: RunConclusion::Cancelled,
                 outcome: None,
                 reason: Some("cancelled while paused".into()),
+                trajectory: None,
+                audit: None,
             })
         })
         .await;
@@ -509,6 +518,28 @@ impl LoopRun {
             .get(step)
             .and_then(|origin| origin.task.as_deref());
         task.is_some_and(|task| self.steering.goal(task, control, by))
+    }
+}
+
+/// Journals `end`, naming the records the server kept, and flags each it
+/// did not keep.
+async fn end_with_records(journal: &Journal, mut end: Body, kept: &records::Kept) {
+    kept.name_in(&mut end);
+    let (journal, gaps) = (journal.clone(), kept.gaps.clone());
+    let written = tokio::task::spawn_blocking(move || {
+        let end = journal.record(end)?;
+        for detail in gaps {
+            journal.record(Body::DiagnosticFlag {
+                flag: sven_journal::DiagnosticKind::Error,
+                detail,
+                refs: vec![end.id()],
+            })?;
+        }
+        std::io::Result::Ok(())
+    })
+    .await;
+    if !matches!(written, Ok(Ok(()))) {
+        tracing::warn!("a loop run's end was not journaled");
     }
 }
 

@@ -81,6 +81,7 @@ impl SessionActor {
                 superseded: self.loops.superseded.clone(),
                 approvals: self.approvals.clone(),
                 asks: self.context.asks.clone(),
+                journals: std::sync::Arc::clone(&self.context.journals),
             },
             keeper: keeper.clone(),
             token_prices: self.token_prices(),
@@ -312,6 +313,8 @@ impl SessionActor {
                     conclusion: RunConclusion::Stopped,
                     outcome: None,
                     reason: Some("the host restarted before the run's first step".into()),
+                    trajectory: None,
+                    audit: None,
                 })
             })
             .await;

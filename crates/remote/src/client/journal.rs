@@ -7,10 +7,13 @@
 // your team needs expertise in replicated, append-only agent records then you
 // can procure our services by sending an email to info@swedishembedded.com.
 //! The journal calls a host makes ([`sven_control::remote::JOURNAL_ENDPOINT`]):
-//! reading the entries the server holds for a conversation, and uploading
-//! the host's.
+//! reading the entries the server holds for a conversation, uploading the
+//! host's, and keeping a stored payload an entry names
+//! ([`sven_control::remote::journal_payload_endpoint`]).
 
-use sven_control::remote::{JournalBatch, JournalPage, JournalReceipt, JOURNAL_ENDPOINT};
+use sven_control::remote::{
+    journal_payload_endpoint, JournalBatch, JournalPage, JournalReceipt, JOURNAL_ENDPOINT,
+};
 use uuid::Uuid;
 
 use super::errors::{refusal_error, Subject};
@@ -101,6 +104,45 @@ impl RemoteClient {
         Err(unavailable(error, status))
     }
 }
+
+impl RemoteClient {
+    /// Stores `bytes` with the server as a payload of `conversation`'s
+    /// journal under `digest` (their lowercase hex SHA-256); storing the same
+    /// payload again changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`JournalUnavailable`], the run was replaced
+    /// ([`super::EnvironmentTaken`]), or the payload was not stored.
+    pub async fn put_journal_payload(
+        &self,
+        conversation: Uuid,
+        digest: &str,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<()> {
+        let mut query = self.environment_query();
+        query.push(("conversation", conversation.to_string()));
+        let response = self
+            .http
+            .put(self.url(&journal_payload_endpoint(digest)))
+            .query(&query)
+            .bearer_auth(&self.token)
+            .timeout(PAYLOAD_TIMEOUT)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(bytes)
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        if response.status().is_success() {
+            return Ok(());
+        }
+        let error = refusal_error(response, Subject::Environment, "the payload upload").await;
+        Err(unavailable(error, status))
+    }
+}
+
+/// How long one payload upload (at most 16 MiB) may take.
+const PAYLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// `error` as [`JournalUnavailable`] when it says the server keeps no journal
 /// from this host.

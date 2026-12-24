@@ -118,6 +118,8 @@ fn every_started_task_is_settled_once_the_run_ended() {
             conclusion: RunConclusion::Cancelled,
             outcome: None,
             reason: None,
+            trajectory: None,
+            audit: None,
         },
     ]);
     assert_eq!(state_of(&entries, "write"), Some(StepState::Completed));

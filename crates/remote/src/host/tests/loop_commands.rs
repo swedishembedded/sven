@@ -19,6 +19,7 @@ use super::*;
 mod approvals;
 mod continuation;
 mod package;
+mod records;
 
 use serde_json::json;
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};

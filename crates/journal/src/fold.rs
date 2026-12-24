@@ -459,6 +459,8 @@ impl EventFold {
                 conclusion: RunConclusion::Completed,
                 outcome: Some(outcome.clone()),
                 reason: None,
+                trajectory: None,
+                audit: None,
             },
             HarnessEvent::Failed {
                 step,
@@ -483,6 +485,8 @@ impl EventFold {
                         },
                         outcome: None,
                         reason: Some(format!("{code}: {message}")),
+                        trajectory: None,
+                        audit: None,
                     },
                 ];
             }
@@ -496,6 +500,8 @@ impl EventFold {
                 conclusion: RunConclusion::Superseded,
                 outcome: None,
                 reason: Some(format!("the loop changed; stopped before `{step}`")),
+                trajectory: None,
+                audit: None,
             },
             HarnessEvent::BudgetExhausted {
                 budget,
@@ -506,6 +512,8 @@ impl EventFold {
                 conclusion: RunConclusion::Stopped,
                 outcome: None,
                 reason: Some(format!("budget {budget} exhausted ({consumed} of {limit})")),
+                trajectory: None,
+                audit: None,
             },
             HarnessEvent::Goal {
                 step,

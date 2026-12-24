@@ -59,6 +59,7 @@ mod harness_recall;
 mod harness_replay;
 mod harness_roles;
 mod harness_run;
+mod harness_run_records;
 mod harness_scratchpad;
 mod harness_served_prompt;
 mod harness_steer;

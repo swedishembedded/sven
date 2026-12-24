@@ -20,6 +20,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   run's thread (`approval_asked`, `approval_answered`); the loop's own gates and commands ask nobody, and the run's
   capability ceiling bounds every call. `HarnessRun::with_permission_requester` gives any run such a requester, and
   `sven_sdk::tool` re-exports `PermissionRequester` and `Permission`.
+- A loop run on `sven rc` keeps its ATIF trajectory and audit log with the server at its end and at a pause, as
+  payloads of the conversation's journal (`PUT {control_url}/journal/payloads/{digest}`, at most 16 MiB each, a
+  longer record cut with the cut stated), and its `run_ended` entry names them (additive `trajectory` and `audit`); a
+  record the server did not store is flagged instead. `HarnessRun::hold_run_end`, `take_run_end` and `records`
+  (`RunRecords`) let any host do the same.
 
 - The live loop document (`sven-loop-doc`): a harness bundle as a Yjs document that people and agents edit at the
   same time. Edit operations become document updates, replicas merge them in any order, a merge that leaves the

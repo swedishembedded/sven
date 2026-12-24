@@ -149,6 +149,24 @@ impl Journals {
         self.state().pending.insert(id);
     }
 
+    /// Stores `bytes` with the server as a payload of `id`'s journal under
+    /// `digest`.
+    ///
+    /// # Errors
+    ///
+    /// The server keeps no journals from this host, or did not store it.
+    pub(super) async fn put_payload(
+        &self,
+        id: Uuid,
+        digest: &str,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<()> {
+        if self.state().off {
+            anyhow::bail!("the server keeps no journal from this host");
+        }
+        self.client.put_journal_payload(id, digest, bytes).await
+    }
+
     /// The conversations with entries the server may lack.
     pub(super) fn pending(&self) -> Vec<Uuid> {
         let state = self.state();

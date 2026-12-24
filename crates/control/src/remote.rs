@@ -130,7 +130,10 @@
 //!    person's message, an approval decided at the server) reach the host as
 //!    [`ControlCommand::JournalAppend`]: the host appends them as written and
 //!    uploads them back with its own. A turn's entries are uploaded before
-//!    the event that ends the turn.
+//!    the event that ends the turn. A loop run's records (its trajectory and
+//!    audit log) are `PUT` to `{control_url}/journal/payloads/{digest}?
+//!    environment=E&run=R&conversation=ID` before the `run_ended` entry
+//!    that names them ([`journal_payload_endpoint`]).
 //!
 //! The server is trusted with the conversation and nothing else: it can ask
 //! a session to do work, and the session's own permission policy still
@@ -265,6 +268,19 @@ pub struct EventBatch {
 /// [`JournalBatch`]es to, with the `environment` and `run` query of its other
 /// requests.
 pub const JOURNAL_ENDPOINT: &str = "journal";
+
+/// The endpoint (relative to `control_url`) a host `PUT`s a stored payload
+/// of a journal to, by its digest (the lowercase hex SHA-256 of its bytes),
+/// with the `environment` and `run` query of its other requests and the
+/// `conversation` it belongs to; a payload is at most [`PAYLOAD_LIMIT`]
+/// bytes.
+#[must_use]
+pub fn journal_payload_endpoint(digest: &str) -> String {
+    format!("{JOURNAL_ENDPOINT}/payloads/{digest}")
+}
+
+/// The most bytes one journal payload holds.
+pub const PAYLOAD_LIMIT: usize = 16 * 1024 * 1024;
 
 /// One upload of journal entries, as an [`EventBatch`] is of events: batches
 /// are numbered from 1 within the host's `run`, and the entries of each
@@ -669,6 +685,28 @@ mod tests {
         assert_eq!(finished["duration_ms"], 1_250);
         // The model's few words for the call, when it gave them.
         assert_eq!(finished["intent"], "List the files");
+    }
+
+    #[test]
+    fn a_runs_records_go_to_the_payload_endpoint_and_its_end_names_them() {
+        assert_eq!(journal_payload_endpoint("ab12"), "journal/payloads/ab12");
+        let end = r#"{"kind":"run_ended","run":"r1","conclusion":"completed","trajectory":{"digest":"aa","bytes":3},"audit":{"digest":"bb","bytes":2,"cut":{"total_bytes":9,"kept_bytes":2}}}"#;
+        let body: sven_journal::Body = serde_json::from_str(end).unwrap();
+        let sven_journal::Body::RunEnded {
+            trajectory, audit, ..
+        } = &body
+        else {
+            panic!("{body:?}");
+        };
+        assert_eq!(trajectory.as_ref().map(|t| t.bytes), Some(3));
+        assert_eq!(
+            audit.as_ref().and_then(|a| a.cut).map(|c| c.total_bytes),
+            Some(9)
+        );
+        // A release that names no records writes none, and reads as before.
+        let older = r#"{"kind":"run_ended","run":"r1","conclusion":"completed"}"#;
+        let body: sven_journal::Body = serde_json::from_str(older).unwrap();
+        assert_eq!(serde_json::to_string(&body).unwrap(), older);
     }
 
     #[test]

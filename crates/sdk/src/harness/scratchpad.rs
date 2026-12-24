@@ -26,7 +26,7 @@ use crate::error::CallError;
 const TRAJECTORY_FILE: &str = "trajectory.json";
 
 /// The file the run's audit log is written to, in the scratchpad.
-const AUDIT_FILE: &str = "audit.jsonl";
+pub(super) const AUDIT_FILE: &str = "audit.jsonl";
 
 /// Where the choices for a run's scratchpad come from, strongest first.
 pub(super) struct Choices<'a> {

@@ -68,7 +68,7 @@ from, which end with the recall index (below).
 | `artifact_published` | `run`, `step`, `path`, `digest`, `version` |
 | `command_accepted`, `command_refused` | `request_id`, `command`, `reason`; `state` for a loop command (`run`, `revision_digest`, `step`, `attempt` as the command left them) |
 | `diagnostic_flag` | `flag` (`error`, `events_dropped`, `refused`, `reported`), `detail`, `refs` |
-| `run_ended` | `run`, `conclusion` (`completed`, `failed`, `cancelled`, `superseded`, `stopped`), `outcome`, `reason` |
+| `run_ended` | `run`, `conclusion` (`completed`, `failed`, `cancelled`, `superseded`, `stopped`), `outcome`, `reason`; `trajectory`, `audit` (additive: the run's records a server keeps as stored payloads, each `digest`, `bytes` and, when it was cut, `cut` with `total_bytes` and `kept_bytes`) |
 | `thread_forked` | `thread`, `from_thread`, `after` (the last parent entry the thread keeps) |
 
 The artifact versions a step read as inputs (`artifacts_used`, additive, empty
@@ -207,7 +207,11 @@ never entries (`EventFold::is_live_only`).
   session's messages and tool calls, and the run's other events, are
   appended in the order the run publishes them by one writer task; all are
   written by the time `execute` returns. Events the run's observation stream
-  lost are recorded as an `events_dropped` flag at the gap.
+  lost are recorded as an `events_dropped` flag at the gap. A host that
+  keeps the run's records (`HarnessRun::hold_run_end`) gets the run's end
+  instead of the journal (`take_run_end`), with its trajectory and audit
+  log (`records`), and writes the end itself once it has kept them, naming
+  them in it; `sven rc` does so.
 
 ## The local store
 

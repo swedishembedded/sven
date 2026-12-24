@@ -30,7 +30,7 @@ use serde_json::Value;
 use sven_bootstrap::DispatchBarrier;
 use sven_harness_runtime::{harness_event, TraceRecord, RUN_STATE_FACT};
 use sven_hsm::Context;
-use sven_journal::Journal;
+use sven_journal::{Body, Journal};
 use sven_vocab::SessionEvent;
 use tokio::sync::{broadcast, mpsc};
 
@@ -45,6 +45,10 @@ use crate::run::RunOptions;
 pub(crate) struct RunEvents {
     live: broadcast::Sender<SessionEvent>,
     journal: Option<RunJournal>,
+    /// The host writes the run's end itself (`run_records.rs`): the trace's
+    /// `run_ended` is held back, not journaled.
+    hold_end: bool,
+    held_end: Option<Body>,
 }
 
 /// Where an executing run's events are journaled.
@@ -61,11 +65,23 @@ impl Default for RunEvents {
         Self {
             live: broadcast::channel(256).0,
             journal: None,
+            hold_end: false,
+            held_end: None,
         }
     }
 }
 
 impl RunEvents {
+    /// Holds the trace's `run_ended` back from the journal.
+    pub(crate) fn hold_end(&mut self) {
+        self.hold_end = true;
+    }
+
+    /// The `run_ended` held back, once the run executed.
+    pub(crate) fn take_held_end(&mut self) -> Option<Body> {
+        self.held_end.take()
+    }
+
     /// A receiver of the live stream.
     pub(crate) fn subscribe(&self) -> broadcast::Receiver<SessionEvent> {
         self.live.subscribe()
@@ -151,6 +167,8 @@ impl RunEvents {
 struct TraceJournal {
     journal: Journal,
     run_id: String,
+    /// The run's end is held back for its host to write.
+    hold_end: bool,
     cursor: Mutex<Cursor>,
 }
 
@@ -164,6 +182,8 @@ struct Cursor {
     repositories: Repositories,
     /// The artifact versions the run's steps used.
     artifacts: ArtifactNotes,
+    /// The run's end, held back.
+    held_end: Option<Body>,
 }
 
 impl TraceJournal {
@@ -210,11 +230,20 @@ impl TraceJournal {
             let Cursor {
                 repositories,
                 artifacts,
+                held_end,
                 ..
             } = &mut *cursor;
             let written = self.journal.record_event_with(&event, |folded| {
                 artifacts.complete(folded);
                 repositories.complete(folded);
+                if self.hold_end {
+                    if let Some(at) = folded
+                        .iter()
+                        .position(|f| matches!(f.body, Body::RunEnded { .. }))
+                    {
+                        *held_end = Some(folded.remove(at).body);
+                    }
+                }
             });
             if let Err(e) = written {
                 tracing::warn!("the run's journal could not be written: {e}");
@@ -290,9 +319,13 @@ impl HarnessRun {
         let trace = Arc::new(TraceJournal {
             journal: journal.clone(),
             run_id: self.run_id.clone(),
+            hold_end: self.events.hold_end,
             cursor: Mutex::default(),
         });
-        self.events.journal = Some(RunJournal { queue, trace });
+        self.events.journal = Some(RunJournal {
+            queue,
+            trace: Arc::clone(&trace),
+        });
         let writer = tokio::spawn(async move {
             while let Some(event) = queued.recv().await {
                 let journal = journal.clone();
@@ -300,6 +333,7 @@ impl HarnessRun {
             }
         });
         let result = self.execute_unjournaled(bounds).await;
+        self.events.held_end = trace.lock().held_end.take();
         // Dropping the queue lets the writer finish what is queued and end.
         self.events.journal = None;
         if let Err(e) = writer.await {

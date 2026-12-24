@@ -76,7 +76,8 @@ pub use harness::{
     write_trajectory_images, ArtifactDirectory, ArtifactPublisher, ArtifactResolver,
     ConversationUpdate, Correction, Harness, HarnessCheckpoint, HarnessFailure, HarnessOutcome,
     HarnessRecording, HarnessReplay, HarnessRun, HarnessSteering, ItemCheckpoint,
-    NamedConversation, Publication, PublishedAs, RefusedMessage, TrajectoryImage, UsageRecord,
+    NamedConversation, Publication, PublishedAs, RefusedMessage, RunRecords, TrajectoryImage,
+    UsageRecord,
 };
 pub use memory_scope::MemoryScope;
 pub use method::{Method, Strategy, DEFAULT_MAX_REPAIRS, REPAIR_EXCERPT_BYTES};

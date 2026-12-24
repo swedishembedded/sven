@@ -140,6 +140,27 @@ pub enum RunConclusion {
     Unknown,
 }
 
+/// A record of a run (its trajectory, its audit log) that the server keeps
+/// as a stored payload, named by the lowercase hex SHA-256 of the bytes it
+/// holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunRecord {
+    pub digest: String,
+    /// The bytes the payload holds.
+    pub bytes: u64,
+    /// The record was longer than a payload may be and was cut: the payload
+    /// holds its first `kept_bytes` of `total_bytes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<RecordCut>,
+}
+
+/// How much of a record a payload kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordCut {
+    pub total_bytes: u64,
+    pub kept_bytes: u64,
+}
+
 /// Why a context segment ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "by", rename_all = "snake_case")]
@@ -419,6 +440,12 @@ pub enum Body {
         outcome: Option<Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
+        /// The run's ATIF trajectory, kept by the server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trajectory: Option<RunRecord>,
+        /// The audit log of the run's episode, kept by the server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audit: Option<RunRecord>,
     },
     /// A thread was forked from another after one of its entries.
     ThreadForked {

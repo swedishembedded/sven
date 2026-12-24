@@ -744,6 +744,15 @@ no cost counts against a loop's `execution.limits.cost_usd` at the host's
 `cost.prices` entry for the conversation's model (`openai/<model>`); with none
 declared such a call stops a run that has a cost ceiling.
 
+At a run's end and at a pause the host keeps the run's records with the
+server: its ATIF trajectory and the audit log of its episode, each `PUT` as a
+payload of the conversation's journal (`journal/payloads/<sha256>?environment=
+...&run=...&conversation=...`, at most 16 MiB) before the `run_ended` entry
+that names it by digest (`trajectory`, `audit`). A longer record keeps its
+first 16 MiB (up to its last line break within them), and the entry states
+the cut (`cut`: `total_bytes`, `kept_bytes`). A record the server did not
+store is not named; an `error` flag after the end says why.
+
 A host keeps each loop's revision and, while a run has not ended, the run's
 latest checkpoint (`<session id>.loop.json` beside the kept conversation,
 written at every step boundary the run reaches). A host that restarts
