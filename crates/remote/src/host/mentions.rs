@@ -113,6 +113,22 @@ pub(super) fn note(
     Some(lines.join("\n"))
 }
 
+impl super::SessionActor {
+    /// Ends `text` with what the agent is told of the apps named in the input
+    /// being taken, once: the apps, and the skills each
+    /// serves as the session knows them now. The person's words stay as sent.
+    pub(super) fn note_mentions(&mut self, text: &mut String) {
+        let named = std::mem::take(&mut self.mention_named);
+        let skills = self.skills.as_ref().map(|list| list()).unwrap_or_default();
+        if let Some(note) = note(&named, &skills, text) {
+            if !text.is_empty() {
+                text.push_str("\n\n");
+            }
+            text.push_str(&note);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
