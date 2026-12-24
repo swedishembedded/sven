@@ -24,6 +24,8 @@ use sven_tool_api::{Permission, PermissionRequester, ToolCall};
 use sven_tools_agent::QuestionRequest;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::diagnostics::Diagnostician;
+
 /// How many events wait between the kernel and the journal before the
 /// kernel is held up: the same backpressure the surface's own channel gives.
 const TEE_CAPACITY: usize = 256;
@@ -65,8 +67,14 @@ pub fn local_root() -> std::path::PathBuf {
 /// `journal`, then passes it on to `surface` in the same order. An entry is
 /// written before the surface sees its event, so a surface that reads the
 /// journal back after an event finds it there. When the surface has gone the
-/// events are still journaled until the kernel stops sending.
-pub(crate) fn tee(journal: Journal, surface: mpsc::Sender<AgentEvent>) -> mpsc::Sender<AgentEvent> {
+/// events are still journaled until the kernel stops sending. With
+/// diagnostics on, each event after its entry also goes to the session's
+/// diagnostic fork, which runs while the conversation is idle.
+pub(crate) fn tee(
+    journal: Journal,
+    surface: mpsc::Sender<AgentEvent>,
+    diagnostician: Option<Arc<Diagnostician>>,
+) -> mpsc::Sender<AgentEvent> {
     let (tx, mut rx) = mpsc::channel::<AgentEvent>(TEE_CAPACITY);
     tokio::spawn(async move {
         let mut forwarding = true;
@@ -75,6 +83,9 @@ pub(crate) fn tee(journal: Journal, surface: mpsc::Sender<AgentEvent>) -> mpsc::
                 let journal = journal.clone();
                 let observed = event.clone();
                 record(move || journal.record_event(&observed).map(drop)).await;
+            }
+            if let Some(diagnostician) = &diagnostician {
+                diagnostician.observe(&event);
             }
             if forwarding && surface.send(event).await.is_err() {
                 forwarding = false;

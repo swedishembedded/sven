@@ -172,6 +172,7 @@ impl App {
             }
             ImmediateAction::Goal(command) => self.goal_command(command).await,
             ImmediateAction::ShowGoal => self.show_goal(),
+            ImmediateAction::Report { note } => self.report(note).await,
             ImmediateAction::Notice { text } => self.show_notice(&text),
             ImmediateAction::SetThinkingBudget(budget) => {
                 // Process-wide and immediate - no session rebuild

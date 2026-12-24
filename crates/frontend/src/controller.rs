@@ -25,7 +25,6 @@
 //! behind a terminal, an editor and a pipeline alike then you can procure our
 //! services by sending an email to info@swedishembedded.com.
 
-use std::fmt;
 use std::sync::{Arc, Weak};
 
 use anyhow::Context as _;
@@ -93,6 +92,10 @@ pub struct SessionOptions {
     /// is given and the completed parts of its event stream - before the
     /// surface sees them.
     pub journal: Option<sven_journal::Journal>,
+    /// Where `automatic` diagnostics submit each revision of the
+    /// conversation's report (`docs/guides/diagnostics.md`); without one the
+    /// report stays a draft beside the journal.
+    pub diagnostics_submitter: Option<Arc<dyn sven_diagnostics::Submitter>>,
     /// Test seam: the provider to run on instead of the one the model
     /// configuration names. See `ProviderFactory`.
     pub(crate) provider_factory: Option<ProviderFactory>,
@@ -134,6 +137,7 @@ impl SessionOptions {
             abort_slot: None,
             decoding: sven_turn::Decoding::default(),
             journal: None,
+            diagnostics_submitter: None,
             provider_factory: None,
         }
     }
@@ -198,43 +202,36 @@ pub fn machine_for(mode: AgentMode) -> &'static str {
     }
 }
 
-/// Why a message could not be sent.
-#[derive(Debug)]
-pub enum SubmitError {
-    /// The session could not be rebuilt for the mode or model asked for.
-    Rebuild(anyhow::Error),
-    /// The kernel's event queue is closed: the session is over.
-    QueueClosed,
-}
+pub use crate::types::{RequestError, SubmitError};
 
-impl fmt::Display for SubmitError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Rebuild(e) => write!(f, "{e:#}"),
-            Self::QueueClosed => f.write_str("kernel queue closed"),
-        }
+/// The diagnostic fork of a session opened with `options` running `spec`,
+/// recording into `journal`: it analyses with the session's own model
+/// (DIA-8). `None` when diagnostics are off or that model cannot be built.
+pub(crate) fn diagnostician_for(
+    options: &SessionOptions,
+    spec: &SessionSpec,
+    journal: &sven_journal::Journal,
+) -> Option<Arc<crate::diagnostics::Diagnostician>> {
+    let mode = options.config.diagnostics.mode;
+    if mode == sven_diagnostics::DiagnosticsMode::Off {
+        return None;
     }
-}
-
-impl std::error::Error for SubmitError {}
-
-/// Why a request about the conversation (compact it, work toward a goal)
-/// could not be made.
-#[derive(Debug, PartialEq, Eq)]
-pub enum RequestError {
-    /// The kernel's event queue is closed: the session is over.
-    QueueClosed,
-}
-
-impl fmt::Display for RequestError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::QueueClosed => f.write_str("kernel queue closed"),
-        }
+    let factory = options.provider_factory.as_ref();
+    let model = factory
+        .and_then(|factory| factory(&spec.model, spec.permissions))
+        .map(Arc::from)
+        .or_else(|| {
+            sven_bootstrap::model_provider::unprobed(&spec.model)
+                .map_err(|e| tracing::warn!("diagnostics: the model cannot be built: {e:#}"))
+                .ok()
+        })?;
+    let mut diagnosis = sven_diagnostics::Diagnosis::new(journal.clone(), model, mode)
+        .with_limits(options.config.agent.turn_limits());
+    if let Some(submitter) = &options.diagnostics_submitter {
+        diagnosis = diagnosis.with_submitter(Arc::clone(submitter));
     }
+    Some(crate::diagnostics::Diagnostician::new(diagnosis))
 }
-
-impl std::error::Error for RequestError {}
 
 /// A live session and everything needed to rebuild it.
 ///
@@ -784,7 +781,11 @@ async fn assemble(
         Some(journal) => {
             let by = matches!(options.gates, Gates::Unattended).then_some("unattended");
             bundle.channels = crate::journal::journal_gates(journal.clone(), bundle.channels, by);
-            crate::journal::tee(journal.clone(), options.events.clone())
+            crate::journal::tee(
+                journal.clone(),
+                options.events.clone(),
+                diagnostician_for(options, spec, journal),
+            )
         }
         None => options.events.clone(),
     };

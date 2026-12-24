@@ -1,0 +1,27 @@
+[package]
+name        = "sven-diagnostics"
+version.workspace = true
+edition     = "2021"
+description = "Diagnostic reports: one bug report per conversation, kept by a fork of the conversation that reads the journal's flagged entries with the conversation's own model, separates defects of the system from failures of the task, and strips secrets before anything is kept or submitted."
+license     = "Apache-2.0"
+
+[dependencies]
+sven-journal = { path = "../journal" }
+sven-model   = { path = "../model" }
+sven-roots   = { path = "../roots" }
+sven-sources = { path = "../sources" }
+sven-turn    = { path = "../turn" }
+anyhow       = { workspace = true }
+async-trait  = { workspace = true }
+schemars     = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+sha2         = { workspace = true }
+hex          = { workspace = true }
+tokio        = { workspace = true }
+tracing      = { workspace = true }
+
+[dev-dependencies]
+sven-model-mock = { path = "../model-mock" }
+sven-vocab      = { path = "../vocab" }
+tempfile        = { workspace = true }

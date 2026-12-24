@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sven_vocab::goal::Goal;
 use sven_vocab::harness::HarnessEvent;
-use sven_vocab::{CompactionStrategyUsed, ContextRewrite, FileVersion, OutputCut};
+use sven_vocab::{CompactionStrategyUsed, ContextRewrite, FailureOrigin, FileVersion, OutputCut};
 
 use crate::id::EntryId;
 
@@ -219,6 +219,10 @@ pub enum Body {
         /// The version of the file the output was read from (CTX-5).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<FileVersion>,
+        /// The tool said its failure is not the task's own (DIA-1): the
+        /// journal flags it for diagnosis.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failure: Option<FailureOrigin>,
     },
     /// A call waits for a person's approval.
     ApprovalAsked {

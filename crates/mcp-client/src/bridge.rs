@@ -13,7 +13,8 @@ use rmcp::model::{CallToolResult, ContentBlock, ResourceContents};
 use serde_json::Value;
 
 use sven_tool_api::{
-    ApprovalPolicy, OutputCategory, Tool, ToolCall, ToolCapability, ToolOutput, ToolOutputPart,
+    ApprovalPolicy, FailureOrigin, OutputCategory, Tool, ToolCall, ToolCapability, ToolOutput,
+    ToolOutputPart,
 };
 
 use crate::manager::McpManager;
@@ -170,7 +171,12 @@ impl Tool for McpTool {
             .await
         {
             Ok(result) => tool_output(&call.id, result),
-            Err(e) => ToolOutput::err(&call.id, format!("{e:#}")),
+            // The server never answered the call (transport, protocol): a
+            // failure of the connector, not of the task (DIA-1). An answer
+            // that says the call failed is the tool's own result.
+            Err(e) => {
+                ToolOutput::err(&call.id, format!("{e:#}")).with_failure(FailureOrigin::System)
+            }
         }
     }
 }
@@ -252,7 +258,12 @@ impl Tool for ForwardedTool {
             .await
         {
             Ok(result) => tool_output(&call.id, result),
-            Err(e) => ToolOutput::err(&call.id, format!("{e:#}")),
+            // The server never answered the call (transport, protocol): a
+            // failure of the connector, not of the task (DIA-1). An answer
+            // that says the call failed is the tool's own result.
+            Err(e) => {
+                ToolOutput::err(&call.id, format!("{e:#}")).with_failure(FailureOrigin::System)
+            }
         }
     }
 }

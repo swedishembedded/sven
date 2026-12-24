@@ -44,6 +44,9 @@ pub mod agent;
 pub mod context_usage;
 pub mod control_socket;
 pub mod controller;
+mod diagnostics;
+#[cfg(test)]
+mod diagnostics_tests;
 pub mod goal;
 pub mod inflight;
 pub mod isolation;
@@ -54,6 +57,7 @@ pub mod projection;
 pub mod queue;
 #[cfg(test)]
 mod recall_tests;
+mod reporting;
 pub mod segment;
 pub mod settings;
 pub mod slash;

@@ -49,27 +49,39 @@ fn redact_line(line: &str) -> String {
             }
         }
     }
-    line.split(' ')
-        .map(|word| {
-            if is_secret_word(word) {
-                REDACTED.to_owned()
-            } else {
-                word.to_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    // Each run of key characters on its own, so a key inside quotes, JSON or
+    // a path is found as well as one between spaces.
+    let mut out = String::with_capacity(line.len());
+    let mut token = String::new();
+    for c in line.chars() {
+        if is_key_char(c) {
+            token.push(c);
+            continue;
+        }
+        push_token(&mut out, &mut token);
+        out.push(c);
+    }
+    push_token(&mut out, &mut token);
+    out
+}
+
+fn is_key_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '-' || c == '_'
+}
+
+fn push_token(out: &mut String, token: &mut String) {
+    if is_secret_word(token) {
+        out.push_str(REDACTED);
+    } else {
+        out.push_str(token);
+    }
+    token.clear();
 }
 
 fn is_secret_word(word: &str) -> bool {
-    let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_');
     let long = |prefix: &str, min: usize| {
-        word.strip_prefix(prefix).is_some_and(|rest| {
-            rest.len() >= min
-                && rest
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        })
+        word.strip_prefix(prefix)
+            .is_some_and(|rest| rest.len() >= min && rest.chars().all(is_key_char))
     };
     long("sk-", 20) || long("AKIA", 16) || long("ghp_", 30)
 }

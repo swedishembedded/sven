@@ -16,5 +16,6 @@ pub mod new;
 pub mod provider;
 pub mod quit;
 pub mod refresh;
+pub mod report;
 pub mod resume;
 pub mod think_limit;

@@ -63,7 +63,7 @@ pub use ledger::{
     DemotionRecord, LedgerSummary, ReportedUsage, RequestBreakdown, ToolActivity,
     STEP_DECISIONS_EXTRA_KEY, STEP_METRICS_EXTRA_KEY,
 };
-pub use result_record::{FileVersion, OutputCut, ResultRecord};
+pub use result_record::{FailureOrigin, FileVersion, OutputCut, ResultRecord};
 pub use tool_image::{ShownImages, ToolImage, MAX_IMAGES, MAX_IMAGE_BASE64_BYTES};
 
 pub use conclusion::announces_unfinished_work;
@@ -321,6 +321,14 @@ impl ToolOutput {
     #[must_use]
     pub fn with_cut(mut self, cut: OutputCut) -> Self {
         self.record.get_or_insert_with(Box::default).cut = Some(cut);
+        self
+    }
+
+    /// Says the failure is not the task's own but comes from `origin`
+    /// ([`FailureOrigin`]), so a record of the result marks it for diagnosis.
+    #[must_use]
+    pub fn with_failure(mut self, origin: FailureOrigin) -> Self {
+        self.record.get_or_insert_with(Box::default).failure = Some(origin);
         self
     }
 

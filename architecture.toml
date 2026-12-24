@@ -108,6 +108,7 @@ sven-tools-document = "domain"
 sven-machines  = "machines"
 sven-harness-runtime = "machines"
 sven-executors = "machines"
+sven-diagnostics = "machines"
 
 # assembly
 sven-bootstrap = "assembly"

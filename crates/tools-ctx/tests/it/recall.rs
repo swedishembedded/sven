@@ -44,6 +44,7 @@ fn result_with(
         artifacts: Vec::new(),
         cut,
         file,
+        failure: None,
     }
 }
 

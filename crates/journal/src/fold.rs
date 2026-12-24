@@ -182,6 +182,7 @@ impl EventFold {
                 artifacts: Vec::new(),
                 cut: None,
                 file: None,
+                failure: None,
             }],
             SubagentUpdate::Finished { final_text } => {
                 let said = said(turn, final_text);
@@ -265,6 +266,7 @@ impl EventFold {
                     artifacts: artifacts.iter().map(|a| a.uri.clone()).collect(),
                     cut: record.cut,
                     file: record.file,
+                    failure: record.failure.filter(|_| *is_error),
                 }]
             }
             SessionEvent::Question {

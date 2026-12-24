@@ -346,6 +346,19 @@ that needs, and nothing of the transport:
   replaced whole, the new one locked before it is moved in, and the old one
   is kept beside it as `journal.<n>.diverged.jsonl`.
 
+## Flags and the diagnostic thread
+
+The journal marks what can show a defect of the system as `diagnostic_flag`
+entries (`refs` name the entries they are about): a tool failure that is the
+system's (`failure: system` on its `tool_result`), a session error, lost
+events, a refused command, a harness run that failed for a system reason
+(`SYSTEM_RUN_FAILURES`), a divergence from the server, and the person's
+`/report`. A failure that is the task's (a compile error, a non-zero exit) or
+an expected permission refusal is not flagged. While the conversation is idle
+a fork may analyse the flags into one report (`docs/guides/diagnostics.md`);
+its own turns go to the `diagnostics` thread, opened by a `thread_forked`
+entry, and flags on that thread are never analysed.
+
 ## Views are projections
 
 `chat(entries, thread)` gives the chat of a thread from the entries alone:

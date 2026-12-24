@@ -131,6 +131,12 @@ fn redaction_removes_secrets_and_keeps_the_rest() {
     }
     assert!(clean.contains("plain words") && clean.contains("key ") && clean.contains(" ok"));
     assert_eq!(redact("nothing to hide"), "nothing to hide");
+    let json = r#"{"observed":"the key is sk-abcdefghijklmnopqrstuvwxyz012345","n":1}"#;
+    assert_eq!(
+        redact(json),
+        r#"{"observed":"the key is [redacted]","n":1}"#,
+        "a key inside JSON is found and the JSON kept"
+    );
 }
 
 #[test]

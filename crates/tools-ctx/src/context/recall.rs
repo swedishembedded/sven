@@ -42,6 +42,19 @@ const MAX_LIMIT: usize = 500;
 /// Characters of an entry's first line shown in a listing.
 const PREVIEW_CHARS: usize = 100;
 
+/// What a recall that fails because the record is not what it should be
+/// says; a recall failure that says one of these is a defect of the system
+/// (DIA-1), not of the id the model asked for or of retention.
+const NO_RESULT: &str = "was made but no result of it was recorded";
+const UNREADABLE: &str = "the journal cannot be read";
+const DAMAGED: &str = "is damaged";
+
+fn is_defect(answer: &str) -> bool {
+    [NO_RESULT, UNREADABLE, DAMAGED]
+        .iter()
+        .any(|phrase| answer.contains(phrase))
+}
+
 /// Recall from one conversation's journal.
 #[derive(Clone)]
 pub struct JournalRecall {
@@ -102,6 +115,9 @@ impl JournalRecall {
         match self.resolve(id.trim(), call, expander) {
             Ok(Answer::Text(text)) => ToolOutput::ok(&call.id, text),
             Ok(Answer::Output(output)) => output,
+            Err(e) if is_defect(&e) => {
+                ToolOutput::err(&call.id, e).with_failure(sven_vocab::FailureOrigin::System)
+            }
             Err(e) => ToolOutput::err(&call.id, e),
         }
     }
@@ -189,8 +205,8 @@ impl JournalRecall {
                 .any(|e| matches!(&e.body, Body::ToolCall { call_id, .. } if call_id == id)) =>
             {
                 Err(format!(
-                    "not available: never captured: call {id} was made but no result of it was \
-                     recorded (the session ended before it finished)"
+                    "not available: never captured: call {id} {NO_RESULT} (the session ended \
+                     before it finished)"
                 ))
             }
             [] => Err(format!(
@@ -211,7 +227,7 @@ impl JournalRecall {
     fn entries(&self) -> Result<Vec<Entry>, String> {
         self.reader
             .entries()
-            .map_err(|e| format!("the journal cannot be read: {e}"))
+            .map_err(|e| format!("{UNREADABLE}: {e}"))
     }
 
     /// The text `content` stands for, or why it is not there.
@@ -223,7 +239,7 @@ impl JournalRecall {
                  {bytes} bytes) is no longer in the journal's store"
             )),
             Kept::Damaged { digest } => Err(format!(
-                "not available: the stored content (sha256 {digest}) is damaged: it no longer \
+                "not available: the stored content (sha256 {digest}) {DAMAGED}: it no longer \
                  matches its digest"
             )),
             Kept::Artifact { id, version } => Err(format!(

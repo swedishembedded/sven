@@ -39,6 +39,9 @@ pub use policy::{ApprovalPolicy, Permission, PermissionRequester};
 pub use search_hint::{no_match_hint, MAX_HINT_NAMES};
 pub use summary::{one_line_summary, SUMMARY_MAX_CHARS};
 pub use sven_hsm::ToolCapability;
+/// Where a failed result's failure comes from, when it is not the task's
+/// own ([`ToolOutput::with_failure`]).
+pub use sven_vocab::FailureOrigin;
 /// What a question gets when no person can answer it.
 pub use sven_vocab::NO_USER_ANSWER;
 pub use tool::{

@@ -112,6 +112,9 @@ pub struct Config {
     /// which authority, resolving which names. See
     /// `docs/guides/independent-agents.md`.
     pub network: NetworkConfig,
+    /// Whether the conversation's flagged entries are diagnosed while it is
+    /// idle, and what becomes of the report. See `docs/guides/diagnostics.md`.
+    pub diagnostics: sven_diagnostics::DiagnosticsConfig,
 }
 
 /// What a machine knows about reaching a provider beyond the configuration:

@@ -141,6 +141,13 @@ impl JournalReader {
         &self.conversation
     }
 
+    /// The conversation's directory: its journal, its payloads, and what is
+    /// kept beside them (a diagnostic report).
+    #[must_use]
+    pub fn dir(&self) -> PathBuf {
+        self.root.join(&self.conversation)
+    }
+
     fn payloads(&self) -> PathBuf {
         self.root.join(&self.conversation).join(PAYLOAD_DIR)
     }

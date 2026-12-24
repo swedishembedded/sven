@@ -98,6 +98,9 @@
       "unknown_work_tokens": 4,
       "write_surcharge_tokens": 7
     },
+    "diagnostics": {
+      "mode": "off"
+    },
     "knowledge": {
       "disclosure": "full"
     },

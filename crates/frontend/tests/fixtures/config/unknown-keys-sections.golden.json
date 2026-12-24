@@ -77,6 +77,9 @@
       "unknown_work_tokens": 6000,
       "write_surcharge_tokens": 1000
     },
+    "diagnostics": {
+      "mode": "off"
+    },
     "knowledge": {
       "disclosure": "deferred"
     },

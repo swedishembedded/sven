@@ -31,6 +31,8 @@ pub(super) enum Typed {
     Goal(GoalCommand),
     /// `/goal` alone: say how the goal stands.
     ShowGoal,
+    /// `/report [note]`: mark the conversation for diagnosis.
+    Report(String),
     /// A command used wrongly, or one that does not run here: say this back,
     /// send nothing.
     Usage(String),
@@ -49,8 +51,31 @@ pub(super) fn interpret(text: &str, project_root: &Path) -> Typed {
         SlashAction::Act(ImmediateAction::Compact) => Typed::Compact,
         SlashAction::Act(ImmediateAction::Goal(command)) => Typed::Goal(command),
         SlashAction::Act(ImmediateAction::ShowGoal) => Typed::ShowGoal,
+        SlashAction::Act(ImmediateAction::Report { note }) => Typed::Report(note),
         SlashAction::Act(ImmediateAction::Notice { text }) => Typed::Usage(text),
         _ => Typed::Usage(format!("/{name} cannot be run here.")),
+    }
+}
+
+/// Keeps the person's `/report` in the conversation's journal
+/// (`SessionController::report`), and starts its diagnosis at once when no
+/// turn runs (`working`); says what became of it.
+pub(super) async fn report(
+    controller: Option<&sven_frontend::SessionController>,
+    note: String,
+    working: bool,
+) -> String {
+    let Some(controller) = controller else {
+        return "Not reported: the conversation has not started yet.".to_string();
+    };
+    match controller.report(note).await {
+        Ok(()) => {
+            if !working {
+                controller.diagnose_now();
+            }
+            "Reported: it is kept with the conversation for diagnosis.".to_string()
+        }
+        Err(e) => format!("Not reported: {e}"),
     }
 }
 
@@ -99,6 +124,10 @@ mod tests {
         let project = project_with_command();
         assert_eq!(interpret("/clear", project.path()), Typed::Clear);
         assert_eq!(interpret("/compact", project.path()), Typed::Compact);
+        assert_eq!(
+            interpret("/report the recall failed", project.path()),
+            Typed::Report("the recall failed".into())
+        );
     }
 
     #[test]
@@ -141,6 +170,7 @@ mod tests {
             Typed::Compact => "compact".to_string(),
             Typed::Goal(command) => format!("goal {command:?}"),
             Typed::ShowGoal => "show goal".to_string(),
+            Typed::Report(note) => format!("report {note:?}"),
             Typed::Usage(text) => format!("reply {text:?}"),
         }
     }

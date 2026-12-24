@@ -473,10 +473,12 @@ impl EffectExecutor for ToolExecutor {
                             panicked = join_err.is_panic(),
                             "tool task did not return a result"
                         );
+                        // A tool that crashed is a defect of the system (DIA-1).
                         ToolOutput::err(
                             tool_call.id.clone(),
                             format!("tool '{name}' failed: {join_err}"),
                         )
+                        .with_failure(sven_vocab::FailureOrigin::System)
                     }
                     Err(_elapsed) => {
                         abort.abort();

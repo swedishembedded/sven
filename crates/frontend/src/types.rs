@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Shared types used by Sven frontends.
 
+use std::fmt;
 use std::path::PathBuf;
 
 use sven_model_drivers::ModelConfig;
@@ -95,3 +96,41 @@ pub struct SessionMeta {
     pub is_active: bool,
     pub depth: u16,
 }
+
+/// Why a message could not be sent.
+#[derive(Debug)]
+pub enum SubmitError {
+    /// The session could not be rebuilt for the mode or model asked for.
+    Rebuild(anyhow::Error),
+    /// The kernel's event queue is closed: the session is over.
+    QueueClosed,
+}
+
+impl fmt::Display for SubmitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Rebuild(e) => write!(f, "{e:#}"),
+            Self::QueueClosed => f.write_str("kernel queue closed"),
+        }
+    }
+}
+
+impl std::error::Error for SubmitError {}
+
+/// Why a request about the conversation (compact it, work toward a goal)
+/// could not be made.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RequestError {
+    /// The kernel's event queue is closed: the session is over.
+    QueueClosed,
+}
+
+impl fmt::Display for RequestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::QueueClosed => f.write_str("kernel queue closed"),
+        }
+    }
+}
+
+impl std::error::Error for RequestError {}

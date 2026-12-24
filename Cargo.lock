@@ -5043,6 +5043,7 @@ dependencies = [
  "sven-config",
  "sven-cost",
  "sven-decision",
+ "sven-diagnostics",
  "sven-document",
  "sven-executors",
  "sven-harness-runtime",
@@ -5243,6 +5244,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "sven-diagnostics"
+version = "9.1.1"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "hex",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sven-journal",
+ "sven-model",
+ "sven-model-mock",
+ "sven-roots",
+ "sven-sources",
+ "sven-turn",
+ "sven-vocab",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sven-document"
 version = "9.1.1"
 dependencies = [
@@ -5330,6 +5354,7 @@ dependencies = [
  "sven-commands",
  "sven-config",
  "sven-control",
+ "sven-diagnostics",
  "sven-executors",
  "sven-hsm",
  "sven-http",

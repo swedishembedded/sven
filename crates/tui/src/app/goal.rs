@@ -53,6 +53,20 @@ impl App {
         }
     }
 
+    /// `/report [note]`: the active session keeps the person's report for
+    /// diagnosis.
+    pub(crate) async fn report(&mut self, note: String) {
+        let Some(tx) = self.agent.tx.clone() else {
+            return;
+        };
+        let idle = !self.agent.busy;
+        if tx.send(AgentRequest::Report { note, idle }).await.is_err() {
+            self.agent.notice = Some("warning: the agent session has stopped".into());
+            return;
+        }
+        self.agent.notice = Some("reported: kept with the conversation for diagnosis".into());
+    }
+
     /// `/goal` alone: the goal the active session last reported.
     pub(crate) fn show_goal(&mut self) {
         let goal = self

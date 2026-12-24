@@ -16,7 +16,7 @@ use crate::{CommandContext, ParsedCommand, SlashCommand};
 /// The built-in commands a session driven from elsewhere (`sven rc`) can
 /// carry out whole: none needs a terminal, and none changes what the
 /// controlling side owns (the model is chosen there).
-pub const REMOTE_BUILTINS: &[&str] = &["clear", "compact", "goal"];
+pub const REMOTE_BUILTINS: &[&str] = &["clear", "compact", "goal", "report"];
 
 /// Central registry of all available slash commands.
 pub struct CommandRegistry {
@@ -38,6 +38,7 @@ impl CommandRegistry {
         reg.register(Arc::new(builtin::abort::AbortCommand));
         reg.register(Arc::new(builtin::clear::ClearCommand));
         reg.register(Arc::new(builtin::compact::CompactCommand));
+        reg.register(Arc::new(builtin::report::ReportCommand));
         reg.register(Arc::new(builtin::goal::GoalCommandHandler));
         reg.register(Arc::new(builtin::model::ModelCommand));
         reg.register(Arc::new(builtin::new::NewCommand));

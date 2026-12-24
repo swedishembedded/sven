@@ -257,7 +257,14 @@ impl Journal {
             shared
                 .file
                 .append_in(&thread, &self.writer, at, answer.as_deref(), vec![body])?;
-        Ok(written.remove(0))
+        let entry = written.remove(0);
+        self.append_flags(
+            &mut shared,
+            at,
+            answer.as_deref(),
+            std::slice::from_ref(&entry),
+        )?;
+        Ok(entry)
     }
 
     /// Appends facts another writer decided (a server's `journal_append`),
@@ -420,7 +427,33 @@ impl Journal {
                 bodies,
             )?);
         }
+        let flags = self.append_flags(&mut shared, at, answer.as_deref(), &written)?;
+        written.extend(flags);
         Ok(written)
+    }
+
+    /// Appends the flags that `written` call for (DIA-1,
+    /// [`crate::flag_for`]), each after them on its entry's thread.
+    fn append_flags(
+        &self,
+        shared: &mut Shared,
+        at: u64,
+        answer: Option<&str>,
+        written: &[Entry],
+    ) -> std::io::Result<Vec<Entry>> {
+        let mut flags = Vec::new();
+        for entry in written {
+            if let Some(flag) = crate::flags::flag_for(entry) {
+                flags.extend(shared.file.append_in(
+                    &entry.thread,
+                    &self.writer,
+                    at,
+                    answer,
+                    vec![flag],
+                )?);
+            }
+        }
+        Ok(flags)
     }
 
     /// Whether `event` adds anything to the journal or ends the answer its

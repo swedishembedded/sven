@@ -76,6 +76,10 @@ pub enum AgentRequest {
         command: sven_vocab::goal::GoalCommand,
         awaits_answer: bool,
     },
+    /// `/report [note]`: keep the person's report in the journal
+    /// (`SessionController::report`) and, when no turn runs (`idle`), start
+    /// its diagnosis now. A failure comes back as an `Error` event.
+    Report { note: String, idle: bool },
 }
 
 /// How a person's session is launched: what the command line says about the
@@ -357,6 +361,16 @@ pub(crate) async fn run_kernel_session_task(
                 Err(e) => {
                     end_with_error(&tx, e.to_string()).await;
                     break;
+                }
+            },
+
+            AgentRequest::Report { note, idle } => match session.report(note).await {
+                Ok(()) if idle => session.diagnose_now(),
+                Ok(()) => {}
+                Err(e) => {
+                    let _ = tx
+                        .send(AgentEvent::Error(format!("not reported: {e}")))
+                        .await;
                 }
             },
 

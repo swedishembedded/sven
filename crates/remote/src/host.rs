@@ -633,6 +633,10 @@ impl SessionActor {
                     self.reply(&text).await;
                     return;
                 }
+                slash::Typed::Report(note) => {
+                    let said = slash::report(self.controller.as_ref(), note, self.working);
+                    return self.reply(&said.await).await;
+                }
             }
         };
         let mut input = input;

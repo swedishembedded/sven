@@ -90,6 +90,7 @@ fn a_result_keeps_what_its_tool_cut_and_the_file_version_it_read() {
             bytes: 12,
             modified_ms: Some(7),
         }),
+        failure: None,
     };
     journal.record_event(&call("k1", "shell")).unwrap();
     journal

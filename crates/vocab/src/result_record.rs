@@ -8,7 +8,9 @@
 // email to info@swedishembedded.com.
 //! What a record of a tool result needs to know that the result's text does
 //! not say: whether the tool cut its output before sven got it, and which
-//! version of a file the output was read from (SL-SPEC-002 CTX-1, CTX-5).
+//! version of a file the output was read from (SL-SPEC-002 CTX-1, CTX-5),
+//! and whether its failure is a defect of the system rather than of the task
+//! (DIA-1).
 //!
 //! The tool that produced the result is the only party that knows either, so
 //! it attaches a [`ResultRecord`] to its output
@@ -29,13 +31,33 @@ pub struct ResultRecord {
     /// The file the output was read from, as it was then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<FileVersion>,
+    /// Where the failure of a failed result comes from, when the tool knows
+    /// it is not the task's own (a command exiting non-zero, a compile
+    /// error, a refused permission are the task's, and set nothing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailureOrigin>,
+}
+
+/// Where a failed tool result's failure comes from, when it is not the
+/// task's own. A record marks such a result for diagnosis (DIA-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureOrigin {
+    /// sven, a connector or a protocol between them failed: the tool could
+    /// not do what it was asked for reasons the task does not own (a
+    /// connector that does not answer, a publication that was not kept, a
+    /// tool that crashed, a recall of something that should be there).
+    System,
+    /// An origin a later release names.
+    #[serde(other)]
+    Unknown,
 }
 
 impl ResultRecord {
     /// Whether there is nothing to record.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.cut.is_none() && self.file.is_none()
+        self.cut.is_none() && self.file.is_none() && self.failure.is_none()
     }
 }
 

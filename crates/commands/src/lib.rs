@@ -130,6 +130,11 @@ pub enum ImmediateAction {
     Goal(sven_vocab::goal::GoalCommand),
     /// `/goal` alone: show the goal the surface last heard of.
     ShowGoal,
+    /// `/report [note]`: mark the conversation for diagnosis with the
+    /// person's note (`SessionController::report`).
+    Report {
+        note: String,
+    },
 }
 
 /// What `/mcp` does to a server.
