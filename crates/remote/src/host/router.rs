@@ -745,6 +745,67 @@ mod tests {
         ));
     }
 
+    /// What the router hands a session for a `send_input` with these trace
+    /// fields: the context its turn will be a child span of, if any.
+    async fn trace_routed(
+        traceparent: Option<&str>,
+        tracestate: Option<&str>,
+    ) -> Option<TraceContext> {
+        let (_dir, context, _uploaded) = test_context();
+        let (mailbox, mut received) = mailbox(false, Duration::ZERO);
+        let session_id = Uuid::new_v4();
+        let mut sessions = HashMap::from([(session_id, mailbox)]);
+        let input = ControlCommand::SendInput {
+            session_id,
+            text: "hello".into(),
+            answer_id: Some("a1".into()),
+            attachments: Vec::new(),
+            steer: false,
+            ask_every_tool: false,
+            ocr_model: None,
+            mentioned_connectors: Vec::new(),
+            traceparent: traceparent.map(str::to_string),
+            tracestate: tracestate.map(str::to_string),
+        };
+        route(input, &mut sessions, &context).await;
+        let Ok(SessionCommand::Input(input)) = received.try_recv() else {
+            panic!("the input is handed to its session whatever its trace");
+        };
+        input.trace
+    }
+
+    /// Spec: an input's `traceparent` and `tracestate` reach its session as
+    /// the context its turn is a child span of; one that is malformed starts
+    /// a trace of its own and never refuses the input; one that is absent
+    /// leaves the input as it was.
+    #[tokio::test]
+    async fn an_inputs_trace_context_reaches_its_session_and_a_bad_one_is_dropped() {
+        let parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        let carried = trace_routed(Some(parent), Some("vendor=1"))
+            .await
+            .expect("a valid context is carried");
+        assert_eq!(carried.trace_id(), "0af7651916cd43dd8448eb211c80319c");
+        assert_eq!(carried.span_id(), "b7ad6b7169203331");
+        assert_eq!(carried.tracestate(), Some("vendor=1"));
+        assert_ne!(
+            carried.child().span_id(),
+            carried.span_id(),
+            "the turn's own span is a new one under it"
+        );
+
+        assert!(trace_routed(Some("not-a-traceparent"), Some("vendor=1"))
+            .await
+            .is_none());
+        assert!(trace_routed(
+            Some("00-00000000000000000000000000000000-b7ad6b7169203331-01"),
+            None
+        )
+        .await
+        .is_none());
+        assert!(trace_routed(None, Some("vendor=1")).await.is_none());
+        assert!(trace_routed(None, None).await.is_none());
+    }
+
     fn live_mailbox() -> Mailbox {
         mailbox(true, Duration::ZERO).0
     }
