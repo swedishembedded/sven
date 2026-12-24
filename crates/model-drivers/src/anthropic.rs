@@ -359,7 +359,7 @@ impl sven_model::ModelProvider for AnthropicProvider {
             request_builder = request_builder.header("anthropic-beta", betas.join(","));
         }
 
-        let resp = request_builder
+        let resp = crate::trace_headers::traced(request_builder, req.trace.as_ref())
             .json(&body)
             .send()
             .await

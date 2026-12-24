@@ -108,6 +108,9 @@ pub struct AgentRuntimeContext {
     /// [`sven_tool_api::subagent_slots`]); `None`: no limit beyond the
     /// session's own policy.
     pub subagent_slots: Option<std::sync::Arc<sven_tool_api::subagent_slots::SubagentSlots>>,
+    /// The session's trace: the surface opens each turn on it, and the
+    /// `task` tool starts its sub-agents under the turn's trace.
+    pub trace: crate::trace::TurnTrace,
     /// The document processing budget every session of the host shares,
     /// when the host keeps one (`sven rc`,
     /// [`sven_tool_api::document_budget`]); `None`: no limit.

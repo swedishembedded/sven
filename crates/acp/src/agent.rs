@@ -58,7 +58,8 @@ use sven_bootstrap::{Config, RuntimeContext};
 use sven_frontend::{Gates, SessionController, SessionOptions, SessionSpec};
 use sven_hsm::ToolCapability;
 use sven_machines::AgentEvent;
-use sven_vocab::{AgentMode, ApprovalMode};
+use sven_turn::trace::{Outcome, TurnTrace};
+use sven_vocab::{AgentMode, ApprovalMode, TraceContext};
 
 /// `_meta` key under which a permission request names the capability the call
 /// exercises, as the agent's kernel classed it (`"WriteFile"`, ...). A `task`
@@ -66,6 +67,7 @@ use sven_vocab::{AgentMode, ApprovalMode};
 pub use sven_bootstrap::task_tool::CAPABILITY_META_KEY;
 
 use crate::bridge::agent_event_to_session_update;
+use crate::turn_report::{budget_stop_reason, spent_meta, TurnUsage};
 
 const SVEN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -196,46 +198,6 @@ impl AcpPermissionRequester {
     }
 }
 
-// ─── Turn usage ───────────────────────────────────────────────────────────────
-
-/// The tokens a prompt turn used, summed from its `TokenUsage` events.
-#[derive(Default, Debug, PartialEq, Eq)]
-struct TurnUsage {
-    input: u64,
-    output: u64,
-}
-
-impl TurnUsage {
-    fn add(&mut self, event: &AgentEvent) {
-        if let AgentEvent::TokenUsage { input, output, .. } = event {
-            self.input += u64::from(*input);
-            self.output += u64::from(*output);
-        }
-    }
-
-    fn into_acp(self) -> agent_client_protocol::Usage {
-        agent_client_protocol::Usage::new(self.input + self.output, self.input, self.output)
-    }
-}
-
-/// The ACP stop reason of a turn the run budget ended.
-fn budget_stop_reason(bound: sven_model_drivers::run_budget::Bound) -> StopReason {
-    match bound {
-        sven_model_drivers::run_budget::Bound::Turns => StopReason::MaxTurnRequests,
-        sven_model_drivers::run_budget::Bound::CompletionTokens => StopReason::MaxTokens,
-    }
-}
-
-/// The response metadata that reports what a turn spent of the run budget.
-fn spent_meta(spent: sven_model_drivers::run_budget::Spent) -> agent_client_protocol::Meta {
-    let mut meta = agent_client_protocol::Meta::new();
-    meta.insert(
-        sven_model_drivers::run_budget::SPENT_META_KEY.to_string(),
-        serde_json::to_value(spent).unwrap_or_default(),
-    );
-    meta
-}
-
 // ─── Session entry ────────────────────────────────────────────────────────────
 
 /// Per-session state stored inside [`SvenAcpAgent`].
@@ -257,6 +219,10 @@ struct SessionEntry {
     event_rx: tokio::sync::Mutex<mpsc::Receiver<AgentEvent>>,
     /// Cancellation sender; replaced on each new prompt turn.
     cancel_tx: tokio::sync::Mutex<Option<oneshot::Sender<()>>>,
+    /// The session's trace: each prompt opens its turn on it (under the
+    /// context the client sent in the prompt's `_meta`, if any), and the
+    /// session's model requests and sub-agents are stages of that turn.
+    trace: TurnTrace,
 }
 
 impl SessionEntry {
@@ -339,6 +305,7 @@ impl SvenAcpAgent {
         cwd: &std::path::Path,
         mode: AgentMode,
         event_tx: mpsc::Sender<AgentEvent>,
+        trace: TurnTrace,
     ) -> AcpResult<SessionController> {
         let requester = Arc::new(AcpPermissionRequester {
             session_id: session_id.to_string(),
@@ -348,6 +315,7 @@ impl SvenAcpAgent {
         let mut runtime = RuntimeContext::auto_detect();
         runtime.project_root = Some(cwd.to_path_buf());
         runtime.memory_stores = self.memory_stores.clone();
+        runtime.trace = trace;
         let mut options = SessionOptions::new(Arc::clone(&self.config), runtime, event_tx);
         options.approval = self.approval;
         options.gates = Gates::Host(gate_responder(Arc::clone(&requester)));
@@ -449,109 +417,13 @@ impl SvenAcpAgent {
 
     /// Clone the session `Arc` out of the `RefCell` without holding a borrow
     /// across an `.await` point.
-    fn get_session(&self, session_id: &str) -> Option<Arc<SessionEntry>> {
-        self.sessions.borrow().get(session_id).cloned()
-    }
-
-    /// Send one `session/update` notification to the client via the background
-    /// task.  Waits for the notification to be dispatched, but gives up after
-    /// [`NOTIFY_ACK_TIMEOUT`] to avoid stalling `prompt()` when the IDE stops
-    /// draining stdout.
-    async fn send_notification(&self, notification: SessionNotification) {
-        let (ack_tx, ack_rx) = oneshot::channel();
-        if self
-            .conn_tx
-            .send(ConnMessage::SessionUpdate(notification, ack_tx))
-            .is_ok()
-        {
-            let _ = tokio::time::timeout(NOTIFY_ACK_TIMEOUT, ack_rx).await;
-        }
-    }
-}
-
-// ─── ACP Agent trait implementation ──────────────────────────────────────────
-
-/// The mode a parent asked its sub-agent's session to be built in, `Agent`
-/// when it named none. A name that is not a mode is refused: building the
-/// session in another mode would hold the child to a different policy than
-/// its parent decided.
-fn requested_mode(meta: Option<&agent_client_protocol::Meta>) -> AcpResult<AgentMode> {
-    let Some(name) = meta.and_then(|m| m.get(SESSION_MODE_META_KEY)) else {
-        return Ok(AgentMode::Agent);
-    };
-    name.as_str()
-        .and_then(|name| AgentMode::parse(name).ok())
-        .ok_or_else(|| {
-            Error::invalid_params().data(format!("{SESSION_MODE_META_KEY} is not a mode: {name}"))
-        })
-}
-
-#[async_trait::async_trait(?Send)]
-impl agent_client_protocol::Agent for SvenAcpAgent {
-    async fn initialize(&self, args: InitializeRequest) -> AcpResult<InitializeResponse> {
-        debug!(
-            "ACP initialize: protocol_version={:?}",
-            args.protocol_version
-        );
-        let caps = AgentCapabilities::new()
-            .prompt_capabilities(PromptCapabilities::new().embedded_context(true).image(true));
-        Ok(InitializeResponse::new(args.protocol_version)
-            .agent_capabilities(caps)
-            .agent_info(
-                agent_client_protocol::Implementation::new("sven", SVEN_VERSION)
-                    .title("Sven AI Coding Agent".to_string()),
-            ))
-    }
-
-    async fn authenticate(&self, _args: AuthenticateRequest) -> AcpResult<AuthenticateResponse> {
-        Ok(AuthenticateResponse::new())
-    }
-
-    async fn new_session(&self, args: NewSessionRequest) -> AcpResult<NewSessionResponse> {
-        debug!("ACP new_session: cwd={:?}", args.cwd);
-
-        let session_id = uuid::Uuid::new_v4().to_string();
-        let mode = requested_mode(args.meta.as_ref())?;
-
-        // The event receiver is drained one turn at a time by `prompt`; every
-        // build of the session (a model switch rebuilds it) sends into it.
-        let (event_tx, event_rx) = mpsc::channel::<AgentEvent>(256);
-        let session = self
-            .open_session(&session_id, &args.cwd, mode, event_tx)
-            .await?;
-
-        let entry = Arc::new(SessionEntry {
-            session: tokio::sync::Mutex::new(session),
-            switched_model: std::sync::Mutex::new(None),
-            turns_in_flight: AtomicUsize::new(0),
-            event_rx: tokio::sync::Mutex::new(event_rx),
-            cancel_tx: tokio::sync::Mutex::new(None),
-        });
-
-        self.sessions.borrow_mut().insert(session_id.clone(), entry);
-
-        let mut response = NewSessionResponse::new(session_id);
-        if args
-            .meta
-            .as_ref()
-            .is_some_and(|m| m.contains_key(SESSION_MODE_META_KEY))
-        {
-            response.meta = Some(
-                [(SESSION_MODE_META_KEY.to_string(), mode.to_string().into())]
-                    .into_iter()
-                    .collect(),
-            );
-        }
-        Ok(response)
-    }
-
-    async fn prompt(&self, args: PromptRequest) -> AcpResult<PromptResponse> {
+    /// The turn a prompt starts on `entry`, from its message to its answer.
+    async fn run_turn(
+        &self,
+        args: PromptRequest,
+        entry: &Arc<SessionEntry>,
+    ) -> AcpResult<PromptResponse> {
         let session_id = args.session_id.to_string();
-        debug!("ACP prompt: session={session_id}");
-
-        let entry = self
-            .get_session(&session_id)
-            .ok_or_else(Error::invalid_params)?;
 
         // The prompt's text, and its images as the model's own input (a
         // `task` parent hands its sub-agent the pictures it is to look at).
@@ -605,7 +477,7 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
                 .is_some()
             {
                 let spec = entry.next_spec(&session);
-                self.rebuild_session(&entry, &mut session, spec).await?;
+                self.rebuild_session(entry, &mut session, spec).await?;
             }
             // A `/goal` line is the session's goal command, read as the
             // terminal reads it; the turn it starts streams like any other.
@@ -700,7 +572,7 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
                         }
                         other => {
                             used.add(&other);
-                            self.note_turn_event(&entry, &other);
+                            self.note_turn_event(entry, &other);
                             // Non-terminal events are forwarded when they
                             // have an ACP equivalent; the loop keeps draining
                             // until a terminal `TurnComplete`/`Aborted`/
@@ -734,6 +606,133 @@ impl agent_client_protocol::Agent for SvenAcpAgent {
             Some((budget, before)) => response.meta(spent_meta(budget.spent().since(before))),
             None => response,
         })
+    }
+
+    /// Test seam: the stage records of `session_id`'s trace.
+    #[cfg(test)]
+    pub(crate) fn stage_records(&self, session_id: &str) -> Vec<sven_turn::trace::StageRecord> {
+        self.get_session(session_id)
+            .map(|entry| entry.trace.records())
+            .unwrap_or_default()
+    }
+
+    fn get_session(&self, session_id: &str) -> Option<Arc<SessionEntry>> {
+        self.sessions.borrow().get(session_id).cloned()
+    }
+
+    /// Send one `session/update` notification to the client via the background
+    /// task.  Waits for the notification to be dispatched, but gives up after
+    /// [`NOTIFY_ACK_TIMEOUT`] to avoid stalling `prompt()` when the IDE stops
+    /// draining stdout.
+    async fn send_notification(&self, notification: SessionNotification) {
+        let (ack_tx, ack_rx) = oneshot::channel();
+        if self
+            .conn_tx
+            .send(ConnMessage::SessionUpdate(notification, ack_tx))
+            .is_ok()
+        {
+            let _ = tokio::time::timeout(NOTIFY_ACK_TIMEOUT, ack_rx).await;
+        }
+    }
+}
+
+// ─── ACP Agent trait implementation ──────────────────────────────────────────
+
+/// The mode a parent asked its sub-agent's session to be built in, `Agent`
+/// when it named none. A name that is not a mode is refused: building the
+/// session in another mode would hold the child to a different policy than
+/// its parent decided.
+fn requested_mode(meta: Option<&agent_client_protocol::Meta>) -> AcpResult<AgentMode> {
+    let Some(name) = meta.and_then(|m| m.get(SESSION_MODE_META_KEY)) else {
+        return Ok(AgentMode::Agent);
+    };
+    name.as_str()
+        .and_then(|name| AgentMode::parse(name).ok())
+        .ok_or_else(|| {
+            Error::invalid_params().data(format!("{SESSION_MODE_META_KEY} is not a mode: {name}"))
+        })
+}
+
+#[async_trait::async_trait(?Send)]
+impl agent_client_protocol::Agent for SvenAcpAgent {
+    async fn initialize(&self, args: InitializeRequest) -> AcpResult<InitializeResponse> {
+        debug!(
+            "ACP initialize: protocol_version={:?}",
+            args.protocol_version
+        );
+        let caps = AgentCapabilities::new()
+            .prompt_capabilities(PromptCapabilities::new().embedded_context(true).image(true));
+        Ok(InitializeResponse::new(args.protocol_version)
+            .agent_capabilities(caps)
+            .agent_info(
+                agent_client_protocol::Implementation::new("sven", SVEN_VERSION)
+                    .title("Sven AI Coding Agent".to_string()),
+            ))
+    }
+
+    async fn authenticate(&self, _args: AuthenticateRequest) -> AcpResult<AuthenticateResponse> {
+        Ok(AuthenticateResponse::new())
+    }
+
+    async fn new_session(&self, args: NewSessionRequest) -> AcpResult<NewSessionResponse> {
+        debug!("ACP new_session: cwd={:?}", args.cwd);
+
+        let session_id = uuid::Uuid::new_v4().to_string();
+        let mode = requested_mode(args.meta.as_ref())?;
+
+        // The event receiver is drained one turn at a time by `prompt`; every
+        // build of the session (a model switch rebuilds it) sends into it.
+        let (event_tx, event_rx) = mpsc::channel::<AgentEvent>(256);
+        let trace = TurnTrace::default();
+        let session = self
+            .open_session(&session_id, &args.cwd, mode, event_tx, trace.clone())
+            .await?;
+
+        let entry = Arc::new(SessionEntry {
+            session: tokio::sync::Mutex::new(session),
+            switched_model: std::sync::Mutex::new(None),
+            turns_in_flight: AtomicUsize::new(0),
+            event_rx: tokio::sync::Mutex::new(event_rx),
+            cancel_tx: tokio::sync::Mutex::new(None),
+            trace,
+        });
+
+        self.sessions.borrow_mut().insert(session_id.clone(), entry);
+
+        let mut response = NewSessionResponse::new(session_id);
+        if args
+            .meta
+            .as_ref()
+            .is_some_and(|m| m.contains_key(SESSION_MODE_META_KEY))
+        {
+            response.meta = Some(
+                [(SESSION_MODE_META_KEY.to_string(), mode.to_string().into())]
+                    .into_iter()
+                    .collect(),
+            );
+        }
+        Ok(response)
+    }
+
+    /// A prompt is a turn of the session's trace: a child span of the context
+    /// the client sent in the prompt's `_meta` (`traceparent`, `tracestate`),
+    /// or a new trace when it sent none or one that is not valid.
+    async fn prompt(&self, args: PromptRequest) -> AcpResult<PromptResponse> {
+        let session_id = args.session_id.to_string();
+        debug!("ACP prompt: session={session_id}");
+
+        let entry = self
+            .get_session(&session_id)
+            .ok_or_else(Error::invalid_params)?;
+        let caller = args.meta.as_ref().and_then(TraceContext::from_meta);
+        let turn = entry.trace.open_turn(caller.as_ref());
+        let result = self.run_turn(args, &entry).await;
+        turn.finish(match &result {
+            Ok(response) if response.stop_reason == StopReason::Cancelled => Outcome::Cancelled,
+            Ok(_) => Outcome::Ok,
+            Err(_) => Outcome::Error,
+        });
+        result
     }
 
     /// `session/set_mode`, served for editors of the previous release, which

@@ -315,7 +315,7 @@ pub(crate) async fn run_kernel_session_task(
             AgentRequest::GenerateTitle { user_text } => {
                 let title_model = session.side_model();
                 let event_tx = tx.clone();
-                let limits = title_limits;
+                let limits = title_limits.clone();
                 tokio::spawn(async move {
                     let title = match title_model {
                         Ok(model) => generate_title(model.as_ref(), &user_text, limits).await,

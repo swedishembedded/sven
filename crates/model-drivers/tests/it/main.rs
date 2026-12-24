@@ -26,6 +26,7 @@ mod response_format_wire;
 mod sampling_wire;
 mod sse_framing;
 mod tool_choice_wire;
+mod trace_wire;
 mod transcription_wire;
 mod user_agent_wire;
 mod wire_format_tests;

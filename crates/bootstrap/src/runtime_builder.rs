@@ -829,6 +829,7 @@ impl RuntimeBuilder {
                 time_budget: self.runtime_ctx.time_budget,
                 usage_gate: self.runtime_ctx.usage_gate.clone(),
                 mentioned_tools: runtime.mentioned_tools.clone(),
+                trace: self.runtime_ctx.trace.clone(),
             },
         );
 

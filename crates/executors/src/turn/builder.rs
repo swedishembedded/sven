@@ -60,6 +60,7 @@ impl TurnExecutor {
             compaction: CompactionConfig::default(),
             cache_totals: Arc::new(Mutex::new(HashMap::new())),
             limits: sven_turn::TurnLimits::default(),
+            trace: sven_turn::trace::TurnTrace::default(),
         }
     }
 
@@ -101,6 +102,14 @@ impl TurnExecutor {
     #[must_use]
     pub fn with_turn_limits(mut self, limits: sven_turn::TurnLimits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    /// Records each model request as a stage of `trace`'s turn and sends the
+    /// stage's trace context to the model server.
+    #[must_use]
+    pub fn with_trace(mut self, trace: sven_turn::trace::TurnTrace) -> Self {
+        self.trace = trace;
         self
     }
 

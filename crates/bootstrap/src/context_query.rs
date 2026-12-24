@@ -142,7 +142,7 @@ impl ModelSubQueryRunner {
             ..Default::default()
         };
 
-        sven_turn::complete_text(self.provider.as_ref(), req, self.limits)
+        sven_turn::complete_text(self.provider.as_ref(), req, self.limits.clone())
             .await
             .map_err(|e| format!("sub-query failed: {e:#}"))
     }

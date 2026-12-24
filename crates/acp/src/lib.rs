@@ -19,6 +19,7 @@ pub mod cli;
 
 mod agent;
 pub mod front;
+mod turn_report;
 
 use std::sync::Arc;
 
@@ -32,6 +33,9 @@ use tracing::debug;
 use sven_bootstrap::Config;
 
 use agent::{ConnMessage, SvenAcpAgent};
+
+#[cfg(test)]
+mod agent_trace_tests;
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 

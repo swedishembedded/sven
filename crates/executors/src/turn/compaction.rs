@@ -10,6 +10,7 @@ use sven_hsm::{
 };
 use sven_kernel::EventSink;
 use sven_model::Message;
+use sven_turn::trace::{Outcome, Stage};
 use sven_turn::{apply_summary, plan_fork, stream_turn, ForkPlan};
 use sven_vocab::CompactionRecord;
 use tokio::sync::mpsc;
@@ -618,7 +619,7 @@ impl TurnExecutor {
             // `None`, never a huge number, because the cap is also sent as
             // the request's reasoning budget, which a server refuses out of
             // its range (brain: at most 262144).
-            let mut limits = self.limits;
+            let mut limits = self.limits.clone();
             limits.thinking.max_thinking_tokens = None;
             limits.enable_thinking = thinking;
             limits.tool_choice = sven_model::ToolChoice::None;
@@ -627,6 +628,8 @@ impl TurnExecutor {
             // the observation plane as if the agent had said them.
             let (tx, mut rx) = mpsc::channel::<UiEvent>(256);
             let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+            let span = self.trace.open(Stage::ModelRequest);
+            limits.trace = span.context().cloned();
             let result = stream_turn(
                 model,
                 plan.request.clone(),
@@ -638,6 +641,7 @@ impl TurnExecutor {
                 &tx,
             )
             .await;
+            span.finish(Outcome::of(&result));
             drop(tx);
             let _ = drain.await;
 

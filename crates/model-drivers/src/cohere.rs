@@ -252,14 +252,14 @@ impl sven_model::ModelProvider for CohereProvider {
         debug!(model = %self.model, "sending Cohere request");
 
         let url = format!("{}/v2/chat", self.base_url.trim_end_matches('/'));
-        let resp = self
-            .client
-            .post(&url)
-            .bearer_auth(key)
-            .json(&body)
-            .send()
-            .await
-            .context("Cohere request failed")?;
+        let resp = crate::trace_headers::traced(
+            self.client.post(&url).bearer_auth(key),
+            req.trace.as_ref(),
+        )
+        .json(&body)
+        .send()
+        .await
+        .context("Cohere request failed")?;
 
         if !resp.status().is_success() {
             let status = resp.status();

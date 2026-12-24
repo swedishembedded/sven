@@ -298,6 +298,31 @@ Besides `session/cancel`, which stops the whole turn, the server takes one exten
 
 sven sends it itself when it runs another sven as a sub-agent: each of the child's calls can be stopped from the parent, the terminal or the web, as the parent's own are.
 
+## Trace context
+
+A client that traces its requests puts the W3C Trace Context in the `_meta`
+object of `session/prompt`: `"traceparent"` (`00-<trace id>-<span id>-<flags>`)
+and optionally `"tracestate"`. Both are plain `_meta` keys; no standard field
+or message changes, and a client or agent that does not know them ignores
+them.
+
+The prompt is then a turn of that trace: sven records it as a child span, and
+each request it makes to the model server inside the turn is a child span
+again, sent as the `traceparent` (and `tracestate`) header of the HTTP request
+(the OpenAI-compatible, Anthropic, Google and Cohere drivers; not Bedrock or
+brain over D-Bus). A prompt without a context, or with one that is not valid
+(a malformed or all-zero `traceparent`), is served exactly as before and starts
+a trace of its own. A `tracestate` longer than 512 bytes, or holding anything
+but printable ASCII, is dropped; the trace is kept. The context identifies, it
+never authorizes.
+
+Each finished stage of a turn (`turn`, `model_request`) is one `tracing` event
+on the `sven::trace` target with the fields `trace_id`, `span_id`,
+`parent_span_id`, `stage`, `start_unix_ms`, `duration_ms` and `outcome`
+(`ok`, `error`, `cancelled`), and one entry in the session's bounded record
+log (256 records, the dropped ones counted). Records hold identifiers, times
+and these fixed names only: never a prompt, a path or other content.
+
 ## Concurrency model
 
 The ACP trait requires `?Send` futures, so the entire server runs inside a `tokio::task::LocalSet`.  Session state is held in a `RefCell<HashMap<...>>` (safe because `LocalSet` is single-threaded).  Each session's `AgentEvent` receiver is wrapped in a `tokio::sync::Mutex` so two prompts cannot drain the same session concurrently, and cancellation is implemented via a `oneshot` channel stored inside the session entry.

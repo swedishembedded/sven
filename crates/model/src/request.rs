@@ -175,4 +175,11 @@ pub struct CompletionRequest {
     /// never sent to a provider. `None` when nothing described the request.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest: Option<PromptManifest>,
+    /// The trace context this request is sent under (its own span, a child of
+    /// the turn's). HTTP drivers send it as `traceparent` and `tracestate`.
+    ///
+    /// For correlation only: never serialized, so a recorded request does not
+    /// tie a trace id to the prompt it holds.
+    #[serde(skip)]
+    pub trace: Option<sven_vocab::TraceContext>,
 }

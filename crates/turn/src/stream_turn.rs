@@ -84,7 +84,7 @@ pub struct Decoding {
 }
 
 /// Limits on one streamed model turn.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TurnLimits {
     /// Bounds a runaway reasoning loop - see [`ThinkingBudget`].
     pub thinking: ThinkingBudget,
@@ -117,6 +117,9 @@ pub struct TurnLimits {
     pub top_logprobs: Option<u32>,
     /// With `want_logprobs`: the sampler support size to ask for and record; a response without it fails the turn.
     pub sampler_support: Option<u32>,
+    /// The trace context of the request this turn makes (its own span): sent
+    /// to the model server as `traceparent`/`tracestate`. `None` sends none.
+    pub trace: Option<sven_vocab::TraceContext>,
 }
 
 impl Default for TurnLimits {
@@ -139,6 +142,7 @@ impl From<ThinkingBudget> for TurnLimits {
             want_logprobs: false,
             top_logprobs: None,
             sampler_support: None,
+            trace: None,
         }
     }
 }
@@ -349,6 +353,7 @@ pub async fn stream_turn_attributed(
         top_logprobs: limits.top_logprobs,
         sampler_support: limits.sampler_support,
         manifest,
+        trace: limits.trace.clone(),
     };
 
     let mut ledger = LedgerRecorder::start(&req).asking(model.model_name());

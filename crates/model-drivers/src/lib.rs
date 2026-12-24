@@ -52,6 +52,7 @@ pub mod server_text;
 mod sse;
 pub mod sven_service;
 mod thinking;
+mod trace_headers;
 #[cfg(not(target_arch = "wasm32"))]
 mod transcription;
 #[cfg(not(target_arch = "wasm32"))]

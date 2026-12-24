@@ -654,7 +654,7 @@ impl sven_model::ModelProvider for OpenAICompatProvider {
             } else {
                 self.client.post(&self.chat_url).json(body)
             };
-            http_req = self.authed(http_req);
+            http_req = crate::trace_headers::traced(self.authed(http_req), req.trace.as_ref());
             for (name, val) in &self.extra_headers {
                 http_req = http_req.header(name.as_str(), val.as_str());
             }

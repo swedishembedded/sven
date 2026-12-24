@@ -174,14 +174,14 @@ impl sven_model::ModelProvider for GoogleProvider {
 
         debug!(model = %self.model, "sending Google Gemini request");
 
-        let resp = self
-            .client
-            .post(&url)
-            .header("x-goog-api-key", key)
-            .json(&body)
-            .send()
-            .await
-            .context("Google Gemini request failed")?;
+        let resp = crate::trace_headers::traced(
+            self.client.post(&url).header("x-goog-api-key", key),
+            req.trace.as_ref(),
+        )
+        .json(&body)
+        .send()
+        .await
+        .context("Google Gemini request failed")?;
 
         if !resp.status().is_success() {
             let status = resp.status();

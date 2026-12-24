@@ -10,6 +10,7 @@
 
 use sven_hsm::{ObservationSink, UiEvent};
 use sven_model::{Message, ModelProvider, PromptSections, ResponseFormat, ToolSchema};
+use sven_turn::trace::{Outcome, Stage, TurnTrace};
 use sven_turn::{stream_turn_attributed, StreamedTurn, TurnLimits};
 use tokio::sync::mpsc;
 
@@ -51,10 +52,16 @@ impl Request {
     async fn stream(
         self,
         model: &dyn ModelProvider,
-        limits: TurnLimits,
+        limits: &TurnLimits,
+        trace: &TurnTrace,
         tx: &mpsc::Sender<UiEvent>,
     ) -> anyhow::Result<StreamedTurn> {
-        stream_turn_attributed(
+        let span = trace.open(Stage::ModelRequest);
+        let limits = TurnLimits {
+            trace: span.context().cloned(),
+            ..limits.clone()
+        };
+        let result = stream_turn_attributed(
             model,
             self.messages,
             self.tools,
@@ -65,7 +72,9 @@ impl Request {
             self.system_sections.as_ref(),
             tx,
         )
-        .await
+        .await;
+        span.finish(Outcome::of(&result));
+        result
     }
 
     /// [`stream_turn`], and when the server rejects the request because the
@@ -76,7 +85,8 @@ impl Request {
     pub(super) async fn stream_retrying_overflow(
         self,
         model: &dyn ModelProvider,
-        limits: TurnLimits,
+        limits: &TurnLimits,
+        trace: &TurnTrace,
         tx: &mpsc::Sender<UiEvent>,
         obs: &ObservationSink,
     ) -> anyhow::Result<StreamedTurn> {
@@ -88,7 +98,7 @@ impl Request {
             output_limit: self.output_limit,
             system_sections: self.system_sections.clone(),
         };
-        match self.stream(model, limits, tx).await {
+        match self.stream(model, limits, trace, tx).await {
             Err(e) if sven_model::budget::is_context_overflow(&format!("{e:#}")) => {
                 let lowered = overshoot_tokens(&format!("{e:#}"))
                     .zip(again.output_limit.tokens)
@@ -106,7 +116,7 @@ impl Request {
                     output_limit: Some(out).into(),
                     ..again
                 }
-                .stream(model, limits, tx)
+                .stream(model, limits, trace, tx)
                 .await
             }
             other => other,

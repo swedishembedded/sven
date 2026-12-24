@@ -169,6 +169,8 @@ pub(crate) struct ExecutorParts {
     pub usage_gate: Option<Arc<dyn sven_executors::UsageGate>>,
     /// Where the host leaves the tools a person named, for the turn executor.
     pub mentioned_tools: Option<sven_tool_registry::MentionedTools>,
+    /// The session's trace: each model request is a stage of its turn.
+    pub trace: sven_turn::trace::TurnTrace,
 }
 
 /// A caller-supplied executor replaces the default composite wholesale;
@@ -202,6 +204,7 @@ pub(crate) fn compose(
     )
     .with_no_tools(parts.no_tools)
     .with_mentions(parts.mentioned_tools)
+    .with_trace(parts.trace)
     .with_compaction_config(parts.config.agent.compaction())
     .with_turn_limits(
         parts

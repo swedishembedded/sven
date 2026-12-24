@@ -148,6 +148,9 @@ pub struct TurnExecutor {
     /// Limits forwarded to every `stream_turn` call (main turn and
     /// compaction turn alike). See [`Self::with_turn_limits`].
     limits: sven_turn::TurnLimits,
+    /// The session's trace: each request this executor makes is a stage of
+    /// the turn in flight, and carries its context to the model server.
+    trace: sven_turn::trace::TurnTrace,
     /// What the session was already warned about, so each warning is said
     /// once however many turns it applies to.
     warned: notices::Warned,
@@ -435,7 +438,7 @@ impl EffectExecutor for TurnExecutor {
         // when the window isn't known - see
         // `sven_model::budget::effective_input_budget`'s doc comment.
         let context_window = model.catalog_context_window();
-        let limits = self.limits.with_turn_decoding(&req.decoding);
+        let limits = self.limits.clone().with_turn_decoding(&req.decoding);
         let offering_tools = !tool_schemas.is_empty();
         let warned = &mut self.warned;
         notices::warn_before_request(warned, model.as_ref(), offering_tools, &limits, obs);
@@ -705,7 +708,7 @@ impl EffectExecutor for TurnExecutor {
                 output_limit,
                 system_sections,
             }
-            .stream_retrying_overflow(model.as_ref(), limits, &tx, obs) => r,
+            .stream_retrying_overflow(model.as_ref(), &limits, &self.trace, &tx, obs) => r,
         };
 
         // The request ended here, whatever its outcome: what follows handles

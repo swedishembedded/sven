@@ -31,6 +31,7 @@ mod request_images;
 mod sampled_checks;
 mod time_budget;
 mod tool_slots;
+pub mod trace;
 
 mod prompt_composer;
 pub mod prompts;
