@@ -3065,4 +3065,5 @@ responses:
     mod journal_upload;
     mod log_content;
     mod loop_commands;
+    mod loop_person;
 }

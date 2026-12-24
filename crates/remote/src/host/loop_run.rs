@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use sven_control::ControlEvent;
 use sven_journal::{Body, EventFold, Journal, RunConclusion};
 use sven_sdk::{CancelToken, Harness, HarnessCheckpoint, HarnessRun, HarnessSteering, RunOptions};
-use sven_vocab::SessionEvent;
+use sven_vocab::{HarnessEvent, SessionEvent};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -41,6 +41,8 @@ struct Shared {
     status: Status,
     /// The step execution and attempt running.
     position: Option<(String, u64)>,
+    /// The person gate the run waits at.
+    waiting: Option<String>,
     checkpoint: Option<HarnessCheckpoint>,
 }
 
@@ -94,6 +96,7 @@ impl LoopRun {
             shared: Arc::new(Mutex::new(Shared {
                 status: Status::Running,
                 position: None,
+                waiting: None,
                 checkpoint: None,
             })),
             cancel: CancelToken::new(),
@@ -198,6 +201,7 @@ impl LoopRun {
             {
                 let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
                 shared.position = None;
+                shared.waiting = None;
                 if paused {
                     shared.status = Status::Paused;
                     shared.checkpoint = checkpoint;
@@ -297,6 +301,37 @@ impl LoopRun {
     pub(super) fn steer(&self, text: &str) -> bool {
         self.steering.steer(text)
     }
+
+    /// The person gate the run waits at, while it runs.
+    pub(super) fn waiting_gate(&self) -> Option<String> {
+        let shared = self.shared();
+        (shared.status == Status::Running)
+            .then(|| shared.waiting.clone())
+            .flatten()
+    }
+
+    /// Hands a person's answer at `gate` to the run.
+    pub(super) fn answer(&self, gate: &str, answer: &sven_vocab::PersonAnswer) -> bool {
+        self.steering.answer(gate, answer)
+    }
+
+    /// Hands a person's control of the goal of step execution `step` (a
+    /// compiled step id) to the run: the goal of the task the step belongs
+    /// to, as the plan's source map names it. `false` for a step of no task.
+    pub(super) fn goal(
+        &self,
+        step: &str,
+        control: &sven_vocab::GoalControl,
+        by: Option<&str>,
+    ) -> bool {
+        let task = self
+            .harness
+            .plan()
+            .source_map
+            .get(step)
+            .and_then(|origin| origin.task.as_deref());
+        task.is_some_and(|task| self.steering.goal(task, control, by))
+    }
 }
 
 /// Follows a run's events: keeps the step execution it is at (as the
@@ -315,8 +350,16 @@ async fn follow(
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
             Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
         };
-        if !matches!(event, SessionEvent::Harness { .. }) {
+        let SessionEvent::Harness { event: harness, .. } = &event else {
             continue;
+        };
+        {
+            let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
+            match harness {
+                HarnessEvent::PersonAsked { gate, .. } => shared.waiting = Some(gate.clone()),
+                HarnessEvent::PersonAnswered { .. } => shared.waiting = None,
+                _ => {}
+            }
         }
         for folded in fold.observe(&event, &thread) {
             let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);

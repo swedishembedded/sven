@@ -282,6 +282,29 @@ async fn an_editor_runs_a_loop_and_every_front_is_told_its_journal() {
     assert_eq!(stale["outcome"], "refused", "{stale}");
     assert!(stale["reason"].as_str().is_some_and(|r| !r.is_empty()));
     assert_eq!(stale["state"]["revision_digest"], digest(GREET));
+    // A person's gate answer and goal control take the same payload; made
+    // against another run they are refused the same way.
+    for (request, action) in [
+        (
+            "r3",
+            r#""action":"answer_gate","gate":"review","verdict":"accept","by":"ana""#,
+        ),
+        (
+            "r4",
+            r#""action":"goal","control":"change","objective":"two words""#,
+        ),
+    ] {
+        let refused = editor
+            .call(
+                "sven/loop/command",
+                format!(
+                    r#"{{"session_id":"{session}","request_id":"{request}","against":{{"run":"another","step":"ask","attempt":1}},{action}}}"#
+                ),
+            )
+            .await
+            .unwrap();
+        assert_eq!(refused["outcome"], "refused", "{refused}");
+    }
 
     // The plan view of the revision the loop holds.
     let view = editor
@@ -334,9 +357,13 @@ async fn an_editor_runs_a_loop_and_every_front_is_told_its_journal() {
         )
         .await
         .unwrap();
-    let refused = refused["entries"].as_array().unwrap();
-    assert_eq!(refused.len(), 1);
-    assert_eq!(refused[0]["body"]["request_id"], "r2");
+    let refused: Vec<&Value> = refused["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["body"]["request_id"])
+        .collect();
+    assert_eq!(refused, [&json!("r2"), &json!("r3"), &json!("r4")]);
     let id = accepted["entry"].as_str().unwrap();
     let entry = editor
         .call("sven/journal/entry", format!(r#"{{"id":"{id}"}}"#))

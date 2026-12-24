@@ -226,7 +226,7 @@ outcome in the conversation's journal. Each request is listed in
 
 | Request | Params | Answer |
 |---------|--------|--------|
-| `sven/loop/command` | exactly `loop_command` without `type`: `{session_id, request_id, against: {run?, revision_digest?, step?, attempt?}, action, ...}`, `action` one of `start` (`revision`, `digest`, `inputs?`, `thread?`), `pause`, `resume`, `cancel`, `edit` (`ops`), `steer` (`text`) | `{outcome: "accepted" \| "refused", reason?, state, entry}`: `state` is the state the command left (accepted) or the state as it is (refused, what a stale command should have been made against); `entry` is the outcome's journal entry id |
+| `sven/loop/command` | exactly `loop_command` without `type`: `{session_id, request_id, against: {run?, revision_digest?, step?, attempt?}, action, ...}`, `action` one of `start` (`revision`, `digest`, `inputs?`, `thread?`), `pause`, `resume`, `cancel`, `edit` (`ops`), `steer` (`text`), `answer_gate` (`gate`, `verdict`, `findings?`, `by?`), `goal` (`control`: `change` with `objective`, `clear` or `met`; `by?`) | `{outcome: "accepted" \| "refused", reason?, state, entry}`: `state` is the state the command left (accepted) or the state as it is (refused, what a stale command should have been made against); `entry` is the outcome's journal entry id |
 | `sven/loop/plan_view` | `{sessionId}` | `{revisionDigest, view}`: the plan view (`sven-plan-view/1`, [harnesses](harnesses.md)) of the revision the loop holds, both `null` when it holds none |
 | `sven/journal/read` | `{sessionId, after?, thread?, kinds?, limit?}` | `{entries, head, more}`: the entries numbered after `after` (default 0) of that thread and those kinds (all when absent), at most `limit` (at most 500), as written; `head` is the number of the journal's last entry, `more` says more matching entries follow |
 | `sven/journal/entry` | `{id}` (`<conversation>#<seq>`) | `{entry}`, `null` when there is none |
@@ -249,8 +249,7 @@ A client that got `sven/resync` is told what it missed. Draw a loop from
 thought lines of the [event mapping](#event-mapping), which stay for clients
 of `sven acp serve`.
 
-Answering a person's gate and changing a step's goal are not loop actions of
-this release; an action the host does not know is refused and recorded.
+An action the host does not know is refused and recorded.
 
 ## IDE configuration
 

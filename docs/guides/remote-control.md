@@ -696,6 +696,8 @@ A host that says `loops` runs a conversation's loop (a harness document,
 | `cancel` | ends the run as cancelled | `run` |
 | `edit` | applies the edit operations of `harness_edit` (`ops`) to the revision the host holds; the next run starts from it, a running one keeps its own | `revision_digest` |
 | `steer` | hands `text` to the step execution's next model turn | `run`, `step`, `attempt` |
+| `answer_gate` | a person's verdict at the person gate `gate` the run waits at: `verdict` `accept`, `reject` (with `findings`) or `block`, `by` who answered; refused for a gate the run does not wait at | `run` |
+| `goal` | a person's control of the running step's goal: `control` `change` (with `objective`), `clear` or `met` (the step completes and the loop goes on), recorded as the decision of `by`; the goal is that of the task the running step execution (`step` as `step_started` names it) belongs to | `run`, `step`, `attempt` |
 
 Every command carries a `request_id`: one the conversation's journal holds
 an outcome for has no second effect, after a restart too. A command whose

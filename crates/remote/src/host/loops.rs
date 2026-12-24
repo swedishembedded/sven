@@ -8,7 +8,9 @@
 // agent runs then you can procure our services by sending an email to
 // info@swedishembedded.com.
 //! The loop commands of a conversation (`sven_control::loops`, capability
-//! `loops`): start, pause, resume, cancel, edit, steer.
+//! `loops`): start, pause, resume, cancel, edit, steer, a person's answer at
+//! the gate the run waits at, and a person's control of the running step's
+//! goal.
 //!
 //! Each is carried out at most once per request id, and only against the
 //! state it was made against: a request id the conversation's journal
@@ -351,6 +353,49 @@ impl SessionActor {
                 (Some(run), Some(Status::Running)) if run.steer(&text) => Ok(()),
                 _ => Err("the step execution is not taking messages now".into()),
             },
+            LoopAction::AnswerGate {
+                gate,
+                verdict,
+                findings,
+                by,
+            } => match (&self.loops.run, active) {
+                (Some(run), Some(Status::Running))
+                    if run.waiting_gate().as_deref() == Some(gate.as_str()) =>
+                {
+                    let answer = sven_vocab::PersonAnswer {
+                        verdict,
+                        findings,
+                        by,
+                    };
+                    if run.answer(&gate, &answer) {
+                        Ok(())
+                    } else {
+                        Err("the run is not taking answers now".into())
+                    }
+                }
+                _ => Err(format!("the run does not wait at gate `{gate}`")),
+            },
+            LoopAction::Goal {
+                control,
+                objective,
+                by,
+            } => {
+                let control = control.to_control(objective.as_deref())?;
+                // The step `against` names, checked to be the running one.
+                let step = self
+                    .loops
+                    .state()
+                    .step
+                    .ok_or("no step execution is running")?;
+                match (&self.loops.run, active) {
+                    (Some(run), Some(Status::Running))
+                        if run.goal(&step, &control, by.as_deref()) =>
+                    {
+                        Ok(())
+                    }
+                    _ => Err("the step execution is not taking goal controls now".into()),
+                }
+            }
             LoopAction::Unknown => Err("this host does not know that loop action".into()),
         }
     }

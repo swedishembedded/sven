@@ -83,9 +83,59 @@ pub enum LoopAction {
     /// A person's message to the step execution and attempt `against`
     /// names, taken at its next model turn.
     Steer { text: String },
+    /// A person's verdict at the person gate `gate` the run waits at:
+    /// accept, reject with findings, or block. `by` names who answered.
+    AnswerGate {
+        gate: String,
+        verdict: sven_vocab::PersonVerdict,
+        #[serde(default)]
+        findings: String,
+        #[serde(default)]
+        by: Option<String>,
+    },
+    /// A person's control of the goal of the step execution and attempt
+    /// `against` names: change its objective (`objective`), clear it, or
+    /// mark it met so the loop goes on. Recorded as the decision of `by`.
+    Goal {
+        control: GoalChange,
+        #[serde(default)]
+        objective: Option<String>,
+        #[serde(default)]
+        by: Option<String>,
+    },
     /// An action a later release adds: refused, recorded as refused.
     #[serde(other)]
     Unknown,
+}
+
+/// What a [`LoopAction::Goal`] does to the goal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalChange {
+    Change,
+    Clear,
+    Met,
+}
+
+impl GoalChange {
+    /// The control a run takes, with the objective a change names.
+    ///
+    /// # Errors
+    ///
+    /// A change without a non-blank objective.
+    pub fn to_control(self, objective: Option<&str>) -> Result<sven_vocab::GoalControl, String> {
+        Ok(match self {
+            Self::Change => sven_vocab::GoalControl::Change {
+                objective: objective
+                    .map(str::trim)
+                    .filter(|o| !o.is_empty())
+                    .ok_or("a goal change names its objective")?
+                    .to_string(),
+            },
+            Self::Clear => sven_vocab::GoalControl::Clear,
+            Self::Met => sven_vocab::GoalControl::Met,
+        })
+    }
 }
 
 fn main_thread() -> String {
@@ -103,20 +153,23 @@ impl LoopAction {
             Self::Cancel => "loop.cancel",
             Self::Edit { .. } => "loop.edit",
             Self::Steer { .. } => "loop.steer",
+            Self::AnswerGate { .. } => "loop.answer_gate",
+            Self::Goal { .. } => "loop.goal",
             Self::Unknown => "loop.unknown",
         }
     }
 
     /// The fields of `against` the action must name: a command that changes
-    /// a run names the run, an edit the revision, a steer the step execution
-    /// and attempt too.
+    /// a run names the run (a gate answer too: the gate it answers is the one
+    /// the run waits at), an edit the revision, a steer or a goal control the
+    /// step execution and attempt too.
     #[must_use]
     pub fn needs(&self) -> &'static [&'static str] {
         match self {
             Self::Start { .. } | Self::Unknown => &[],
-            Self::Pause | Self::Resume | Self::Cancel => &["run"],
+            Self::Pause | Self::Resume | Self::Cancel | Self::AnswerGate { .. } => &["run"],
             Self::Edit { .. } => &["revision_digest"],
-            Self::Steer { .. } => &["run", "step", "attempt"],
+            Self::Steer { .. } | Self::Goal { .. } => &["run", "step", "attempt"],
         }
     }
 }
@@ -170,6 +223,63 @@ mod tests {
         ));
         assert_eq!(pause.action, LoopAction::Pause);
         assert_eq!(pause.action.command(), "loop.pause");
+    }
+
+    /// A person's answer at a gate and a person's control of the running
+    /// step's goal, as a server sends them.
+    #[test]
+    fn gate_answers_and_goal_controls_parse_as_a_server_sends_them() {
+        let answer = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"r6",
+            "against":{{"run":"run-1"}},"action":"answer_gate","gate":"review",
+            "verdict":"reject","findings":"the plan skips tests","by":"ana"}}"#
+        ));
+        assert_eq!(
+            answer.action,
+            LoopAction::AnswerGate {
+                gate: "review".into(),
+                verdict: sven_vocab::PersonVerdict::Reject,
+                findings: "the plan skips tests".into(),
+                by: Some("ana".into()),
+            }
+        );
+        assert_eq!(answer.action.command(), "loop.answer_gate");
+        assert_eq!(answer.action.needs(), ["run"]);
+
+        let met = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"r7",
+            "against":{{"run":"run-1","step":"work","attempt":1}},"action":"goal","control":"met"}}"#
+        ));
+        assert_eq!(
+            met.action,
+            LoopAction::Goal {
+                control: GoalChange::Met,
+                objective: None,
+                by: None,
+            }
+        );
+        assert_eq!(met.action.needs(), ["run", "step", "attempt"]);
+        let changed = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"r8",
+            "against":{{"run":"run-1","step":"work","attempt":1}},"action":"goal",
+            "control":"change","objective":"ship it with a test","by":"ana"}}"#
+        ));
+        let LoopAction::Goal {
+            control, objective, ..
+        } = &changed.action
+        else {
+            panic!("{changed:?}");
+        };
+        assert_eq!(
+            control.to_control(objective.as_deref()),
+            Ok(sven_vocab::GoalControl::Change {
+                objective: "ship it with a test".into()
+            })
+        );
+        assert!(
+            GoalChange::Change.to_control(None).is_err(),
+            "a change names its objective"
+        );
     }
 
     /// An action of a later release still parses, so the host can record it
