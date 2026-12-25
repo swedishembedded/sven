@@ -26,6 +26,8 @@ fn said(event: SessionEvent) -> ControlEvent {
         session_id: session(),
         event,
         answer_id: None,
+        part: None,
+        offset: None,
     }
 }
 

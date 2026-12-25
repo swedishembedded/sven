@@ -349,6 +349,8 @@ mod tests {
                 session_id: session,
                 event: SessionEvent::TurnComplete,
                 answer_id: Some("a1".into()),
+                part: None,
+                offset: None,
             })))
             .await
             .unwrap();

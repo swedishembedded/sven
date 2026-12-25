@@ -69,6 +69,9 @@ struct Served {
     history: Vec<Message>,
     /// The session still takes messages.
     open: bool,
+    /// Numbers each published event with its reply and offset
+    /// (`stream-identity`, ADR 0011).
+    parts: sven_interaction::PartTracker,
 }
 
 impl ControlServer {
@@ -104,6 +107,7 @@ impl ControlServer {
                 state: SessionState::Idle,
                 history: Vec::new(),
                 open: true,
+                parts: sven_interaction::PartTracker::default(),
             }),
         });
         let accept = tokio::spawn(accept_loop(listener, Arc::clone(&shared)));
@@ -137,10 +141,13 @@ impl ControlServer {
     pub fn publish(&self, event: &SessionEvent) {
         let mut served = self.shared.served();
         reduce_history(event, &mut served.history);
+        let (part, offset) = served.parts.place(None, event);
         self.shared.send(&ControlEvent::Session {
             session_id: self.shared.info.id,
             event: event.clone(),
             answer_id: None,
+            part,
+            offset,
         });
         if matches!(
             event,
@@ -160,6 +167,8 @@ impl ControlServer {
             session_id: self.shared.info.id,
             event: SessionEvent::UserMessage(text.to_string()),
             answer_id: None,
+            part: None,
+            offset: None,
         });
         self.shared.set_state(&mut served, SessionState::Running);
     }
@@ -489,6 +498,8 @@ async fn serve(stream: UnixStream, shared: Arc<Shared>) {
                         session_id: shared.info.id,
                         event: SessionEvent::EventsDropped { count },
                         answer_id: None,
+                        part: None,
+                        offset: None,
                     })]
                 }
                 Err(broadcast::error::RecvError::Closed) => break,

@@ -332,6 +332,8 @@ mod tests {
                 artifacts: Vec::new(),
             },
             answer_id: None,
+            part: None,
+            offset: None,
         }))
     }
 
@@ -448,6 +450,8 @@ mod tests {
                 session_id,
                 event: sven_vocab::SessionEvent::TextDelta("x".into()),
                 answer_id: None,
+                part: None,
+                offset: None,
             }))
         };
         for upload in [

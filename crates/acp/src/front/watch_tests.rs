@@ -25,6 +25,8 @@ fn event(session: Uuid, event: SessionEvent, answer: &str) -> Observed {
         session_id: session,
         event,
         answer_id: Some(answer.into()),
+        part: None,
+        offset: None,
     })
 }
 

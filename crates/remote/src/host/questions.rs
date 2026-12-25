@@ -81,6 +81,8 @@ impl Questions {
                         link: request.link.clone(),
                     },
                     answer_id: None,
+                    part: None,
+                    offset: None,
                 };
                 let _ = uploads.send(Upload::Event(Box::new(told))).await;
                 let answer = match tokio::time::timeout(within, rx).await {
@@ -101,6 +103,8 @@ impl Questions {
                         answer: answer.clone(),
                     },
                     answer_id: None,
+                    part: None,
+                    offset: None,
                 };
                 let _ = uploads.send(Upload::Event(Box::new(answered))).await;
                 let _ = request.answer_tx.send(answer);

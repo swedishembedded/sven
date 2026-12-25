@@ -621,6 +621,8 @@ async fn follow(
                 session_id,
                 event,
                 answer_id: None,
+                part: None,
+                offset: None,
             })))
             .await;
         let _ = forward.uploads.send(Upload::Journal(session_id)).await;

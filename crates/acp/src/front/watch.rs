@@ -211,6 +211,7 @@ impl Watch {
                 session_id,
                 event,
                 answer_id,
+                ..
             } => {
                 let ending = match &event {
                     SessionEvent::TurnComplete => Some(Ending::Complete),

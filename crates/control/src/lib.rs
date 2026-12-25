@@ -33,7 +33,7 @@ pub mod remote;
 
 pub use capabilities::{
     host_capabilities, HostOffers, HOST_CAPABILITIES, HOST_CAPABILITIES_HEADER, JOURNAL_CAPABILITY,
-    PREVIEW_CAPABILITY, TERMINAL_CAPABILITY, USAGE_CAPABILITY,
+    PREVIEW_CAPABILITY, STREAM_IDENTITY_CAPABILITY, TERMINAL_CAPABILITY, USAGE_CAPABILITY,
 };
 
 use serde::{Deserialize, Serialize};
@@ -346,19 +346,8 @@ pub enum ControlCommand {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ControlEvent {
     /// A session-scoped [`SessionEvent`](sven_vocab::SessionEvent), forwarded
-    /// verbatim from the kernel's outward observation plane.
-    ///
-    /// Replaces the old flattened `OutputDelta`/`OutputComplete`/`ToolCall`/
-    /// `ToolResult`/`AgentError` variants, each a lossy hand-maintained
-    /// re-encoding of a `UiEvent`/`AgentEvent` (now unified as
-    /// `SessionEvent`) that had already drifted from it - e.g. `ToolResult`
-    /// dropped the tool's name entirely, forcing every consumer to fabricate
-    /// `tool_name: String::new()`, and the translator's exhaustive-looking
-    /// match silently swallowed a dozen variants (todo updates, mode/model
-    /// changes, context compaction, the transition trace, ...) that
-    /// operators never saw as a result. Forwarding the real typed event
-    /// fixes both: every field survives, and every variant reaches
-    /// operators, not just the ones a translator happened to special-case.
+    /// verbatim from the kernel's outward observation plane: every field and
+    /// every variant reaches the client, with nothing re-encoded on the way.
     Session {
         session_id: Uuid,
         event: sven_vocab::SessionEvent,
@@ -367,6 +356,12 @@ pub enum ControlEvent {
         /// the event answers no input of the server's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         answer_id: Option<String>,
+        /// The event's reply in the answer, from 0 ([`STREAM_IDENTITY_CAPABILITY`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<u32>,
+        /// A delta's first character in its reply, in Unicode scalar values.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<u64>,
     },
 
     /// A tool call requires operator approval before executing.
@@ -712,6 +707,8 @@ pub fn ui_event_to_control(ev: sven_hsm::UiEvent, session_id: Uuid) -> ControlEv
         session_id,
         event: ev,
         answer_id: None,
+        part: None,
+        offset: None,
     }
 }
 
@@ -1110,6 +1107,7 @@ mod tests {
                 "peer-notice",
                 "replace-history",
                 "steer",
+                "stream-identity",
                 "workspace-read"
             ]
         );
@@ -1190,7 +1188,7 @@ mod tests {
         };
         assert_eq!(
             host_capabilities(all),
-            "artifact-versions,ask-every-tool,cancel-tool,diagnostics,goal-unlimited,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,terminal,usage-report,workspace-read"
+            "artifact-versions,ask-every-tool,cancel-tool,diagnostics,goal-unlimited,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,stream-identity,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,
@@ -1461,6 +1459,7 @@ mod tests {
                 session_id,
                 event,
                 answer_id: None,
+                ..
             } => {
                 assert_eq!(session_id, sid);
                 assert!(matches!(event, sven_vocab::SessionEvent::TextDelta(d) if d == "hi"));

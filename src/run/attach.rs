@@ -397,6 +397,8 @@ mod tests {
             session_id: Uuid::nil(),
             event,
             answer_id: None,
+            part: None,
+            offset: None,
         };
         let lines: Vec<String> = [
             session(AgentEvent::UserMessage("fix it\u{1b}[2A".into())),
@@ -455,6 +457,8 @@ mod tests {
             session_id: Uuid::nil(),
             event: AgentEvent::Steered { text: text.into() },
             answer_id: None,
+            part: None,
+            offset: None,
         };
         assert!(view.events(steered("use main")).is_empty());
         assert_eq!(

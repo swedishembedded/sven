@@ -358,6 +358,9 @@ struct SessionActor {
     /// A turn or a compaction is running: the last state told to the server
     /// was `Running`.
     working: bool,
+    /// Numbers each uploaded event of an answer with its reply and offset
+    /// (`stream-identity`, ADR 0011).
+    parts: std::sync::Mutex<sven_interaction::PartTracker>,
     /// Closed: nothing is kept for it any more, even by an answer that was
     /// still finishing.
     closed: bool,
@@ -442,6 +445,7 @@ impl SessionActor {
             controller: None,
             journal: None,
             working: false,
+            parts: std::sync::Mutex::default(),
             closed: false,
             released: false,
             activity,
@@ -826,10 +830,17 @@ impl SessionActor {
         if matches!(event, AgentEvent::TurnComplete | AgentEvent::Aborted { .. }) {
             self.journal_due().await;
         }
+        let (part, offset) = self
+            .parts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .place(answer_id.as_deref(), &event);
         self.send(ControlEvent::Session {
             session_id: self.id,
             event,
             answer_id,
+            part,
+            offset,
         })
         .await;
     }

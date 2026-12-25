@@ -251,6 +251,16 @@ message's answer; one it did not take before it ended is answered next.
 `sven rc` says it steers when it attaches (`x-sven-capabilities: steer`); a
 server sends no steering message to a host that does not.
 
+Every event of an answer also names its place in it: `part`, the reply it
+belongs to (one per model request, from 0, ended by `ReplyFiled`), and, for
+a text or reasoning delta, `offset`, the position of its first character in
+that reply's text or reasoning, in Unicode scalar values. A client places
+each word exactly, ignores a word it already has, and sees a gap when a word
+arrives past the end of what it holds ([Interaction
+model](../internals/interaction-model.md)). `sven rc` says so when it
+attaches (`stream-identity`); `sven attach` and `--events` get the same
+fields from a served run's socket.
+
 A server may say which model the person prefers for reading scanned pages
 (`ocr_model` on `send_input`). From that turn on, `document_convert` reads
 with it whenever the call names no model, ahead of `ocr.model` in the

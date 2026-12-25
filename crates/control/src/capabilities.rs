@@ -46,7 +46,7 @@
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
-    "artifact-versions,ask-every-tool,cancel-tool,goal-unlimited,journal,limits,loops,peer-notice,replace-history,steer,workspace-read";
+    "artifact-versions,ask-every-tool,cancel-tool,goal-unlimited,journal,limits,loops,peer-notice,replace-history,steer,stream-identity,workspace-read";
 /// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
 pub const TERMINAL_CAPABILITY: &str = "terminal";
 /// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].
@@ -65,6 +65,13 @@ pub const DIAGNOSTICS_CAPABILITY: &str = "diagnostics";
 /// [`ControlCommand::JournalAppend`](crate::ControlCommand::JournalAppend). A
 /// server reads journal batches only from a host that says so.
 pub const JOURNAL_CAPABILITY: &str = "journal";
+
+/// Among [`HOST_CAPABILITIES`]: every session event of an answer the host
+/// sends names its reply (`part`) and, for a text or reasoning delta, its
+/// `offset` ([`ControlEvent::Session`](crate::ControlEvent::Session)), so a
+/// client places each word exactly, ignores a duplicate and sees a gap (ADR
+/// 0011).
+pub const STREAM_IDENTITY_CAPABILITY: &str = "stream-identity";
 
 /// What a host chooses to offer on top of [`HOST_CAPABILITIES`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
