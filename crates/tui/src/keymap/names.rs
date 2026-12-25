@@ -5,6 +5,20 @@
 
 use crate::keys::Action;
 
+/// The names of `ChooseOption(n)`, by `n` (0 names nothing).
+const CHOOSE: &[&str] = &[
+    "",
+    "choose_option_1",
+    "choose_option_2",
+    "choose_option_3",
+    "choose_option_4",
+    "choose_option_5",
+    "choose_option_6",
+    "choose_option_7",
+    "choose_option_8",
+    "choose_option_9",
+];
+
 macro_rules! named {
     ($($action:ident => $name:literal,)*) => {
         /// The name of a bindable action; `None` for an action no key binds
@@ -13,6 +27,7 @@ macro_rules! named {
         pub fn action_name(action: &Action) -> Option<&'static str> {
             match action {
                 $(Action::$action => Some($name),)*
+                Action::ChooseOption(n) => CHOOSE.get(usize::from(*n)).copied(),
                 _ => None,
             }
         }
@@ -22,17 +37,48 @@ macro_rules! named {
         pub fn action_from_name(name: &str) -> Option<Action> {
             match name {
                 $($name => Some(Action::$action),)*
-                _ => None,
+                other => CHOOSE
+                    .iter()
+                    .position(|n| *n == other)
+                    .filter(|n| *n > 0)
+                    .and_then(|n| u8::try_from(n).ok())
+                    .map(Action::ChooseOption),
             }
         }
 
         /// Every bindable action.
         #[cfg(test)]
-        pub const ALL: &[Action] = &[$(Action::$action,)*];
+        pub const ALL: &[Action] = &[
+            $(Action::$action,)*
+            Action::ChooseOption(1), Action::ChooseOption(2), Action::ChooseOption(3),
+            Action::ChooseOption(4), Action::ChooseOption(5), Action::ChooseOption(6),
+            Action::ChooseOption(7), Action::ChooseOption(8), Action::ChooseOption(9),
+        ];
     };
 }
 
 named! {
+    PagerClose => "pager_close",
+    PagerCopy => "pager_copy",
+    PagerLineDown => "pager_line_down",
+    PagerLineUp => "pager_line_up",
+    PagerHalfDown => "pager_half_down",
+    PagerHalfUp => "pager_half_up",
+    PagerPageDown => "pager_page_down",
+    PagerPageUp => "pager_page_up",
+    PagerTop => "pager_top",
+    PagerBottom => "pager_bottom",
+    PagerSearch => "pager_search",
+    PagerSearchBackward => "pager_search_backward",
+    PagerNext => "pager_next",
+    PagerPrev => "pager_prev",
+    ModalCancel => "modal_cancel",
+    ModalConfirm => "modal_confirm",
+    ModalUp => "modal_up",
+    ModalDown => "modal_down",
+    ModalSelect => "modal_select",
+    ModalAccept => "modal_accept",
+    ModalToggle => "modal_toggle",
     ActivateActivity => "activate_activity",
     ActivateChatItem => "activate_chat_item",
     ActivityNavDown => "activity_nav_down",

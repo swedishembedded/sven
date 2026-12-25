@@ -84,10 +84,18 @@ pub enum Scope {
     Search,
     Edit,
     Picker,
+    /// The full-screen viewer and the inspector.
+    Pager,
+    /// A question: choosing among its options.
+    Question,
+    /// A question: writing an answer of one's own.
+    QuestionText,
+    /// A confirmation.
+    Confirm,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 9] = [
+    pub const ALL: [Scope; 13] = [
         Scope::Global,
         Scope::Input,
         Scope::Completion,
@@ -97,6 +105,10 @@ impl Scope {
         Scope::Search,
         Scope::Edit,
         Scope::Picker,
+        Scope::Pager,
+        Scope::Question,
+        Scope::QuestionText,
+        Scope::Confirm,
     ];
 
     /// The scope as configuration and the reference name it.
@@ -112,6 +124,10 @@ impl Scope {
             Self::Search => "search",
             Self::Edit => "edit",
             Self::Picker => "picker",
+            Self::Pager => "pager",
+            Self::Question => "question",
+            Self::QuestionText => "question_text",
+            Self::Confirm => "confirm",
         }
     }
 
@@ -140,6 +156,10 @@ pub const CONTEXTS: &[&[Scope]] = &[
     &[Scope::Search, Scope::Global],
     &[Scope::Edit],
     &[Scope::Picker],
+    &[Scope::Pager],
+    &[Scope::Question],
+    &[Scope::QuestionText],
+    &[Scope::Confirm],
 ];
 
 /// What the key press lands on.
@@ -152,12 +172,22 @@ pub struct KeyContext {
     pub editing: bool,
     pub completing: bool,
     pub picking: bool,
+    /// An overlay that takes every key: `Pager`, `Question`,
+    /// `QuestionText` or `Confirm`.
+    pub overlay: Option<Scope>,
 }
 
 impl KeyContext {
     /// The scopes in force, highest priority first.
     #[must_use]
     pub fn scopes(&self) -> &'static [Scope] {
+        match self.overlay {
+            Some(Scope::Pager) => return &[Scope::Pager],
+            Some(Scope::Question) => return &[Scope::Question],
+            Some(Scope::QuestionText) => return &[Scope::QuestionText],
+            Some(Scope::Confirm) => return &[Scope::Confirm],
+            _ => {}
+        }
         if self.picking {
             return &[Scope::Picker];
         }
@@ -326,7 +356,9 @@ impl Keymap {
                 pending.clear();
                 let c = next.printable().filter(|_| !dropped)?;
                 match scopes[0] {
-                    Scope::Input | Scope::Completion | Scope::Edit => Some(Action::InputChar(c)),
+                    Scope::Input | Scope::Completion | Scope::Edit | Scope::QuestionText => {
+                        Some(Action::InputChar(c))
+                    }
                     Scope::Search => Some(Action::SearchInput(c)),
                     _ => None,
                 }

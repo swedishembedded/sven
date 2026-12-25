@@ -161,6 +161,39 @@ pub enum Action {
     /// Enter on the highlighted item: edit a message, expand anything else.
     ActivateChatItem,
 
+    // The full-screen viewer and the inspector
+    PagerClose,
+    /// Copy the text the viewer carries (a link), when it carries one.
+    PagerCopy,
+    PagerLineDown,
+    PagerLineUp,
+    PagerHalfDown,
+    PagerHalfUp,
+    PagerPageDown,
+    PagerPageUp,
+    PagerTop,
+    PagerBottom,
+    PagerSearch,
+    PagerSearchBackward,
+    PagerNext,
+    PagerPrev,
+
+    // A question or a confirmation over everything
+    /// Close it, or leave the text being written.
+    ModalCancel,
+    /// Take the focused choice, or end writing the text.
+    ModalConfirm,
+    ModalUp,
+    ModalDown,
+    /// Select the focused option among several.
+    ModalSelect,
+    /// Accept a question that asks to open a page.
+    ModalAccept,
+    /// Move to the other button.
+    ModalToggle,
+    /// Choose option `n` (from 1) of the question.
+    ChooseOption(u8),
+
     // Session picker (`/resume`)
     /// Navigate down in the session picker list.
     SessionPickerNext,

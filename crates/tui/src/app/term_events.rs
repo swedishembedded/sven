@@ -435,122 +435,102 @@ impl App {
     // ── Question modal key handling ───────────────────────────────────────────
 
     pub(crate) fn handle_modal_key(&mut self, k: crossterm::event::KeyEvent) -> bool {
-        use crossterm::event::KeyCode;
-
-        let modal = match &mut self.ui.question_modal {
-            Some(m) => m,
+        let writing = match &self.ui.question_modal {
+            Some(m) => m.other_selected,
             None => return false,
         };
-
-        match k.code {
-            KeyCode::Esc if !modal.other_selected => {
-                let modal = self.ui.question_modal.take().unwrap();
-                modal.cancel();
+        let scope = if writing {
+            Scope::QuestionText
+        } else {
+            Scope::Question
+        };
+        let Some(action) = self.overlay_key(&k, scope) else {
+            return false;
+        };
+        let Some(modal) = &mut self.ui.question_modal else {
+            return false;
+        };
+        if writing {
+            match action {
+                Action::ModalCancel => modal.cancel_other_edit(),
+                Action::ModalConfirm => modal.deactivate_other(),
+                Action::InputChar(c) => {
+                    modal.other_input.insert(modal.other_cursor, c);
+                    modal.other_cursor += c.len_utf8();
+                }
+                Action::InputBackspace if modal.other_cursor > 0 => {
+                    let prev = prev_char_boundary(&modal.other_input, modal.other_cursor);
+                    modal.other_input.remove(prev);
+                    modal.other_cursor = prev;
+                }
+                Action::InputDelete if modal.other_cursor < modal.other_input.len() => {
+                    modal.other_input.remove(modal.other_cursor);
+                }
+                Action::InputMoveCursorLeft if modal.other_cursor > 0 => {
+                    modal.other_cursor = prev_char_boundary(&modal.other_input, modal.other_cursor);
+                }
+                Action::InputMoveCursorRight if modal.other_cursor < modal.other_input.len() => {
+                    let ch = modal.other_input[modal.other_cursor..]
+                        .chars()
+                        .next()
+                        .map_or(1, char::len_utf8);
+                    modal.other_cursor += ch;
+                }
+                Action::InputMoveLineStart => modal.other_cursor = 0,
+                Action::InputMoveLineEnd => modal.other_cursor = modal.other_input.len(),
+                _ => {}
             }
-            KeyCode::Esc if modal.other_selected => {
-                modal.cancel_other_edit();
+            return false;
+        }
+        match action {
+            Action::ModalCancel => {
+                if let Some(modal) = self.ui.question_modal.take() {
+                    modal.cancel();
+                }
             }
-
-            KeyCode::Enter if !modal.other_selected => {
+            Action::ModalConfirm => {
                 let n_opts = modal
                     .questions
                     .get(modal.current_q)
-                    .map(|q| q.options.len())
-                    .unwrap_or(0);
+                    .map_or(0, |q| q.options.len());
                 if modal.focused_option == n_opts && !modal.other_has_text() {
                     modal.activate_other();
                 } else {
                     if modal.focused_option < n_opts && modal.selected_options.is_empty() {
                         modal.toggle_option(modal.focused_option);
                     }
-                    let done = modal.submit();
-                    if done {
-                        let modal = self.ui.question_modal.take().unwrap();
-                        modal.finish();
+                    if modal.submit() {
+                        if let Some(modal) = self.ui.question_modal.take() {
+                            modal.finish();
+                        }
                     }
                 }
             }
-            KeyCode::Enter if modal.other_selected => {
-                modal.deactivate_other();
-            }
-
-            KeyCode::Up if !modal.other_selected => {
+            Action::ModalUp => {
                 if modal.focused_option == 0 {
                     modal.go_back();
                 } else {
                     modal.focus_prev();
                 }
             }
-            KeyCode::Down if !modal.other_selected => {
-                modal.focus_next();
-            }
-
-            // A question with a link: `o` accepts it, which opens the page.
-            KeyCode::Char('o') if !modal.other_selected && modal.offers_accept() => {
+            Action::ModalDown => modal.focus_next(),
+            // A question with a link: accepting it opens the page.
+            Action::ModalAccept if modal.offers_accept() => {
                 if modal.accept_link() {
-                    let modal = self.ui.question_modal.take().unwrap();
-                    modal.finish();
-                }
-            }
-
-            KeyCode::Char(' ') if !modal.other_selected => {
-                modal.select_focused();
-            }
-            KeyCode::Char(' ') if modal.other_selected => {
-                modal.other_input.insert(modal.other_cursor, ' ');
-                modal.other_cursor += 1;
-            }
-
-            KeyCode::Char(c @ '1'..='9') if !modal.other_selected => {
-                if let Some(idx) = c.to_digit(10) {
-                    let option_idx = idx as usize - 1;
-                    if modal.current_q < modal.questions.len() {
-                        let q = &modal.questions[modal.current_q];
-                        if option_idx == q.options.len() {
-                            modal.activate_other();
-                        } else if option_idx < q.options.len() {
-                            modal.toggle_option(option_idx);
-                        }
+                    if let Some(modal) = self.ui.question_modal.take() {
+                        modal.finish();
                     }
                 }
             }
-
-            KeyCode::Char(c) if modal.other_selected => {
-                modal.other_input.insert(modal.other_cursor, c);
-                modal.other_cursor += c.len_utf8();
-            }
-            KeyCode::Backspace if modal.other_selected => {
-                if modal.other_cursor > 0 {
-                    let prev = prev_char_boundary(&modal.other_input, modal.other_cursor);
-                    modal.other_input.remove(prev);
-                    modal.other_cursor = prev;
+            Action::ModalSelect => modal.select_focused(),
+            Action::ChooseOption(n) if modal.current_q < modal.questions.len() => {
+                let option_idx = usize::from(n) - 1;
+                let q = &modal.questions[modal.current_q];
+                if option_idx == q.options.len() {
+                    modal.activate_other();
+                } else if option_idx < q.options.len() {
+                    modal.toggle_option(option_idx);
                 }
-            }
-            KeyCode::Delete if modal.other_selected => {
-                if modal.other_cursor < modal.other_input.len() {
-                    modal.other_input.remove(modal.other_cursor);
-                }
-            }
-            KeyCode::Left if modal.other_selected => {
-                if modal.other_cursor > 0 {
-                    modal.other_cursor = prev_char_boundary(&modal.other_input, modal.other_cursor);
-                }
-            }
-            KeyCode::Right if modal.other_selected => {
-                if modal.other_cursor < modal.other_input.len() {
-                    let ch = modal.other_input[modal.other_cursor..]
-                        .chars()
-                        .next()
-                        .map(|c| c.len_utf8())
-                        .unwrap_or(1);
-                    modal.other_cursor += ch;
-                }
-            }
-            KeyCode::Home if modal.other_selected => {
-                modal.other_cursor = 0;
-            }
-            KeyCode::End if modal.other_selected => {
-                modal.other_cursor = modal.other_input.len();
             }
             _ => {}
         }
@@ -561,18 +541,20 @@ impl App {
 
     pub(crate) async fn handle_confirm_modal_key(&mut self, k: crossterm::event::KeyEvent) -> bool {
         use crate::overlay::confirm::ConfirmedAction;
-        use crossterm::event::KeyCode;
 
-        match k.code {
-            KeyCode::Esc => {
+        let Some(action) = self.overlay_key(&k, Scope::Confirm) else {
+            return false;
+        };
+        match action {
+            Action::ModalCancel => {
                 self.ui.confirm_modal = None;
             }
-            KeyCode::Left | KeyCode::Right | KeyCode::Tab | KeyCode::BackTab => {
+            Action::ModalToggle => {
                 if let Some(modal) = &mut self.ui.confirm_modal {
                     modal.focus_next();
                 }
             }
-            KeyCode::Enter | KeyCode::Char(' ') => {
+            Action::ModalConfirm => {
                 if let Some(modal) = self.ui.confirm_modal.take() {
                     if modal.focused_button != 0 || !modal.has_action() {
                         return false;
@@ -610,7 +592,18 @@ impl App {
             editing: self.edit.message_index.is_some() || self.edit.queue_index.is_some(),
             completing: self.ui.completion.is_some(),
             picking: self.ui.show_session_picker,
+            overlay: None,
         }
+    }
+
+    /// The action a key raises in the overlay `scope`, through the key map.
+    fn overlay_key(&mut self, k: &crossterm::event::KeyEvent, scope: Scope) -> Option<Action> {
+        let context = KeyContext {
+            overlay: Some(scope),
+            ..self.key_context()
+        };
+        self.keymap
+            .press(&context, &mut self.ui.pending_keys, Chord::of(k))
     }
 
     /// A key in the search bar over the pager or the inspector.
@@ -640,12 +633,15 @@ impl App {
             return self.search_key(&k).await;
         }
 
+        let Some(action) = self.overlay_key(&k, Scope::Pager) else {
+            return false;
+        };
         let pager = match &mut self.ui.pager {
             Some(p) => p,
             None => return false,
         };
 
-        match pager.handle_key(k) {
+        match pager.apply(&action) {
             PagerAction::Close => {
                 self.ui.pager = None;
             }
@@ -703,12 +699,15 @@ impl App {
             return self.search_key(&k).await;
         }
 
+        let Some(action) = self.overlay_key(&k, Scope::Pager) else {
+            return false;
+        };
         let inspector = match &mut self.ui.inspector {
             Some(i) => i,
             None => return false,
         };
 
-        match inspector.pager.handle_key(k) {
+        match inspector.pager.apply(&action) {
             // An inspector page has nothing to copy.
             PagerAction::Copy(_) => {}
             PagerAction::Close => {

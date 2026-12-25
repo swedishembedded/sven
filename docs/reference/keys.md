@@ -230,3 +230,87 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Down>` | ✓ | ✓ | `session_picker_next` | the next session |
 | `<Up>` | ✓ | ✓ | `session_picker_prev` | the previous session |
 | `<Enter>` | ✓ | ✓ | `session_picker_select` | open it |
+
+## pager
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `q` | ✓ |  | `pager_close` | close |
+| `<Esc>` | ✓ | ✓ | `pager_close` | close |
+| `y` | ✓ |  | `pager_copy` | copy its link |
+| `A-y` |  | ✓ | `pager_copy` | copy its link |
+| `j` | ✓ |  | `pager_line_down` | a line down |
+| `k` | ✓ |  | `pager_line_up` | a line up |
+| `J` | ✓ |  | `pager_line_down` | a line down |
+| `K` | ✓ |  | `pager_line_up` | a line up |
+| `C-e` | ✓ |  | `pager_line_down` | a line down |
+| `C-y` | ✓ |  | `pager_line_up` | a line up |
+| `<Down>` | ✓ | ✓ | `pager_line_down` | a line down |
+| `<Up>` | ✓ | ✓ | `pager_line_up` | a line up |
+| `C-d` | ✓ |  | `pager_half_down` | half a page down |
+| `C-u` | ✓ |  | `pager_half_up` | half a page up |
+| `S-<Down>` |  | ✓ | `pager_half_down` | half a page down |
+| `S-<Up>` |  | ✓ | `pager_half_up` | half a page up |
+| `C-f` | ✓ |  | `pager_page_down` | a page down |
+| `<Space>` | ✓ | ✓ | `pager_page_down` | a page down |
+| `<PgDn>` | ✓ | ✓ | `pager_page_down` | a page down |
+| `<PgUp>` | ✓ | ✓ | `pager_page_up` | a page up |
+| `g g` | ✓ |  | `pager_top` | the top |
+| `G` | ✓ |  | `pager_bottom` | the bottom |
+| `<Home>` | ✓ | ✓ | `pager_top` | the top |
+| `<End>` | ✓ | ✓ | `pager_bottom` | the bottom |
+| `/` | ✓ |  | `pager_search` | search forward |
+| `?` | ✓ |  | `pager_search_backward` | search backward |
+| `n` | ✓ |  | `pager_next` | the next match |
+| `N` | ✓ |  | `pager_prev` | the previous match |
+| `C-f` |  | ✓ | `pager_search` | search forward |
+| `S-<F3>` |  | ✓ | `pager_search_backward` | search backward |
+| `<F3>` |  | ✓ | `pager_next` | the next match |
+| `A-<F3>` |  | ✓ | `pager_prev` | the previous match |
+
+## question
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `modal_cancel` | close it unanswered |
+| `<Enter>` | ✓ | ✓ | `modal_confirm` | answer with the focused option |
+| `<Up>` | ✓ | ✓ | `modal_up` | the previous option; before the first, the previous question |
+| `<Down>` | ✓ | ✓ | `modal_down` | the next option |
+| `k` | ✓ |  | `modal_up` | the previous option; before the first, the previous question |
+| `j` | ✓ |  | `modal_down` | the next option |
+| `<Space>` | ✓ | ✓ | `modal_select` | select the focused option |
+| `o` | ✓ | ✓ | `modal_accept` | open the page the question asks to open |
+| `1` | ✓ | ✓ | `choose_option_1` | choose option 1 |
+| `2` | ✓ | ✓ | `choose_option_2` | choose option 2 |
+| `3` | ✓ | ✓ | `choose_option_3` | choose option 3 |
+| `4` | ✓ | ✓ | `choose_option_4` | choose option 4 |
+| `5` | ✓ | ✓ | `choose_option_5` | choose option 5 |
+| `6` | ✓ | ✓ | `choose_option_6` | choose option 6 |
+| `7` | ✓ | ✓ | `choose_option_7` | choose option 7 |
+| `8` | ✓ | ✓ | `choose_option_8` | choose option 8 |
+| `9` | ✓ | ✓ | `choose_option_9` | choose option 9 |
+
+## question_text
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `modal_cancel` | stop writing, keeping the options |
+| `<Enter>` | ✓ | ✓ | `modal_confirm` | end writing |
+| `<BS>` | ✓ | ✓ | `input_backspace` | delete the character before the cursor |
+| `<Del>` | ✓ | ✓ | `input_delete` | delete the character under the cursor |
+| `<Left>` | ✓ | ✓ | `input_move_cursor_left` | a character left |
+| `<Right>` | ✓ | ✓ | `input_move_cursor_right` | a character right |
+| `<Home>` | ✓ | ✓ | `input_move_line_start` | the start |
+| `<End>` | ✓ | ✓ | `input_move_line_end` | the end |
+
+## confirm
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `modal_cancel` | close it |
+| `<Left>` | ✓ | ✓ | `modal_toggle` | the other button |
+| `<Right>` | ✓ | ✓ | `modal_toggle` | the other button |
+| `<Tab>` | ✓ | ✓ | `modal_toggle` | the other button |
+| `<BackTab>` | ✓ | ✓ | `modal_toggle` | the other button |
+| `<Enter>` | ✓ | ✓ | `modal_confirm` | press the focused button |
+| `<Space>` | ✓ | ✓ | `modal_confirm` | press the focused button |

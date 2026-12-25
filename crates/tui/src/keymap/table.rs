@@ -12,11 +12,14 @@ use super::{Only, Row, Scope};
 use crate::keys::Action;
 
 use Only::{Both, Cua, Vim};
-use Scope::{Activity, Chat, Completion, Edit, Global, Input, Picker, Queue, Search};
+use Scope::{
+    Activity, Chat, Completion, Confirm, Edit, Global, Input, Pager, Picker, Question,
+    QuestionText, Queue, Search,
+};
 
 macro_rules! rows {
-    ($($scope:ident $keys:literal $action:ident $only:ident $help:literal;)*) => {
-        &[$(Row { scope: $scope, keys: $keys, action: Action::$action, only: $only, help: $help }),*]
+    ($($scope:ident $keys:literal $action:ident $(($arg:literal))? $only:ident $help:literal;)*) => {
+        &[$(Row { scope: $scope, keys: $keys, action: Action::$action $(($arg))?, only: $only, help: $help }),*]
     };
 }
 
@@ -196,4 +199,76 @@ pub const ROWS: &[Row] = rows! {
     Picker "<Down>" SessionPickerNext Both "the next session";
     Picker "<Up>" SessionPickerPrev Both "the previous session";
     Picker "<Enter>" SessionPickerSelect Both "open it";
+
+    // The full-screen viewer and the inspector.
+    Pager "q" PagerClose Vim "close";
+    Pager "<Esc>" PagerClose Both "close";
+    Pager "y" PagerCopy Vim "copy its link";
+    Pager "A-y" PagerCopy Cua "copy its link";
+    Pager "j" PagerLineDown Vim "a line down";
+    Pager "k" PagerLineUp Vim "a line up";
+    Pager "J" PagerLineDown Vim "a line down";
+    Pager "K" PagerLineUp Vim "a line up";
+    Pager "C-e" PagerLineDown Vim "a line down";
+    Pager "C-y" PagerLineUp Vim "a line up";
+    Pager "<Down>" PagerLineDown Both "a line down";
+    Pager "<Up>" PagerLineUp Both "a line up";
+    Pager "C-d" PagerHalfDown Vim "half a page down";
+    Pager "C-u" PagerHalfUp Vim "half a page up";
+    Pager "S-<Down>" PagerHalfDown Cua "half a page down";
+    Pager "S-<Up>" PagerHalfUp Cua "half a page up";
+    Pager "C-f" PagerPageDown Vim "a page down";
+    Pager "<Space>" PagerPageDown Both "a page down";
+    Pager "<PgDn>" PagerPageDown Both "a page down";
+    Pager "<PgUp>" PagerPageUp Both "a page up";
+    Pager "g g" PagerTop Vim "the top";
+    Pager "G" PagerBottom Vim "the bottom";
+    Pager "<Home>" PagerTop Both "the top";
+    Pager "<End>" PagerBottom Both "the bottom";
+    Pager "/" PagerSearch Vim "search forward";
+    Pager "?" PagerSearchBackward Vim "search backward";
+    Pager "n" PagerNext Vim "the next match";
+    Pager "N" PagerPrev Vim "the previous match";
+    Pager "C-f" PagerSearch Cua "search forward";
+    Pager "S-<F3>" PagerSearchBackward Cua "search backward";
+    Pager "<F3>" PagerNext Cua "the next match";
+    Pager "A-<F3>" PagerPrev Cua "the previous match";
+
+    // A question: choosing among its options.
+    Question "<Esc>" ModalCancel Both "close it unanswered";
+    Question "<Enter>" ModalConfirm Both "answer with the focused option";
+    Question "<Up>" ModalUp Both "the previous option; before the first, the previous question";
+    Question "<Down>" ModalDown Both "the next option";
+    Question "k" ModalUp Vim "the previous option; before the first, the previous question";
+    Question "j" ModalDown Vim "the next option";
+    Question "<Space>" ModalSelect Both "select the focused option";
+    Question "o" ModalAccept Both "open the page the question asks to open";
+    Question "1" ChooseOption(1) Both "choose option 1";
+    Question "2" ChooseOption(2) Both "choose option 2";
+    Question "3" ChooseOption(3) Both "choose option 3";
+    Question "4" ChooseOption(4) Both "choose option 4";
+    Question "5" ChooseOption(5) Both "choose option 5";
+    Question "6" ChooseOption(6) Both "choose option 6";
+    Question "7" ChooseOption(7) Both "choose option 7";
+    Question "8" ChooseOption(8) Both "choose option 8";
+    Question "9" ChooseOption(9) Both "choose option 9";
+
+    // A question: writing an answer of one's own.
+    QuestionText "<Esc>" ModalCancel Both "stop writing, keeping the options";
+    QuestionText "<Enter>" ModalConfirm Both "end writing";
+    QuestionText "<BS>" InputBackspace Both "delete the character before the cursor";
+    QuestionText "<Del>" InputDelete Both "delete the character under the cursor";
+    QuestionText "<Left>" InputMoveCursorLeft Both "a character left";
+    QuestionText "<Right>" InputMoveCursorRight Both "a character right";
+    QuestionText "<Home>" InputMoveLineStart Both "the start";
+    QuestionText "<End>" InputMoveLineEnd Both "the end";
+
+    // A confirmation.
+    Confirm "<Esc>" ModalCancel Both "close it";
+    Confirm "<Left>" ModalToggle Both "the other button";
+    Confirm "<Right>" ModalToggle Both "the other button";
+    Confirm "<Tab>" ModalToggle Both "the other button";
+    Confirm "<BackTab>" ModalToggle Both "the other button";
+    Confirm "<Enter>" ModalConfirm Both "press the focused button";
+    Confirm "<Space>" ModalConfirm Both "press the focused button";
 };

@@ -1,7 +1,6 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
@@ -10,6 +9,7 @@ use ratatui::{
     Frame,
 };
 
+use crate::keys::Action;
 use crate::markdown::StyledLines;
 use crate::theme::BG_ELEVATED;
 use crate::width_utils::display_width;
@@ -43,7 +43,6 @@ pub struct PagerOverlay {
     lines: StyledLines,
     pub scroll_offset: usize,
     /// Detect `gg` sequence.
-    last_was_g: bool,
     /// Cached visible content height from the last render frame, used for
     /// computing half-page and full-page scroll amounts.
     pub last_visible_height: usize,
@@ -59,7 +58,6 @@ impl PagerOverlay {
         Self {
             lines,
             scroll_offset: usize::MAX,
-            last_was_g: false,
             last_visible_height: 24,
             title: "TRANSCRIPT".to_string(),
             copy_text: None,
@@ -71,7 +69,6 @@ impl PagerOverlay {
         Self {
             lines,
             scroll_offset: usize::MAX,
-            last_was_g: false,
             last_visible_height: 24,
             title: title.into(),
             copy_text: None,
@@ -125,68 +122,32 @@ impl PagerOverlay {
         self.scroll_offset = self.scroll_offset.saturating_add(n);
     }
 
-    /// Handle a key event.  Returns the [`PagerAction`] the app should perform.
-    pub fn handle_key(&mut self, event: KeyEvent) -> PagerAction {
-        let ctrl = event.modifiers.contains(KeyModifiers::CONTROL);
-        let was_g = self.last_was_g;
-        self.last_was_g = false;
-
+    /// Performs `action` (the key map raised it, `Scope::Pager`); returns
+    /// what the app should do beyond scrolling.
+    pub fn apply(&mut self, action: &Action) -> PagerAction {
         let half = self.last_visible_height.div_ceil(2);
         let full = self.last_visible_height.max(1);
-
-        match event.code {
-            // ── Close ─────────────────────────────────────────────────────────
-            KeyCode::Char('q') | KeyCode::Esc => return PagerAction::Close,
-            KeyCode::Char('y') if self.copy_text.is_some() => {
-                return PagerAction::Copy(self.copy_text.clone().unwrap_or_default());
-            }
-
-            // ── Line scrolling ────────────────────────────────────────────────
-            KeyCode::Char('j') | KeyCode::Down => self.scroll_down(1),
-            KeyCode::Char('k') | KeyCode::Up => self.scroll_up(1),
-            KeyCode::Char('J') => self.scroll_down(1),
-            KeyCode::Char('K') => self.scroll_up(1),
-
-            // ── Half-page ─────────────────────────────────────────────────────
-            KeyCode::Char('d') if ctrl => self.scroll_down(half),
-            KeyCode::Char('u') if ctrl => self.scroll_up(half),
-
-            // ── Full-page ─────────────────────────────────────────────────────
-            KeyCode::Char('f') if ctrl => self.scroll_down(full),
-            KeyCode::Char(' ') => self.scroll_down(full),
-            KeyCode::PageDown => self.scroll_down(full),
-            KeyCode::Char('b') if ctrl => self.scroll_up(full),
-            KeyCode::PageUp => self.scroll_up(full),
-
-            // ── Single-line vim scroll (Ctrl+e / Ctrl+y) ──────────────────────
-            KeyCode::Char('e') if ctrl => self.scroll_down(1),
-            KeyCode::Char('y') if ctrl => self.scroll_up(1),
-
-            // ── Jump to bottom ────────────────────────────────────────────────
-            KeyCode::Char('G') => self.scroll_offset = usize::MAX,
-            KeyCode::End => self.scroll_offset = usize::MAX,
-
-            // ── `gg` → jump to top ────────────────────────────────────────────
-            KeyCode::Char('g') if !ctrl => {
-                if was_g {
-                    self.scroll_offset = 0;
-                } else {
-                    self.last_was_g = true;
+        match action {
+            Action::PagerClose => return PagerAction::Close,
+            Action::PagerCopy => {
+                if let Some(text) = &self.copy_text {
+                    return PagerAction::Copy(text.clone());
                 }
             }
-            KeyCode::Home => self.scroll_offset = 0,
-
-            // ── Search forwarding ─────────────────────────────────────────────
-            // `/` → forward search (opens bar, `n` walks forward)
-            // `?` → backward search (opens bar, `N` walks backward / use Shift+N)
-            KeyCode::Char('/') => return PagerAction::OpenSearch,
-            KeyCode::Char('?') => return PagerAction::OpenSearchBackward,
-            KeyCode::Char('n') => return PagerAction::SearchNext,
-            KeyCode::Char('N') => return PagerAction::SearchPrev,
-
+            Action::PagerLineDown => self.scroll_down(1),
+            Action::PagerLineUp => self.scroll_up(1),
+            Action::PagerHalfDown => self.scroll_down(half),
+            Action::PagerHalfUp => self.scroll_up(half),
+            Action::PagerPageDown => self.scroll_down(full),
+            Action::PagerPageUp => self.scroll_up(full),
+            Action::PagerTop => self.scroll_offset = 0,
+            Action::PagerBottom => self.scroll_offset = usize::MAX,
+            Action::PagerSearch => return PagerAction::OpenSearch,
+            Action::PagerSearchBackward => return PagerAction::OpenSearchBackward,
+            Action::PagerNext => return PagerAction::SearchNext,
+            Action::PagerPrev => return PagerAction::SearchPrev,
             _ => {}
         }
-
         PagerAction::Handled
     }
 
@@ -386,11 +347,6 @@ pub(crate) fn tint_match_line(line: Line<'static>) -> Line<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyEventKind;
-
-    fn key(c: char) -> KeyEvent {
-        KeyEvent::new_with_kind(KeyCode::Char(c), KeyModifiers::NONE, KeyEventKind::Press)
-    }
 
     /// A sign-in link is cut by the pager's edge on a narrow screen, so `y`
     /// hands the whole address to the clipboard; a pager with nothing to
@@ -400,8 +356,11 @@ mod tests {
         let link = "https://auth.example/authorize?client_id=a&state=b";
         let mut pager = PagerOverlay::new(StyledLines::from(vec![Line::from(link)]))
             .with_copy_text(link.to_string());
-        assert!(matches!(pager.handle_key(key('y')), PagerAction::Copy(t) if t == link));
+        assert!(matches!(pager.apply(&Action::PagerCopy), PagerAction::Copy(t) if t == link));
         let mut plain = PagerOverlay::new(StyledLines::from(vec![Line::from("x")]));
-        assert!(!matches!(plain.handle_key(key('y')), PagerAction::Copy(_)));
+        assert!(!matches!(
+            plain.apply(&Action::PagerCopy),
+            PagerAction::Copy(_)
+        ));
     }
 }

@@ -179,6 +179,7 @@ fn context(pane: Scope) -> KeyContext {
         editing: false,
         completing: false,
         picking: false,
+        overlay: None,
     }
 }
 
@@ -273,4 +274,53 @@ fn an_embedded_editor_gets_every_key_but_sven_s_own() {
             "{key} is the editor's"
         );
     }
+}
+
+#[test]
+fn an_overlay_takes_every_key_through_the_map() {
+    let map = Keymap::of(Profile::Vim);
+    let over = |scope| KeyContext {
+        overlay: Some(scope),
+        ..context(Scope::Chat)
+    };
+    assert_eq!(
+        typed(&map, &over(Scope::Pager), "g g"),
+        Some(Action::PagerTop)
+    );
+    assert_eq!(
+        typed(&map, &over(Scope::Pager), "C-w"),
+        None,
+        "the panes' keys do nothing under an overlay"
+    );
+    assert_eq!(
+        typed(&map, &over(Scope::Question), "3"),
+        Some(Action::ChooseOption(3))
+    );
+    assert_eq!(typed(&map, &over(Scope::Question), "x"), None);
+    assert_eq!(
+        typed(&map, &over(Scope::QuestionText), "x"),
+        Some(Action::InputChar('x'))
+    );
+    assert_eq!(
+        typed(&map, &over(Scope::QuestionText), "3"),
+        Some(Action::InputChar('3'))
+    );
+    assert_eq!(
+        typed(&map, &over(Scope::Confirm), "<Tab>"),
+        Some(Action::ModalToggle)
+    );
+    let cua = Keymap::of(Profile::Cua);
+    assert_eq!(
+        typed(&cua, &over(Scope::Pager), "C-f"),
+        Some(Action::PagerSearch)
+    );
+    assert_eq!(
+        action_from_name("choose_option_4"),
+        Some(Action::ChooseOption(4))
+    );
+    assert_eq!(
+        action_name(&Action::ChooseOption(4)),
+        Some("choose_option_4")
+    );
+    assert_eq!(action_from_name("choose_option_0"), None);
 }
