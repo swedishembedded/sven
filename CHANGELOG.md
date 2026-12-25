@@ -46,6 +46,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   with their keys, every slash command, and what can be done to the conversation now, with the reason when not.
 - `/model` without an argument opens the model menu, and each row says whether the model runs `local` or `remote`
   and what it takes besides text (`image`, `audio`). It used to do nothing.
+- (SDK) The journal records a person's review of a changed file: kind `reviewed` (`path`, `sha256` when known),
+  written by `SessionController::mark_reviewed` and `AgentRequest::MarkReviewed`. `sven_interaction::changed_files`
+  lists the files a conversation changed and which are reviewed since their last change; the loop package's
+  `Conversation` has `changedFiles()` and `reviewed(path)`.
 
 ### Removed
 

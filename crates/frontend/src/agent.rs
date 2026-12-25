@@ -80,6 +80,13 @@ pub enum AgentRequest {
     /// (`SessionController::report`) and, when no turn runs (`idle`), start
     /// its diagnosis now. A failure comes back as an `Error` event.
     Report { note: String, idle: bool },
+    /// The person marked a file the conversation changed as reviewed
+    /// (`SessionController::mark_reviewed`). A failure comes back as an
+    /// `Error` event.
+    MarkReviewed {
+        path: String,
+        sha256: Option<String>,
+    },
 }
 
 /// How a person's session is launched: what the command line says about the
@@ -373,6 +380,14 @@ pub(crate) async fn run_kernel_session_task(
                         .await;
                 }
             },
+
+            AgentRequest::MarkReviewed { path, sha256 } => {
+                if let Err(e) = session.mark_reviewed(path, sha256).await {
+                    let _ = tx
+                        .send(AgentEvent::Error(format!("not marked reviewed: {e}")))
+                        .await;
+                }
+            }
 
             AgentRequest::RefreshMcpTools => {
                 // Hot-swap the live tool registry's MCP tools so tools that

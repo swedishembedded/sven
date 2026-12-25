@@ -134,6 +134,14 @@ impl Model {
     /// is the turn's message, as the journal records it; with
     /// [`Source::Record`] it shows at once and the recorded message of the
     /// same answer replaces it, matched by the answer, never by the text.
+    /// The person marked `path` reviewed (TUI-21): what the journal records
+    /// as [`Body::Reviewed`], applied at once by a surface that feeds
+    /// [`Source::Events`]. A later change to the file clears it.
+    pub fn reviewed(&mut self, path: &str) {
+        let changes = crate::changes::changes_to(&self.snapshot, path);
+        self.snapshot.reviewed.insert(path.to_string(), changes);
+    }
+
     pub fn sent(&mut self, answer: Option<&str>, text: &str) {
         let body = Body::message(Role::User, text);
         match self.source {
@@ -491,6 +499,7 @@ impl Model {
                 }
                 self.replies.remove(&key);
             }
+            Body::Reviewed { path, .. } => self.reviewed(path),
             Body::SettingsChanged { model, mode, .. } => {
                 if model.is_some() {
                     self.snapshot.settings.model.clone_from(model);

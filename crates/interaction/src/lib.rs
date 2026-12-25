@@ -15,6 +15,8 @@
 //!
 //! * [`summary`]: the one-line state of the conversation;
 //! * [`entities`]: the typed objects to show as cards;
+//! * [`changed_files`]: the files the conversation changed, and which the
+//!   person reviewed;
 //! * [`available_actions`]: what a person can do now, and why not;
 //! * [`resolve_destination`]: where a composed message goes.
 //!
@@ -23,6 +25,7 @@
 //! show the same state for the same record.
 
 pub mod actions;
+pub mod changes;
 pub mod entities;
 pub mod frame;
 pub mod model;
@@ -33,6 +36,7 @@ pub use actions::{
     available_actions, resolve_destination, Action, Availability, Capabilities, Destination,
     Selection,
 };
+pub use changes::{changed_files, ChangedFile};
 pub use entities::{entities, Entity, EntityKind};
 pub use frame::{Frame, PartTracker};
 pub use model::{Model, Source};

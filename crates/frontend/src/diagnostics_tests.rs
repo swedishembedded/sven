@@ -134,3 +134,19 @@ async fn a_report_is_flagged_with_its_note_and_diagnosed_when_the_turn_ends() {
         "nothing of the diagnosis reaches the conversation: {history}"
     );
 }
+
+/// SL-SPEC-004 TUI-21: marking a file reviewed is a note in the journal,
+/// with the version the person saw.
+#[tokio::test]
+async fn a_file_marked_reviewed_is_a_note_in_the_journal() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, _rx, journal) = open(dir.path()).await;
+    session
+        .mark_reviewed("src/a.rs".into(), Some("ab".into()))
+        .await
+        .unwrap();
+    assert!(journal.entries().unwrap().iter().any(|e| matches!(
+        &e.body,
+        Body::Reviewed { path, sha256: Some(sha) } if path == "src/a.rs" && sha == "ab"
+    )));
+}

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use sven_interaction::actions::{Action, Capabilities, Destination, Selection};
 use sven_interaction::snapshot::Connection;
 use sven_interaction::{
-    available_actions, entities, resolve_destination, summary, Frame, Model, Source,
+    available_actions, changed_files, entities, resolve_destination, summary, Frame, Model, Source,
 };
 use sven_journal::{Body, Entry, Writer, MAIN_THREAD};
 
@@ -66,6 +66,9 @@ struct Expect {
     /// (kind, state) of each entity, in order.
     #[serde(default)]
     entities: Option<Vec<(String, String)>>,
+    /// (path, reviewed) of each changed file, in order.
+    #[serde(default)]
+    changes: Option<Vec<(String, bool)>>,
     #[serde(default)]
     actions: Vec<ActionsExpect>,
     #[serde(default)]
@@ -155,6 +158,13 @@ fn check(path: &Path) {
             .map(|x| (label(x.kind), x.state.clone()))
             .collect();
         assert_eq!(&got, want, "{name}: entities");
+    }
+    if let Some(want) = &e.changes {
+        let got: Vec<(String, bool)> = changed_files(&snap)
+            .into_iter()
+            .map(|f| (f.path, f.reviewed))
+            .collect();
+        assert_eq!(&got, want, "{name}: changes");
     }
     for a in &e.actions {
         let got = available_actions(&snap, &a.selection, caps);

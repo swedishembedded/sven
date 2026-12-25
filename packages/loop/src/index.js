@@ -198,6 +198,17 @@ export class Conversation {
     return json(this.#model.entities());
   }
 
+  /** The files the conversation changed, first changed first, and whether each is reviewed. */
+  changedFiles() {
+    return json(this.#model.changedFiles());
+  }
+
+  /** The person marked `path` reviewed in this client. */
+  reviewed(path) {
+    this.#model.reviewed(path);
+    return this;
+  }
+
   /** Every action for `selection`, available or with the reason it is not. */
   availableActions(selection = { kind: "conversation" }, capabilities) {
     return json(

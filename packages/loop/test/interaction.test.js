@@ -56,6 +56,9 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
     if (want.entities) {
       assert.deepEqual(model.entities().map((e) => [e.kind, e.state]), want.entities, "entities");
     }
+    if (want.changes) {
+      assert.deepEqual(model.changedFiles().map((f) => [f.path, f.reviewed]), want.changes, "changes");
+    }
     for (const a of want.actions ?? []) {
       const got = model.availableActions(a.selection, fixture.capabilities);
       for (const action of a.available ?? []) {

@@ -194,6 +194,13 @@ export interface Entity {
   link?: string;
 }
 
+/** A file the conversation changed: the calls that changed it, and whether the person reviewed it since. */
+export interface ChangedFile {
+  path: string;
+  calls: string[];
+  reviewed: boolean;
+}
+
 /** The snapshot of one conversation; its full shape is sven's `Snapshot`. */
 export interface Snapshot {
   thread: string;
@@ -216,6 +223,8 @@ export class Conversation {
   snapshot(): Snapshot;
   summary(): Summary;
   entities(): Entity[];
+  changedFiles(): ChangedFile[];
+  reviewed(path: string): this;
   availableActions(selection?: Selection, capabilities?: Capabilities): Availability[];
   resolveDestination(selection?: Selection): Destination;
   free(): void;

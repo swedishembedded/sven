@@ -121,6 +121,19 @@ impl Conversation {
         text(&sven_interaction::entities(self.0.snapshot()))
     }
 
+    /// The files the conversation changed and which the person reviewed,
+    /// as JSON.
+    #[must_use]
+    #[wasm_bindgen(js_name = changedFiles)]
+    pub fn changed_files(&self) -> String {
+        text(&sven_interaction::changed_files(self.0.snapshot()))
+    }
+
+    /// The person marked `path` reviewed in this client.
+    pub fn reviewed(&mut self, path: &str) {
+        self.0.reviewed(path);
+    }
+
     /// The actions for `selection` (JSON), with what the host carries out
     /// (`capabilities`, JSON; everything without it), as JSON.
     ///

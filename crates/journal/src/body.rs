@@ -431,6 +431,15 @@ pub enum Body {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         state: Option<CommandState>,
     },
+    /// The person marked a file the conversation changed as reviewed
+    /// (SL-SPEC-004 TUI-21): a note of theirs, not a decision; nothing is
+    /// pushed, merged or committed by it.
+    Reviewed {
+        path: String,
+        /// The SHA-256 of the file's bytes they reviewed, when known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sha256: Option<String>,
+    },
     /// Something that can show a defect (DIA-1).
     DiagnosticFlag {
         flag: DiagnosticKind,
@@ -527,6 +536,7 @@ impl Body {
             Self::ArtifactPublished { .. } => "artifact_published",
             Self::CommandAccepted { .. } => "command_accepted",
             Self::CommandRefused { .. } => "command_refused",
+            Self::Reviewed { .. } => "reviewed",
             Self::DiagnosticFlag { .. } => "diagnostic_flag",
             Self::RunEnded { .. } => "run_ended",
             Self::ThreadForked { .. } => "thread_forked",

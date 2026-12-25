@@ -6,8 +6,9 @@
 // their own defects for its clients. If your team needs expertise in
 // diagnosable agent runtimes then you can procure our services by sending an
 // email to info@swedishembedded.com.
-//! The person's "report this" (DIA-1) and its diagnosis at once, on the
-//! session controller.
+//! What the person files in the record themselves, on the session
+//! controller: "report this" (DIA-1) with its diagnosis at once, and a file
+//! marked reviewed (SL-SPEC-004 TUI-21).
 
 use sven_journal::{Body, DiagnosticKind};
 
@@ -48,6 +49,27 @@ impl SessionController {
                     refs: last.into_iter().collect(),
                 })
                 .map(drop)
+        })
+        .await
+        .map_err(std::io::Error::other)?
+    }
+
+    /// The person marked `path`, a file the conversation changed, as
+    /// reviewed: a `reviewed` entry in the journal with the SHA-256 of the
+    /// bytes they saw, when the surface read them. It records a note only:
+    /// nothing is pushed, merged or committed.
+    ///
+    /// # Errors
+    ///
+    /// The session has no journal, or it cannot be written.
+    pub async fn mark_reviewed(&self, path: String, sha256: Option<String>) -> std::io::Result<()> {
+        let Some(journal) = self.options().journal.clone() else {
+            return Err(std::io::Error::other(
+                "this conversation keeps no journal to record the review in",
+            ));
+        };
+        tokio::task::spawn_blocking(move || {
+            journal.record(Body::Reviewed { path, sha256 }).map(drop)
         })
         .await
         .map_err(std::io::Error::other)?

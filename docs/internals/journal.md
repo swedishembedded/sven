@@ -68,6 +68,7 @@ from, which end with the recall index (below).
 | `artifact_published` | `run`, `step`, `path`, `digest`, `version` |
 | `command_accepted`, `command_refused` | `request_id`, `command`, `reason`; `state` for a loop command (`run`, `revision_digest`, `step`, `attempt` as the command left them) |
 | `diagnostic_flag` | `flag` (`error`, `events_dropped`, `refused`, `reported`), `detail`, `refs` |
+| `reviewed` | `path`, `sha256` (when known): the person marked a file the conversation changed as reviewed, recorded by the surface they used (`SessionController::mark_reviewed`); a note, not a decision |
 | `run_ended` | `run`, `conclusion` (`completed`, `failed`, `cancelled`, `superseded`, `stopped`), `outcome`, `reason`; `trajectory`, `audit` (additive: the run's records a server keeps as stored payloads, each `digest`, `bytes` and, when it was cut, `cut` with `total_bytes` and `kept_bytes`) |
 | `thread_forked` | `thread`, `from_thread`, `after` (the last parent entry the thread keeps) |
 | `settings_changed` | `model` and `mode` as they stand after the change; `by`, the person, when a person changed them |

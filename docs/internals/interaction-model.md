@@ -70,6 +70,7 @@ delivery each time.
 | `summary` | one short text for a status line or list row, and the state dimension by dimension: working, what waits for the person, the connection, the latest run's lifecycle and conclusion |
 | `entities` | the typed objects to show as cards (what waits for the person, the goal, the agent's task list, runs, agents, artifacts), each with a title, a summary, a state word and at most three primary actions |
 | `available_actions` | for a selection (the conversation, a message, a tool call, a run, a step execution, an item that waits), every action with whether it is available and, when not, why |
+| `changed_files` | the files the conversation changed (the `path` of each `edit_file` and `write_file` call that succeeded), first changed first, with the calls that changed each and whether the person marked it reviewed (`reviewed` entry, or `Model::reviewed` from a surface fed events) since its last change; the lines added and removed are the workspace's to say |
 | `resolve_destination` | where the composer's text goes: discussion, steering one step execution and attempt, a change of the plan, or, when the selected step ended, the reason and the valid choices |
 
 A tool names typed objects beside its text with `ToolOutput::with_entities`

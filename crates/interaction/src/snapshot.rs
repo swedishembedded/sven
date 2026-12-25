@@ -367,6 +367,10 @@ pub struct Snapshot {
     /// The agent's own task list, as it last stood: (text, done).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos: Vec<(String, bool)>,
+    /// Files the person marked reviewed, each with how many changes the
+    /// conversation had made to it then (`changes::changed_files`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reviewed: BTreeMap<String, usize>,
     /// Frames were lost (a gap, or the relay dropped some): the surface reads
     /// the entries again (SL-SPEC-004 JNL-18).
     #[serde(default)]

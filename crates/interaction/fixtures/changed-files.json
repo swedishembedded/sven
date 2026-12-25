@@ -1,0 +1,184 @@
+{
+  "description": "TUI-20, TUI-21: the files the conversation changed are the paths of writes that succeeded, first changed first; a file reviewed stays reviewed until it changes again. A read and a failed write change nothing.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "fix it"
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_call",
+            "call_id": "c1",
+            "tool": "edit_file",
+            "arguments": {
+              "form": "inline",
+              "text": "{\"path\": \"src/a.rs\", \"diff\": \"...\"}"
+            }
+          }
+        },
+        {
+          "seq": 3,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_result",
+            "call_id": "c1",
+            "tool": "edit_file",
+            "is_error": false,
+            "output": {
+              "form": "inline",
+              "text": "done"
+            }
+          }
+        },
+        {
+          "seq": 4,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_call",
+            "call_id": "c2",
+            "tool": "write_file",
+            "arguments": {
+              "form": "inline",
+              "text": "{\"path\": \"src/b.rs\", \"text\": \"x\"}"
+            }
+          }
+        },
+        {
+          "seq": 5,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_result",
+            "call_id": "c2",
+            "tool": "write_file",
+            "is_error": false,
+            "output": {
+              "form": "inline",
+              "text": "done"
+            }
+          }
+        },
+        {
+          "seq": 6,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_call",
+            "call_id": "c3",
+            "tool": "read_file",
+            "arguments": {
+              "form": "inline",
+              "text": "{\"path\": \"src/c.rs\"}"
+            }
+          }
+        },
+        {
+          "seq": 7,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_result",
+            "call_id": "c3",
+            "tool": "read_file",
+            "is_error": false,
+            "output": {
+              "form": "inline",
+              "text": "done"
+            }
+          }
+        },
+        {
+          "seq": 8,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_call",
+            "call_id": "c4",
+            "tool": "edit_file",
+            "arguments": {
+              "form": "inline",
+              "text": "{\"path\": \"src/d.rs\", \"diff\": \"...\"}"
+            }
+          }
+        },
+        {
+          "seq": 9,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_result",
+            "call_id": "c4",
+            "tool": "edit_file",
+            "is_error": true,
+            "output": {
+              "form": "inline",
+              "text": "done"
+            }
+          }
+        },
+        {
+          "seq": 10,
+          "body": {
+            "kind": "reviewed",
+            "path": "src/a.rs",
+            "sha256": "aa"
+          }
+        },
+        {
+          "seq": 11,
+          "body": {
+            "kind": "reviewed",
+            "path": "src/b.rs"
+          }
+        },
+        {
+          "seq": 12,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_call",
+            "call_id": "c5",
+            "tool": "edit_file",
+            "arguments": {
+              "form": "inline",
+              "text": "{\"path\": \"src/b.rs\", \"diff\": \"...\"}"
+            }
+          }
+        },
+        {
+          "seq": 13,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_result",
+            "call_id": "c5",
+            "tool": "edit_file",
+            "is_error": false,
+            "output": {
+              "form": "inline",
+              "text": "done"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "changes": [
+      [
+        "src/a.rs",
+        true
+      ],
+      [
+        "src/b.rs",
+        false
+      ]
+    ]
+  }
+}
