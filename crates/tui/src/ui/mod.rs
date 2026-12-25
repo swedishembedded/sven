@@ -31,6 +31,7 @@ pub(crate) mod status_bar;
 pub(crate) mod toast;
 pub(crate) mod welcome;
 pub(crate) mod which_key;
+pub(crate) mod work_view;
 
 // ── FocusPane ─────────────────────────────────────────────────────────────────
 

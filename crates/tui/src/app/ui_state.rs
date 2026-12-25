@@ -30,6 +30,8 @@ pub(crate) struct UiState {
     pub palette: Option<crate::app::palette::PaletteState>,
     /// The changes view, while it is open.
     pub changes: Option<crate::app::changes::ChangesState>,
+    /// The work view, while it is open.
+    pub work: Option<crate::app::work::WorkState>,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
@@ -64,6 +66,7 @@ impl UiState {
             pending_keys: Vec::new(),
             palette: None,
             changes: None,
+            work: None,
             toasts: Vec::new(),
             activity: Default::default(),
             peers: Vec::new(),

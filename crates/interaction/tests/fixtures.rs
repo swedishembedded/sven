@@ -12,7 +12,8 @@ use serde::Deserialize;
 use sven_interaction::actions::{Action, Capabilities, Destination, Selection};
 use sven_interaction::snapshot::Connection;
 use sven_interaction::{
-    available_actions, changed_files, entities, resolve_destination, summary, Frame, Model, Source,
+    available_actions, changed_files, entities, resolve_destination, summary, work_tree, Frame,
+    Model, Source,
 };
 use sven_journal::{Body, Entry, Writer, MAIN_THREAD};
 
@@ -66,6 +67,9 @@ struct Expect {
     /// (kind, state) of each entity, in order.
     #[serde(default)]
     entities: Option<Vec<(String, String)>>,
+    /// (depth, label, state) of each row of the work tree, in order.
+    #[serde(default)]
+    work: Option<Vec<(u8, String, String)>>,
     /// (path, reviewed) of each changed file, in order.
     #[serde(default)]
     changes: Option<Vec<(String, bool)>>,
@@ -158,6 +162,13 @@ fn check(path: &Path) {
             .map(|x| (label(x.kind), x.state.clone()))
             .collect();
         assert_eq!(&got, want, "{name}: entities");
+    }
+    if let Some(want) = &e.work {
+        let got: Vec<(u8, String, String)> = work_tree(&snap)
+            .into_iter()
+            .map(|r| (r.depth, r.label, r.state))
+            .collect();
+        assert_eq!(&got, want, "{name}: work");
     }
     if let Some(want) = &e.changes {
         let got: Vec<(String, bool)> = changed_files(&snap)

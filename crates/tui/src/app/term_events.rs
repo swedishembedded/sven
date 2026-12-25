@@ -60,6 +60,12 @@ impl App {
                 if self.ui.palette.is_some() {
                     return self.handle_palette_key(&k).await;
                 }
+                if self.ui.work.is_some() {
+                    if let Some(action) = self.overlay_key(&k, Scope::Work) {
+                        self.work_action(action).await;
+                    }
+                    return false;
+                }
                 if self.ui.changes.is_some() {
                     if let Some(action) = self.overlay_key(&k, Scope::Changes) {
                         self.changes_action(action).await;

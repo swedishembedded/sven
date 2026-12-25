@@ -52,6 +52,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `Conversation` has `changedFiles()` and `reviewed(path)`.
 - `F6` (and `Space c` in the conversation) opens the changes view: the files the conversation changed with their
   diff by hunk; comment on a hunk, mark a file reviewed (recorded in the journal), or open it in your editor.
+- `F7` (and `Space w` in the conversation) opens the work view: runs, steps, attempts, waiting gates and agents as a
+  tree with each row's state, its details, and every action with its key or the reason it is not available.
+  `sven_interaction::work_tree` (and the loop package's `workTree()`) gives every surface the same tree.
 
 ### Removed
 

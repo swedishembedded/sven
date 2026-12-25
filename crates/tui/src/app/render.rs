@@ -372,6 +372,22 @@ impl App {
             );
         }
 
+        // ── Work view ─────────────────────────────────────────────────────────
+        if let Some(state) = &self.ui.work {
+            let rows = self.work_rows();
+            let actions = self.work_action_lines();
+            let hint = self.work_hint();
+            frame.render_widget(
+                crate::ui::work_view::WorkView {
+                    rows: &rows,
+                    selected: state.selected,
+                    actions: &actions,
+                    hint: &hint,
+                },
+                frame.area(),
+            );
+        }
+
         // ── Changes view ──────────────────────────────────────────────────────
         if let Some(state) = &self.ui.changes {
             let hint = self.changes_hint();

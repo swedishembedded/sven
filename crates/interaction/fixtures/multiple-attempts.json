@@ -79,6 +79,28 @@
           }
         ]
       }
+    ],
+    "work": [
+      [
+        0,
+        "run r1",
+        "running"
+      ],
+      [
+        1,
+        "build",
+        "running"
+      ],
+      [
+        2,
+        "attempt 1",
+        "retried"
+      ],
+      [
+        2,
+        "attempt 2",
+        "running"
+      ]
     ]
   }
 }

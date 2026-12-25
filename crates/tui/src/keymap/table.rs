@@ -14,7 +14,7 @@ use crate::keys::Action;
 use Only::{Both, Cua, Vim};
 use Scope::{
     Activity, Changes, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette, Picker,
-    Question, QuestionText, Queue, Search,
+    Question, QuestionText, Queue, Search, Work,
 };
 
 macro_rules! rows {
@@ -44,6 +44,7 @@ pub const ROWS: &[Row] = rows! {
     Global "C-r" OpenLibrary Both "open the session library";
     Global "C-p" OpenPalette Both "the command palette: every action, command and view";
     Global "<F6>" OpenChanges Both "the changes view: the files the conversation changed";
+    Global "<F7>" OpenWork Both "the work view: runs, steps, attempts, gates and agents";
     Global "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
     Global "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
 
@@ -88,6 +89,7 @@ pub const ROWS: &[Row] = rows! {
     // The conversation: normal mode in the vim profile.
     Chat "<Space> p" OpenPalette Vim "the command palette";
     Chat "<Space> c" OpenChanges Vim "the changes view";
+    Chat "<Space> w" OpenWork Vim "the work view";
     Chat "<Space> r" OpenLibrary Vim "the session library";
     Chat "i" FocusInput Vim "write in the input box";
     Chat "a" FocusInput Vim "write in the input box";
@@ -298,4 +300,15 @@ pub const ROWS: &[Row] = rows! {
     Changes "c" ChangesComment Both "write a message about the hunk's lines";
     Changes "r" ChangesMarkReviewed Both "mark the file reviewed";
     Changes "e" ChangesOpenInEditor Both "open the file in your editor at the hunk";
+
+    // The work view.
+    Work "<Esc>" ModalCancel Both "close";
+    Work "q" ModalCancel Vim "close";
+    Work "<Up>" ModalUp Both "the row above";
+    Work "<Down>" ModalDown Both "the row below";
+    Work "k" ModalUp Vim "the row above";
+    Work "j" ModalDown Vim "the row below";
+    Work "s" WorkSteer Both "steer the selected work";
+    Work "x" WorkCancel Both "stop the selected work";
+    Work "g" WorkGoal Both "change the goal";
 };

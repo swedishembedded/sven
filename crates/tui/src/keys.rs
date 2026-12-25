@@ -28,6 +28,14 @@ pub enum Action {
     ChangesMarkReviewed,
     /// The changes view: open the file in the person's editor at the hunk.
     ChangesOpenInEditor,
+    /// Open the work view: the runs, steps, attempts, gates and agents.
+    OpenWork,
+    /// The work view: steer the selected work.
+    WorkSteer,
+    /// The work view: stop the selected work.
+    WorkCancel,
+    /// The work view: change the goal.
+    WorkGoal,
     /// Navigate to the pane above the current one (Ctrl+w k).
     NavUp,
     /// Navigate to the pane below the current one (Ctrl+w j).

@@ -121,6 +121,13 @@ impl Conversation {
         text(&sven_interaction::entities(self.0.snapshot()))
     }
 
+    /// The work tree: runs, steps, attempts, gates and agents, as JSON.
+    #[must_use]
+    #[wasm_bindgen(js_name = workTree)]
+    pub fn work_tree(&self) -> String {
+        text(&sven_interaction::work_tree(self.0.snapshot()))
+    }
+
     /// The files the conversation changed and which the person reviewed,
     /// as JSON.
     #[must_use]

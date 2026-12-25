@@ -51,6 +51,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `C-r` | ✓ | ✓ | `open_library` | open the session library |
 | `C-p` | ✓ | ✓ | `open_palette` | the command palette: every action, command and view |
 | `<F6>` | ✓ | ✓ | `open_changes` | the changes view: the files the conversation changed |
+| `<F7>` | ✓ | ✓ | `open_work` | the work view: runs, steps, attempts, gates and agents |
 | `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
 | `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 
@@ -104,6 +105,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 |---|---|---|---|---|
 | `<Space> p` | ✓ |  | `open_palette` | the command palette |
 | `<Space> c` | ✓ |  | `open_changes` | the changes view |
+| `<Space> w` | ✓ |  | `open_work` | the work view |
 | `<Space> r` | ✓ |  | `open_library` | the session library |
 | `i` | ✓ |  | `focus_input` | write in the input box |
 | `a` | ✓ |  | `focus_input` | write in the input box |
@@ -347,3 +349,17 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `c` | ✓ | ✓ | `changes_comment` | write a message about the hunk's lines |
 | `r` | ✓ | ✓ | `changes_mark_reviewed` | mark the file reviewed |
 | `e` | ✓ | ✓ | `changes_open_in_editor` | open the file in your editor at the hunk |
+
+## work
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `modal_cancel` | close |
+| `q` | ✓ |  | `modal_cancel` | close |
+| `<Up>` | ✓ | ✓ | `modal_up` | the row above |
+| `<Down>` | ✓ | ✓ | `modal_down` | the row below |
+| `k` | ✓ |  | `modal_up` | the row above |
+| `j` | ✓ |  | `modal_down` | the row below |
+| `s` | ✓ | ✓ | `work_steer` | steer the selected work |
+| `x` | ✓ | ✓ | `work_cancel` | stop the selected work |
+| `g` | ✓ | ✓ | `work_goal` | change the goal |

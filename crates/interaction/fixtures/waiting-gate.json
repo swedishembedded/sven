@@ -73,6 +73,23 @@
           "block"
         ]
       }
+    ],
+    "work": [
+      [
+        0,
+        "run r1",
+        "running"
+      ],
+      [
+        1,
+        "review",
+        "needs you"
+      ],
+      [
+        2,
+        "gate approve-plan",
+        "needs you"
+      ]
     ]
   }
 }

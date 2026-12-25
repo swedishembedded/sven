@@ -198,6 +198,11 @@ export class Conversation {
     return json(this.#model.entities());
   }
 
+  /** The work tree: runs, their steps, attempts and waiting gates, then the agents; each row with its state. */
+  workTree() {
+    return json(this.#model.workTree());
+  }
+
   /** The files the conversation changed, first changed first, and whether each is reviewed. */
   changedFiles() {
     return json(this.#model.changedFiles());

@@ -194,6 +194,17 @@ export interface Entity {
   link?: string;
 }
 
+/** One row of the work tree. `selection` is what `availableActions` takes for it. */
+export interface WorkRow {
+  kind: "run" | "step" | "attempt" | "gate" | "task" | "agent";
+  depth: number;
+  label: string;
+  state: string;
+  progress?: string;
+  detail?: string[];
+  selection?: Selection;
+}
+
 /** A file the conversation changed: the calls that changed it, and whether the person reviewed it since. */
 export interface ChangedFile {
   path: string;
@@ -223,6 +234,7 @@ export class Conversation {
   snapshot(): Snapshot;
   summary(): Summary;
   entities(): Entity[];
+  workTree(): WorkRow[];
   changedFiles(): ChangedFile[];
   reviewed(path: string): this;
   availableActions(selection?: Selection, capabilities?: Capabilities): Availability[];

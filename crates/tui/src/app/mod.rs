@@ -41,6 +41,7 @@ pub(crate) mod term_events;
 pub(crate) mod test_support;
 pub(crate) mod ui_state;
 pub(crate) mod voice;
+pub(crate) mod work;
 
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -17,6 +17,7 @@
 //! * [`entities`]: the typed objects to show as cards;
 //! * [`changed_files`]: the files the conversation changed, and which the
 //!   person reviewed;
+//! * [`work_tree`]: the runs, steps, attempts, gates and agents as a tree;
 //! * [`available_actions`]: what a person can do now, and why not;
 //! * [`resolve_destination`]: where a composed message goes.
 //!
@@ -31,6 +32,7 @@ pub mod frame;
 pub mod model;
 pub mod snapshot;
 pub mod summary;
+pub mod work;
 
 pub use actions::{
     available_actions, resolve_destination, Action, Availability, Capabilities, Destination,
@@ -42,3 +44,4 @@ pub use frame::{Frame, PartTracker};
 pub use model::{Model, Source};
 pub use snapshot::Snapshot;
 pub use summary::{summary, Summary};
+pub use work::{work_tree, WorkKind, WorkRow};

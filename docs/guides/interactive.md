@@ -90,6 +90,15 @@ agent works, it steers the answer), `r` marks the file reviewed, which the
 conversation's journal records, and `e` opens the file at the hunk in
 `$VISUAL` or `$EDITOR`. The view never commits, pushes or merges.
 
+Press `F7` (or `Space w` in the chat pane) for the work view: the
+conversation's loop runs with their steps, the items of repeated steps, the
+attempts and the gates and tasks that wait for you, then the session's agents,
+each with its state and, for a run, how many steps are done. The pane on the
+right shows the selected row's details and every action for it: with its key
+(`s` steer, `x` stop, `g` change the goal) when the terminal can carry it out,
+or the reason it cannot (a loop's pause, resume and retry need a connected
+host).
+
 ---
 
 ### Focus and pane switching
