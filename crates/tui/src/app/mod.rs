@@ -31,6 +31,7 @@ pub(crate) mod nvim_state;
 pub(crate) mod oversight;
 pub(crate) mod palette;
 pub(crate) mod queue_state;
+pub(crate) mod record_view;
 pub(crate) mod render;
 pub(crate) mod run;
 pub(crate) mod session_lifecycle;
@@ -174,6 +175,8 @@ pub struct App {
     /// A file to open in the person's editor at a line, before the next
     /// frame (the changes view's `e`).
     pub(crate) pending_editor: Option<(std::path::PathBuf, usize)>,
+    /// The latest live frames, for the activity view.
+    pub(crate) recent_frames: crate::app::record_view::RecentFrames,
     /// Shared output buffer store - also held by the agent's `TaskTool` so that
     /// the TUI can display live subprocess buffer status via `/context` or `/peers`.
     pub(crate) buffer_store: Arc<tokio::sync::Mutex<OutputBufferStore>>,

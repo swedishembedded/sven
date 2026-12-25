@@ -105,6 +105,11 @@ interrupted tasks), each conversation with its items under it. The right pane
 shows what the selected item asks and the decisions it takes; `Enter` goes to
 its conversation, where you decide it.
 
+Press `F12` (or `Space j` in the chat pane) for the activity view: the active
+conversation's journal entries, each with its id, kind, answer and writer,
+then the latest 200 live frames this terminal received, in the viewer, where
+you can search and copy them.
+
 ---
 
 ### Focus and pane switching

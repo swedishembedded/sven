@@ -15,6 +15,7 @@ voice-native = ["voice", "sven-voice/native"]
 [dependencies]
 sven-vocab     = { path = "../vocab" }
 sven-interaction = { path = "../interaction" }
+sven-journal   = { path = "../journal" }
 sven-roots     = { path = "../roots" }
 sven-model     = { path = "../model" }
 sven-model-drivers = { path = "../model-drivers" }

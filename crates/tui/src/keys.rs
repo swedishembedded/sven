@@ -41,6 +41,8 @@ pub enum Action {
     OpenAttention,
     /// The attention view: go to the selected item's conversation.
     AttentionGoTo,
+    /// Open the activity view: the journal entries and live frames.
+    OpenRecord,
     /// Navigate to the pane above the current one (Ctrl+w k).
     NavUp,
     /// Navigate to the pane below the current one (Ctrl+w j).

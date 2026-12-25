@@ -24,6 +24,9 @@ impl App {
     ) -> bool {
         self.model_of(&session_id)
             .apply_frames(&[sven_interaction::Frame::unstamped(None, event.clone())]);
+        if session_id == self.sessions.active_id {
+            self.recent_frames.push(&event);
+        }
         // Route events for background sessions to their stored state.
         if session_id != self.sessions.active_id {
             // Always route SubagentEvent to the child session, even when the

@@ -58,6 +58,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - `F9` (and `Space a` in the conversation) opens the attention view: what waits for you in every open
   conversation, with what each item asks (`sven_interaction::attention_detail`) and its decisions; `Enter` goes to
   the conversation.
+- `F12` (and `Space j` in the conversation) opens the activity view: the journal entries with their ids, kinds,
+  answers and writers, and the latest live frames, in the viewer.
 
 ### Removed
 

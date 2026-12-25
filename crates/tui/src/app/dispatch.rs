@@ -121,6 +121,7 @@ impl App {
             Action::OpenChanges => self.open_changes(),
             Action::OpenWork => self.open_work(),
             Action::OpenAttention => self.open_attention(),
+            Action::OpenRecord => self.open_record(),
             Action::NavUp => self.focus_neighbour_pane(false),
             Action::NavDown => self.focus_neighbour_pane(true),
             Action::FocusActivity => self.focus_activity(),

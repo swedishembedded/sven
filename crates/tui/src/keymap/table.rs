@@ -46,6 +46,7 @@ pub const ROWS: &[Row] = rows! {
     Global "<F6>" OpenChanges Both "the changes view: the files the conversation changed";
     Global "<F7>" OpenWork Both "the work view: runs, steps, attempts, gates and agents";
     Global "<F9>" OpenAttention Both "the attention view: what waits for you in every conversation";
+    Global "<F12>" OpenRecord Both "the activity view: the journal entries and live frames, with their ids";
     Global "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
     Global "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
 
@@ -92,6 +93,7 @@ pub const ROWS: &[Row] = rows! {
     Chat "<Space> c" OpenChanges Vim "the changes view";
     Chat "<Space> w" OpenWork Vim "the work view";
     Chat "<Space> a" OpenAttention Vim "the attention view";
+    Chat "<Space> j" OpenRecord Vim "the activity view";
     Chat "<Space> r" OpenLibrary Vim "the session library";
     Chat "i" FocusInput Vim "write in the input box";
     Chat "a" FocusInput Vim "write in the input box";

@@ -53,6 +53,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<F6>` | ✓ | ✓ | `open_changes` | the changes view: the files the conversation changed |
 | `<F7>` | ✓ | ✓ | `open_work` | the work view: runs, steps, attempts, gates and agents |
 | `<F9>` | ✓ | ✓ | `open_attention` | the attention view: what waits for you in every conversation |
+| `<F12>` | ✓ | ✓ | `open_record` | the activity view: the journal entries and live frames, with their ids |
 | `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
 | `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 
@@ -108,6 +109,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Space> c` | ✓ |  | `open_changes` | the changes view |
 | `<Space> w` | ✓ |  | `open_work` | the work view |
 | `<Space> a` | ✓ |  | `open_attention` | the attention view |
+| `<Space> j` | ✓ |  | `open_record` | the activity view |
 | `<Space> r` | ✓ |  | `open_library` | the session library |
 | `i` | ✓ |  | `focus_input` | write in the input box |
 | `a` | ✓ |  | `focus_input` | write in the input box |

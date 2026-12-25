@@ -71,6 +71,7 @@ named! {
     WorkGoal => "work_goal",
     OpenAttention => "open_attention",
     AttentionGoTo => "attention_go_to",
+    OpenRecord => "open_record",
     PagerClose => "pager_close",
     PagerCopy => "pager_copy",
     PagerLineDown => "pager_line_down",
