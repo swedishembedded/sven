@@ -5,7 +5,7 @@
 name        = "sven-loop-wasm"
 version.workspace = true
 edition     = "2021"
-description = "JavaScript bindings for sven's loop logic: compiling and validating a harness bundle, the plan view, the edit operations, the live loop document (Yjs) and the projection of a run onto the plan view. Built into the npm package in packages/loop."
+description = "JavaScript bindings for sven's loop logic: compiling and validating a harness bundle, the plan view, the edit operations, the live loop document (Yjs), the projection of a run onto the plan view, and the interaction model a client draws a conversation with. Built into the npm package in packages/loop."
 license     = "Apache-2.0"
 
 [lib]
@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 sven-harness-spec = { path = "../harness-spec" }
 sven-journal      = { path = "../journal" }
+sven-interaction  = { path = "../interaction" }
 sven-loop-doc     = { path = "../loop-doc" }
 sven-plan-model   = { path = "../plan-model" }
 serde             = { workspace = true }

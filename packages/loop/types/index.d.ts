@@ -119,3 +119,104 @@ export class LoopDocument {
   planView(): { ok: true; view: PlanView } | Refused;
   destroy(): void;
 }
+
+// The interaction model (ADR 0011).
+
+export type Source = "record" | "events";
+export type Connection = "connected" | "reconnecting" | "offline";
+
+export interface Frame {
+  answer_id?: string;
+  part?: number;
+  offset?: number;
+  event: unknown;
+}
+
+export interface StepKey {
+  run: string;
+  step: string;
+  item?: string;
+  attempt: number;
+}
+
+export type Selection =
+  | { kind: "conversation" }
+  | { kind: "message"; key: string }
+  | { kind: "tool"; call_id: string }
+  | { kind: "run"; run: string }
+  | { kind: "step"; key: StepKey }
+  | { kind: "attention"; id: string };
+
+export interface Capabilities {
+  steer: boolean;
+  loops: boolean;
+  resolve: boolean;
+  goals: boolean;
+  fork: boolean;
+}
+
+export type Action =
+  | "discuss" | "steer" | "change_goal" | "clear_goal" | "mark_goal_met" | "change_plan" | "pause" | "resume"
+  | "approve" | "reject" | "block" | "answer" | "resolve_done" | "resolve_redo" | "resolve_skip" | "retry"
+  | "cancel" | "fork" | "open";
+
+export interface Availability {
+  action: Action;
+  available: boolean;
+  reason?: string;
+}
+
+export type Destination =
+  | { kind: "discuss" }
+  | { kind: "steer"; key: StepKey; label: string }
+  | { kind: "change_plan"; run: string }
+  | { kind: "invalid"; reason: string; offers: Destination[] };
+
+export interface Summary {
+  text: string;
+  working: boolean;
+  need: "none" | "question" | "approval" | "gate" | "uncertain";
+  waiting: number;
+  connection: Connection;
+  run?: "running" | "paused" | "ended";
+  conclusion?: "completed" | "failed" | "cancelled" | "superseded" | "stopped";
+}
+
+export interface Entity {
+  kind: string;
+  id: string;
+  title: string;
+  summary: string;
+  state: string;
+  fields?: [string, string][];
+  actions?: Action[];
+  anchor?: string;
+  link?: string;
+}
+
+/** The snapshot of one conversation; its full shape is sven's `Snapshot`. */
+export interface Snapshot {
+  thread: string;
+  seq: number;
+  messages: { key: string; role: string; answer_id?: string; state: string; parts: unknown[] }[];
+  attention: ({ kind: string } & Record<string, unknown>)[];
+  stale: boolean;
+  [field: string]: unknown;
+}
+
+export class Conversation {
+  constructor(source?: Source, thread?: string);
+  applyEntries(entries: JournalEntry[]): this;
+  applyFrames(frames: Frame[]): this;
+  sent(answer: string | undefined, text: string): this;
+  submitted(requestId: string, command: string): this;
+  unknown(requestId: string): this;
+  connection(state: Connection): this;
+  refreshed(): this;
+  snapshot(): Snapshot;
+  summary(): Summary;
+  entities(): Entity[];
+  availableActions(selection?: Selection, capabilities?: Capabilities): Availability[];
+  resolveDestination(selection?: Selection): Destination;
+  free(): void;
+}

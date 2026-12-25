@@ -91,4 +91,5 @@ cannot carry out is offered as unavailable with its reason, for example
 (entries, frames, the person's own messages, connection changes) and what
 every surface must show for it. `tests/fixtures.rs` runs them natively and
 also delivers every entry a second time; other clients run the same files
-through the WebAssembly build.
+through the WebAssembly build: the package of `packages/loop` exposes the
+model as `Conversation`, and `make test/loop` runs every fixture through it.

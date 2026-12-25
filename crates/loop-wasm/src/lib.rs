@@ -28,11 +28,15 @@ use sven_harness_spec::HarnessBundle;
 use sven_journal::Entry;
 use wasm_bindgen::prelude::*;
 
-fn parse<T: serde::de::DeserializeOwned>(what: &str, text: &str) -> Result<T, JsError> {
+mod conversation;
+
+pub use conversation::Conversation;
+
+pub(crate) fn parse<T: serde::de::DeserializeOwned>(what: &str, text: &str) -> Result<T, JsError> {
     serde_json::from_str(text).map_err(|e| JsError::new(&format!("not {what}: {e}")))
 }
 
-fn text(value: &impl Serialize) -> String {
+pub(crate) fn text(value: &impl Serialize) -> String {
     serde_json::to_string(value).unwrap_or_else(|e| {
         json!({"ok": false, "errors": [{"path": "", "message": e.to_string()}]}).to_string()
     })

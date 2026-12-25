@@ -129,3 +129,88 @@ export class LoopDocument {
     this.#replica.free();
   }
 }
+
+/**
+ * One conversation's interaction model (ADR 0011): feed it the journal
+ * entries and live frames the client receives and draw what it answers, so
+ * a browser and an editor show what the terminal shows. `source` is
+ * `"record"` (entries from the service; frames show only what is in flight)
+ * or `"events"` (entries derived from the frames). Call `free()` when done.
+ */
+export class Conversation {
+  #model;
+
+  constructor(source = "record", thread) {
+    this.#model = new wasm.Conversation(source, thread ?? undefined);
+  }
+
+  /** Applies journal entries, each once by its sequence number. */
+  applyEntries(entries) {
+    this.#model.applyEntries(JSON.stringify(entries));
+    return this;
+  }
+
+  /** Applies live frames (`{answer_id?, part?, offset?, event}`). */
+  applyFrames(frames) {
+    this.#model.applyFrames(JSON.stringify(frames));
+    return this;
+  }
+
+  /** The person sent `text` from this client, for `answer` when named. */
+  sent(answer, text) {
+    this.#model.sent(answer ?? undefined, text);
+    return this;
+  }
+
+  /** The client sent a command with `requestId`. */
+  submitted(requestId, command) {
+    this.#model.submitted(requestId, command);
+    return this;
+  }
+
+  /** The client does not know whether the command arrived (a timeout). */
+  unknown(requestId) {
+    this.#model.unknown(requestId);
+    return this;
+  }
+
+  /** `"connected"`, `"reconnecting"` or `"offline"`. */
+  connection(state) {
+    this.#model.connection(state);
+    return this;
+  }
+
+  /** The client read the entries again after frames were lost. */
+  refreshed() {
+    this.#model.refreshed();
+    return this;
+  }
+
+  snapshot() {
+    return json(this.#model.snapshot());
+  }
+
+  summary() {
+    return json(this.#model.summary());
+  }
+
+  entities() {
+    return json(this.#model.entities());
+  }
+
+  /** Every action for `selection`, available or with the reason it is not. */
+  availableActions(selection = { kind: "conversation" }, capabilities) {
+    return json(
+      this.#model.availableActions(JSON.stringify(selection), capabilities ? JSON.stringify(capabilities) : undefined),
+    );
+  }
+
+  /** Where the composer's text goes for `selection`. */
+  resolveDestination(selection = { kind: "conversation" }) {
+    return json(this.#model.resolveDestination(JSON.stringify(selection)));
+  }
+
+  free() {
+    this.#model.free();
+  }
+}

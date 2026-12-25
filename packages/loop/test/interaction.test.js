@@ -1,0 +1,74 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Spec (SL-SPEC-004 VER-1): the shared fixtures of crates/interaction give
+// through the WebAssembly build exactly what they give natively, so a
+// browser and an editor show what the terminal shows.
+
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { loadModule } from "./fixtures.js";
+
+const loop = await loadModule();
+const dir = new URL("../../../crates/interaction/fixtures/", import.meta.url);
+
+const entry = (e) => ({
+  conversation: "c1",
+  thread: e.thread ?? "main",
+  seq: e.seq,
+  writer: { kind: "host", id: "h1" },
+  at_ms: 1766000000000 + e.seq,
+  ...(e.answer ? { answer_id: e.answer } : {}),
+  body: e.body,
+});
+
+const text = (message) =>
+  message.parts
+    .filter((p) => p.type === "text")
+    .map((p) => p.text)
+    .join("\n\n");
+
+for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
+  test(`fixture ${name}`, () => {
+    const fixture = JSON.parse(readFileSync(new URL(name, dir), "utf8"));
+    const model = new loop.Conversation(fixture.source);
+    for (const step of fixture.steps) {
+      if (step.entries) model.applyEntries(step.entries.map(entry));
+      if (step.frames) model.applyFrames(step.frames);
+      if (step.sent) model.sent(step.sent.answer ?? undefined, step.sent.text);
+      if (step.connection) model.connection(step.connection);
+    }
+    const snap = model.snapshot();
+    const want = fixture.expect;
+    if (want.messages) {
+      assert.deepEqual(snap.messages.map((m) => [m.role, text(m), m.state]), want.messages, "messages");
+    }
+    if (want.summary) assert.equal(model.summary().text, want.summary, "summary");
+    if (want.attention) {
+      const ids = model.entities().filter((e) => ["approval", "question", "review", "uncertain"].includes(e.kind));
+      assert.deepEqual(ids.map((e) => e.id), want.attention, "attention");
+    }
+    if (want.stale !== undefined) assert.equal(snap.stale, want.stale, "stale");
+    if (want.model) assert.equal(snap.settings.model, want.model, "model");
+    if (want.entities) {
+      assert.deepEqual(model.entities().map((e) => [e.kind, e.state]), want.entities, "entities");
+    }
+    for (const a of want.actions ?? []) {
+      const got = model.availableActions(a.selection, fixture.capabilities);
+      for (const action of a.available ?? []) {
+        assert.ok(got.find((x) => x.action === action)?.available, `${action} available in ${JSON.stringify(got)}`);
+      }
+      for (const [action, reason] of a.unavailable ?? []) {
+        const x = got.find((y) => y.action === action);
+        assert.ok(x && !x.available && x.reason === reason, `${action} unavailable because ${reason}`);
+      }
+    }
+    if (want.destination) {
+      assert.deepEqual(model.resolveDestination(want.destination[0]), want.destination[1], "destination");
+    }
+    model.free();
+  });
+}

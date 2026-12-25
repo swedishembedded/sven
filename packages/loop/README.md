@@ -22,7 +22,11 @@ interprets a document itself:
   `docs/internals/loop-document.md` in sven;
 - a run's journal entries projected onto the plan view's nodes, and the
   difference between two revisions;
-- presentational components for React 19 and Preact 11.
+- presentational components for React 19 and Preact 11;
+- the interaction model a client draws a whole conversation with
+  (`Conversation`): journal entries and live frames in, the snapshot, the
+  one-line summary, the entities to show as cards, the actions a person can
+  take now (with the reason one is not) and where a composed message goes.
 
 ## Use
 
@@ -119,3 +123,22 @@ make package/loop   # target/loop-pkg/swedishembedded-sven-loop-<version>.tgz
 The package is built from this checkout only; dependencies are exact
 versions with their integrity hashes in `package-lock.json`, installed
 without install scripts.
+
+## A conversation
+
+```js
+import { init, Conversation } from "@swedishembedded/sven-loop";
+
+await init();
+const conversation = new Conversation("record"); // entries come from the service
+conversation.applyEntries(entries);             // journal entries, in any order, repeated or not
+conversation.applyFrames(frames);               // live frames: {answer_id, part, offset, event}
+conversation.summary().text;                    // "Running implement", "Waiting for your approval to run shell"
+conversation.entities();                        // cards: [{kind, id, title, summary, state, actions, anchor}]
+conversation.availableActions({ kind: "attention", id: "uncertain:r1:send-email" });
+conversation.resolveDestination({ kind: "step", key: { run: "r1", step: "implement", attempt: 2 } });
+conversation.free();
+```
+
+The same fixtures that sven checks natively (`crates/interaction/fixtures`)
+run through this build in `test/interaction.test.js`.

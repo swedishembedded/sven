@@ -5587,6 +5587,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sven-harness-spec",
+ "sven-interaction",
  "sven-journal",
  "sven-loop-doc",
  "sven-plan-model",
