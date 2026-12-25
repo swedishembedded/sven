@@ -46,6 +46,8 @@ mod snapshot_tests;
 pub(crate) mod term_events;
 #[cfg(test)]
 pub(crate) mod test_support;
+#[cfg(test)]
+mod transcript;
 pub(crate) mod ui_state;
 pub(crate) mod views;
 pub(crate) mod voice;
