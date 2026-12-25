@@ -708,14 +708,14 @@ A host that says `loops` runs a conversation's loop (a harness document,
 | `steer` | hands `text` to the step execution's next model turn | `run`, `step`, `attempt` |
 | `answer_gate` | a person's verdict at the person gate `gate` the run waits at: `verdict` `accept`, `reject` (with `findings`) or `block`, `by` who answered, `comments` on the gate's subject (each `text`, optional `path` and `lines`) and `subject`, the version judged; refused for a gate the run does not wait at, and for a `subject` other than the one the gate now reviews | `run` |
 | `goal` | a person's control of the running step's goal: `control` `change` (with `objective`), `clear` or `met` (the step completes and the loop goes on), recorded as the decision of `by`; the goal is that of the task the running step execution (`step` as `step_started` names it) belongs to | `run`, `step`, `attempt` |
-| `resolve` | a person's decision (`decision`: `done`, `redo` or `skip`; `by` optional) on the task `task`, which the run waits at because it declares `effect: external` and was interrupted, so whether its effect happened is not known; the task is never run again until this arrives | `run` |
+| `resolve` | a person's decision (`decision`: `done`, `redo` or `skip`; `by` optional) on the task `task`, which the run waits at because it declares `effect: external` and was interrupted, so whether its effect happened is not known; the task is never run again until this arrives; `step` is the step the run waits at (the `uncertain` event names it), so a decision never lands on another task of the same name | `run`, `step` |
 
 Every command carries a `request_id`: one the conversation's journal holds
 an outcome for has no second effect, after a restart too. A command whose
-`against` names a run, revision, step execution or attempt that is not the
-current one is refused. Each outcome is a journal entry, `command_accepted`
+`against` names a run, revision, step execution, attempt or item (of a
+repeated step) that is not the current one is refused. Each outcome is a journal entry, `command_accepted`
 or `command_refused` (with its reason), and both carry `state`: the run, the
-revision digest and the step execution and attempt as the command left them,
+revision digest, the step execution, attempt and item as the command left them,
 so a refused sender knows what to make its command against. An action this
 release does not know is refused the same way. The run's entries go to the
 conversation's journal and its harness events to the event stream. A

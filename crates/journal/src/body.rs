@@ -190,6 +190,9 @@ pub struct CommandState {
     pub step: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempt: Option<u64>,
+    /// The item of a repeated step the step execution runs, when it runs one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
 }
 
 /// What kind of possible defect a diagnostic flag marks (DIA-1).

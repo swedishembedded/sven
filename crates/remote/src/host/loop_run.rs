@@ -52,6 +52,8 @@ struct Shared {
     status: Status,
     /// The step execution and attempt running.
     position: Option<(String, u64)>,
+    /// The item of a repeated step the running step execution runs.
+    item: Option<String>,
     /// The person gate the run waits at.
     waiting: Option<String>,
     /// The version of the subject the waiting gate reviews, when it names one.
@@ -193,6 +195,7 @@ impl LoopRun {
             shared: Arc::new(Mutex::new(Shared {
                 status,
                 position: None,
+                item: None,
                 waiting: None,
                 waiting_subject: None,
                 checkpoint: None,
@@ -319,6 +322,11 @@ impl LoopRun {
     }
 
     /// The step execution and attempt running, while it runs.
+    /// The item of a repeated step the running step execution runs.
+    pub(super) fn item(&self) -> Option<String> {
+        self.shared().item.clone()
+    }
+
     pub(super) fn position(&self) -> Option<(String, u64)> {
         let shared = self.shared();
         (shared.status == Status::Running)
@@ -603,6 +611,13 @@ async fn follow(
                     shared.waiting = None;
                     shared.waiting_subject = None;
                 }
+                // The run waits at the step of an interrupted task, also when
+                // it resumed after a restart and started no step since.
+                HarnessEvent::Uncertain { step, .. }
+                    if shared.position.as_ref().is_none_or(|(at, _)| at != step) =>
+                {
+                    shared.position = Some((step.clone(), 0));
+                }
                 _ => {}
             }
         }
@@ -617,8 +632,14 @@ async fn follow(
         for folded in fold.observe(&event, &thread) {
             let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
             match folded.body {
-                Body::StepStarted { step, attempt, .. } => {
+                Body::StepStarted {
+                    step,
+                    attempt,
+                    item,
+                    ..
+                } => {
                     shared.position = Some((step, attempt.unwrap_or(1)));
+                    shared.item = item;
                 }
                 Body::AttemptEnded { step, .. }
                     if shared.position.as_ref().is_some_and(|(at, _)| *at == step) =>

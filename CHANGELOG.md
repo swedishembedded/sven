@@ -31,6 +31,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - Every session event of an answer names its reply (`part`) and, for a delta, its `offset`, stamped by `sven rc` and
   the control socket (capability `stream-identity`); `ControlEvent::Session` gains both fields.
 - `sven-interaction`, the one model every surface draws a conversation with (ADR 0011).
+- **BREAKING** (loop commands): `resolve` names the `step` the run waits at, beside the `run`; one without it is refused.
+  A command's `against` (and the `state` in its outcome) may name the `item` of a repeated step; `CommandState` gains
+  `item`.
 
 ### Removed
 

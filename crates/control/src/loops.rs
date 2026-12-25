@@ -193,11 +193,11 @@ impl LoopAction {
     pub fn needs(&self) -> &'static [&'static str] {
         match self {
             Self::Start { .. } | Self::Unknown => &[],
-            Self::Pause
-            | Self::Resume
-            | Self::Cancel
-            | Self::AnswerGate { .. }
-            | Self::Resolve { .. } => &["run"],
+            Self::Pause | Self::Resume | Self::Cancel | Self::AnswerGate { .. } => &["run"],
+            // A decision on an interrupted task names the step the run waits
+            // at (and its item), so it never lands on another one; the attempt
+            // is not known again after a restart, and only one waits.
+            Self::Resolve { .. } => &["run", "step"],
             Self::Edit { .. } => &["revision_digest"],
             Self::Steer { .. } | Self::Goal { .. } => &["run", "step", "attempt"],
         }
@@ -255,7 +255,7 @@ mod tests {
             r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"r6","against":{{"run":"run-1"}},
             "action":"resolve","task":"deploy","decision":"redo","by":"ada"}}"#
         ));
-        assert_eq!(resolve.action.needs(), ["run"]);
+        assert_eq!(resolve.action.needs(), ["run", "step"]);
         assert!(matches!(
             &resolve.action,
             LoopAction::Resolve {

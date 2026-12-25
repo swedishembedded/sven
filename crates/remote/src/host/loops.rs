@@ -166,7 +166,10 @@ impl LoopHost {
             run: run.map(|run| run.id().to_string()),
             revision_digest: self.revision().map(|r| r.digest.clone()),
             step: position.as_ref().map(|(step, _)| step.clone()),
-            attempt: position.map(|(_, attempt)| attempt),
+            // 0: the run waits at the step without knowing the attempt again
+            // (an interrupted task after a restart).
+            attempt: position.map(|(_, attempt)| attempt).filter(|a| *a > 0),
+            item: run.and_then(LoopRun::item),
         }
     }
 
@@ -199,6 +202,7 @@ impl LoopHost {
                 against.attempt.is_some(),
                 against.attempt == current.attempt,
             )
+            || stale(against.item.is_some(), against.item == current.item)
         {
             return Err("made against a state that is no longer the current one".into());
         }

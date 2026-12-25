@@ -24,7 +24,7 @@ use super::*;
 use serde_json::json;
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};
 use sven_journal::{Body, Entry, RunConclusion};
-use sven_vocab::Resolution;
+use sven_vocab::{HarnessEvent, Resolution};
 
 /// The tasks `collect` and `polish` are model turns; `write` is held at its
 /// check until the test writes to `hold.fifo`.
@@ -543,8 +543,21 @@ async fn an_outside_effect_that_a_restart_interrupted_is_not_repeated_until_a_pe
         "the run waits for a person"
     );
 
+    // The decision names the step the run waits at.
+    let waiting_at = entries
+        .iter()
+        .rev()
+        .find_map(|e| match &e.body {
+            Body::RunProgress {
+                event: HarnessEvent::Uncertain { step, .. },
+                ..
+            } => Some(step.clone()),
+            _ => None,
+        })
+        .expect("the run says where it waits");
     let on_run = LoopState {
         run: Some(run.clone()),
+        step: Some(waiting_at),
         ..LoopState::default()
     };
     commands
