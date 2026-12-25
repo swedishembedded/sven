@@ -48,7 +48,7 @@ sven talks to at runtime - and never as a build dependency
 (`make check/gates/no-brain-dependency`). A project built on sven is never
 named: describe the need generically ("an embedding application"). The one
 exception is README.md, whose opening introduces sven's sibling projects.
-`make check/gates/repo-scope` enforces this; CHANGELOG.md is history and exempt.
+Such a name is refused when a commit is made.
 
 ## Where things are
 
