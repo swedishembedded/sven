@@ -233,6 +233,22 @@ pub enum Action {
     SessionPickerSelect,
     /// Close the session picker without switching (Esc).
     SessionPickerClose,
+    /// The library: search the conversations.
+    LibrarySearch,
+    /// The library: the next state filter.
+    LibraryFilter,
+    /// The library: show only this directory's conversations, or all.
+    LibraryHere,
+    /// The library: mark or unmark the selected conversation.
+    LibraryMark,
+    /// The library: rename the selected conversation.
+    LibraryRename,
+    /// The library: label the selected or marked conversations.
+    LibraryLabel,
+    /// The library: fork the selected conversation.
+    LibraryFork,
+    /// The library: delete the selected or marked conversations.
+    LibraryDelete,
 
     // ── Mouse-originated actions ──────────────────────────────────────────────
     // These are produced by `App::mouse_to_action` and dispatched like any

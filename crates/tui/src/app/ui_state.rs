@@ -94,18 +94,6 @@ impl UiState {
         self.toasts.retain(|t| !t.is_expired());
     }
 
-    /// Move selection down in the session picker.
-    pub fn session_picker_next(&mut self) {
-        let len = self.session_picker_entries.len();
-        self.session_picker_state.select_next(len);
-    }
-
-    /// Move selection up in the session picker.
-    pub fn session_picker_prev(&mut self) {
-        let len = self.session_picker_entries.len();
-        self.session_picker_state.select_prev(len);
-    }
-
     /// Return the entry currently selected in the session picker.
     pub fn session_picker_selected(&self) -> Option<&sven_session_store::UnifiedSessionEntry> {
         self.session_picker_state

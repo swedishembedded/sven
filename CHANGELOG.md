@@ -63,6 +63,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - (SDK) A saved session records where it was started (`origin`: `terminal`, `headless`) and the person's `labels`
   in its metadata; `UnifiedSessionEntry` lists them with the `working_directory`. `sven_session_store::library`
   normalises labels (at most 16, 40 characters each) and deletes a local session with its journal.
+- The session library (`/resume`, `Ctrl+R`) shows each session's state, directory, origin and labels, searches
+  (`/`), filters by state (`f`) and directory (`h`), previews the selected session, and renames (`r`), labels (`l`),
+  forks (`y`) and deletes (`d`, confirmed) one session or the marked ones (`Space`).
 
 ### Removed
 

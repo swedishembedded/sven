@@ -14,7 +14,7 @@ use crate::keys::Action;
 use Only::{Both, Cua, Vim};
 use Scope::{
     Activity, Attention, Changes, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette,
-    Picker, Question, QuestionText, Queue, Search, Work,
+    Picker, PickerText, Question, QuestionText, Queue, Search, Work,
 };
 
 macro_rules! rows {
@@ -210,6 +210,19 @@ pub const ROWS: &[Row] = rows! {
     Picker "<Down>" SessionPickerNext Both "the next session";
     Picker "<Up>" SessionPickerPrev Both "the previous session";
     Picker "<Enter>" SessionPickerSelect Both "open it";
+    Picker "/" LibrarySearch Both "search titles, labels and directories";
+    Picker "f" LibraryFilter Both "the next state filter: all, needs you, active, completed";
+    Picker "h" LibraryHere Both "only this directory's conversations, or all";
+    Picker "<Space>" LibraryMark Both "mark or unmark it, to act on many";
+    Picker "r" LibraryRename Both "rename it";
+    Picker "l" LibraryLabel Both "label it, or add labels to the marked ones";
+    Picker "y" LibraryFork Both "fork it: a new conversation with its history";
+    Picker "d" LibraryDelete Both "delete it, or the marked ones";
+
+    // The library's bottom line, while writing in it.
+    PickerText "<Esc>" ModalCancel Both "cancel";
+    PickerText "<Enter>" ModalConfirm Both "apply";
+    PickerText "<BS>" InputBackspace Both "delete a character";
 
     // The full-screen viewer and the inspector.
     Pager "q" PagerClose Vim "close";

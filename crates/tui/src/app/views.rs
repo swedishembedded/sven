@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The full-screen views of SL-SPEC-004 section 9 take every key while one
 //! is open, through the key map's scope of the view: the command palette,
-//! the attention view, the work view and the changes view, in that order
-//! when more than one is open.
+//! the session library, the attention view, the work view and the changes
+//! view, in that order when more than one is open.
 
 use super::App;
 use crate::keymap::Scope;
@@ -15,6 +15,17 @@ impl App {
     pub(crate) async fn view_key(&mut self, k: &crossterm::event::KeyEvent) -> Option<bool> {
         if self.ui.palette.is_some() {
             return Some(self.handle_palette_key(k).await);
+        }
+        if self.ui.show_session_picker {
+            let scope = if self.ui.session_picker_state.prompt.is_some() {
+                Scope::PickerText
+            } else {
+                Scope::Picker
+            };
+            if let Some(action) = self.overlay_key(k, scope) {
+                self.library_action(action).await;
+            }
+            return Some(false);
         }
         let scope = if self.ui.attention.is_some() {
             Scope::Attention

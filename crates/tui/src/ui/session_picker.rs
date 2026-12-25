@@ -1,11 +1,17 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! Full-screen session picker overlay for `/resume` - lists saved
-//! conversations and lets the user reload one via `App::switch_session`.
+//! The session library (SL-SPEC-004 TUI-13 to TUI-16), drawn over the whole
+//! frame: the saved conversations, each with its title, the directory it
+//! worked in, where it was started, its labels, when it was last active and
+//! its state ("needs you" when something waits in it); a search, filters by
+//! state and by this directory; marks for acting on many at once; and, on a
+//! wide terminal, a preview of the selected one.
 //!
 //! It fills the whole frame with no side borders - consistent with the rest
 //! of the TUI's "no floating controls" design.
+
+use std::collections::{BTreeSet, HashSet};
 
 use ratatui::{
     buffer::Buffer,
@@ -15,30 +21,139 @@ use ratatui::{
     widgets::{Clear, List, ListItem, ListState, Paragraph, StatefulWidget, Widget},
 };
 
-use sven_session_store::UnifiedSessionEntry;
+use sven_session_store::{ChatStatus, UnifiedSessionEntry};
 
-use crate::theme::{BAR_AGENT, TEXT, TEXT_DIM};
+use crate::theme::{BAR_AGENT, SE_YELLOW, TEXT, TEXT_DIM};
 use crate::width_utils::{display_width, truncate_to_width_exact};
 
-// ── SessionPickerState ───────────────────────────────────────────────────────
+/// Which conversations the library shows by state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StateFilter {
+    #[default]
+    All,
+    NeedsYou,
+    Active,
+    Completed,
+}
 
-/// Mutable state for the session picker overlay (selection only - entries
-/// are pre-sorted newest-first by `sven_session_store::list_all_sessions`).
+impl StateFilter {
+    /// The next filter, round.
+    #[must_use]
+    pub fn next(self) -> Self {
+        match self {
+            Self::All => Self::NeedsYou,
+            Self::NeedsYou => Self::Active,
+            Self::Active => Self::Completed,
+            Self::Completed => Self::All,
+        }
+    }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::NeedsYou => "needs you",
+            Self::Active => "active",
+            Self::Completed => "completed",
+        }
+    }
+}
+
+/// What the person is writing at the library's bottom line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptKind {
+    Search,
+    Rename,
+    /// Labels, separated by commas: replace those of one conversation, or
+    /// add to those of the marked ones.
+    Label,
+    /// `y` deletes the conversations named.
+    Delete,
+}
+
+#[derive(Debug, Clone)]
+pub struct Prompt {
+    pub kind: PromptKind,
+    pub text: String,
+}
+
+/// The library's state. Entries are pre-sorted newest-first by
+/// `sven_session_store::list_all_sessions`; the cursor moves over the ones
+/// the search and filters keep.
 pub struct SessionPickerState {
     pub list_state: ListState,
+    pub query: String,
+    pub filter: StateFilter,
+    /// The directory the library is narrowed to, when it is.
+    pub here: Option<String>,
+    /// The ids of the marked conversations.
+    pub marked: BTreeSet<String>,
+    pub prompt: Option<Prompt>,
+    /// The ids of open conversations in which something waits.
+    pub needs_you: HashSet<String>,
+    /// The selected conversation's preview, a line each.
+    pub preview: Vec<String>,
 }
 
 impl Default for SessionPickerState {
     fn default() -> Self {
-        let mut state = Self {
-            list_state: ListState::default(),
-        };
-        state.list_state.select(Some(0));
-        state
+        let mut list_state = ListState::default();
+        list_state.select(Some(0));
+        Self {
+            list_state,
+            query: String::new(),
+            filter: StateFilter::All,
+            here: None,
+            marked: BTreeSet::new(),
+            prompt: None,
+            needs_you: HashSet::new(),
+            preview: Vec::new(),
+        }
+    }
+}
+
+/// The state of a conversation in a word.
+#[must_use]
+pub fn state_word(entry: &UnifiedSessionEntry, needs_you: &HashSet<String>) -> &'static str {
+    if needs_you.contains(&entry.session_id) {
+        return "needs you";
+    }
+    match entry.status {
+        ChatStatus::Active => "active",
+        ChatStatus::Completed => "completed",
+        ChatStatus::Archived => "archived",
     }
 }
 
 impl SessionPickerState {
+    fn keeps(&self, e: &UnifiedSessionEntry) -> bool {
+        let by_state = match self.filter {
+            StateFilter::All => true,
+            StateFilter::NeedsYou => self.needs_you.contains(&e.session_id),
+            StateFilter::Active => e.status == ChatStatus::Active,
+            StateFilter::Completed => e.status != ChatStatus::Active,
+        };
+        let by_place = self
+            .here
+            .as_ref()
+            .is_none_or(|dir| e.working_directory.as_ref() == Some(dir));
+        let query = self.query.trim().to_lowercase();
+        let by_query = query.is_empty()
+            || e.title.to_lowercase().contains(&query)
+            || e.labels.iter().any(|l| l.contains(&query))
+            || e.working_directory
+                .as_deref()
+                .is_some_and(|d| d.to_lowercase().contains(&query))
+            || e.origin.as_deref().is_some_and(|o| o.contains(&query));
+        by_state && by_place && by_query
+    }
+
+    /// The entries the search and filters keep, in order.
+    #[must_use]
+    pub fn shown<'a>(&self, entries: &'a [UnifiedSessionEntry]) -> Vec<&'a UnifiedSessionEntry> {
+        entries.iter().filter(|e| self.keeps(e)).collect()
+    }
+
     pub fn select_next(&mut self, len: usize) {
         if len == 0 {
             return;
@@ -56,33 +171,77 @@ impl SessionPickerState {
             .select(Some(if current == 0 { len - 1 } else { current - 1 }));
     }
 
+    /// The entry at the cursor, among those shown.
     pub fn selected<'a>(
         &self,
         entries: &'a [UnifiedSessionEntry],
     ) -> Option<&'a UnifiedSessionEntry> {
-        self.list_state.selected().and_then(|i| entries.get(i))
+        let shown = self.shown(entries);
+        self.list_state
+            .selected()
+            .and_then(|i| shown.get(i).copied())
+    }
+
+    /// The ids an action applies to: the marked ones, or the selected one.
+    #[must_use]
+    pub fn targets(&self, entries: &[UnifiedSessionEntry]) -> Vec<String> {
+        if self.marked.is_empty() {
+            self.selected(entries)
+                .map(|e| vec![e.session_id.clone()])
+                .unwrap_or_default()
+        } else {
+            self.marked.iter().cloned().collect()
+        }
     }
 }
 
-// ── SessionPickerOverlay widget ───────────────────────────────────────────────
+/// The last part of a directory, for a row.
+fn place(dir: Option<&str>) -> String {
+    dir.and_then(|d| std::path::Path::new(d).file_name())
+        .map_or(String::new(), |n| n.to_string_lossy().into_owned())
+}
 
-/// Rendered session picker overlay.
+/// The session library over the whole frame.
 pub struct SessionPickerOverlay<'a> {
     pub entries: &'a [UnifiedSessionEntry],
     pub state: &'a mut SessionPickerState,
     pub ascii: bool,
+    /// The library's keys, as one line.
+    pub hint: &'a str,
 }
 
 impl Widget for SessionPickerOverlay<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         Clear.render(area, buf);
+        if area.height < 3 {
+            return;
+        }
+        let state = self.state;
+        let shown = state.shown(self.entries);
 
-        let dash = if self.ascii { "-" } else { "╌" };
-        let title_text =
-            " RESUME  (\u{2191}\u{2193} select \u{00b7} Enter reload \u{00b7} Esc cancel) ";
-        let half_w = (area.width as usize).saturating_sub(display_width(title_text)) / 2;
+        let dash = if self.ascii { "-" } else { "\u{254c}" };
+        let mut filters = vec![state.filter.name().to_string()];
+        filters.extend(
+            state
+                .here
+                .as_deref()
+                .map(|d| format!("in {}", place(Some(d)))),
+        );
+        if !state.query.is_empty() {
+            filters.push(format!("\"{}\"", state.query));
+        }
+        if !state.marked.is_empty() {
+            filters.push(format!("{} marked", state.marked.len()));
+        }
+        let title_text = format!(
+            " LIBRARY  {} of {}  ({}) ",
+            shown.len(),
+            self.entries.len(),
+            filters.join(", ")
+        );
+        let half_w = (area.width as usize).saturating_sub(display_width(&title_text)) / 2;
         let fill = dash.repeat(half_w);
-        let header = Line::from(vec![
+        Paragraph::new(Line::from(vec![
             Span::styled(fill.clone(), Style::default().fg(Color::DarkGray)),
             Span::styled(
                 title_text,
@@ -91,51 +250,116 @@ impl Widget for SessionPickerOverlay<'_> {
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(fill, Style::default().fg(Color::DarkGray)),
-        ]);
-        Paragraph::new(header).render(Rect::new(area.x, area.y, area.width, 1), buf);
+        ]))
+        .render(Rect::new(area.x, area.y, area.width, 1), buf);
 
-        let inner = Rect::new(
+        let bottom = match &state.prompt {
+            Some(p) => {
+                let label = match p.kind {
+                    PromptKind::Search => "search: ",
+                    PromptKind::Rename => "new title: ",
+                    PromptKind::Label => "labels, comma separated: ",
+                    PromptKind::Delete => "delete? y to confirm: ",
+                };
+                Line::from(vec![
+                    Span::styled(label, Style::default().fg(BAR_AGENT)),
+                    Span::styled(p.text.clone(), Style::default().fg(TEXT)),
+                ])
+            }
+            None => Line::styled(self.hint.to_string(), Style::default().fg(TEXT_DIM)),
+        };
+        Paragraph::new(bottom).render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buf);
+
+        let body = Rect::new(
             area.x,
             area.y + 1,
             area.width,
-            area.height.saturating_sub(1),
+            area.height.saturating_sub(2),
         );
+        let (list, side) = if body.width >= 100 {
+            let w = body.width * 3 / 5;
+            (
+                Rect::new(body.x, body.y, w, body.height),
+                Some(Rect::new(
+                    body.x + w + 1,
+                    body.y,
+                    body.width - w - 1,
+                    body.height,
+                )),
+            )
+        } else {
+            (body, None)
+        };
 
-        if self.entries.is_empty() {
+        if shown.is_empty() {
+            let text = if self.entries.is_empty() {
+                "  No saved sessions yet."
+            } else {
+                "  No session matches."
+            };
             Paragraph::new(Line::from(Span::styled(
-                "  No saved sessions yet.",
+                text,
                 Style::default().fg(TEXT_DIM),
             )))
-            .render(inner, buf);
+            .render(list, buf);
             return;
         }
 
-        let title_width = (inner.width as usize).saturating_sub(28).max(10);
-        let items: Vec<ListItem> = self
-            .entries
+        let title_width = (list.width as usize).saturating_sub(52).max(10);
+        let items: Vec<ListItem> = shown
             .iter()
             .map(|entry| {
+                let marked = state.marked.contains(&entry.session_id);
+                let word = state_word(entry, &state.needs_you);
                 let title = truncate_to_width_exact(&entry.title, title_width);
+                let pad = " ".repeat(title_width.saturating_sub(display_width(&title)));
                 let when = entry.updated_at.format("%Y-%m-%d %H:%M").to_string();
-                let legacy = if entry.is_legacy { "  (legacy)" } else { "" };
+                let mut meta = vec![place(entry.working_directory.as_deref())];
+                meta.extend(entry.origin.clone());
+                meta.extend(entry.labels.iter().map(|l| format!("#{l}")));
+                let meta: Vec<String> = meta.into_iter().filter(|m| !m.is_empty()).collect();
                 ListItem::new(Line::from(vec![
-                    Span::raw("  "),
-                    Span::styled(title, Style::default().fg(TEXT)),
-                    Span::styled(format!("  {when}{legacy}"), Style::default().fg(TEXT_DIM)),
+                    Span::styled(
+                        if marked { "+ " } else { "  " },
+                        Style::default().fg(BAR_AGENT),
+                    ),
+                    Span::styled(format!("{title}{pad}"), Style::default().fg(TEXT)),
+                    Span::styled(
+                        format!("  {word:<9}"),
+                        Style::default().fg(if word == "needs you" {
+                            SE_YELLOW
+                        } else {
+                            TEXT_DIM
+                        }),
+                    ),
+                    Span::styled(format!("  {when}  "), Style::default().fg(TEXT_DIM)),
+                    Span::styled(meta.join(" "), Style::default().fg(TEXT_DIM)),
                 ]))
             })
             .collect();
-
-        let list = List::new(items)
-            .highlight_style(
-                Style::default()
-                    .bg(Color::Rgb(40, 50, 70))
-                    .fg(BAR_AGENT)
-                    .add_modifier(Modifier::BOLD),
-            )
-            .highlight_symbol("\u{25b6} ");
-
-        StatefulWidget::render(list, inner, buf, &mut self.state.list_state);
+        StatefulWidget::render(
+            List::new(items)
+                .highlight_style(
+                    Style::default()
+                        .bg(Color::Rgb(40, 50, 70))
+                        .fg(BAR_AGENT)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .highlight_symbol("\u{25b6}"),
+            list,
+            buf,
+            &mut state.list_state,
+        );
+        if let Some(side) = side {
+            let lines: Vec<Line> = state
+                .preview
+                .iter()
+                .map(|l| Line::styled(l.clone(), Style::default().fg(TEXT_DIM)))
+                .collect();
+            Paragraph::new(lines)
+                .wrap(ratatui::widgets::Wrap { trim: false })
+                .render(side, buf);
+        }
     }
 }
 
@@ -161,6 +385,38 @@ mod tests {
             origin: None,
             labels: Vec::new(),
         }
+    }
+
+    /// TUI-15: the search matches titles and labels, and the filters keep
+    /// the conversations in a state or this directory; marks make the
+    /// targets of an action.
+    #[test]
+    fn search_filters_and_marks_choose_the_rows() {
+        let mut a = entry("Harbour sensor");
+        a.labels = vec!["pilot".into()];
+        a.working_directory = Some("/work/harbour".into());
+        let mut b = entry("Release notes");
+        b.status = sven_session_store::ChatStatus::Active;
+        let entries = vec![a, b];
+        let mut s = SessionPickerState {
+            query: "pilot".into(),
+            ..SessionPickerState::default()
+        };
+        assert_eq!(s.shown(&entries).len(), 1);
+        s.query.clear();
+        s.filter = StateFilter::Active;
+        assert_eq!(s.shown(&entries)[0].title, "Release notes");
+        s.filter = StateFilter::NeedsYou;
+        s.needs_you.insert("Harbour sensor".into());
+        assert_eq!(s.shown(&entries)[0].title, "Harbour sensor");
+        assert_eq!(state_word(&entries[0], &s.needs_you), "needs you");
+        s.filter = StateFilter::All;
+        s.here = Some("/work/harbour".into());
+        assert_eq!(s.shown(&entries).len(), 1);
+        s.here = None;
+        assert_eq!(s.targets(&entries), ["Harbour sensor"]);
+        s.marked.insert("Release notes".into());
+        assert_eq!(s.targets(&entries), ["Release notes"]);
     }
 
     #[test]
@@ -213,6 +469,7 @@ mod tests {
             entries: &entries,
             state: &mut state,
             ascii: false,
+            hint: "",
         }
         .render(area, &mut buf);
 
@@ -234,6 +491,7 @@ mod tests {
             entries: &entries,
             state: &mut state,
             ascii: false,
+            hint: "",
         }
         .render(area, &mut buf);
 

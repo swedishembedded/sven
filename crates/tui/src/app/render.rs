@@ -94,11 +94,13 @@ impl App {
         }
         // ── Full-screen session picker (early return) ──────────────────────────
         if self.ui.show_session_picker {
+            let hint = self.library_hint();
             frame.render_widget(
                 crate::ui::SessionPickerOverlay {
                     entries: &self.ui.session_picker_entries,
                     state: &mut self.ui.session_picker_state,
                     ascii,
+                    hint: &hint,
                 },
                 frame.area(),
             );

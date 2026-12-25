@@ -283,23 +283,18 @@ impl App {
             }
 
             // ── Session picker actions (`/resume`) ────────────────────────────
-            Action::SessionPickerNext => {
-                self.ui.session_picker_next();
-            }
-            Action::SessionPickerPrev => {
-                self.ui.session_picker_prev();
-            }
-            Action::SessionPickerSelect => {
-                let selected = self.ui.session_picker_selected().cloned();
-                self.ui.show_session_picker = false;
-                if let Some(unified) = selected {
-                    let id = self.sessions.ensure_registered(unified);
-                    self.switch_session(id).await;
-                }
-            }
-            Action::SessionPickerClose => {
-                self.ui.show_session_picker = false;
-            }
+            Action::SessionPickerNext
+            | Action::SessionPickerPrev
+            | Action::SessionPickerSelect
+            | Action::SessionPickerClose
+            | Action::LibrarySearch
+            | Action::LibraryFilter
+            | Action::LibraryHere
+            | Action::LibraryMark
+            | Action::LibraryRename
+            | Action::LibraryLabel
+            | Action::LibraryFork
+            | Action::LibraryDelete => self.library_action(action).await,
 
             // ── Mouse-originated actions ──────────────────────────────────────
             Action::QueueClick { index } => {

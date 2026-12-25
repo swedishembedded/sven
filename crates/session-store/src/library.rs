@@ -79,6 +79,56 @@ pub fn delete_session(id: &str) -> Result<()> {
     delete_session_in(&session_dir(), &journal_dir(), id)
 }
 
+/// Changes the metadata of the session saved at `path` with `change`, and
+/// writes it back atomically, refusing when the file changed since it was
+/// read. A session without metadata gets fresh metadata first.
+///
+/// # Errors
+///
+/// The file cannot be read or written, or changed under the edit.
+pub fn update_meta(path: &Path, change: impl FnOnce(&mut crate::SvenSessionMeta)) -> Result<()> {
+    let (mut trajectory, fingerprint) = atif::persist::read_trajectory_with_fingerprint(path)?;
+    let mut meta = crate::SvenSessionMeta::from_trajectory(&trajectory)
+        .unwrap_or_else(|| crate::SvenSessionMeta::new("Untitled"));
+    change(&mut meta);
+    meta.apply_to_trajectory(&mut trajectory);
+    atif::persist::write_trajectory_atomic(path, &trajectory, Some(&fingerprint))?;
+    Ok(())
+}
+
+/// A copy of the session saved at `path` as a new session in `dir`, with
+/// its history, titled `<title> (fork)`, started from the original's
+/// origin. Returns the new session's id.
+///
+/// # Errors
+///
+/// The file cannot be read, or the copy cannot be written.
+pub fn fork_session_in(dir: &Path, path: &Path) -> Result<String> {
+    let mut trajectory = crate::load_session_from(path)?;
+    let id = crate::trace_session::new_session_id();
+    trajectory.session_id = Some(id.clone());
+    let mut meta = crate::SvenSessionMeta::from_trajectory(&trajectory)
+        .unwrap_or_else(|| crate::SvenSessionMeta::new("Untitled"));
+    meta.title = format!("{} (fork)", meta.title);
+    let now = chrono::Utc::now();
+    meta.created_at = now;
+    meta.updated_at = now;
+    meta.parent_session_id = None;
+    meta.apply_to_trajectory(&mut trajectory);
+    std::fs::create_dir_all(dir)?;
+    atif::persist::write_trajectory_atomic(&dir.join(format!("{id}.json")), &trajectory, None)?;
+    Ok(id)
+}
+
+/// [`fork_session_in`] the store's own directory.
+///
+/// # Errors
+///
+/// As [`fork_session_in`].
+pub fn fork_session(path: &Path) -> Result<String> {
+    fork_session_in(&crate::trace_session::session_dir(), path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +177,45 @@ mod tests {
 
 #[cfg(test)]
 mod meta_tests {
+    use super::*;
+
+    fn saved(dir: &Path, title: &str) -> std::path::PathBuf {
+        let mut t =
+            atif::Trajectory::new(crate::ATIF_SCHEMA_VERSION, crate::default_agent_profile());
+        t.session_id = Some("s1".into());
+        SvenSessionMeta::new(title).apply_to_trajectory(&mut t);
+        let path = dir.join("s1.json");
+        atif::persist::write_trajectory_atomic(&path, &t, None).unwrap();
+        path
+    }
+
+    /// TUI-16: rename and label change the saved metadata; a fork is a new
+    /// session with the history and a title that says so.
+    #[test]
+    fn rename_label_and_fork_a_saved_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = saved(dir.path(), "Port check");
+        update_meta(&path, |m| {
+            m.title = "Harbour port".into();
+            m.labels = normalise_labels(&["Pilot"]);
+        })
+        .unwrap();
+        let meta =
+            SvenSessionMeta::from_trajectory(&crate::load_session_from(&path).unwrap()).unwrap();
+        assert_eq!(
+            (meta.title.as_str(), meta.labels.as_slice()),
+            ("Harbour port", &["pilot".to_string()][..])
+        );
+
+        let id = fork_session_in(dir.path(), &path).unwrap();
+        let fork = crate::load_session_from(&dir.path().join(format!("{id}.json"))).unwrap();
+        assert_eq!(fork.session_id.as_deref(), Some(id.as_str()));
+        assert_eq!(
+            SvenSessionMeta::from_trajectory(&fork).unwrap().title,
+            "Harbour port (fork)"
+        );
+    }
+
     use crate::SvenSessionMeta;
 
     /// TUI-14: a session keeps its origin and labels in its metadata, and

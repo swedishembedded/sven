@@ -241,6 +241,14 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Down>` | ✓ | ✓ | `session_picker_next` | the next session |
 | `<Up>` | ✓ | ✓ | `session_picker_prev` | the previous session |
 | `<Enter>` | ✓ | ✓ | `session_picker_select` | open it |
+| `/` | ✓ | ✓ | `library_search` | search titles, labels and directories |
+| `f` | ✓ | ✓ | `library_filter` | the next state filter: all, needs you, active, completed |
+| `h` | ✓ | ✓ | `library_here` | only this directory's conversations, or all |
+| `<Space>` | ✓ | ✓ | `library_mark` | mark or unmark it, to act on many |
+| `r` | ✓ | ✓ | `library_rename` | rename it |
+| `l` | ✓ | ✓ | `library_label` | label it, or add labels to the marked ones |
+| `y` | ✓ | ✓ | `library_fork` | fork it: a new conversation with its history |
+| `d` | ✓ | ✓ | `library_delete` | delete it, or the marked ones |
 
 ## pager
 
@@ -379,3 +387,11 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `k` | ✓ |  | `modal_up` | the item above |
 | `j` | ✓ |  | `modal_down` | the item below |
 | `<Enter>` | ✓ | ✓ | `attention_go_to` | go to its conversation, where it is decided |
+
+## picker_text
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `modal_cancel` | cancel |
+| `<Enter>` | ✓ | ✓ | `modal_confirm` | apply |
+| `<BS>` | ✓ | ✓ | `input_backspace` | delete a character |

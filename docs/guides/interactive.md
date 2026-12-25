@@ -332,9 +332,19 @@ first. The full rules for both are in [Agents and modes](../concepts/agents.md).
 Each conversation is a **session**: its own history, agent task, model and mode.
 `/new` starts an empty session using the model from your configuration and the
 `agent` mode. The previous session is saved and keeps running in the background if
-a turn was in progress. `/resume` opens a full-screen list of saved sessions
-(newest first); `↑` / `↓` or `j` / `k` select, `Enter` loads one, `Esc` or `q`
-closes the list.
+a turn was in progress. `/resume` (or `Ctrl+R`) opens the session library, the
+saved sessions newest first. Each row shows the title, its state (`needs you`
+when something waits in an open session), when it was last active, the
+directory it worked in, where it was started (`terminal`, `headless`) and its
+labels; on a wide terminal a preview shows the selected session's goal, its
+latest words and what waits in it. `↑` / `↓` or `j` / `k` select, `Enter` loads
+one, `Esc` or `q` closes the library. `/` searches titles, labels and
+directories, `f` steps the state filter (all, needs you, active, completed),
+`h` shows only this directory's sessions. `Space` marks a session; `l` labels
+the selected one (or adds labels to the marked ones), `r` renames, `y` forks it
+into a new session with its history, and `d` deletes the selected or marked
+sessions with their journals after you confirm with `y`. An open session is
+not deleted.
 
 Changing the model or mode with `/model` or `/mode` affects only the current
 session, and takes effect on the next message you send.

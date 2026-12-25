@@ -100,10 +100,12 @@ pub enum Scope {
     Work,
     /// The attention view.
     Attention,
+    /// The library's bottom line while the person writes in it.
+    PickerText,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 17] = [
+    pub const ALL: [Scope; 18] = [
         Scope::Global,
         Scope::Input,
         Scope::Completion,
@@ -121,6 +123,7 @@ impl Scope {
         Scope::Changes,
         Scope::Work,
         Scope::Attention,
+        Scope::PickerText,
     ];
 
     /// The scope as configuration and the reference name it.
@@ -144,6 +147,7 @@ impl Scope {
             Self::Changes => "changes",
             Self::Work => "work",
             Self::Attention => "attention",
+            Self::PickerText => "picker_text",
         }
     }
 
@@ -180,6 +184,7 @@ pub const CONTEXTS: &[&[Scope]] = &[
     &[Scope::Changes],
     &[Scope::Work],
     &[Scope::Attention],
+    &[Scope::PickerText],
 ];
 
 /// What the key press lands on.
@@ -193,7 +198,7 @@ pub struct KeyContext {
     pub completing: bool,
     pub picking: bool,
     /// An overlay that takes every key: `Pager`, `Question`,
-    /// `QuestionText`, `Confirm`, `Palette`, `Changes`, `Work` or `Attention`.
+    /// `QuestionText`, `Confirm`, `Palette`, `Changes`, `Work`, `Attention` or `PickerText`.
     pub overlay: Option<Scope>,
 }
 
@@ -210,6 +215,7 @@ impl KeyContext {
             Some(Scope::Changes) => return &[Scope::Changes],
             Some(Scope::Work) => return &[Scope::Work],
             Some(Scope::Attention) => return &[Scope::Attention],
+            Some(Scope::PickerText) => return &[Scope::PickerText],
             _ => {}
         }
         if self.picking {
@@ -384,7 +390,8 @@ impl Keymap {
                     | Scope::Completion
                     | Scope::Edit
                     | Scope::QuestionText
-                    | Scope::Palette => Some(Action::InputChar(c)),
+                    | Scope::Palette
+                    | Scope::PickerText => Some(Action::InputChar(c)),
                     Scope::Search => Some(Action::SearchInput(c)),
                     _ => None,
                 }
