@@ -9,6 +9,18 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Compatibility
+
+This minor release breaks what a server or client released for 9.1.x may still do (see Removed):
+
+- A server that starts loop runs as served runs (`sven harness work`) cannot start a worker of this release: the
+  worker command is gone and the run fails at once. Keep such a server's workers and images on 9.1.x until the server
+  runs loops with loop commands to a `sven rc` host. Conversations over `sven rc` keep working with such a server; the
+  new rc commands and capabilities are offered by capability and an older server does not use them.
+- A client that runs Markdown workflow files (`--file`, `--var`, `--dry-run`, `sven validate`, the GitHub action's
+  `workflow-file`, `dry-run` and `vars`) or `sven index` gets an unknown-command or unknown-flag error.
+- SDK code that implements `ArtifactResolver` must make `resolve` async.
+
 ### Added
 
 - A conversation on `sven rc` needs no model chosen to run a loop whose plan takes no model turn: command tasks and
