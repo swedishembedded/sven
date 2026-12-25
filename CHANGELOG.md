@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [10.0.2] - 2026-12-25
+
 ### Fixed
 
 - Every crate of sven compiles on Windows again, and the checks pass in a fresh clone.
