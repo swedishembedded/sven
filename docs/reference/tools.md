@@ -120,7 +120,13 @@ nothing.
 
 ### `grep`
 
-Search file contents by regular expression (ripgrep).
+Search file contents by regular expression (Rust `regex` syntax, as ripgrep).
+The search runs inside sven on ripgrep's own libraries, so it needs no program
+installed and behaves the same on every host: it skips what `.gitignore` and
+`.ignore` files exclude (in a git checkout or not) and hidden paths, and stops
+reading a file at its first NUL byte (a binary file is skipped, not scanned).
+A path named explicitly is searched even when ignored or hidden. Files are
+reported in name order, paths as the agent names them.
 
 | Parameter | Description |
 |-----------|-------------|
@@ -129,11 +135,14 @@ Search file contents by regular expression (ripgrep).
 | `include` | File-name glob filter |
 | `whole_project` | Skip `.git`, `target`, `node_modules`, `dist`, `__pycache__` and `*.lock` (default `false`) |
 | `case_sensitive` | Default `true` |
-| `limit` | Maximum matches (default 100) |
-| `output_mode` | `content` (default, `file:line:col:text`), `files_with_matches` or `count` |
+| `limit` | Maximum output lines (default 100); the rest are counted |
+| `output_mode` | `content` (default, `file:line:col:text` per match, `file-line-text` per context line), `files_with_matches` or `count` |
 | `context_lines` | Lines around each match in `content` mode (default 0) |
 
-An empty result carries the same directory hint as `find_file`.
+An empty result says what was searched (`(no matches) [12 files searched, 1
+binary file skipped; ignored and hidden paths are not searched]`) and carries
+the same directory hint as `find_file`. A call the watchdog or a cancelled turn
+ends stops its search within one read.
 
 ### `write_file`
 

@@ -2,7 +2,7 @@
 name        = "sven-tools-web"
 version.workspace = true
 edition     = "2021"
-description = "Information-gathering tools: internet fetch/search (web_fetch, web_search) and read-only codebase diagnostics that shell out to an external binary (grep, read_lints). Domain tier."
+description = "Information-gathering tools: internet fetch/search (web_fetch, web_search) and read-only codebase diagnostics (grep, searching in this process; read_lints, running the project's linter). Domain tier."
 license     = "Apache-2.0"
 
 [dependencies]
@@ -20,6 +20,13 @@ reqwest       = { workspace = true }
 html2text     = { workspace = true }
 sha2          = { workspace = true }
 hex           = { workspace = true }
+# The grep tool's search, in this process: ripgrep's own walker (ignore
+# files, hidden paths) and searcher (binary detection, context lines), so the
+# tool needs no program installed and behaves the same on every host.
+ignore        = "0.4.35"
+grep-matcher  = "0.1.10"
+grep-regex    = "0.1.15"
+grep-searcher = "0.1.18"
 
 [dev-dependencies]
 sven-test-support = { path = "../test-support" }

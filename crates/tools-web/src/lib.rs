@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 //! Information-gathering tools: internet fetch/search (`web_fetch`,
-//! `web_search`) and read-only codebase diagnostics that shell out to an
-//! external binary (`grep`, which runs ripgrep, and `read_lints`, which runs
-//! `cargo check`, `tsc` or `ruff`).
+//! `web_search`) and read-only codebase diagnostics: `grep`, which searches in
+//! this process on ripgrep's libraries, and `read_lints`, which runs
+//! `cargo check`, `tsc` or `ruff`.
 //!
 //! None of these tools references another beyond the kernel-tier `Tool`
 //! vocabulary; they are grouped as stateless, read-only information

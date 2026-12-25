@@ -17,6 +17,14 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   gains the field `role: Option<String>`, so a host that builds the event by hand must add it. Documents and recorded
   events without a role read as before.
 
+### Fixed
+
+- The `grep` tool searches inside sven, on ripgrep's own libraries, and needs no program installed. Where `rg` was
+  missing it fell back to the system `grep`, which read past `.gitignore` and through binary files: a search of a
+  workspace holding a VM image ran for half an hour, and a search the watchdog aborted went on running. It now skips
+  ignored, hidden and binary files on every host, stops when its call ends, and an empty result says how many files it
+  searched and skipped. A path that does not exist is an error naming it, and an unknown `output_mode` is refused.
+
 ## [10.0.2] - 2026-12-25
 
 ### Fixed
