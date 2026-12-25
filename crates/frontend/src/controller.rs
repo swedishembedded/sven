@@ -513,7 +513,7 @@ impl SessionController {
     /// server) recorded it already.
     async fn journal_user(&self, text: String) {
         if let Some(journal) = &self.options.journal {
-            if journal.person_message_relayed() {
+            if journal.person_message_relayed(&text) {
                 return;
             }
             let body = sven_journal::Body::message(sven_journal::Role::User, text);
@@ -539,12 +539,13 @@ impl SessionController {
                 }
             }
         }
-        if (words.is_empty() && attachments.is_empty()) || journal.person_message_relayed() {
+        let words = words.join("\n");
+        if (words.is_empty() && attachments.is_empty()) || journal.person_message_relayed(&words) {
             return;
         }
         let body = sven_journal::Body::Message {
             role: sven_journal::Role::User,
-            content: sven_journal::Content::text(words.join("\n")),
+            content: sven_journal::Content::text(words),
             reasoning: None,
             attachments,
         };

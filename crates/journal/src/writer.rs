@@ -17,9 +17,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sven_vocab::SessionEvent;
 
-use crate::body::{Body, Content, ContextCause, Environment};
+use crate::body::{Body, Content, ContextCause, Environment, Role};
 use crate::chat::thread_entries;
-use crate::entry::{Entry, Writer, MAIN_THREAD};
+use crate::entry::{Entry, Writer, WriterKind, MAIN_THREAD};
 use crate::fold::{EventFold, Folded};
 use crate::id::EntryId;
 use crate::raw::{Fact, RawEntry, Rebased};
@@ -42,6 +42,8 @@ struct Shared {
     /// Persons' messages another writer (the server) recorded and relayed
     /// as input, not yet reached: each is not recorded a second time.
     relayed: usize,
+    /// The last entry whose message [`Journal::person_message_relayed`] took.
+    taken: u64,
     /// The calls whose approval another writer decided and recorded.
     decided: HashSet<String>,
 }
@@ -93,6 +95,7 @@ impl Journal {
                 file: JournalFile::open(root, conversation)?,
                 fold: EventFold::default(),
                 relayed: 0,
+                taken: 0,
                 decided: HashSet::new(),
             })),
             thread: Arc::new(Mutex::new(MAIN_THREAD.to_string())),
@@ -318,14 +321,41 @@ impl Journal {
         Ok(written)
     }
 
-    /// Whether the person's message the session is about to record was
-    /// already recorded by the writer that relayed it; takes it if so.
+    /// Whether the person's message `words`, which the session is about to
+    /// record, was already recorded by the writer that relayed it; takes it
+    /// if so. Relayed facts are counted. A message that came with the
+    /// server's own journal (it was recorded before this host held the
+    /// conversation, or before a restart) is the one whose words these are,
+    /// while nothing has answered it.
     #[must_use]
-    pub fn person_message_relayed(&self) -> bool {
+    pub fn person_message_relayed(&self, words: &str) -> bool {
+        let thread = self.thread();
         let mut shared = self.lock();
+        let waiting = shared.file.raw_entries().ok().and_then(|entries| {
+            entries
+                .into_iter()
+                .rev()
+                .filter(|e| e.thread == thread)
+                .find_map(|e| match e.typed_body() {
+                    Body::Message { role, content, .. } => Some((e, role, content)),
+                    _ => None,
+                })
+                .filter(|(e, role, _)| {
+                    *role == Role::User
+                        && e.writer.kind == WriterKind::Server
+                        && e.seq > shared.taken
+                })
+                .map(|(e, _, content)| (e.seq, content))
+        });
         let relayed = shared.relayed > 0;
         shared.relayed = shared.relayed.saturating_sub(1);
-        relayed
+        match waiting {
+            Some((seq, content)) if relayed || content == Content::text(words) => {
+                shared.taken = seq;
+                true
+            }
+            _ => relayed,
+        }
     }
 
     /// Whether another writer recorded the decision on call `call_id`.

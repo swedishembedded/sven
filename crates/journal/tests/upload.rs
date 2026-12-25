@@ -142,8 +142,8 @@ fn a_servers_facts_are_kept_as_written_once_and_what_it_relayed_is_not_recorded_
     // The message the server relayed reaches the session as input: the
     // person's words are recorded once, by the server; the next one, which
     // the server did not relay, is the host's to record.
-    assert!(journal.person_message_relayed());
-    assert!(!journal.person_message_relayed());
+    assert!(journal.person_message_relayed("fix it"));
+    assert!(!journal.person_message_relayed("fix it"));
     assert!(journal.decided_elsewhere("call-1"));
     assert!(!journal.decided_elsewhere("call-2"));
     journal
@@ -309,4 +309,61 @@ fn a_journal_that_diverged_is_rebased_on_the_servers_and_keeps_its_own_entries_a
         ]
     );
     assert_eq!(read_raw(dir.path(), CONVERSATION).unwrap()[..3], head[..]);
+}
+
+/// An entry the server numbered itself, before a host held the conversation.
+fn numbered(seq: u64, writer: Writer, role: &str, text: &str) -> RawEntry {
+    RawEntry {
+        conversation: CONVERSATION.into(),
+        thread: "main".into(),
+        seq,
+        writer,
+        at_ms: 5 + seq,
+        answer_id: None,
+        body: json!({"kind":"message","role":role,"content":{"form":"inline","text":text}}),
+    }
+}
+
+/// The first message of a conversation is in the server's journal before any
+/// host holds the conversation; the host takes that journal over, and then
+/// gets the message as input.
+#[test]
+fn a_message_the_server_recorded_before_the_host_came_is_not_recorded_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    journal
+        .adopt(&[numbered(1, server(), "user", "fix it")])
+        .unwrap();
+    assert!(
+        !journal.person_message_relayed("typed here"),
+        "another message is the host's to record"
+    );
+    assert!(journal.person_message_relayed("fix it"));
+    assert!(
+        !journal.person_message_relayed("fix it"),
+        "the same words said again are a message of their own"
+    );
+}
+
+/// A restart between the server's fact and the input it goes with.
+#[test]
+fn a_relayed_message_is_still_known_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = json!({"kind":"message","role":"user","content":{"form":"inline","text":"fix it"}});
+    open(dir.path()).append_facts(vec![fact(10, body)]).unwrap();
+    assert!(open(dir.path()).person_message_relayed("fix it"));
+}
+
+/// Only the message still waiting for its answer can be the one relayed.
+#[test]
+fn a_recorded_message_that_was_answered_is_not_taken_for_a_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    journal
+        .adopt(&[
+            numbered(1, server(), "user", "again"),
+            numbered(2, Writer::host("run-0"), "assistant", "Done."),
+        ])
+        .unwrap();
+    assert!(!journal.person_message_relayed("again"));
 }
