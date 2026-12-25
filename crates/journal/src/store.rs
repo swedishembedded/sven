@@ -270,7 +270,7 @@ impl JournalFile {
     ///
     /// # Errors
     ///
-    /// As [`read`].
+    /// As [`read`](crate::read).
     pub fn raw_entries(&self) -> io::Result<Vec<RawEntry>> {
         crate::reader::read_raw(self.root(), &self.conversation)
     }
