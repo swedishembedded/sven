@@ -137,10 +137,9 @@ async fn detect_project_type(workdir: &str) -> Option<String> {
 }
 
 async fn run_cargo_check(workdir: &str) -> String {
-    let output = tokio::process::Command::new("cargo")
+    let output = sven_process::Command::new("cargo")
         .args(["check", "--message-format", "short"])
         .current_dir(workdir)
-        .stdin(std::process::Stdio::null())
         .output()
         .await;
 
@@ -165,10 +164,9 @@ async fn run_cargo_check(workdir: &str) -> String {
 }
 
 async fn run_tsc(workdir: &str, _paths: &[String]) -> String {
-    let output = tokio::process::Command::new("npx")
+    let output = sven_process::Command::new("npx")
         .args(["tsc", "--noEmit", "--pretty", "false"])
         .current_dir(workdir)
-        .stdin(std::process::Stdio::null())
         .output()
         .await;
 
@@ -193,16 +191,18 @@ async fn run_ruff(workdir: &str, paths: &[String]) -> String {
         "--output-format".to_string(),
         "concise".to_string(),
     ];
+    // Everything after `--` is a path: the model supplies them, and one
+    // shaped like an option (`--fix`) would change files.
+    args.push("--".to_string());
     if paths.is_empty() {
         args.push(".".to_string());
     } else {
         args.extend_from_slice(paths);
     }
 
-    let output = tokio::process::Command::new("ruff")
+    let output = sven_process::Command::new("ruff")
         .args(&args)
         .current_dir(workdir)
-        .stdin(std::process::Stdio::null())
         .output()
         .await;
 

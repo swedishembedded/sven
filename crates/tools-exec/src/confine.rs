@@ -116,7 +116,6 @@ mod linux {
     use super::CommandConfinement;
     use std::os::fd::{AsRawFd, OwnedFd};
     use std::os::unix::process::CommandExt;
-    use std::process::Command;
 
     /// What a confined process may read, besides its own directory: no one's
     /// data, only what a program needs to run and reach the network, and the
@@ -220,7 +219,7 @@ mod linux {
     impl Prepared {
         /// Makes `command` restrict itself with this rule set between
         /// `fork` and `exec`.
-        pub fn apply(self, command: &mut Command) {
+        pub fn apply(self, command: &mut std::process::Command) {
             let ruleset = self.ruleset;
             // SAFETY: the closure runs in the forked child of a
             // multi-threaded parent, so it may only call async-signal-safe
@@ -316,7 +315,7 @@ mod linux {
         /// # Errors
         ///
         /// See [`Self::prepare`]; the command must not be started.
-        pub fn restrict(&self, command: &mut Command) -> Result<(), String> {
+        pub fn restrict(&self, command: &mut std::process::Command) -> Result<(), String> {
             self.prepare()?.apply(command);
             if let Some(tmp) = &self.tmpdir {
                 command.env("TMPDIR", tmp);

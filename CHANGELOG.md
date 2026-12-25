@@ -24,6 +24,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   workspace holding a VM image ran for half an hour, and a search the watchdog aborted went on running. It now skips
   ignored, hidden and binary files on every host, stops when its call ends, and an empty result says how many files it
   searched and skipped. A path that does not exist is an error naming it, and an unknown `output_mode` is refused.
+- A program a tool starts ends with the call that started it, and so does everything that program starts. A call the
+  watchdog or a cancelled turn ended left `read_lints`' `cargo check`, `tsc` or `ruff` running with whatever they had
+  started, and an `adb devices` that timed out ran on. A GDB server's helper processes (such as J-Link's GUI server)
+  end with the session also when it closes without `gdb_stop`.
+- `read_lints` passes every path to `ruff` after `--`, so a path shaped like an option (`--fix`) is never obeyed.
 
 ## [10.0.2] - 2026-12-25
 

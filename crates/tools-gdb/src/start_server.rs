@@ -44,9 +44,8 @@ async fn is_port_listening(port: u16) -> bool {
 /// uses `pkill -9` on the common server binary names for a hard fallback.
 async fn kill_process_on_port(port: u16) {
     // Locate PID via ss
-    if let Ok(out) = tokio::process::Command::new("ss")
+    if let Ok(out) = sven_process::Command::new("ss")
         .args(["-tlnp"])
-        .stdin(std::process::Stdio::null())
         .output()
         .await
     {
@@ -73,15 +72,12 @@ async fn kill_process_on_port(port: u16) {
     tokio::time::sleep(Duration::from_millis(400)).await;
 
     // Hard SIGKILL on common GDB-server binary names to ensure cleanup.
-    // Redirect stdout/stderr to null so pkill's diagnostic messages don't
-    // leak onto the TUI screen.
+    // Its output is captured and dropped, so pkill's diagnostic messages
+    // don't leak onto the TUI screen.
     for name in ["JLinkGDBServer", "JLinkGDBServerCL", "openocd", "pyocd"] {
-        let _ = tokio::process::Command::new("pkill")
+        let _ = sven_process::Command::new("pkill")
             .args(["-9", "-x", name])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
+            .output()
             .await;
     }
 

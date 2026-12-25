@@ -1,0 +1,7 @@
+# Tool code that starts a program without sven_process, one file per line:
+# `path  reason`. check-tool-processes.sh fails on an entry without a reason
+# and on one whose file no longer needs it; the list only shrinks.
+crates/tools-gdb/src/start_server.rs  the GDB server outlives the call by design; GdbState owns it (own session) and kills its process group on gdb_stop and when dropped
+crates/tools-gdb/src/connect.rs  the gdb client is handed to gdbmi, which takes a tokio Child (own session, kill_on_drop, gdb starts nothing of its own); the reachability probe is blocking and kills gdb before it returns
+crates/bootstrap/src/task_tool/worktree.rs  synchronous git, waited for in the same function with no prompt and no input: no future is dropped while it runs, so nothing is left behind
+crates/bootstrap/src/task_tool/session.rs  a sub-agent stays in this process group, so a terminal's interrupt reaches it with its parent and it ends as it would; kill_on_drop ends it with the call, its own tools run in sessions of their own, and on Linux its keeper ends whatever it started

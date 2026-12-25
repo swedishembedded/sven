@@ -39,7 +39,10 @@ and `sven-tool-registry` the registry, and neither holds a concrete tool.
    tool until it loads it, and a test requires it of every registered tool),
    `parameters_schema`, `kernel_capability` (the widest effect any call has),
    `call_capability` when actions differ in effect, `default_policy`, `modes`,
-   and `ToolDisplay`.
+   and `ToolDisplay`. A program it runs starts through `sven_process::Command`,
+   so a call the watchdog or a cancelled turn ends leaves nothing running
+   (`make check/gates/tool-processes`); work it does in this process on a
+   blocking thread checks a stop the dropped call raises.
 2. A new tool is deferred. Only `sven_tool_registry::CORE_TOOLS` is sent in full
    with every request; adding to it needs a measured reason
    (`docs/internals/tool-disclosure.md`).

@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use tokio::process::Command;
+use sven_process::Command;
 
 /// Default per-call timeout when a verb doesn't need more.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 15;
@@ -36,13 +36,12 @@ impl AdbOutput {
 
 /// Run `adb -s <serial> <args...>`, capturing raw stdout bytes (screenshots
 /// are binary PNG) and text stderr, bounded by `timeout_secs` (clamped to
-/// `[1, MAX_TIMEOUT_SECS]`).
+/// `[1, MAX_TIMEOUT_SECS]`). Past it, adb and whatever it started are
+/// killed (`sven_process`).
 pub async fn run(serial: &str, args: &[&str], timeout_secs: u64) -> Result<AdbOutput, String> {
     let mut cmd = Command::new("adb");
     cmd.arg("-s").arg(serial);
     cmd.args(args);
-    cmd.stdin(std::process::Stdio::null());
-    cmd.kill_on_drop(true);
 
     let timeout = timeout_secs.clamp(1, MAX_TIMEOUT_SECS);
     match tokio::time::timeout(Duration::from_secs(timeout), cmd.output()).await {
@@ -67,7 +66,6 @@ pub struct DeviceEntry {
 pub async fn list_devices() -> Result<Vec<DeviceEntry>, String> {
     let mut cmd = Command::new("adb");
     cmd.arg("devices");
-    cmd.stdin(std::process::Stdio::null());
     let output = tokio::time::timeout(Duration::from_secs(10), cmd.output())
         .await
         .map_err(|_| "adb devices timed out".to_string())?

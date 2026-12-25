@@ -23,6 +23,11 @@
 //! (the call's future was dropped) or [`Child::kill`]ed (a timeout). A
 //! program that ended by itself keeps what it deliberately left running.
 //! Elsewhere than Unix only the program itself is killed.
+//!
+//! Tool code starts no program any other way: `make check/gates/tool-processes`
+//! refuses `std::process::Command` and `tokio::process::Command` in the tool
+//! crates, but for the files `scripts/gates/tool-processes.allow` names with a
+//! reason.
 
 use std::ffi::OsStr;
 use std::io;
