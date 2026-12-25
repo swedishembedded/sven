@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [10.0.1] - 2026-12-25
+
 ### Fixed
 
 - The first message of a conversation that a server already recorded is in the conversation's journal once. A host that
