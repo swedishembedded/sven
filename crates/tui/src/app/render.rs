@@ -111,7 +111,8 @@ impl App {
 
         // ── Status bar ────────────────────────────────────────────────────────
         let status_model_name: &str = &self.session.model_display;
-        let in_edit = self.edit.active();
+        let summary = self.status_summary();
+        let hint = self.status_hint();
 
         frame.render_widget(
             StatusBar {
@@ -128,14 +129,26 @@ impl App {
                 agent_busy: self.agent.busy,
                 current_tool: self.activity_label(),
                 ascii,
-                focus: self.ui.focus,
                 spinner_frame: self.agent.spinner_frame,
                 streaming_tokens: self.agent.streaming_tokens,
-                in_edit,
-                in_search: self.ui.search.active,
+                summary: summary.as_deref(),
+                hint: &hint,
             },
             layout.status_bar,
         );
+
+        // ── Attention bar: what waits for the person ─────────────────────────
+        if let Some((first, more)) = self.attention_line() {
+            frame.render_widget(
+                crate::ui::attention_bar::AttentionBar {
+                    first: &first,
+                    more,
+                    hint: "",
+                    ascii,
+                },
+                layout.attention_bar,
+            );
+        }
 
         // ── Chat pane ─────────────────────────────────────────────────────────
         // Show the welcome screen when the chat is empty and the agent is idle.

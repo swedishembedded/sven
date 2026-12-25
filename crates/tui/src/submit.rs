@@ -58,6 +58,23 @@ use crate::{
 };
 
 impl App {
+    /// The interaction model of `session`, started on its first use.
+    pub(crate) fn model_of(
+        &mut self,
+        session: &sven_session_store::SessionId,
+    ) -> &mut sven_interaction::Model {
+        self.models
+            .entry(session.clone())
+            .or_insert_with(|| sven_interaction::Model::main(sven_interaction::Source::Events))
+    }
+
+    /// The active session's snapshot, when it has a model yet.
+    pub(crate) fn active_snapshot(&self) -> Option<&sven_interaction::Snapshot> {
+        self.models
+            .get(&self.sessions.active_id)
+            .map(sven_interaction::Model::snapshot)
+    }
+
     /// Opens the session library over everything.
     pub(crate) fn open_session_picker(&mut self) {
         // Header-only reads (`list_sessions`'s doc comment), so this stays
@@ -151,6 +168,7 @@ impl App {
                 self.send_abort_signal().await;
             }
             ImmediateAction::ClearChat => {
+                self.models.remove(&self.sessions.active_id);
                 self.chat.set_segments(Vec::new());
                 self.chat.tool_args.clear();
                 self.save_history_async();
@@ -390,6 +408,8 @@ impl App {
     }
 
     pub(crate) async fn send_to_agent(&mut self, qm: QueuedMessage) {
+        let active = self.sessions.active_id.clone();
+        self.model_of(&active).sent(None, &qm.content);
         if let Some(tx) = &self.agent.tx {
             let model_override = qm.model_transition.map(ModelDirective::into_model_config);
             let mode_override = qm.mode_transition;

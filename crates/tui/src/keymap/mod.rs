@@ -406,6 +406,15 @@ impl Keymap {
             .collect()
     }
 
+    /// The first key sequence that raises `action` in `scope`, as written.
+    #[must_use]
+    pub fn keys_for(&self, scope: Scope, action: &Action) -> Option<String> {
+        self.bindings
+            .iter()
+            .find(|b| b.scope == scope && &b.action == action)
+            .map(|b| show(&b.keys))
+    }
+
     /// The bindings of `scope`, as (keys, help), in table order.
     #[must_use]
     pub fn in_scope(&self, scope: Scope) -> Vec<(String, String)> {

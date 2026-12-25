@@ -13,6 +13,7 @@ use ratatui::{
 };
 
 pub(crate) mod activity_panel;
+pub(crate) mod attention_bar;
 pub(crate) mod chat_pane;
 pub(crate) mod completion_menu;
 pub(crate) mod context_panel;

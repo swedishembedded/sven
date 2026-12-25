@@ -31,8 +31,16 @@ the full terminal width.
 - Context usage as a bar and a percentage
 - Cumulative input and output token counts, the cache-hit rate and the cost in
   USD once the provider has reported them
-- The name of any tool currently running
-- On the right, a hint for the focused pane
+- The name of any tool currently running, or, when it says more, what the
+  conversation is doing: what waits for you (`Waiting for your review:
+  approve-plan`), the step a loop runs (`Running build, attempt 2`), where a
+  paused loop stopped, or that the connection is lost. Plain chat shows none
+  of it.
+- On the right, the keys of the focused pane, from your key map
+
+**Attention bar** - one line above the input box while something waits for
+you: a question, an approval, a loop's review, or an interrupted operation
+whose outcome you must confirm. It names the first and counts the rest.
 
 **Chat pane** - the conversation history: your messages, the agent's answers
 and the tools it ran. Tools the agent ran one after another, with no text of

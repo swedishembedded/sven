@@ -179,6 +179,7 @@ impl App {
             config,
             tui_config,
             keymap,
+            models: std::collections::HashMap::new(),
             approval: opts.approval,
             agent_task: opts.agent_task,
             launch: opts.launch,

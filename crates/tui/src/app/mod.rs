@@ -26,6 +26,7 @@ pub(crate) mod hit_test;
 pub(crate) mod input_state;
 pub(crate) mod layout_cache;
 pub(crate) mod nvim_state;
+pub(crate) mod oversight;
 pub(crate) mod queue_state;
 pub(crate) mod render;
 pub(crate) mod run;
@@ -130,6 +131,11 @@ pub struct App {
     pub(crate) tui_config: TuiConfig,
     /// The key map of the person's profile and overrides (KEY-1).
     pub(crate) keymap: crate::keymap::Keymap,
+    /// Each session's interaction model (ADR 0011), fed the events the
+    /// session sends and the person's own messages: what the status line,
+    /// the attention bar and the work views draw.
+    pub(crate) models:
+        std::collections::HashMap<sven_session_store::SessionId, sven_interaction::Model>,
     /// Whether tool calls wait for the user's approval (`--approval`).
     pub(crate) approval: ApprovalMode,
     /// Taken by `run` in place of the local session, when set.

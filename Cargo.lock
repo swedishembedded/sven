@@ -6276,6 +6276,7 @@ dependencies = [
  "sven-bootstrap",
  "sven-config",
  "sven-frontend",
+ "sven-interaction",
  "sven-machines",
  "sven-mcp-client",
  "sven-model",

@@ -10,6 +10,9 @@ pub struct AppLayout {
     pub chat_pane: Rect,
     /// Activity panel under the chat; zero-height without subagents.
     pub activity_pane: Rect,
+    /// One line above the queue and the input naming what waits for the
+    /// person; zero-height when nothing does.
+    pub attention_bar: Rect,
     /// Queue panel shown above the input pane; zero-height when queue is empty.
     pub queue_pane: Rect,
     pub input_pane: Rect,
@@ -26,6 +29,8 @@ pub struct PaneSizes {
     pub activity_height: u16,
     /// Input pane height (clamped 3-20).
     pub input_height: u16,
+    /// Something waits for the person: the attention bar shows.
+    pub attention: bool,
 }
 
 impl AppLayout {
@@ -55,6 +60,7 @@ impl AppLayout {
                 Constraint::Length(status_height),
                 Constraint::Min(10),
                 Constraint::Length(sizes.activity_height),
+                Constraint::Length(u16::from(sizes.attention)),
                 Constraint::Length(queue_height),
                 Constraint::Length(input_height),
                 Constraint::Length(search_height),
@@ -65,9 +71,10 @@ impl AppLayout {
             status_bar: vertical[0],
             chat_pane: vertical[1],
             activity_pane: vertical[2],
-            queue_pane: vertical[3],
-            input_pane: vertical[4],
-            search_bar: vertical[5],
+            attention_bar: vertical[3],
+            queue_pane: vertical[4],
+            input_pane: vertical[5],
+            search_bar: vertical[6],
         }
     }
 

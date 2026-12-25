@@ -132,6 +132,9 @@ impl App {
                 queue_len: self.queue.messages.len(),
                 activity_height: self.activity_pane_height(area.height),
                 input_height,
+                attention: self
+                    .active_snapshot()
+                    .is_some_and(|s| !s.attention.is_empty()),
             },
         )
     }

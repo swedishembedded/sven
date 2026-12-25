@@ -13,7 +13,6 @@ use ratatui::{
 };
 use sven_vocab::AgentMode;
 
-use super::FocusPane;
 use crate::theme::{
     ctx_bar, ctx_style, mode_style, sep, spinner_char, BAR_AGENT, BAR_THINKING, BAR_TOOL,
     BG_ELEVATED, BORDER_DIM, SE_YELLOW, TEXT_DIM,
@@ -38,17 +37,16 @@ pub struct StatusBar<'a> {
     pub agent_busy: bool,
     pub current_tool: Option<&'a str>,
     pub ascii: bool,
-    /// Which pane currently has keyboard focus.
-    pub focus: FocusPane,
     /// Current spinner frame (0-9); incremented on each streaming event.
     pub spinner_frame: u8,
     /// Live approximate output token count while generating (chars/4).
     /// Zero once the provider's exact output count has been received.
     pub streaming_tokens: u32,
-    /// True when editing a chat segment or queue item.
-    pub in_edit: bool,
-    /// True when the search bar is active.
-    pub in_search: bool,
+    /// The conversation's summary, when it says more than the spinner
+    /// (SL-SPEC-004 TUI-7).
+    pub summary: Option<&'a str>,
+    /// The keys of the pane in focus, from the key map.
+    pub hint: &'a str,
 }
 
 /// Format a token count compactly: raw below 1000, "Xk" below 1M, "X.XM" above.
@@ -136,25 +134,15 @@ impl Widget for StatusBar<'_> {
             Span::raw("")
         };
 
-        // ── Context-sensitive hint (right side) ───────────────────────────────
-        // Show only the most relevant hint for the current state.
-        let hint: &str = if self.in_search {
-            "n/N match · Esc close"
-        } else if self.in_edit {
-            "Enter confirm · Esc cancel"
-        } else {
-            match self.focus {
-                FocusPane::Input => {
-                    if self.agent_busy {
-                        "Esc/^c abort"
-                    } else {
-                        "Enter send · / cmd · F1 help"
-                    }
-                }
-                FocusPane::Chat => "",
-                FocusPane::Queue => "↑↓ select · Enter send · Esc close",
-                FocusPane::Activity => "↑↓ select · Enter open · Esc close",
-            }
+        // ── Context-sensitive hint (right side), from the key map ──────────────
+        let hint = self.hint;
+
+        // ── What the conversation is doing, when it says more than the
+        // spinner: something waits for the person, a loop runs, or the
+        // connection is lost (the interaction model's summary).
+        let summary_span: Span<'static> = match self.summary {
+            Some(text) => Span::styled(format!("  {text}"), Style::default().fg(BAR_THINKING)),
+            None => Span::raw(""),
         };
 
         let left_spans = vec![
@@ -176,7 +164,12 @@ impl Widget for StatusBar<'_> {
             Span::styled(ctx_bar_str.to_string(), ctx_style(self.context_pct)),
             Span::styled(ctx_pct_str, ctx_style(self.context_pct)),
             token_span,
-            tool_span,
+            if self.summary.is_some() {
+                Span::raw("")
+            } else {
+                tool_span
+            },
+            summary_span,
         ];
 
         let right_spans = vec![Span::styled(
