@@ -17,8 +17,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use sven_process::Child;
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::Child;
 use tokio::sync::Mutex;
 
 use sven_tools_fs::OutputBufferStore;
@@ -154,9 +154,7 @@ pub(super) struct Outcome {
 /// cancelled call) kills the group too.
 pub(super) async fn run_child(mut child: Child, limit: Option<Duration>, sink: &Sink) -> Outcome {
     let started = Instant::now();
-    #[cfg(unix)]
-    let mut group = super::kill_group::KillOnDrop::new(child.id());
-    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+    let (Some(stdout), Some(stderr)) = (child.take_stdout(), child.take_stderr()) else {
         return Outcome {
             exit: Exit::WaitFailed("the command's output pipes are missing".into()),
             elapsed: started.elapsed(),
@@ -186,15 +184,13 @@ pub(super) async fn run_child(mut child: Child, limit: Option<Duration>, sink: &
     let exit = match waited {
         Ok(Ok(status)) => {
             // It ended by itself: leave anything it started on purpose alone.
-            #[cfg(unix)]
-            group.disarm();
+            child.release();
             exit_of(status)
         }
         Ok(Err(e)) => Exit::WaitFailed(e.to_string()),
         Err(_) => {
-            #[cfg(unix)]
-            group.kill_now();
-            // Reap the shell, then take what was already in the pipes.
+            // The whole group goes and the shell is reaped; then take what
+            // was already in the pipes.
             let _ = child.kill().await;
             let _ = tokio::time::timeout(KILLED_DRAIN, async {
                 tokio::join!(out.run(sink), err.run(sink));

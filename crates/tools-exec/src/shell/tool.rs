@@ -7,13 +7,11 @@
 // expertise in running build and test commands for agents then you can
 // procure our services by sending an email to info@swedishembedded.com.
 use async_trait::async_trait;
-#[cfg(unix)]
-use libc;
 use serde_json::{json, Value};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::process::Command;
+use sven_process::Command;
 use tokio::sync::Mutex;
 
 use sven_hsm::ToolCapability;
@@ -223,7 +221,7 @@ impl ShellTool {
         command: &str,
         workdir: Option<&std::path::Path>,
         sink: &Sink,
-    ) -> Result<tokio::process::Child, String> {
+    ) -> Result<sven_process::Child, String> {
         // On Unix/macOS: bash -c <command>
         // On Windows:    cmd /C <command>  (PowerShell is too verbose for tool use)
         #[cfg(unix)]
@@ -263,37 +261,23 @@ impl ShellTool {
         // mode being disabled, mouse-reporting strings appearing as text, etc.)
         // A command that reads stdin sees end of file at once.
         //
-        // `kill_on_drop(true)` kills the shell itself when the child handle is
-        // dropped; `capture::run_child` kills the rest of its process group on
-        // a timeout and when the call is dropped (a cancelled turn), so a
-        // command's own children do not outlive the call and keep touching the
-        // terminal or the workspace.
+        // `sven_process::Command` starts the shell in a session of its own:
+        // it has no controlling terminal, so a subprocess cannot open
+        // /dev/tty (bypassing these redirects) and send escape sequences
+        // that corrupt the TUI, and the session is a process group that ends
+        // with the call (a timeout, a cancelled turn) unless the command
+        // ended by itself first. So a command's own children do not outlive
+        // the call and keep touching the terminal or the workspace.
         if let Some(confinement) = &self.confine {
             confinement.restrict(cmd.as_std_mut())?;
         }
         cmd.stdin(Stdio::null());
-        cmd.kill_on_drop(true);
         cmd.envs(NON_INTERACTIVE_ENV);
         if let Some(path) = crate::search_path::with_prefix(&self.path_prefix)? {
             cmd.env("PATH", path);
         }
         if let (None, Some(tmp)) = (&self.confine, &self.tmpdir) {
             cmd.env("TMPDIR", tmp);
-        }
-        // setsid() in pre_exec creates a new session for the child, detaching
-        // it from the controlling terminal.  Without this, a subprocess can
-        // open /dev/tty directly (bypassing our stdin/stdout/stderr redirects)
-        // and send escape sequences (e.g. DisableMouseCapture) that corrupt the
-        // TUI state.  With setsid() the child has no controlling terminal, so
-        // open("/dev/tty") fails with ENXIO. The new session is also a new
-        // process group whose id is the shell's pid, which is what lets a
-        // timeout kill the whole group.
-        #[cfg(unix)]
-        unsafe {
-            cmd.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
         }
         if let Some(wd) = workdir {
             cmd.current_dir(wd);

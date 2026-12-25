@@ -22,6 +22,7 @@ members = [
     "crates/vocab",
     "crates/http",
     "crates/roots",
+    "crates/process",
     "crates/config",
     "crates/model",
     "crates/model-catalog",

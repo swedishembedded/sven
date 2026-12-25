@@ -5717,6 +5717,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sven-process"
+version = "10.0.2"
+dependencies = [
+ "libc",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "sven-remote"
 version = "10.0.2"
 dependencies = [
@@ -6036,6 +6045,7 @@ dependencies = [
  "serde_json",
  "sven-harness-spec",
  "sven-hsm",
+ "sven-process",
  "sven-test-support",
  "sven-tool-api",
  "sven-tool-registry",

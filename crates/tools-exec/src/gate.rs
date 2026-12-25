@@ -29,12 +29,12 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use sven_harness_spec::{GATE_TOOL, MAX_GATE_TIMEOUT_SECS};
 use sven_hsm::ToolCapability;
+use sven_process::Command;
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
 use sven_tool_api::PathScope;
 use sven_vocab::AgentMode;
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::Command;
 
 /// How much of the end of each output stream is kept. Test runners put their
 /// verdict and failures last, so the tail is what a repair needs.
@@ -399,32 +399,21 @@ impl GateCommandTool {
                 Stdio::null()
             })
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        // A new session: the program has no controlling terminal and its
-        // process group, named by its pid, can be killed as a whole.
-        #[cfg(unix)]
-        // SAFETY: setsid(2) touches no memory and is async-signal-safe.
-        unsafe {
-            command.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
-        }
+            .stderr(Stdio::piped());
+        // `sven_process::Command`: a session of its own, so the program has no
+        // controlling terminal and its whole process group ends with the call.
         let started = Instant::now();
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(e) => return Report::failed_to_start(format!("{}: {e}", argv[0])),
         };
-        #[cfg(unix)]
-        let mut group = crate::shell::kill_group::KillOnDrop::new(child.id());
-        let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else {
+        let (Some(out), Some(err)) = (child.take_stdout(), child.take_stderr()) else {
             return Report::failed_to_start("the program's output pipes are missing".into());
         };
         // The input is written from a task of its own, so a command that reads
         // slowly, or not at all, cannot stall the wait; a pipe it closed early is
         // the command's business.
-        if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        if let (Some(text), Some(mut pipe)) = (stdin, child.take_stdin()) {
             tokio::spawn(async move {
                 use tokio::io::AsyncWriteExt;
                 let _ = pipe.write_all(text.as_bytes()).await;
@@ -438,8 +427,7 @@ impl GateCommandTool {
             Ok(Ok(status)) => {
                 // The program ended by itself; leave anything it started on
                 // purpose alone, as the shell tool does.
-                #[cfg(unix)]
-                group.disarm();
+                child.release();
                 (status.code(), false, None)
             }
             Ok(Err(e)) => (
@@ -449,8 +437,6 @@ impl GateCommandTool {
             ),
             Err(_) => {
                 // Out of time: the whole group goes, then the program is reaped.
-                #[cfg(unix)]
-                drop(group);
                 let _ = child.kill().await;
                 (None, true, None)
             }

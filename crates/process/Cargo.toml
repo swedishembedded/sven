@@ -1,0 +1,17 @@
+[package]
+name        = "sven-process"
+version.workspace = true
+edition     = "2021"
+description = "The one way a tool starts a program: in a session of its own, so that the program and everything it starts end with the call that started it."
+license     = "Apache-2.0"
+
+[dependencies]
+tokio = { workspace = true, features = ["process", "io-util", "macros", "time"] }
+
+# setsid(2) and kill(2) on the program's process group.
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

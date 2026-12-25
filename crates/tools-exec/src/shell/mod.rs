@@ -5,13 +5,12 @@
 //!
 //! `tool` is the tool itself; `capture` runs the command and streams its
 //! output into an output buffer; `render` decides what of that output the
-//! model sees; `kill_group` ends a command's whole process group.
+//! model sees. Commands start through `sven_process`, so a command's whole
+//! process group ends with its call.
 
 mod capture;
 pub mod jobs;
 mod jobs_tool;
-#[cfg(unix)]
-pub(crate) mod kill_group;
 mod render;
 mod tool;
 
