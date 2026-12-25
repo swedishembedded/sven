@@ -103,6 +103,8 @@ struct Layout<'a> {
     items: Vec<ViewItem>,
     /// The chat's segment ids, to tag each item with its segment's.
     ids: &'a [SegmentId],
+    /// The cards each tool call's result named, drawn under its row.
+    cards: HashMap<String, Vec<sven_interaction::Entity>>,
 }
 
 impl Layout<'_> {
@@ -211,6 +213,7 @@ impl App {
             ranges: vec![(0, 0); segments.len()],
             items: Vec::new(),
             ids: self.chat.segment_ids(),
+            cards: self.cards_by_call(),
         };
 
         let mut runs = tool_runs(segments, self.tui_config.show_thinking).into_iter();
@@ -346,11 +349,14 @@ impl App {
             let (view, result) = self.tool_at(j);
             match view {
                 Some(tool) => {
-                    let lines = if self.chat.expand_level(j) >= 1 {
+                    let mut lines = if self.chat.expand_level(j) >= 1 {
                         tool_detail(&tool, ctx, budget)
                     } else {
                         vec![tool_row(&tool, false, ctx)]
                     };
+                    if let Some(cards) = out.cards.get(tool.call_id) {
+                        lines.extend(crate::chat::cards::card_lines(cards, ctx.ascii));
+                    }
                     out.item(ChatFocus::Segment(j), j, indented(lines, indent));
                 }
                 None => out.skip(j),
@@ -546,7 +552,13 @@ impl App {
                 (format!("RAN {} TOOLS", tools.len()), lines)
             }
             ChatFocus::Segment(i) => match self.tool_at(i).0 {
-                Some(tool) => (tool.name.to_uppercase(), tool_full(&tool, &ctx)),
+                Some(tool) => {
+                    let mut lines = tool_full(&tool, &ctx);
+                    if let Some(cards) = self.cards_by_call().get(tool.call_id) {
+                        lines.extend(crate::chat::cards::card_details(cards));
+                    }
+                    (tool.name.to_uppercase(), lines)
+                }
                 None => {
                     let md = segment_to_markdown(&self.chat.segments()[i], &self.chat.tool_args);
                     ("MESSAGE".to_string(), render_markdown(&md, 0, ctx.ascii))
@@ -555,6 +567,13 @@ impl App {
         };
         drop(displays);
         self.ui.inspector = Some(InspectorOverlay::for_content(lines, title));
+    }
+
+    /// The active conversation's cards by the tool call that named them.
+    fn cards_by_call(&self) -> HashMap<String, Vec<sven_interaction::Entity>> {
+        self.active_snapshot()
+            .map(|s| crate::chat::cards::by_call(sven_interaction::entities(s)))
+            .unwrap_or_default()
     }
 
     /// One past the last segment of the run of tools starting at `start`.

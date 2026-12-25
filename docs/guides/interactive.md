@@ -112,6 +112,12 @@ you can search and copy them.
 
 ---
 
+With `NO_COLOR` set to anything but empty (no-color.org), the terminal draws
+without colours: text and emphasis only. Every state is also written as a
+word, so nothing is lost.
+
+---
+
 ### Focus and pane switching
 
 The chat pane, the agents and queue panels (while they are shown) and the input
@@ -181,6 +187,12 @@ shows the tokens that agent has used. Every expanded entry is at most one chat p
 tall, so expanding a large file or log never pushes the conversation out of
 reach; `o` opens the whole of it in the full-screen viewer, and closing the
 viewer returns to the chat exactly where it was.
+
+A tool whose result names typed objects - a loop, a run, an artifact, a
+repository, code changes, or an object of another service - shows each as a
+card under its row: `◆`, the kind, the title, a summary and its state in a
+word. `o` on the tool opens it with each card in full: its fields, its link
+and the actions it offers.
 
 ---
 

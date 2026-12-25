@@ -1,0 +1,24 @@
+ ⬡ sven │   openrouter/openrouter/auto│  <Enter> send · / commands · <F1> keys
+ Chat  [4 msgs] ────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────────────────────────
+
+which files are here?
+
+▸ ▶ list_dir  .  ✓  0.0s
+
+A README and a source directory.
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ Input ─────────────────────────────────────────────────────────────────────────
+> Ask anything... (Enter to send, / for commands)
+
+
+───────────────────────────Enter:send  Alt+Enter:newline  ^↑↓:history  ^w k:chat

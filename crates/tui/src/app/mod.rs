@@ -11,6 +11,8 @@ pub(crate) mod agent_events;
 #[cfg(test)]
 mod attach_tests;
 pub(crate) mod attention;
+#[cfg(test)]
+mod cards_tests;
 pub(crate) mod changes;
 pub(crate) mod chat_ops;
 pub(crate) mod chat_scroll;
@@ -39,6 +41,8 @@ pub(crate) mod session_lifecycle;
 pub(crate) mod session_manager;
 pub(crate) mod session_subagents;
 pub(crate) mod session_trajectory;
+#[cfg(test)]
+mod snapshot_tests;
 pub(crate) mod term_events;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -118,6 +122,8 @@ pub struct AppOptions {
     /// the UI, which the presence this CLI reports to its server carries
     /// (`sven_remote::presence`). None without presence.
     pub presence_activity: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Draw without colours (`NO_COLOR`): text and emphasis only.
+    pub no_color: bool,
 }
 
 /// A block of text for the pager, with an address the person can copy with
@@ -176,6 +182,8 @@ pub struct App {
     /// A file to open in the person's editor at a line, before the next
     /// frame (the changes view's `e`).
     pub(crate) pending_editor: Option<(std::path::PathBuf, usize)>,
+    /// Draw without colours (`AppOptions::no_color`).
+    pub(crate) no_color: bool,
     /// The latest live frames, for the activity view.
     pub(crate) recent_frames: crate::app::record_view::RecentFrames,
     /// Shared output buffer store - also held by the agent's `TaskTool` so that

@@ -43,6 +43,19 @@ impl App {
         nvim_draw_scroll: usize,
         nvim_cursor: Option<(u16, u16)>,
     ) {
+        self.draw_view(frame, nvim_lines, nvim_draw_scroll, nvim_cursor);
+        if self.no_color {
+            strip_colours(frame.buffer_mut());
+        }
+    }
+
+    fn draw_view(
+        &mut self,
+        frame: &mut Frame,
+        nvim_lines: &StyledLines,
+        nvim_draw_scroll: usize,
+        nvim_cursor: Option<(u16, u16)>,
+    ) {
         let ascii = self.ascii();
         // ── Full-screen inspector overlay (early return) ──────────────────────
         if let Some(inspector) = &mut self.ui.inspector {
@@ -498,5 +511,17 @@ impl App {
                 frame.area(),
             );
         }
+    }
+}
+
+/// `NO_COLOR` (no-color.org): every cell keeps its text and its emphasis
+/// (bold, reversed, underlined) but loses its colours. Nothing the terminal
+/// draws depends on colour alone (SL-SPEC-004 VIS-3), so nothing is lost.
+pub(crate) fn strip_colours(buf: &mut ratatui::buffer::Buffer) {
+    use ratatui::style::Color;
+    for cell in &mut buf.content {
+        cell.fg = Color::Reset;
+        cell.bg = Color::Reset;
+        cell.underline_color = Color::Reset;
     }
 }

@@ -276,7 +276,7 @@ impl Widget for SessionPickerOverlay<'_> {
             area.width,
             area.height.saturating_sub(2),
         );
-        let (list, side) = if body.width >= 100 {
+        let (list, side) = if body.width >= 140 {
             let w = body.width * 3 / 5;
             (
                 Rect::new(body.x, body.y, w, body.height),
@@ -305,7 +305,27 @@ impl Widget for SessionPickerOverlay<'_> {
             return;
         }
 
-        let title_width = (list.width as usize).saturating_sub(52).max(10);
+        let meta_of = |entry: &UnifiedSessionEntry| -> String {
+            let mut meta = vec![place(entry.working_directory.as_deref())];
+            meta.extend(entry.origin.clone());
+            meta.extend(entry.labels.iter().map(|l| format!("#{l}")));
+            meta.into_iter()
+                .filter(|m| !m.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        // The highlight, mark, state and time take 34 columns; the title gets
+        // at least 20 of the rest, the details what they need of the others.
+        const FIXED: usize = 34;
+        const TITLE_MIN: usize = 20;
+        let room = (list.width as usize).saturating_sub(FIXED);
+        let meta_width = shown
+            .iter()
+            .map(|e| display_width(&meta_of(e)))
+            .max()
+            .unwrap_or(0)
+            .min(room.saturating_sub(TITLE_MIN));
+        let title_width = room.saturating_sub(meta_width).max(10);
         let items: Vec<ListItem> = shown
             .iter()
             .map(|entry| {
@@ -314,10 +334,7 @@ impl Widget for SessionPickerOverlay<'_> {
                 let title = truncate_to_width_exact(&entry.title, title_width);
                 let pad = " ".repeat(title_width.saturating_sub(display_width(&title)));
                 let when = entry.updated_at.format("%Y-%m-%d %H:%M").to_string();
-                let mut meta = vec![place(entry.working_directory.as_deref())];
-                meta.extend(entry.origin.clone());
-                meta.extend(entry.labels.iter().map(|l| format!("#{l}")));
-                let meta: Vec<String> = meta.into_iter().filter(|m| !m.is_empty()).collect();
+                let meta = truncate_to_width_exact(&meta_of(entry), meta_width);
                 ListItem::new(Line::from(vec![
                     Span::styled(
                         if marked { "+ " } else { "  " },
@@ -333,7 +350,7 @@ impl Widget for SessionPickerOverlay<'_> {
                         }),
                     ),
                     Span::styled(format!("  {when}  "), Style::default().fg(TEXT_DIM)),
-                    Span::styled(meta.join(" "), Style::default().fg(TEXT_DIM)),
+                    Span::styled(meta, Style::default().fg(TEXT_DIM)),
                 ]))
             })
             .collect();

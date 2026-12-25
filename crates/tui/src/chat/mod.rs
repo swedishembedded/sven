@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Chat domain: segments, search state, and conversation ↔ markdown conversion.
 
+pub(crate) mod cards;
 pub mod markdown;
 pub mod search;
 pub mod segment;

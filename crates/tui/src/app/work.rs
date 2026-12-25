@@ -117,10 +117,12 @@ impl App {
         }
     }
 
-    /// The actions as the view lists them.
+    /// The actions as the view lists them: only those available now
+    /// (TUI-19, ACT-1); the palette is where the others say why not.
     pub(crate) fn work_action_lines(&self) -> Vec<crate::ui::work_view::ActionLine> {
         self.work_actions()
             .into_iter()
+            .filter(|a| a.available)
             .map(|a| crate::ui::work_view::ActionLine {
                 name: action_name(a.action),
                 key: self.work_key(a.action),

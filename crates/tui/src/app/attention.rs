@@ -55,8 +55,8 @@ impl App {
                 row: ViewRow {
                     depth: 0,
                     label: title,
-                    state: "needs you".into(),
-                    progress: Some(format!("{} waiting", snapshot.attention.len())),
+                    state: format!("{} waiting", snapshot.attention.len()),
+                    progress: None,
                     detail: Vec::new(),
                 },
                 session: id.clone(),
@@ -106,6 +106,7 @@ impl App {
         let selection = Selection::Attention { id: id.clone() };
         sven_interaction::available_actions(snapshot, &selection, TERMINAL_CAPABILITIES)
             .into_iter()
+            .filter(|a| a.available)
             .map(|a| ActionLine {
                 name: super::work::action_name(a.action),
                 key: None,

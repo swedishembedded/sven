@@ -1,0 +1,40 @@
+ CHANGES  1 files, 0 reviewed
+>   src/main.rs +1 -1                    @@ -1,2 +1,2 @@
+                                          fn main() {
+                                         -    old();
+                                         +    new();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+n next hunk  c comment  r reviewed  e editor  <Esc> close

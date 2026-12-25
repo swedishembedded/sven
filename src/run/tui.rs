@@ -225,6 +225,8 @@ pub(crate) async fn run_tui(
         agent_task,
         launch,
         presence_activity: None,
+        // no-color.org: present and not empty turns colour off.
+        no_color: std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
     };
     // The person at this CLI is present, told with the computer's sign-in.
     #[cfg(feature = "network")]

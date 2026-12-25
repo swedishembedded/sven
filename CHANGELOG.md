@@ -66,6 +66,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - The session library (`/resume`, `Ctrl+R`) shows each session's state, directory, origin and labels, searches
   (`/`), filters by state (`f`) and directory (`h`), previews the selected session, and renames (`r`), labels (`l`),
   forks (`y`) and deletes (`d`, confirmed) one session or the marked ones (`Space`).
+- A tool result's typed objects show as cards under the tool's row in the conversation, and in full (fields,
+  link, actions) when the tool is opened. `sven_interaction::Entity` gains `call`, the tool call that named it.
+- The terminal honours `NO_COLOR`: it draws text and emphasis without colours. The work and attention views list
+  only the actions available now; the palette leaves out the input box's editing keys; the library sizes its columns
+  to the screen.
 
 ### Removed
 

@@ -32,6 +32,7 @@ impl App {
             agent_task: None,
             launch: Default::default(),
             presence_activity: None,
+            no_color: false,
         };
         let (tx, rx) = tokio::sync::mpsc::channel(64);
         let mut app =

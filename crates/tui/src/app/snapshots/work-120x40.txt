@@ -1,0 +1,40 @@
+ WORK  0 rows
+No loop run or agent in this conversation.                       discuss: type it in the input box
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+s steer  x stop  g goal  <Esc> close

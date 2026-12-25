@@ -1,0 +1,40 @@
+ ⬡ sven │   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%                <Enter> send · / commands · <F1> keys
+ Chat  [4 msgs] ────────────────────────────────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+which files are here?
+
+▸ ▶ list_dir  .  ✓  0.0s
+                        ┌ Commands ────────────────────────────────────────────────────────────┐
+A README and a source di│>                                                                     │
+                        │▶ focus the pane above                                           C-w k│
+                        │  focus the pane below                                           C-w j│
+                        │  focus the pane to the left                                     C-w h│
+                        │  focus the pane to the right                                    C-w l│
+                        │  grow the input box                                             C-w +│
+                        │  shrink the input box                                           C-w -│
+                        │  focus the agents panel                                         C-w a│
+                        │  show every key                                                  <F1>│
+                        │  switch the agent mode                                           <F4>│
+                        │  open the conversation in the viewer                              C-t│
+                        │  open the session library                                         C-r│
+                        │  the command palette: every action, command and view              C-p│
+                        │  the changes view: the files the conversation changed            <F6>│
+                        │  the work view: runs, steps, attempts, gates and agents          <F7>│
+                        │  the attention view: what waits for you in every conversation    <F9>│
+                        └──────────────────────────────────────────────────────────────────────┘
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Input ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> Ask anything... (Enter to send, / for commands)
+
+
+───────────────────────────────────────────────────────────────────Enter:send  Alt+Enter:newline  ^↑↓:history  ^w k:chat

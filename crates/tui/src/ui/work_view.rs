@@ -140,9 +140,15 @@ impl Widget for WorkView<'_> {
         let first = self
             .selected
             .saturating_sub(tree.height.saturating_sub(1) as usize);
-        Paragraph::new(lines)
-            .scroll((first as u16, 0))
-            .render(tree, buf);
+        if self.rows.is_empty() {
+            Paragraph::new(lines)
+                .wrap(ratatui::widgets::Wrap { trim: true })
+                .render(tree, buf);
+        } else {
+            Paragraph::new(lines)
+                .scroll((first as u16, 0))
+                .render(tree, buf);
+        }
 
         let mut lines: Vec<Line> = Vec::new();
         if let Some(r) = self.rows.get(self.selected) {
@@ -162,7 +168,7 @@ impl Widget for WorkView<'_> {
                     Span::styled(a.name.clone(), Style::default().fg(TEXT)),
                 ]),
                 (None, true) => Line::styled(
-                    format!("    {} (from the input box)", a.name),
+                    format!("    {}: type it in the input box", a.name),
                     Style::default().fg(TEXT),
                 ),
                 (_, false) => Line::styled(

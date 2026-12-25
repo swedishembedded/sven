@@ -62,6 +62,10 @@ pub struct Entity {
     /// Where the object is: a URL or a path, which Open goes to (ENT-5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// The tool call whose result named it, when one did: a surface draws
+    /// the card under that call (TUI-8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
 }
 
 /// The entities of `snapshot`, in the order a surface shows them: what waits
@@ -91,6 +95,7 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
                 Vec::new()
             },
             anchor: None,
+            call: None,
             link: None,
         });
     }
@@ -114,6 +119,7 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
                 .collect(),
             actions: Vec::new(),
             anchor: None,
+            call: None,
             link: None,
         });
     }
@@ -162,6 +168,7 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
                 Lifecycle::Ended => vec![Action::Open],
             },
             anchor: None,
+            call: None,
             link: None,
         });
     }
@@ -180,6 +187,7 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
             fields: Vec::new(),
             actions: vec![Action::Open],
             anchor: None,
+            call: None,
             link: None,
         });
     }
@@ -203,13 +211,18 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
             .collect(),
             actions: vec![Action::Open],
             anchor: None,
+            call: None,
             link: None,
         });
     }
     for message in &snapshot.messages {
         for part in &message.parts {
             if let Part::Tool(call) = part {
-                out.extend(call.entities.iter().map(|e| tool_entity(e, &message.key)));
+                out.extend(
+                    call.entities
+                        .iter()
+                        .map(|e| tool_entity(e, &message.key, &call.call_id)),
+                );
             }
         }
     }
@@ -217,7 +230,7 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
 }
 
 /// A card for an entity a tool result named.
-fn tool_entity(e: &EntityRef, anchor: &str) -> Entity {
+fn tool_entity(e: &EntityRef, anchor: &str, call: &str) -> Entity {
     let kind = match e.kind.as_str() {
         "loop" => EntityKind::Loop,
         "loop_run" => EntityKind::LoopRun,
@@ -256,6 +269,7 @@ fn tool_entity(e: &EntityRef, anchor: &str) -> Entity {
         actions,
         anchor: Some(anchor.to_string()),
         link: e.link.clone(),
+        call: Some(call.to_string()),
     }
 }
 
@@ -273,6 +287,7 @@ fn attention_entity(item: &Attention) -> Entity {
             fields: Vec::new(),
             actions: vec![Action::Approve, Action::Reject],
             anchor: None,
+            call: None,
             link: None,
         },
         Attention::Question { questions, .. } => Entity {
@@ -292,6 +307,7 @@ fn attention_entity(item: &Attention) -> Entity {
                 .collect(),
             actions: vec![Action::Answer],
             anchor: None,
+            call: None,
             link: None,
         },
         Attention::Gate {
@@ -315,6 +331,7 @@ fn attention_entity(item: &Attention) -> Entity {
                 .collect(),
             actions: vec![Action::Approve, Action::Reject, Action::Block],
             anchor: None,
+            call: None,
             link: None,
         },
         Attention::Uncertain { task, .. } => Entity {
@@ -332,6 +349,7 @@ fn attention_entity(item: &Attention) -> Entity {
                 Action::ResolveSkip,
             ],
             anchor: None,
+            call: None,
             link: None,
         },
     }

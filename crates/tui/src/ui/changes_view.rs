@@ -111,7 +111,7 @@ impl Widget for ChangesView<'_> {
             .render(body, buf);
             return;
         }
-        let list_w = (body.width / 3).clamp(16, 48);
+        let list_w = (body.width / 3).clamp(24, 48);
         let list = Rect::new(body.x, body.y, list_w, body.height);
         let diff = Rect::new(
             body.x + list_w + 1,

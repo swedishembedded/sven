@@ -34,7 +34,9 @@ pub(crate) const TERMINAL_CAPABILITIES: Capabilities = Capabilities {
     loops: false,
     resolve: false,
     goals: true,
-    fork: true,
+    // A running conversation is not forked from the terminal yet; the
+    // session library forks a saved one.
+    fork: false,
 };
 
 impl App {
@@ -43,7 +45,14 @@ impl App {
         let pane = self.key_context().pane;
         let mut out: Vec<PaletteEntry> = Vec::new();
         let mut seen: Vec<String> = Vec::new();
-        for scope in [pane, Scope::Global] {
+        // The input box's own keys edit text; they are not what a person
+        // looks for in a palette.
+        let scopes: &[Scope] = if pane == Scope::Input {
+            &[Scope::Global]
+        } else {
+            &[Scope::Global, pane]
+        };
+        for &scope in scopes {
             for (keys, help) in self.keymap.in_scope(scope) {
                 if seen.contains(&help) {
                     continue;
@@ -197,7 +206,12 @@ mod tests {
         let all = app.palette_shown();
         assert!(all
             .iter()
-            .any(|e| e.detail == "<Enter>" && e.run == PaletteRun::Action(Action::Submit)));
+            .any(|e| e.detail == "<F6>" && e.run == PaletteRun::Action(Action::OpenChanges)));
+        assert!(
+            !all.iter()
+                .any(|e| e.run == PaletteRun::Action(Action::InputBackspace)),
+            "the input box's editing keys are not listed"
+        );
         assert!(all.iter().any(|e| e.detail == "/resume"));
         for c in "resume".chars() {
             app.palette_action(Action::InputChar(c));
