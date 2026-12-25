@@ -9,6 +9,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Added
+
+- A person gate can name the role that decides: `gates: <name>: {person: {instructions, evidence, role}}`. The
+  `person_asked` harness event carries the `role` (omitted when the gate names none) so a host can route the question;
+  sven does not enforce it ([ADR 0010](docs/adr/0010-person-gate-names-a-role.md)). A host that builds `PersonAsked`
+  events by hand adds the field.
+
 ### Fixed
 
 - Every crate of sven compiles on Windows again, and the checks pass in a fresh clone.

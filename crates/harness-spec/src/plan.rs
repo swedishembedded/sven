@@ -275,6 +275,9 @@ pub enum PlanPrimitive {
         /// What they are pointed at, parsed.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         evidence: Vec<Template>,
+        /// The role that decides, when the gate names one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
         /// Where the typed result is stored.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         store_as: Option<String>,
@@ -733,6 +736,7 @@ fn compile_step(id: &str, step: &StepSpec) -> PlanStep {
             gate: p.gate.clone(),
             instructions: parsed(&p.instructions),
             evidence: p.evidence.iter().map(|e| parsed(e)).collect(),
+            role: p.role.clone(),
             store_as: p.store_as.clone(),
             then: p.then.clone(),
             on_reject: p.on_reject.clone(),

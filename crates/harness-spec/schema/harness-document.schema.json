@@ -269,7 +269,8 @@
           "additionalProperties": false,
           "properties": {
             "instructions": { "type": "string", "minLength": 1, "description": "What the person judges and how: a template over inputs and earlier task outputs." },
-            "evidence": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "What to look at: workspace paths or references (templates)." }
+            "evidence": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "What to look at: workspace paths or references (templates)." },
+            "role": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$", "description": "The role whose holders may decide. The engine only carries it, in the person_asked event; a host routes the question by it." }
           }
         }
       }

@@ -166,6 +166,7 @@ impl Context<'_> {
                         .iter()
                         .map(|e| rewrite_text(e, &scope))
                         .collect::<Result<_, _>>()?,
+                    role: p.person.role.clone(),
                     store_as: format!("gate_{name}"),
                 }
             }
