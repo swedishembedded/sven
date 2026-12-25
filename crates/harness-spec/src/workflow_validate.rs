@@ -178,6 +178,13 @@ fn validate_gates(w: &WorkflowSpec) -> Result<(), HarnessError> {
                         "{place}: `person.instructions` says what the person decides; it is empty"
                     )));
                 }
+                if let Some(role) = &p.person.role {
+                    if !crate::person_gate::is_role(role) {
+                        return Err(invalid(format!(
+                            "{place}: `person.role` `{role}` is not a role identifier (a lowercase letter, then up to 63 lowercase letters, digits, `.`, `_` or `-`)"
+                        )));
+                    }
+                }
             }
         }
     }

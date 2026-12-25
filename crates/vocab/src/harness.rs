@@ -256,6 +256,10 @@ pub enum HarnessEvent {
         instructions: String,
         /// What they are pointed at (paths, references), resolved.
         evidence: Vec<String>,
+        /// The role that decides, when the gate names one. The engine does
+        /// not enforce it: a host routes the question by it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
     },
     /// A person answered a person gate.
     PersonAnswered {
@@ -614,5 +618,28 @@ impl std::fmt::Display for HarnessEvent {
             ),
             Self::Unknown => write!(f, "an event of a later release"),
         }
+    }
+}
+
+#[cfg(test)]
+mod person_asked_tests {
+    use super::HarnessEvent;
+    use serde_json::json;
+
+    #[test]
+    fn person_asked_carries_the_role_and_omits_it_when_none_is_named() {
+        let old = json!({"event": "person_asked", "step": "s", "gate": "g",
+            "instructions": "i", "evidence": []});
+        let event: HarnessEvent = serde_json::from_value(old.clone()).unwrap();
+        assert!(matches!(
+            &event,
+            HarnessEvent::PersonAsked { role: None, .. }
+        ));
+        assert_eq!(serde_json::to_value(&event).unwrap(), old);
+
+        let named = json!({"event": "person_asked", "step": "s", "gate": "g",
+            "instructions": "i", "evidence": [], "role": "legal"});
+        let event: HarnessEvent = serde_json::from_value(named.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&event).unwrap(), named);
     }
 }

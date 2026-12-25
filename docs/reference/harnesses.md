@@ -345,13 +345,17 @@ person's word; the run goes on to the next step once the turn in flight
 ends). The person's decision is recorded with `by`, and the journal's
 `goal_met` entry names them.
 
-**Person gates.** `gates: <name>: {person: {instructions, evidence}}` is a
+**Person gates.** `gates: <name>: {person: {instructions, evidence, role}}` is a
 gate whose verdict a person gives: `instructions` (a template over inputs and
-earlier outputs) says what to judge, `evidence` (templates) what to look at.
+earlier outputs) says what to judge, `evidence` (templates) what to look at, and the optional `role` (an
+identifier of lowercase letters, digits, `.`, `_` and `-`, starting with a
+letter, at most 64 characters) the role whose holders should decide.
 It is checked wherever a gate may be (`verify`, `success.gates`), always
 required (never `required: false`), has no metrics, and needs no capability.
 It lowers to a `person` step: the run records `PersonAsked {step, gate,
-instructions, evidence}` (a `person_asked` harness event, which a host shows)
+instructions, evidence, role}` (a `person_asked` harness event, which a host shows
+and routes by its `role`; sven records the role and does not enforce it, see
+[ADR 0010](../adr/0010-person-gate-names-a-role.md))
 and rests in the state `WaitingForPerson` with nothing in flight, until the
 answer arrives through the steering channel (below): `accept`, `reject` with
 findings, or `block`. The answer is recorded (`PersonAnswered`, with who
