@@ -70,6 +70,8 @@ from, which end with the recall index (below).
 | `diagnostic_flag` | `flag` (`error`, `events_dropped`, `refused`, `reported`), `detail`, `refs` |
 | `run_ended` | `run`, `conclusion` (`completed`, `failed`, `cancelled`, `superseded`, `stopped`), `outcome`, `reason`; `trajectory`, `audit` (additive: the run's records a server keeps as stored payloads, each `digest`, `bytes` and, when it was cut, `cut` with `total_bytes` and `kept_bytes`) |
 | `thread_forked` | `thread`, `from_thread`, `after` (the last parent entry the thread keeps) |
+| `settings_changed` | `model` and `mode` as they stand after the change; `by`, the person, when a person changed them |
+| `turn_ended` | `stopped` (written only when true: the answer was stopped before it ended) and `partial`, the words a stopped answer had written that no filed reply holds; its `answer_id` names the answer that ended |
 
 The artifact versions a step read as inputs (`artifacts_used`, additive, empty
 when none) name the run's `input`, the `version` id and the `digest` the run
@@ -127,13 +129,15 @@ entry bodies, so the journal is the record of that stream's completed parts:
 | `GoalUpdated` | a goal kind, classified against the goal before it |
 | `ContextCompacted`, `ContextRewritten` | `context_transition` |
 | `Error`, `EventsDropped` | `diagnostic_flag` |
+| `ModelChanged`, `ModeChanged` | `settings_changed`, with both settings as they stand |
+| `TurnComplete`, `Aborted` | `turn_ended` (an aborted turn's partial text in `partial`) |
 | `Harness` | `run_started`, `run_continued`, `step_started`, `attempt_ended`, `gate_verdict`, `artifact_published`, `run_ended` (a `superseded` harness event is a `run_ended` with conclusion `superseded`), or `run_progress` (a carried or uncertain task, a person's decision on it, among others) |
 | `SubagentStarted`, `SubagentEvent` | on the delegated agent's own thread `agent-<handle>`: a `thread_forked` naming the writer's thread as parent and keeping none of it, its prompt as a user `message`, its words as an assistant `message` when it calls a tool or ends, each `tool_call` and `tool_result`, and a failure as an `error` flag |
 
 Deltas, `TextComplete`, `ToolCallStarted` (the reply carries the call),
-progress, token usage, sampling records, waiting notices, the context budget,
-`TurnComplete` and the kernel's transition trace are live stream only and are
-never entries (`EventFold::is_live_only`).
+progress, token usage, sampling records, waiting notices, the context budget
+and the kernel's transition trace are live stream only and are never entries
+(`EventFold::is_live_only`).
 
 ## Who writes it
 

@@ -156,7 +156,14 @@ fn a_turn_is_journaled_once_and_the_chat_is_rebuilt_from_the_stored_file_alone()
     let kinds: Vec<&str> = entries.iter().map(|e| e.body.kind()).collect();
     assert_eq!(
         kinds,
-        ["message", "message", "tool_call", "tool_result", "message"]
+        [
+            "message",
+            "message",
+            "tool_call",
+            "tool_result",
+            "message",
+            "turn_ended"
+        ]
     );
     for (i, entry) in entries.iter().enumerate() {
         assert_eq!(entry.seq, i as u64 + 1);
@@ -527,4 +534,50 @@ fn every_append_tells_the_hook_after_the_entry_is_durable() {
         .record(Body::message(Role::User, "two"))
         .unwrap();
     assert_eq!(seen.try_iter().collect::<Vec<_>>(), [1, 2]);
+}
+
+#[test]
+fn the_end_of_a_turn_and_a_change_of_model_or_mode_are_entries() {
+    use sven_vocab::AgentMode;
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    journal
+        .record_event(&SessionEvent::ModelChanged("p/m2".into()))
+        .unwrap();
+    journal
+        .record_event(&SessionEvent::ModeChanged(AgentMode::Plan))
+        .unwrap();
+    journal
+        .record_event(&SessionEvent::TextDelta("Half an ans".into()))
+        .unwrap();
+    journal
+        .record_event(&SessionEvent::Aborted {
+            partial_text: "Half an ans".into(),
+        })
+        .unwrap();
+    drop(journal);
+    let bodies: Vec<Body> = read(dir.path(), CONVERSATION)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.body)
+        .collect();
+    assert_eq!(
+        bodies,
+        [
+            Body::SettingsChanged {
+                model: Some("p/m2".into()),
+                mode: None,
+                by: None
+            },
+            Body::SettingsChanged {
+                model: Some("p/m2".into()),
+                mode: Some("plan".into()),
+                by: None
+            },
+            Body::TurnEnded {
+                stopped: true,
+                partial: Some(Content::text("Half an ans"))
+            },
+        ]
+    );
 }

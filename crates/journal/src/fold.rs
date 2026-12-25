@@ -58,6 +58,8 @@ pub struct EventFold {
     environment: Option<Environment>,
     /// Each running delegated agent's turn, by its handle.
     delegated: HashMap<String, DelegatedTurn>,
+    /// The conversation's model and mode as the last change left them.
+    settings: (Option<String>, Option<String>),
 }
 
 impl EventFold {
@@ -89,7 +91,6 @@ impl EventFold {
                 | SessionEvent::ModelWaiting { .. }
                 | SessionEvent::ContextBudget(_)
                 | SessionEvent::Transition { .. }
-                | SessionEvent::TurnComplete
         )
     }
 
@@ -204,6 +205,14 @@ impl EventFold {
         }
     }
 
+    fn settings_body(&self) -> Body {
+        Body::SettingsChanged {
+            model: self.settings.0.clone(),
+            mode: self.settings.1.clone(),
+            by: None,
+        }
+    }
+
     /// The entries an event of the writer's own thread adds.
     fn bodies(&mut self, event: &SessionEvent) -> Vec<Body> {
         match event {
@@ -211,6 +220,22 @@ impl EventFold {
                 vec![Body::message(Role::User, text.clone())]
             }
             SessionEvent::NoteFiled(text) => vec![Body::message(Role::Note, text.clone())],
+            SessionEvent::ModelChanged(model) => {
+                self.settings.0 = Some(model.clone());
+                vec![self.settings_body()]
+            }
+            SessionEvent::ModeChanged(mode) => {
+                self.settings.1 = Some(mode.to_string());
+                vec![self.settings_body()]
+            }
+            SessionEvent::TurnComplete => vec![Body::TurnEnded {
+                stopped: false,
+                partial: None,
+            }],
+            SessionEvent::Aborted { partial_text } => vec![Body::TurnEnded {
+                stopped: true,
+                partial: (!partial_text.is_empty()).then(|| Content::text(partial_text.clone())),
+            }],
             SessionEvent::Notice(notice) => {
                 let role = match notice.from {
                     NoticeFrom::Peer => Role::Peer,

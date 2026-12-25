@@ -456,6 +456,27 @@ pub enum Body {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<EntryId>,
     },
+    /// The conversation's settings after a change: the model it answers
+    /// with and its mode, as they stand, and who changed them when a person
+    /// did (SL-SPEC-004 JNL-19).
+    SettingsChanged {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
+    /// A turn ended: its answer is complete, or was stopped before it
+    /// ended, with the words it had written by then (`partial`), which no
+    /// filed reply holds. A client rebuilding from the journal knows from it
+    /// that no more of the answer comes.
+    TurnEnded {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stopped: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        partial: Option<Content>,
+    },
     /// A kind a later release writes. Skipped by this one.
     #[serde(other)]
     Unknown,
@@ -503,6 +524,8 @@ impl Body {
             Self::DiagnosticFlag { .. } => "diagnostic_flag",
             Self::RunEnded { .. } => "run_ended",
             Self::ThreadForked { .. } => "thread_forked",
+            Self::SettingsChanged { .. } => "settings_changed",
+            Self::TurnEnded { .. } => "turn_ended",
             Self::Unknown => "unknown",
         }
     }
@@ -525,6 +548,7 @@ impl Body {
             }
             Self::QuestionAnswered { answer, .. } => vec![answer],
             Self::ContextTransition { summary, .. } => summary.iter().collect(),
+            Self::TurnEnded { partial, .. } => partial.iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -542,6 +566,7 @@ impl Body {
             }
             Self::QuestionAnswered { answer, .. } => vec![answer],
             Self::ContextTransition { summary, .. } => summary.iter_mut().collect(),
+            Self::TurnEnded { partial, .. } => partial.iter_mut().collect(),
             _ => Vec::new(),
         }
     }

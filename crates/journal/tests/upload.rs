@@ -98,7 +98,9 @@ fn every_entry_names_the_answer_it_belongs_to_through_steering_to_the_turns_end(
             ("message".to_string(), a.clone()),
             ("message".to_string(), a),
             ("message".to_string(), b.clone()),
-            ("message".to_string(), b),
+            ("message".to_string(), b.clone()),
+            // The turn's end names the answer that ended.
+            ("turn_ended".to_string(), b),
             ("message".to_string(), None),
             ("command_accepted".to_string(), Some("c".into())),
         ]
@@ -108,8 +110,8 @@ fn every_entry_names_the_answer_it_belongs_to_through_steering_to_the_turns_end(
     // previous release (no answer) reads as naming none.
     let lines =
         std::fs::read_to_string(dir.path().join(CONVERSATION).join("journal.jsonl")).unwrap();
-    let fifth = lines.lines().nth(4).unwrap();
-    assert!(!fifth.contains("answer_id"), "{fifth}");
+    let between = lines.lines().nth(5).unwrap();
+    assert!(!between.contains("answer_id"), "{between}");
     assert!(lines.lines().next().unwrap().contains(r#""answer_id":"a""#));
 }
 
