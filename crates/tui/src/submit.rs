@@ -58,6 +58,17 @@ use crate::{
 };
 
 impl App {
+    /// Opens the session library over everything.
+    pub(crate) fn open_session_picker(&mut self) {
+        // Header-only reads (`list_sessions`'s doc comment), so this stays
+        // synchronous unlike e.g. the MCP-status fetch.
+        self.ui.session_picker_entries =
+            sven_session_store::list_all_sessions(Some(200)).unwrap_or_default();
+        self.ui.session_picker_state = crate::ui::SessionPickerState::default();
+        self.ui.show_help = false;
+        self.ui.show_session_picker = true;
+    }
+
     /// Show `text` in the pager, a line per line: a notice for the person to
     /// read (and copy from) rather than a message to the agent.
     pub(crate) fn show_notice(&mut self, text: &str) {
@@ -161,15 +172,7 @@ impl App {
                 self.ui
                     .push_toast(crate::ui::toast::Toast::info("Skills refreshed"));
             }
-            ImmediateAction::OpenSessionPicker => {
-                // Header-only reads (`list_sessions`'s doc comment), so this
-                // stays synchronous unlike e.g. the MCP-status fetch below.
-                self.ui.session_picker_entries =
-                    sven_session_store::list_all_sessions(Some(200)).unwrap_or_default();
-                self.ui.session_picker_state = crate::ui::SessionPickerState::default();
-                self.ui.show_help = false;
-                self.ui.show_session_picker = true;
-            }
+            ImmediateAction::OpenSessionPicker => self.open_session_picker(),
             ImmediateAction::Goal(command) => self.goal_command(command).await,
             ImmediateAction::ShowGoal => self.show_goal(),
             ImmediateAction::Report { note } => self.report(note).await,

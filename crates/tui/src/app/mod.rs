@@ -128,6 +128,8 @@ pub struct App {
     pub(crate) config: Arc<Config>,
     /// The interactive UI's own section of the configuration file.
     pub(crate) tui_config: TuiConfig,
+    /// The key map of the person's profile and overrides (KEY-1).
+    pub(crate) keymap: crate::keymap::Keymap,
     /// Whether tool calls wait for the user's approval (`--approval`).
     pub(crate) approval: ApprovalMode,
     /// Taken by `run` in place of the local session, when set.

@@ -35,6 +35,14 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   A command's `against` (and the `state` in its outcome) may name the `item` of a repeated step; `CommandState` gains
   `item`.
 
+- The terminal's keys come from one declarative key map, listed in the generated key reference
+  (`docs/reference/keys.md`); `tui.keys.profile` chooses `vim` (the default) or `cua` (the common desktop keys), and
+  `tui.keys.bind` overrides single bindings, refused at startup when they conflict. In the vim profile `Esc` in the
+  input box leaves it for the conversation with its text kept, `i` or `a` returns, `Tab` expands an entry (was
+  `Space`), `g g` goes to the top (was `g`), and the search bar types `n` (its matches are `↓` and `↑`). `Ctrl+C`
+  stops the agent from the conversation too, and `Ctrl+R` opens the session library. The help overlay, the chat
+  shortcuts and the `Ctrl+W` hint are drawn from the map.
+
 ### Removed
 
 - The repository-scope gate: the names sven may not use are refused when a commit is made, where sven is developed.

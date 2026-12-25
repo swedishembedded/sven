@@ -26,8 +26,8 @@ pub(crate) struct UiState {
     pub completion: Option<CompletionOverlay>,
     pub question_modal: Option<QuestionModal>,
     pub confirm_modal: Option<ConfirmModal>,
-    /// True after the first key of a Ctrl+w nav chord has been received.
-    pub pending_nav: bool,
+    /// The keys of a sequence begun but not finished (`C-w`, `g`).
+    pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
     pub toasts: Vec<Toast>,
     /// The activity panel between the chat and the input.
@@ -57,7 +57,7 @@ impl UiState {
             completion: None,
             question_modal: None,
             confirm_modal: None,
-            pending_nav: false,
+            pending_keys: Vec::new(),
             toasts: Vec::new(),
             activity: Default::default(),
             peers: Vec::new(),

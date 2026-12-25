@@ -27,11 +27,21 @@ use crate::{
 };
 
 impl App {
-    pub fn new(settings: sven_frontend::Settings, opts: AppOptions) -> Self {
+    /// The app for `settings` and `opts`.
+    ///
+    /// # Errors
+    ///
+    /// `tui.keys` names an unknown profile, scope, key or action, or its
+    /// bindings conflict (KEY-3); the message names both bindings.
+    pub fn new(settings: sven_frontend::Settings, opts: AppOptions) -> Result<Self, String> {
         let sven_frontend::Settings {
             runtime: config,
             tui: tui_config,
         } = settings;
+        let keymap = crate::keymap::Keymap::new(
+            crate::keymap::Profile::named(&tui_config.keys.profile)?,
+            &tui_config.keys.bind,
+        )?;
         let config = Arc::new(config);
         // ── Load an ATIF trajectory (if --trace / --load-trace was given) ──────
         // `--trace PATH` is both the load source and the sync-after-every-turn
@@ -168,6 +178,7 @@ impl App {
         let mut app = Self {
             config,
             tui_config,
+            keymap,
             approval: opts.approval,
             agent_task: opts.agent_task,
             launch: opts.launch,
@@ -216,7 +227,10 @@ impl App {
                 sven_session_store::list_all_sessions(Some(200)).unwrap_or_default();
             app.ui.show_session_picker = true;
         }
-        app
+        for warning in app.keymap.warnings() {
+            app.ui.push_toast(crate::ui::toast::Toast::info(warning));
+        }
+        Ok(app)
     }
 }
 

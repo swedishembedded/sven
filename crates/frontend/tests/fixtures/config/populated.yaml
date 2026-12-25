@@ -231,3 +231,8 @@ tui:
     model: asr
     language: sv
     live_preview: false
+  keys:
+    profile: cua
+    bind:
+      chat:
+        "C-e": open_chat_item

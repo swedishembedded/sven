@@ -46,6 +46,30 @@ pub struct TuiConfig {
     pub show_thinking: bool,
     /// Voice dictation (Ctrl+G).
     pub voice: VoiceConfig,
+    /// The key map: its profile and single overrides.
+    pub keys: KeysConfig,
+}
+
+/// The `tui.keys:` section: which bindings the terminal uses
+/// (`docs/reference/keys.md`).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct KeysConfig {
+    /// `vim` (the default: normal mode in the panes, insert mode in the
+    /// input box) or `cua` (the common desktop keys).
+    pub profile: String,
+    /// Single bindings by scope, then key sequence, to an action's name or
+    /// `none`. sven refuses a result whose bindings conflict.
+    pub bind: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+}
+
+impl Default for KeysConfig {
+    fn default() -> Self {
+        Self {
+            profile: "vim".into(),
+            bind: std::collections::BTreeMap::new(),
+        }
+    }
 }
 
 /// The `tui.voice:` section: where speech is transcribed and how.
@@ -84,6 +108,7 @@ impl Default for TuiConfig {
             ascii_borders: false,
             show_thinking: false,
             voice: VoiceConfig::default(),
+            keys: KeysConfig::default(),
         }
     }
 }

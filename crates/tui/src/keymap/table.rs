@@ -1,0 +1,199 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//! Every key binding of the terminal, in one table (SL-SPEC-004 KEY-1).
+//!
+//! A row is a scope, a key sequence, an action, the profiles it belongs to
+//! and a line of help. The matcher, the help overlay and the key reference
+//! (`docs/reference/keys.md`) are all read from here; no other code binds a
+//! key.
+
+use super::{Only, Row, Scope};
+use crate::keys::Action;
+
+use Only::{Both, Cua, Vim};
+use Scope::{Activity, Chat, Completion, Edit, Global, Input, Picker, Queue, Search};
+
+macro_rules! rows {
+    ($($scope:ident $keys:literal $action:ident $only:ident $help:literal;)*) => {
+        &[$(Row { scope: $scope, keys: $keys, action: Action::$action, only: $only, help: $help }),*]
+    };
+}
+
+/// The bindings, grouped by scope.
+pub const ROWS: &[Row] = rows! {
+    // Everywhere but an edit box.
+    Global "C-w k" NavUp Both "focus the pane above";
+    Global "C-w <Up>" NavUp Both "focus the pane above";
+    Global "C-w j" NavDown Both "focus the pane below";
+    Global "C-w <Down>" NavDown Both "focus the pane below";
+    Global "C-w h" NavLeft Both "focus the pane to the left";
+    Global "C-w <Left>" NavLeft Both "focus the pane to the left";
+    Global "C-w l" NavRight Both "focus the pane to the right";
+    Global "C-w <Right>" NavRight Both "focus the pane to the right";
+    Global "C-w +" ResizeInputGrow Both "grow the input box";
+    Global "C-w =" ResizeInputGrow Both "grow the input box";
+    Global "C-w -" ResizeInputShrink Both "shrink the input box";
+    Global "C-w a" FocusActivity Both "focus the agents panel";
+    Global "<F1>" Help Both "show every key";
+    Global "<F4>" CycleMode Both "switch the agent mode";
+    Global "C-t" OpenPager Both "open the conversation in the viewer";
+    Global "C-r" OpenLibrary Both "open the session library";
+    Global "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
+    Global "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
+
+    // The input box: insert mode in the vim profile.
+    Input "<Enter>" Submit Both "send the message";
+    Input "A-<Enter>" InputNewline Both "insert a newline";
+    Input "S-<Enter>" InputNewline Both "insert a newline (a terminal with the Kitty keyboard protocol)";
+    Input "C-<Enter>" InputNewline Both "insert a newline (a terminal with the Kitty keyboard protocol)";
+    Input "C-j" InputNewline Both "insert a newline";
+    Input "<Esc>" LeaveInsert Vim "leave the input box for the conversation, keeping the text";
+    Input "<Esc>" InputEscape Cua "cancel the edit, or clear the input box";
+    Input "C-c" InterruptAgent Both "stop the agent";
+    Input "C-x" CancelRunningTool Both "stop the tool call started last; the turn goes on";
+    Input "C-u" InputDeleteToStart Both "delete to the start of the line";
+    Input "C-k" InputDeleteToEnd Both "delete to the end of the line";
+    Input "C-g" ToggleVoice Both "start or stop dictation";
+    Input "C-<Up>" InputHistoryUp Both "an older message you sent";
+    Input "C-<Down>" InputHistoryDown Both "a newer message you sent";
+    Input "<Tab>" CompletionNext Both "complete";
+    Input "<BackTab>" CompletionPrev Both "complete, backwards";
+    Input "<BS>" InputBackspace Both "delete the character before the cursor";
+    Input "<Del>" InputDelete Both "delete the character under the cursor";
+    Input "C-<Left>" InputMoveWordLeft Both "a word left";
+    Input "C-<Right>" InputMoveWordRight Both "a word right";
+    Input "<Left>" InputMoveCursorLeft Both "a character left";
+    Input "<Right>" InputMoveCursorRight Both "a character right";
+    Input "<Up>" InputMoveLineUp Both "a line up; on the first line, an older message";
+    Input "<Down>" InputMoveLineDown Both "a line down; on the last line, a newer message";
+    Input "A-<PgUp>" InputPageUp Both "a page up in the input box";
+    Input "A-<PgDn>" InputPageDown Both "a page down in the input box";
+    Input "<Home>" InputMoveLineStart Both "the start of the line";
+    Input "<End>" InputMoveLineEnd Both "the end of the line";
+
+    // The completion menu over the input box.
+    Completion "<Enter>" CompletionSelect Both "take the highlighted completion";
+    Completion "<Esc>" CompletionCancel Both "close the menu";
+    Completion "<Down>" CompletionNext Both "the next completion";
+    Completion "<Tab>" CompletionNext Both "the next completion";
+    Completion "<Up>" CompletionPrev Both "the previous completion";
+    Completion "<BackTab>" CompletionPrev Both "the previous completion";
+
+    // The conversation: normal mode in the vim profile.
+    Chat "i" FocusInput Vim "write in the input box";
+    Chat "a" FocusInput Vim "write in the input box";
+    Chat "<Esc>" FocusInput Cua "write in the input box";
+    Chat "C-c" InterruptAgent Both "stop the agent";
+    Chat "k" ChatHighlightUp Vim "the previous entry";
+    Chat "j" ChatHighlightDown Vim "the next entry";
+    Chat "<Up>" ChatHighlightUp Both "the previous entry";
+    Chat "<Down>" ChatHighlightDown Both "the next entry";
+    Chat "<Enter>" ActivateChatItem Both "edit a message; expand anything else";
+    Chat "l" ExpandChatItem Vim "expand; into an expanded run";
+    Chat "h" CollapseChatItem Vim "collapse; out of a run";
+    Chat "<Right>" ExpandChatItem Both "expand; into an expanded run";
+    Chat "<Left>" CollapseChatItem Both "collapse; out of a run";
+    Chat "<Tab>" ToggleChatItem Vim "expand or collapse the entry";
+    Chat "<Space>" ToggleChatItem Cua "expand or collapse the entry";
+    Chat "o" OpenChatItem Vim "open the entry in full in the viewer";
+    Chat "C-o" OpenChatItem Cua "open the entry in full in the viewer";
+    Chat "K" ScrollUp Vim "scroll a line up";
+    Chat "J" ScrollDown Vim "scroll a line down";
+    Chat "C-u" ScrollPageUp Vim "scroll half a page up";
+    Chat "C-d" ScrollPageDown Vim "scroll half a page down";
+    Chat "C-<Up>" ScrollUp Cua "scroll a line up";
+    Chat "C-<Down>" ScrollDown Cua "scroll a line down";
+    Chat "S-<Up>" ScrollPageUp Cua "scroll half a page up";
+    Chat "S-<Down>" ScrollPageDown Cua "scroll half a page down";
+    Chat "g g" ScrollTop Vim "the very top";
+    Chat "G" ScrollBottom Vim "the very bottom; follow the output";
+    Chat "<Home>" ScrollTop Cua "the very top";
+    Chat "<End>" ScrollBottom Cua "the very bottom; follow the output";
+    Chat "/" SearchOpen Vim "search";
+    Chat "C-f" SearchOpen Cua "search";
+    Chat "n" SearchNextMatch Vim "the next match";
+    Chat "N" SearchPrevMatch Vim "the previous match";
+    Chat "<F3>" SearchNextMatch Cua "the next match";
+    Chat "S-<F3>" SearchPrevMatch Cua "the previous match";
+    Chat "?" ShowChatHelp Vim "the conversation's keys";
+    Chat "S-<F1>" ShowChatHelp Cua "the conversation's keys";
+    Chat "e" EditMessageAtCursor Vim "edit the message";
+    Chat "<F2>" EditMessageAtCursor Both "edit the message";
+    Chat "d" DeleteChatSegment Vim "remove the conversation from this entry on";
+    Chat "<F8>" DeleteChatSegment Both "remove the conversation from this entry on";
+    Chat "x" RemoveChatSegment Vim "remove only this entry";
+    Chat "<Del>" RemoveChatSegment Cua "remove only this entry";
+    Chat "r" RerunFromSegment Vim "send the conversation again up to this entry";
+    Chat "<F5>" RerunFromSegment Cua "send the conversation again up to this entry";
+    Chat "y" CopySegment Vim "copy the entry";
+    Chat "Y" CopyAll Vim "copy the whole conversation";
+    Chat "A-y" CopySegment Cua "copy the entry";
+    Chat "A-Y" CopyAll Cua "copy the whole conversation";
+    Chat "q" FocusQueue Vim "the queued messages";
+    Chat "A-q" FocusQueue Cua "the queued messages";
+    Chat "C-<Enter>" SubmitBufferToAgent Both "send the editor buffer to the agent";
+
+    // The queued messages.
+    Queue "k" QueueNavUp Vim "the previous message";
+    Queue "j" QueueNavDown Vim "the next message";
+    Queue "<Up>" QueueNavUp Both "the previous message";
+    Queue "<Down>" QueueNavDown Both "the next message";
+    Queue "e" QueueEditSelected Both "edit it";
+    Queue "<Enter>" ForceSubmitQueuedMessage Both "send it now; the running turn takes it";
+    Queue "f" ForceSubmitQueuedMessage Both "send it now; the running turn takes it";
+    Queue "s" QueueSubmitSelected Both "send it when the agent is idle";
+    Queue "d" DeleteQueuedMessage Vim "delete it";
+    Queue "<Del>" DeleteQueuedMessage Both "delete it";
+    Queue "<Esc>" FocusInput Both "back to the input box";
+    Queue "q" FocusInput Vim "back to the input box";
+
+    // The agents panel.
+    Activity "k" ActivityNavUp Vim "the previous agent";
+    Activity "j" ActivityNavDown Vim "the next agent";
+    Activity "<Up>" ActivityNavUp Both "the previous agent";
+    Activity "<Down>" ActivityNavDown Both "the next agent";
+    Activity "<Enter>" ActivateActivity Both "open the panel; show the agent's session";
+    Activity "<Space>" ToggleActivity Both "open or fold the panel";
+    Activity "<Esc>" LeaveActivity Both "fold the panel, back to the input box";
+    Activity "q" LeaveActivity Vim "fold the panel, back to the input box";
+
+    // The search bar.
+    Search "<Esc>" SearchClose Both "close, staying on the match";
+    Search "<Enter>" SearchClose Both "close, staying on the match";
+    Search "<BS>" SearchBackspace Both "delete a character";
+    Search "<Down>" SearchNextMatch Both "the next match";
+    Search "<Up>" SearchPrevMatch Both "the previous match";
+
+    // Editing a message or a queued message.
+    Edit "<Enter>" EditMessageConfirm Both "keep the edit";
+    Edit "<Esc>" EditMessageCancel Both "drop the edit";
+    Edit "A-<Enter>" InputNewline Both "insert a newline";
+    Edit "S-<Enter>" InputNewline Both "insert a newline (a terminal with the Kitty keyboard protocol)";
+    Edit "C-<Enter>" InputNewline Both "insert a newline (a terminal with the Kitty keyboard protocol)";
+    Edit "C-j" InputNewline Both "insert a newline";
+    Edit "<BS>" InputBackspace Both "delete the character before the cursor";
+    Edit "<Del>" InputDelete Both "delete the character under the cursor";
+    Edit "C-<Left>" InputMoveWordLeft Both "a word left";
+    Edit "C-<Right>" InputMoveWordRight Both "a word right";
+    Edit "<Left>" InputMoveCursorLeft Both "a character left";
+    Edit "<Right>" InputMoveCursorRight Both "a character right";
+    Edit "<Up>" InputMoveLineUp Both "a line up";
+    Edit "<Down>" InputMoveLineDown Both "a line down";
+    Edit "<PgUp>" InputPageUp Both "a page up";
+    Edit "<PgDn>" InputPageDown Both "a page down";
+    Edit "<Home>" InputMoveLineStart Both "the start of the line";
+    Edit "<End>" InputMoveLineEnd Both "the end of the line";
+    Edit "C-u" InputDeleteToStart Both "delete to the start of the line";
+    Edit "C-k" InputDeleteToEnd Both "delete to the end of the line";
+
+    // The session library.
+    Picker "<Esc>" SessionPickerClose Both "close";
+    Picker "A-q" SessionPickerClose Cua "close";
+    Picker "q" SessionPickerClose Vim "close";
+    Picker "j" SessionPickerNext Vim "the next session";
+    Picker "k" SessionPickerPrev Vim "the previous session";
+    Picker "<Down>" SessionPickerNext Both "the next session";
+    Picker "<Up>" SessionPickerPrev Both "the previous session";
+    Picker "<Enter>" SessionPickerSelect Both "open it";
+};

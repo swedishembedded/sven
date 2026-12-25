@@ -62,7 +62,11 @@ agents panel](#the-agents-panel).
 **Queue panel** - messages sent while the agent is working are queued and sent
 together, as one message, when the turn ends. See [the queue panel](#the-queue-panel).
 
-Press `F1` for an overlay that lists the key bindings.
+Press `F1` for an overlay that lists the keys of the pane in focus. Every key
+comes from one key map, listed in the [key reference](../reference/keys.md):
+the default profile, `vim`, gives the panes vim's normal mode (`i` or `a`
+writes in the input box, `Esc` leaves it with its text kept), and the `cua`
+profile gives the common desktop keys instead (`tui.keys.profile`).
 
 ---
 
@@ -92,13 +96,13 @@ between the input box and the chat).
 |-----|--------|
 | `j` / `↓` | Move the highlight to the next entry |
 | `k` / `↑` | Move the highlight to the previous entry |
-| `Space` / `Enter` | Expand or collapse the highlighted entry (`Enter` on a message edits it) |
+| `Tab` / `Enter` | Expand or collapse the highlighted entry (`Enter` on a message edits it) |
 | `l` / `→` | Expand; on an expanded run, move into it |
 | `h` / `←` | Collapse; on a collapsed tool, fold its run back up |
 | `o` | Open the highlighted entry in full in the viewer |
 | `J` / `K` | Scroll down / up one line |
 | `Ctrl+D` / `Ctrl+U` | Scroll half a page down / up |
-| `g` / `G` | Jump to the very top / bottom |
+| `g g` / `G` | Jump to the very top / bottom |
 | `y` / `Y` | Copy the highlighted entry / the whole chat to the clipboard |
 | `?` | Show the chat-pane shortcuts |
 
@@ -115,7 +119,7 @@ Dragging with the mouse selects text, which is copied when you release.
 
 The highlight visits what is drawn: messages, the header of a run of tools,
 and - once the run is expanded - each tool in it. Clicking an entry
-highlights it and expands or collapses it, the same as `Space`.
+highlights it and expands or collapses it, the same as `Tab`.
 
 ```
 ▸ Ran 3 tools · 0.4s                  collapsed run
@@ -146,8 +150,8 @@ Type a query; the view jumps to the match.
 | Key | Action |
 |-----|--------|
 | `/` | Open search |
-| `n` | Jump to next match |
-| `N` | Jump to previous match |
+| `↓` / `↑` | In the search bar: the next / previous match |
+| `n` / `N` | After the search bar closed: the next / previous match |
 | `Esc` or `Enter` | Close search and stay on the current match |
 
 ---

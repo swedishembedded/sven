@@ -7,6 +7,7 @@ mod chat;
 mod commands;
 mod input;
 mod input_wrap;
+mod keymap;
 mod keys;
 mod layout;
 mod markdown;
@@ -21,6 +22,13 @@ mod voice;
 mod width_utils;
 
 pub use app::{AgentTask, App, AppOptions, ModelDirective, QueuedMessage};
+
+/// The key reference page (`docs/reference/keys.md`), rendered from the one
+/// key map.
+#[must_use]
+pub fn key_reference() -> String {
+    keymap::reference()
+}
 pub use chat::segment::ChatSegment;
 // Re-export sven-frontend types for downstream crates that depend on sven-tui.
 pub use sven_frontend::{AgentRequest, FrontendOptions, SessionMeta};

@@ -311,6 +311,14 @@
     "tui": {
       "ascii_borders": true,
       "code_line_numbers": true,
+      "keys": {
+        "bind": {
+          "chat": {
+            "C-e": "open_chat_item"
+          }
+        },
+        "profile": "cua"
+      },
       "show_thinking": true,
       "theme": "light",
       "voice": {

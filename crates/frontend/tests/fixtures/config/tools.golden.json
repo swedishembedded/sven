@@ -188,6 +188,10 @@
     "tui": {
       "ascii_borders": true,
       "code_line_numbers": false,
+      "keys": {
+        "bind": {},
+        "profile": "vim"
+      },
       "show_thinking": false,
       "theme": "dark",
       "voice": {

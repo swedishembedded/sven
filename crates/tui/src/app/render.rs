@@ -348,7 +348,15 @@ impl App {
 
         // ── Help overlay ──────────────────────────────────────────────────────
         if self.ui.show_help {
-            frame.render_widget(HelpOverlay { ascii }, frame.area());
+            let scope = self.key_context().pane;
+            frame.render_widget(
+                HelpOverlay {
+                    ascii,
+                    keymap: &self.keymap,
+                    scope,
+                },
+                frame.area(),
+            );
         }
 
         // ── Question modal ────────────────────────────────────────────────────
@@ -388,8 +396,18 @@ impl App {
         }
 
         // ── Which-key popup (Ctrl+w chord hint) ──────────────────────────────
-        if self.ui.pending_nav {
-            frame.render_widget(WhichKeyOverlay { ascii }, frame.area());
+        if !self.ui.pending_keys.is_empty() {
+            let context = self.key_context();
+            frame.render_widget(
+                WhichKeyOverlay {
+                    ascii,
+                    pending: crate::keymap::show(&self.ui.pending_keys),
+                    items: self
+                        .keymap
+                        .continuations(context.scopes(), &self.ui.pending_keys),
+                },
+                frame.area(),
+            );
         }
 
         // ── Toast notifications ───────────────────────────────────────────────

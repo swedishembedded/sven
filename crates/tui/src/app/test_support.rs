@@ -34,7 +34,8 @@ impl App {
             presence_activity: None,
         };
         let (tx, rx) = tokio::sync::mpsc::channel(64);
-        let mut app = Self::new(sven_frontend::Settings::default(), opts);
+        let mut app =
+            Self::new(sven_frontend::Settings::default(), opts).expect("the default key map");
         app.agent.tx = Some(tx.clone());
         // As `run` does: the session keeps its agent's sender, so switching
         // away and back reaches the same agent.

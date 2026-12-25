@@ -1573,6 +1573,13 @@ URL.
 | `ascii_borders` | `false` | Use ASCII instead of Unicode box-drawing characters |
 | `show_thinking` | `false` | Show the model's thinking in the chat; when off it is kept in the session and the status bar says "Thinking" while it streams |
 
+`tui.keys` chooses the [key bindings](keys.md):
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `keys.profile` | `"vim"` | `vim` (normal mode in the panes, insert mode in the input box) or `cua` (the common desktop keys) |
+| `keys.bind` | empty | Single bindings: scope (`global`, `input`, `completion`, `chat`, `queue`, `activity`, `search`, `edit`, `picker`), then a key sequence, to an action's name or `none`. sven refuses to start with bindings that conflict and names both |
+
 `tui.voice` configures [voice dictation](../guides/interactive.md#voice-dictation):
 
 | Key | Default | Description |

@@ -19,31 +19,6 @@ use crate::{
     overlay::confirm::ConfirmModal,
 };
 
-/// Plain-text help for the chat pane shortcuts modal (Enter in chat).
-const CHAT_HELP_MESSAGE: &str = "\
-Navigation
-  j / k       Move highlight down / up
-
-Actions (apply to the highlighted message)
-  e / Enter   Edit message (Enter on anything else expands it)
-  y           Copy segment to clipboard
-  Y           Copy all to clipboard
-  x           Remove segment
-  d           Truncate chat from here
-  r           Rerun from this segment
-
-Scrolling
-  ^u / ^d     Page up / down
-  g / G       Top / bottom
-
-Other
-  /           Search
-  q           Focus queue panel
-  Space       Expand / collapse
-  l / h       Expand / collapse (h on a tool folds its run)
-  o           Open in the full-screen viewer
-  ?           Show this help";
-
 impl App {
     /// Dispatch the chat-pane subset of [`Action`]: segment operations,
     /// scrolling, search, mouse selection, and Esc's priority chain.
@@ -460,9 +435,15 @@ impl App {
                 self.scroll_chat_to_show_focus();
             }
             Action::ShowChatHelp => {
+                let help: String = self
+                    .keymap
+                    .in_scope(crate::keymap::Scope::Chat)
+                    .into_iter()
+                    .map(|(keys, help)| format!("  {keys:<12} {help}\n"))
+                    .collect();
                 self.ui.confirm_modal = Some(ConfirmModal::info_with_border(
                     "Chat shortcuts",
-                    CHAT_HELP_MESSAGE,
+                    &help,
                     ratatui::style::Color::Green,
                 ));
             }

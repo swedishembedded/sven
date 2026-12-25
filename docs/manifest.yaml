@@ -56,6 +56,8 @@ navigation:
     pages:
       - docs/reference/cli.md
       - docs/reference/configuration.md
+      - source: docs/reference/keys.md
+        description: "Every key of the terminal interface, from its one key map: the vim and desktop profiles and how to override a binding."
       - source: docs/reference/providers.md
         description: "The model providers sven supports, local models included, and how to configure each one."
       - docs/reference/tools.md

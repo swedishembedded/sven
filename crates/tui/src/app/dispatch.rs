@@ -112,6 +112,11 @@ impl App {
             Action::FocusInput => {
                 self.ui.focus = FocusPane::Input;
             }
+            // Normal mode: the conversation has the keys; the text stays.
+            Action::LeaveInsert => {
+                self.ui.focus = FocusPane::Chat;
+            }
+            Action::OpenLibrary => self.open_session_picker(),
             Action::NavUp => self.focus_neighbour_pane(false),
             Action::NavDown => self.focus_neighbour_pane(true),
             Action::FocusActivity => self.focus_activity(),

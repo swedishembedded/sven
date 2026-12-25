@@ -13,7 +13,7 @@
 //!  1. `self.ui.show_help = false` (single-field clear, no logic)
 //!  2. `self.layout.resize_drag` and `self.prefs.*` - border-drag state machine
 //!     that spans multiple events and cannot be expressed as a single `Action`.
-//!  3. `self.ui.pending_nav` - transient key-prefix flag.
+//!  3. `self.ui.pending_keys` - the keys of a sequence begun but not finished.
 //!
 //! Everything else goes through `mouse_to_action()` → `dispatch()`.
 
@@ -26,8 +26,9 @@ use crate::{
     app::input_state::is_image_path,
     app::layout_cache::ResizeDrag,
     app::App,
-    input::{is_reserved_key, to_nvim_notation},
-    keys::{map_key, Action},
+    input::to_nvim_notation,
+    keymap::{Chord, KeyContext, Scope},
+    keys::Action,
     ui::input_pane::InputAttachment,
 };
 
@@ -56,13 +57,6 @@ impl App {
                     return false;
                 }
 
-                // Session picker overlay (`/resume`) intercepts keys the same way.
-                if self.ui.show_session_picker {
-                    if let Some(a) = crate::keys::map_session_picker_key(k.code) {
-                        return self.dispatch(a).await;
-                    }
-                    return false;
-                }
                 if self.ui.question_modal.is_some() {
                     return self.handle_modal_key(k);
                 }
@@ -76,14 +70,14 @@ impl App {
                     return self.handle_pager_key(k).await;
                 }
 
+                let chord = Chord::of(&k);
                 let in_search = self.ui.search.active;
-                let in_input = self.ui.focus == FocusPane::Input;
-
                 if self.ui.focus == FocusPane::Chat
+                    && !self.ui.show_session_picker
                     && !in_search
-                    && !self.ui.pending_nav
+                    && self.ui.pending_keys.is_empty()
                     && self.nvim.bridge.is_some()
-                    && !is_reserved_key(&k)
+                    && !self.keymap.reserved_from_editor(chord)
                 {
                     if let Some(nvim_key) = to_nvim_notation(&k) {
                         if let Some(nvim_bridge) = &self.nvim.bridge {
@@ -96,49 +90,14 @@ impl App {
                     }
                 }
 
-                // When the completion overlay is visible and the input pane
-                // has focus, intercept navigation and accept/dismiss keys
-                // before they reach the normal input handlers.
-                if self.ui.completion.is_some() && in_input && !in_search && !self.ui.pending_nav {
-                    use crossterm::event::KeyCode;
-                    let shift = k.modifiers.contains(crossterm::event::KeyModifiers::SHIFT);
-                    let ctrl = k
-                        .modifiers
-                        .contains(crossterm::event::KeyModifiers::CONTROL);
-                    let alt = k.modifiers.contains(crossterm::event::KeyModifiers::ALT);
-                    let overlay_action = match k.code {
-                        // Plain Enter accepts the highlighted completion.
-                        // Shift/Ctrl/Alt+Enter inserts a newline instead of accepting.
-                        KeyCode::Enter if !shift && !ctrl && !alt => Some(Action::CompletionSelect),
-                        KeyCode::Esc => Some(Action::CompletionCancel),
-                        KeyCode::Down => Some(Action::CompletionNext),
-                        KeyCode::Up => Some(Action::CompletionPrev),
-                        KeyCode::Tab if !shift => Some(Action::CompletionNext),
-                        KeyCode::BackTab => Some(Action::CompletionPrev),
-                        _ => None,
-                    };
-                    if let Some(action) = overlay_action {
-                        self.ui.pending_nav = false;
-                        return self.dispatch(action).await;
-                    }
+                let context = self.key_context();
+                match self
+                    .keymap
+                    .press(&context, &mut self.ui.pending_keys, chord)
+                {
+                    Some(action) => self.dispatch(action).await,
+                    None => false,
                 }
-
-                let cx = crate::keys::KeyContext {
-                    focus: self.ui.focus,
-                    searching: in_search,
-                    pending_nav: self.ui.pending_nav,
-                    editing: self.edit.message_index.is_some() || self.edit.queue_index.is_some(),
-                };
-                if let Some(action) = map_key(k, cx) {
-                    if action == Action::NavPrefix {
-                        self.ui.pending_nav = true;
-                        return false;
-                    }
-                    self.ui.pending_nav = false;
-                    return self.dispatch(action).await;
-                }
-                self.ui.pending_nav = false;
-                false
             }
 
             Event::Mouse(mouse) => {
@@ -637,17 +596,48 @@ impl App {
         false
     }
 
+    /// What a key press lands on now: the pane in focus and the modes in
+    /// force.
+    pub(crate) fn key_context(&self) -> KeyContext {
+        KeyContext {
+            pane: match self.ui.focus {
+                FocusPane::Input => Scope::Input,
+                FocusPane::Queue => Scope::Queue,
+                FocusPane::Activity => Scope::Activity,
+                _ => Scope::Chat,
+            },
+            searching: self.ui.search.active,
+            editing: self.edit.message_index.is_some() || self.edit.queue_index.is_some(),
+            completing: self.ui.completion.is_some(),
+            picking: self.ui.show_session_picker,
+        }
+    }
+
+    /// A key in the search bar over the pager or the inspector.
+    async fn search_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
+        let context = KeyContext {
+            searching: true,
+            editing: false,
+            completing: false,
+            picking: false,
+            ..self.key_context()
+        };
+        match self
+            .keymap
+            .press(&context, &mut self.ui.pending_keys, Chord::of(k))
+        {
+            Some(action) => self.dispatch(action).await,
+            None => false,
+        }
+    }
+
     // ── Pager key handling ────────────────────────────────────────────────────
 
     pub(crate) async fn handle_pager_key(&mut self, k: crossterm::event::KeyEvent) -> bool {
-        use crate::keys::map_search_key;
         use crate::pager::PagerAction;
 
         if self.ui.search.active {
-            if let Some(action) = map_search_key(k) {
-                return self.dispatch(action).await;
-            }
-            return false;
+            return self.search_key(&k).await;
         }
 
         let pager = match &mut self.ui.pager {
@@ -707,14 +697,10 @@ impl App {
     /// The inspector pager uses the same search state as the main pager but
     /// scopes matches to the inspector's own lines.
     pub(crate) async fn handle_inspector_key(&mut self, k: crossterm::event::KeyEvent) -> bool {
-        use crate::keys::map_search_key;
         use crate::pager::PagerAction;
 
         if self.ui.search.active {
-            if let Some(action) = map_search_key(k) {
-                return self.dispatch(action).await;
-            }
-            return false;
+            return self.search_key(&k).await;
         }
 
         let inspector = match &mut self.ui.inspector {

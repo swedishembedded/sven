@@ -239,7 +239,7 @@ pub(crate) async fn run_tui(
         ..opts
     };
 
-    let app = App::new(settings, opts);
+    let app = App::new(settings, opts).map_err(anyhow::Error::msg)?;
     let result = app.run(terminal).await;
     #[cfg(feature = "network")]
     if let Some(presence) = presence {

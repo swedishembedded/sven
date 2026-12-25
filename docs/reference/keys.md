@@ -1,0 +1,232 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+
+Generated from crates/tui/src/keymap/table.rs by `make generate/docs/keys`; edit the table, not this page.
+-->
+
+# Keys
+
+Every key of the terminal interface, from its one key map. A profile
+chooses the bindings: `vim` (the default: normal mode in the panes, insert
+mode in the input box) or `cua` (the common desktop keys), set with
+`tui.keys.profile`. `tui.keys.bind` overrides single bindings by scope and
+key sequence, with an action's name or `none`:
+
+```yaml
+tui:
+  keys:
+    profile: vim
+    bind:
+      chat:
+        "x": none
+        "C-e": open_chat_item
+```
+
+sven refuses a configuration whose bindings conflict, and names both. A
+sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
+`A-` and `S-` modifiers and a character or a key in angle brackets
+(`<Enter>`, `<F1>`). Keys a terminal takes for itself (`C-m`, `C-i`, `C-h`,
+`C-[`, `C-z`, `C-s`, `C-q`) are never bound.
+
+## global
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `C-w k` | ✓ | ✓ | `nav_up` | focus the pane above |
+| `C-w <Up>` | ✓ | ✓ | `nav_up` | focus the pane above |
+| `C-w j` | ✓ | ✓ | `nav_down` | focus the pane below |
+| `C-w <Down>` | ✓ | ✓ | `nav_down` | focus the pane below |
+| `C-w h` | ✓ | ✓ | `nav_left` | focus the pane to the left |
+| `C-w <Left>` | ✓ | ✓ | `nav_left` | focus the pane to the left |
+| `C-w l` | ✓ | ✓ | `nav_right` | focus the pane to the right |
+| `C-w <Right>` | ✓ | ✓ | `nav_right` | focus the pane to the right |
+| `C-w +` | ✓ | ✓ | `resize_input_grow` | grow the input box |
+| `C-w =` | ✓ | ✓ | `resize_input_grow` | grow the input box |
+| `C-w -` | ✓ | ✓ | `resize_input_shrink` | shrink the input box |
+| `C-w a` | ✓ | ✓ | `focus_activity` | focus the agents panel |
+| `<F1>` | ✓ | ✓ | `help` | show every key |
+| `<F4>` | ✓ | ✓ | `cycle_mode` | switch the agent mode |
+| `C-t` | ✓ | ✓ | `open_pager` | open the conversation in the viewer |
+| `C-r` | ✓ | ✓ | `open_library` | open the session library |
+| `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
+| `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
+
+## input
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Enter>` | ✓ | ✓ | `submit` | send the message |
+| `A-<Enter>` | ✓ | ✓ | `input_newline` | insert a newline |
+| `S-<Enter>` | ✓ | ✓ | `input_newline` | insert a newline (a terminal with the Kitty keyboard protocol) |
+| `C-<Enter>` | ✓ | ✓ | `input_newline` | insert a newline (a terminal with the Kitty keyboard protocol) |
+| `C-j` | ✓ | ✓ | `input_newline` | insert a newline |
+| `<Esc>` | ✓ |  | `leave_insert` | leave the input box for the conversation, keeping the text |
+| `<Esc>` |  | ✓ | `input_escape` | cancel the edit, or clear the input box |
+| `C-c` | ✓ | ✓ | `interrupt_agent` | stop the agent |
+| `C-x` | ✓ | ✓ | `cancel_running_tool` | stop the tool call started last; the turn goes on |
+| `C-u` | ✓ | ✓ | `input_delete_to_start` | delete to the start of the line |
+| `C-k` | ✓ | ✓ | `input_delete_to_end` | delete to the end of the line |
+| `C-g` | ✓ | ✓ | `toggle_voice` | start or stop dictation |
+| `C-<Up>` | ✓ | ✓ | `input_history_up` | an older message you sent |
+| `C-<Down>` | ✓ | ✓ | `input_history_down` | a newer message you sent |
+| `<Tab>` | ✓ | ✓ | `completion_next` | complete |
+| `<BackTab>` | ✓ | ✓ | `completion_prev` | complete, backwards |
+| `<BS>` | ✓ | ✓ | `input_backspace` | delete the character before the cursor |
+| `<Del>` | ✓ | ✓ | `input_delete` | delete the character under the cursor |
+| `C-<Left>` | ✓ | ✓ | `input_move_word_left` | a word left |
+| `C-<Right>` | ✓ | ✓ | `input_move_word_right` | a word right |
+| `<Left>` | ✓ | ✓ | `input_move_cursor_left` | a character left |
+| `<Right>` | ✓ | ✓ | `input_move_cursor_right` | a character right |
+| `<Up>` | ✓ | ✓ | `input_move_line_up` | a line up; on the first line, an older message |
+| `<Down>` | ✓ | ✓ | `input_move_line_down` | a line down; on the last line, a newer message |
+| `A-<PgUp>` | ✓ | ✓ | `input_page_up` | a page up in the input box |
+| `A-<PgDn>` | ✓ | ✓ | `input_page_down` | a page down in the input box |
+| `<Home>` | ✓ | ✓ | `input_move_line_start` | the start of the line |
+| `<End>` | ✓ | ✓ | `input_move_line_end` | the end of the line |
+
+## completion
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Enter>` | ✓ | ✓ | `completion_select` | take the highlighted completion |
+| `<Esc>` | ✓ | ✓ | `completion_cancel` | close the menu |
+| `<Down>` | ✓ | ✓ | `completion_next` | the next completion |
+| `<Tab>` | ✓ | ✓ | `completion_next` | the next completion |
+| `<Up>` | ✓ | ✓ | `completion_prev` | the previous completion |
+| `<BackTab>` | ✓ | ✓ | `completion_prev` | the previous completion |
+
+## chat
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `i` | ✓ |  | `focus_input` | write in the input box |
+| `a` | ✓ |  | `focus_input` | write in the input box |
+| `<Esc>` |  | ✓ | `focus_input` | write in the input box |
+| `C-c` | ✓ | ✓ | `interrupt_agent` | stop the agent |
+| `k` | ✓ |  | `chat_highlight_up` | the previous entry |
+| `j` | ✓ |  | `chat_highlight_down` | the next entry |
+| `<Up>` | ✓ | ✓ | `chat_highlight_up` | the previous entry |
+| `<Down>` | ✓ | ✓ | `chat_highlight_down` | the next entry |
+| `<Enter>` | ✓ | ✓ | `activate_chat_item` | edit a message; expand anything else |
+| `l` | ✓ |  | `expand_chat_item` | expand; into an expanded run |
+| `h` | ✓ |  | `collapse_chat_item` | collapse; out of a run |
+| `<Right>` | ✓ | ✓ | `expand_chat_item` | expand; into an expanded run |
+| `<Left>` | ✓ | ✓ | `collapse_chat_item` | collapse; out of a run |
+| `<Tab>` | ✓ |  | `toggle_chat_item` | expand or collapse the entry |
+| `<Space>` |  | ✓ | `toggle_chat_item` | expand or collapse the entry |
+| `o` | ✓ |  | `open_chat_item` | open the entry in full in the viewer |
+| `C-o` |  | ✓ | `open_chat_item` | open the entry in full in the viewer |
+| `K` | ✓ |  | `scroll_up` | scroll a line up |
+| `J` | ✓ |  | `scroll_down` | scroll a line down |
+| `C-u` | ✓ |  | `scroll_page_up` | scroll half a page up |
+| `C-d` | ✓ |  | `scroll_page_down` | scroll half a page down |
+| `C-<Up>` |  | ✓ | `scroll_up` | scroll a line up |
+| `C-<Down>` |  | ✓ | `scroll_down` | scroll a line down |
+| `S-<Up>` |  | ✓ | `scroll_page_up` | scroll half a page up |
+| `S-<Down>` |  | ✓ | `scroll_page_down` | scroll half a page down |
+| `g g` | ✓ |  | `scroll_top` | the very top |
+| `G` | ✓ |  | `scroll_bottom` | the very bottom; follow the output |
+| `<Home>` |  | ✓ | `scroll_top` | the very top |
+| `<End>` |  | ✓ | `scroll_bottom` | the very bottom; follow the output |
+| `/` | ✓ |  | `search_open` | search |
+| `C-f` |  | ✓ | `search_open` | search |
+| `n` | ✓ |  | `search_next_match` | the next match |
+| `N` | ✓ |  | `search_prev_match` | the previous match |
+| `<F3>` |  | ✓ | `search_next_match` | the next match |
+| `S-<F3>` |  | ✓ | `search_prev_match` | the previous match |
+| `?` | ✓ |  | `show_chat_help` | the conversation's keys |
+| `S-<F1>` |  | ✓ | `show_chat_help` | the conversation's keys |
+| `e` | ✓ |  | `edit_message_at_cursor` | edit the message |
+| `<F2>` | ✓ | ✓ | `edit_message_at_cursor` | edit the message |
+| `d` | ✓ |  | `delete_chat_segment` | remove the conversation from this entry on |
+| `<F8>` | ✓ | ✓ | `delete_chat_segment` | remove the conversation from this entry on |
+| `x` | ✓ |  | `remove_chat_segment` | remove only this entry |
+| `<Del>` |  | ✓ | `remove_chat_segment` | remove only this entry |
+| `r` | ✓ |  | `rerun_from_segment` | send the conversation again up to this entry |
+| `<F5>` |  | ✓ | `rerun_from_segment` | send the conversation again up to this entry |
+| `y` | ✓ |  | `copy_segment` | copy the entry |
+| `Y` | ✓ |  | `copy_all` | copy the whole conversation |
+| `A-y` |  | ✓ | `copy_segment` | copy the entry |
+| `A-Y` |  | ✓ | `copy_all` | copy the whole conversation |
+| `q` | ✓ |  | `focus_queue` | the queued messages |
+| `A-q` |  | ✓ | `focus_queue` | the queued messages |
+| `C-<Enter>` | ✓ | ✓ | `submit_buffer_to_agent` | send the editor buffer to the agent |
+
+## queue
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `k` | ✓ |  | `queue_nav_up` | the previous message |
+| `j` | ✓ |  | `queue_nav_down` | the next message |
+| `<Up>` | ✓ | ✓ | `queue_nav_up` | the previous message |
+| `<Down>` | ✓ | ✓ | `queue_nav_down` | the next message |
+| `e` | ✓ | ✓ | `queue_edit_selected` | edit it |
+| `<Enter>` | ✓ | ✓ | `force_submit_queued_message` | send it now; the running turn takes it |
+| `f` | ✓ | ✓ | `force_submit_queued_message` | send it now; the running turn takes it |
+| `s` | ✓ | ✓ | `queue_submit_selected` | send it when the agent is idle |
+| `d` | ✓ |  | `delete_queued_message` | delete it |
+| `<Del>` | ✓ | ✓ | `delete_queued_message` | delete it |
+| `<Esc>` | ✓ | ✓ | `focus_input` | back to the input box |
+| `q` | ✓ |  | `focus_input` | back to the input box |
+
+## activity
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `k` | ✓ |  | `activity_nav_up` | the previous agent |
+| `j` | ✓ |  | `activity_nav_down` | the next agent |
+| `<Up>` | ✓ | ✓ | `activity_nav_up` | the previous agent |
+| `<Down>` | ✓ | ✓ | `activity_nav_down` | the next agent |
+| `<Enter>` | ✓ | ✓ | `activate_activity` | open the panel; show the agent's session |
+| `<Space>` | ✓ | ✓ | `toggle_activity` | open or fold the panel |
+| `<Esc>` | ✓ | ✓ | `leave_activity` | fold the panel, back to the input box |
+| `q` | ✓ |  | `leave_activity` | fold the panel, back to the input box |
+
+## search
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `search_close` | close, staying on the match |
+| `<Enter>` | ✓ | ✓ | `search_close` | close, staying on the match |
+| `<BS>` | ✓ | ✓ | `search_backspace` | delete a character |
+| `<Down>` | ✓ | ✓ | `search_next_match` | the next match |
+| `<Up>` | ✓ | ✓ | `search_prev_match` | the previous match |
+
+## edit
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Enter>` | ✓ | ✓ | `edit_message_confirm` | keep the edit |
+| `<Esc>` | ✓ | ✓ | `edit_message_cancel` | drop the edit |
+| `A-<Enter>` | ✓ | ✓ | `input_newline` | insert a newline |
+| `S-<Enter>` | ✓ | ✓ | `input_newline` | insert a newline (a terminal with the Kitty keyboard protocol) |
+| `C-<Enter>` | ✓ | ✓ | `input_newline` | insert a newline (a terminal with the Kitty keyboard protocol) |
+| `C-j` | ✓ | ✓ | `input_newline` | insert a newline |
+| `<BS>` | ✓ | ✓ | `input_backspace` | delete the character before the cursor |
+| `<Del>` | ✓ | ✓ | `input_delete` | delete the character under the cursor |
+| `C-<Left>` | ✓ | ✓ | `input_move_word_left` | a word left |
+| `C-<Right>` | ✓ | ✓ | `input_move_word_right` | a word right |
+| `<Left>` | ✓ | ✓ | `input_move_cursor_left` | a character left |
+| `<Right>` | ✓ | ✓ | `input_move_cursor_right` | a character right |
+| `<Up>` | ✓ | ✓ | `input_move_line_up` | a line up |
+| `<Down>` | ✓ | ✓ | `input_move_line_down` | a line down |
+| `<PgUp>` | ✓ | ✓ | `input_page_up` | a page up |
+| `<PgDn>` | ✓ | ✓ | `input_page_down` | a page down |
+| `<Home>` | ✓ | ✓ | `input_move_line_start` | the start of the line |
+| `<End>` | ✓ | ✓ | `input_move_line_end` | the end of the line |
+| `C-u` | ✓ | ✓ | `input_delete_to_start` | delete to the start of the line |
+| `C-k` | ✓ | ✓ | `input_delete_to_end` | delete to the end of the line |
+
+## picker
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `session_picker_close` | close |
+| `A-q` |  | ✓ | `session_picker_close` | close |
+| `q` | ✓ |  | `session_picker_close` | close |
+| `j` | ✓ |  | `session_picker_next` | the next session |
+| `k` | ✓ |  | `session_picker_prev` | the previous session |
+| `<Down>` | ✓ | ✓ | `session_picker_next` | the next session |
+| `<Up>` | ✓ | ✓ | `session_picker_prev` | the previous session |
+| `<Enter>` | ✓ | ✓ | `session_picker_select` | open it |

@@ -15,53 +15,16 @@ use super::centered_popup;
 use crate::theme::{border_type, BAR_AGENT, BAR_TOOL, BG_ELEVATED, BORDER_FOCUS, TEXT, TEXT_DIM};
 use crate::width_utils::{display_width, fit_to_width, truncate_to_width_exact};
 
-/// All key binding entries, grouped into sections.  Each tuple is `(key, description, is_header)`.
-const BINDINGS: &[(&str, &str, bool)] = &[
-    ("── Navigation ──", "", true),
-    ("^w k / ^w ↑", "Focus the pane above", false),
-    ("^w j / ^w ↓", "Focus the pane below", false),
-    ("^w a", "Focus the agents panel", false),
-    ("^w + / ^w -", "Grow/shrink input pane", false),
-    ("── Chat pane ──", "", true),
-    ("j / k", "Scroll down/up", false),
-    ("^d / ^u", "Page down / page up", false),
-    ("g / G", "Scroll to top / bottom", false),
-    ("/ n N", "Search / next / prev match", false),
-    ("Space / click", "Expand / collapse", false),
-    ("l h / o", "Expand, collapse / open in full", false),
-    ("e", "Edit message at cursor", false),
-    ("y", "Copy segment to clipboard", false),
-    ("Y", "Copy all to clipboard", false),
-    ("x", "Remove segment", false),
-    ("d", "Truncate chat from here", false),
-    ("r", "Rerun from segment", false),
-    ("^t", "Open pager", false),
-    ("── Input pane ──", "", true),
-    ("Enter", "Send message", false),
-    ("Alt+Enter", "New line", false),
-    ("^c", "Interrupt agent", false),
-    ("^x", "Stop the running tool call", false),
-    ("^k / ^u", "Delete to end/start", false),
-    ("^g", "Dictate: start/stop voice input", false),
-    ("^Up / ^Dn", "History older/newer", false),
-    ("/ ...", "Slash commands", false),
-    ("── Queue panel ──", "", true),
-    ("q / Esc", "Open/close queue", false),
-    ("↑ ↓", "Navigate queue", false),
-    ("e", "Edit selected message", false),
-    ("Enter", "Force-submit selected", false),
-    ("d / Del", "Delete selected", false),
-    ("── General ──", "", true),
-    ("F1", "Toggle this help", false),
-    ("F4", "Cycle agent mode", false),
-    ("Esc", "Cancel / close overlay", false),
-];
-
-pub struct HelpOverlay {
+/// The keys of the pane in focus and the global ones, from the key map;
+/// every key is in the key reference.
+pub struct HelpOverlay<'a> {
     pub ascii: bool,
+    pub keymap: &'a crate::keymap::Keymap,
+    /// The scope of the pane in focus.
+    pub scope: crate::keymap::Scope,
 }
 
-impl Widget for HelpOverlay {
+impl Widget for HelpOverlay<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let width = 80u16.min(area.width.saturating_sub(4));
         let height = 34u16.min(area.height.saturating_sub(2));
@@ -72,7 +35,7 @@ impl Widget for HelpOverlay {
         let bt = border_type(self.ascii);
         let block = Block::default()
             .title(Span::styled(
-                "  Key bindings  (F1 or any key to close)  ",
+                "  Keys here  (any key closes; every key: docs/reference/keys.md)  ",
                 Style::default().fg(BAR_AGENT).add_modifier(Modifier::BOLD),
             ))
             .borders(Borders::ALL)
@@ -87,9 +50,23 @@ impl Widget for HelpOverlay {
             return;
         }
 
+        let mut owned: Vec<(String, String, bool)> = Vec::new();
+        for scope in [self.scope, crate::keymap::Scope::Global] {
+            owned.push((format!("── {} ──", scope.name()), String::new(), true));
+            owned.extend(
+                self.keymap
+                    .in_scope(scope)
+                    .into_iter()
+                    .map(|(k, h)| (k, h, false)),
+            );
+        }
+        let entries: Vec<(&str, &str, bool)> = owned
+            .iter()
+            .map(|(k, h, head)| (k.as_str(), h.as_str(), *head))
+            .collect();
         // Split entries into two columns.
-        let half = BINDINGS.len().div_ceil(2);
-        let (left_entries, right_entries) = BINDINGS.split_at(half.min(BINDINGS.len()));
+        let half = entries.len().div_ceil(2);
+        let (left_entries, right_entries) = entries.split_at(half.min(entries.len()));
 
         let [left_col, right_col] = Layout::default()
             .direction(Direction::Horizontal)
