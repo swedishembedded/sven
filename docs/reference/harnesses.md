@@ -369,6 +369,21 @@ asks the person again; once the repairs are spent the run fails with
 while it waits resumes waiting, and `HarnessCheckpoint::state()` says
 `WaitingForPerson`; a host that does not answer leaves the run waiting.
 
+**Reviews.** A person gate can name what it reviews with `subject`, one of
+`changes` (a revision range or the changed paths), `artifact` (a published
+version) or `item` (anything else a person checks, such as a physical
+prototype), each a template: `subject: { changes: "{{ tasks.implement.outputs.range }}" }`.
+`person_asked` carries it resolved, `{kind, of}`, so a host shows the
+person exactly what is judged ([ADR 0011](../adr/0011-one-interaction-model.md)).
+An answer names the version it judged (`PersonAnswer::subject`, the `of`);
+one for a version other than the one asked changes nothing, so a subject
+that changed (a repair made new changes) cancels a decision on the earlier
+one. An answer can carry `comments`, each a `text` with an optional `path`
+and `lines` (`[first, last]`): they are recorded in `PersonAnswered`, kept
+in the gate's result as `gates.<name>.comments`, and added to its findings
+one a line (`plan.md:3-4: add a test plan`), so the repair reads each
+comment with its place.
+
 **Command tasks.** `command:` on a task makes a trusted command the task's
 work instead of a model turn: an argv (`command: [make, all]`), a script
 (`command: make all`, run as a gate's `run:` is) or a command gate's object
@@ -886,7 +901,7 @@ asked again with it instead of ending its step. Sent while no agent step runs
 reaches again is not delivered.
 
 **A person's answer.** The same channel carries the answer at a person gate
-(`HarnessSteering::answer(gate, &PersonAnswer {verdict, findings, by})`): an
+(`HarnessSteering::answer(gate, &PersonAnswer {verdict, findings, by, comments, subject})`): an
 input event, recorded and replayed like a steer. It settles the gate only
 while the run waits there; an answer for another gate, or one sent while the
 run does something else, changes nothing.

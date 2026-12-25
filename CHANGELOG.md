@@ -16,6 +16,25 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   the question; sven does not enforce it ([ADR 0010](docs/adr/0010-person-gate-names-a-role.md)). `HarnessEvent::PersonAsked`
   gains the field `role: Option<String>`, so a host that builds the event by hand must add it. Documents and recorded
   events without a role read as before.
+- **BREAKING** (SDK): a person gate can review a named subject: `subject: {changes | artifact | item: <template>}`.
+  `person_asked` carries it resolved (`{kind, of}`); an answer names the version it judged (`PersonAnswer::subject`)
+  and one for another version changes nothing; an answer's `comments` (each `text`, optional `path` and `lines`) are
+  recorded, kept as `gates.<name>.comments` and added to the findings the repair reads
+  ([ADR 0011](docs/adr/0011-one-interaction-model.md)). `HarnessEvent::PersonAsked` gains `subject`,
+  `HarnessEvent::PersonAnswered` gains `comments`, and `PersonAnswer` gains `comments` and `subject`, so a host that
+  builds them by hand must add them. The loop command `answer_gate` takes `comments` and `subject`, and the host
+  refuses an answer for a subject the gate no longer reviews.
+- **BREAKING** (SDK): a tool result can name typed objects (`ToolOutput::with_entities`, `sven_vocab::EntityRef`,
+  bounded), which the journal keeps in `tool_result` as `entities`; `ResultRecord` gains `entities`.
+- The journal records the end of each turn (`turn_ended`, with a stopped answer's partial words) and each change of the
+  conversation's model or mode (`settings_changed`), so a client rebuilding from the journal knows an answer ended.
+- Every session event of an answer names its reply (`part`) and, for a delta, its `offset`, stamped by `sven rc` and
+  the control socket (capability `stream-identity`); `ControlEvent::Session` gains both fields.
+- `sven-interaction`, the one model every surface draws a conversation with (ADR 0011).
+
+### Removed
+
+- The repository-scope gate: the names sven may not use are refused when a commit is made, where sven is developed.
 
 ### Fixed
 

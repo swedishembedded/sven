@@ -54,6 +54,8 @@ struct Shared {
     position: Option<(String, u64)>,
     /// The person gate the run waits at.
     waiting: Option<String>,
+    /// The version of the subject the waiting gate reviews, when it names one.
+    waiting_subject: Option<String>,
     checkpoint: Option<HarnessCheckpoint>,
     /// The loop changed and the run has not taken the news yet: told as
     /// soon as it executes.
@@ -192,6 +194,7 @@ impl LoopRun {
                 status,
                 position: None,
                 waiting: None,
+                waiting_subject: None,
                 checkpoint: None,
                 supersede_wanted: false,
             })),
@@ -497,6 +500,11 @@ impl LoopRun {
             .flatten()
     }
 
+    /// The version of the subject the waiting gate reviews, when it names one.
+    pub(super) fn waiting_subject(&self) -> Option<String> {
+        self.shared().waiting_subject.clone()
+    }
+
     /// Hands a person's answer at `gate` to the run.
     pub(super) fn answer(&self, gate: &str, answer: &sven_vocab::PersonAnswer) -> bool {
         self.steering.answer(gate, answer)
@@ -587,8 +595,14 @@ async fn follow(
         {
             let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
             match harness {
-                HarnessEvent::PersonAsked { gate, .. } => shared.waiting = Some(gate.clone()),
-                HarnessEvent::PersonAnswered { .. } => shared.waiting = None,
+                HarnessEvent::PersonAsked { gate, subject, .. } => {
+                    shared.waiting = Some(gate.clone());
+                    shared.waiting_subject = subject.as_ref().map(|s| s.of.clone());
+                }
+                HarnessEvent::PersonAnswered { .. } => {
+                    shared.waiting = None;
+                    shared.waiting_subject = None;
+                }
                 _ => {}
             }
         }

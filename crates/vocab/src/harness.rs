@@ -260,6 +260,10 @@ pub enum HarnessEvent {
         /// not enforce it: a host routes the question by it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<String>,
+        /// What is reviewed, resolved, when the gate names it: an answer
+        /// names the version it judged ([`PersonAnswer::subject`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject: Option<ReviewSubject>,
     },
     /// A person answered a person gate.
     PersonAnswered {
@@ -273,6 +277,9 @@ pub enum HarnessEvent {
         findings: String,
         /// Who answered, when the host said.
         by: Option<String>,
+        /// Their comments, each on a place in the subject when it has one.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        comments: Vec<ReviewComment>,
     },
     /// The run continues a superseded run of an earlier revision: the tasks
     /// it carried over, by definition digest (SL-SPEC-002 RUN-3).
@@ -432,6 +439,60 @@ pub struct PersonAnswer {
     /// Who answered, as the host knows them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// Comments on the subject, each on a place in it when it has one; the
+    /// task's repair reads them with the findings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<ReviewComment>,
+    /// The version of the subject judged (its `of`). An answer for a version
+    /// other than the one asked changes nothing: a changed subject cancels a
+    /// decision on the earlier one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+}
+
+/// What a person gate reviews (SL-SPEC-004 REV-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubjectKind {
+    /// Code changes: a revision range or the changed paths.
+    Changes,
+    /// A published artifact version.
+    Artifact,
+    /// Anything else a person checks: a physical item, with its evidence.
+    Item,
+}
+
+/// The subject of a review, resolved when the gate is asked.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ReviewSubject {
+    pub kind: SubjectKind,
+    /// Which one: the range, the version, the description.
+    pub of: String,
+}
+
+/// A comment of a review, optionally on a place in the subject.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ReviewComment {
+    /// The file it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The first and last line it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<[u32; 2]>,
+    pub text: String,
+}
+
+impl ReviewComment {
+    /// The comment as one line a model reads: `path:3-4: text`.
+    #[must_use]
+    pub fn line(&self) -> String {
+        match (&self.path, self.lines) {
+            (Some(path), Some([a, b])) if a == b => format!("{path}:{a}: {}", self.text),
+            (Some(path), Some([a, b])) => format!("{path}:{a}-{b}: {}", self.text),
+            (Some(path), None) => format!("{path}: {}", self.text),
+            (None, _) => self.text.clone(),
+        }
+    }
 }
 
 impl std::fmt::Display for HarnessEvent {

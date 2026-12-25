@@ -399,7 +399,19 @@ impl SessionActor {
                 verdict,
                 findings,
                 by,
+                comments,
+                subject,
             } => match (&self.loops.run, active) {
+                (Some(run), Some(Status::Running))
+                    if run.waiting_gate().as_deref() == Some(gate.as_str())
+                        && subject.is_some()
+                        && subject != run.waiting_subject() =>
+                {
+                    Err(format!(
+                        "gate `{gate}` now reviews {}; the answer was for an earlier version",
+                        run.waiting_subject().unwrap_or_default()
+                    ))
+                }
                 (Some(run), Some(Status::Running))
                     if run.waiting_gate().as_deref() == Some(gate.as_str()) =>
                 {
@@ -407,6 +419,8 @@ impl SessionActor {
                         verdict,
                         findings,
                         by,
+                        comments,
+                        subject,
                     };
                     if run.answer(&gate, &answer) {
                         Ok(())

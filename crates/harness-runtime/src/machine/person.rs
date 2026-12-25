@@ -19,7 +19,7 @@
 //! sending an email to info@swedishembedded.com.
 
 use serde_json::{json, Value};
-use sven_harness_spec::{PlanPrimitive, PlanStep};
+use sven_harness_spec::{PlanPrimitive, PlanStep, SubjectKind};
 use sven_hsm::{Context, Event, InternalEvent, Reaction};
 use sven_vocab::{PersonAnswer, PersonVerdict, PERSON_ANSWER_SIGNAL};
 
@@ -43,6 +43,7 @@ impl HarnessMachine {
             instructions,
             evidence,
             role,
+            subject,
             ..
         } = &step.primitive
         else {
@@ -61,6 +62,14 @@ impl HarnessMachine {
                 .map(|e| text(run.resolve_template(e)))
                 .collect(),
             role: role.clone(),
+            subject: subject.as_ref().map(|s| sven_vocab::ReviewSubject {
+                kind: match s.kind {
+                    SubjectKind::Changes => sven_vocab::SubjectKind::Changes,
+                    SubjectKind::Artifact => sven_vocab::SubjectKind::Artifact,
+                    SubjectKind::Item => sven_vocab::SubjectKind::Item,
+                },
+                of: text(run.resolve_template(&s.of)),
+            }),
         });
         self.park(run, step, Waiting::Person);
         run.store(ctx);
@@ -111,6 +120,13 @@ impl HarnessMachine {
         let (true, Some(answer)) = (named, answer) else {
             return Reaction::Ignored;
         };
+        // An answer for another version of the subject than the one asked
+        // changes nothing (ADR 0011): the subject changed after it was given.
+        if let (Some(judged), Some(asked)) = (&answer.subject, asked_subject(&run, &step_id)) {
+            if judged != &asked {
+                return Reaction::Ignored;
+            }
+        }
         let by = answer.by.clone().unwrap_or_else(|| SOMEONE.to_string());
         run.trace.push(TraceRecord::PersonAnswered {
             step: step_id.clone(),
@@ -118,13 +134,22 @@ impl HarnessMachine {
             verdict: answer.verdict,
             findings: answer.findings.clone(),
             by: answer.by.clone(),
+            comments: answer.comments.clone(),
         });
+        // The repair reads the comments with the findings, each with its
+        // place in the subject.
+        let findings = std::iter::once(answer.findings.clone())
+            .filter(|f| !f.is_empty())
+            .chain(answer.comments.iter().map(sven_vocab::ReviewComment::line))
+            .collect::<Vec<_>>()
+            .join("\n");
         let value = json!({
             "passed": answer.verdict == PersonVerdict::Accept,
             "verdict": answer.verdict.as_str(),
             "kind": answer.verdict.as_str(),
-            "findings": answer.findings,
-            "detail": answer.findings,
+            "findings": findings,
+            "detail": findings,
+            "comments": answer.comments,
             "by": by,
         });
         run.store_step_value(&step_id, value, store_as.as_deref());
@@ -135,4 +160,14 @@ impl HarnessMachine {
         };
         self.settle_step(&mut run, &step_id, &next, ctx)
     }
+}
+
+/// The version of the subject the run last asked about at `step`.
+fn asked_subject(run: &HarnessRunState, step: &str) -> Option<String> {
+    run.trace.iter().rev().find_map(|record| match record {
+        TraceRecord::PersonAsked {
+            step: s, subject, ..
+        } if s == step => Some(subject.as_ref().map(|s| s.of.clone())),
+        _ => None,
+    })?
 }

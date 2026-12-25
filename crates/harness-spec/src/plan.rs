@@ -100,6 +100,13 @@ pub struct PlanStep {
 /// templates. Same variants as [`StepSpec`](crate::StepSpec); this is the
 /// plan-side twin, so the compiler's output is explicit about what was
 /// validated and resolved rather than re-borrowing the spec.
+/// What a person gate reviews, with the template that names which one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanSubject {
+    pub kind: crate::person_gate::SubjectKind,
+    pub of: Template,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum PlanPrimitive {
@@ -278,6 +285,9 @@ pub enum PlanPrimitive {
         /// The role that decides, when the gate names one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<String>,
+        /// What is reviewed, parsed, when the gate names it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject: Option<PlanSubject>,
         /// Where the typed result is stored.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         store_as: Option<String>,
@@ -737,6 +747,13 @@ fn compile_step(id: &str, step: &StepSpec) -> PlanStep {
             instructions: parsed(&p.instructions),
             evidence: p.evidence.iter().map(|e| parsed(e)).collect(),
             role: p.role.clone(),
+            subject: p.subject.as_ref().map(|s| {
+                let (kind, of) = s.parts();
+                PlanSubject {
+                    kind,
+                    of: parsed(of),
+                }
+            }),
             store_as: p.store_as.clone(),
             then: p.then.clone(),
             on_reject: p.on_reject.clone(),

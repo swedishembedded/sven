@@ -77,6 +77,8 @@ fn answer(verdict: PersonVerdict, findings: &str) -> PersonAnswer {
         verdict,
         findings: findings.to_string(),
         by: Some("ana".to_string()),
+        comments: Vec::new(),
+        subject: None,
     }
 }
 
@@ -239,4 +241,93 @@ async fn a_run_checkpointed_while_it_waits_resumes_waiting() {
         outcome.result
     );
     assert_eq!(asked.lock().unwrap().len(), 2, "plan once, then build");
+}
+
+/// A gate that names what it reviews: the plan's text of each attempt.
+const SUBJECT: &str = r#"
+api_version: "2"
+name: reviewed
+execution: { limits: { model_turns: 6 } }
+gates:
+  review:
+    person:
+      instructions: "Review the plan."
+      subject: { changes: "{{ tasks.plan.output }}" }
+workflow:
+  - name: plan
+    task: Write a plan.
+    verify: [review]
+    repair: { attempts: 1 }
+"#;
+
+#[tokio::test]
+async fn a_review_names_its_subject_and_its_comments_reach_the_repair() {
+    let asked = Arc::default();
+    let mut run = engine(&asked)
+        .load_harness_from_str(SUBJECT)
+        .unwrap()
+        .start(json!({}))
+        .unwrap();
+    let steering: HarnessSteering = run.steering();
+    let mut events = run.events();
+    let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let shown = Arc::clone(&seen);
+    let host = tokio::spawn(async move {
+        let mut asks = 0;
+        while let Ok(event) = events.recv().await {
+            let SessionEvent::Harness {
+                event: event @ HarnessEvent::PersonAsked { .. },
+                ..
+            } = event
+            else {
+                continue;
+            };
+            shown
+                .lock()
+                .unwrap()
+                .push(serde_json::to_value(&event).unwrap());
+            asks += 1;
+            if asks == 1 {
+                let mut reject = answer(PersonVerdict::Reject, "");
+                reject.subject = Some("plan v1".into());
+                reject.comments = vec![sven_sdk::ReviewComment {
+                    path: Some("plan.md".into()),
+                    lines: Some([3, 4]),
+                    text: "add a test plan".into(),
+                }];
+                assert!(steering.answer("review", &reject));
+            } else {
+                // An answer for the earlier version changes nothing (REV-4);
+                // the answer for the version asked settles the gate.
+                let mut stale = answer(PersonVerdict::Block, "stale");
+                stale.subject = Some("plan v1".into());
+                assert!(steering.answer("review", &stale));
+                let mut accept = answer(PersonVerdict::Accept, "good");
+                accept.subject = Some("plan v2".into());
+                assert!(steering.answer("review", &accept));
+                return;
+            }
+        }
+    });
+    let outcome = finish(&mut run, RunOptions::new()).await;
+    host.await.unwrap();
+    assert!(
+        outcome.result.as_ref().is_some_and(Result::is_ok),
+        "{:?}",
+        outcome.result
+    );
+    let shown = seen.lock().unwrap().clone();
+    assert_eq!(
+        shown[0]["subject"],
+        json!({"kind": "changes", "of": "plan v1"})
+    );
+    assert_eq!(
+        shown[1]["subject"],
+        json!({"kind": "changes", "of": "plan v2"})
+    );
+    let asked = asked.lock().unwrap().clone();
+    assert!(
+        asked[1].contains("plan.md:3-4: add a test plan"),
+        "the repair reads each comment with its place: {asked:?}"
+    );
 }

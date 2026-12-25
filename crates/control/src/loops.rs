@@ -99,6 +99,13 @@ pub enum LoopAction {
         findings: String,
         #[serde(default)]
         by: Option<String>,
+        /// Comments on the gate's subject, each on a place in it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        comments: Vec<sven_vocab::ReviewComment>,
+        /// The version of the subject judged: refused when the gate now
+        /// reviews another one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject: Option<String>,
     },
     /// A person's control of the goal of the step execution and attempt
     /// `against` names: change its objective (`objective`), clear it, or
@@ -276,6 +283,8 @@ mod tests {
                 verdict: sven_vocab::PersonVerdict::Reject,
                 findings: "the plan skips tests".into(),
                 by: Some("ana".into()),
+                comments: Vec::new(),
+                subject: None,
             }
         );
         assert_eq!(answer.action.command(), "loop.answer_gate");

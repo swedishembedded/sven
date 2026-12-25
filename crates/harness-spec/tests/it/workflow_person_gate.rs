@@ -104,3 +104,46 @@ fn a_role_is_a_simple_identifier() {
         assert!(compile_str(&with_role(good)).is_ok(), "{good} is accepted");
     }
 }
+
+fn with_subject(subject: &str) -> String {
+    DOC.replace(
+        "person: { instructions: \"Ship {{ tasks.draft.output }}?\" }",
+        &format!("person: {{ instructions: \"Ship it?\", subject: {subject} }}"),
+    )
+}
+
+#[test]
+fn a_person_gate_may_name_what_is_reviewed_and_the_plan_carries_it() {
+    for (written, kind) in [
+        ("{ changes: \"{{ tasks.draft.output }}\" }", "changes"),
+        ("{ artifact: \"notes-v1\" }", "artifact"),
+        ("{ item: \"the enclosure prototype\" }", "item"),
+    ] {
+        let plan = compile_str(&with_subject(written)).expect("compiles");
+        let subject = plan
+            .steps
+            .iter()
+            .find_map(|(_, s)| match &s.primitive {
+                PlanPrimitive::Person { subject, .. } => subject.clone(),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{written}: the person step carries the subject"));
+        assert_eq!(
+            serde_json::to_value(subject.kind).unwrap(),
+            kind,
+            "{written}"
+        );
+    }
+}
+
+#[test]
+fn a_subject_names_one_kind_and_something_to_review() {
+    for bad in [
+        "{ changes: \"\" }",
+        "{ changes: a, item: b }",
+        "{ diff: a }",
+        "\"a\"",
+    ] {
+        assert!(compile_str(&with_subject(bad)).is_err(), "{bad} is refused");
+    }
+}

@@ -178,6 +178,13 @@ fn validate_gates(w: &WorkflowSpec) -> Result<(), HarnessError> {
                         "{place}: `person.instructions` says what the person decides; it is empty"
                     )));
                 }
+                if let Some(subject) = &p.person.subject {
+                    if subject.parts().1.trim().is_empty() {
+                        return Err(invalid(format!(
+                            "{place}: `person.subject` names what is reviewed; it is empty"
+                        )));
+                    }
+                }
                 if let Some(role) = &p.person.role {
                     if !crate::person_gate::is_role(role) {
                         return Err(invalid(format!(

@@ -167,6 +167,20 @@ impl Context<'_> {
                         .map(|e| rewrite_text(e, &scope))
                         .collect::<Result<_, _>>()?,
                     role: p.person.role.clone(),
+                    subject: p
+                        .person
+                        .subject
+                        .as_ref()
+                        .map(|subject| -> Result<_, HarnessError> {
+                            use crate::person_gate::SubjectSpec;
+                            let of = rewrite_text(subject.parts().1, &scope)?;
+                            Ok(match subject {
+                                SubjectSpec::Changes(_) => SubjectSpec::Changes(of),
+                                SubjectSpec::Artifact(_) => SubjectSpec::Artifact(of),
+                                SubjectSpec::Item(_) => SubjectSpec::Item(of),
+                            })
+                        })
+                        .transpose()?,
                     store_as: format!("gate_{name}"),
                 }
             }

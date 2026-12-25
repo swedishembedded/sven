@@ -484,6 +484,9 @@ pub enum TraceRecord {
         /// The role that decides, when the gate names one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<String>,
+        /// What is reviewed, resolved, when the gate names it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject: Option<sven_vocab::ReviewSubject>,
     },
     /// A person answered a person gate.
     PersonAnswered {
@@ -498,6 +501,9 @@ pub enum TraceRecord {
         /// Who answered, when the host said.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
+        /// Their comments on the subject.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        comments: Vec<sven_vocab::ReviewComment>,
     },
     /// The run continues a superseded one: what it carried over.
     Continued {

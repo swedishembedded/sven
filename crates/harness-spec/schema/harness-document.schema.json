@@ -270,7 +270,19 @@
           "properties": {
             "instructions": { "type": "string", "minLength": 1, "description": "What the person judges and how: a template over inputs and earlier task outputs." },
             "evidence": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "What to look at: workspace paths or references (templates)." },
-            "role": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$", "description": "The role whose holders may decide. The engine only carries it, in the person_asked event; a host routes the question by it." }
+            "role": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$", "description": "The role whose holders may decide. The engine only carries it, in the person_asked event; a host routes the question by it." },
+            "subject": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 1,
+              "additionalProperties": false,
+              "description": "What is reviewed: one of changes (a revision range or changed paths), artifact (a published version) or item (anything else a person checks), each a template. An answer names the version it judged; one for an earlier version changes nothing.",
+              "properties": {
+                "changes": { "type": "string", "minLength": 1 },
+                "artifact": { "type": "string", "minLength": 1 },
+                "item": { "type": "string", "minLength": 1 }
+              }
+            }
           }
         }
       }

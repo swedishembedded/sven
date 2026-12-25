@@ -209,6 +209,8 @@ async fn a_person_answers_only_the_gate_the_run_waits_at() {
                 verdict,
                 findings: "sound".into(),
                 by: Some("ana".into()),
+                comments: Vec::new(),
+                subject: None,
             },
         )
     };
@@ -333,4 +335,66 @@ async fn a_person_marks_the_running_steps_goal_met_and_the_loop_goes_on() {
         "the person's decision is recorded: {:?}",
         entries.iter().map(|e| e.body.kind()).collect::<Vec<_>>()
     );
+}
+
+const REVIEWED_ITEM: &str = r#"api_version: "2"
+name: reviewed
+execution: { limits: { model_turns: 4 } }
+gates:
+  review:
+    person:
+      instructions: "Does the prototype fit?"
+      subject: { item: "prototype-v2" }
+workflow:
+  - name: plan
+    model_only: true
+    task: "Write a plan."
+    verify: [review]
+"#;
+
+#[tokio::test]
+async fn an_answer_for_an_earlier_version_of_the_subject_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (actor, mut sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+
+    commands.send(start(id, REVIEWED_ITEM)).await.unwrap();
+    event_until(&mut sent, |e| {
+        matches!(e, HarnessEvent::PersonAsked { subject: Some(s), .. } if s.of == "prototype-v2")
+    })
+    .await;
+    let entries = journal_until(&root, id, &mut sent, |e| !outcomes(e).is_empty()).await;
+    let on_run = LoopState {
+        run: outcomes(&entries)[0].2.clone(),
+        ..LoopState::default()
+    };
+    let answer = |request: &str, judged: &str| {
+        command(
+            id,
+            request,
+            on_run.clone(),
+            LoopAction::AnswerGate {
+                gate: "review".into(),
+                verdict: PersonVerdict::Accept,
+                findings: String::new(),
+                by: Some("ana".into()),
+                comments: Vec::new(),
+                subject: Some(judged.into()),
+            },
+        )
+    };
+    commands.send(answer("r2", "prototype-v1")).await.unwrap();
+    commands.send(answer("r3", "prototype-v2")).await.unwrap();
+    let entries = journal_until(&root, id, &mut sent, |e| {
+        !ended(e).is_empty() && outcomes(e).len() == 3
+    })
+    .await;
+    task.abort();
+
+    let seen = outcomes(&entries);
+    let verdicts: Vec<(&str, bool)> = seen.iter().map(|(r, ok, _)| (r.as_str(), *ok)).collect();
+    assert_eq!(verdicts, [("r1", true), ("r2", false), ("r3", true)]);
+    assert_eq!(ended(&entries), [RunConclusion::Completed]);
 }

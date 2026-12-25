@@ -103,7 +103,8 @@ pub use sven_hsm::ApprovalId;
 pub use sven_turn::{default_first_byte, default_stream_idle};
 pub use sven_vocab::goal::{Goal, GoalCheck, GoalCommand, GoalStatus, TurnBudget};
 pub use sven_vocab::{
-    CarriedTask, GoalControl, HarnessEvent, PersonAnswer, PersonVerdict, Resolution,
+    CarriedTask, GoalControl, HarnessEvent, PersonAnswer, PersonVerdict, Resolution, ReviewComment,
+    ReviewSubject, SubjectKind,
 };
 pub use transcript::{ToolCallRecord, Turn};
 

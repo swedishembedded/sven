@@ -77,10 +77,10 @@ pub use bundle::{CompiledBundle, HarnessBundle, BUNDLE_FORMAT_VERSION};
 pub use error::HarnessError;
 pub use expr::{Expr, Path, PathRewrite, Template};
 pub use gate_command::GateCommand;
-pub use person_gate::PersonStepSpec;
+pub use person_gate::{PersonStepSpec, SubjectKind, SubjectSpec};
 pub use plan::{
     HarnessPlan, PlanEdge, PlanGateStep, PlanIteration, PlanLimits, PlanPrimitive, PlanStep,
-    PLAN_FORMAT_VERSION,
+    PlanSubject, PLAN_FORMAT_VERSION,
 };
 pub use source_map::{Lowering, SourceRef};
 pub use steps::StepGoal;

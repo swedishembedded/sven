@@ -538,6 +538,7 @@ impl Model {
                 instructions,
                 evidence,
                 role,
+                subject,
             } => {
                 self.attend(Attention::Gate {
                     run: run.to_string(),
@@ -546,6 +547,7 @@ impl Model {
                     instructions: instructions.clone(),
                     evidence: evidence.clone(),
                     role: role.clone(),
+                    subject: subject.clone(),
                 });
             }
             HarnessEvent::PersonAnswered { gate, .. } => self.settle(&format!("gate:{run}:{gate}")),

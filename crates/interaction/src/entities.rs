@@ -299,6 +299,7 @@ fn attention_entity(item: &Attention) -> Entity {
             instructions,
             evidence,
             role,
+            subject,
             ..
         } => Entity {
             kind: EntityKind::Review,
@@ -306,9 +307,10 @@ fn attention_entity(item: &Attention) -> Entity {
             title: gate.clone(),
             summary: instructions.clone(),
             state: "waiting".to_string(),
-            fields: role
+            fields: subject
                 .iter()
-                .map(|r| ("Decided by".to_string(), r.clone()))
+                .map(|s| ("Reviewing".to_string(), s.of.clone()))
+                .chain(role.iter().map(|r| ("Decided by".to_string(), r.clone())))
                 .chain(evidence.iter().map(|e| ("Evidence".to_string(), e.clone())))
                 .collect(),
             actions: vec![Action::Approve, Action::Reject, Action::Block],

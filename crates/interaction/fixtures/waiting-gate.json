@@ -1,5 +1,5 @@
 {
-  "description": "A run waits at a person gate: the item waits in every surface with its decisions. The role that decides travels with it.",
+  "description": "A run waits at a person gate: the item waits in every surface with its decisions. The role that decides travels with it. So does what it reviews.",
   "source": "record",
   "steps": [
     {
@@ -35,7 +35,11 @@
               "evidence": [
                 "plan.md"
               ],
-              "role": "release-manager"
+              "role": "release-manager",
+              "subject": {
+                "kind": "changes",
+                "of": "main..review-1"
+              }
             }
           }
         }

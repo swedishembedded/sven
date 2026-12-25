@@ -41,6 +41,44 @@ pub struct PersonAsk {
     /// engine only carries it; a host routes the question by it.
     #[serde(default)]
     pub role: Option<String>,
+    /// What is reviewed, when the gate reviews one thing: an answer names
+    /// the version it judged, and one for an earlier version changes
+    /// nothing (ADR 0011).
+    #[serde(default)]
+    pub subject: Option<SubjectSpec>,
+}
+
+/// What a person gate reviews: one kind, and a template that names which.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum SubjectSpec {
+    /// Code changes: a revision range or the changed paths.
+    Changes(String),
+    /// A published artifact version.
+    Artifact(String),
+    /// Anything else a person checks, such as a physical item.
+    Item(String),
+}
+
+/// The kind of a subject.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubjectKind {
+    Changes,
+    Artifact,
+    Item,
+}
+
+impl SubjectSpec {
+    /// Its kind and its template.
+    #[must_use]
+    pub fn parts(&self) -> (SubjectKind, &str) {
+        match self {
+            Self::Changes(of) => (SubjectKind::Changes, of),
+            Self::Artifact(of) => (SubjectKind::Artifact, of),
+            Self::Item(of) => (SubjectKind::Item, of),
+        }
+    }
 }
 
 /// Whether `role` is a role identifier: a lowercase letter, then at most 63
@@ -71,6 +109,9 @@ pub struct PersonStepSpec {
     /// The role that decides, when the gate names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// What is reviewed (a template), when the gate names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<SubjectSpec>,
     /// Where the typed result is stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store_as: Option<String>,

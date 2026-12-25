@@ -252,6 +252,9 @@ pub enum Attention {
         /// The role that decides, when the gate names one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<String>,
+        /// What is reviewed, when the gate names it (a review).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject: Option<sven_vocab::ReviewSubject>,
     },
     /// A task with an outside effect was interrupted: did it happen?
     Uncertain {
