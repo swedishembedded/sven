@@ -1,0 +1,12 @@
+[package]
+name        = "sven-interaction"
+version.workspace = true
+edition     = "2021"
+description = "The one interpretation of a conversation that every surface draws: journal entries and live frames folded into a snapshot, with the entities to show, the actions a person can take, where a composed message goes, and a one-line summary."
+license     = "Apache-2.0"
+
+[dependencies]
+sven-journal    = { path = "../journal" }
+sven-vocab      = { path = "../vocab" }
+serde           = { workspace = true }
+serde_json      = { workspace = true }

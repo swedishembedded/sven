@@ -1,0 +1,36 @@
+{
+  "description": "A frame past the words held means frames were lost: the snapshot is stale and the surface reads the entries again.",
+  "source": "record",
+  "steps": [
+    {
+      "frames": [
+        {
+          "event": {
+            "TextDelta": "Hel"
+          },
+          "answer_id": "a1",
+          "part": 0,
+          "offset": 0
+        },
+        {
+          "event": {
+            "TextDelta": "xx"
+          },
+          "answer_id": "a1",
+          "part": 0,
+          "offset": 9
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "assistant",
+        "Hel",
+        "streaming"
+      ]
+    ],
+    "stale": true
+  }
+}

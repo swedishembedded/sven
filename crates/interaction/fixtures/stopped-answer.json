@@ -1,0 +1,48 @@
+{
+  "description": "An answer stopped mid-reply keeps the words it had written, from the record alone.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "write"
+            }
+          },
+          "answer": "a1"
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "turn_ended",
+            "stopped": true,
+            "partial": {
+              "form": "inline",
+              "text": "Half an ans"
+            }
+          },
+          "answer": "a1"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "write",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Half an ans",
+        "stopped"
+      ]
+    ]
+  }
+}

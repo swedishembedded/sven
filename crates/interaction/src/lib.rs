@@ -1,0 +1,40 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements one consistent view of agent work across
+// terminals, browsers and editors for its clients. If your team needs
+// expertise in event-sourced agent interfaces then you can procure our
+// services by sending an email to info@swedishembedded.com.
+//! The one interpretation of a conversation that every surface draws
+//! (ADR 0011).
+//!
+//! A surface feeds a [`Model`] the journal entries and the live frames of a
+//! conversation and draws its [`Snapshot`]. It asks the model, not its own
+//! code, what to show and what a person can do:
+//!
+//! * [`summary`]: the one-line state of the conversation;
+//! * [`entities`]: the typed objects to show as cards;
+//! * [`available_actions`]: what a person can do now, and why not;
+//! * [`resolve_destination`]: where a composed message goes.
+//!
+//! Every function is pure and deterministic, so the terminal, a browser and
+//! an editor that use this crate (natively or through its WebAssembly build)
+//! show the same state for the same record.
+
+pub mod actions;
+pub mod entities;
+pub mod frame;
+pub mod model;
+pub mod snapshot;
+pub mod summary;
+
+pub use actions::{
+    available_actions, resolve_destination, Action, Availability, Capabilities, Destination,
+    Selection,
+};
+pub use entities::{entities, Entity, EntityKind};
+pub use frame::{Frame, PartTracker};
+pub use model::{Model, Source};
+pub use snapshot::Snapshot;
+pub use summary::{summary, Summary};

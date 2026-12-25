@@ -1,0 +1,96 @@
+{
+  "description": "VER-3: a person's message is never part of an answer, and equal texts of two answers stay two messages.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "again"
+            }
+          },
+          "answer": "a1"
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Done"
+            }
+          },
+          "answer": "a1"
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "turn_ended"
+          },
+          "answer": "a1"
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "again"
+            }
+          },
+          "answer": "a2"
+        },
+        {
+          "seq": 5,
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Done"
+            }
+          },
+          "answer": "a2"
+        },
+        {
+          "seq": 6,
+          "body": {
+            "kind": "turn_ended"
+          },
+          "answer": "a2"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "again",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Done",
+        "complete"
+      ],
+      [
+        "user",
+        "again",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Done",
+        "complete"
+      ]
+    ]
+  }
+}

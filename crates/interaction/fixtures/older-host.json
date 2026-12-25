@@ -1,0 +1,50 @@
+{
+  "description": "ACT-1: a host that cannot take loop commands gets no loop control offered, with the reason.",
+  "source": "record",
+  "capabilities": {
+    "steer": true,
+    "loops": false,
+    "resolve": false,
+    "goals": true,
+    "fork": true
+  },
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "implement",
+            "primitive": "task"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "actions": [
+      {
+        "selection": {
+          "kind": "conversation"
+        },
+        "unavailable": [
+          [
+            "pause",
+            "This computer needs a newer version of sven to control a running loop"
+          ]
+        ]
+      }
+    ]
+  }
+}

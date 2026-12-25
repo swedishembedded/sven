@@ -1,0 +1,80 @@
+{
+  "description": "DST-3: the selected step ends while the person types; the draft keeps no destination and the valid choices are offered.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "test",
+            "primitive": "task"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "test",
+            "outcome": "completed"
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "deploy",
+            "primitive": "task"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "destination": [
+      {
+        "kind": "step",
+        "key": {
+          "run": "r1",
+          "step": "test",
+          "attempt": 1
+        }
+      },
+      {
+        "kind": "invalid",
+        "reason": "test attempt 1 has ended",
+        "offers": [
+          {
+            "kind": "steer",
+            "key": {
+              "run": "r1",
+              "step": "deploy",
+              "attempt": 1
+            },
+            "label": "Steering deploy"
+          },
+          {
+            "kind": "change_plan",
+            "run": "r1"
+          },
+          {
+            "kind": "discuss"
+          }
+        ]
+      }
+    ]
+  }
+}

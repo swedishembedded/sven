@@ -384,6 +384,10 @@ answer, and where the history was compacted. A forked thread reads its parent
 up to the entry it was forked after, then its own entries; the parent is not
 changed by the fork.
 
+What every surface draws (messages, runs, what waits for the person, the
+actions offered) is the interaction model's projection of the entries and the
+live frames: [Interaction model](interaction-model.md).
+
 ## Beside the other records
 
 The journal does not replace the records a session already keeps, yet:

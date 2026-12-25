@@ -1,0 +1,25 @@
+{
+  "description": "A tool approval waits, then is decided elsewhere.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "approval_asked",
+            "call_id": "c1",
+            "tool": "shell",
+            "capability": "write"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "summary": "Waiting for your approval to run shell",
+    "attention": [
+      "approval:c1"
+    ]
+  }
+}

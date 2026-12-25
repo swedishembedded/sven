@@ -1,0 +1,21 @@
+{
+  "description": "A change of model is recorded and shown.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "settings_changed",
+            "model": "p/m2",
+            "mode": "agent"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "model": "p/m2"
+  }
+}

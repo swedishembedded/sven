@@ -1,0 +1,80 @@
+{
+  "description": "VER-3: a recorded reply that arrives before its words is not shown twice when the words come late.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "hi"
+            }
+          },
+          "answer": "a1"
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Hello"
+            }
+          },
+          "answer": "a1"
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "turn_ended"
+          },
+          "answer": "a1"
+        }
+      ]
+    },
+    {
+      "frames": [
+        {
+          "event": {
+            "TextDelta": "Hel"
+          },
+          "answer_id": "a1",
+          "part": 0,
+          "offset": 0
+        },
+        {
+          "event": {
+            "TextDelta": "lo"
+          },
+          "answer_id": "a1",
+          "part": 0,
+          "offset": 3
+        },
+        {
+          "event": "TurnComplete",
+          "answer_id": "a1"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "hi",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Hello",
+        "complete"
+      ]
+    ],
+    "summary": "Ready"
+  }
+}

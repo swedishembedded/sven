@@ -1,0 +1,90 @@
+{
+  "description": "An answer of two replies with a tool call between them is one message with its call.",
+  "source": "events",
+  "steps": [
+    {
+      "sent": {
+        "answer": null,
+        "text": "what is here?"
+      }
+    },
+    {
+      "frames": [
+        {
+          "event": {
+            "TextDelta": "Let me look."
+          }
+        },
+        {
+          "event": {
+            "ToolCallStarted": {
+              "id": "c1",
+              "name": "shell",
+              "args": {
+                "command": "ls"
+              }
+            }
+          }
+        },
+        {
+          "event": {
+            "ReplyFiled": {
+              "text": "Let me look.",
+              "reasoning": "",
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "shell",
+                  "arguments": "{\"command\":\"ls\"}"
+                }
+              ],
+              "finish": "stop"
+            }
+          }
+        },
+        {
+          "event": {
+            "ToolCallFinished": {
+              "call_id": "c1",
+              "tool_name": "shell",
+              "output": "src\n",
+              "is_error": false
+            }
+          }
+        },
+        {
+          "event": {
+            "TextDelta": "One directory."
+          }
+        },
+        {
+          "event": {
+            "ReplyFiled": {
+              "text": "One directory.",
+              "reasoning": "",
+              "calls": [],
+              "finish": "stop"
+            }
+          }
+        },
+        {
+          "event": "TurnComplete"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "what is here?",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Let me look.\n\nOne directory.",
+        "complete"
+      ]
+    ]
+  }
+}

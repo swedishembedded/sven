@@ -1,0 +1,50 @@
+{
+  "description": "SYS-06: an interrupted outside effect waits for the person; it is never offered again by itself.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "run_progress",
+            "run": "r1",
+            "event": {
+              "event": "uncertain",
+              "step": "send",
+              "task": "send-email"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "summary": "Confirm whether send-email completed",
+    "attention": [
+      "uncertain:r1:send-email"
+    ],
+    "actions": [
+      {
+        "selection": {
+          "kind": "attention",
+          "id": "uncertain:r1:send-email"
+        },
+        "available": [
+          "resolve_done",
+          "resolve_redo",
+          "resolve_skip"
+        ]
+      }
+    ]
+  }
+}

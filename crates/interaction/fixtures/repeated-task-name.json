@@ -1,0 +1,107 @@
+{
+  "description": "SYS-19: a task name used again in a later run never takes the earlier run's state.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "test",
+            "primitive": "task"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "test",
+            "outcome": "completed"
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "run_ended",
+            "run": "r1",
+            "conclusion": "completed"
+          }
+        },
+        {
+          "seq": 5,
+          "body": {
+            "kind": "run_started",
+            "run": "r2",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 6,
+          "body": {
+            "kind": "step_started",
+            "run": "r2",
+            "step": "test",
+            "primitive": "task"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "summary": "Running test",
+    "entities": [
+      [
+        "loop_run",
+        "completed"
+      ],
+      [
+        "loop_run",
+        "running"
+      ]
+    ],
+    "actions": [
+      {
+        "selection": {
+          "kind": "step",
+          "key": {
+            "run": "r1",
+            "step": "test",
+            "attempt": 1
+          }
+        },
+        "unavailable": [
+          [
+            "steer",
+            "test attempt 1 has ended"
+          ]
+        ]
+      },
+      {
+        "selection": {
+          "kind": "step",
+          "key": {
+            "run": "r2",
+            "step": "test",
+            "attempt": 1
+          }
+        },
+        "available": [
+          "steer"
+        ]
+      }
+    ]
+  }
+}

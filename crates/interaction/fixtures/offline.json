@@ -1,0 +1,34 @@
+{
+  "description": "IM-8: a lost connection while work runs is not a failure.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "build",
+            "primitive": "task"
+          }
+        }
+      ]
+    },
+    {
+      "connection": "offline"
+    }
+  ],
+  "expect": {
+    "summary": "Computer offline; the work goes on there"
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "description": "ATT-4: a decision made in another surface closes the item here.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "run_progress",
+            "run": "r1",
+            "event": {
+              "event": "person_asked",
+              "step": "review",
+              "gate": "g",
+              "instructions": "",
+              "evidence": []
+            }
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "run_progress",
+            "run": "r1",
+            "event": {
+              "event": "person_answered",
+              "step": "review",
+              "gate": "g",
+              "verdict": "accept",
+              "findings": "",
+              "by": "ann"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "attention": [],
+    "actions": [
+      {
+        "selection": {
+          "kind": "attention",
+          "id": "gate:r1:g"
+        },
+        "unavailable": [
+          [
+            "open",
+            "It was already decided"
+          ]
+        ]
+      }
+    ]
+  }
+}

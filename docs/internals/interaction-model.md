@@ -1,0 +1,85 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+
+Swedish Embedded AB implements one consistent view of agent work across
+terminals, browsers and editors for its clients. If your team needs expertise
+in event-sourced agent interfaces then you can procure our services by sending
+an email to info@swedishembedded.com.
+-->
+
+# Interaction model
+
+`sven-interaction` is the one interpretation of a conversation that every
+surface draws ([ADR 0011](../adr/0011-one-interaction-model.md)). A surface
+feeds a `Model` the journal entries and the live frames of a conversation,
+draws the `Snapshot`, and asks the model what to show and what a person can
+do. It derives none of that itself.
+
+## Sources
+
+| `Source` | Entries come from | Used by |
+|---|---|---|
+| `Record` | the service that keeps the journal; frames only show what is still in flight | a client of a conversation a server keeps |
+| `Events` | the frames themselves, through the journal's own fold (`EventFold`) | a session that runs in this process |
+
+`Model::sent` shows a message the person sent from this surface. With
+`Events` it is the turn's message; with `Record` it shows at once and the
+recorded message of the same answer replaces it.
+
+## Frames and their place
+
+A frame is one session event of the live stream (`Frame`), with three
+optional fields that place it:
+
+| Field | Meaning |
+|---|---|
+| `answer_id` | the answer the event belongs to |
+| `part` | the reply of that answer, from 0: one reply per model request, ended by `ReplyFiled` |
+| `offset` | for a text or reasoning delta, the position of its first character in that reply's text or reasoning, in Unicode scalar values |
+
+A tool call is placed by its call id. `PartTracker` numbers frames by this
+rule; a host stamps frames with it before they leave, and the model applies
+it to a frame that arrives unstamped.
+
+## The rules every surface follows
+
+- An entry is applied once, by its sequence number; a repeated delivery
+  changes nothing.
+- A recorded reply replaces the streamed words of its reply; a later frame of
+  a recorded reply, or of an answer that ended (`turn_ended`), changes
+  nothing.
+- A delta that overlaps words already held adds only what is new; one past
+  the end means frames were lost, and the snapshot is marked `stale` until
+  the surface reads the entries again (`Model::refreshed`).
+- Messages are matched by their answer, never by their text: two equal
+  messages of two answers stay two, and a person's message always comes
+  before the answer it starts.
+- A step execution is named by its run, step, item and attempt, never by the
+  step's name alone.
+- A lost connection (`Model::connection`) never makes work fail.
+
+The test `tests/delivery.rs` delivers one conversation in five hundred
+orders, with repeated batches, and requires the snapshot of an unbroken
+delivery each time.
+
+## What the model answers
+
+| Function | Answers |
+|---|---|
+| `summary` | one short text for a status line or list row, and the state dimension by dimension: working, what waits for the person, the connection, the latest run's lifecycle and conclusion |
+| `entities` | the typed objects to show as cards (what waits for the person, the goal, the agent's task list, runs, agents, artifacts), each with a title, a summary, a state word and at most three primary actions |
+| `available_actions` | for a selection (the conversation, a message, a tool call, a run, a step execution, an item that waits), every action with whether it is available and, when not, why |
+| `resolve_destination` | where the composer's text goes: discussion, steering one step execution and attempt, a change of the plan, or, when the selected step ended, the reason and the valid choices |
+
+`Capabilities` says what the host and the service carry out; an action they
+cannot carry out is offered as unavailable with its reason, for example
+"This computer needs a newer version of sven to control a running loop".
+
+## Fixtures
+
+`crates/interaction/fixtures/` holds one JSON file per case: a record
+(entries, frames, the person's own messages, connection changes) and what
+every surface must show for it. `tests/fixtures.rs` runs them natively and
+also delivers every entry a second time; other clients run the same files
+through the WebAssembly build.

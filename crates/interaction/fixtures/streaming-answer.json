@@ -1,0 +1,53 @@
+{
+  "description": "While an answer streams, the summary says what the session does and steering is offered.",
+  "source": "events",
+  "steps": [
+    {
+      "sent": {
+        "answer": null,
+        "text": "hi"
+      }
+    },
+    {
+      "frames": [
+        {
+          "event": {
+            "ThinkingDelta": "hm"
+          }
+        },
+        {
+          "event": {
+            "TextDelta": "Wor"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "hi",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Wor",
+        "streaming"
+      ]
+    ],
+    "summary": "Writing",
+    "actions": [
+      {
+        "selection": {
+          "kind": "conversation"
+        },
+        "available": [
+          "discuss",
+          "steer",
+          "cancel"
+        ]
+      }
+    ]
+  }
+}

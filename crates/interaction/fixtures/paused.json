@@ -1,0 +1,65 @@
+{
+  "description": "A paused run says where it stopped and offers resume.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "plan",
+            "primitive": "task"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "plan",
+            "outcome": "completed"
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "run_ended",
+            "run": "r1",
+            "conclusion": "stopped",
+            "reason": "paused"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "summary": "Paused after plan",
+    "actions": [
+      {
+        "selection": {
+          "kind": "conversation"
+        },
+        "available": [
+          "resume"
+        ],
+        "unavailable": [
+          [
+            "pause",
+            "It is paused"
+          ]
+        ]
+      }
+    ]
+  }
+}

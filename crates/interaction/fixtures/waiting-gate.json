@@ -1,0 +1,74 @@
+{
+  "description": "A run waits at a person gate: the item waits in every surface with its decisions. The role that decides travels with it.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "review",
+            "primitive": "task"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "run_progress",
+            "run": "r1",
+            "event": {
+              "event": "person_asked",
+              "step": "review",
+              "gate": "approve-plan",
+              "instructions": "Check the plan",
+              "evidence": [
+                "plan.md"
+              ],
+              "role": "release-manager"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "summary": "Waiting for your review: approve-plan",
+    "attention": [
+      "gate:r1:approve-plan"
+    ],
+    "entities": [
+      [
+        "review",
+        "waiting"
+      ],
+      [
+        "loop_run",
+        "running"
+      ]
+    ],
+    "actions": [
+      {
+        "selection": {
+          "kind": "attention",
+          "id": "gate:r1:approve-plan"
+        },
+        "available": [
+          "approve",
+          "reject",
+          "block"
+        ]
+      }
+    ]
+  }
+}

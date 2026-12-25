@@ -79,6 +79,7 @@ sven-plan-model = "kernel"
 sven-tool-api = "kernel"
 
 # services
+sven-interaction = "services"
 sven-session-store = "services"
 sven-memory-sqlite = "services"
 sven-chunks = "services"

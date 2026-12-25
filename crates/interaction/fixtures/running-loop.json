@@ -1,0 +1,74 @@
+{
+  "description": "A running loop: the summary names the step, the run's controls are offered, and the composer steers the step's attempt.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "implement",
+            "primitive": "task"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "summary": "Running implement",
+    "entities": [
+      [
+        "loop_run",
+        "running"
+      ]
+    ],
+    "actions": [
+      {
+        "selection": {
+          "kind": "conversation"
+        },
+        "available": [
+          "change_plan",
+          "pause",
+          "cancel"
+        ],
+        "unavailable": [
+          [
+            "resume",
+            "It is running"
+          ]
+        ]
+      }
+    ],
+    "destination": [
+      {
+        "kind": "step",
+        "key": {
+          "run": "r1",
+          "step": "implement",
+          "attempt": 1
+        }
+      },
+      {
+        "kind": "steer",
+        "key": {
+          "run": "r1",
+          "step": "implement",
+          "attempt": 1
+        },
+        "label": "Steering implement"
+      }
+    ]
+  }
+}

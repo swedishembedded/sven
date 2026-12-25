@@ -1,0 +1,84 @@
+{
+  "description": "A step's second attempt is named with its number.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "build",
+            "primitive": "task",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "build",
+            "outcome": "retried",
+            "reason": "tests failed"
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "build",
+            "primitive": "task",
+            "attempt": 2
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "summary": "Running build, attempt 2",
+    "destination": [
+      {
+        "kind": "step",
+        "key": {
+          "run": "r1",
+          "step": "build",
+          "attempt": 1
+        }
+      },
+      {
+        "kind": "invalid",
+        "reason": "build attempt 1 has ended",
+        "offers": [
+          {
+            "kind": "steer",
+            "key": {
+              "run": "r1",
+              "step": "build",
+              "attempt": 2
+            },
+            "label": "Steering build, attempt 2"
+          },
+          {
+            "kind": "change_plan",
+            "run": "r1"
+          },
+          {
+            "kind": "discuss"
+          }
+        ]
+      }
+    ]
+  }
+}

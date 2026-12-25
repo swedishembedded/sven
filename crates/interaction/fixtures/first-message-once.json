@@ -1,0 +1,47 @@
+{
+  "description": "VER-3: the person's first message, shown at once, then relayed and recorded, is shown once.",
+  "source": "record",
+  "steps": [
+    {
+      "sent": {
+        "answer": "a1",
+        "text": "hi"
+      }
+    },
+    {
+      "frames": [
+        {
+          "event": {
+            "UserMessage": "hi"
+          },
+          "answer_id": "a1"
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "hi"
+            }
+          },
+          "answer": "a1"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "hi",
+        "complete"
+      ]
+    ]
+  }
+}

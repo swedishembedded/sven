@@ -1,0 +1,54 @@
+{
+  "description": "ACT-1: a host that cannot resolve does not offer it.",
+  "source": "record",
+  "capabilities": {
+    "steer": true,
+    "loops": true,
+    "resolve": false,
+    "goals": true,
+    "fork": true
+  },
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "run_progress",
+            "run": "r1",
+            "event": {
+              "event": "uncertain",
+              "step": "send",
+              "task": "send-email"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "actions": [
+      {
+        "selection": {
+          "kind": "attention",
+          "id": "uncertain:r1:send-email"
+        },
+        "unavailable": [
+          [
+            "resolve_redo",
+            "This computer needs a newer version of sven to resolve an interrupted operation"
+          ]
+        ]
+      }
+    ]
+  }
+}

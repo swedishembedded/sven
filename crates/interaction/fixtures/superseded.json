@@ -1,0 +1,80 @@
+{
+  "description": "A changed loop continues: the earlier run says it continued, never that it was cancelled.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "a",
+            "primitive": "task"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "a",
+            "outcome": "completed"
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "run_ended",
+            "run": "r1",
+            "conclusion": "superseded"
+          }
+        },
+        {
+          "seq": 5,
+          "body": {
+            "kind": "run_started",
+            "run": "r2",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 6,
+          "body": {
+            "kind": "run_continued",
+            "run": "r2",
+            "from_run": "r1",
+            "carried": [
+              {
+                "task": "a",
+                "digest": "x"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "entities": [
+      [
+        "loop_run",
+        "continued"
+      ],
+      [
+        "loop_run",
+        "running"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "description": "A local turn: the person's message and a streamed answer, folded by the journal's own fold.",
+  "source": "events",
+  "steps": [
+    {
+      "sent": {
+        "answer": null,
+        "text": "hi"
+      }
+    },
+    {
+      "frames": [
+        {
+          "event": {
+            "TextDelta": "Hel"
+          }
+        },
+        {
+          "event": {
+            "TextDelta": "lo"
+          }
+        },
+        {
+          "event": {
+            "ReplyFiled": {
+              "text": "Hello",
+              "reasoning": "",
+              "calls": [],
+              "finish": "stop"
+            }
+          }
+        },
+        {
+          "event": "TurnComplete"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "hi",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Hello",
+        "complete"
+      ]
+    ],
+    "summary": "Ready",
+    "entities": [],
+    "actions": [
+      {
+        "selection": {
+          "kind": "conversation"
+        },
+        "available": [
+          "discuss"
+        ],
+        "unavailable": [
+          [
+            "steer",
+            "Nothing is running to steer"
+          ]
+        ]
+      }
+    ]
+  }
+}
