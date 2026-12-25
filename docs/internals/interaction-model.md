@@ -72,6 +72,15 @@ delivery each time.
 | `available_actions` | for a selection (the conversation, a message, a tool call, a run, a step execution, an item that waits), every action with whether it is available and, when not, why |
 | `resolve_destination` | where the composer's text goes: discussion, steering one step execution and attempt, a change of the plan, or, when the selected step ended, the reason and the valid choices |
 
+A tool names typed objects beside its text with `ToolOutput::with_entities`
+(`sven_vocab::entity`: kind, id, title, summary, state, a service's label,
+fields, actions and a link, each bounded by a constant). The journal keeps
+them in the call's `tool_result`, and `entities` shows each as a card
+anchored to its message (`anchor`), with Open going to its link. A kind the
+model knows (`loop`, `loop_run`, `artifact`, `result`, `repository`,
+`code_changes`, `plan`) keeps its kind; any other is a `reference` card with
+the label its service gave it, never dropped.
+
 `Capabilities` says what the host and the service carry out; an action they
 cannot carry out is offered as unavailable with its reason, for example
 "This computer needs a newer version of sven to control a running loop".

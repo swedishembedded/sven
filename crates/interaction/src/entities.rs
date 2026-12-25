@@ -13,7 +13,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::actions::Action;
-use crate::snapshot::{AgentState, Attention, Conclusion, Lifecycle, Snapshot, StepStatus};
+use sven_vocab::EntityRef;
+
+use crate::snapshot::{AgentState, Attention, Conclusion, Lifecycle, Part, Snapshot, StepStatus};
 
 /// The kinds of entity (SL-SPEC-004 8.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +30,13 @@ pub enum EntityKind {
     Question,
     Review,
     Uncertain,
+    Loop,
+    Result,
+    Repository,
+    CodeChanges,
+    /// An object whose kind a client does not know: shown with its title,
+    /// the label its service gives it and its link (ENT-2, ENT-3).
+    Reference,
 }
 
 /// One entity, ready to be drawn as a card.
@@ -46,6 +55,13 @@ pub struct Entity {
     /// Its primary actions, at most three (VIS-2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<Action>,
+    /// The message the card belongs to, when it came from one (a tool's
+    /// result): a surface draws it there in the transcript.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<String>,
+    /// Where the object is: a URL or a path, which Open goes to (ENT-5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// The entities of `snapshot`, in the order a surface shows them: what waits
@@ -74,6 +90,8 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
             } else {
                 Vec::new()
             },
+            anchor: None,
+            link: None,
         });
     }
     if !snapshot.todos.is_empty() {
@@ -95,6 +113,8 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
                 .map(|(t, d)| ((if *d { "done" } else { "open" }).to_string(), t.clone()))
                 .collect(),
             actions: Vec::new(),
+            anchor: None,
+            link: None,
         });
     }
     for run in &snapshot.runs {
@@ -141,6 +161,8 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
                 Lifecycle::Paused => vec![Action::Resume, Action::ChangePlan, Action::Cancel],
                 Lifecycle::Ended => vec![Action::Open],
             },
+            anchor: None,
+            link: None,
         });
     }
     for agent in snapshot.agents.values() {
@@ -157,6 +179,8 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
             .to_string(),
             fields: Vec::new(),
             actions: vec![Action::Open],
+            anchor: None,
+            link: None,
         });
     }
     for artifact in &snapshot.artifacts {
@@ -178,9 +202,61 @@ pub fn entities(snapshot: &Snapshot) -> Vec<Entity> {
             .filter_map(|(k, v)| v.map(|v| (k.to_string(), v)))
             .collect(),
             actions: vec![Action::Open],
+            anchor: None,
+            link: None,
         });
     }
+    for message in &snapshot.messages {
+        for part in &message.parts {
+            if let Part::Tool(call) = part {
+                out.extend(call.entities.iter().map(|e| tool_entity(e, &message.key)));
+            }
+        }
+    }
     out
+}
+
+/// A card for an entity a tool result named.
+fn tool_entity(e: &EntityRef, anchor: &str) -> Entity {
+    let kind = match e.kind.as_str() {
+        "loop" => EntityKind::Loop,
+        "loop_run" => EntityKind::LoopRun,
+        "artifact" => EntityKind::Artifact,
+        "result" => EntityKind::Result,
+        "repository" => EntityKind::Repository,
+        "code_changes" => EntityKind::CodeChanges,
+        "plan" => EntityKind::Plan,
+        _ => EntityKind::Reference,
+    };
+    let summary = match (kind, e.label.is_empty()) {
+        (EntityKind::Reference, false) if e.summary.is_empty() => e.label.clone(),
+        (EntityKind::Reference, false) => format!("{}: {}", e.label, e.summary),
+        _ => e.summary.clone(),
+    };
+    let mut actions: Vec<Action> = e
+        .actions
+        .iter()
+        .filter_map(|a| serde_json::from_value(serde_json::Value::String(a.clone())).ok())
+        .collect();
+    if e.link.is_some() && !actions.contains(&Action::Open) {
+        actions.insert(0, Action::Open);
+    }
+    actions.truncate(3);
+    Entity {
+        kind,
+        id: format!("{}:{}", e.kind, e.id),
+        title: e.title.clone(),
+        summary,
+        state: e.state.clone(),
+        fields: e
+            .fields
+            .iter()
+            .map(|f| (f.label.clone(), f.value.clone()))
+            .collect(),
+        actions,
+        anchor: Some(anchor.to_string()),
+        link: e.link.clone(),
+    }
 }
 
 fn attention_entity(item: &Attention) -> Entity {
@@ -196,6 +272,8 @@ fn attention_entity(item: &Attention) -> Entity {
             state: "waiting".to_string(),
             fields: Vec::new(),
             actions: vec![Action::Approve, Action::Reject],
+            anchor: None,
+            link: None,
         },
         Attention::Question { questions, .. } => Entity {
             kind: EntityKind::Question,
@@ -213,6 +291,8 @@ fn attention_entity(item: &Attention) -> Entity {
                 .map(|q| ("Question".to_string(), q.clone()))
                 .collect(),
             actions: vec![Action::Answer],
+            anchor: None,
+            link: None,
         },
         Attention::Gate {
             gate,
@@ -232,6 +312,8 @@ fn attention_entity(item: &Attention) -> Entity {
                 .chain(evidence.iter().map(|e| ("Evidence".to_string(), e.clone())))
                 .collect(),
             actions: vec![Action::Approve, Action::Reject, Action::Block],
+            anchor: None,
+            link: None,
         },
         Attention::Uncertain { task, .. } => Entity {
             kind: EntityKind::Uncertain,
@@ -247,6 +329,8 @@ fn attention_entity(item: &Attention) -> Entity {
                 Action::ResolveRedo,
                 Action::ResolveSkip,
             ],
+            anchor: None,
+            link: None,
         },
     }
 }

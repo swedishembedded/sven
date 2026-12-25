@@ -27,6 +27,7 @@ mod compaction;
 mod conclusion;
 pub mod cost;
 pub mod data_url;
+pub mod entity;
 pub mod goal;
 pub mod harness;
 pub mod intent;
@@ -56,6 +57,7 @@ pub use artifact::{
 };
 pub use compaction::{CompactionRecord, CompactionStrategyUsed, RewriteRecord};
 pub use cost::Amount;
+pub use entity::{EntityField, EntityRef};
 pub use harness::{
     CarriedTask, GoalControl, HarnessEvent, PersonAnswer, PersonVerdict, PublishedFile, Resolution,
     GOAL_CONTROL_SIGNAL, PERSON_ANSWER_SIGNAL, RESOLVE_SIGNAL, SUPERSEDE_SIGNAL, UNCERTAIN_SIGNAL,
@@ -331,6 +333,14 @@ impl ToolOutput {
     #[must_use]
     pub fn with_failure(mut self, origin: FailureOrigin) -> Self {
         self.record.get_or_insert_with(Box::default).failure = Some(origin);
+        self
+    }
+
+    /// Names typed objects the result is about (a loop, a run, a result),
+    /// which clients show as cards; bounded by [`entity::bounded`].
+    #[must_use]
+    pub fn with_entities(mut self, entities: Vec<EntityRef>) -> Self {
+        self.record.get_or_insert_with(Box::default).entities = entity::bounded(entities);
         self
     }
 

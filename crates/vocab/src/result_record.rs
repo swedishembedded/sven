@@ -36,6 +36,10 @@ pub struct ResultRecord {
     /// error, a refused permission are the task's, and set nothing).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<FailureOrigin>,
+    /// Typed objects the result names, for clients to show as cards
+    /// ([`crate::entity`]); within its bounds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entities: Vec<crate::EntityRef>,
 }
 
 /// Where a failed tool result's failure comes from, when it is not the
@@ -57,7 +61,10 @@ impl ResultRecord {
     /// Whether there is nothing to record.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.cut.is_none() && self.file.is_none() && self.failure.is_none()
+        self.cut.is_none()
+            && self.file.is_none()
+            && self.failure.is_none()
+            && self.entities.is_empty()
     }
 }
 

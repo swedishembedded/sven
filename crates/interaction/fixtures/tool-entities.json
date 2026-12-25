@@ -1,0 +1,81 @@
+{
+  "description": "ENT-1, ENT-2: a tool's result names a loop and an object of a kind the client does not know; both are cards at the message, the unknown one as a reference with its service's label.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "which loops?"
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_call",
+            "call_id": "c1",
+            "tool": "loops",
+            "arguments": {
+              "form": "inline",
+              "text": "{}"
+            }
+          }
+        },
+        {
+          "seq": 3,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_result",
+            "call_id": "c1",
+            "tool": "loops",
+            "is_error": false,
+            "output": {
+              "form": "inline",
+              "text": "2 found"
+            },
+            "entities": [
+              {
+                "kind": "loop",
+                "id": "l1",
+                "title": "Code review",
+                "summary": "6 steps",
+                "link": "https://example.test/loops/l1",
+                "actions": [
+                  "open",
+                  "inspect"
+                ]
+              },
+              {
+                "kind": "opportunity",
+                "id": "o9",
+                "title": "Acme gateway",
+                "label": "Opportunity",
+                "state": "open"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "entities": [
+      [
+        "loop",
+        ""
+      ],
+      [
+        "reference",
+        "open"
+      ]
+    ]
+  }
+}

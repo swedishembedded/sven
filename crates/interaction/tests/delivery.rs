@@ -139,6 +139,7 @@ fn conversation() -> Vec<(Vec<Entry>, Vec<Frame>)> {
                     cut: None,
                     file: None,
                     failure: None,
+                    entities: Vec::new(),
                 },
             )],
             vec![

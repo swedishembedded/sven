@@ -581,3 +581,40 @@ fn the_end_of_a_turn_and_a_change_of_model_or_mode_are_entries() {
         ]
     );
 }
+
+#[test]
+fn the_objects_a_result_names_are_kept_with_it() {
+    use sven_vocab::{EntityRef, ResultRecord};
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    let entity = EntityRef {
+        kind: "loop".into(),
+        id: "l1".into(),
+        title: "Code review".into(),
+        summary: String::new(),
+        state: String::new(),
+        label: String::new(),
+        fields: Vec::new(),
+        actions: Vec::new(),
+        link: None,
+    };
+    journal
+        .record_event(&SessionEvent::ResultShown {
+            call_id: "c1".into(),
+            is_error: false,
+            shown: "1 loop".into(),
+            raw: None,
+            record: Some(Box::new(ResultRecord {
+                entities: vec![entity.clone()],
+                ..ResultRecord::default()
+            })),
+        })
+        .unwrap();
+    journal.record_event(&finished("c1", "1 loop")).unwrap();
+    drop(journal);
+    let entries = read(dir.path(), CONVERSATION).unwrap();
+    let Body::ToolResult { entities, .. } = &entries[0].body else {
+        panic!("{:?}", entries[0].body)
+    };
+    assert_eq!(entities, &vec![entity]);
+}

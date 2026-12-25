@@ -257,6 +257,9 @@ pub enum Body {
         /// journal flags it for diagnosis.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         failure: Option<FailureOrigin>,
+        /// Typed objects the result names (`sven_vocab::entity`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entities: Vec<sven_vocab::EntityRef>,
     },
     /// A call waits for a person's approval.
     ApprovalAsked {

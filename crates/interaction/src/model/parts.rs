@@ -156,6 +156,7 @@ pub(super) fn tool_part<'m>(
             status: ToolStatus::Running,
             output: None,
             progress: None,
+            entities: Vec::new(),
         }));
         message.parts.len() - 1
     });

@@ -184,6 +184,7 @@ impl EventFold {
                 cut: None,
                 file: None,
                 failure: None,
+                entities: Vec::new(),
             }],
             SubagentUpdate::Finished { final_text } => {
                 let said = said(turn, final_text);
@@ -292,6 +293,7 @@ impl EventFold {
                     cut: record.cut,
                     file: record.file,
                     failure: record.failure.filter(|_| *is_error),
+                    entities: record.entities,
                 }]
             }
             SessionEvent::Question {

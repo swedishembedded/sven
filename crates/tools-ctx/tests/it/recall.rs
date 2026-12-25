@@ -45,6 +45,7 @@ fn result_with(
         cut,
         file,
         failure: None,
+        entities: Vec::new(),
     }
 }
 

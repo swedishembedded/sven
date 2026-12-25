@@ -100,6 +100,9 @@ pub struct ToolCall {
     /// The latest progress the running tool reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<String>,
+    /// Typed objects the result names (ENT-1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entities: Vec<sven_vocab::EntityRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

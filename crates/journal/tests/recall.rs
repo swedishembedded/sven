@@ -91,6 +91,7 @@ fn a_result_keeps_what_its_tool_cut_and_the_file_version_it_read() {
             modified_ms: Some(7),
         }),
         failure: None,
+        entities: Vec::new(),
     };
     journal.record_event(&call("k1", "shell")).unwrap();
     journal

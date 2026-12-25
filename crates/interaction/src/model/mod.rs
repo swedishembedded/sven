@@ -284,9 +284,11 @@ impl Model {
                 call_id,
                 is_error,
                 output,
+                entities,
                 ..
             } => {
                 if let Some(call) = self.find_call(call_id) {
+                    call.entities.clone_from(entities);
                     call.status = if *is_error {
                         ToolStatus::Failed
                     } else {
