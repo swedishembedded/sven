@@ -49,6 +49,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<F4>` | ✓ | ✓ | `cycle_mode` | switch the agent mode |
 | `C-t` | ✓ | ✓ | `open_pager` | open the conversation in the viewer |
 | `C-r` | ✓ | ✓ | `open_library` | open the session library |
+| `C-p` | ✓ | ✓ | `open_palette` | the command palette: every action, command and view |
 | `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
 | `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 
@@ -100,6 +101,8 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `<Space> p` | ✓ |  | `open_palette` | the command palette |
+| `<Space> r` | ✓ |  | `open_library` | the session library |
 | `i` | ✓ |  | `focus_input` | write in the input box |
 | `a` | ✓ |  | `focus_input` | write in the input box |
 | `<Esc>` |  | ✓ | `focus_input` | write in the input box |
@@ -314,3 +317,13 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<BackTab>` | ✓ | ✓ | `modal_toggle` | the other button |
 | `<Enter>` | ✓ | ✓ | `modal_confirm` | press the focused button |
 | `<Space>` | ✓ | ✓ | `modal_confirm` | press the focused button |
+
+## palette
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `modal_cancel` | close |
+| `<Enter>` | ✓ | ✓ | `modal_confirm` | run the highlighted entry |
+| `<Up>` | ✓ | ✓ | `modal_up` | the previous entry |
+| `<Down>` | ✓ | ✓ | `modal_down` | the next entry |
+| `<BS>` | ✓ | ✓ | `input_backspace` | delete a character of the filter |

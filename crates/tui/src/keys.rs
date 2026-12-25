@@ -13,6 +13,9 @@ pub enum Action {
     LeaveInsert,
     /// Open the session library.
     OpenLibrary,
+    /// Open the command palette: every action, command and view, filtered
+    /// by typing.
+    OpenPalette,
     /// Navigate to the pane above the current one (Ctrl+w k).
     NavUp,
     /// Navigate to the pane below the current one (Ctrl+w j).

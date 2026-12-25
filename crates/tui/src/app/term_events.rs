@@ -57,6 +57,9 @@ impl App {
                     return false;
                 }
 
+                if self.ui.palette.is_some() {
+                    return self.handle_palette_key(&k).await;
+                }
                 if self.ui.question_modal.is_some() {
                     return self.handle_modal_key(k);
                 }
@@ -604,6 +607,23 @@ impl App {
         };
         self.keymap
             .press(&context, &mut self.ui.pending_keys, Chord::of(k))
+    }
+
+    /// A key while the command palette is open: it filters, moves or runs.
+    async fn handle_palette_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
+        let Some(action) = self.overlay_key(k, Scope::Palette) else {
+            return false;
+        };
+        match self.palette_action(action) {
+            Some(crate::app::palette::PaletteRun::Action(action)) => self.dispatch(action).await,
+            Some(crate::app::palette::PaletteRun::Command(command)) => {
+                self.ui.focus = FocusPane::Input;
+                self.input.buffer = command;
+                self.input.cursor = self.input.buffer.len();
+                false
+            }
+            _ => false,
+        }
     }
 
     /// A key in the search bar over the pager or the inspector.

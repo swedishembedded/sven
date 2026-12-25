@@ -1,0 +1,199 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements discoverable, keyboard-driven tools for
+// engineers for its clients. If your team needs expertise in terminal
+// interfaces then you can procure our services by sending an email to
+// info@swedishembedded.com.
+//! The command palette (SL-SPEC-004 TUI-12): every action of the pane in
+//! focus and the global ones with its key, every slash command, and what
+//! the person can do to the conversation now, with the reason when not.
+//! Typing filters it.
+
+use sven_interaction::actions::{Action as Do, Capabilities, Selection};
+
+use super::App;
+use crate::commands::completion::fuzzy_score;
+use crate::keymap::Scope;
+use crate::keys::Action;
+pub(crate) use crate::ui::palette::{PaletteEntry, PaletteRun};
+
+/// The palette while it is open.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PaletteState {
+    pub filter: String,
+    pub selected: usize,
+}
+
+/// What the terminal itself carries out of the model's actions: it steers
+/// and stops its own agent and controls the goal; loop commands do not
+/// reach a loop from here.
+pub(crate) const TERMINAL_CAPABILITIES: Capabilities = Capabilities {
+    steer: true,
+    loops: false,
+    resolve: false,
+    goals: true,
+    fork: true,
+};
+
+impl App {
+    /// Every entry, before the filter.
+    pub(crate) fn palette_entries(&self) -> Vec<PaletteEntry> {
+        let pane = self.key_context().pane;
+        let mut out: Vec<PaletteEntry> = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        for scope in [pane, Scope::Global] {
+            for (keys, help) in self.keymap.in_scope(scope) {
+                if seen.contains(&help) {
+                    continue;
+                }
+                seen.push(help.clone());
+                if let Some(action) = self.keymap.action_for(scope, &keys) {
+                    out.push(PaletteEntry {
+                        label: help,
+                        detail: keys,
+                        run: PaletteRun::Action(action),
+                    });
+                }
+            }
+        }
+        if let Some(snapshot) = self.active_snapshot() {
+            for a in sven_interaction::available_actions(
+                snapshot,
+                &Selection::Conversation,
+                TERMINAL_CAPABILITIES,
+            ) {
+                let (label, run) = match a.action {
+                    Do::Steer => (
+                        "Steer the running answer",
+                        PaletteRun::Action(Action::FocusInput),
+                    ),
+                    Do::Cancel => ("Stop the agent", PaletteRun::Action(Action::InterruptAgent)),
+                    Do::ChangeGoal => ("Change the goal", PaletteRun::Command("/goal ".into())),
+                    Do::ClearGoal => ("Clear the goal", PaletteRun::Command("/goal clear".into())),
+                    Do::Pause => ("Pause the loop", PaletteRun::Unavailable),
+                    Do::Resume => ("Resume the loop", PaletteRun::Unavailable),
+                    Do::ChangePlan => ("Change the loop's plan", PaletteRun::Unavailable),
+                    _ => continue,
+                };
+                match (a.available, a.reason) {
+                    (true, _) => out.push(PaletteEntry {
+                        label: label.into(),
+                        detail: String::new(),
+                        run,
+                    }),
+                    (false, Some(reason)) => out.push(PaletteEntry {
+                        label: label.into(),
+                        detail: reason,
+                        run: PaletteRun::Unavailable,
+                    }),
+                    (false, None) => {}
+                }
+            }
+        }
+        let mut commands: Vec<(String, String)> = self
+            .command_registry
+            .iter()
+            .map(|c| (c.name().to_string(), c.description().to_string()))
+            .collect();
+        commands.sort();
+        for (name, description) in commands {
+            out.push(PaletteEntry {
+                label: description,
+                detail: format!("/{name}"),
+                run: PaletteRun::Command(format!("/{name} ")),
+            });
+        }
+        out
+    }
+
+    /// The entries the filter keeps, best match first.
+    pub(crate) fn palette_shown(&self) -> Vec<PaletteEntry> {
+        let Some(state) = &self.ui.palette else {
+            return Vec::new();
+        };
+        if state.filter.is_empty() {
+            return self.palette_entries();
+        }
+        let mut scored: Vec<(usize, PaletteEntry)> = self
+            .palette_entries()
+            .into_iter()
+            .filter_map(|e| {
+                // Label and keys or command are scored apart: one string
+                // would let the label's letters win over a command's name.
+                let score = fuzzy_score(&state.filter, &e.label)
+                    .max(fuzzy_score(&state.filter, &e.detail))?;
+                Some((score, e))
+            })
+            .collect();
+        scored.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
+        scored.into_iter().map(|(_, e)| e).collect()
+    }
+
+    pub(crate) fn open_palette(&mut self) {
+        self.ui.palette = Some(PaletteState::default());
+    }
+
+    /// A key map action while the palette is open; `Some` is an action to
+    /// run once it closed.
+    pub(crate) fn palette_action(&mut self, action: Action) -> Option<PaletteRun> {
+        let count = self.palette_shown().len();
+        let state = self.ui.palette.as_mut()?;
+        match action {
+            Action::ModalCancel => self.ui.palette = None,
+            Action::ModalUp => state.selected = state.selected.saturating_sub(1),
+            Action::ModalDown => state.selected = (state.selected + 1).min(count.saturating_sub(1)),
+            Action::InputChar(c) => {
+                state.filter.push(c);
+                state.selected = 0;
+            }
+            Action::InputBackspace => {
+                state.filter.pop();
+                state.selected = 0;
+            }
+            Action::ModalConfirm => {
+                let selected = state.selected;
+                let entry = self.palette_shown().into_iter().nth(selected)?;
+                if entry.run == PaletteRun::Unavailable {
+                    return None;
+                }
+                self.ui.palette = None;
+                return Some(entry.run);
+            }
+            _ => {}
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// TUI-12: the palette lists actions with their keys and commands, and
+    /// typing filters it to the best match first.
+    #[test]
+    fn the_palette_lists_and_filters_what_can_be_done() {
+        let (mut app, _rx) = App::for_testing();
+        app.open_palette();
+        let all = app.palette_shown();
+        assert!(all
+            .iter()
+            .any(|e| e.detail == "<Enter>" && e.run == PaletteRun::Action(Action::Submit)));
+        assert!(all.iter().any(|e| e.detail == "/resume"));
+        for c in "resume".chars() {
+            app.palette_action(Action::InputChar(c));
+        }
+        let first = app.palette_shown().into_iter().next().expect("a match");
+        assert_eq!(first.detail, "/resume");
+        assert_eq!(
+            app.palette_action(Action::ModalConfirm),
+            Some(PaletteRun::Command("/resume ".into()))
+        );
+        assert!(
+            app.ui.palette.is_none(),
+            "running an entry closes the palette"
+        );
+    }
+}

@@ -58,6 +58,7 @@ macro_rules! named {
 }
 
 named! {
+    OpenPalette => "open_palette",
     PagerClose => "pager_close",
     PagerCopy => "pager_copy",
     PagerLineDown => "pager_line_down",

@@ -27,6 +27,7 @@ pub(crate) mod input_state;
 pub(crate) mod layout_cache;
 pub(crate) mod nvim_state;
 pub(crate) mod oversight;
+pub(crate) mod palette;
 pub(crate) mod queue_state;
 pub(crate) mod render;
 pub(crate) mod run;

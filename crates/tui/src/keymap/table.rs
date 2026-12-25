@@ -13,7 +13,7 @@ use crate::keys::Action;
 
 use Only::{Both, Cua, Vim};
 use Scope::{
-    Activity, Chat, Completion, Confirm, Edit, Global, Input, Pager, Picker, Question,
+    Activity, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette, Picker, Question,
     QuestionText, Queue, Search,
 };
 
@@ -42,6 +42,7 @@ pub const ROWS: &[Row] = rows! {
     Global "<F4>" CycleMode Both "switch the agent mode";
     Global "C-t" OpenPager Both "open the conversation in the viewer";
     Global "C-r" OpenLibrary Both "open the session library";
+    Global "C-p" OpenPalette Both "the command palette: every action, command and view";
     Global "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
     Global "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
 
@@ -84,6 +85,8 @@ pub const ROWS: &[Row] = rows! {
     Completion "<BackTab>" CompletionPrev Both "the previous completion";
 
     // The conversation: normal mode in the vim profile.
+    Chat "<Space> p" OpenPalette Vim "the command palette";
+    Chat "<Space> r" OpenLibrary Vim "the session library";
     Chat "i" FocusInput Vim "write in the input box";
     Chat "a" FocusInput Vim "write in the input box";
     Chat "<Esc>" FocusInput Cua "write in the input box";
@@ -271,4 +274,11 @@ pub const ROWS: &[Row] = rows! {
     Confirm "<BackTab>" ModalToggle Both "the other button";
     Confirm "<Enter>" ModalConfirm Both "press the focused button";
     Confirm "<Space>" ModalConfirm Both "press the focused button";
+
+    // The command palette.
+    Palette "<Esc>" ModalCancel Both "close";
+    Palette "<Enter>" ModalConfirm Both "run the highlighted entry";
+    Palette "<Up>" ModalUp Both "the previous entry";
+    Palette "<Down>" ModalDown Both "the next entry";
+    Palette "<BS>" InputBackspace Both "delete a character of the filter";
 };

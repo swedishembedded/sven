@@ -42,6 +42,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `Space`), `g g` goes to the top (was `g`), and the search bar types `n` (its matches are `↓` and `↑`). `Ctrl+C`
   stops the agent from the conversation too, and `Ctrl+R` opens the session library. The help overlay, the chat
   shortcuts and the `Ctrl+W` hint are drawn from the map.
+- `Ctrl+P` (and `Space p` in the conversation) opens a command palette: the focused pane's and the global actions
+  with their keys, every slash command, and what can be done to the conversation now, with the reason when not.
 
 ### Removed
 

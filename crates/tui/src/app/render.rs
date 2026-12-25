@@ -372,6 +372,20 @@ impl App {
             );
         }
 
+        // ── Command palette ───────────────────────────────────────────────────
+        if let Some(state) = &self.ui.palette {
+            let entries = self.palette_shown();
+            frame.render_widget(
+                crate::ui::palette::PaletteOverlay {
+                    filter: &state.filter,
+                    entries: &entries,
+                    selected: state.selected,
+                    ascii,
+                },
+                frame.area(),
+            );
+        }
+
         // ── Question modal ────────────────────────────────────────────────────
         if let Some(modal) = &self.ui.question_modal {
             let result = QuestionModalView {

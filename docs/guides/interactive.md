@@ -76,6 +76,12 @@ the default profile, `vim`, gives the panes vim's normal mode (`i` or `a`
 writes in the input box, `Esc` leaves it with its text kept), and the `cua`
 profile gives the common desktop keys instead (`tui.keys.profile`).
 
+Press `Ctrl+P` (or `Space p` in the chat pane) for the command palette: it
+lists the actions of the pane in focus and the global ones with their keys,
+every slash command, and what you can do to the conversation now, with the
+reason when you cannot. Type to filter, `Enter` runs the entry or puts its
+command in the input box, `Esc` closes it.
+
 ---
 
 ### Focus and pane switching

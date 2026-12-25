@@ -22,6 +22,7 @@ pub(crate) mod input_pane;
 pub(crate) mod inspector;
 mod link_block;
 pub(crate) mod modals;
+pub(crate) mod palette;
 pub(crate) mod queue_panel;
 pub(crate) mod search_bar;
 pub(crate) mod session_picker;

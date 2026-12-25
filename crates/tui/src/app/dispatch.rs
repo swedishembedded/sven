@@ -117,6 +117,7 @@ impl App {
                 self.ui.focus = FocusPane::Chat;
             }
             Action::OpenLibrary => self.open_session_picker(),
+            Action::OpenPalette => self.open_palette(),
             Action::NavUp => self.focus_neighbour_pane(false),
             Action::NavDown => self.focus_neighbour_pane(true),
             Action::FocusActivity => self.focus_activity(),

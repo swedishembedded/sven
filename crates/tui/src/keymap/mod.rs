@@ -92,10 +92,12 @@ pub enum Scope {
     QuestionText,
     /// A confirmation.
     Confirm,
+    /// The command palette.
+    Palette,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 13] = [
+    pub const ALL: [Scope; 14] = [
         Scope::Global,
         Scope::Input,
         Scope::Completion,
@@ -109,6 +111,7 @@ impl Scope {
         Scope::Question,
         Scope::QuestionText,
         Scope::Confirm,
+        Scope::Palette,
     ];
 
     /// The scope as configuration and the reference name it.
@@ -128,6 +131,7 @@ impl Scope {
             Self::Question => "question",
             Self::QuestionText => "question_text",
             Self::Confirm => "confirm",
+            Self::Palette => "palette",
         }
     }
 
@@ -160,6 +164,7 @@ pub const CONTEXTS: &[&[Scope]] = &[
     &[Scope::Question],
     &[Scope::QuestionText],
     &[Scope::Confirm],
+    &[Scope::Palette],
 ];
 
 /// What the key press lands on.
@@ -186,6 +191,7 @@ impl KeyContext {
             Some(Scope::Question) => return &[Scope::Question],
             Some(Scope::QuestionText) => return &[Scope::QuestionText],
             Some(Scope::Confirm) => return &[Scope::Confirm],
+            Some(Scope::Palette) => return &[Scope::Palette],
             _ => {}
         }
         if self.picking {
@@ -356,9 +362,11 @@ impl Keymap {
                 pending.clear();
                 let c = next.printable().filter(|_| !dropped)?;
                 match scopes[0] {
-                    Scope::Input | Scope::Completion | Scope::Edit | Scope::QuestionText => {
-                        Some(Action::InputChar(c))
-                    }
+                    Scope::Input
+                    | Scope::Completion
+                    | Scope::Edit
+                    | Scope::QuestionText
+                    | Scope::Palette => Some(Action::InputChar(c)),
                     Scope::Search => Some(Action::SearchInput(c)),
                     _ => None,
                 }
@@ -404,6 +412,16 @@ impl Keymap {
             })
             .map(|b| (show(&b.keys[pending.len()..]), b.help.clone()))
             .collect()
+    }
+
+    /// The action the written key sequence raises in `scope`.
+    #[must_use]
+    pub fn action_for(&self, scope: Scope, written: &str) -> Option<Action> {
+        let keys = parse_keys(written).ok()?;
+        self.bindings
+            .iter()
+            .find(|b| b.scope == scope && b.keys == keys)
+            .map(|b| b.action.clone())
     }
 
     /// The first key sequence that raises `action` in `scope`, as written.
