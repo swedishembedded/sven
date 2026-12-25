@@ -300,6 +300,10 @@ sven-vocab       = { path = "crates/vocab" }
 sven-model-mock  = { path = "crates/model-mock" }
 tokio            = { workspace = true }
 tempfile         = { workspace = true }
+# The pseudo-terminal test (tests/tui_pty.rs): portable-pty is already a
+# workspace dependency; vt100 (MIT, maintained) reads its screen.
+portable-pty     = "0.9.0"
+vt100            = "0.16.2"
 
 # ── Debian package metadata ──────────────────────────────────────────────────
 # Used by `cargo deb` (cargo-deb crate) and mirrored by scripts/build-deb.sh.
