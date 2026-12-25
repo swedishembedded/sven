@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [9.2.0] - 2026-12-25
+
 ### Compatibility
 
 This minor release breaks what a server or client released for 9.1.x may still do (see Removed):

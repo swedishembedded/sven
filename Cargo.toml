@@ -107,7 +107,7 @@ exclude = ["third_party/rmcp"]
 # so every ATIF trajectory sven writes carries the real release version with
 # no runtime plumbing required.
 [workspace.package]
-version = "9.1.1"
+version = "9.2.0"
 
 [workspace.dependencies]
 libc         = "0.2"
