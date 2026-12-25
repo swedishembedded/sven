@@ -96,6 +96,9 @@ pub enum ImmediateAction {
     /// itself (`sven_session_store::list_all_sessions`), keeping this crate
     /// free of a session-store dependency.
     OpenSessionPicker,
+    /// `/model` without an argument: open the model picker, the menu of every
+    /// model the person can use (SL-SPEC-004 TUI-24).
+    OpenModelPicker,
     OpenInspector {
         kind: InspectorKind,
     },

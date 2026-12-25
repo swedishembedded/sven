@@ -339,6 +339,21 @@ impl App {
         line.starts_with('/') || self.input.buffer.starts_with('/')
     }
 
+    /// `/model` alone: the input box gets `/model ` and its menu of every
+    /// model the person can use opens (TUI-24). With nothing listed yet a
+    /// toast says so; listings land in the background and the menu fills.
+    pub(crate) fn open_model_picker(&mut self) {
+        self.ui.focus = FocusPane::Input;
+        self.input.buffer = "/model ".to_string();
+        self.input.cursor = self.input.buffer.len();
+        self.update_completion_overlay();
+        if self.ui.completion.is_none() {
+            self.ui.push_toast(crate::ui::toast::Toast::info(
+                "No model listed yet: the providers are being asked",
+            ));
+        }
+    }
+
     pub(crate) fn update_completion_overlay(&mut self) {
         let (_, cmd_line) = self.command_line_at_cursor();
         let parse_source = if cmd_line.starts_with('/') {

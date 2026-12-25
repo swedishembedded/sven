@@ -10,7 +10,7 @@ use std::time::Instant;
 use sven_model::catalog;
 
 use super::model_menu;
-use crate::{CommandContext, CommandResult, CompletionItem, SlashCommand};
+use crate::{CommandContext, CommandResult, CompletionItem, ImmediateAction, SlashCommand};
 
 /// Ask every source to list its models again in the background, at most once
 /// a minute each (`model_menu::request_refreshes`); it needs a runtime.
@@ -86,7 +86,10 @@ impl SlashCommand for ModelCommand {
     fn execute(&self, args: Vec<String>) -> CommandResult {
         let model = args.into_iter().next().unwrap_or_default();
         if model.is_empty() {
-            return CommandResult::default();
+            return CommandResult {
+                immediate_action: Some(ImmediateAction::OpenModelPicker),
+                ..Default::default()
+            };
         }
         CommandResult {
             model_override: Some(model),
@@ -134,15 +137,16 @@ mod tests {
         );
     }
 
+    /// SL-SPEC-004 TUI-24: `/model` without an argument opens the picker.
     #[test]
-    fn execute_empty_arg_list_returns_no_override() {
-        let result = ModelCommand.execute(vec![]);
-        assert!(result.model_override.is_none());
-    }
-
-    #[test]
-    fn execute_empty_string_arg_returns_no_override() {
-        let result = ModelCommand.execute(vec!["".into()]);
-        assert!(result.model_override.is_none());
+    fn a_bare_model_command_opens_the_picker() {
+        for args in [vec![], vec![String::new()]] {
+            let result = ModelCommand.execute(args);
+            assert!(result.model_override.is_none());
+            assert!(matches!(
+                result.immediate_action,
+                Some(ImmediateAction::OpenModelPicker)
+            ));
+        }
     }
 }

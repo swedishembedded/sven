@@ -191,6 +191,7 @@ impl App {
                     .push_toast(crate::ui::toast::Toast::info("Skills refreshed"));
             }
             ImmediateAction::OpenSessionPicker => self.open_session_picker(),
+            ImmediateAction::OpenModelPicker => self.open_model_picker(),
             ImmediateAction::Goal(command) => self.goal_command(command).await,
             ImmediateAction::ShowGoal => self.show_goal(),
             ImmediateAction::Report { note } => self.report(note).await,

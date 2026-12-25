@@ -44,6 +44,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   shortcuts and the `Ctrl+W` hint are drawn from the map.
 - `Ctrl+P` (and `Space p` in the conversation) opens a command palette: the focused pane's and the global actions
   with their keys, every slash command, and what can be done to the conversation now, with the reason when not.
+- `/model` without an argument opens the model menu, and each row says whether the model runs `local` or `remote`
+  and what it takes besides text (`image`, `audio`). It used to do nothing.
 
 ### Removed
 

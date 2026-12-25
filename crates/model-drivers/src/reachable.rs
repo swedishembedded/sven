@@ -35,6 +35,15 @@ const LOCAL_TIMEOUT: Duration = Duration::from_secs(2);
 /// Local servers asked even when nothing names them, by driver id.
 pub const LOCAL_DRIVERS: [&str; 4] = ["brain", "ollama", "vllm", "lmstudio"];
 
+/// Whether models reached through `cfg` run on this machine or a private
+/// network: a local server's driver, or a base address that is local. Read
+/// from the configuration only, so a menu can say it without probing.
+#[must_use]
+pub fn runs_locally(cfg: &ModelConfig) -> bool {
+    LOCAL_DRIVERS.contains(&cfg.provider.as_str())
+        || cfg.base_url.as_deref().is_some_and(is_local_endpoint)
+}
+
 /// One model that can be used now.
 #[derive(Clone, Debug, Serialize)]
 pub struct ReachableModel {

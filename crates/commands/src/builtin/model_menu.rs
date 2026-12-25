@@ -29,8 +29,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use sven_model::catalog::InputModality;
 use sven_model::catalog::{ModelCatalogEntry, Pricing};
-use sven_model_drivers::reachable::LOCAL_DRIVERS;
+use sven_model_drivers::reachable::{runs_locally, LOCAL_DRIVERS};
 use sven_model_drivers::{ModelConfig, ProviderEntry, Providers};
 
 use crate::completion::{fuzzy_score, CompletionItem, Light};
@@ -104,6 +105,10 @@ pub(crate) struct Row {
     pricing: Option<Pricing>,
     light: Option<Light>,
     current: bool,
+    /// Runs on this machine or a private network (TUI-24).
+    local: bool,
+    /// What it takes besides text: `image`, `audio`.
+    takes: Vec<&'static str>,
 }
 
 /// The maker of a served model: the id's part before `/`, shown as the served
@@ -182,6 +187,16 @@ pub(crate) fn rows(
                     }
                 }),
                 current: (source.driver.as_str(), entry.id.as_str()) == current,
+                local: runs_locally(&source.config),
+                takes: entry
+                    .input_modalities
+                    .iter()
+                    .filter_map(|m| match m {
+                        InputModality::Image => Some("image"),
+                        InputModality::Audio => Some("audio"),
+                        _ => None,
+                    })
+                    .collect(),
             });
         }
     }
@@ -196,6 +211,8 @@ pub(crate) fn rows(
             pricing: None,
             light: None,
             current: true,
+            local: LOCAL_DRIVERS.contains(&current.0),
+            takes: Vec::new(),
         });
     }
     rows
@@ -239,6 +256,8 @@ impl Row {
                 .map(|n| format!("{} ctx", context_label(n))),
         );
         cells.extend(self.pricing.as_ref().map(price_label));
+        cells.push(if self.local { "local" } else { "remote" }.to_string());
+        cells.extend(self.takes.iter().map(ToString::to_string));
         format!(
             "{} {}",
             if self.current { '*' } else { ' ' },
@@ -420,10 +439,10 @@ mod tests {
         };
         assert_eq!(
             label("hosted/deepseek/v4-flash"),
-            "  hosted | V4 Flash | DeepSeek | 131k ctx | $0.14 / $0.42"
+            "  hosted | V4 Flash | DeepSeek | 131k ctx | $0.14 / $0.42 | remote"
         );
         assert!(
-            label("lan/llama3:8b").ends_with("| llama3:8b"),
+            label("lan/llama3:8b").ends_with("| llama3:8b | remote"),
             "{}",
             label("lan/llama3:8b")
         );
@@ -431,6 +450,33 @@ mod tests {
         assert!(
             label("hosted/zeta").starts_with('*'),
             "the current model is marked"
+        );
+    }
+
+    /// SL-SPEC-004 TUI-24: each row says whether the model runs on a local
+    /// endpoint or a remote one, and what it takes besides text.
+    #[test]
+    fn rows_say_local_or_remote_and_what_the_model_takes() {
+        let mut catalog = catalog_of_two_providers();
+        catalog.push(ModelCatalogEntry {
+            input_modalities: vec![catalog::InputModality::Text, catalog::InputModality::Image],
+            ..ModelCatalogEntry::bare("brain", "qwen-vl")
+        });
+        let sources = [Source::driver("brain"), Source::driver("hosted")];
+        let found = items(rows(&sources, &catalog, ("hosted", "zeta")), "");
+        let label = |value: &str| {
+            found
+                .iter()
+                .find(|i| i.value == value)
+                .unwrap()
+                .display
+                .clone()
+        };
+        assert_eq!(label("brain/qwen-vl"), "  brain  | qwen-vl | local | image");
+        assert!(
+            label("hosted/zeta").ends_with("| remote"),
+            "{}",
+            label("hosted/zeta")
         );
     }
 
