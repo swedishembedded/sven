@@ -111,7 +111,30 @@ impl Model {
                     .filter(|i| i.status != TodoStatus::Cancelled)
                     .map(|i| (i.content.clone(), i.status == TodoStatus::Completed))
                     .collect();
+                self.note(
+                    answer,
+                    Part::Todos {
+                        items: items.clone(),
+                    },
+                );
             }
+            SessionEvent::DelegateSummary {
+                to_name,
+                task_title,
+                duration_ms,
+                status,
+                result_preview,
+                ..
+            } => self.note(
+                answer,
+                Part::Delegated {
+                    to: to_name.clone(),
+                    task: task_title.clone(),
+                    duration_ms: *duration_ms,
+                    status: status.clone(),
+                    preview: result_preview.clone(),
+                },
+            ),
             SessionEvent::SubagentStarted {
                 handle_id,
                 description,

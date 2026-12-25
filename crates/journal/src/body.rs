@@ -170,6 +170,10 @@ pub enum ContextCause {
         strategy: CompactionStrategyUsed,
         tokens_before: usize,
         tokens_after: usize,
+        /// The tool round of the turn it happened in; 0 before the turn's
+        /// first request, and in entries written before it was recorded.
+        #[serde(default, skip_serializing_if = "is_zero_round")]
+        round: u32,
     },
     /// A request did not extend the one before.
     Rewrite { rewrite: ContextRewrite },
@@ -595,4 +599,8 @@ impl Body {
             _ => Vec::new(),
         }
     }
+}
+
+fn is_zero_round(round: &u32) -> bool {
+    *round == 0
 }

@@ -88,6 +88,20 @@ the label its service gave it, never dropped.
 cannot carry out is offered as unavailable with its reason, for example
 "This computer needs a newer version of sven to control a running loop".
 
+## What a message holds
+
+An answer's message holds, in the order they happened: each reply's
+reasoning and text, its tool calls with their results, and the notes the
+transcript shows besides them: `error` (a recoverable error the session
+reported), `compaction` (tokens before and after, strategy, tool round, the
+notes the conversation continues from), `todos` (the agent's task list as it
+stood then) and `delegated` (work handed to another agent and how it ended).
+A note keeps its place: words that arrive later go after it. Errors and
+compactions come from the record as well as from live frames; the task list
+and delegated work only from live frames, since the record does not keep
+them. The terminal's transcript built from the model equals the one it
+builds from events (`crates/tui/src/app/transcript.rs`, IM-10).
+
 ## Fixtures
 
 `crates/interaction/fixtures/` holds one JSON file per case: a record

@@ -56,7 +56,7 @@ Recall builds on these ids.
 | `attempt_ended` | `run`, `step`, `outcome` (`completed`, `failed`, `retried`), `item`, `call_id`, `duration_ms`, `reason`, `repositories`, `artifacts_used` |
 | `gate_verdict` | `run`, `step`, `passed`, `gate`, `exit_code` |
 | `run_progress` | `run`, `event`: any other harness event, as `HarnessEvent` spells it; an event of a later release reads as `HarnessEvent::Unknown`, so the entry stays readable |
-| `context_transition` | `segment` (the one that opens), `cause` (`compaction` with its strategy and token counts, or `rewrite` of `system`, `tools` or `history`), `summary`, `refs` (entry ids) |
+| `context_transition` | `segment` (the one that opens), `cause` (`compaction` with its strategy, token counts and `round`, the tool round of the turn it happened in, written only when not 0, or `rewrite` of `system`, `tools` or `history`), `summary`, `refs` (entry ids) |
 
 A compaction is a `context_transition` that closes its segment and opens the
 next (CTX-2). The journal completes it as it is written: `segment` is one

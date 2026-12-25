@@ -23,6 +23,7 @@
 //! * messages are matched by their answer, never by their text.
 
 mod frames;
+mod notes;
 mod parts;
 
 use std::collections::{HashMap, HashSet};
@@ -528,6 +529,36 @@ impl Model {
                     Some(reason.clone()),
                 );
             }
+            Body::DiagnosticFlag {
+                flag: sven_journal::DiagnosticKind::Error,
+                detail,
+                ..
+            } => self.note(
+                answer,
+                Part::Error {
+                    text: detail.clone(),
+                },
+            ),
+            Body::ContextTransition {
+                cause:
+                    sven_journal::ContextCause::Compaction {
+                        strategy,
+                        tokens_before,
+                        tokens_after,
+                        round,
+                    },
+                summary,
+                ..
+            } => self.note(
+                answer,
+                Part::Compaction {
+                    tokens_before: *tokens_before,
+                    tokens_after: *tokens_after,
+                    strategy: strategy.clone(),
+                    round: *round,
+                    summary: summary.as_ref().map(shown),
+                },
+            ),
             _ => {}
         }
         if !in_reply {

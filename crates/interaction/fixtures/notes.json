@@ -1,0 +1,65 @@
+{
+  "description": "IM-10: errors, compactions, the task list as it changed and delegated work are parts of the answer they happened in, in order.",
+  "source": "events",
+  "steps": [
+    {
+      "sent": {
+        "answer": null,
+        "text": "tidy the build"
+      }
+    },
+    {
+      "frames": [
+        {
+          "event": {
+            "TodoUpdate": [
+              {
+                "id": "1",
+                "content": "read the Makefile",
+                "status": "in_progress"
+              }
+            ]
+          }
+        },
+        {
+          "event": {
+            "Error": "the model timed out; retrying"
+          }
+        },
+        {
+          "event": {
+            "ContextCompacted": {
+              "tokens_before": 9000,
+              "tokens_after": 1200,
+              "strategy": "Structured",
+              "turn": 1,
+              "summary": "Read the Makefile."
+            }
+          }
+        },
+        {
+          "event": {
+            "DelegateSummary": {
+              "to_name": "builder",
+              "task_title": "run the build",
+              "duration_ms": 1500,
+              "status": "completed",
+              "result_preview": "built"
+            }
+          }
+        },
+        {
+          "event": "TurnComplete"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "notes": [
+      "todos: read the Makefile (in_progress)",
+      "error: the model timed out; retrying",
+      "compaction: 9000 -> 1200",
+      "delegated: builder run the build completed"
+    ]
+  }
+}

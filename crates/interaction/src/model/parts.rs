@@ -53,7 +53,8 @@ pub(super) fn words_part(message: &mut Message, reply: u32, reasoning: bool) -> 
     let at = message.parts.iter().position(|p| match p {
         Part::Text { reply: r, .. } => !reasoning && *r == reply,
         Part::Reasoning { reply: r, .. } => reasoning && *r == reply,
-        Part::Tool(_) => false,
+        // Notes and calls are never a reply's words.
+        _ => false,
     });
     let at = at.unwrap_or_else(|| {
         // Reasoning goes before the reply's text and calls; text before its calls.
@@ -64,6 +65,8 @@ pub(super) fn words_part(message: &mut Message, reply: u32, reasoning: bool) -> 
                 Part::Text { reply: r, .. } => reasoning && *r == reply || *r > reply,
                 Part::Reasoning { reply: r, .. } => *r > reply,
                 Part::Tool(call) => call.reply >= reply,
+                // A note stays where it happened; words go after it.
+                _ => false,
             })
             .unwrap_or(message.parts.len());
         let part = if reasoning {
@@ -91,7 +94,7 @@ pub(super) fn set_words(message: &mut Message, reply: u32, reasoning: bool, text
         message.parts.retain(|p| match p {
             Part::Text { reply: r, .. } => reasoning || *r != reply,
             Part::Reasoning { reply: r, .. } => !reasoning || *r != reply,
-            Part::Tool(_) => true,
+            _ => true,
         });
         return;
     }

@@ -8,13 +8,13 @@
 // services by sending an email to info@swedishembedded.com.
 //! The transcript from the interaction model (SL-SPEC-004 IM-10, first
 //! step): the segments the terminal draws, built from the model's snapshot
-//! instead of from the events one by one. It covers what the model holds
-//! (the person's messages, the answers' text and reasoning, the tool calls
-//! and their results); the parity test below proves it equals what the
-//! event path builds for those. Compaction notes, errors, task lists and
-//! delegate summaries still come from the event path until the model holds
-//! them, and only then does the event path go: until that switch this module
-//! is the parity proof only, built for tests.
+//! instead of from the events one by one: the person's messages, the
+//! answers' text and reasoning, the tool calls and their results, errors,
+//! compactions, the task list as it changed and delegated work. The parity
+//! test below proves it equals what the event path builds. Until the
+//! terminal draws from it (and editing, rerun and removal are journal
+//! rewrites the model shows), this module is the parity proof, built for
+//! tests.
 
 use sven_interaction::snapshot::{Part, Role as ModelRole, Snapshot, ToolStatus};
 use sven_model::{FunctionCall, Message, MessageContent, Role};
@@ -61,6 +61,36 @@ pub(crate) fn segments_from_snapshot(snapshot: &Snapshot) -> Vec<ChatSegment> {
                                 )));
                             }
                         }
+                        Part::Error { text } => out.push(ChatSegment::Error(text.clone())),
+                        Part::Compaction {
+                            tokens_before,
+                            tokens_after,
+                            strategy,
+                            round,
+                            summary,
+                        } => out.push(ChatSegment::ContextCompacted {
+                            tokens_before: *tokens_before,
+                            tokens_after: *tokens_after,
+                            strategy: strategy.clone(),
+                            turn: *round,
+                            summary: summary.clone(),
+                        }),
+                        Part::Todos { items } => out.push(ChatSegment::TodoUpdate(items.clone())),
+                        Part::Delegated {
+                            to,
+                            task,
+                            duration_ms,
+                            status,
+                            preview,
+                        } => out.push(ChatSegment::DelegateSummary {
+                            to_name: to.clone(),
+                            task_title: task.clone(),
+                            duration_ms: *duration_ms,
+                            status: status.clone(),
+                            result_preview: preview.clone(),
+                            expanded: false,
+                            inner: Vec::new(),
+                        }),
                         _ => {}
                     }
                 }
@@ -82,9 +112,9 @@ mod tests {
     fn described(segments: &[ChatSegment]) -> Vec<String> {
         segments
             .iter()
-            .filter_map(|s| match s {
-                ChatSegment::Thinking { content } => Some(format!("thinking: {content}")),
-                ChatSegment::Message(m) => Some(match (&m.role, &m.content) {
+            .map(|s| match s {
+                ChatSegment::Thinking { content } => format!("thinking: {content}"),
+                ChatSegment::Message(m) => match (&m.role, &m.content) {
                     (Role::User, MessageContent::Text(t)) => format!("person: {t}"),
                     (Role::Assistant, MessageContent::Text(t)) => format!("answer: {t}"),
                     (
@@ -109,9 +139,28 @@ mod tests {
                         format!("result {tool_call_id}: {content:?}")
                     }
                     other => format!("other: {other:?}"),
-                }),
-                // Not held by the model yet; see the module's comment.
-                _ => None,
+                },
+                ChatSegment::Error(text) => format!("error: {text}"),
+                ChatSegment::ContextCompacted {
+                    tokens_before,
+                    tokens_after,
+                    strategy,
+                    turn,
+                    summary,
+                } => format!(
+                    "compaction: {tokens_before} -> {tokens_after} {strategy} round {turn} {summary:?}"
+                ),
+                ChatSegment::TodoUpdate(items) => format!("todos: {items:?}"),
+                ChatSegment::DelegateSummary {
+                    to_name,
+                    task_title,
+                    duration_ms,
+                    status,
+                    result_preview,
+                    ..
+                } => format!(
+                    "delegated: {to_name} {task_title} {duration_ms} {status} {result_preview}"
+                ),
             })
             .collect()
     }
@@ -213,6 +262,38 @@ mod tests {
                 vec![AgentEvent::TurnComplete],
                 vec![AgentEvent::UserMessage("thanks".into())],
                 reply("You are welcome.", "", &[]),
+                vec![AgentEvent::TurnComplete],
+            ]
+            .concat(),
+            // Errors, a compaction, the task list and delegated work, in the
+            // middle of an answer, keep their place.
+            [
+                vec![AgentEvent::UserMessage("tidy the build".into())],
+                vec![AgentEvent::TodoUpdate(vec![sven_vocab::TodoItem {
+                    id: "1".into(),
+                    content: "read the Makefile".into(),
+                    status: sven_vocab::TodoStatus::InProgress,
+                }])],
+                reply("Reading it.", "", &[("c1", "read_file", path.clone())]),
+                vec![
+                    finished("c1", "read_file", "all: build", false),
+                    AgentEvent::Error("the model timed out; retrying".into()),
+                    AgentEvent::ContextCompacted {
+                        tokens_before: 9000,
+                        tokens_after: 1200,
+                        strategy: sven_vocab::CompactionStrategyUsed::Structured,
+                        turn: 2,
+                        summary: Some("Read the Makefile.".into()),
+                    },
+                    AgentEvent::DelegateSummary {
+                        to_name: "builder".into(),
+                        task_title: "run the build".into(),
+                        duration_ms: 1500,
+                        status: "completed".into(),
+                        result_preview: "built".into(),
+                    },
+                ],
+                reply("Done.", "", &[]),
                 vec![AgentEvent::TurnComplete],
             ]
             .concat(),

@@ -67,6 +67,10 @@ struct Expect {
     /// (kind, state) of each entity, in order.
     #[serde(default)]
     entities: Option<Vec<(String, String)>>,
+    /// Each error, compaction, task list and delegated work in the
+    /// messages, in order, as `note()` describes it.
+    #[serde(default)]
+    notes: Option<Vec<String>>,
     /// (depth, label, state) of each row of the work tree, in order.
     #[serde(default)]
     work: Option<Vec<(u8, String, String)>>,
@@ -110,6 +114,31 @@ fn run(model: &mut Model, steps: &[Step]) {
             Step::Connection(c) => model.connection(*c),
         }
     }
+}
+
+/// A note part in words, the same in every fixture runner.
+fn note(part: &sven_interaction::snapshot::Part) -> Option<String> {
+    use sven_interaction::snapshot::Part;
+    Some(match part {
+        Part::Error { text } => format!("error: {text}"),
+        Part::Compaction {
+            tokens_before,
+            tokens_after,
+            ..
+        } => format!("compaction: {tokens_before} -> {tokens_after}"),
+        Part::Todos { items } => format!(
+            "todos: {}",
+            items
+                .iter()
+                .map(|i| format!("{} ({})", i.content, label(&i.status)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Part::Delegated {
+            to, task, status, ..
+        } => format!("delegated: {to} {task} {status}"),
+        _ => return None,
+    })
 }
 
 fn label(v: impl serde::Serialize) -> String {
@@ -162,6 +191,15 @@ fn check(path: &Path) {
             .map(|x| (label(x.kind), x.state.clone()))
             .collect();
         assert_eq!(&got, want, "{name}: entities");
+    }
+    if let Some(want) = &e.notes {
+        let got: Vec<String> = snap
+            .messages
+            .iter()
+            .flat_map(|m| m.parts.iter())
+            .filter_map(note)
+            .collect();
+        assert_eq!(&got, want, "{name}: notes");
     }
     if let Some(want) = &e.work {
         let got: Vec<(u8, String, String)> = work_tree(&snap)

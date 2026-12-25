@@ -314,14 +314,15 @@ impl EventFold {
                 tokens_before,
                 tokens_after,
                 strategy,
+                turn,
                 summary,
-                ..
             } => vec![Body::ContextTransition {
                 segment: None,
                 cause: ContextCause::Compaction {
                     strategy: strategy.clone(),
                     tokens_before: *tokens_before,
                     tokens_after: *tokens_after,
+                    round: *turn,
                 },
                 summary: summary.clone().map(Content::text),
                 refs: Vec::new(),

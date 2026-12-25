@@ -85,6 +85,31 @@ pub enum Part {
     },
     /// One tool call.
     Tool(ToolCall),
+    /// A recoverable error the session reported.
+    Error { text: String },
+    /// The context was compacted: the tokens it held before and after, and
+    /// the notes the conversation continues from, when there are any.
+    Compaction {
+        tokens_before: usize,
+        tokens_after: usize,
+        strategy: sven_vocab::CompactionStrategyUsed,
+        /// The tool round of the turn it happened in, 0 before the first.
+        #[serde(default)]
+        round: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+    },
+    /// The agent's task list as it stood then.
+    Todos { items: Vec<sven_vocab::TodoItem> },
+    /// Work delegated to another agent, and how it ended.
+    Delegated {
+        to: String,
+        task: String,
+        duration_ms: u64,
+        /// `completed`, `failed` or `partial`.
+        status: String,
+        preview: String,
+    },
 }
 
 /// A tool call and what became of it.
