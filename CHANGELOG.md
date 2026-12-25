@@ -9,23 +9,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
-### Added
-
-- A harness run's trajectory and a `task` sub-agent's trajectory in a headless run record the revision their directory
-  held when they started (`extra.sven.workspace_revision`), and a sub-agent its `working_directory`; the session event
-  `SubagentStarted` carries the directory (`workdir`, omitted when unknown).
-- A `task` sub-agent's observations in a headless trajectory are what its model was shown: `sven acp serve` sends a
-  `tool_call_update` with `_meta` `sven.result_shown` before each call finishes (an editor that does not read it sees an
-  update with no fields), and the parent folds it into the child's trajectory as it does its own results.
-- A harness run's conversations and its children record the rewrites of their requests (a compaction's `kept`,
-  `replaced_sha256` and `replacement`), kept in the conversation store beside the compactions, so their served prompts
-  rebuild and `atif::validate_trajectory_strict` accepts them.
-
-## [9.2.0] - 2026-12-25
-
 ### Compatibility
 
-This minor release breaks what a server or client released for 9.1.x may still do (see Removed):
+This release breaks what a server or client released for 9.1.x may still do (see Removed):
 
 - A server that starts loop runs as served runs (`sven harness work`) cannot start a worker of this release: the
   worker command is gone and the run fails at once. Keep such a server's workers and images on 9.1.x until the server
@@ -37,6 +23,15 @@ This minor release breaks what a server or client released for 9.1.x may still d
 
 ### Added
 
+- A harness run's trajectory and a `task` sub-agent's trajectory in a headless run record the revision their directory
+  held when they started (`extra.sven.workspace_revision`), and a sub-agent its `working_directory`; the session event
+  `SubagentStarted` carries the directory (`workdir`, omitted when unknown).
+- A `task` sub-agent's observations in a headless trajectory are what its model was shown: `sven acp serve` sends a
+  `tool_call_update` with `_meta` `sven.result_shown` before each call finishes (an editor that does not read it sees an
+  update with no fields), and the parent folds it into the child's trajectory as it does its own results.
+- A harness run's conversations and its children record the rewrites of their requests (a compaction's `kept`,
+  `replaced_sha256` and `replacement`), kept in the conversation store beside the compactions, so their served prompts
+  rebuild and `atif::validate_trajectory_strict` accepts them.
 - A conversation on `sven rc` needs no model chosen to run a loop whose plan takes no model turn: command tasks and
   `publish:` run to completion and make no request to the model endpoint. A message or a loop step that asks a model
   while none is chosen is refused with the reason; the conversation stays usable and continues with a model chosen
@@ -139,6 +134,10 @@ This minor release breaks what a server or client released for 9.1.x may still d
   (`sven_journal::task_states`). The refusal used to depend on whether the gate's start was journaled yet.
 - An editor is offered the slash commands before any conversation is open also when the host was running before the
   editor said hello; until now its "/" menu could stay empty until the first conversation.
+
+## [9.2.0] - 2026-12-25
+
+Never published: it removed what 9.1.x offered, which a minor version may not. All of it is in 10.0.0.
 
 ## [9.1.1] - 2026-12-17
 
