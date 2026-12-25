@@ -50,6 +50,7 @@ mod requester;
 mod run;
 mod run_artifacts;
 mod run_journal;
+mod run_places;
 mod run_records;
 mod run_repositories;
 mod run_support;
