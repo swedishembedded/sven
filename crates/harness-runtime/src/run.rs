@@ -481,9 +481,6 @@ pub enum TraceRecord {
         instructions: String,
         /// What they are pointed at, resolved.
         evidence: Vec<String>,
-        /// The role that decides, when the gate names one.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        role: Option<String>,
     },
     /// A person answered a person gate.
     PersonAnswered {

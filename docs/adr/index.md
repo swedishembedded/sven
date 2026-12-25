@@ -22,4 +22,3 @@ disagree, the reference is right.
 | [ADR 0007](0007-user-seat.md) | Make the counterpart of an interactive task a pluggable seat, live or simulated, with provenance and measured leakage |
 | [ADR 0008](0008-confined-folder-host.md) | Confine a remotely driven `sven rc` on a person's computer to its working directory with Landlock, failing closed unless explicitly opted out |
 | [ADR 0009](0009-loop-language-extensions.md) | Add task goals, person gates, command tasks and artifact values as workflow constructs lowered onto the one machine, keeping the `tool` step and `parallel` removed |
-| [ADR 0010](0010-person-gate-names-a-role.md) | Let a person gate name the role that decides, carried in its event and enforced by the host, not the engine |

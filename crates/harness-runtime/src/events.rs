@@ -174,13 +174,11 @@ pub fn harness_event(record: &TraceRecord, step_duration_ms: u64) -> HarnessEven
             gate,
             instructions,
             evidence,
-            role,
         } => HarnessEvent::PersonAsked {
             step: step.clone(),
             gate: gate.clone(),
             instructions: instructions.clone(),
             evidence: evidence.clone(),
-            role: role.clone(),
         },
         TraceRecord::Continued { from_run, carried } => HarnessEvent::Continued {
             from_run: from_run.clone(),

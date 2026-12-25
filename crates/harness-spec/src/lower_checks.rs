@@ -91,7 +91,6 @@ pub(super) enum Kind {
     Person {
         instructions: String,
         evidence: Vec<String>,
-        role: Option<String>,
         store_as: String,
     },
     /// A number in a JSON file the command wrote, after the command ran.
@@ -342,7 +341,6 @@ pub(super) fn lower_checks(
                 Kind::Person {
                     instructions,
                     evidence,
-                    role,
                     store_as,
                 } => {
                     let to = fail(b, Failed::Command(base.clone()))?;
@@ -353,7 +351,6 @@ pub(super) fn lower_checks(
                             gate: check.label.clone(),
                             instructions: instructions.clone(),
                             evidence: evidence.clone(),
-                            role: role.clone(),
                             store_as: Some(store_as.clone()),
                             then: after.clone(),
                             on_reject: to,

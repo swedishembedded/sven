@@ -42,7 +42,6 @@ impl HarnessMachine {
             gate,
             instructions,
             evidence,
-            role,
             ..
         } = &step.primitive
         else {
@@ -60,7 +59,6 @@ impl HarnessMachine {
                 .iter()
                 .map(|e| text(run.resolve_template(e)))
                 .collect(),
-            role: role.clone(),
         });
         self.park(run, step, Waiting::Person);
         run.store(ctx);

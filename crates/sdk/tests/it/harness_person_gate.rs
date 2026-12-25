@@ -34,7 +34,6 @@ gates:
     person:
       instructions: "Is this plan sound? {{ tasks.plan.output }}"
       evidence: [plan.md]
-      role: plan-reviewer
 workflow:
   - name: plan
     task: Write a plan.
@@ -153,8 +152,6 @@ async fn a_rejection_earns_a_repair_and_an_acceptance_lets_the_run_go_on() {
     assert_eq!(shown.len(), 2, "asked once per attempt: {shown:?}");
     assert_eq!(shown[0]["instructions"], "Is this plan sound? plan v1");
     assert_eq!(shown[0]["evidence"], json!(["plan.md"]));
-    assert_eq!(shown[0]["role"], "plan-reviewer", "the host can route it");
-    assert_eq!(shown[1]["role"], "plan-reviewer");
     assert_eq!(shown[1]["instructions"], "Is this plan sound? plan v2");
 
     let asked = asked.lock().unwrap().clone();
