@@ -53,9 +53,22 @@ fn sven_bin() -> PathBuf {
     bin
 }
 
-/// The bench task the turns run: the sibling checkout's hello-world.
+/// The bench checkout the fixtures come from: beside this repository, or
+/// beside a larger one this project is a directory of.
+fn bench_root() -> PathBuf {
+    let root = repo_root()
+        .canonicalize()
+        .expect("the repository's own directory");
+    root.ancestors()
+        .skip(1)
+        .map(|dir| dir.join("bench"))
+        .find(|bench| bench.join("tasks/smoke/hello-world").is_dir())
+        .unwrap_or_else(|| root.join("../bench"))
+}
+
+/// The bench task the turns run: its hello-world.
 fn task_dir() -> PathBuf {
-    let task = repo_root().join("../bench/tasks/smoke/hello-world");
+    let task = bench_root().join("tasks/smoke/hello-world");
     assert!(
         task.join("mock-responses.yaml").is_file(),
         "{} is not the bench task tasks/smoke/hello-world: check out bench beside this repository",
@@ -64,9 +77,9 @@ fn task_dir() -> PathBuf {
     task
 }
 
-/// A capacity fixture of the sibling bench checkout (`capacity/fixtures/<name>`).
+/// A capacity fixture of the bench checkout (`capacity/fixtures/<name>`).
 fn fixture_dir(name: &str) -> PathBuf {
-    let fixture = repo_root().join("../bench/capacity/fixtures").join(name);
+    let fixture = bench_root().join("capacity/fixtures").join(name);
     assert!(
         fixture.join("mock-responses.yaml").is_file(),
         "{} is not a bench capacity fixture: check out bench beside this repository",
