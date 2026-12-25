@@ -50,6 +50,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `C-t` | ✓ | ✓ | `open_pager` | open the conversation in the viewer |
 | `C-r` | ✓ | ✓ | `open_library` | open the session library |
 | `C-p` | ✓ | ✓ | `open_palette` | the command palette: every action, command and view |
+| `<F6>` | ✓ | ✓ | `open_changes` | the changes view: the files the conversation changed |
 | `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
 | `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 
@@ -102,6 +103,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
 | `<Space> p` | ✓ |  | `open_palette` | the command palette |
+| `<Space> c` | ✓ |  | `open_changes` | the changes view |
 | `<Space> r` | ✓ |  | `open_library` | the session library |
 | `i` | ✓ |  | `focus_input` | write in the input box |
 | `a` | ✓ |  | `focus_input` | write in the input box |
@@ -327,3 +329,21 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Up>` | ✓ | ✓ | `modal_up` | the previous entry |
 | `<Down>` | ✓ | ✓ | `modal_down` | the next entry |
 | `<BS>` | ✓ | ✓ | `input_backspace` | delete a character of the filter |
+
+## changes
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `modal_cancel` | close |
+| `q` | ✓ |  | `modal_cancel` | close |
+| `<Up>` | ✓ | ✓ | `modal_up` | the previous file |
+| `<Down>` | ✓ | ✓ | `modal_down` | the next file |
+| `k` | ✓ |  | `modal_up` | the previous file |
+| `j` | ✓ |  | `modal_down` | the next file |
+| `n` | ✓ | ✓ | `changes_next_hunk` | the next hunk |
+| `p` | ✓ | ✓ | `changes_prev_hunk` | the previous hunk |
+| `<PgDn>` | ✓ | ✓ | `pager_page_down` | scroll the diff down |
+| `<PgUp>` | ✓ | ✓ | `pager_page_up` | scroll the diff up |
+| `c` | ✓ | ✓ | `changes_comment` | write a message about the hunk's lines |
+| `r` | ✓ | ✓ | `changes_mark_reviewed` | mark the file reviewed |
+| `e` | ✓ | ✓ | `changes_open_in_editor` | open the file in your editor at the hunk |

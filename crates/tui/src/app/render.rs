@@ -372,6 +372,19 @@ impl App {
             );
         }
 
+        // ── Changes view ──────────────────────────────────────────────────────
+        if let Some(state) = &self.ui.changes {
+            let hint = self.changes_hint();
+            frame.render_widget(
+                crate::ui::changes_view::ChangesView {
+                    state,
+                    hint: &hint,
+                    ascii,
+                },
+                frame.area(),
+            );
+        }
+
         // ── Command palette ───────────────────────────────────────────────────
         if let Some(state) = &self.ui.palette {
             let entries = self.palette_shown();

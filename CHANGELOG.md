@@ -50,6 +50,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   written by `SessionController::mark_reviewed` and `AgentRequest::MarkReviewed`. `sven_interaction::changed_files`
   lists the files a conversation changed and which are reviewed since their last change; the loop package's
   `Conversation` has `changedFiles()` and `reviewed(path)`.
+- `F6` (and `Space c` in the conversation) opens the changes view: the files the conversation changed with their
+  diff by hunk; comment on a hunk, mark a file reviewed (recorded in the journal), or open it in your editor.
 
 ### Removed
 

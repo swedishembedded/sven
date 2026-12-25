@@ -194,6 +194,7 @@ impl App {
             mcp_manager: None,
             mcp_prompt_commands: crate::commands::CommandRegistry::empty(),
             needs_terminal_recover: false,
+            pending_editor: None,
             buffer_store,
             chat,
             input: InputState::new(),

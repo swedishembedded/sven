@@ -165,6 +165,23 @@ impl App {
         }
         None
     }
+
+    /// A key while the command palette is open: it filters, moves or runs.
+    pub(crate) async fn handle_palette_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
+        let Some(action) = self.overlay_key(k, Scope::Palette) else {
+            return false;
+        };
+        match self.palette_action(action) {
+            Some(PaletteRun::Action(action)) => self.dispatch(action).await,
+            Some(PaletteRun::Command(command)) => {
+                self.ui.focus = crate::ui::FocusPane::Input;
+                self.input.buffer = command;
+                self.input.cursor = self.input.buffer.len();
+                false
+            }
+            _ => false,
+        }
+    }
 }
 
 #[cfg(test)]

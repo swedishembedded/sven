@@ -6273,6 +6273,7 @@ dependencies = [
  "ratatui",
  "regex",
  "serde_json",
+ "sha2",
  "sven-bootstrap",
  "sven-config",
  "sven-frontend",

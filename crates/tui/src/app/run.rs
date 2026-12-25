@@ -232,6 +232,15 @@ impl App {
                 self.adjust_input_scroll();
             }
 
+            // ── The person's editor, over the whole terminal ──────────────────
+            if let Some((path, line)) = self.pending_editor.take() {
+                if let Err(e) = crate::app::changes::run_editor(&path, line) {
+                    self.ui
+                        .push_toast(crate::ui::toast::Toast::info(format!("no editor: {e}")));
+                }
+                self.needs_terminal_recover = true;
+            }
+
             // ── Terminal recovery after tool calls ────────────────────────────
             if self.needs_terminal_recover {
                 self.needs_terminal_recover = false;

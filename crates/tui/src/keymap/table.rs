@@ -13,8 +13,8 @@ use crate::keys::Action;
 
 use Only::{Both, Cua, Vim};
 use Scope::{
-    Activity, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette, Picker, Question,
-    QuestionText, Queue, Search,
+    Activity, Changes, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette, Picker,
+    Question, QuestionText, Queue, Search,
 };
 
 macro_rules! rows {
@@ -43,6 +43,7 @@ pub const ROWS: &[Row] = rows! {
     Global "C-t" OpenPager Both "open the conversation in the viewer";
     Global "C-r" OpenLibrary Both "open the session library";
     Global "C-p" OpenPalette Both "the command palette: every action, command and view";
+    Global "<F6>" OpenChanges Both "the changes view: the files the conversation changed";
     Global "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
     Global "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
 
@@ -86,6 +87,7 @@ pub const ROWS: &[Row] = rows! {
 
     // The conversation: normal mode in the vim profile.
     Chat "<Space> p" OpenPalette Vim "the command palette";
+    Chat "<Space> c" OpenChanges Vim "the changes view";
     Chat "<Space> r" OpenLibrary Vim "the session library";
     Chat "i" FocusInput Vim "write in the input box";
     Chat "a" FocusInput Vim "write in the input box";
@@ -281,4 +283,19 @@ pub const ROWS: &[Row] = rows! {
     Palette "<Up>" ModalUp Both "the previous entry";
     Palette "<Down>" ModalDown Both "the next entry";
     Palette "<BS>" InputBackspace Both "delete a character of the filter";
+
+    // The changes view.
+    Changes "<Esc>" ModalCancel Both "close";
+    Changes "q" ModalCancel Vim "close";
+    Changes "<Up>" ModalUp Both "the previous file";
+    Changes "<Down>" ModalDown Both "the next file";
+    Changes "k" ModalUp Vim "the previous file";
+    Changes "j" ModalDown Vim "the next file";
+    Changes "n" ChangesNextHunk Both "the next hunk";
+    Changes "p" ChangesPrevHunk Both "the previous hunk";
+    Changes "<PgDn>" PagerPageDown Both "scroll the diff down";
+    Changes "<PgUp>" PagerPageUp Both "scroll the diff up";
+    Changes "c" ChangesComment Both "write a message about the hunk's lines";
+    Changes "r" ChangesMarkReviewed Both "mark the file reviewed";
+    Changes "e" ChangesOpenInEditor Both "open the file in your editor at the hunk";
 };

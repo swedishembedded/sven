@@ -28,6 +28,8 @@ pub(crate) struct UiState {
     pub confirm_modal: Option<ConfirmModal>,
     /// The command palette, while it is open.
     pub palette: Option<crate::app::palette::PaletteState>,
+    /// The changes view, while it is open.
+    pub changes: Option<crate::app::changes::ChangesState>,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
@@ -61,6 +63,7 @@ impl UiState {
             confirm_modal: None,
             pending_keys: Vec::new(),
             palette: None,
+            changes: None,
             toasts: Vec::new(),
             activity: Default::default(),
             peers: Vec::new(),

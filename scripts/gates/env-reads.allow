@@ -22,6 +22,8 @@ crates/tools-exec/src/lineage.rs	<PARENT_ENV>
 crates/tools-exec/src/search_path.rs	PATH
 crates/tools-fs/src/file/read_file.rs	SVEN_NO_PATH_ASCENT
 crates/tui-nvim/src/bridge.rs	SVEN_REQUIRE_NVIM
+crates/tui/src/app/changes.rs	EDITOR
+crates/tui/src/app/changes.rs	VISUAL
 crates/tui/src/app/chat_ops.rs	SVEN_ASCII_BORDERS
 crates/tui/src/app/term_events.rs	HOME
 crates/workspace/src/ci.rs	BITBUCKET_BRANCH

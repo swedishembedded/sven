@@ -10,6 +10,7 @@ pub(crate) mod agent_conn;
 pub(crate) mod agent_events;
 #[cfg(test)]
 mod attach_tests;
+pub(crate) mod changes;
 pub(crate) mod chat_ops;
 pub(crate) mod chat_scroll;
 pub(crate) mod chat_state;
@@ -167,6 +168,9 @@ pub struct App {
     /// Set to `true` after a tool call completes - triggers a terminal-state
     /// recovery pass before the next draw.
     pub(crate) needs_terminal_recover: bool,
+    /// A file to open in the person's editor at a line, before the next
+    /// frame (the changes view's `e`).
+    pub(crate) pending_editor: Option<(std::path::PathBuf, usize)>,
     /// Shared output buffer store - also held by the agent's `TaskTool` so that
     /// the TUI can display live subprocess buffer status via `/context` or `/peers`.
     pub(crate) buffer_store: Arc<tokio::sync::Mutex<OutputBufferStore>>,

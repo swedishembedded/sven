@@ -59,6 +59,12 @@ macro_rules! named {
 
 named! {
     OpenPalette => "open_palette",
+    OpenChanges => "open_changes",
+    ChangesNextHunk => "changes_next_hunk",
+    ChangesPrevHunk => "changes_prev_hunk",
+    ChangesComment => "changes_comment",
+    ChangesMarkReviewed => "changes_mark_reviewed",
+    ChangesOpenInEditor => "changes_open_in_editor",
     PagerClose => "pager_close",
     PagerCopy => "pager_copy",
     PagerLineDown => "pager_line_down",

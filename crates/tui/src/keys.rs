@@ -16,6 +16,18 @@ pub enum Action {
     /// Open the command palette: every action, command and view, filtered
     /// by typing.
     OpenPalette,
+    /// Open the changes view: the files the conversation changed, by hunk.
+    OpenChanges,
+    /// The changes view: the next hunk of the file.
+    ChangesNextHunk,
+    /// The changes view: the previous hunk of the file.
+    ChangesPrevHunk,
+    /// The changes view: write a message about the hunk's lines.
+    ChangesComment,
+    /// The changes view: mark the file reviewed.
+    ChangesMarkReviewed,
+    /// The changes view: open the file in the person's editor at the hunk.
+    ChangesOpenInEditor,
     /// Navigate to the pane above the current one (Ctrl+w k).
     NavUp,
     /// Navigate to the pane below the current one (Ctrl+w j).

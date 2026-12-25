@@ -82,6 +82,14 @@ every slash command, and what you can do to the conversation now, with the
 reason when you cannot. Type to filter, `Enter` runs the entry or puts its
 command in the input box, `Esc` closes it.
 
+Press `F6` (or `Space c` in the chat pane) for the changes view: the files the
+conversation changed, each with the lines added and removed against the last
+commit, and the selected file's diff by hunk. `n` and `p` move between hunks,
+`c` writes a message about the hunk's lines in the input box (sent while the
+agent works, it steers the answer), `r` marks the file reviewed, which the
+conversation's journal records, and `e` opens the file at the hunk in
+`$VISUAL` or `$EDITOR`. The view never commits, pushes or merges.
+
 ---
 
 ### Focus and pane switching
