@@ -55,6 +55,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - `F7` (and `Space w` in the conversation) opens the work view: runs, steps, attempts, waiting gates and agents as a
   tree with each row's state, its details, and every action with its key or the reason it is not available.
   `sven_interaction::work_tree` (and the loop package's `workTree()`) gives every surface the same tree.
+- `F9` (and `Space a` in the conversation) opens the attention view: what waits for you in every open
+  conversation, with what each item asks (`sven_interaction::attention_detail`) and its decisions; `Enter` goes to
+  the conversation.
 
 ### Removed
 

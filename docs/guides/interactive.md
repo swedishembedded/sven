@@ -99,6 +99,12 @@ right shows the selected row's details and every action for it: with its key
 or the reason it cannot (a loop's pause, resume and retry need a connected
 host).
 
+Press `F9` (or `Space a` in the chat pane) for the attention view: what waits
+for you in every open conversation (questions, approvals, a loop's gates and
+interrupted tasks), each conversation with its items under it. The right pane
+shows what the selected item asks and the decisions it takes; `Enter` goes to
+its conversation, where you decide it.
+
 ---
 
 ### Focus and pane switching

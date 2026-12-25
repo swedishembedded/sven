@@ -69,6 +69,8 @@ named! {
     WorkSteer => "work_steer",
     WorkCancel => "work_cancel",
     WorkGoal => "work_goal",
+    OpenAttention => "open_attention",
+    AttentionGoTo => "attention_go_to",
     PagerClose => "pager_close",
     PagerCopy => "pager_copy",
     PagerLineDown => "pager_line_down",

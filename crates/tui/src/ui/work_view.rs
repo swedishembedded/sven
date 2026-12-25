@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! The work view drawn over the whole frame: the work tree on the left,
-//! each row with its state and progress, and on the right the selected
-//! row's details and every action with its key or the reason it is not
-//! available here.
+//! A tree view drawn over the whole frame, for the work view and the
+//! attention view: the rows on the left, each with its state and progress,
+//! and on the right the selected row's details and every action with its
+//! key or the reason it is not available here.
 
 use ratatui::{
     buffer::Buffer,
@@ -14,7 +14,6 @@ use ratatui::{
     widgets::{Clear, Paragraph, Widget},
 };
 use sven_interaction::actions::Availability;
-use sven_interaction::WorkRow;
 
 use crate::theme::{BAR_AGENT, BAR_ERROR, BAR_USER, SE_YELLOW, TEXT, TEXT_DIM};
 use crate::width_utils::truncate_to_width_exact;
@@ -26,6 +25,28 @@ pub(crate) struct WorkState {
     pub selected: usize,
 }
 
+/// One row as a tree view draws it.
+#[derive(Debug, Clone)]
+pub(crate) struct ViewRow {
+    pub depth: u8,
+    pub label: String,
+    pub state: String,
+    pub progress: Option<String>,
+    pub detail: Vec<String>,
+}
+
+impl From<sven_interaction::WorkRow> for ViewRow {
+    fn from(r: sven_interaction::WorkRow) -> Self {
+        Self {
+            depth: r.depth,
+            label: r.label,
+            state: r.state,
+            progress: r.progress,
+            detail: r.detail,
+        }
+    }
+}
+
 /// One action as the view lists it: its name, and its key or its reason.
 pub(crate) struct ActionLine {
     pub name: String,
@@ -34,7 +55,11 @@ pub(crate) struct ActionLine {
 }
 
 pub(crate) struct WorkView<'a> {
-    pub rows: &'a [WorkRow],
+    /// `WORK`, `ATTENTION`.
+    pub title: &'a str,
+    /// What the view says with no row.
+    pub empty: &'a str,
+    pub rows: &'a [ViewRow],
     pub selected: usize,
     pub actions: &'a [ActionLine],
     pub hint: &'a str,
@@ -58,9 +83,13 @@ impl Widget for WorkView<'_> {
         }
         let waiting = self.rows.iter().filter(|r| r.state == "needs you").count();
         let title = if waiting > 0 {
-            format!(" WORK  {} rows, {waiting} need you ", self.rows.len())
+            format!(
+                " {}  {} rows, {waiting} need you ",
+                self.title,
+                self.rows.len()
+            )
         } else {
-            format!(" WORK  {} rows ", self.rows.len())
+            format!(" {}  {} rows ", self.title, self.rows.len())
         };
         Paragraph::new(Line::styled(
             title,
@@ -85,7 +114,7 @@ impl Widget for WorkView<'_> {
         let mut lines: Vec<Line> = Vec::new();
         if self.rows.is_empty() {
             lines.push(Line::styled(
-                "  No loop run or agent in this conversation.",
+                format!("  {}", self.empty),
                 Style::default().fg(TEXT_DIM),
             ));
         }

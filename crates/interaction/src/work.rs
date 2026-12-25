@@ -187,26 +187,12 @@ fn run_rows(snapshot: &Snapshot, run: &RunView, out: &mut Vec<WorkRow>) {
             }
         }
         for a in waiting {
-            let (kind, label, detail) = match a {
-                Attention::Gate {
-                    gate,
-                    instructions,
-                    evidence,
-                    role,
-                    ..
-                } => {
-                    let mut d = vec![instructions.clone()];
-                    d.extend(role.as_ref().map(|r| format!("decided by: {r}")));
-                    d.extend(evidence.iter().map(|e| format!("evidence: {e}")));
-                    (WorkKind::Gate, format!("gate {gate}"), d)
-                }
-                Attention::Uncertain { task, .. } => (
-                    WorkKind::Task,
-                    format!("task {task}"),
-                    vec!["interrupted: did its effect happen?".to_string()],
-                ),
+            let kind = match a {
+                Attention::Gate { .. } => WorkKind::Gate,
+                Attention::Uncertain { .. } => WorkKind::Task,
                 _ => continue,
             };
+            let (label, detail) = attention_detail(a);
             out.push(WorkRow {
                 kind,
                 depth: 2,
@@ -217,6 +203,42 @@ fn run_rows(snapshot: &Snapshot, run: &RunView, out: &mut Vec<WorkRow>) {
                 selection: Some(Selection::Attention { id: a.id() }),
             });
         }
+    }
+}
+
+/// What an item that waits for the person is, in a line, and what the
+/// person needs to decide it (SL-SPEC-004 ATT-2), a line each: the same in
+/// the work tree, the attention view and every surface.
+#[must_use]
+pub fn attention_detail(item: &Attention) -> (String, Vec<String>) {
+    match item {
+        Attention::Approval {
+            tool, capability, ..
+        } => (
+            format!("approve {tool}"),
+            vec![format!("the call needs: {capability}")],
+        ),
+        Attention::Question { questions, .. } => ("question".to_string(), questions.clone()),
+        Attention::Gate {
+            gate,
+            instructions,
+            evidence,
+            role,
+            subject,
+            ..
+        } => {
+            let mut d = vec![instructions.clone()];
+            d.extend(subject.as_ref().map(|s| format!("reviews: {}", s.of)));
+            d.extend(role.as_ref().map(|r| format!("decided by: {r}")));
+            d.extend(evidence.iter().map(|e| format!("evidence: {e}")));
+            (format!("gate {gate}"), d)
+        }
+        Attention::Uncertain { step, task, .. } => (
+            format!("task {task}"),
+            vec![format!(
+                "interrupted at {step}: did its effect happen? done, redo or skip"
+            )],
+        ),
     }
 }
 

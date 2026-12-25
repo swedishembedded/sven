@@ -374,11 +374,31 @@ impl App {
 
         // ── Work view ─────────────────────────────────────────────────────────
         if let Some(state) = &self.ui.work {
-            let rows = self.work_rows();
+            let rows: Vec<_> = self.work_rows().into_iter().map(Into::into).collect();
             let actions = self.work_action_lines();
             let hint = self.work_hint();
             frame.render_widget(
                 crate::ui::work_view::WorkView {
+                    title: "WORK",
+                    empty: "No loop run or agent in this conversation.",
+                    rows: &rows,
+                    selected: state.selected,
+                    actions: &actions,
+                    hint: &hint,
+                },
+                frame.area(),
+            );
+        }
+
+        // ── Attention view ────────────────────────────────────────────────────
+        if let Some(state) = &self.ui.attention {
+            let rows: Vec<_> = self.attention_rows().into_iter().map(|r| r.row).collect();
+            let actions = self.attention_action_lines();
+            let hint = self.attention_hint();
+            frame.render_widget(
+                crate::ui::work_view::WorkView {
+                    title: "ATTENTION",
+                    empty: "Nothing waits for you in any open conversation.",
                     rows: &rows,
                     selected: state.selected,
                     actions: &actions,

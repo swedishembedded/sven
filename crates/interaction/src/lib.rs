@@ -44,4 +44,4 @@ pub use frame::{Frame, PartTracker};
 pub use model::{Model, Source};
 pub use snapshot::Snapshot;
 pub use summary::{summary, Summary};
-pub use work::{work_tree, WorkKind, WorkRow};
+pub use work::{attention_detail, work_tree, WorkKind, WorkRow};

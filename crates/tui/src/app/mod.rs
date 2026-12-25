@@ -10,6 +10,7 @@ pub(crate) mod agent_conn;
 pub(crate) mod agent_events;
 #[cfg(test)]
 mod attach_tests;
+pub(crate) mod attention;
 pub(crate) mod changes;
 pub(crate) mod chat_ops;
 pub(crate) mod chat_scroll;
@@ -40,6 +41,7 @@ pub(crate) mod term_events;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub(crate) mod ui_state;
+pub(crate) mod views;
 pub(crate) mod voice;
 pub(crate) mod work;
 

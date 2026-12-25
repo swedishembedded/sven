@@ -36,6 +36,11 @@ pub enum Action {
     WorkCancel,
     /// The work view: change the goal.
     WorkGoal,
+    /// Open the attention view: what waits for the person in every open
+    /// conversation.
+    OpenAttention,
+    /// The attention view: go to the selected item's conversation.
+    AttentionGoTo,
     /// Navigate to the pane above the current one (Ctrl+w k).
     NavUp,
     /// Navigate to the pane below the current one (Ctrl+w j).

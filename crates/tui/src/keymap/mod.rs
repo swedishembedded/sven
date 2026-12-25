@@ -98,10 +98,12 @@ pub enum Scope {
     Changes,
     /// The work view.
     Work,
+    /// The attention view.
+    Attention,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 16] = [
+    pub const ALL: [Scope; 17] = [
         Scope::Global,
         Scope::Input,
         Scope::Completion,
@@ -118,6 +120,7 @@ impl Scope {
         Scope::Palette,
         Scope::Changes,
         Scope::Work,
+        Scope::Attention,
     ];
 
     /// The scope as configuration and the reference name it.
@@ -140,6 +143,7 @@ impl Scope {
             Self::Palette => "palette",
             Self::Changes => "changes",
             Self::Work => "work",
+            Self::Attention => "attention",
         }
     }
 
@@ -175,6 +179,7 @@ pub const CONTEXTS: &[&[Scope]] = &[
     &[Scope::Palette],
     &[Scope::Changes],
     &[Scope::Work],
+    &[Scope::Attention],
 ];
 
 /// What the key press lands on.
@@ -188,7 +193,7 @@ pub struct KeyContext {
     pub completing: bool,
     pub picking: bool,
     /// An overlay that takes every key: `Pager`, `Question`,
-    /// `QuestionText`, `Confirm`, `Palette`, `Changes` or `Work`.
+    /// `QuestionText`, `Confirm`, `Palette`, `Changes`, `Work` or `Attention`.
     pub overlay: Option<Scope>,
 }
 
@@ -204,6 +209,7 @@ impl KeyContext {
             Some(Scope::Palette) => return &[Scope::Palette],
             Some(Scope::Changes) => return &[Scope::Changes],
             Some(Scope::Work) => return &[Scope::Work],
+            Some(Scope::Attention) => return &[Scope::Attention],
             _ => {}
         }
         if self.picking {

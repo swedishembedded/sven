@@ -21,6 +21,18 @@ use crate::ui::FocusPane;
 
 pub(crate) use crate::ui::work_view::WorkState;
 
+/// An action's name in words: `ChangeGoal` as `change goal`.
+pub(crate) fn action_name(action: Do) -> String {
+    let mut name = String::new();
+    for (i, c) in format!("{action:?}").chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            name.push(' ');
+        }
+        name.push(c.to_ascii_lowercase());
+    }
+    name
+}
+
 impl App {
     /// The rows of the active conversation's work tree.
     pub(crate) fn work_rows(&self) -> Vec<WorkRow> {
@@ -110,18 +122,7 @@ impl App {
         self.work_actions()
             .into_iter()
             .map(|a| crate::ui::work_view::ActionLine {
-                name: format!("{:?}", a.action)
-                    .chars()
-                    .enumerate()
-                    .flat_map(|(i, c)| {
-                        let lower = c.to_ascii_lowercase();
-                        if c.is_uppercase() && i > 0 {
-                            vec![' ', lower]
-                        } else {
-                            vec![lower]
-                        }
-                    })
-                    .collect(),
+                name: action_name(a.action),
                 key: self.work_key(a.action),
                 availability: a,
             })

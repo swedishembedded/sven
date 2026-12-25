@@ -13,8 +13,8 @@ use crate::keys::Action;
 
 use Only::{Both, Cua, Vim};
 use Scope::{
-    Activity, Changes, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette, Picker,
-    Question, QuestionText, Queue, Search, Work,
+    Activity, Attention, Changes, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette,
+    Picker, Question, QuestionText, Queue, Search, Work,
 };
 
 macro_rules! rows {
@@ -45,6 +45,7 @@ pub const ROWS: &[Row] = rows! {
     Global "C-p" OpenPalette Both "the command palette: every action, command and view";
     Global "<F6>" OpenChanges Both "the changes view: the files the conversation changed";
     Global "<F7>" OpenWork Both "the work view: runs, steps, attempts, gates and agents";
+    Global "<F9>" OpenAttention Both "the attention view: what waits for you in every conversation";
     Global "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
     Global "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
 
@@ -90,6 +91,7 @@ pub const ROWS: &[Row] = rows! {
     Chat "<Space> p" OpenPalette Vim "the command palette";
     Chat "<Space> c" OpenChanges Vim "the changes view";
     Chat "<Space> w" OpenWork Vim "the work view";
+    Chat "<Space> a" OpenAttention Vim "the attention view";
     Chat "<Space> r" OpenLibrary Vim "the session library";
     Chat "i" FocusInput Vim "write in the input box";
     Chat "a" FocusInput Vim "write in the input box";
@@ -311,4 +313,13 @@ pub const ROWS: &[Row] = rows! {
     Work "s" WorkSteer Both "steer the selected work";
     Work "x" WorkCancel Both "stop the selected work";
     Work "g" WorkGoal Both "change the goal";
+
+    // The attention view.
+    Attention "<Esc>" ModalCancel Both "close";
+    Attention "q" ModalCancel Vim "close";
+    Attention "<Up>" ModalUp Both "the item above";
+    Attention "<Down>" ModalDown Both "the item below";
+    Attention "k" ModalUp Vim "the item above";
+    Attention "j" ModalDown Vim "the item below";
+    Attention "<Enter>" AttentionGoTo Both "go to its conversation, where it is decided";
 };
