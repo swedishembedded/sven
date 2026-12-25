@@ -56,6 +56,11 @@ pub(crate) struct SessionEntry {
     pub parent_id: Option<SessionId>,
     pub title: String,
     pub status: ChatStatus,
+    /// The person's labels for it, kept in its metadata.
+    pub labels: Vec<String>,
+    /// Where it was started, kept as it was first saved (`terminal` for a
+    /// session this terminal started).
+    pub origin: Option<String>,
     /// Path to the ATIF `.json` trajectory file backing this session (either
     /// the canonical `session_dir()/<id>.json` path or an explicit
     /// `--trace`/`--output-trace` path). `None` for a session that has never
@@ -156,6 +161,8 @@ impl SessionEntry {
             parent_id: None,
             title: title.into(),
             status: ChatStatus::Active,
+            labels: Vec::new(),
+            origin: None,
             session_path: None,
             is_legacy: false,
             legacy_path: None,
@@ -342,6 +349,8 @@ fn session_entry_from_unified(
         parent_id,
         title: entry.title,
         status: entry.status,
+        labels: entry.labels,
+        origin: entry.origin,
         session_path: if entry.is_legacy {
             None
         } else {
@@ -951,6 +960,9 @@ mod tests {
             usage: None,
             updated_at: Utc::now(),
             is_legacy: false,
+            working_directory: None,
+            origin: None,
+            labels: Vec::new(),
         }
     }
 

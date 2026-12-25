@@ -7,6 +7,7 @@ mod compaction_details;
 pub mod conversation;
 pub mod goal_record;
 pub mod inflight;
+pub mod library;
 pub mod question_ledger;
 mod queue;
 pub mod record_steps;

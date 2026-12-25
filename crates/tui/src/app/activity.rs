@@ -54,6 +54,8 @@ impl SessionEntry {
             parent_id: Some(parent_id),
             title: title.into(),
             status: ChatStatus::Active,
+            labels: Vec::new(),
+            origin: Some("terminal".to_string()),
             session_path: None,
             is_legacy: false,
             legacy_path: None,

@@ -1558,6 +1558,9 @@ mod submit_integration_tests {
             usage: None,
             updated_at: chrono::Utc::now(),
             is_legacy: false,
+            working_directory: None,
+            origin: None,
+            labels: Vec::new(),
         }
     }
 }

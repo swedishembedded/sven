@@ -156,6 +156,7 @@ pub(super) fn write_trajectory(
 
     let mut meta = SvenSessionMeta::new(make_title(&state.prompt));
     meta.mode = Some(mode.to_string());
+    meta.origin = Some("headless".to_string());
     meta.apply_to_trajectory(&mut trajectory);
     if let Some((head, dirty)) = &state.workspace_revision {
         sven_session_store::working_directory::record_workspace_revision(

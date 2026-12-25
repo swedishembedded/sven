@@ -671,6 +671,7 @@ impl CiRunner {
                 .unwrap_or_else(|| SvenSessionMeta::new("CI Run".to_string()));
             meta.touch();
             meta.mode = Some(opts.mode.to_string());
+            meta.origin.get_or_insert_with(|| "headless".to_string());
             meta.apply_to_trajectory(&mut trajectory);
             if let Some((head, dirty)) = &workspace_revision {
                 sven_session_store::working_directory::record_workspace_revision(
@@ -1058,6 +1059,7 @@ impl CiRunner {
                 .unwrap_or_else(|| SvenSessionMeta::new("CI Run".to_string()));
             meta.touch();
             meta.mode = Some(opts.mode.to_string());
+            meta.origin.get_or_insert_with(|| "headless".to_string());
             meta.apply_to_trajectory(&mut trajectory);
             if let Some((head, dirty)) = &workspace_revision {
                 sven_session_store::working_directory::record_workspace_revision(

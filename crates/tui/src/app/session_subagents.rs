@@ -130,6 +130,8 @@ pub fn build_active_trajectory(
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
             working_directory: sven_session_store::working_directory::current(),
+            origin: Some("terminal".to_string()),
+            labels: Vec::new(),
         };
         meta.apply_to_trajectory(&mut trajectory);
         trajectory

@@ -157,6 +157,9 @@ mod tests {
             usage: None,
             updated_at: Utc::now(),
             is_legacy: false,
+            working_directory: None,
+            origin: None,
+            labels: Vec::new(),
         }
     }
 

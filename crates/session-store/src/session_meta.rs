@@ -60,6 +60,13 @@ pub struct SvenSessionMeta {
     /// was recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working_directory: Option<String>,
+    /// Where the session was started: `terminal`, `headless`, `editor`,
+    /// `imported`. `None` for a session saved before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// The person's labels for it ([`crate::library::normalise_labels`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
 }
 
 impl SvenSessionMeta {
@@ -78,6 +85,8 @@ impl SvenSessionMeta {
             created_at: now,
             updated_at: now,
             working_directory: crate::working_directory::current(),
+            origin: None,
+            labels: Vec::new(),
         }
     }
 

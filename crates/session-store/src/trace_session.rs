@@ -1003,6 +1003,12 @@ pub struct UnifiedSessionEntry {
     /// `true` iff this entry is backed by a legacy YAML `ChatDocument` file
     /// with no new-format `.json` twin yet.
     pub is_legacy: bool,
+    /// The directory it worked in, when recorded.
+    pub working_directory: Option<String>,
+    /// Where it was started, when recorded.
+    pub origin: Option<String>,
+    /// The person's labels for it.
+    pub labels: Vec<String>,
 }
 
 /// List every known session - native ATIF sessions from [`session_dir`] plus
@@ -1063,6 +1069,16 @@ fn merge_native_and_legacy(
             usage,
             updated_at,
             is_legacy: false,
+            working_directory: entry
+                .meta
+                .as_ref()
+                .and_then(|m| m.working_directory.clone()),
+            origin: entry.meta.as_ref().and_then(|m| m.origin.clone()),
+            labels: entry
+                .meta
+                .as_ref()
+                .map(|m| m.labels.clone())
+                .unwrap_or_default(),
         });
     }
 
@@ -1081,6 +1097,9 @@ fn merge_native_and_legacy(
             usage: chat.usage,
             updated_at: chat.updated_at,
             is_legacy: true,
+            working_directory: None,
+            origin: None,
+            labels: Vec::new(),
         });
     }
 
@@ -1126,6 +1145,8 @@ pub fn import_legacy_chat_document(doc: &ChatDocument) -> Trajectory {
         created_at: doc.created_at,
         updated_at: doc.updated_at,
         working_directory: None,
+        origin: None,
+        labels: Vec::new(),
     };
     meta.apply_to_trajectory(&mut trajectory);
 

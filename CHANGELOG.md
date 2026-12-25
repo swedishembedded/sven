@@ -60,6 +60,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   the conversation.
 - `F12` (and `Space j` in the conversation) opens the activity view: the journal entries with their ids, kinds,
   answers and writers, and the latest live frames, in the viewer.
+- (SDK) A saved session records where it was started (`origin`: `terminal`, `headless`) and the person's `labels`
+  in its metadata; `UnifiedSessionEntry` lists them with the `working_directory`. `sven_session_store::library`
+  normalises labels (at most 16, 40 characters each) and deletes a local session with its journal.
 
 ### Removed
 

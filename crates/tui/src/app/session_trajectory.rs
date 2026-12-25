@@ -52,6 +52,8 @@ impl SessionEntry {
                 .map(|m| m.title.clone())
                 .unwrap_or_else(|| "Untitled".to_string()),
             status: meta.as_ref().map(|m| m.status).unwrap_or_default(),
+            labels: meta.as_ref().map(|m| m.labels.clone()).unwrap_or_default(),
+            origin: meta.as_ref().and_then(|m| m.origin.clone()),
             session_path: if is_legacy {
                 None
             } else {
@@ -180,6 +182,8 @@ impl SessionEntry {
             created_at: self.created_at,
             updated_at: Utc::now(),
             working_directory: sven_session_store::working_directory::current(),
+            origin: self.origin.clone().or_else(|| Some("terminal".to_string())),
+            labels: self.labels.clone(),
         };
         meta.apply_to_trajectory(&mut trajectory);
         sven_session_store::write_goal(&mut trajectory, self.goal.as_ref());
