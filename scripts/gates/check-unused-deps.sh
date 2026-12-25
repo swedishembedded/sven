@@ -8,7 +8,7 @@
 # services by sending an email to info@swedishembedded.com.
 #
 # No workspace member declares a normal dependency it never names. Textual and
-# compile-free; reads `cargo metadata --offline`. The logic is unused-deps.py,
+# compile-free; reads `cargo metadata --locked`. The logic is unused-deps.py,
 # its reasoned allowlist unused-deps.allow, and its specification
 # tests/gates/unused-deps.bats.
 #

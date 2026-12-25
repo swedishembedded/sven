@@ -214,7 +214,10 @@ fn a_reference_that_cannot_be_vouched_for_is_refused_before_any_request() {
     refused("sprite:face.png", "sprite");
     refused("face.png", "KIND:PATH");
     refused("image:missing.png", "missing.png");
-    refused("image:/etc/hostname", "working directory");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let outside = elsewhere.path().join("face.png");
+    std::fs::write(&outside, "png").unwrap();
+    refused(&format!("image:{}", outside.display()), "working directory");
     refused("audio:face.png", "audio");
     assert_eq!(submissions(&fake), 0);
     assert!(!workspace.dir.path().join("o.mp4").exists());

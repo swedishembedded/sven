@@ -19,6 +19,9 @@
 //! in resource accounting for remote agent hosts then you can procure our
 //! services by sending an email to info@swedishembedded.com.
 
+// Measured on Linux alone; the rest still compiles, and is tested, everywhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::sync::Arc;
 use std::time::Duration;
 

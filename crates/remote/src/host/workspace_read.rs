@@ -741,6 +741,7 @@ mod tests {
     /// (`.gitattributes` applies it to every file), with `a.txt` committed
     /// as `one` and then modified to `two`. Returns the marker file the
     /// command creates when it runs.
+    #[cfg(unix)]
     fn repo_with_filter(root: &Path, key: &str, command: &str) -> PathBuf {
         git(root, &["init", "-q"]);
         std::fs::write(root.join("a.txt"), "one\n").unwrap();
@@ -756,6 +757,7 @@ mod tests {
         marker
     }
 
+    #[cfg(unix)]
     fn diff_text(root: &Path) -> String {
         match read(root, WorkspaceRead::Diff { base: None }) {
             WorkspaceAnswer::Diff { text, .. } => text,

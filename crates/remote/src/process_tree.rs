@@ -23,6 +23,9 @@
 //! never another user's or the host's processes. Elsewhere, or where
 //! `/proc` cannot be read, the measurement says it is unavailable and why.
 
+// Measured on Linux alone; the rest still compiles, and is tested, everywhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::collections::HashMap;
 
 use sven_control::activity::ProcessResources;

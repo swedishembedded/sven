@@ -105,7 +105,10 @@ mod tests {
             "ok"
         );
         assert!(outputs.copy_one("../secret").is_err());
-        assert!(outputs.copy_one("/etc/hostname").is_err());
+        let elsewhere = tempfile::NamedTempFile::new().unwrap();
+        assert!(outputs
+            .copy_one(&elsewhere.path().display().to_string())
+            .is_err());
         #[cfg(unix)]
         {
             assert!(outputs.copy_one("link").is_err());

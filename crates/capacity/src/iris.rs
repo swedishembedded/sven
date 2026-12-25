@@ -84,19 +84,17 @@ impl Drop for IrisConfig {
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(bytes)
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    // Elsewhere the file has the rights of the directory it is made in.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt as _;
 
     fn iris(dir: &Path, key: &str) -> IrisMcp {
         let key_file = dir.join("key");
@@ -120,11 +118,15 @@ mod tests {
             "Bearer k-123"
         );
         assert_eq!(server["tools"]["*"], "allow", "a headless turn never asks");
-        let mode = std::fs::metadata(config.path())
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o077, 0, "private to the user");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(config.path())
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o077, 0, "private to the user");
+        }
         let path = config.path().to_path_buf();
         drop(config);
         assert!(!path.exists(), "the key does not outlive the run");

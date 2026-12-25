@@ -12,7 +12,7 @@ Each `[dependencies]` entry of a member (any `cfg` target table included) must
 be named, by its lib name, in the normal code of that member: the `.rs` files
 of `src/`, less comments, string literals and test-only code (`#[cfg(test)]`
 items and modules, `tests/`). A dependency only tests name is a
-`[dev-dependencies]` entry. Lib names come from `cargo metadata --offline`
+`[dev-dependencies]` entry. Lib names come from `cargo metadata --locked`
 (resolved, so a crate's lib name is known even when it differs from the
 package name), so a dependency is matched by the name it is imported under:
 `sven-foo-bar` may be `foo`.
@@ -196,12 +196,13 @@ def main():
             md = json.load(f)
     else:
         # Restricted to the host platform so crates only other targets need
-        # (android, wasm) are not required in the offline registry; each
+        # (android, wasm) are not fetched for this. Crates a fresh clone
+        # has not fetched yet are fetched, as the lock file pins them; each
         # member's declared dependencies are listed regardless.
         host = next(l.split()[1] for l in subprocess.check_output(
             ["rustc", "-vV"], text=True).splitlines() if l.startswith("host:"))
         md = json.loads(subprocess.check_output(
-            ["cargo", "metadata", "--format-version", "1", "--offline",
+            ["cargo", "metadata", "--format-version", "1", "--locked",
              "--filter-platform", host],
             cwd=ROOT))
     lib_name = {

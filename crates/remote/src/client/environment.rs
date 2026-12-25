@@ -99,6 +99,7 @@ impl RemoteClient {
     /// # Errors
     ///
     /// The server could not be reached or refused the report.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // `usage.rs` measures on Linux alone
     pub(crate) async fn report_usage(&self, report: &UsageReport) -> anyhow::Result<Delivery> {
         let response = self
             .http

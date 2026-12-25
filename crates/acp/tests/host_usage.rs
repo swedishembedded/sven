@@ -10,12 +10,14 @@
 //! in resource accounting for remote agent hosts then you can procure our
 //! services by sending an email to info@swedishembedded.com.
 
+// The load is measured on Linux alone.
+#![cfg(target_os = "linux")]
+
 mod support;
 
 use support::{start_host_reporting, Server};
 use uuid::Uuid;
 
-#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_attached_host_reports_the_load_of_its_machine() {
     let server = Server::start().await;

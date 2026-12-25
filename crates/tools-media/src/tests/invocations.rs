@@ -271,10 +271,11 @@ async fn outside_a_conversation_what_a_model_made_is_saved_in_the_working_direct
     let ran = fake.invoked.lock().unwrap().clone();
     assert_eq!(ran[0].session, None);
     assert_eq!(ran[0].body["inputs"][0]["mimeType"], json!("image/png"));
+    let (_kept, elsewhere) = super::a_file_elsewhere();
     let outside = call(
         &tool,
         "call_2",
-        json!({"model": "m", "operation": "image", "prompt": "x", "inputs": ["/etc/hostname"]}),
+        json!({"model": "m", "operation": "image", "prompt": "x", "inputs": [elsewhere]}),
     )
     .await;
     assert!(

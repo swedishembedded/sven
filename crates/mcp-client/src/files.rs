@@ -305,7 +305,8 @@ mod tests {
         assert!(confined(root.path(), "missing.txt").is_err());
         #[cfg(unix)]
         {
-            std::os::unix::fs::symlink("/etc/hostname", root.path().join("out")).unwrap();
+            let elsewhere = tempfile::NamedTempFile::new().unwrap();
+            std::os::unix::fs::symlink(elsewhere.path(), root.path().join("out")).unwrap();
             assert!(
                 confined(root.path(), "out").is_err(),
                 "a symlink out is refused"

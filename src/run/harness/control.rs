@@ -64,14 +64,15 @@ impl HarnessControl {
     /// Tells every client about `event`. A model turn's end is not the
     /// run's: the session stays running until [`Self::ended`].
     pub(super) fn publish(&self, event: &SessionEvent) {
-        if matches!(
+        #[cfg(unix)]
+        if !matches!(
             event,
             SessionEvent::TurnComplete | SessionEvent::Aborted { .. }
         ) {
-            return;
+            self.server.publish(event);
         }
-        #[cfg(unix)]
-        self.server.publish(event);
+        #[cfg(not(unix))]
+        let _ = event;
     }
 
     /// Hands a client's message to the run.

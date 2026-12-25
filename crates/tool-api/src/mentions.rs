@@ -25,7 +25,8 @@ pub const MAX_PREFIX_BYTES: usize = 128;
 /// one mentioned app may add to a request. An app within it is loaded whole;
 /// one beyond it is loaded best match first and leaves the rest to a search,
 /// so a server with hundreds of tools cannot fill the context. Sized for a
-/// full-featured app: iris bounds its whole catalogue at 64,000 characters.
+/// full-featured app: a large knowledge server bounds its whole catalogue at
+/// 64,000 characters.
 pub const MENTION_BUDGET_BYTES: usize = 96 * 1024;
 
 /// The prefixes of the tool names a person mentioned, held until the turn

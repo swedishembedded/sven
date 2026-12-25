@@ -447,6 +447,7 @@ pub(crate) struct HostPlan {
     terminal: bool,
     preview: bool,
     /// How its sessions run (ADR 0008); `None` where it runs none.
+    #[cfg_attr(not(unix), allow(dead_code))] // read by `remote_local.rs`, on Unix alone
     pub(crate) confinement: Option<sven_remote::sandbox::folder::FolderConfinement>,
     share_reach: sven_remote::ShareReach,
     /// The host reports its machine's load: a person's own computer does, a
@@ -460,6 +461,7 @@ pub(crate) struct HostPlan {
 impl HostPlan {
     /// Whether the kernel holds this host to its folder: its sign-in file,
     /// outside the folder, is then out of its reach.
+    #[cfg(unix)]
     pub(crate) fn confined(&self) -> bool {
         self.confinement == Some(sven_remote::sandbox::folder::FolderConfinement::Confined)
     }

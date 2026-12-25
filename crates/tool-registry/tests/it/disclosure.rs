@@ -455,8 +455,8 @@ fn definition_bytes(reg: &ToolRegistry, names: &[String]) -> usize {
 
 #[test]
 fn a_mentioned_app_whose_definitions_fit_the_budget_is_loaded_whole() {
-    // An app with more tools than any count cap would take (an iris-sized
-    // server serves about seventy): every one is loaded, so the tools its
+    // An app with more tools than any count cap would take (a large
+    // knowledge server serves about seventy): every one is loaded, so the tools its
     // workflows start with are never the ones left out.
     let mut reg = registry_with_accounts();
     register_many(&mut reg, 80);

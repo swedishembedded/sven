@@ -16,6 +16,16 @@ use crate::fake::{self as fixture, handle_of, serve, Fake, ONE_PIXEL_PNG};
 use crate::request::{plan, request_key};
 use sven_tool_api::tool::ToolOutputPart;
 
+/// A file outside every working directory of these tests, and its path; it
+/// lives as long as the directory.
+pub(super) fn a_file_elsewhere() -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("elsewhere.png");
+    std::fs::write(&path, ONE_PIXEL_PNG).unwrap();
+    let path = path.display().to_string();
+    (dir, path)
+}
+
 fn tool(fake: &Fake, workdir: &Path) -> RunModelTool {
     let endpoint = MediaEndpoint {
         base_url: fake.base_url.clone(),
@@ -330,7 +340,8 @@ fn references_the_working_directory_or_their_kind_cannot_vouch_for_are_refused()
         plan(&args, dir.path()).unwrap_err()
     };
     let one = |path: &str, kind: &str| json!({"references": [{"path": path, "kind": kind}]});
-    assert!(refused(one("/etc/hostname", "image")).contains("working directory"));
+    let (_kept, elsewhere) = a_file_elsewhere();
+    assert!(refused(one(&elsewhere, "image")).contains("working directory"));
     assert!(refused(one("face.png", "audio")).contains("audio"));
     assert!(refused(one("voice.wav", "video")).contains("video"));
     assert!(refused(one("face.png", "sprite")).contains("sprite"));
@@ -421,8 +432,9 @@ fn arguments_the_schema_does_not_name_are_refused_before_anything_is_sent() {
         refused(json!({"model": "m", "prompt": "x", "edit": "extend"})).contains("input_video")
     );
     assert!(refused(json!({"model": "m", "prompt": "x", "params": {}})).contains("edit"));
+    let (_kept, elsewhere) = a_file_elsewhere();
     assert!(refused(
-        json!({"model": "m", "prompt": "x", "edit": "extend", "input_video": "/etc/hostname"})
+        json!({"model": "m", "prompt": "x", "edit": "extend", "input_video": elsewhere})
     )
     .contains("working directory"));
 }
@@ -506,10 +518,9 @@ async fn join_videos_joins_clips_of_the_working_directory_in_order() {
         out.content,
         "Joined into film.mp4: 3.00 s, 72 frames, 64x48 av01."
     );
+    let (_kept, elsewhere) = a_file_elsewhere();
     let refused = tool
-        .execute(&call(
-            json!({"clips": ["/etc/hostname"], "output": "f.mp4"}),
-        ))
+        .execute(&call(json!({"clips": [elsewhere], "output": "f.mp4"})))
         .await;
     assert!(
         refused.is_error && refused.content.contains("working directory"),

@@ -738,7 +738,7 @@ mod tests {
         assert!(started.modes.is_none(), "{:?}", started.modes);
     }
 
-    /// N-1: an editor of v8 (sven-vscode 1.4.0) calls `session/set_mode` when
+    /// N-1: an editor of v8 calls `session/set_mode` when
     /// the person picks a mode. Every session already is an agent session, so
     /// `agent` succeeds and changes nothing.
     #[tokio::test]

@@ -35,8 +35,8 @@ writer, read by `sven rc show [--follow]`.
   opens; the router reopens the sessions that are idle when the set
   changes, so one that is opening or running a turn at that moment keeps
   its tools until it is released for another reason. Release it once it
-  is idle (without a reopen racing its own record save). sven-vscode lends
-  before it opens a conversation, so its own sessions do not hit this.
+  is idle (without a reopen racing its own record save). An editor that
+  lends before it opens a conversation does not hit this.
 
 - A mention loads the tools there are at that turn; a tool a server adds
   later under the prefix waits for a new mention (by design: a mention is one

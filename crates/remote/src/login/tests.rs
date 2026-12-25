@@ -451,7 +451,7 @@ fn the_code_grant_is_chosen_only_when_both_its_endpoints_are_advertised() {
 #[test]
 fn a_sign_in_never_shows_its_key_when_debug_printed() {
     let mut login = signed_in_to("https://server/v1");
-    login.token = "whale_5601eaSECRETfabb".into();
+    login.token = "svc_5601eaSECRETfabb".into();
     let shown = format!("{login:?} {login:#?}");
     assert!(!shown.contains("SECRET"), "{shown}");
     assert!(shown.contains("https://server") && shown.contains("a@example.com"));

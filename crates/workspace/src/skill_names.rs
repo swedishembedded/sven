@@ -29,7 +29,7 @@ pub fn resolve_skill_command(skills: &[SkillInfo], name: &str) -> Option<String>
     if let Some(exact) = skills.iter().find(|s| s.command == name) {
         return Some(exact.command.clone());
     }
-    // `connectors-iris_iris__x` names the skill `iris_iris__x`: the part
+    // `connectors-kb_kb__x` names the skill `kb_kb__x`: the part
     // before the first `-` is a server's, when an account prefix follows.
     if let Some((_, rest)) = name.split_once('-') {
         if rest.contains("__") {
