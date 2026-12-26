@@ -35,8 +35,12 @@ const BATCH_EVENTS: usize = 256;
 /// The most image, artifact-reference and tool-output payload one upload gathers, so a batch of
 /// image-carrying events stays under the server's 24 MB cap on an upload. One
 /// event is never split: it goes alone, and the most one carries (four images
-/// of 4 MiB, `sven_vocab::ShownImages`) is below the cap.
+/// of 4 MiB, `sven_vocab::ShownImages`, and [`EVENT_TEXT_BYTES`]) is below the
+/// cap.
 const BATCH_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
+/// The most of a tool's output an event carries: events are what a person
+/// watches, and the conversation's journal brings the output whole, in parts.
+const EVENT_TEXT_BYTES: usize = 1024 * 1024;
 /// How long the uploader collects before sending what it has.
 const BATCH_WINDOW: Duration = Duration::from_millis(150);
 /// The longest the host goes without an upload: the server's sign that it is
@@ -94,6 +98,35 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// Cuts the tool outputs of `event` to [`EVENT_TEXT_BYTES`]. An event the
+/// server's request limit refuses would be sent again without an end.
+fn bound_texts(event: &mut ControlEvent) {
+    use sven_vocab::{SessionEvent, SubagentUpdate};
+    let ControlEvent::Session { event, .. } = event else {
+        return;
+    };
+    let texts: [Option<&mut String>; 2] = match event {
+        SessionEvent::ToolCallFinished { output, .. } => [Some(output), None],
+        SessionEvent::ResultShown { shown, raw, .. } => [Some(shown), raw.as_mut()],
+        SessionEvent::SubagentEvent { update, .. } => match update {
+            SubagentUpdate::ToolCallFinished { output, .. } => [Some(output), None],
+            SubagentUpdate::ResultShown { shown, raw, .. } => [Some(shown), raw.as_mut()],
+            _ => return,
+        },
+        _ => return,
+    };
+    for text in texts.into_iter().flatten() {
+        if text.len() > EVENT_TEXT_BYTES {
+            let left = text.len();
+            text.truncate(text.floor_char_boundary(EVENT_TEXT_BYTES));
+            text.push_str(&format!(
+                "\n[{} more bytes: the conversation's record has them]",
+                left - text.len()
+            ));
+        }
+    }
 }
 
 /// What an upload counts of `upload` against [`BATCH_PAYLOAD_BYTES`]: the text,
@@ -188,7 +221,8 @@ pub(super) async fn upload_loop(
             match upload {
                 Upload::Ack(seq) => batch.acked_through = Some(seq),
                 Upload::Event(event) => {
-                    let event = *event;
+                    let mut event = *event;
+                    bound_texts(&mut event);
                     if let ControlEvent::SessionState { session_id, state } = &event {
                         if *state == SessionState::Running {
                             running.insert(*session_id);
@@ -357,6 +391,26 @@ mod tests {
         }
         assert_eq!(payload_bytes(&with_artifact), 3 + 19 + 5 + 9);
         assert_eq!(payload_bytes(&Upload::Ack(3)), 0);
+    }
+
+    /// A tool's output of any length reaches the server's request limit in no
+    /// event: the journal carries it.
+    #[test]
+    fn an_event_carries_the_start_of_a_long_output() {
+        let Upload::Event(mut event) = finished(&"\u{f6}".repeat(20 * 1024 * 1024), 0) else {
+            unreachable!()
+        };
+        bound_texts(&mut event);
+        let size = serde_json::to_vec(&event).unwrap().len();
+        assert!(size < EVENT_TEXT_BYTES + 1024, "{size}");
+        let text = serde_json::to_string(&event).unwrap();
+        assert!(text.contains("[40894464 more bytes: the conversation's record has them]"));
+        let Upload::Event(mut short) = finished("short", 0) else {
+            unreachable!()
+        };
+        let before = serde_json::to_value(&short).unwrap();
+        bound_texts(&mut short);
+        assert_eq!(serde_json::to_value(&short).unwrap(), before);
     }
 
     /// Every upload carries the host's status, and the activity its events

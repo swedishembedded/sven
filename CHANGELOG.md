@@ -17,6 +17,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   on an output: one stops being kept only while the disk has less than `journal.min_free_disk_mb` (new, default 5120)
   available, its entry then says how much of it is kept, and the person is told once.
   `sven chats export` and `sven rc export` have the whole text as `raw_output` and copy it without holding it in memory.
+- `sven rc` sends the server the first MiB of a tool's output in an event and all of it in the conversation's journal: an
+  event over the server's request limit was sent again without an end.
 - **BREAKING** (SDK): `ResultRecord` gains `whole`, never on the wire, so a host that builds one by hand must add it
   (`..Default::default()`).
 - **BREAKING** (SDK): a person gate can name the role that decides: `gates: <name>: {person: {instructions, evidence,
