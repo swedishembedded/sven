@@ -46,7 +46,7 @@ pub use agent::AgentCommands;
 pub use auth::AuthCommands;
 #[cfg(feature = "network")]
 pub use auth::DEFAULT_SERVER;
-pub use commands::Commands;
+pub use commands::{ChatsAction, Commands};
 pub use config::ConfigCommands;
 pub use decisions::{DecisionsCommands, DoctorCommands};
 #[cfg(feature = "document")]

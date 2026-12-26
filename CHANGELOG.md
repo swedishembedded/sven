@@ -26,6 +26,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   refuses an answer for a subject the gate no longer reviews.
 - **BREAKING** (SDK): a tool result can name typed objects (`ToolOutput::with_entities`, `sven_vocab::EntityRef`,
   bounded), which the journal keeps in `tool_result` as `entities`; `ResultRecord` gains `entities`.
+- `sven chats export` saves the conversations of this computer as ATIF trajectories, those of an editor included, which
+  kept only a journal.
 - `sven rc export` saves the signed-in person's own conversations, wherever they ran, as ATIF trajectories that allow
   training that person's own models ([guide](docs/guides/remote-control.md#exporting-your-conversations)).
 - The journal records the system prompt and the tool definitions a thread's requests are sent with (`request_context`),

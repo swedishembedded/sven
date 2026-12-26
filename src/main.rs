@@ -12,7 +12,7 @@ use cli::{Cli, Commands, DecisionsCommands, DoctorCommands};
 use run::agent::run_agent_command;
 use run::agent_dispatch::run_agent_dispatch_command;
 use run::auth::run_auth_command;
-use run::chats::{print_chats, run_export_command, run_migrate_sessions_command};
+use run::chats::{export_chats, print_chats, run_export_command, run_migrate_sessions_command};
 use run::ci::run_ci;
 use run::config::{run_config_command, run_init};
 use run::decisions::{run_decisions_models, run_doctor_decisions};
@@ -318,8 +318,11 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
             Commands::Attach { .. } => {
                 anyhow::bail!("sven attach needs Unix sockets, which this platform lacks");
             }
-            Commands::Chats { limit } => {
-                print_chats(*limit);
+            Commands::Chats { limit, action } => {
+                match action {
+                    None => print_chats(*limit),
+                    Some(cli::ChatsAction::Export { ids, out, .. }) => export_chats(ids, out)?,
+                }
                 return Ok(());
             }
             Commands::Replay(cli::ReplayArgs {

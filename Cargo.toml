@@ -207,6 +207,7 @@ sven-http        = { path = "crates/http" }
 # Two foundation-tier dependencies, so every build has it.
 sven-control     = { path = "crates/control" }
 atif             = { path = "crates/atif" }
+sven-journal     = { path = "crates/journal" }
 toml             = { workspace = true }
 sha2             = { workspace = true }
 hex              = { workspace = true }

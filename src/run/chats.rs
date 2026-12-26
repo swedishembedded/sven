@@ -2,7 +2,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-use sven_session_store::{list_all_sessions, migrate_legacy_chats, trace_session::session_dir};
+use std::path::Path;
+
+use anyhow::Context as _;
+use sven_session_store::journal_trajectory::{thread_trajectory, threads};
+use sven_session_store::{
+    journal_dir, list_all_sessions, migrate_legacy_chats, trace_session::session_dir,
+};
 
 /// Print the list of saved sessions to stdout.
 pub(crate) fn print_chats(limit: usize) {
@@ -112,4 +118,87 @@ pub(crate) async fn run_export_command(dir: &std::path::Path, server: bool) -> a
         std::process::exit(1);
     }
     Ok(())
+}
+
+/// `sven chats export`: the conversations `ids`, or every one, of this
+/// computer as trajectories under `out`, made from their journals.
+pub(crate) fn export_chats(ids: &[String], out: &Path) -> anyhow::Result<()> {
+    let written = export_journals(&journal_dir(), ids, out)?;
+    println!("{written} trajectories in {}", out.display());
+    Ok(())
+}
+
+/// Writes the trajectories of the conversations `ids` kept under `root` (all
+/// when none is named), and answers how many.
+fn export_journals(root: &Path, ids: &[String], out: &Path) -> anyhow::Result<usize> {
+    let mut kept: Vec<String> = match std::fs::read_dir(root) {
+        Ok(dirs) => dirs
+            .flatten()
+            .filter_map(|dir| dir.file_name().into_string().ok())
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", root.display())),
+    };
+    if let Some(unknown) = ids.iter().find(|id| !kept.contains(id)) {
+        anyhow::bail!(
+            "no journal of a conversation {unknown} in {}",
+            root.display()
+        );
+    }
+    if !ids.is_empty() {
+        kept.retain(|id| ids.contains(id));
+    }
+    kept.sort();
+    let mut written = 0;
+    for id in &kept {
+        let reader = sven_journal::JournalReader::new(root, id);
+        let entries = reader.entries().with_context(|| format!("reading {id}"))?;
+        for thread in threads(&entries) {
+            let made = thread_trajectory(&entries, thread, &mut |content| reader.kept(content))?;
+            let Some(mut made) = made else { continue };
+            made.trajectory.extra = Some(serde_json::json!({"sven": {"origin": {
+                "conversation": id, "thread": thread, "run": null,
+                "head": entries.last().map_or(0, |e| e.seq), "form": "projected",
+                "source_sha256": null, "gaps": made.gaps}}}));
+            let dir = out.join(id).join("threads").join(thread);
+            for image in &made.images {
+                let path = dir.join(&image.path);
+                std::fs::create_dir_all(path.parent().unwrap_or(&dir))?;
+                std::fs::write(&path, &image.bytes)?;
+            }
+            std::fs::create_dir_all(&dir)?;
+            sven_config::write_private(
+                &dir.join("trajectory.json"),
+                &serde_json::to_string(&made.trajectory)?,
+            )?;
+            written += 1;
+        }
+    }
+    Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sven_journal::{Body, Journal, Role, Writer};
+
+    /// What an editor's session left, which has no trajectory of its own, is
+    /// one after the export; an id nothing was kept of is said.
+    #[test]
+    fn a_conversation_kept_only_as_a_journal_is_exported() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("journal");
+        let journal = Journal::open(&root, "c-1", Writer::host("run")).unwrap();
+        journal.record(Body::message(Role::User, "hi")).unwrap();
+        journal
+            .record(Body::message(Role::Assistant, "hello"))
+            .unwrap();
+        let out = dir.path().join("out");
+        assert_eq!(export_journals(&root, &[], &out).unwrap(), 1);
+        let text = std::fs::read_to_string(out.join("c-1/threads/main/trajectory.json")).unwrap();
+        let made: atif::Trajectory = serde_json::from_str(&text).unwrap();
+        assert_eq!(made.steps.len(), 2);
+        assert_eq!(made.extra.unwrap()["sven"]["origin"]["head"], 2);
+        assert!(export_journals(&root, &["none".into()], &out).is_err());
+    }
 }

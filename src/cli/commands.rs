@@ -170,6 +170,8 @@ pub enum Commands {
         /// Maximum number of conversations to show (default: 20)
         #[arg(long, short = 'n', default_value = "20")]
         limit: usize,
+        #[command(subcommand)]
+        action: Option<ChatsAction>,
     },
     /// Send a recorded model request (`--record-requests`) again, to
     /// reproduce what the model did there; no tool runs.
@@ -426,5 +428,25 @@ pub enum Commands {
         /// Output as JSON
         #[arg(long)]
         json: bool,
+    },
+}
+
+/// What `sven chats` does beside listing.
+#[derive(Subcommand, Debug)]
+pub enum ChatsAction {
+    /// Save conversations of this computer as ATIF trajectories, from their
+    /// journals: also those of an editor, which keep no trajectory of their
+    /// own. `DIR/<id>/threads/<thread>/trajectory.json`, one per thread.
+    ///   sven chats export --all --out ~/my-sessions
+    Export {
+        /// The conversations to export, by id.
+        #[arg(required_unless_present = "all")]
+        ids: Vec<String>,
+        /// Every conversation kept on this computer.
+        #[arg(long, conflicts_with = "ids")]
+        all: bool,
+        /// The directory to write to.
+        #[arg(long, value_name = "DIR")]
+        out: PathBuf,
     },
 }
