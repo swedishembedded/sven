@@ -206,7 +206,7 @@ impl Journal {
         let mut shared = self.lock();
         let parent = self.thread();
         let entries = shared.file.entries()?;
-        let conversational: Vec<&Entry> = thread_entries(&entries, &parent, 0)
+        let conversational: Vec<&Entry> = thread_entries(&entries, &parent)
             .into_iter()
             .filter(|e| {
                 matches!(
@@ -571,7 +571,7 @@ fn close_segment(entries: &[Entry], thread: &str, body: &mut Body) {
     let Body::ContextTransition { segment, refs, .. } = body else {
         return;
     };
-    let read = thread_entries(entries, thread, 0);
+    let read = thread_entries(entries, thread);
     let highest = read
         .iter()
         .filter_map(|e| match e.body {

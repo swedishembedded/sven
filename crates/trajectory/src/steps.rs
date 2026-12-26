@@ -575,6 +575,13 @@ impl StepAssembler {
         self.steps.push(step);
     }
 
+    /// The id of the step the last message went to: the open agent step's, or
+    /// the last closed one's.
+    #[must_use]
+    pub fn last_step_id(&self) -> u64 {
+        self.next_step_id - u64::from(self.pending.is_none())
+    }
+
     fn take_step_id(&mut self) -> u64 {
         let id = self.next_step_id;
         self.next_step_id += 1;

@@ -61,11 +61,12 @@ pub struct ToolOutcome {
 
 /// The entries `thread` reads, in order: its parent's up to the fork, then
 /// its own.
-pub(crate) fn thread_entries<'a>(
-    entries: &'a [Entry],
-    thread: &str,
-    depth: usize,
-) -> Vec<&'a Entry> {
+#[must_use]
+pub fn thread_entries<'a>(entries: &'a [Entry], thread: &str) -> Vec<&'a Entry> {
+    read_thread(entries, thread, 0)
+}
+
+fn read_thread<'a>(entries: &'a [Entry], thread: &str, depth: usize) -> Vec<&'a Entry> {
     let fork = entries.iter().find_map(|e| match &e.body {
         Body::ThreadForked {
             thread: forked,
@@ -75,7 +76,7 @@ pub(crate) fn thread_entries<'a>(
         _ => None,
     });
     let mut read = match fork {
-        Some((parent, Some(after))) => thread_entries(entries, parent, depth + 1)
+        Some((parent, Some(after))) => read_thread(entries, parent, depth + 1)
             .into_iter()
             .filter(|e| e.seq <= after.seq)
             .collect(),
@@ -91,7 +92,7 @@ pub fn chat(entries: &[Entry], thread: &str) -> Vec<ChatItem> {
     let mut items = Vec::new();
     let mut calls: HashMap<&str, usize> = HashMap::new();
     let mut questions: HashMap<&str, usize> = HashMap::new();
-    for entry in thread_entries(entries, thread, 0) {
+    for entry in thread_entries(entries, thread) {
         match &entry.body {
             Body::Message {
                 role,

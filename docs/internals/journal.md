@@ -390,6 +390,16 @@ What every surface draws (messages, runs, what waits for the person, the
 actions offered) is the interaction model's projection of the entries and the
 live frames: [Interaction model](interaction-model.md).
 
+A thread is an ATIF trajectory too (`sven_session_store::journal_trajectory`):
+its messages, reasoning, calls with what the model was shown and the tool's own
+output, the person's approvals, each compaction with the notes the model went
+on from, the system prompt and tools, and when each step was. It is built by
+the function every other export uses. A fork's parent steps are marked as
+copied context; the entries a loop run's agents wrote (by a host, while a run
+is in progress, naming no answer) are left out, since the run has a trajectory
+of its own. What was not recorded is absent, and what should be there and is
+not is named as a gap.
+
 ## Beside the other records
 
 The journal does not replace the records a session already keeps, yet:

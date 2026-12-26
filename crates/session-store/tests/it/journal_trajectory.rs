@@ -1,0 +1,354 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for turning the record of an agent
+// conversation into material a model can learn from, for its clients. If your
+// team needs expertise in agent trajectories as training and evaluation data
+// then you can procure our services by sending an email to
+// info@swedishembedded.com.
+//! Spec: a thread of a journal is an ATIF trajectory that says what the model
+//! saw and did, when, and with which prompt and tools; it marks what a fork
+//! took over, leaves out what a loop run's own agents did, names each gap,
+//! and is the same document each time it is made.
+
+use atif::{StepOrigin, TraceStep};
+use serde_json::{json, Value};
+use sven_journal::{read, Body, Content, Journal, JournalReader, Kept, Role, Writer};
+use sven_session_store::journal_trajectory::{
+    thread_trajectory, threads, GapKind, ThreadTrajectory,
+};
+use sven_vocab::ledger::RequestBreakdown;
+use sven_vocab::served_prompt::ServedPrompt;
+use sven_vocab::{
+    CompactionStrategyUsed, ReplyFinish, SampledCall, SampledReply, SessionEvent, SubagentUpdate,
+};
+
+const CONVERSATION: &str = "c1";
+
+fn reply(reasoning: &str, text: &str, calls: &[(&str, &str)]) -> SessionEvent {
+    SessionEvent::ReplyFiled(SampledReply {
+        text: text.into(),
+        reasoning: reasoning.into(),
+        calls: calls
+            .iter()
+            .map(|(id, arguments)| SampledCall {
+                id: (*id).into(),
+                name: "shell".into(),
+                arguments: (*arguments).into(),
+            })
+            .collect(),
+        sampled: None,
+        finish: ReplyFinish::Stop,
+    })
+}
+
+fn result(call_id: &str, output: &str, is_error: bool) -> SessionEvent {
+    SessionEvent::ToolCallFinished {
+        call_id: call_id.into(),
+        tool_name: "shell".into(),
+        output: output.into(),
+        is_error,
+        images: Vec::new(),
+        artifacts: Vec::new(),
+    }
+}
+
+fn asked_with(system: &str) -> SessionEvent {
+    SessionEvent::TokenUsage {
+        input: 0,
+        output: 0,
+        cache_read: 0,
+        cache_write: 0,
+        cache_read_total: 0,
+        cache_write_total: 0,
+        max_tokens: 0,
+        max_output_tokens: 0,
+        cost_usd: None,
+        breakdown: Some(Box::new(RequestBreakdown {
+            requested_model: Some("m1".into()),
+            served: Some(ServedPrompt {
+                sha256: "00".into(),
+                system: Some(vec![system.into()]),
+                tools: Some(vec!["d".into()]),
+                tool_definitions: vec![json!({"name": "shell", "parameters": {}})],
+            }),
+            ..RequestBreakdown::default()
+        })),
+    }
+}
+
+fn person(journal: &Journal, words: &str) {
+    journal.record(Body::message(Role::User, words)).unwrap();
+}
+
+struct Recorded {
+    dir: tempfile::TempDir,
+    journal: Journal,
+}
+
+impl Recorded {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = std::sync::atomic::AtomicU64::new(1_766_000_000_000);
+        let journal = Journal::open(dir.path(), CONVERSATION, Writer::host("run"))
+            .unwrap()
+            .with_clock(std::sync::Arc::new(move || {
+                clock.fetch_add(1_000, std::sync::atomic::Ordering::Relaxed)
+            }));
+        Self { dir, journal }
+    }
+
+    fn events(&self, events: impl IntoIterator<Item = SessionEvent>) {
+        for event in events {
+            self.journal.record_event(&event).unwrap();
+        }
+    }
+
+    fn thread(&self, thread: &str) -> Option<ThreadTrajectory> {
+        let entries = read(self.dir.path(), CONVERSATION).unwrap();
+        let reader = JournalReader::new(self.dir.path(), CONVERSATION);
+        thread_trajectory(&entries, thread, &mut |content| reader.kept(content)).unwrap()
+    }
+}
+
+fn said(step: &TraceStep) -> String {
+    serde_json::to_value(&step.message)
+        .unwrap()
+        .as_str()
+        .unwrap_or("(parts)")
+        .to_string()
+}
+
+/// Each step as (source, words).
+fn told(made: &ThreadTrajectory) -> Vec<(StepOrigin, String)> {
+    made.trajectory
+        .steps
+        .iter()
+        .map(|s| (s.source, said(s)))
+        .collect()
+}
+
+#[test]
+fn a_turn_reads_back_as_the_model_saw_it() {
+    let recorded = Recorded::new();
+    let long = "line\n".repeat(10_000);
+    person(&recorded.journal, "what fails?");
+    recorded.events([
+        reply("look first", "Let me look.", &[("a", "{\"cmd\":\"make\"}")]),
+        asked_with("be exact"),
+        SessionEvent::ResultShown {
+            call_id: "a".into(),
+            shown: "line (cut)".into(),
+            raw: Some(long.clone()),
+            is_error: true,
+            record: None,
+        },
+        result("a", &long, true),
+        reply("", "The build fails.", &[]),
+        SessionEvent::TurnComplete,
+    ]);
+    let made = recorded.thread("main").unwrap();
+    atif::validate_trajectory(&made.trajectory).unwrap();
+
+    assert_eq!(
+        told(&made),
+        [
+            (StepOrigin::User, "what fails?".into()),
+            (StepOrigin::Agent, "Let me look.".into()),
+            (StepOrigin::Agent, "The build fails.".into()),
+        ]
+    );
+    let acted = &made.trajectory.steps[1];
+    assert_eq!(acted.reasoning_content.as_deref(), Some("look first"));
+    assert_eq!(acted.model_name.as_deref(), Some("m1"));
+    assert_eq!(acted.timestamp.as_deref(), Some("2025-12-17T19:33:21.000Z"));
+    let acted = serde_json::to_value(acted).unwrap();
+    assert_eq!(acted["tool_calls"][0]["arguments"], json!({"cmd": "make"}));
+    let observed = &acted["observation"]["results"][0];
+    assert_eq!(observed["content"], "line (cut)", "what the model saw");
+    assert_eq!(observed["extra"]["sven"]["raw_output"], long);
+    assert_eq!(observed["extra"]["is_error"], true);
+    assert_eq!(
+        acted["metrics"],
+        json!({"extra": {"sven": {"system_prompt": ["be exact"]}}}),
+        "no token count, id or log-probability is made up"
+    );
+    let agent = &made.trajectory.agent;
+    assert_eq!(agent.model_name.as_deref(), Some("m1"));
+    assert_eq!(agent.tool_definitions.as_ref().unwrap()[0]["name"], "shell");
+    assert_eq!(made.gaps, []);
+
+    let again = recorded.thread("main").unwrap();
+    assert_eq!(made.trajectory, again.trajectory, "the same document");
+}
+
+#[test]
+fn a_compaction_and_a_fork_are_marked() {
+    let recorded = Recorded::new();
+    person(&recorded.journal, "one");
+    recorded.events([reply("", "first", &[]), asked_with("s")]);
+    recorded.events([SessionEvent::ContextCompacted {
+        tokens_before: 900,
+        tokens_after: 90,
+        strategy: CompactionStrategyUsed::Fork,
+        summary: Some("notes so far".into()),
+        turn: 0,
+    }]);
+    person(&recorded.journal, "two");
+    recorded.events([reply("", "second", &[])]);
+    let main = recorded.thread("main").unwrap();
+    let words: Vec<String> = main.trajectory.steps.iter().map(said).collect();
+    assert_eq!(words[0..2], ["one", "first"]);
+    let marker = serde_json::to_value(&main.trajectory.steps[2]).unwrap();
+    assert_eq!(marker["extra"]["context_management"]["type"], "compaction");
+    assert_eq!(words[3..], ["notes so far", "two", "second"]);
+
+    // The person goes back to after their first exchange.
+    let fork = recorded.journal.fork(2).unwrap();
+    person(&recorded.journal, "two, otherwise");
+    recorded.events([reply("", "other", &[])]);
+    let forked = recorded.thread(&fork).unwrap();
+    let copied: Vec<(String, bool)> = forked
+        .trajectory
+        .steps
+        .iter()
+        .map(|s| (said(s), s.is_copied_context == Some(true)))
+        .collect();
+    assert_eq!(
+        copied,
+        [
+            ("one".into(), true),
+            ("first".into(), true),
+            ("two, otherwise".into(), false),
+            ("other".into(), false)
+        ]
+    );
+    assert_eq!(
+        recorded.thread("main").unwrap().trajectory,
+        main.trajectory,
+        "the parent is not changed"
+    );
+}
+
+#[test]
+fn a_delegated_agent_has_its_own_and_a_loop_runs_agents_are_left_out() {
+    let recorded = Recorded::new();
+    recorded.journal.answering(Some("answer-1".into()));
+    person(&recorded.journal, "delegate it");
+    recorded.events([
+        reply("", "", &[("t", "{}")]),
+        SessionEvent::SubagentStarted {
+            handle_id: "h1".into(),
+            description: "d".into(),
+            prompt: "count them".into(),
+            call_id: "t".into(),
+            workdir: None,
+        },
+        SessionEvent::SubagentEvent {
+            handle_id: "h1".into(),
+            call_id: "t".into(),
+            update: SubagentUpdate::Finished {
+                final_text: "three".into(),
+            },
+        },
+    ]);
+    // A run on the same thread, whose agents name no answer.
+    let run = recorded.journal.on_thread("main");
+    run.record(Body::RunStarted {
+        run: "r1".into(),
+        plan_digest: "p".into(),
+        bundle_digest: None,
+        input_digest: "i".into(),
+    })
+    .unwrap();
+    run.record_event(&reply("", "the run's agent", &[])).unwrap();
+    recorded.events([result("t", "three", false), reply("", "Three.", &[])]);
+
+    let main = recorded.thread("main").unwrap();
+    assert_eq!(
+        told(&main),
+        [
+            (StepOrigin::User, "delegate it".into()),
+            (StepOrigin::Agent, String::new()),
+            (StepOrigin::Agent, "Three.".into()),
+        ]
+    );
+    let entries = read(recorded.dir.path(), CONVERSATION).unwrap();
+    assert_eq!(threads(&entries), ["main", "agent-h1"]);
+    let delegated = recorded.thread("agent-h1").unwrap();
+    assert_eq!(
+        told(&delegated),
+        [
+            (StepOrigin::User, "count them".into()),
+            (StepOrigin::Agent, "three".into())
+        ]
+    );
+    assert_eq!(delegated.gaps[0].kind, GapKind::NoRequestContext);
+}
+
+#[test]
+fn what_is_not_there_is_said_where_it_is_missing() {
+    let recorded = Recorded::new();
+    recorded
+        .journal
+        .record(Body::Message {
+            role: Role::User,
+            content: Content::text("see"),
+            reasoning: None,
+            attachments: vec![Content::text("data:image/png;base64,iVBORw0KGgo=")],
+        })
+        .unwrap();
+    recorded.events([
+        reply("", "", &[("a", "{}")]),
+        asked_with("s"),
+        result("a", &"x".repeat(20_000), false),
+        reply("", "done", &[]),
+        SessionEvent::EventsDropped { count: 2 },
+    ]);
+    let whole = recorded.thread("main").unwrap();
+    assert_eq!(whole.images.len(), 1, "the image is a file beside it");
+    assert_eq!(
+        whole.gaps.iter().map(|g| g.kind).collect::<Vec<_>>(),
+        [GapKind::EventsDropped]
+    );
+
+    let entries = read(recorded.dir.path(), CONVERSATION).unwrap();
+    let absent = thread_trajectory(&entries, "main", &mut |content| {
+        Ok(match content {
+            Content::Inline { text } => Kept::Text(text.clone()),
+            Content::Stored { digest, bytes } => Kept::Removed {
+                digest: digest.clone(),
+                bytes: *bytes,
+            },
+            other => panic!("{other:?}"),
+        })
+    })
+    .unwrap()
+    .unwrap();
+    let gaps: Vec<(GapKind, Option<&str>, Option<u64>)> = absent
+        .gaps
+        .iter()
+        .map(|g| (g.kind, g.entry.as_deref(), g.step))
+        .collect();
+    assert_eq!(
+        gaps,
+        [
+            (GapKind::ContentNotReceived, Some("c1#1"), Some(1)),
+            (GapKind::ContentNotReceived, Some("c1#4"), Some(2)),
+            (GapKind::EventsDropped, Some("c1#6"), Some(3)),
+        ]
+    );
+    let result: Value = serde_json::to_value(&absent.trajectory.steps[1]).unwrap();
+    assert_eq!(
+        result["observation"]["results"][0]["content"],
+        "[content not held by the record]"
+    );
+}
+
+#[test]
+fn a_thread_no_agent_answered_on_is_none() {
+    let recorded = Recorded::new();
+    person(&recorded.journal, "hello?");
+    assert!(recorded.thread("main").is_none());
+}

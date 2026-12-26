@@ -6,6 +6,7 @@ pub mod conversation;
 pub mod export;
 pub mod goal_record;
 pub mod inflight;
+pub mod journal_trajectory;
 pub mod library;
 pub mod question_ledger;
 mod queue;

@@ -9,6 +9,7 @@
 
 mod call_records;
 mod host_notice;
+mod journal_trajectory;
 mod request_account;
 mod request_identity;
 mod resume_exact;

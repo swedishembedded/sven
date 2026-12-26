@@ -1,0 +1,515 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements solutions for turning the record of an agent
+// conversation into material a model can learn from, for its clients. If your
+// team needs expertise in agent trajectories as training and evaluation data
+// then you can procure our services by sending an email to
+// info@swedishembedded.com.
+//! A thread of a conversation's journal as an ATIF trajectory.
+//!
+//! The journal (`sven-journal`) holds what was said and done, and what each
+//! request was sent with where that changed. [`thread_trajectory`] hands those
+//! facts to the one builder every export uses ([`crate::record_steps`]), so a
+//! conversation read back from its journal says the same things the same way
+//! as one exported by the process that ran it.
+//!
+//! What the journal does not hold is absent, never made up: token ids,
+//! log-probabilities, token counts and what answered beyond the model asked
+//! for. What it should hold and does not is a [`Gap`]. The result depends on
+//! the entries alone, so the same journal gives the same document.
+//!
+//! [`sven_trajectory::journal`] is the pure projection of a journal's chat view
+//! that also runs in a browser; this is the export that keeps what a model
+//! was sent, marks forks and names what is missing.
+//!
+//! The agents of a loop run work beside the conversation's own agent, on the
+//! same thread, and have a trajectory of their own (the run's record). Their
+//! entries are left out: written by a host while a run is in progress and
+//! naming no answer, which every entry of the conversation's own turns does.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use atif::{CallResult, GateAuthority, GateDecision, GateOutcome, StepMetrics, Trajectory};
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::Serialize;
+use serde_json::{json, Value};
+use sven_journal::{
+    thread_entries, Body, Content, ContextCause, DiagnosticKind, Entry, Kept, Role, WriterKind,
+    MAIN_THREAD,
+};
+use sven_model::{ContentPart, Message};
+use sven_vocab::{CompactionRecord, Notice, NoticeFrom};
+
+use crate::record_steps::{conversation_steps_located, ConversationFacts};
+use crate::step_request::SYSTEM_PROMPT_KEY;
+use crate::trace_images::TrajectoryImage;
+use crate::trace_session::ATIF_SCHEMA_VERSION;
+
+/// The agent version of a trajectory made from a journal, which does not name
+/// the release that wrote it.
+const VERSION_NOT_RECORDED: &str = "unrecorded";
+/// What stands in a step for a text the journal names and its keeper lacks.
+const NOT_HELD: &str = "[content not held by the record]";
+/// Where the user turn that opens a compacted context came from.
+const COMPACTION_ORIGIN: &str = "compaction";
+
+/// What a trajectory lacks that happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GapKind {
+    /// A text or an image an entry names is not there (not received yet, or
+    /// removed): the step holds a placeholder.
+    ContentNotReceived,
+    /// A stored text does not match its digest: the step holds a placeholder.
+    ContentDamaged,
+    /// Events were lost before they were journaled.
+    EventsDropped,
+    /// The tool gave sven a part of its output. The model saw that part, so
+    /// the conversation is whole.
+    ToolOutputCut,
+    /// No entry says what the requests were sent with: the journal is of a
+    /// release that did not record it, or the thread is a delegated agent's.
+    NoRequestContext,
+}
+
+/// One gap and where it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Gap {
+    pub kind: GapKind,
+    /// The entry it is in, `<conversation>#<seq>`; none for the whole thread.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+    /// The trajectory's step that holds the entry, or that came before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<u64>,
+}
+
+/// A thread as a trajectory.
+#[derive(Debug)]
+pub struct ThreadTrajectory {
+    pub trajectory: Trajectory,
+    /// The images its steps name, by path.
+    pub images: Vec<TrajectoryImage>,
+    pub gaps: Vec<Gap>,
+}
+
+/// The threads of `entries`, in the order they began.
+#[must_use]
+pub fn threads(entries: &[Entry]) -> Vec<&str> {
+    let mut seen = HashSet::new();
+    entries
+        .iter()
+        .map(|e| e.thread.as_str())
+        .filter(|thread| seen.insert(*thread))
+        .collect()
+}
+
+/// The trajectory of `thread` of the journal `entries`; `None` when no agent
+/// answered on it. `kept` resolves a content the way
+/// [`JournalReader::kept`](sven_journal::JournalReader::kept) does. Steps a
+/// fork took over from its parent are marked as copied context.
+///
+/// # Errors
+///
+/// `kept` failed: a content is there and cannot be read.
+pub fn thread_trajectory(
+    entries: &[Entry],
+    thread: &str,
+    kept: &mut dyn FnMut(&Content) -> std::io::Result<Kept>,
+) -> std::io::Result<Option<ThreadTrajectory>> {
+    let of_runs = entries_of_runs(entries);
+    let mut facts = Facts::default();
+    for entry in thread_entries(entries, thread) {
+        if of_runs.contains(&entry.seq) {
+            continue;
+        }
+        facts.take(entry, entry.thread != thread, kept)?;
+    }
+    if !facts.answered {
+        return Ok(None);
+    }
+    Ok(Some(facts.finish(entries, thread)))
+}
+
+/// The numbers of the entries the agents of loop runs wrote.
+fn entries_of_runs(entries: &[Entry]) -> HashSet<u64> {
+    let mut running = BTreeSet::new();
+    let mut of_runs = HashSet::new();
+    for entry in entries {
+        match &entry.body {
+            Body::RunStarted { run, .. } => {
+                running.insert(run.clone());
+            }
+            Body::RunEnded { run, .. } => {
+                running.remove(run);
+            }
+            _ if !running.is_empty()
+                && entry.answer_id.is_none()
+                && entry.writer.kind == WriterKind::Host =>
+            {
+                of_runs.insert(entry.seq);
+            }
+            _ => {}
+        }
+    }
+    of_runs
+}
+
+/// What one request context changes on the first step it is about.
+struct Asked {
+    /// The message it is on.
+    at: usize,
+    model: Option<String>,
+    /// The system messages, where they differ from the request before.
+    system: Option<Vec<String>>,
+}
+
+/// The facts of a thread, taken entry by entry.
+#[derive(Default)]
+struct Facts {
+    messages: Vec<Message>,
+    /// When each message was recorded, and whether it is the parent's.
+    recorded: Vec<(u64, bool)>,
+    compactions: Vec<(usize, CompactionRecord)>,
+    rewrites: Vec<(usize, crate::record_steps::RewriteFact)>,
+    call_results: Vec<CallResult>,
+    asked_capability: HashMap<String, String>,
+    gate_decisions: Vec<GateDecision>,
+    origins: Vec<(usize, String)>,
+    asked: Vec<Asked>,
+    system: Option<Vec<String>>,
+    tools: Option<Vec<Value>>,
+    /// The model the thread's requests ask for, as last said.
+    model: Option<String>,
+    /// The model in force at each message.
+    models: Vec<Option<String>>,
+    /// Gaps with the number of messages before them.
+    gaps: Vec<(usize, GapKind, String)>,
+    /// The reply being taken has its first message: its reasoning is placed.
+    answered: bool,
+}
+
+impl Facts {
+    fn push(&mut self, entry: &Entry, copied: bool, message: Message) {
+        self.messages.push(message);
+        self.recorded.push((entry.at_ms, copied));
+        self.models.push(self.model.clone());
+    }
+
+    /// The text of `content`, or a placeholder and a gap.
+    fn text(
+        &mut self,
+        entry: &Entry,
+        content: &Content,
+        kept: &mut dyn FnMut(&Content) -> std::io::Result<Kept>,
+    ) -> std::io::Result<Option<String>> {
+        let kind = match kept(content)? {
+            Kept::Text(text) => return Ok(Some(text)),
+            Kept::Damaged { .. } => GapKind::ContentDamaged,
+            Kept::Removed { .. } | Kept::Artifact { .. } => GapKind::ContentNotReceived,
+        };
+        self.gaps
+            .push((self.messages.len(), kind, entry.id().to_string()));
+        Ok(None)
+    }
+
+    fn take(
+        &mut self,
+        entry: &Entry,
+        copied: bool,
+        kept: &mut dyn FnMut(&Content) -> std::io::Result<Kept>,
+    ) -> std::io::Result<()> {
+        let not_held = || NOT_HELD.to_string();
+        match &entry.body {
+            Body::Message {
+                role,
+                content,
+                reasoning,
+                attachments,
+            } => {
+                let text = self.text(entry, content, kept)?.unwrap_or_else(not_held);
+                let mut parts = Vec::new();
+                for attachment in attachments {
+                    if let Some(url) = self.text(entry, attachment, kept)? {
+                        parts.push(attached(url));
+                    }
+                }
+                let message = match role {
+                    Role::Assistant => {
+                        self.answered = true;
+                        let mut message = Message::assistant(text);
+                        if let Some(reasoning) = reasoning {
+                            message.reasoning = self.text(entry, reasoning, kept)?;
+                        }
+                        message
+                    }
+                    Role::Host | Role::Peer => Message::user(
+                        Notice {
+                            kind: "message".into(),
+                            text,
+                            from: if *role == Role::Peer {
+                                NoticeFrom::Peer
+                            } else {
+                                NoticeFrom::System
+                            },
+                        }
+                        .frame(),
+                    ),
+                    _ if parts.is_empty() => Message::user(text),
+                    _ => {
+                        parts.insert(0, ContentPart::Text { text });
+                        Message::user_with_parts(parts)
+                    }
+                };
+                self.push(entry, copied, message);
+            }
+            Body::ToolCall {
+                call_id,
+                tool,
+                arguments,
+            } => {
+                self.answered = true;
+                let arguments = self.text(entry, arguments, kept)?.unwrap_or_else(not_held);
+                self.push(entry, copied, Message::tool_call(call_id, tool, arguments));
+            }
+            Body::ToolResult {
+                call_id,
+                is_error,
+                output,
+                shown,
+                cut,
+                ..
+            } => {
+                let raw = self.text(entry, output, kept)?;
+                let shown = match shown {
+                    Some(shown) => self.text(entry, shown, kept)?,
+                    None => raw.clone(),
+                }
+                .unwrap_or_else(not_held);
+                if cut.is_some() {
+                    self.gaps.push((
+                        self.messages.len(),
+                        GapKind::ToolOutputCut,
+                        entry.id().to_string(),
+                    ));
+                }
+                self.call_results.push(CallResult {
+                    call_id: call_id.clone(),
+                    is_error: *is_error,
+                    raw: raw.filter(|raw| *raw != shown),
+                    shown: Some(shown.clone()),
+                });
+                self.push(entry, copied, Message::tool_result(call_id, shown));
+            }
+            Body::RequestContext {
+                model,
+                system,
+                tools,
+            } => {
+                let mut texts = Vec::with_capacity(system.len());
+                for text in system {
+                    texts.push(self.text(entry, text, kept)?.unwrap_or_else(not_held));
+                }
+                let tools = self.text(entry, tools, kept)?;
+                if let Some(tools) = tools.and_then(|t| serde_json::from_str(&t).ok()) {
+                    self.tools = Some(tools);
+                }
+                let changed = self.system.as_ref() != Some(&texts);
+                self.model.clone_from(model);
+                // It is about the reply before it.
+                if let Some(at) = self.messages.len().checked_sub(1) {
+                    self.asked.push(Asked {
+                        at,
+                        model: model.clone(),
+                        system: changed.then(|| texts.clone()),
+                    });
+                }
+                self.system = Some(texts);
+            }
+            Body::ContextTransition {
+                segment,
+                cause,
+                summary,
+                ..
+            } => match cause {
+                ContextCause::Compaction {
+                    strategy,
+                    tokens_before,
+                    tokens_after,
+                    round,
+                } => {
+                    self.compactions.push((
+                        self.messages.len(),
+                        CompactionRecord {
+                            thread: entry.thread.clone(),
+                            tokens_before: *tokens_before,
+                            tokens_after: *tokens_after,
+                            strategy: strategy.clone(),
+                            turn: *round,
+                        },
+                    ));
+                    // What the model read from then on starts with the notes.
+                    if let Some(summary) = summary {
+                        let notes = self.text(entry, summary, kept)?.unwrap_or_else(not_held);
+                        self.origins
+                            .push((self.messages.len(), COMPACTION_ORIGIN.into()));
+                        self.push(entry, copied, Message::user(notes));
+                    }
+                }
+                ContextCause::Rewrite { rewrite } => {
+                    self.rewrites.push((
+                        self.messages.len(),
+                        crate::record_steps::RewriteFact {
+                            segment: segment.unwrap_or_default(),
+                            cause: *rewrite,
+                            replaced: None,
+                        },
+                    ));
+                }
+                ContextCause::Unknown => {}
+            },
+            Body::SettingsChanged { model, .. } => {
+                if model.is_some() {
+                    self.model.clone_from(model);
+                }
+            }
+            Body::ApprovalAsked {
+                call_id,
+                capability,
+                ..
+            } => {
+                self.asked_capability
+                    .insert(call_id.clone(), capability.clone());
+            }
+            Body::ApprovalAnswered {
+                call_id, approved, ..
+            } => self.gate_decisions.push(GateDecision {
+                decision_id: entry.id().to_string(),
+                call_id: call_id.clone(),
+                capability: self
+                    .asked_capability
+                    .get(call_id)
+                    .cloned()
+                    .unwrap_or_default(),
+                policy: "requires_approval".into(),
+                outcome: if *approved {
+                    GateOutcome::Approved
+                } else {
+                    GateOutcome::Denied
+                },
+                decided_by: GateAuthority::Human,
+                reason: None,
+                violations: Vec::new(),
+            }),
+            Body::DiagnosticFlag {
+                flag: DiagnosticKind::EventsDropped,
+                ..
+            } => self.gaps.push((
+                self.messages.len(),
+                GapKind::EventsDropped,
+                entry.id().to_string(),
+            )),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn finish(self, entries: &[Entry], thread: &str) -> ThreadTrajectory {
+        let located = conversation_steps_located(
+            &ConversationFacts {
+                messages: &self.messages,
+                compactions: &self.compactions,
+                rewrites: &self.rewrites,
+                requests: &[],
+                gate_decisions: &self.gate_decisions,
+                memory_retrievals: &[],
+                skill_loads: &[],
+                call_timings: &[],
+                call_results: &self.call_results,
+                reasonings: &[],
+                origins: &self.origins,
+                system_steps: false,
+            },
+            &Message::clone,
+        );
+        let mut steps = located.steps;
+        let step_of = located.step_of;
+        // Step ids number the steps from 1. A later message never dates or
+        // clears the step an earlier one began.
+        for (message, step) in step_of.iter().enumerate().rev() {
+            let step = &mut steps[*step as usize - 1];
+            let (at_ms, copied) = self.recorded[message];
+            step.timestamp = timestamp(at_ms);
+            if copied {
+                step.is_copied_context = Some(true);
+            }
+            if step.source == atif::StepOrigin::Agent {
+                step.model_name.clone_from(&self.models[message]);
+            }
+        }
+        for asked in &self.asked {
+            let step = &mut steps[step_of[asked.at] as usize - 1];
+            if asked.model.is_some() {
+                step.model_name.clone_from(&asked.model);
+            }
+            if let Some(system) = &asked.system {
+                step.metrics.get_or_insert_with(StepMetrics::default).extra =
+                    Some(json!({"sven": {(SYSTEM_PROMPT_KEY): system}}));
+            }
+        }
+        let mut gaps: Vec<Gap> = self
+            .gaps
+            .into_iter()
+            .map(|(at, kind, entry)| Gap {
+                kind,
+                entry: Some(entry),
+                step: step_of.get(at).or(step_of.last()).copied(),
+            })
+            .collect();
+        if self.tools.is_none() {
+            gaps.push(Gap {
+                kind: GapKind::NoRequestContext,
+                entry: None,
+                step: None,
+            });
+        }
+        let mut agent = atif::AgentProfile::new("sven", VERSION_NOT_RECORDED);
+        agent.model_name = self.model;
+        agent.tool_definitions = self.tools.filter(|tools| !tools.is_empty());
+        let mut trajectory = Trajectory::new(ATIF_SCHEMA_VERSION, agent);
+        let conversation = entries.first().map(|e| e.conversation.clone());
+        trajectory.trajectory_id = conversation.as_ref().map(|id| {
+            if thread == MAIN_THREAD {
+                id.clone()
+            } else {
+                format!("{id}/{thread}")
+            }
+        });
+        trajectory.session_id = conversation;
+        trajectory.steps = steps;
+        ThreadTrajectory {
+            trajectory,
+            images: located.images,
+            gaps,
+        }
+    }
+}
+
+/// An image or a sound that came with a message, from its data URL.
+fn attached(url: String) -> ContentPart {
+    if url.starts_with("data:audio/") {
+        ContentPart::Audio {
+            audio_url: url,
+            format: None,
+        }
+    } else {
+        ContentPart::image(url)
+    }
+}
+
+fn timestamp(at_ms: u64) -> Option<String> {
+    let at = DateTime::<Utc>::from_timestamp_millis(i64::try_from(at_ms).ok()?)?;
+    Some(at.to_rfc3339_opts(SecondsFormat::Millis, true))
+}

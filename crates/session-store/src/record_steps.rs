@@ -96,7 +96,25 @@ pub fn conversation_steps(
     facts: &ConversationFacts<'_>,
     as_sent: &dyn Fn(&Message) -> Message,
 ) -> Vec<TraceStep> {
-    build(facts, as_sent, StepAssembler::new()).0
+    build(facts, as_sent, StepAssembler::new()).steps
+}
+
+/// A conversation's steps and where each message is in them.
+pub struct LocatedSteps {
+    pub steps: Vec<TraceStep>,
+    /// The image files the steps name.
+    pub images: Vec<TrajectoryImage>,
+    /// The `step_id` of the step that holds each message.
+    pub step_of: Vec<u64>,
+}
+
+/// Like [`conversation_steps_with_images`], and says which step each message
+/// is in.
+pub fn conversation_steps_located(
+    facts: &ConversationFacts<'_>,
+    as_sent: &dyn Fn(&Message) -> Message,
+) -> LocatedSteps {
+    build(facts, as_sent, StepAssembler::new().recording_images())
 }
 
 /// Like [`conversation_steps`], and the steps also carry the images the
@@ -106,14 +124,16 @@ pub fn conversation_steps_with_images(
     facts: &ConversationFacts<'_>,
     as_sent: &dyn Fn(&Message) -> Message,
 ) -> (Vec<TraceStep>, Vec<TrajectoryImage>) {
-    build(facts, as_sent, StepAssembler::new().recording_images())
+    let located = conversation_steps_located(facts, as_sent);
+    (located.steps, located.images)
 }
 
 fn build(
     facts: &ConversationFacts<'_>,
     as_sent: &dyn Fn(&Message) -> Message,
     mut assembler: StepAssembler,
-) -> (Vec<TraceStep>, Vec<TrajectoryImage>) {
+) -> LocatedSteps {
+    let mut step_of = Vec::with_capacity(facts.messages.len());
     let marks = |assembler: &mut StepAssembler, position: usize| {
         for (_, c) in facts.compactions.iter().filter(|(at, _)| *at == position) {
             assembler.push_context_compacted(
@@ -164,6 +184,7 @@ fn build(
             }
             _ => assembler.push_message(&as_sent(message)),
         }
+        step_of.push(assembler.last_step_id());
         if let Some((_, origin)) = facts.origins.iter().find(|(at, _)| *at == position) {
             assembler.label_last_step(origin);
         }
@@ -182,5 +203,10 @@ fn build(
     if !facts.messages.is_empty() {
         marks(&mut assembler, facts.messages.len());
     }
-    assembler.finish_with_images()
+    let (steps, images) = assembler.finish_with_images();
+    LocatedSteps {
+        steps,
+        images,
+        step_of,
+    }
 }

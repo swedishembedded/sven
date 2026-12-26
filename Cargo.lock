@@ -5988,6 +5988,7 @@ dependencies = [
  "sha2",
  "sven-chain",
  "sven-hsm",
+ "sven-journal",
  "sven-model",
  "sven-roots",
  "sven-session-model",
