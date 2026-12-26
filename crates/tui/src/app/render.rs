@@ -148,6 +148,7 @@ impl App {
                 streaming_tokens: self.agent.streaming_tokens,
                 summary: summary.as_deref(),
                 hint: &hint,
+                record: self.record.as_deref(),
             },
             layout.status_bar,
         );

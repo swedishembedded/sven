@@ -110,6 +110,25 @@ pub struct SessionLaunch {
     /// session's task is launched with its own id, so the record follows the
     /// session the person switches to.
     pub conversation: Option<String>,
+    /// Told of each journal the launch opens, with its conversation: how a
+    /// terminal that records its sessions on a server follows the session
+    /// the person switches to.
+    pub observe_journal: Option<JournalObserver>,
+}
+
+/// A function told of each journal a launch opens (`SessionLaunch`). It runs
+/// on the session's task as the journal opens, so it must not block: it
+/// starts work of its own and returns.
+#[derive(Clone)]
+pub struct JournalObserver(pub std::sync::Arc<ObserveJournal>);
+
+/// What a [`JournalObserver`] calls: the conversation, and its journal.
+pub type ObserveJournal = dyn Fn(&str, &sven_journal::Journal) + Send + Sync;
+
+impl std::fmt::Debug for JournalObserver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JournalObserver")
+    }
 }
 
 /// Lightweight helper to generate a title from a given model configuration.
@@ -251,6 +270,13 @@ pub(crate) async fn run_kernel_session_task(
         .as_deref()
         .zip(launch.conversation.as_deref())
         .and_then(|(root, conversation)| crate::journal::open_in(root, conversation));
+    if let (Some(observe), Some(journal), Some(conversation)) = (
+        &launch.observe_journal,
+        &options.journal,
+        launch.conversation.as_deref(),
+    ) {
+        (observe.0)(conversation, journal);
+    }
     options.approval = approval;
     options.gates = Gates::Modal(question_tx);
     options.abort_slot = Some(cancel_handle);
@@ -658,6 +684,50 @@ mod tests {
                 .collect();
             assert_eq!(said, [format!("hello {conversation}"), "ok".to_string()]);
         }
+    }
+
+    /// A terminal that records its sessions is told of each journal the
+    /// launches open, with the conversation it records, so the record
+    /// follows the session the person switches to.
+    #[tokio::test]
+    async fn the_observer_is_told_of_each_journal_a_launch_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let told: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let seen = Arc::clone(&told);
+        let observer = JournalObserver(Arc::new(move |conversation, journal| {
+            assert_eq!(journal.conversation(), conversation);
+            seen.lock().unwrap().push(conversation.to_string());
+        }));
+        let mut spawned = Vec::new();
+        for conversation in ["first", "second"] {
+            let factory: ProviderFactory =
+                Box::new(|_, _| Some(Box::new(ScriptedMockProvider::always_text("ok"))));
+            let launch = SessionLaunch {
+                journal_root: Some(dir.path().to_path_buf()),
+                conversation: Some(conversation.into()),
+                observe_journal: Some(observer.clone()),
+                ..SessionLaunch::default()
+            };
+            let (req_tx, mut ev, _q, h) = spawn_launched(
+                test_config(),
+                model_cfg("mock", "mock-model"),
+                AgentMode::Agent,
+                Some(factory),
+                None,
+                launch,
+            );
+            req_tx
+                .send(AgentRequest::Submit {
+                    content: "hello".into(),
+                    model_override: None,
+                    mode_override: None,
+                })
+                .await
+                .unwrap();
+            turn_text(&mut ev).await;
+            spawned.push((req_tx, h));
+        }
+        assert_eq!(*told.lock().unwrap(), ["first", "second"]);
     }
 
     // ── A conversation title is asked of the session's own model ────────────

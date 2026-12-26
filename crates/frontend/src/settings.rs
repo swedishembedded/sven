@@ -48,6 +48,12 @@ pub struct TuiConfig {
     pub voice: VoiceConfig,
     /// The key map: its profile and single overrides.
     pub keys: KeysConfig,
+    /// Record each interactive session on the server you signed in to
+    /// (`sven auth login`), so you can audit and follow it from every
+    /// surface: on by default. `false` keeps sessions on this machine only;
+    /// `--local` does the same for one run. Without a sign-in nothing is
+    /// recorded. Model calls go where you chose either way.
+    pub record: bool,
 }
 
 /// The `tui.keys:` section: which bindings the terminal uses
@@ -109,6 +115,7 @@ impl Default for TuiConfig {
             show_thinking: false,
             voice: VoiceConfig::default(),
             keys: KeysConfig::default(),
+            record: true,
         }
     }
 }

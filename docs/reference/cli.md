@@ -107,6 +107,7 @@ configuration file; see [Configuration](configuration.md#toolsdisclosure).
 
 | Option | Default | Description |
 |--------|---------|-------------|
+| `--local` | off | Keep this interactive session on this machine only. Signed in (`sven auth login`), an interactive session is recorded on that server by default, so you can audit and follow it from every surface; the status bar says `recorded` or `local` from the start. `tui.record: false` keeps every run local. Model calls go where you chose either way. |
 | `--nvim` | off | Use the embedded Neovim chat view in the TUI (default build only; the plain ratatui view is the default). |
 | `-V, --version` | | Print the version. |
 | `-h, --help` | | Print help. |

@@ -126,6 +126,9 @@ pub struct AppOptions {
     pub presence_activity: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Draw without colours (`NO_COLOR`): text and emphasis only.
     pub no_color: bool,
+    /// What the status bar says of the record: `recorded` (on the server
+    /// signed in to) or `local`; none says nothing (SL-SPEC-004 SEC-3).
+    pub record: Option<String>,
 }
 
 /// A block of text for the pager, with an address the person can copy with
@@ -157,6 +160,8 @@ pub struct App {
     pub(crate) agent_task: Option<AgentTask>,
     /// Given to every local session this TUI starts.
     pub(crate) launch: sven_frontend::agent::SessionLaunch,
+    /// [`AppOptions::record`].
+    pub(crate) record: Option<String>,
     /// See [`AppOptions::presence_activity`].
     pub(crate) presence_activity: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) session: crate::state::SessionState,

@@ -319,6 +319,7 @@
         },
         "profile": "cua"
       },
+      "record": true,
       "show_thinking": true,
       "theme": "light",
       "voice": {

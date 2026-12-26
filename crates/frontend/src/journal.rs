@@ -33,15 +33,19 @@ const TEE_CAPACITY: usize = 256;
 /// How many gates wait between the kernel and whoever answers them.
 const GATE_CAPACITY: usize = 16;
 
-/// Who this process is as a journal's writer: one host run, fresh each time
-/// the process starts.
+/// This process's run: fresh each time it starts. Its journals are written
+/// as it ([`host_writer`]), and a terminal that records them on a server
+/// attaches with it, so every entry names the run that fences its upload.
+#[must_use]
+pub fn host_run() -> uuid::Uuid {
+    static RUN: OnceLock<uuid::Uuid> = OnceLock::new();
+    *RUN.get_or_init(uuid::Uuid::new_v4)
+}
+
+/// Who this process is as a journal's writer: [`host_run`].
 #[must_use]
 pub fn host_writer() -> Writer {
-    static RUN: OnceLock<String> = OnceLock::new();
-    Writer::host(
-        RUN.get_or_init(|| uuid::Uuid::new_v4().to_string())
-            .as_str(),
-    )
+    Writer::host(host_run().to_string())
 }
 
 /// The journal of `conversation` (a terminal, headless or editor session's

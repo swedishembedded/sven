@@ -87,6 +87,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- A signed-in interactive terminal records each session on the server it signed in to (SL-SPEC-004 D-10), with
+  `sven_remote::recorder::Recording`; `--local` or `tui.record: false` keeps sessions on this machine, and without a
+  sign-in nothing is recorded. The status bar says `recorded` or `local` from the start (SEC-3). `SessionLaunch` gains
+  `observe_journal` (`JournalObserver`), told of each journal a launch opens; `sven_frontend::journal::host_run` is the
+  process's run that journals are written as.
 - `@swedishembedded/sven-loop` exports `journalToAtif(entries, {thread, payloads})`: a journal as the ATIF trajectory
   sven writes for it, so a page copies the same ATIF.
 - `sven export DIR` writes every conversation kept on this machine into `DIR` as an ATIF trajectory, `<id>.json`, for

@@ -47,6 +47,10 @@ pub struct StatusBar<'a> {
     pub summary: Option<&'a str>,
     /// The keys of the pane in focus, from the key map.
     pub hint: &'a str,
+    /// Whether the session is recorded on the server or kept on this
+    /// machine (SL-SPEC-004 SEC-2, SEC-3), shown from the start; none for a
+    /// surface that does not say.
+    pub record: Option<&'a str>,
 }
 
 /// Format a token count compactly: raw below 1000, "Xk" below 1M, "X.XM" above.
@@ -145,8 +149,14 @@ impl Widget for StatusBar<'_> {
             None => Span::raw(""),
         };
 
+        let record_span: Span<'static> = match self.record {
+            Some(record) => Span::styled(format!("{record} "), Style::default().fg(TEXT_DIM)),
+            None => Span::raw(""),
+        };
+
         let left_spans = vec![
             brand,
+            record_span,
             Span::styled(separator, Style::default().fg(BORDER_DIM)),
             Span::styled(
                 format!(" {busy_indicator} "),
@@ -187,5 +197,46 @@ impl Widget for StatusBar<'_> {
             .style(Style::default().bg(BG_ELEVATED))
             .alignment(Alignment::Right)
             .render(area, buf);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rendered(record: Option<&str>) -> String {
+        let bar = StatusBar {
+            model_name: "m",
+            mode: AgentMode::Agent,
+            context_pct: 0,
+            total_context_pct: 0,
+            total_context_tokens: 0,
+            total_output_tokens: 0,
+            total_cost_usd: 0.0,
+            cache_hit_pct: 0,
+            agent_busy: false,
+            current_tool: None,
+            ascii: true,
+            spinner_frame: 0,
+            streaming_tokens: 0,
+            summary: None,
+            hint: "",
+            record,
+        };
+        let area = Rect::new(0, 0, 80, 1);
+        let mut buf = Buffer::empty(area);
+        bar.render(area, &mut buf);
+        (0..area.width)
+            .map(|x| buf[(x, 0)].symbol().to_string())
+            .collect()
+    }
+
+    /// SEC-3: the person sees from the start whether the session is
+    /// recorded on the server or kept on this machine.
+    #[test]
+    fn the_bar_says_whether_the_session_is_recorded() {
+        assert!(rendered(Some("recorded")).contains("sven recorded"));
+        assert!(rendered(Some("local")).contains("sven local"));
+        assert!(!rendered(None).contains("recorded"));
     }
 }

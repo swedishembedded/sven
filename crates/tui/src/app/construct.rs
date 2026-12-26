@@ -183,6 +183,7 @@ impl App {
             approval: opts.approval,
             agent_task: opts.agent_task,
             launch: opts.launch,
+            record: opts.record,
             presence_activity: opts.presence_activity,
             no_color: opts.no_color,
             session: crate::state::SessionState::new(initial_model_cfg, opts.mode),

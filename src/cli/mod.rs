@@ -203,6 +203,12 @@ pub struct Cli {
     #[arg(long)]
     pub nvim: bool,
 
+    /// Keep this interactive session on this machine only: it is not
+    /// recorded on the server you signed in to (the default when signed in;
+    /// `tui.record: false` turns it off for every run).
+    #[arg(long)]
+    pub local: bool,
+
     /// Output format for headless runs (conversation | json | compact)
     #[arg(long, value_enum, default_value = "conversation")]
     pub output_format: OutputFormatArg,

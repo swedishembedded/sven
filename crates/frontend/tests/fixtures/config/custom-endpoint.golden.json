@@ -190,6 +190,7 @@
         "bind": {},
         "profile": "vim"
       },
+      "record": true,
       "show_thinking": false,
       "theme": "dark",
       "voice": {

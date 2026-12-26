@@ -212,6 +212,37 @@ pub(crate) async fn run_tui(
             .map(std::time::Duration::from_secs),
         journal_root: Some(sven_session_store::journal_dir()),
         conversation: None,
+        observe_journal: None,
+    };
+    // An interactive session of a signed-in person is recorded on the server
+    // (SL-SPEC-004 D-10) unless `--local` or `tui.record: false` says not to.
+    // An attached UI shows a conversation the server keeps already.
+    #[cfg(feature = "network")]
+    let login = sven_remote::login::load().ok().flatten();
+    #[cfg(feature = "network")]
+    let record_choice =
+        super::recording::record_choice(cli.local, settings.tui.record, login.as_ref());
+    let agent_task_attached = agent_task.is_some();
+    #[cfg(feature = "network")]
+    let recordings = match (!agent_task_attached, &record_choice, login) {
+        (true, super::recording::RecordChoice::Recorded { .. }, Some(login)) => {
+            let directory = std::env::current_dir()
+                .and_then(|d| d.canonicalize())
+                .unwrap_or_default();
+            Some(super::recording::TerminalRecordings::new(
+                login,
+                directory,
+                sven_session_store::journal_dir(),
+            ))
+        }
+        _ => None,
+    };
+    #[cfg(feature = "network")]
+    let launch = sven_frontend::agent::SessionLaunch {
+        observe_journal: recordings
+            .as_ref()
+            .map(super::recording::TerminalRecordings::observer),
+        ..launch
     };
     let opts = AppOptions {
         mode,
@@ -227,6 +258,19 @@ pub(crate) async fn run_tui(
         presence_activity: None,
         // no-color.org: present and not empty turns colour off.
         no_color: std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
+        record: None,
+    };
+    // What the status bar says of the record from the start (SEC-3): nothing
+    // without a sign-in, where every session is local anyway.
+    #[cfg(feature = "network")]
+    let opts = AppOptions {
+        record: match &record_choice {
+            _ if agent_task_attached => None,
+            super::recording::RecordChoice::Recorded { .. } => Some("recorded".to_string()),
+            super::recording::RecordChoice::Local("not signed in") => None,
+            super::recording::RecordChoice::Local(_) => Some("local".to_string()),
+        },
+        ..opts
     };
     // The person at this CLI is present, told with the computer's sign-in.
     #[cfg(feature = "network")]
@@ -246,6 +290,10 @@ pub(crate) async fn run_tui(
     #[cfg(feature = "network")]
     if let Some(presence) = presence {
         presence.end().await;
+    }
+    #[cfg(feature = "network")]
+    if let Some(recordings) = recordings {
+        recordings.finish().await;
     }
 
     if KEYBOARD_ENHANCEMENT_ACTIVE.load(std::sync::atomic::Ordering::SeqCst) {
