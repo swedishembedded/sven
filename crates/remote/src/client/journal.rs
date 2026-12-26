@@ -8,11 +8,12 @@
 // can procure our services by sending an email to info@swedishembedded.com.
 //! The journal calls a host makes ([`sven_control::remote::JOURNAL_ENDPOINT`]):
 //! reading the entries the server holds for a conversation, uploading the
-//! host's, and keeping a stored payload an entry names
+//! host's, and keeping a stored payload an entry names, whole or in parts
 //! ([`sven_control::remote::journal_payload_endpoint`]).
 
 use sven_control::remote::{
-    journal_payload_endpoint, JournalBatch, JournalPage, JournalReceipt, JOURNAL_ENDPOINT,
+    journal_payload_endpoint, journal_payload_part_endpoint, JournalBatch, JournalPage,
+    JournalReceipt, PayloadReceived, JOURNAL_ENDPOINT,
 };
 use uuid::Uuid;
 
@@ -105,26 +106,78 @@ impl RemoteClient {
     }
 }
 
+/// The server did not take a payload and will not in this run: it is older
+/// than what was asked of it, or refused these bytes. They stay on the
+/// machine.
+#[derive(Debug)]
+pub struct PayloadNotTaken(pub String);
+
+impl std::fmt::Display for PayloadNotTaken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the server did not take a payload: {}", self.0)
+    }
+}
+
+impl std::error::Error for PayloadNotTaken {}
+
 impl RemoteClient {
-    /// Stores `bytes` with the server as a payload of `conversation`'s
-    /// journal under `digest` (their lowercase hex SHA-256); storing the same
-    /// payload again changes nothing.
+    /// Stores `bytes`, at most [`PAYLOAD_LIMIT`](sven_control::remote::PAYLOAD_LIMIT),
+    /// with the server as a payload of `conversation`'s journal under `digest`
+    /// (their lowercase hex SHA-256); storing the same payload again changes
+    /// nothing.
     ///
     /// # Errors
     ///
-    /// [`JournalUnavailable`], the run was replaced
-    /// ([`super::EnvironmentTaken`]), or the payload was not stored.
+    /// [`PayloadNotTaken`], [`JournalUnavailable`], the run was replaced
+    /// ([`super::EnvironmentTaken`]), or the server cannot take it now (send
+    /// it again).
     pub async fn put_journal_payload(
         &self,
         conversation: Uuid,
         digest: &str,
         bytes: Vec<u8>,
     ) -> anyhow::Result<()> {
+        self.put_payload(&journal_payload_endpoint(digest), conversation, None, bytes)
+            .await
+            .map(drop)
+    }
+
+    /// Sends the part of the `total` bytes named `digest` that starts at
+    /// `offset`, and answers where the server wants the next one: how
+    /// many bytes it holds, which is `total` once it has them all.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::put_journal_payload`]; a server older than parts is
+    /// [`PayloadNotTaken`].
+    pub async fn put_journal_payload_part(
+        &self,
+        conversation: Uuid,
+        digest: &str,
+        offset: u64,
+        total: u64,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<u64> {
+        let endpoint = journal_payload_part_endpoint(digest, offset);
+        let response = self
+            .put_payload(&endpoint, conversation, Some(total), bytes)
+            .await?;
+        Ok(response.json::<PayloadReceived>().await?.received)
+    }
+
+    async fn put_payload(
+        &self,
+        endpoint: &str,
+        conversation: Uuid,
+        total: Option<u64>,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<reqwest::Response> {
         let mut query = self.environment_query();
         query.push(("conversation", conversation.to_string()));
+        query.extend(total.map(|total| ("total", total.to_string())));
         let response = self
             .http
-            .put(self.url(&journal_payload_endpoint(digest)))
+            .put(self.url(endpoint))
             .query(&query)
             .bearer_auth(&self.token)
             .timeout(PAYLOAD_TIMEOUT)
@@ -132,16 +185,25 @@ impl RemoteClient {
             .body(bytes)
             .send()
             .await?;
-        let status = response.status().as_u16();
         if response.status().is_success() {
-            return Ok(());
+            return Ok(response);
         }
         let error = refusal_error(response, Subject::Environment, "the payload upload").await;
-        Err(unavailable(error, status))
+        Err(match error.downcast_ref::<super::ServerRefused>() {
+            // This host does not say `journal`, so the server takes none.
+            Some(r) if r.code.as_deref() == Some("journal_not_advertised") => {
+                JournalUnavailable(error.to_string()).into()
+            }
+            // Too many requests or a server in trouble: the same bytes later.
+            Some(r) if r.status < 500 && !matches!(r.status, 408 | 429) => {
+                PayloadNotTaken(error.to_string()).into()
+            }
+            _ => error,
+        })
     }
 }
 
-/// How long one payload upload (at most 16 MiB) may take.
+/// How long one payload request (at most 16 MiB) may take.
 const PAYLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// `error` as [`JournalUnavailable`] when it says the server keeps no journal

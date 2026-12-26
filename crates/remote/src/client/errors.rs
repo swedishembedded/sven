@@ -222,7 +222,9 @@ pub(super) async fn refusal_error(
         (401, _) => token_refused(refusal),
         (403, _) if refusal.code.is_none() => token_refused(refusal),
         (409, _) if refusal.is("environment_superseded") => refusal.taken().into(),
-        (409, Subject::Environment) => refusal.taken().into(),
+        (409, Subject::Environment) if !refusal.is("journal_not_advertised") => {
+            refusal.taken().into()
+        }
         (409, Subject::Conversations) if !refusal.is("id_unavailable") => refusal.taken().into(),
         (409, Subject::Conversation(_)) if refusal.is("environment_disconnected") => Disconnected(
             refusal

@@ -241,6 +241,16 @@ impl Journal {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Keeps `bytes` beside the journal and answers the digest an entry
+    /// names them by; see [`JournalFile::keep`].
+    ///
+    /// # Errors
+    ///
+    /// As [`JournalFile::keep`].
+    pub fn keep(&self, bytes: &[u8]) -> std::io::Result<String> {
+        self.lock().file.keep(bytes)
+    }
+
     /// Appends one entry.
     ///
     /// # Errors

@@ -170,6 +170,9 @@ pub(super) fn wire(
         working_dir: working_dir.to_path_buf(),
     };
     let (to_uploader, upload_rx) = mpsc::channel(super::UPLOAD_QUEUE);
+    if let Some(journals) = &journals {
+        tokio::spawn(super::journals::send_loop(Arc::clone(journals)));
+    }
     tokio::spawn(super::upload::upload_loop(
         client.clone(),
         upload_rx,

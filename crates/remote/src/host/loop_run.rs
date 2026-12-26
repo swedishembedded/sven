@@ -400,8 +400,13 @@ impl LoopRun {
                 })
             });
             if let Some(end) = end {
-                let kept =
-                    records::keep(&forward.journals, forward.session_id, run.records()).await;
+                let kept = records::keep(
+                    &forward.journals,
+                    &journal,
+                    forward.session_id,
+                    run.records(),
+                )
+                .await;
                 end_with_records(&journal, end, &kept).await;
             }
             {

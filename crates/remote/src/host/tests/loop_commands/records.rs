@@ -8,16 +8,16 @@
 
 //! Spec: at a run's end and at a pause the host stores the run's trajectory
 //! and audit log with the server as payloads of the conversation's journal,
-//! and the `run_ended` entry names each by digest; a record the server did
-//! not store is not named, and the journal flags why. The server here only
-//! stores payloads by digest, with nothing of a real one.
+//! and the `run_ended` entry names each by digest; a record the server
+//! cannot take stays whole on the machine, to be sent later. The server here
+//! only stores payloads by digest, with nothing of a real one.
 
 use super::*;
 
 use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
-use sven_journal::{DiagnosticKind, RunRecord};
+use sven_journal::RunRecord;
 use sven_test_support::http::{Request, Response, Server};
 
 /// The payloads a server stored, by digest, with the conversation each
@@ -153,7 +153,7 @@ async fn a_paused_and_an_ended_run_name_the_records_the_server_stored() {
 }
 
 #[tokio::test]
-async fn a_record_the_server_did_not_store_is_not_named_and_the_journal_says_why() {
+async fn a_record_the_server_cannot_take_is_named_and_waits_whole_on_the_machine() {
     let dir = tempfile::tempdir().unwrap();
     let (server, _stored) = serving(500);
     let (actor, _sent) = served_session(dir.path(), &server).await;
@@ -165,31 +165,16 @@ async fn a_record_the_server_did_not_store_is_not_named_and_the_journal_says_why
         .send(start(id, "r1", GREET, digest(GREET)))
         .await
         .unwrap();
-    let flagged = |e: &[sven_journal::Entry]| {
-        e.iter()
-            .filter(|e| {
-                matches!(&e.body, Body::DiagnosticFlag { flag: DiagnosticKind::Error, detail, .. }
-                    if detail.contains("not kept by the server"))
-            })
-            .count()
-    };
-    let entries = journal_until(&root, id, |e| flagged(e) == 2).await;
+    let entries = journal_until(&root, id, |e| !ended(e).is_empty()).await;
     task.abort();
 
-    let (end_at, end) = entries
-        .iter()
-        .enumerate()
-        .find(|(_, e)| matches!(e.body, Body::RunEnded { .. }))
-        .expect("the run ended");
-    assert_eq!(
-        ends(&entries),
-        [(RunConclusion::Completed, None, None)],
-        "nothing the server lacks is named"
-    );
-    for flag in &entries[end_at + 1..end_at + 3] {
-        let Body::DiagnosticFlag { refs, .. } = &flag.body else {
-            panic!("the flags follow the end: {:?}", flag.body.kind());
-        };
-        assert_eq!(refs, &[end.id()], "each names the end it is about");
+    let (conclusion, trajectory, audit) = ends(&entries).remove(0);
+    assert_eq!(conclusion, RunConclusion::Completed);
+    let reader = sven_journal::JournalReader::new(&root, &id.to_string());
+    for record in [trajectory, audit] {
+        let record = record.expect("the end names it");
+        let kept = std::fs::read(reader.payload_path(&record.digest).unwrap()).unwrap();
+        assert_eq!(format!("{:x}", Sha256::digest(&kept)), record.digest);
+        assert_eq!(kept.len() as u64, record.bytes);
     }
 }

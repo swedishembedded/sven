@@ -681,6 +681,15 @@ server holds the same one record:
   know, or a conversation that now runs elsewhere, ends that conversation's
   upload for the run; a server without journals ends it for every
   conversation. The journal always stays on the machine.
+- **What an entry names by digest** (a text over 16 KiB, an image, a run's
+  record) follows its entry, whole whatever its size and without holding a
+  turn's end up: `PUT <control>/journal/payloads/<sha256>`, or for more than
+  16 MiB parts of at most that (`.../parts/<offset>?total=<bytes>`), each
+  answered with how much the server holds (`{"received": <bytes>}`), which is
+  where the next part starts. What the server cannot take now is sent later,
+  after a restart too, and so is what an earlier release of the host never
+  sent; what it refuses, or a server too old for parts, leaves it whole on the
+  machine until the host's next run.
 
 Losing the server never stops a turn or a run.
 
@@ -755,13 +764,13 @@ no cost counts against a loop's `execution.limits.cost_usd` at the host's
 declared such a call stops a run that has a cost ceiling.
 
 At a run's end and at a pause the host keeps the run's records with the
-server: its ATIF trajectory and the audit log of its episode, each `PUT` as a
-payload of the conversation's journal (`journal/payloads/<sha256>?environment=
-...&run=...&conversation=...`, at most 16 MiB) before the `run_ended` entry
-that names it by digest (`trajectory`, `audit`). A longer record keeps its
-first 16 MiB (up to its last line break within them), and the entry states
-the cut (`cut`: `total_bytes`, `kept_bytes`). A record the server did not
-store is not named; an `error` flag after the end says why.
+server: its ATIF trajectory and the audit log of its episode, each kept whole
+beside the conversation's journal and sent as every content an entry names
+([above](#the-conversations-journal)) before the `run_ended` entry that names
+it by digest (`trajectory`, `audit`). One the server cannot take then is sent
+later. A record that could not be written on the machine is not named; an
+`error` flag after the end says why. (An entry with `cut` is from a release
+that kept the first 16 MiB only.)
 
 A host keeps each loop's revision and, while a run has not ended, the run's
 latest checkpoint (`<session id>.loop.json` beside the kept conversation,

@@ -287,16 +287,26 @@ impl JournalFile {
         if text.len() <= limit {
             return Ok(());
         }
-        let digest = hex::encode(Sha256::digest(text.as_bytes()));
-        let path = self.dir.join(PAYLOAD_DIR).join(&digest);
-        if !path.exists() {
-            sven_roots::write_atomic(&path, text.as_bytes(), sven_roots::Durability::Durable)?;
-        }
         *content = Content::Stored {
-            digest,
+            digest: self.keep(text.as_bytes())?,
             bytes: text.len() as u64,
         };
         Ok(())
+    }
+
+    /// Keeps `bytes` as a payload, whole whatever their size, and answers
+    /// the digest an entry names them by. Durable when it returns.
+    ///
+    /// # Errors
+    ///
+    /// The payload cannot be written.
+    pub fn keep(&self, bytes: &[u8]) -> io::Result<String> {
+        let digest = hex::encode(Sha256::digest(bytes));
+        let path = self.dir.join(PAYLOAD_DIR).join(&digest);
+        if !path.exists() {
+            sven_roots::write_atomic(&path, bytes, sven_roots::Durability::Durable)?;
+        }
+        Ok(digest)
     }
 
     /// A reader of this journal, which takes no lock.

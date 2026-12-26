@@ -115,8 +115,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
-- `sven rc` uploads the content a journal entry keeps apart (longer than an entry holds) before the entry that names it,
-  so the server can read every entry it stores; until now only a loop run's records were uploaded with their content.
+- `sven rc` sends the server what a conversation's journal names by digest: texts over 16 KiB, images and the records of
+  loop runs. A content that fits one request goes before the entry that names it, so the server can read every entry it
+  stores; a longer one goes after, in parts and by a loop of its own, so a turn's end does not wait for it, and what an
+  earlier release left behind is sent when the host next runs. Content of any size goes whole (over 16 MiB in parts): a
+  run's record is no longer cut to its first 16 MiB.
 - The `grep` tool searches inside sven, on ripgrep's own libraries, and needs no program installed. Where `rg` was
   missing it fell back to the system `grep`, which read past `.gitignore` and through binary files: a search of a
   workspace holding a VM image ran for half an hour, and a search the watchdog aborted went on running. It now skips

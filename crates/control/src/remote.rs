@@ -130,10 +130,12 @@
 //!    person's message, an approval decided at the server) reach the host as
 //!    [`ControlCommand::JournalAppend`]: the host appends them as written and
 //!    uploads them back with its own. A turn's entries are uploaded before
-//!    the event that ends the turn. A loop run's records (its trajectory and
-//!    audit log) are `PUT` to `{control_url}/journal/payloads/{digest}?
-//!    environment=E&run=R&conversation=ID` before the `run_ended` entry
-//!    that names them ([`journal_payload_endpoint`]).
+//!    the event that ends the turn. What an entry names by digest (a long
+//!    text, an image, a loop run's trajectory and audit log) is `PUT` to
+//!    `{control_url}/journal/payloads/{digest}?environment=E&run=R&
+//!    conversation=ID` ([`journal_payload_endpoint`]), a long one in parts
+//!    ([`journal_payload_part_endpoint`]). It can arrive after the entry:
+//!    the host keeps it until the server has it.
 //!
 //! The server is trusted with the conversation and nothing else: it can ask
 //! a session to do work, and the session's own permission policy still
@@ -272,15 +274,34 @@ pub const JOURNAL_ENDPOINT: &str = "journal";
 /// The endpoint (relative to `control_url`) a host `PUT`s a stored payload
 /// of a journal to, by its digest (the lowercase hex SHA-256 of its bytes),
 /// with the `environment` and `run` query of its other requests and the
-/// `conversation` it belongs to; a payload is at most [`PAYLOAD_LIMIT`]
-/// bytes.
+/// `conversation` it belongs to; a request carries at most
+/// [`PAYLOAD_LIMIT`] bytes.
 #[must_use]
 pub fn journal_payload_endpoint(digest: &str) -> String {
     format!("{JOURNAL_ENDPOINT}/payloads/{digest}")
 }
 
-/// The most bytes one journal payload holds.
+/// The endpoint (relative to `control_url`) a host `PUT`s the part of the
+/// payload `digest` that starts at byte `offset` to, with the query of
+/// [`journal_payload_endpoint`] and the payload's `total` bytes. The server
+/// answers [`PayloadReceived`]; it checks `digest` against the whole once
+/// every byte arrived. A server older than parts answers a bare 404.
+#[must_use]
+pub fn journal_payload_part_endpoint(digest: &str, offset: u64) -> String {
+    format!("{}/parts/{offset}", journal_payload_endpoint(digest))
+}
+
+/// The most bytes one request carries of a journal payload. A payload has no
+/// limit: a longer one goes in parts
+/// ([`journal_payload_part_endpoint`]).
 pub const PAYLOAD_LIMIT: usize = 16 * 1024 * 1024;
+
+/// How much of a payload the server holds, answered to each part: the
+/// next part starts there, whether or not the last one was taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PayloadReceived {
+    pub received: u64,
+}
 
 /// One upload of journal entries, as an [`EventBatch`] is of events: batches
 /// are numbered from 1 within the host's `run`, and the entries of each
@@ -753,6 +774,12 @@ mod tests {
     #[test]
     fn a_runs_records_go_to_the_payload_endpoint_and_its_end_names_them() {
         assert_eq!(journal_payload_endpoint("ab12"), "journal/payloads/ab12");
+        assert_eq!(
+            journal_payload_part_endpoint("ab12", 16_777_216),
+            "journal/payloads/ab12/parts/16777216"
+        );
+        let received: PayloadReceived = serde_json::from_str(r#"{"received":7}"#).unwrap();
+        assert_eq!(received.received, 7);
         let end = r#"{"kind":"run_ended","run":"r1","conclusion":"completed","trajectory":{"digest":"aa","bytes":3},"audit":{"digest":"bb","bytes":2,"cut":{"total_bytes":9,"kept_bytes":2}}}"#;
         let body: sven_journal::Body = serde_json::from_str(end).unwrap();
         let sven_journal::Body::RunEnded {

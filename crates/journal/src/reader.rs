@@ -39,6 +39,11 @@ pub(crate) fn conversation_dir(root: &Path, conversation: &str) -> io::Result<Pa
     Ok(root.join(conversation))
 }
 
+/// Whether `digest` is spelled as a payload's name, so it can be a file name.
+fn is_digest(digest: &str) -> bool {
+    digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// Every entry of `conversation`'s journal under `root`, in order; none when
 /// it has no journal. A torn last line (a write in progress or cut by a
 /// crash) is not read.
@@ -182,6 +187,13 @@ impl JournalReader {
         self.root.join(&self.conversation).join(PAYLOAD_DIR)
     }
 
+    /// Where the payload `digest` is kept, when it is one's name. The file
+    /// may be gone (see [`Kept::Removed`]).
+    #[must_use]
+    pub fn payload_path(&self, digest: &str) -> Option<PathBuf> {
+        is_digest(digest).then(|| self.payloads().join(digest))
+    }
+
     /// Every entry written so far, in order.
     ///
     /// # Errors
@@ -228,12 +240,12 @@ impl JournalReader {
 
     /// The payload stored under `digest` (`bytes` long when written).
     fn payload(&self, digest: &str, bytes: u64) -> io::Result<Kept> {
-        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let Some(path) = self.payload_path(digest) else {
             return Ok(Kept::Damaged {
                 digest: digest.to_string(),
             });
-        }
-        let data = match std::fs::read(self.payloads().join(digest)) {
+        };
+        let data = match std::fs::read(path) {
             Ok(data) => data,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return Ok(Kept::Removed {

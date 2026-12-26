@@ -42,6 +42,9 @@ use sven_control::remote::{JournalBatch, RefusalReason};
 use sven_journal::{Body, DiagnosticKind, Journal, RawEntry, Writer};
 use uuid::Uuid;
 
+mod contents;
+pub(super) use contents::send_loop;
+
 use crate::client::{EnvironmentTaken, JournalRead, JournalUnavailable, RemoteClient};
 
 /// The longest a session's first use in a run waits for the server's
@@ -80,6 +83,11 @@ struct State {
     batch: u64,
     /// The server keeps no journals from this host: nothing is sent.
     off: bool,
+    /// Conversations whose entries may name payloads the server lacks.
+    contents: HashSet<Uuid>,
+    /// The entry through which this run dealt with each conversation's
+    /// payloads: sent, or refused until the next run.
+    contents_through: HashMap<Uuid, u64>,
 }
 
 /// Every conversation journal of this host, and their standing with the
@@ -90,6 +98,8 @@ pub(crate) struct Journals {
     client: RemoteClient,
     run: Uuid,
     state: Mutex<State>,
+    /// Told when payloads are due.
+    contents_wake: tokio::sync::Notify,
 }
 
 impl Journals {
@@ -100,6 +110,7 @@ impl Journals {
             client,
             run,
             state: Mutex::default(),
+            contents_wake: tokio::sync::Notify::new(),
         }
     }
 
@@ -155,68 +166,6 @@ impl Journals {
         self.state().pending.insert(id);
     }
 
-    /// Stores `bytes` with the server as a payload of `id`'s journal under
-    /// `digest`.
-    ///
-    /// # Errors
-    ///
-    /// The server keeps no journals from this host, or did not store it.
-    pub(super) async fn put_payload(
-        &self,
-        id: Uuid,
-        digest: &str,
-        bytes: Vec<u8>,
-    ) -> anyhow::Result<()> {
-        if self.state().off {
-            anyhow::bail!("the server keeps no journal from this host");
-        }
-        self.client.put_journal_payload(id, digest, bytes).await
-    }
-
-    /// Stores with the server the content kept apart that `entries` name,
-    /// before the entries go, so the server can read each one it stores. A
-    /// payload this machine no longer keeps, or the server will not store
-    /// (larger than it takes), is left out with a warning: the entry still
-    /// goes, naming its digest and size.
-    ///
-    /// # Errors
-    ///
-    /// The run was replaced ([`EnvironmentTaken`]), or the server could not
-    /// be reached: the batch waits.
-    async fn put_payloads_of(&self, id: Uuid, entries: &[RawEntry]) -> anyhow::Result<()> {
-        for digest in stored_digests(entries) {
-            let (root, conversation, wanted) = (self.root.clone(), id.to_string(), digest.clone());
-            let bytes = tokio::task::spawn_blocking(move || {
-                sven_journal::read_payload(&root, &conversation, &wanted)
-            })
-            .await?;
-            let bytes = match bytes {
-                Ok(Some(bytes)) => bytes,
-                Ok(None) => {
-                    tracing::warn!("conversation {id}: payload {digest} is no longer kept here; its entry goes without it");
-                    continue;
-                }
-                Err(e) => {
-                    tracing::warn!("conversation {id}: payload {digest}: {e}");
-                    continue;
-                }
-            };
-            if let Err(e) = self.put_payload(id, &digest, bytes).await {
-                if e.downcast_ref::<EnvironmentTaken>().is_some() {
-                    return Err(e);
-                }
-                if e.downcast_ref::<crate::client::ServerRefused>().is_some() {
-                    tracing::warn!(
-                        "conversation {id}: the server did not store payload {digest}: {e:#}"
-                    );
-                    continue;
-                }
-                return Err(e);
-            }
-        }
-        Ok(())
-    }
-
     /// The conversations with entries the server may lack.
     pub(crate) fn pending(&self) -> Vec<Uuid> {
         let state = self.state();
@@ -227,24 +176,14 @@ impl Journals {
     }
 
     fn confirmed(&self, id: Uuid) -> u64 {
-        std::fs::read_to_string(self.root.join(id.to_string()).join(UPLOADED))
-            .ok()
-            .and_then(|text| text.trim().parse().ok())
-            .unwrap_or(0)
+        self.noted(id, UPLOADED)
     }
 
+    /// The server holds `id`'s entries through `seq`: what they name goes
+    /// next.
     fn confirm(&self, id: Uuid, seq: u64) {
-        if seq <= self.confirmed(id) {
-            return;
-        }
-        let path = self.root.join(id.to_string()).join(UPLOADED);
-        if let Err(e) = sven_roots::write_atomic(
-            &path,
-            seq.to_string().as_bytes(),
-            sven_roots::Durability::Durable,
-        ) {
-            tracing::warn!("conversation {id}: what the server holds is not noted: {e}");
-        }
+        self.note(id, UPLOADED, seq);
+        self.contents_due(id);
     }
 
     fn end(&self, id: Uuid, why: &str) {
@@ -400,7 +339,7 @@ impl Journals {
                 self.state().pending.remove(&id);
                 return Ok(());
             };
-            self.put_payloads_of(id, &unsent).await?;
+            self.send_contents_before(id, &unsent).await?;
             let batch = {
                 let mut state = self.state();
                 state.batch += 1;
@@ -490,30 +429,6 @@ impl Journals {
             backoff = (backoff * 2).min(super::MAX_BACKOFF);
         }
     }
-}
-
-/// The digests of the content kept apart (`{"form":"stored","digest"}`)
-/// anywhere in `entries`' bodies.
-fn stored_digests(entries: &[RawEntry]) -> std::collections::BTreeSet<String> {
-    fn walk(value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
-        match value {
-            serde_json::Value::Object(map) => {
-                if map.get("form").and_then(serde_json::Value::as_str) == Some("stored") {
-                    if let Some(digest) = map.get("digest").and_then(serde_json::Value::as_str) {
-                        found.insert(digest.to_string());
-                    }
-                }
-                map.values().for_each(|v| walk(v, found));
-            }
-            serde_json::Value::Array(items) => items.iter().for_each(|v| walk(v, found)),
-            _ => {}
-        }
-    }
-    let mut found = std::collections::BTreeSet::new();
-    for entry in entries {
-        walk(&entry.body, &mut found);
-    }
-    found
 }
 
 /// The entries after `head` that fit one upload; the first always goes.

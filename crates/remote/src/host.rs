@@ -3063,4 +3063,5 @@ responses:
     mod model_free;
     mod served_skills;
     mod start_stages;
+    mod stored_content;
 }

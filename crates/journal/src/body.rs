@@ -148,8 +148,8 @@ pub struct RunRecord {
     pub digest: String,
     /// The bytes the payload holds.
     pub bytes: u64,
-    /// The record was longer than a payload may be and was cut: the payload
-    /// holds its first `kept_bytes` of `total_bytes`.
+    /// Only in entries of releases that cut a long record: the payload holds
+    /// its first `kept_bytes` of `total_bytes`. A record is kept whole since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut: Option<RecordCut>,
 }
@@ -571,6 +571,28 @@ impl Body {
             Self::TurnEnded { partial, .. } => partial.iter().collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// The digest of every payload the body names: its stored contents, and
+    /// the records of a run's end. What a host sends a server beside the
+    /// entry.
+    #[must_use]
+    pub fn payloads(&self) -> Vec<&str> {
+        let mut digests: Vec<&str> = self
+            .contents()
+            .into_iter()
+            .filter_map(|content| match content {
+                Content::Stored { digest, .. } => Some(digest.as_str()),
+                _ => None,
+            })
+            .collect();
+        if let Self::RunEnded {
+            trajectory, audit, ..
+        } = self
+        {
+            digests.extend(trajectory.iter().chain(audit).map(|r| r.digest.as_str()));
+        }
+        digests
     }
 
     /// Every content the body carries, for the store to move long text out
