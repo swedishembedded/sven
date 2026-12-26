@@ -56,8 +56,8 @@ pub fn export_sessions_between(
     let native = files_with(session_dir, "json")?;
     for id in &native {
         let source = session_dir.join(format!("{id}.json"));
-        let result = crate::trace_session::load_session_from(&source)
-            .and_then(|t| write(dest, id, &t));
+        let result =
+            crate::trace_session::load_session_from(&source).and_then(|t| write(dest, id, &t));
         record(&mut summary, id, result);
     }
     for id in files_with(chat_dir, "yaml")?.difference(&native) {
@@ -181,9 +181,19 @@ mod tests {
 
         let summary = store.export().unwrap();
 
-        let mut ids = vec![saved.id.to_string(), legacy.id.to_string(), migrated.id.to_string()];
+        let mut ids = vec![
+            saved.id.to_string(),
+            legacy.id.to_string(),
+            migrated.id.to_string(),
+        ];
         ids.sort();
-        assert_eq!(summary, ExportSummary { exported: ids, failed: vec![] });
+        assert_eq!(
+            summary,
+            ExportSummary {
+                exported: ids,
+                failed: vec![]
+            }
+        );
         let file = |doc: &ChatDocument| store.dest.path().join(format!("{}.json", doc.id));
         assert_eq!(user_text(&file(&saved)), "first question");
         assert_eq!(user_text(&file(&legacy)), "older question");

@@ -38,10 +38,14 @@ fn answer(seq: u64, n: u64) -> Vec<Entry> {
         "content": content(&format!("question {n}: what does the build need?"))})];
     for c in 0..3 {
         let call = format!("c{n}-{c}");
-        bodies.push(json!({"kind": "tool_call", "call_id": call, "tool": "read_file",
-            "arguments": content(&format!("{{\"path\":\"src/file{c}.rs\"}}"))}));
-        bodies.push(json!({"kind": "tool_result", "call_id": call, "tool": "read_file",
-            "is_error": false, "output": content(&"fn main() {}\n".repeat(20))}));
+        bodies.push(
+            json!({"kind": "tool_call", "call_id": call, "tool": "read_file",
+            "arguments": content(&format!("{{\"path\":\"src/file{c}.rs\"}}"))}),
+        );
+        bodies.push(
+            json!({"kind": "tool_result", "call_id": call, "tool": "read_file",
+            "is_error": false, "output": content(&"fn main() {}\n".repeat(20))}),
+        );
     }
     bodies.push(json!({"kind": "message", "role": "assistant",
         "content": content(&"The build needs the toolchain and the three sources. ".repeat(6))}));
@@ -66,7 +70,9 @@ fn percentile(sorted: &[f64], q: f64) -> f64 {
 }
 
 fn main() {
-    let out = std::env::args().nth(1).expect("usage: apply_batch <out.json>");
+    let out = std::env::args()
+        .nth(1)
+        .expect("usage: apply_batch <out.json>");
     let mut model = Model::main(Source::Record);
     let mut seq = 1;
     let mut n = 0;
@@ -104,5 +110,6 @@ fn main() {
         "p95_ms": percentile(&sorted, 0.95),
         "bound_ms": 16.0,
     });
-    std::fs::write(&out, serde_json::to_string_pretty(&result).expect("json")).expect("the result file");
+    std::fs::write(&out, serde_json::to_string_pretty(&result).expect("json"))
+        .expect("the result file");
 }
