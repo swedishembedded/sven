@@ -1027,6 +1027,9 @@ mod tests {
         let err = parse_sse_chunk(&v).unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("invalid_request"), "unexpected message: {msg}");
+        // Said as a refusal: the same request is refused again, so a caller
+        // that retries what may pass does not retry this.
+        assert!(msg.starts_with("request refused"), "{msg}");
         assert!(
             msg.contains("the model failed to process the request"),
             "unexpected message: {msg}"
@@ -1038,6 +1041,32 @@ mod tests {
         let v = serde_json::json!({ "error": { "message": "boom" } });
         let err = parse_sse_chunk(&v).unwrap_err();
         assert!(err.to_string().contains("boom"));
+    }
+
+    #[test]
+    fn a_refusal_in_a_stream_is_told_from_a_failure() {
+        let said = |error: serde_json::Value| {
+            parse_sse_chunk(&serde_json::json!({ "error": error }))
+                .unwrap_err()
+                .to_string()
+        };
+        for kind in [
+            "invalid_request_error",
+            "authentication_error",
+            "permission_error",
+            "insufficient_quota",
+        ] {
+            let refused = said(serde_json::json!({ "type": kind, "message": "no" }));
+            assert_eq!(refused, format!("request refused ({kind}): no"));
+        }
+        // What may pass, or says nothing of its kind, is the server's failure.
+        for error in [
+            serde_json::json!({ "type": "server_error", "message": "no" }),
+            serde_json::json!({ "type": "rate_limit_error", "message": "no" }),
+            serde_json::json!({ "code": 502, "message": "no" }),
+        ] {
+            assert!(said(error).starts_with("server error"));
+        }
     }
 
     #[test]

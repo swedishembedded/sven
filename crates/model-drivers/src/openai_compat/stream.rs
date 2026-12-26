@@ -567,6 +567,16 @@ pub(crate) fn served_identity(brain: &Value) -> Option<ServedIdentity> {
     (!identity.is_empty()).then_some(identity)
 }
 
+/// Error types that refuse the request itself: sent again as it is, it is
+/// refused again. Any other error frame may be the server's own trouble.
+const REFUSALS: [&str; 5] = [
+    "invalid_request_error",
+    "authentication_error",
+    "permission_error",
+    "not_found_error",
+    "insufficient_quota",
+];
+
 fn parse_sse_chunk(v: &Value) -> anyhow::Result<Frame> {
     // Error frame - some OpenAI-compatible servers admit a streaming request
     // with `HTTP 200` + SSE headers, then discover mid-stream that it can't
@@ -582,11 +592,17 @@ fn parse_sse_chunk(v: &Value) -> anyhow::Result<Frame> {
             .and_then(|m| m.as_str())
             .unwrap_or("(no message)");
         let message = crate::server_text::printable(message);
-        match err
-            .get("code")
-            .and_then(|c| c.as_str())
-            .map(crate::server_text::printable)
-        {
+        let said = |key: &str| {
+            err.get(key)
+                .and_then(|c| c.as_str())
+                .map(crate::server_text::printable)
+        };
+        if let Some(kind) = said("type").filter(|kind| REFUSALS.contains(&kind.as_ref())) {
+            // The code says it closer, `context_length_exceeded` among them.
+            let code = said("code").unwrap_or(kind);
+            bail!("request refused ({code}): {message}");
+        }
+        match said("code") {
             Some(code) => bail!("server error ({code}): {message}"),
             None => bail!("server error: {message}"),
         }

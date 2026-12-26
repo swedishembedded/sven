@@ -39,8 +39,8 @@ pub(super) async fn tell_watchdog(sink: &EventSink, reason: &str) {
 /// generation off (`finish_reason: error`, which OpenRouter sends when the
 /// upstream provider fails mid-stream), a server that had accepted the
 /// request sent an error frame instead of the reply (`server error`, the
-/// stream parser's prefix: an aborted, refused or failed upstream
-/// completion, whatever its wording), or the stream went silent past the
+/// stream parser's prefix: an aborted or failed upstream completion, whatever
+/// its wording; one that says it refuses the request has another), or the stream went silent past the
 /// stall watchdog's idle limit or stopped making progress after it had begun
 /// (a generation that hung midway; a server slow to give its first token is
 /// a setting to raise, not a failure to retry). A request too large for the context is
@@ -136,6 +136,8 @@ mod tests {
         let aborted =
             failure_text("model completion failed: server error: The operation was aborted");
         assert!(aborted.starts_with(TRANSIENT), "{aborted}");
+        let refused = failure_text("request refused (invalid_request_error): check it");
+        assert!(!refused.starts_with(TRANSIENT), "{refused}");
         let coded = failure_text("server error (502): Bad gateway upstream");
         assert!(coded.starts_with(TRANSIENT), "{coded}");
     }
