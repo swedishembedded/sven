@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pub mod chat_document;
 pub mod conversation;
+pub mod export;
 pub mod goal_record;
 pub mod inflight;
 pub mod library;
@@ -36,6 +37,7 @@ pub use conversation::{
     serialize_conversation_turn_with_metadata, serialize_jsonl_records, ConversationFile,
     ConversationRecord, ParsedJsonlConversation, TurnMetadata,
 };
+pub use export::{export_sessions, ExportSummary};
 pub use goal_record::{read_goal, write_goal};
 pub use question_ledger::{
     QuestionAnsweredRecord, QuestionAskedRecord, QuestionLedger, QuestionLedgerEntry,

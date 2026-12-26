@@ -78,3 +78,21 @@ pub(crate) fn run_migrate_sessions_command(dry_run: bool) -> anyhow::Result<()> 
     }
     Ok(())
 }
+
+/// `sven export DIR`: every local conversation as an ATIF trajectory file.
+pub(crate) fn run_export_command(dir: &std::path::Path) -> anyhow::Result<()> {
+    let summary = sven_session_store::export_sessions(dir)?;
+    println!(
+        "exported {} conversation(s) to {}.",
+        summary.exported.len(),
+        dir.display()
+    );
+    if !summary.failed.is_empty() {
+        eprintln!("{} conversation(s) could not be read:", summary.failed.len());
+        for (id, err) in &summary.failed {
+            eprintln!("  {id}: {err}");
+        }
+        std::process::exit(1);
+    }
+    Ok(())
+}

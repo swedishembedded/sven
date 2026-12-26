@@ -89,6 +89,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 - `@swedishembedded/sven-loop` exports `journalToAtif(entries, {thread, payloads})`: a journal as the ATIF trajectory
   sven writes for it, so a page copies the same ATIF.
+- `sven export DIR` writes every conversation kept on this machine into `DIR` as an ATIF trajectory, `<id>.json`, for
+  offline data processing; legacy chats not yet migrated are converted on the way.
 
 ### Removed
 

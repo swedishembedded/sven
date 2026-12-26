@@ -12,7 +12,7 @@ use cli::{Cli, Commands, DecisionsCommands, DoctorCommands};
 use run::agent::run_agent_command;
 use run::agent_dispatch::run_agent_dispatch_command;
 use run::auth::run_auth_command;
-use run::chats::{print_chats, run_migrate_sessions_command};
+use run::chats::{print_chats, run_export_command, run_migrate_sessions_command};
 use run::ci::run_ci;
 use run::config::{run_config_command, run_init};
 use run::decisions::{run_decisions_models, run_doctor_decisions};
@@ -340,6 +340,9 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
             }
             Commands::Ledger { file, json } => {
                 return run_ledger_command(file, *json);
+            }
+            Commands::Export { dir } => {
+                return run_export_command(dir);
             }
             Commands::MigrateSessions { dry_run } => {
                 return run_migrate_sessions_command(*dry_run);
