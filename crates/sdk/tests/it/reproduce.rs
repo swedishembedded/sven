@@ -219,8 +219,12 @@ fn without_timestamps(mut value: Value) -> Value {
     value
 }
 
-async fn run(scripts: Vec<Vec<ResponseEvent>>) -> atif::Trajectory {
+/// One run of `scripts` in a project of its own (`root`), so nothing of the
+/// tree the tests run in, which other processes change meanwhile, enters
+/// the trajectory.
+async fn run(root: &std::path::Path, scripts: Vec<Vec<ResponseEvent>>) -> atif::Trajectory {
     let engine = Engine::builder()
+        .project_root(root)
         .model_provider(Arc::new(ScriptedMockProvider::new(scripts)) as Arc<_>)
         .tool(Arc::new(Weather))
         .build()
@@ -243,8 +247,9 @@ async fn run(scripts: Vec<Vec<ResponseEvent>>) -> atif::Trajectory {
 
 #[tokio::test]
 async fn the_models_side_of_a_run_is_rebuilt_exactly_from_its_trajectory() {
+    let root = tempfile::tempdir().unwrap();
     let original = recorded_scripts();
-    let recorded = run(original.clone()).await;
+    let recorded = run(root.path(), original.clone()).await;
 
     let rebuilt = scripts_from(&recorded);
     assert_eq!(
@@ -256,15 +261,16 @@ async fn the_models_side_of_a_run_is_rebuilt_exactly_from_its_trajectory() {
 
 #[tokio::test]
 async fn replaying_the_rebuilt_stream_gives_the_same_trajectory() {
-    let recorded = run(recorded_scripts()).await;
-    let replayed = run(scripts_from(&recorded)).await;
+    let root = tempfile::tempdir().unwrap();
+    let recorded = run(root.path(), recorded_scripts()).await;
+    let replayed = run(root.path(), scripts_from(&recorded)).await;
     assert_eq!(
         without_timestamps(serde_json::to_value(&replayed).unwrap()),
         without_timestamps(serde_json::to_value(&recorded).unwrap())
     );
     // And a second run of the same scripts is the same again: nothing in the
     // record depends on when or how often it was made.
-    let again = run(recorded_scripts()).await;
+    let again = run(root.path(), recorded_scripts()).await;
     assert_eq!(
         without_timestamps(serde_json::to_value(&again).unwrap()),
         without_timestamps(serde_json::to_value(&recorded).unwrap())
