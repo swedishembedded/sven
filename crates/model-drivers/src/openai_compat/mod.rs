@@ -17,6 +17,7 @@
 //! `sven_model_drivers::from_config`. This module is `pub(crate)` - direct
 //! construction is handled in `sven_model_drivers::from_config`.
 
+mod error_frame;
 mod models;
 mod probe;
 mod request;

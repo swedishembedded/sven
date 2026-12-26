@@ -77,7 +77,7 @@ pub use agent::{kernel_session_task, AgentRequest, SessionLaunch};
 pub use context_usage::{ContextCategory, ContextInputs, ContextUsage, McpToolsUsage};
 pub use controller::{
     machine_for, AbortSlot, Gates, RequestError, SessionController, SessionOptions, SessionSpec,
-    SubmitError, MCP_TOOLS_WAIT_MS,
+    SubmitError,
 };
 pub use projection::{
     projection_channel, projection_to_session_state, MachineProjection, ProjectionRx, ProjectionTx,
@@ -91,3 +91,9 @@ pub use settings::{KeysConfig, Settings, TuiConfig, VoiceConfig};
 pub use sven_session_model::{SubagentActivity, SubagentState};
 pub use sven_turn::Decoding;
 pub use types::{FrontendOptions, ModelDirective, QueuedMessage, SessionMeta};
+
+/// How long a session whose first message can come at once waits for its MCP
+/// servers to list their tools, so the first answer can already use them. It
+/// waits no longer than the slowest answer; a server slower than this still
+/// reaches the session once it lists them.
+pub const MCP_TOOLS_WAIT_MS: u64 = 20_000;

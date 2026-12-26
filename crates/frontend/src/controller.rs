@@ -58,12 +58,6 @@ pub enum Gates {
     Host(HumanGateResponder),
 }
 
-/// How long a session whose first message can come at once waits for its MCP
-/// servers to list their tools, so the first answer can already use them. It
-/// waits no longer than the slowest answer; a server slower than this still
-/// reaches the session once it lists them.
-pub const MCP_TOOLS_WAIT_MS: u64 = 20_000;
-
 /// What a surface is, and so what stays the same through every rebuild of
 /// its session.
 pub struct SessionOptions {

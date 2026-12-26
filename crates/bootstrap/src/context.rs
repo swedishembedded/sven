@@ -243,6 +243,13 @@ impl RuntimeContext {
         self.memory_stores.open(self.memory_home.as_deref()).await
     }
 
+    /// The prompt that stands in place of sven's own: the one given for this
+    /// run, else the `configured` one.
+    pub(crate) fn system_prompt(&mut self, configured: Option<&String>) -> Option<String> {
+        let given = self.system_prompt_override.take();
+        given.or_else(|| configured.cloned())
+    }
+
     /// Convert this [`RuntimeContext`] into an [`AgentRuntimeContext`] suitable
     /// for seeding the kernel runtime built by [`crate::RuntimeBuilder`].
     ///

@@ -575,8 +575,9 @@ impl RuntimeBuilder {
             tokio::sync::mpsc::channel::<sven_tool_api::events::ToolEvent>(64);
         let mut runtime = self.runtime_ctx.to_agent_runtime();
         runtime.append_system_prompt = self.runtime_ctx.append_system_prompt.take();
-        let given = self.runtime_ctx.system_prompt_override.take();
-        runtime.system_prompt_override = given.or_else(|| self.config.agent.system_prompt.clone());
+        runtime.system_prompt_override = self
+            .runtime_ctx
+            .system_prompt(self.config.agent.system_prompt.as_ref());
         runtime.no_system = self.runtime_ctx.no_system;
         runtime.keep_server_guidance = self.runtime_ctx.keep_server_guidance;
         runtime.no_tools = self.runtime_ctx.no_tools;
