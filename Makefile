@@ -269,6 +269,22 @@ test/wasm:
 test/loop: build/loop
 	cd packages/loop && node --test test/*.test.js
 
+## perf/interaction - SL-SPEC-004 PERF-1: the time to apply one answer's
+##   journal entries to a conversation of 10,000 entries (IM-6, bound 16 ms),
+##   natively; writes a sven.interaction/1 result to OUT (default
+##   target/perf/interaction-native.json). The root's perf framework compares
+##   it with a baseline (config/performance.yaml of the repository).
+perf/interaction:
+	mkdir -p $(dir $(or $(OUT),target/perf/interaction-native.json))
+	$(CARGO) run $(LOCKED) --release -q -p sven-interaction --example apply_batch -- $(abspath $(or $(OUT),target/perf/interaction-native.json))
+
+## perf/interaction/wasm - perf/interaction through the WebAssembly build in
+##   Node (packages/loop/bench/apply-batch.mjs); OUT defaults to
+##   target/perf/interaction-wasm.json. Builds the package first (build/loop).
+perf/interaction/wasm: build/loop
+	mkdir -p $(dir $(or $(OUT),target/perf/interaction-wasm.json))
+	cd packages/loop && node bench/apply-batch.mjs $(abspath $(or $(OUT),target/perf/interaction-wasm.json))
+
 ## test/wasm/browser - the web build in a real browser: a module Web Worker
 ##   runs a session, and a tool of its own, against a fake model on the same
 ##   origin (crates/wasm/tests/browser.mjs, which drives Chrome over its

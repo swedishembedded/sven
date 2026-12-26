@@ -74,6 +74,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   ledgers of a step, the image references and the ATIF schema version moved from `sven-session-store` to the new pure
   crate `sven-trajectory`, which also builds for WebAssembly; `sven-session-store` re-exports every name, so nothing
   that uses them changes.
+- `make perf/interaction` and `make perf/interaction/wasm` measure how long the interaction model takes to apply one
+  answer's journal entries to a conversation of 10,000 entries, natively and through WebAssembly (results
+  `sven.interaction/1`).
 - (SDK) An answer's message in `sven_interaction` holds the session's errors, compactions, task list updates and
   delegated work as parts, where they happened (`Part::Error`, `Compaction`, `Todos`, `Delegated`); the journal's
   compaction records its tool `round`. The terminal's transcript built from the model equals the one it builds from
