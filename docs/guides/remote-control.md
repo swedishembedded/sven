@@ -649,6 +649,40 @@ about here as in a local session; answer it here or wherever else the
 conversation is open, and the first answer counts (the other question is
 withdrawn).
 
+## Exporting your conversations
+
+```bash
+sven rc export                               # what there is to export
+sven rc export --all --out ~/sven-export     # all of yours
+sven rc export 6f1c...e2 --out ~/sven-export # one
+```
+
+`sven rc export` saves your own conversations in the account you signed in to,
+whichever computer or hosted place they ran on, as execution directories:
+
+| File | What it holds |
+|---|---|
+| `<id>/threads/<thread>/trajectory.json` | the conversation as an ATIF trajectory: what the model saw and did, with its system prompt and tools; a branch and a delegated agent each have their own, and images lie beside it |
+| `<id>/runs/<run>/trajectory.json` | the record a loop run's host kept, whole |
+| `<id>/runs/<run>/summary.json`, `feedback.json`, `audit.jsonl` | how its gates ended, what a person decided about it, its audit log |
+| `export.json` | what was exported, and every gap |
+
+Exporting your work allows training **your own** models on it: each trajectory
+carries that permission (`extra.sven.usage_record`, scope `tenant_only`, terms
+`self-export-1/<id>`) and where it is from (`extra.sven.origin`). The model was
+reached through the server, so there are no sampled token ids or
+log-probabilities.
+
+Run the command again to go on after an interruption or to take in what is
+new: a conversation is replaced as a whole, and the same conversation gives the
+same bytes. The files are readable by you only, and can hold secrets a tool
+printed; deleting a conversation on the server does not delete its export. One
+directory holds one person's export.
+
+The server answers with `GET <control>/export/conversations` and, below it,
+`/<id>/journal`, `/<id>/runs` and `/<id>/payloads/<sha256>`, to the key of a
+person's own client only (`sven_control::export`).
+
 ## The conversation's journal
 
 Each conversation's journal (`docs/internals/journal.md`) is numbered on the

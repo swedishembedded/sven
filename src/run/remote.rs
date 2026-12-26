@@ -10,7 +10,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use sven_bootstrap::Config;
 
-fn signed_in() -> anyhow::Result<sven_remote::RemoteLogin> {
+pub(super) fn signed_in() -> anyhow::Result<sven_remote::RemoteLogin> {
     sven_remote::login::load()?.ok_or_else(not_signed_in)
 }
 

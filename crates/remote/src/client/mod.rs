@@ -18,6 +18,7 @@ mod diagnostics;
 mod discovery;
 mod environment;
 mod errors;
+mod export;
 mod journal;
 mod manage;
 mod person;
@@ -32,6 +33,7 @@ pub use errors::{
     admission_refusal, AdmissionRefusal, Busy, ConversationNotFound, ConversationsUnavailable,
     Disconnected, EnvironmentTaken, ServerRefused, TokenRefused, UnreadableCommand,
 };
+pub use export::ExportUnavailable;
 pub use journal::{JournalRead, JournalUnavailable, PayloadNotTaken};
 pub use manage::{ConversationFile, MAX_FILE_BYTES};
 pub use upload::UploadSource;

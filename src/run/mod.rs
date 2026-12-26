@@ -18,6 +18,8 @@ pub(crate) mod config;
 pub(crate) mod decisions;
 #[cfg(feature = "document")]
 pub(crate) mod document;
+#[cfg(feature = "network")]
+pub(crate) mod export;
 pub(crate) mod harness;
 pub(crate) mod ledger;
 pub(crate) mod logging;

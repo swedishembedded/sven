@@ -245,6 +245,18 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
                         conversation,
                         follow,
                     }) => return show_remote_conversation(*conversation, *follow).await,
+                    Some(cli::RcAction::Export {
+                        conversations,
+                        all,
+                        out,
+                    }) => {
+                        return run::export::export_conversations(
+                            conversations,
+                            *all,
+                            out.as_deref(),
+                        )
+                        .await;
+                    }
                     Some(cli::RcAction::Attach {
                         conversation,
                         tui: false,

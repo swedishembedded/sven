@@ -166,4 +166,20 @@ pub enum RcAction {
         #[arg(long)]
         tui: bool,
     },
+    /// Save your own conversations, wherever they ran, as ATIF trajectories a
+    /// model can learn from; the export allows training your own models on
+    /// them. Without a conversation or --all it lists what there is. Run it
+    /// again to go on after an interruption or to take in what is new. Exits
+    /// 3 when something that happened is missing from the server's record.
+    ///   sven rc export --all --out ~/sven-export
+    Export {
+        /// The conversations to export.
+        conversations: Vec<Uuid>,
+        /// Every conversation you have in the account you signed in to.
+        #[arg(long, conflicts_with = "conversations")]
+        all: bool,
+        /// The directory to write to, one person's only.
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+    },
 }

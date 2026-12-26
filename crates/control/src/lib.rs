@@ -26,6 +26,7 @@
 
 pub mod activity;
 mod capabilities;
+pub mod export;
 pub mod limits;
 pub mod loops;
 pub mod presence;
