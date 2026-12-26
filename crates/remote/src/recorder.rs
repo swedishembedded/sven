@@ -54,7 +54,10 @@ pub struct RecordingStart<'a> {
     /// The run the journal is written as (its writer's id): the
     /// environment's run, which fences every upload.
     pub run: Uuid,
-    /// Where the person started it: `terminal`, `headless` or `editor`.
+    /// Where the person started it: `terminal`, `headless` or `editor`;
+    /// `imported` for a local session shared after it started, which the
+    /// server keeps hidden until [`Recording::finish_import`] says the whole
+    /// journal is stored.
     pub origin: &'a str,
     pub title: Option<String>,
 }
@@ -117,6 +120,39 @@ impl Recording {
             stop,
             task,
         })
+    }
+
+    /// For a session shared after it started: uploads the whole journal,
+    /// then tells the server the import is complete, so the conversation
+    /// shows; and lets the environment go.
+    ///
+    /// # Errors
+    ///
+    /// Entries are still not stored (the server could not be reached, or
+    /// refused the run): nothing shows, and sharing again continues where
+    /// this upload stopped.
+    pub async fn finish_import(self) -> anyhow::Result<()> {
+        self.stop.notify_one();
+        let _ = self.task.await;
+        let uploaded = self
+            .journals
+            .sync_all([self.session], LAST_UPLOAD_WITHIN)
+            .await;
+        let complete = uploaded.is_ok() && !self.journals.pending().contains(&self.session);
+        let result = match (complete, uploaded) {
+            (true, _) => self.client.mark_imported(self.session).await,
+            (false, Err(e)) => Err(e),
+            (false, Ok(())) => Err(anyhow::anyhow!(
+                "not every entry of the session reached the server; share it again to continue"
+            )),
+        };
+        if let Err(e) = self.client.detach_environment().await {
+            tracing::info!(
+                "sharing {}: the environment was not let go: {e:#}",
+                self.session
+            );
+        }
+        result
     }
 
     /// Uploads what the server lacks, and lets the environment go so the

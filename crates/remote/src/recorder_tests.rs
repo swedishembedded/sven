@@ -21,6 +21,8 @@ struct Seen {
     /// `(method, path, head, body)` of each request.
     requests: Vec<(String, String, String, Vec<u8>)>,
     entries: Vec<RawEntry>,
+    /// Refuse every journal upload: another run holds the session now.
+    failing: bool,
 }
 
 fn answer(seen: &Mutex<Seen>, request: &Request) -> Response {
@@ -43,6 +45,10 @@ fn answer(seen: &Mutex<Seen>, request: &Request) -> Response {
         }
         ("GET", "/api/journal") => Response::new(200)
             .body(json!({"head": seen.entries.len(), "entries": seen.entries}).to_string()),
+        ("POST", "/api/journal") if seen.failing => Response::new(409).body(
+            json!({"error": "another run holds it", "code": "environment_superseded"}).to_string(),
+        ),
+        ("PATCH", p) if p.starts_with("/api/conversations/") => Response::new(200).body("{}"),
         ("POST", "/api/journal") => {
             let batch: Value = serde_json::from_slice(&request.body).unwrap();
             let mut conversation = String::new();
@@ -130,4 +136,75 @@ async fn a_recorded_session_is_kept_on_the_server_under_its_own_id() {
         .requests
         .iter()
         .any(|(m, p, _, _)| m == "DELETE" && p.starts_with("/api/environment")));
+}
+
+async fn shared(failing: bool) -> (Result<(), anyhow::Error>, Arc<Mutex<Seen>>, Uuid) {
+    let seen = Arc::new(Mutex::new(Seen {
+        failing,
+        ..Seen::default()
+    }));
+    let held = Arc::clone(&seen);
+    let server = Server::start(move |request| answer(&held, request));
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("journal");
+    let session = Uuid::new_v4();
+    let run = Uuid::new_v4();
+    let journal =
+        Journal::open(&root, &session.to_string(), Writer::host(run.to_string())).unwrap();
+    journal.record(said("the whole history")).unwrap();
+    let recording = super::Recording::start(super::RecordingStart {
+        control_url: &format!("{}/api", server.url()),
+        token: "computer-key",
+        session,
+        directory: dir.path(),
+        journal_root: &root,
+        journal,
+        run,
+        origin: "imported",
+        title: None,
+    })
+    .await
+    .unwrap();
+    (recording.finish_import().await, seen, session)
+}
+
+/// A local session shared after it started shows only once every entry is
+/// stored: the server is told then, and not before.
+#[tokio::test]
+async fn a_shared_session_shows_once_its_whole_journal_is_stored() {
+    let (result, seen, session) = shared(false).await;
+
+    result.unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.entries.len(), 1);
+    let (_, _, _, body) = seen
+        .requests
+        .iter()
+        .find(|(m, _, _, _)| m == "PATCH")
+        .expect("the import is said to be complete");
+    assert_eq!(
+        serde_json::from_slice::<Value>(body).unwrap(),
+        json!({"imported": true})
+    );
+    let (_, path, _, _) = seen
+        .requests
+        .iter()
+        .find(|(m, _, _, _)| m == "PATCH")
+        .unwrap();
+    assert!(path.starts_with(&format!("/api/conversations/{session}")));
+}
+
+/// An upload that does not finish leaves the conversation hidden: the
+/// server is never told it is complete, and sharing again continues.
+#[tokio::test]
+async fn a_shared_session_whose_upload_fails_stays_hidden() {
+    let (result, seen, _) = shared(true).await;
+
+    assert!(result.is_err());
+    assert!(!seen
+        .lock()
+        .unwrap()
+        .requests
+        .iter()
+        .any(|(m, _, _, _)| m == "PATCH"));
 }

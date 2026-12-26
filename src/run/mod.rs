@@ -38,6 +38,8 @@ pub(crate) mod remote_local;
 pub(crate) mod replay;
 mod replay_sample;
 pub(crate) mod secret;
+#[cfg(feature = "network")]
+pub(crate) mod share;
 mod startup_failure;
 pub(crate) mod task;
 pub(crate) mod tool;

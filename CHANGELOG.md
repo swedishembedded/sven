@@ -92,6 +92,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   sign-in nothing is recorded. The status bar says `recorded` or `local` from the start (SEC-3). `SessionLaunch` gains
   `observe_journal` (`JournalObserver`), told of each journal a launch opens; `sven_frontend::journal::host_run` is the
   process's run that journals are written as.
+- `sven share SESSION` shares a session kept on this machine with the signed-in server, with its full history
+  (SL-SPEC-004 TUI-33): the journal is uploaded from its first entry into a conversation with the session's id and
+  origin `imported`, which the server shows once every entry is stored (`Recording::finish_import`,
+  `RemoteClient::mark_imported`); a failed upload shows nothing and sharing again continues.
 - `@swedishembedded/sven-loop` exports `journalToAtif(entries, {thread, payloads})`: a journal as the ATIF trajectory
   sven writes for it, so a page copies the same ATIF.
 - `sven export DIR` writes every conversation kept on this machine into `DIR` as an ATIF trajectory, `<id>.json`, for

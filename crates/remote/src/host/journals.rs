@@ -218,7 +218,7 @@ impl Journals {
     }
 
     /// The conversations with entries the server may lack.
-    pub(super) fn pending(&self) -> Vec<Uuid> {
+    pub(crate) fn pending(&self) -> Vec<Uuid> {
         let state = self.state();
         if state.off {
             return Vec::new();

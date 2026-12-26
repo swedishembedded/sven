@@ -208,6 +208,20 @@ pub enum Commands {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Share a session kept on this machine with the server `sven auth login`
+    /// signed in to: its whole journal is uploaded into a conversation with
+    /// the session's own id, which shows there once every entry is stored. A
+    /// failed upload shows nothing and leaves the local session as it was;
+    /// sharing again continues it. The session must not be open in another
+    /// sven. Model calls are unaffected; only the record is uploaded.
+    ///
+    ///   sven share 6f1c1d1e-6c1a-4d43-9a43-6f2a9d3b2a10   (an id `sven chats` lists)
+    #[cfg(feature = "network")]
+    Share {
+        /// The session's id, or a unique prefix of it.
+        #[arg(value_name = "SESSION")]
+        session: String,
+    },
     /// Write every conversation kept on this machine into DIR as ATIF
     /// trajectories (`<id>.json`), for offline data processing: the saved
     /// sessions and any legacy chats not yet migrated. A file an earlier

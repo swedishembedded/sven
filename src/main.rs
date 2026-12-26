@@ -341,6 +341,10 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
             Commands::Ledger { file, json } => {
                 return run_ledger_command(file, *json);
             }
+            #[cfg(feature = "network")]
+            Commands::Share { session } => {
+                return run::share::share_session(session).await;
+            }
             Commands::Export { dir, server } => {
                 return run_export_command(dir, *server).await;
             }

@@ -74,6 +74,26 @@ impl RemoteClient {
             .map(drop)
     }
 
+    /// Says that the import of conversation `id` is complete: a local
+    /// session shared after it started, hidden until now, shows from now on.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::update_conversation`].
+    pub async fn mark_imported(&self, id: Uuid) -> anyhow::Result<()> {
+        let response = self
+            .http
+            .patch(self.url(&conversation(id)))
+            .bearer_auth(&self.token)
+            .timeout(REQUEST_TIMEOUT)
+            .json(&serde_json::json!({"imported": true}))
+            .send()
+            .await?;
+        self.checked(id, response, "finishing the import")
+            .await
+            .map(drop)
+    }
+
     /// Deletes conversation `id` at the server (the host is told to close
     /// its session).
     ///
