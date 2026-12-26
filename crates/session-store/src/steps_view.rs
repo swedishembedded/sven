@@ -9,14 +9,14 @@ use atif::{ContentSegment, MessageBody, StepOrigin, TraceStep};
 use sven_model::Message;
 
 use crate::chat_document::{json_str_to_yaml, TurnRecord};
-use crate::compaction_details::ContextCompactionDetails;
 use crate::conversation::ConversationRecord;
+use sven_trajectory::ContextCompactionDetails;
 
 // ── Reverse: TraceStep ⇄ Message ────────────────────────────────────────────
 
 /// `extra.sven` key of an agent step holding the server's record of what it
 /// sampled for the reply, as the exact text it sent.
-pub const SAMPLED_KEY: &str = "sampled";
+pub use sven_trajectory::SAMPLED_KEY;
 
 /// Reverse of the turn assembler: un-merge `Vec<TraceStep>` back into a
 /// `Vec<Message>` suitable for seeding an agent's history on resume
@@ -73,7 +73,7 @@ pub(crate) fn agent_step_messages(step: &TraceStep) -> Vec<Message> {
         let text = call
             .extra
             .as_ref()
-            .and_then(|e| e.get(crate::tool_invocation::RAW_ARGUMENTS_KEY))
+            .and_then(|e| e.get(sven_trajectory::tool_invocation::RAW_ARGUMENTS_KEY))
             .and_then(|t| t.as_str())
             .map_or_else(|| call.arguments.to_string(), str::to_string);
         out.push(Message::tool_call(

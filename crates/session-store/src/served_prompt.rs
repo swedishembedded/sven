@@ -33,13 +33,7 @@ use crate::step_request::{
 };
 use crate::steps_view::{agent_step_messages, message_body_to_text};
 
-/// `extra.sven` key of a rewrite step: how many leading messages of the
-/// previous request's history the next request kept.
-pub const KEPT_KEY: &str = "kept";
-/// `extra.sven` key of a rewrite step: the digest of the replaced span.
-pub const REPLACED_SHA256_KEY: &str = "replaced_sha256";
-/// `extra.sven` key of a rewrite step: what followed the kept messages.
-pub const REPLACEMENT_KEY: &str = "replacement";
+pub use sven_trajectory::rewrite_keys::{KEPT_KEY, REPLACED_SHA256_KEY, REPLACEMENT_KEY};
 
 /// One request's recorded digest and the digest of the prompt rebuilt for it.
 #[derive(Debug, Clone, PartialEq, Eq)]

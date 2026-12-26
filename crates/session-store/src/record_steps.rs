@@ -19,8 +19,8 @@ use sven_model::Message;
 use sven_vocab::served_prompt::ReplacedSpan;
 use sven_vocab::{CompactionRecord, ContextRewrite, RequestRecord};
 
-use crate::trace_images::TrajectoryImage;
 use crate::trace_session::StepAssembler;
+use sven_trajectory::trace_images::TrajectoryImage;
 
 /// What is known about one conversation.
 pub struct ConversationFacts<'a> {

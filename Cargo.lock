@@ -5987,6 +5987,7 @@ dependencies = [
  "sven-model",
  "sven-roots",
  "sven-session-model",
+ "sven-trajectory",
  "sven-vocab",
  "tempfile",
  "thiserror 1.0.69",
@@ -6259,6 +6260,20 @@ dependencies = [
  "sven-vocab",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "sven-trajectory"
+version = "10.0.2"
+dependencies = [
+ "anyhow",
+ "atif",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sven-journal",
+ "sven-model",
+ "sven-vocab",
 ]
 
 [[package]]

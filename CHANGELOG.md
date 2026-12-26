@@ -68,6 +68,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   forks (`y`) and deletes (`d`, confirmed) one session or the marked ones (`Space`).
 - A tool result's typed objects show as cards under the tool's row in the conversation, and in full (fields,
   link, actions) when the tool is opened. `sven_interaction::Entity` gains `call`, the tool call that named it.
+- (SDK) A conversation's journal turns into an ATIF trajectory: `sven_trajectory::journal::{steps, trajectory}` feed
+  the journal's chat view through the same turn assembler every trajectory sven writes uses, so the journal and the
+  session it records give the same steps. The assembler (`StepAssembler`, `messages_to_steps`), the request and token
+  ledgers of a step, the image references and the ATIF schema version moved from `sven-session-store` to the new pure
+  crate `sven-trajectory`, which also builds for WebAssembly; `sven-session-store` re-exports every name, so nothing
+  that uses them changes.
 - (SDK) An answer's message in `sven_interaction` holds the session's errors, compactions, task list updates and
   delegated work as parts, where they happened (`Part::Error`, `Compaction`, `Todos`, `Delegated`); the journal's
   compaction records its tool `round`. The terminal's transcript built from the model equals the one it builds from

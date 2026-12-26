@@ -32,6 +32,7 @@ members = [
     "crates/image",
     "crates/sven-audio",
     "crates/session-store",
+    "crates/trajectory",
     # Agent memory: the contract and its conformance suite, then the SQLite adapter
     "crates/memory-api",
     "crates/sources",

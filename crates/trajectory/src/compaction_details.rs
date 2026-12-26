@@ -13,7 +13,7 @@ use serde_json::Value;
 /// numeric before/after token counts or sven's strategy/turn fields).
 ///
 /// Note: this reuses the `"sven"` extra-object key name at the *step*
-/// level, distinct in scope from [`SvenSessionMeta::EXTRA_KEY`](crate::trace_session::SvenSessionMeta::EXTRA_KEY) at the
+/// level, distinct in scope from `SvenSessionMeta::EXTRA_KEY` (the session store's metadata key) at the
 /// *trajectory root* level — both follow the same "namespace sven's bits
 /// under `extra.sven`" convention, just at different nesting depths.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

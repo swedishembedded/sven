@@ -1,0 +1,19 @@
+[package]
+name        = "sven-trajectory"
+version.workspace = true
+edition     = "2021"
+description = "sven's ATIF trajectories: the turn assembler over model messages, and a conversation's journal turned into a trajectory; pure, so it also runs as WebAssembly."
+license     = "Apache-2.0"
+
+[dependencies]
+anyhow        = { workspace = true }
+atif          = { path = "../atif" }
+sven-journal  = { path = "../journal" }
+sven-model    = { path = "../model" }
+sven-vocab    = { path = "../vocab" }
+serde         = { workspace = true }
+serde_json    = { workspace = true }
+sha2          = { workspace = true }
+
+[dev-dependencies]
+sven-vocab = { path = "../vocab", features = ["testing"] }

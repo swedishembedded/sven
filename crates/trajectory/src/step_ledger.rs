@@ -172,7 +172,7 @@ mod tests {
     }
 
     fn trajectory(requests: &[RequestBreakdown]) -> Trajectory {
-        let mut t = Trajectory::new("ATIF-v1.7", crate::trace_session::default_agent_profile());
+        let mut t = Trajectory::new("ATIF-v1.7", crate::default_agent_profile());
         for (i, r) in requests.iter().enumerate() {
             let mut step = TraceStep::new(i as u64 + 1, StepOrigin::Agent, "reply");
             record_request(&mut step.metrics, r);

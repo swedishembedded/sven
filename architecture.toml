@@ -81,6 +81,7 @@ sven-tool-api = "kernel"
 # services
 sven-interaction = "services"
 sven-session-store = "services"
+sven-trajectory  = "services"
 sven-memory-sqlite = "services"
 sven-chunks = "services"
 sven-tool-registry = "services"
@@ -283,6 +284,16 @@ to   = "sven-config"
 why  = "The kernel owns dispatch, effects and permissions; it names tools and models only through sven-vocab's data types."
 
 # ── Legitimate same-tier edges. Each needs a `why`. ─────────────────────────
+[[same_layer]]
+from = "sven-session-store"
+to   = "sven-trajectory"
+why  = """
+Both are "services" tier. sven-trajectory is the pure turn assembler and the
+journal-to-ATIF conversion (SL-SPEC-004 D-34), split out of the session store
+so the WebAssembly package can build ATIF the same way; the session store
+keeps the files and re-exports the assembler.
+"""
+
 [[same_layer]]
 from = "sven-harness-runtime"
 to   = "sven-machines"
@@ -659,9 +670,6 @@ lines = 1423
 [[allow.large_file]]
 path = "crates/tools-ctx/tests/it/context_integration.rs"
 lines = 1418
-[[allow.large_file]]
-path = "crates/session-store/src/trace_session.rs"
-lines = 1282
 [[allow.large_file]]
 path = "crates/session-store/src/trace_session_tests.rs"
 lines = 1121

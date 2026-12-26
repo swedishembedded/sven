@@ -1,9 +1,7 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-mod call_records;
 pub mod chat_document;
-mod compaction_details;
 pub mod conversation;
 pub mod goal_record;
 pub mod inflight;
@@ -16,12 +14,11 @@ mod run_profile;
 pub mod served_prompt;
 mod session_meta;
 pub mod session_resolve;
-pub mod step_ledger;
-pub mod step_request;
+pub use sven_trajectory::step_ledger;
+pub use sven_trajectory::step_request;
 mod steps_view;
 pub mod title;
-mod tool_invocation;
-pub mod trace_images;
+pub use sven_trajectory::trace_images;
 pub mod trace_session;
 pub mod working_directory;
 

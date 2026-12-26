@@ -7,6 +7,8 @@
 
 use super::*;
 use crate::chat_document::SessionId;
+use atif::{ContextManagement, ObservationEntry, StepObservation, StepOrigin, ToolInvocation};
+use serde_json::Value;
 
 fn msg_values(messages: &[Message]) -> Vec<Value> {
     messages
