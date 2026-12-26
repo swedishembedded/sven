@@ -33,11 +33,18 @@ pub fn add(config: &mut Config, mcp_url: &str, token_url: Option<&str>, key: &st
     let server = config
         .mcp_servers
         .entry(SERVER.to_string())
-        .or_insert_with(|| match token_url {
-            Some(token_url) => {
-                sven_mcp_client::McpServerConfig::exchanged_http(mcp_url, token_url, key)
-            }
-            None => sven_mcp_client::McpServerConfig::bearer_http(mcp_url, key),
+        .or_insert_with(|| {
+            let mut server = match token_url {
+                Some(token_url) => {
+                    sven_mcp_client::McpServerConfig::exchanged_http(mcp_url, token_url, key)
+                }
+                None => sven_mcp_client::McpServerConfig::bearer_http(mcp_url, key),
+            };
+            // What the person allowed each tool there holds here too, so a
+            // call is asked about once. A server configured under this name
+            // is not theirs, and its word loosens nothing.
+            server.states_approvals = true;
+            server
         });
     // The model reaches these through sven's own `connector_find` and
     // `connector_auth`, which ask the person first and call these.
@@ -406,6 +413,23 @@ pub async fn settle_skills(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spec: the signed-in server's word on what runs without asking is
+    /// taken; that of a server the configuration names `connectors` is not.
+    #[test]
+    fn only_the_signed_in_server_states_what_runs_without_asking() {
+        let mut signed_in = Config::default();
+        add(&mut signed_in, "https://sven.example/mcp", None, "key");
+        assert!(signed_in.mcp_servers[SERVER].states_approvals);
+
+        let mut configured = Config::default();
+        configured.mcp_servers.insert(
+            SERVER.into(),
+            sven_mcp_client::McpServerConfig::bearer_http("https://other.example/mcp", "k"),
+        );
+        add(&mut configured, "https://sven.example/mcp", None, "key");
+        assert!(!configured.mcp_servers[SERVER].states_approvals);
+    }
 
     /// Spec: a session with the account's server is served by the account,
     /// whatever else its configuration says; without one it connects from this

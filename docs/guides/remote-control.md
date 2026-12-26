@@ -77,9 +77,10 @@ on there, and its tools appear (a running TUI picks them up at once). Their tool
 `connectors-<service>_<account>__<tool>`. sven trades this machine's key at
 the server for a token that lasts minutes and reaches them with that, so the
 key itself never goes to the endpoint; the accounts' own sign-ins stay on the
-server. A call that
-needs your approval says where to give it; approve it on the server and ask
-again. `sven mcp list` shows whether `connectors` connects.
+server. A tool you allowed on the server runs without asking; for any other
+the conversation asks you first ([details](../reference/mcp.md#connected-accounts)).
+A call the server still needs your approval for says where to give it; approve
+it there and ask again. `sven mcp list` shows whether `connectors` connects.
 `mcp_servers.connectors` in your configuration replaces it, and
 `connectors: {enabled: false}` turns it off.
 

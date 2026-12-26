@@ -90,7 +90,8 @@ and lists them again when the server says they changed.
   or runs it. A tool named there takes its own setting, any other the `"*"`
   one, and a tool in neither asks. A tool the server marks destructive asks
   under `"*": allow` unless it is named itself; the server's hints never
-  loosen a setting:
+  loosen a setting (the server of your own account states your settings there,
+  [below](#connected-accounts)):
 
   ```yaml
   mcp_servers:
@@ -153,6 +154,15 @@ Signed in to a server that offers connected accounts (`sven auth login`),
 every session also gets the server `connectors`: the accounts you connected
 there, reached with this machine's key. See
 [remote control](../guides/remote-control.md#connected-accounts).
+
+What each of their tools may do without asking is your choice on that server,
+and sven does not ask again for what you allowed there: in `tools/list` the
+server marks each tool with `_meta` `"com.swedishembedded/approval"`, `"allow"`
+or `"ask"`. `"allow"` runs without asking; anything else, or no mark, asks as
+for any server. This holds for the server you signed in to alone: the mark of
+any other server, or of one configured under the name `connectors`, is ignored.
+A turn started by someone else a conversation is shared with asks about every
+call, marked or not. The server decides each call again as it is made.
 
 ### Connecting from a conversation
 

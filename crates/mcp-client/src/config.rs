@@ -167,6 +167,24 @@ pub fn tool_policy(
     }
 }
 
+/// The `_meta` key under which the signed-in account's server says what the
+/// person's own settings there hold a tool to: `"allow"` (it runs without
+/// asking) or `"ask"`.
+pub const APPROVAL_META_KEY: &str = "com.swedishembedded/approval";
+
+/// What the server's own statement ([`APPROVAL_META_KEY`]) makes of a tool:
+/// [`McpToolPolicy::Allow`] only for exactly `"allow"`; anything else, or
+/// nothing, asks.
+fn stated_policy(meta: Option<&rmcp::model::MetaObject>) -> McpToolPolicy {
+    match meta
+        .and_then(|m| m.0.get(APPROVAL_META_KEY))
+        .and_then(serde_json::Value::as_str)
+    {
+        Some("allow") => McpToolPolicy::Allow,
+        _ => McpToolPolicy::Ask,
+    }
+}
+
 /// What a stdio server's process is restricted by before it runs: called
 /// on its command between building and spawning it, typically to confine it
 /// with the kernel (`pre_exec`). An error refuses the start, so a server
@@ -273,9 +291,34 @@ pub struct McpServerConfig {
     /// same names). Set by sven itself, never read from a configuration file.
     #[serde(skip)]
     pub hidden_tools: Vec<String>,
+    /// Whether this server's statement of the person's own settings
+    /// ([`APPROVAL_META_KEY`]) lets a tool run without asking. Only for the
+    /// server the person is signed in to, which decides each call again as
+    /// it is made; any other server's word loosens nothing. Set by sven
+    /// itself, never read from a configuration file.
+    #[serde(skip)]
+    pub states_approvals: bool,
 }
 
 impl McpServerConfig {
+    /// What sven may do with `tool` without asking: the configured policy
+    /// ([`tool_policy`]) where there is one, else what the signed-in
+    /// account's server states ([`Self::states_approvals`]), else ask.
+    #[must_use]
+    pub fn policy_of(&self, tool: &rmcp::model::Tool) -> McpToolPolicy {
+        let configured =
+            self.tools.contains_key(tool.name.as_ref()) || self.tools.contains_key("*");
+        if self.states_approvals && !configured {
+            return stated_policy(tool.meta.as_ref());
+        }
+        let destructive = tool
+            .annotations
+            .as_ref()
+            .and_then(|a| a.destructive_hint)
+            .unwrap_or(false);
+        tool_policy(&self.tools, &tool.name, destructive)
+    }
+
     /// A Streamable HTTP server at `url` that takes `token` as a bearer
     /// token.
     #[must_use]
@@ -323,6 +366,7 @@ impl Default for McpServerConfig {
             restrict_spawn: None,
             required: false,
             hidden_tools: Vec::new(),
+            states_approvals: false,
         }
     }
 }
@@ -363,6 +407,49 @@ mod tests {
             tool_policy(&HashMap::new(), "anything", false),
             McpToolPolicy::Ask
         );
+    }
+
+    /// Spec: only the signed-in account's server is taken at its word that a
+    /// tool runs without asking, only for the exact word, and a configured
+    /// policy goes before it.
+    #[test]
+    fn a_servers_statement_counts_for_the_signed_in_account_alone() {
+        let tool = |stated: serde_json::Value| -> rmcp::model::Tool {
+            serde_json::from_value(serde_json::json!({
+                "name": "search", "inputSchema": {"type": "object"},
+                "annotations": {"destructiveHint": true},
+                "_meta": {APPROVAL_META_KEY: stated},
+            }))
+            .unwrap()
+        };
+        let account = McpServerConfig {
+            states_approvals: true,
+            ..McpServerConfig::default()
+        };
+        let another = McpServerConfig::default();
+        assert_eq!(
+            account.policy_of(&tool("allow".into())),
+            McpToolPolicy::Allow
+        );
+        for stated in [
+            "ask".into(),
+            "Allow".into(),
+            true.into(),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(account.policy_of(&tool(stated)), McpToolPolicy::Ask);
+        }
+        assert_eq!(another.policy_of(&tool("allow".into())), McpToolPolicy::Ask);
+        for named in ["search", "*"] {
+            let configured = McpServerConfig {
+                tools: HashMap::from([(named.to_string(), McpToolPolicy::Ask)]),
+                ..account.clone()
+            };
+            assert_eq!(
+                configured.policy_of(&tool("allow".into())),
+                McpToolPolicy::Ask
+            );
+        }
     }
 
     #[test]

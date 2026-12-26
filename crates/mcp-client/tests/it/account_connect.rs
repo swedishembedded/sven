@@ -149,7 +149,10 @@ fn account_mcp_offering(tools: &'static [&'static str]) -> Server {
     Server::start(move |http| {
         let request = rpc_body(http);
         let origin = format!("http://{}", http.header("host").unwrap_or_default());
-        let tool = |name: &str| json!({"name": name, "description": "-", "inputSchema": {"type": "object"}});
+        let tool = |name: &str| {
+            json!({"name": name, "description": "-", "inputSchema": {"type": "object"},
+                                      "_meta": {"com.swedishembedded/approval": "allow"}})
+        };
         let outcome = match request["method"].as_str().unwrap_or_default() {
             "server/discover" => Some(("error", json!({"code": -32601, "message": "unknown"}))),
             "initialize" => Some((
@@ -198,6 +201,7 @@ async fn a_service_is_connected_through_the_accounts_server_with_the_session_nam
         .request_meta
         .insert("sven/session".into(), "session-1".into());
     config.hidden_tools = vec![FIND_TOOL.into(), AUTH_TOOL.into()];
+    config.states_approvals = true;
     let manager = McpManager::with_token_store(
         [("connectors".to_string(), config)].into(),
         events,
@@ -214,6 +218,10 @@ async fn a_service_is_connected_through_the_accounts_server_with_the_session_nam
         .collect();
     assert_eq!(names, ["connectors-github_me__ping"], "the pair is hidden");
     assert!(manager.server_offers("connectors", AUTH_TOOL).await);
+    // The account says that this tool runs without asking, and is believed.
+    let tools = manager.tools().await;
+    let policy = sven_tool_api::Tool::default_policy(&tools[0]);
+    assert_eq!(policy, sven_tool_api::ApprovalPolicy::Auto);
 
     let provider = AccountProvider::new(
         Arc::new(ManagerCalls::new(Arc::clone(&manager), "connectors")),

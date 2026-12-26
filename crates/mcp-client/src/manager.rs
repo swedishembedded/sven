@@ -470,7 +470,7 @@ impl McpManager {
 
     /// Every tool of every connected server the configuration does not
     /// deny, with whether its policy allows it without asking
-    /// ([`crate::config::tool_policy`]); [`Self::tools`] bridges them.
+    /// ([`McpServerConfig::policy_of`]); [`Self::tools`] bridges them.
     pub(crate) async fn permitted_tools(&self) -> Vec<PermittedTool> {
         let config = self.config.read().await;
         let servers = self.servers.read().await;
@@ -479,7 +479,6 @@ impl McpManager {
             if !state.health.status.is_connected() {
                 continue;
             }
-            let policies = config.get(name).map(|c| &c.tools);
             let hidden = config.get(name).map_or(&[][..], |c| &c.hidden_tools);
             for t in &state.tools {
                 if hidden.iter().any(|h| h.as_str() == t.name.as_ref()) {
@@ -490,14 +489,9 @@ impl McpManager {
                 if crate::dedupe::duplicates_local(t.meta.as_ref(), name, &config) {
                     continue;
                 }
-                let destructive = t
-                    .annotations
-                    .as_ref()
-                    .and_then(|a| a.destructive_hint)
-                    .unwrap_or(false);
-                let policy = policies.map_or(McpToolPolicy::Ask, |p| {
-                    crate::config::tool_policy(p, &t.name, destructive)
-                });
+                let policy = config
+                    .get(name)
+                    .map_or(McpToolPolicy::Ask, |server| server.policy_of(t));
                 if policy == McpToolPolicy::Deny {
                     continue;
                 }

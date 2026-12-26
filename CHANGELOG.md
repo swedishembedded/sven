@@ -26,6 +26,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   refuses an answer for a subject the gate no longer reviews.
 - **BREAKING** (SDK): a tool result can name typed objects (`ToolOutput::with_entities`, `sven_vocab::EntityRef`,
   bounded), which the journal keeps in `tool_result` as `entities`; `ResultRecord` gains `entities`.
+- A tool of a connected account that the person allowed on the server they are signed in to runs without sven asking
+  again: the server marks each tool in `tools/list` (`_meta` `com.swedishembedded/approval`: `allow` or `ask`). Only the
+  signed-in account's server is believed; another server's mark is ignored, and a shared turn still asks about every call.
 - A hosted `sven rc` conversation's prompt carries what the connected MCP servers say about using them, as every other
   session's does. Without it the model never learned what they were for.
 - A message after one whose turn ended in a passing failure of the model's server is asked again as often as any other; it

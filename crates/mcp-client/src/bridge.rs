@@ -39,7 +39,8 @@ pub struct McpTool {
     schema: Value,
     /// Reference to the multi-server manager for execution.
     manager: Arc<McpManager>,
-    /// Runs without asking (`tools: {<tool>: allow}`); otherwise asks.
+    /// Runs without asking ([`crate::McpServerConfig::policy_of`]);
+    /// otherwise asks.
     allowed: bool,
 }
 
@@ -95,7 +96,7 @@ impl McpTool {
 impl McpManager {
     /// Every tool of every connected server the configuration does not
     /// deny, each asking or not as its policy says
-    /// ([`crate::config::tool_policy`]), in name order.
+    /// ([`crate::McpServerConfig::policy_of`]), in name order.
     pub async fn tools(self: &Arc<Self>) -> Vec<McpTool> {
         let mut tools: Vec<McpTool> = self
             .permitted_tools()
