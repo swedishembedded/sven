@@ -758,7 +758,11 @@ pub enum SessionEvent {
     /// contains any assistant text that was streamed before the abort; it
     /// may be empty if the model had not yet produced any output.
     Aborted { partial_text: String },
-    /// A recoverable error occurred.
+    /// A recoverable error occurred. The turn may go on past it. A text that
+    /// begins with `transient: ` is a failed model request that is asked again,
+    /// unless [`Self::TurnComplete`] follows it at once: a surface that shows
+    /// the turn to a person shows one such failure at a time, and drops it once
+    /// the model answers.
     Error(String),
     /// The todo list was updated.
     TodoUpdate(Vec<TodoItem>),

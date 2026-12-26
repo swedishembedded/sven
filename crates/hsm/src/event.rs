@@ -343,7 +343,9 @@ pub enum InternalEvent {
 pub const CONTEXT_EXHAUSTED: &str = "context_exhausted";
 
 /// The prefix of a failed model turn's error when the failure is the kind that
-/// may not happen again (a dropped connection, a busy server).
+/// may not happen again (a dropped connection, a busy server). Surfaces read it
+/// from the reported error (`SessionEvent::Error`), so it is part of what a
+/// host sends its server.
 pub const TRANSIENT: &str = "transient";
 
 /// The name of the [`InternalEvent::Custom`] the turn executor sends when it
