@@ -60,6 +60,8 @@ pub struct RecordingStart<'a> {
     /// journal is stored.
     pub origin: &'a str,
     pub title: Option<String>,
+    /// The person's labels for the conversation (`--label`, `tui.labels`).
+    pub labels: Vec<String>,
 }
 
 /// A session being recorded. [`Recording::finish`] uploads what is left and
@@ -91,6 +93,7 @@ impl Recording {
                 title: start.title,
                 model: None,
                 origin: Some(start.origin.to_string()),
+                labels: start.labels,
             })
             .await?;
         let journals = Arc::new(Journals::new(

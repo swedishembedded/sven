@@ -108,7 +108,8 @@ configuration file; see [Configuration](configuration.md#toolsdisclosure).
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--share` | off | Record this headless run (`--headless`, `--stdin`, a pipe, a script) on the server you signed in to, as an interactive session is by default (origin "headless"); its journal is uploaded before the run exits. Refused without a sign-in, and with `--local`. Headless runs stay local without it. |
-| `--local` | off | Keep this interactive session on this machine only. Signed in (`sven auth login`), an interactive session is recorded on that server by default, so you can audit and follow it from every surface; the status bar says `recorded` or `local` from the start. `tui.record: false` keeps every run local. Model calls go where you chose either way. |
+| `--label NAME` | none | A label for the conversation this run records on the server (repeatable): with `--share`, or an interactive session that is recorded. `tui.labels` adds labels to every interactive session. At most 32 labels of at most 48 characters; the server refuses more. |
+| `--local` | off | Keep this interactive session on this machine only. Signed in (`sven auth login`), an interactive session is recorded on that server by default, so you can audit and follow it from every surface; the status bar says `recorded` or `local` from the start. `tui.record: false` keeps every run local. Where your organisation requires its members' sessions to be recorded, every interactive session is recorded and `--local` is refused. Model calls go where you chose either way. |
 | `--nvim` | off | Use the embedded Neovim chat view in the TUI (default build only; the plain ratatui view is the default). |
 | `-V, --version` | | Print the version. |
 | `-h, --help` | | Print help. |

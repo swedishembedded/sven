@@ -620,6 +620,7 @@ tui:
   # Record each interactive session on the server you signed in to; false
   # keeps sessions on this machine only (--local does so for one run).
   record: true
+  labels: []
 
   # Show the model's thinking in the chat. When off, thinking is kept in the
   # session but not drawn; the status bar says "Thinking" while it streams.
@@ -1596,6 +1597,7 @@ URL.
 | `code_line_numbers` | `false` | Show line numbers in code blocks |
 | `wrap_width` | `0` | Markdown wrap column (0 = auto) |
 | `ascii_borders` | `false` | Use ASCII instead of Unicode box-drawing characters |
+| `labels` | `[]` | Labels every recorded interactive session is given, besides those of `--label`. |
 | `record` | `true` | Record each interactive session on the server you signed in to (`sven auth login`); `false` keeps sessions on this machine only, as `--local` does for one run. Without a sign-in nothing is recorded. |
 | `show_thinking` | `false` | Show the model's thinking in the chat; when off it is kept in the session and the status bar says "Thinking" while it streams |
 

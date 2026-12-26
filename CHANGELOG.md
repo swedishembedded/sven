@@ -130,6 +130,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   its conversation is started there with the origin `headless` and its journal uploaded before the run exits. Refused
   without a sign-in and with `--local`; headless runs stay local without it. `CiOptions` and `RuntimeRunnerOptions` gain
   `observe_journal`.
+- Where the account requires its members' interactive terminal sessions to be recorded (D-13; the server's `whoami` says
+  `record_terminal_sessions: required`, `WhoAmI::recording_required`), every interactive session is recorded whatever
+  `tui.record` says, and `--local` is refused before anything starts.
+- `--label NAME` (repeatable) and `tui.labels` label the conversation a run records on the server (TUI-34),
+  `NewConversation::labels`; `sven share` sends the session's own labels.
 - `sven share SESSION` shares a session kept on this machine with the signed-in server, with its full history
   (SL-SPEC-004 TUI-33): the journal is uploaded from its first entry into a conversation with the session's id and
   origin `imported`, which the server shows once every entry is stored (`Recording::finish_import`,

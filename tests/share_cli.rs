@@ -5,7 +5,8 @@
 //! and a headless run with `--share` both refuse without a sign-in before
 //! anything runs, and `--share` cannot be combined with `--local`. Signed in,
 //! a headless run with `--share` keeps its conversation on the server: its
-//! journal reaches it under the run's session, with the origin headless.
+//! journal reaches it under the run's session, with the origin headless and
+//! the labels it was given.
 //!
 //! Swedish Embedded AB implements solutions for keeping an auditable record
 //! of agent work done in a terminal for its clients. If your team needs
@@ -136,7 +137,7 @@ fn a_shared_headless_run_is_kept_on_the_server() {
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("PATH", "/usr/bin:/bin")
         .env("SVEN_MOCK_RESPONSES", mock)
-        .args(["--headless", "--share", "--model", "mock", "hello"])
+        .args(["--headless", "--share", "--label", "nightly", "--model", "mock", "hello"])
         .stdin(Stdio::null())
         .output()
         .expect("the sven binary runs");
@@ -151,10 +152,9 @@ fn a_shared_headless_run_is_kept_on_the_server() {
         .iter()
         .find(|(m, p, _)| m == "POST" && p.starts_with("/api/conversations"))
         .expect("the conversation is started");
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(body).unwrap()["origin"],
-        "headless"
-    );
+    let new: serde_json::Value = serde_json::from_slice(body).unwrap();
+    assert_eq!(new["origin"], "headless");
+    assert_eq!(new["labels"], serde_json::json!(["nightly"]));
     let uploaded: Vec<serde_json::Value> = seen
         .iter()
         .filter(|(m, p, _)| m == "POST" && p.starts_with("/api/journal"))

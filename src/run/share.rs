@@ -50,6 +50,7 @@ pub(crate) async fn share_session(session: &str) -> anyhow::Result<()> {
         journal,
         run: sven_frontend::journal::host_run(),
         origin: "imported",
+        labels: meta.as_ref().map(|m| m.labels.clone()).unwrap_or_default(),
         title: meta.map(|m| m.title),
     })
     .await?;

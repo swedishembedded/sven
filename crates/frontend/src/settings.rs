@@ -54,6 +54,9 @@ pub struct TuiConfig {
     /// `--local` does the same for one run. Without a sign-in nothing is
     /// recorded. Model calls go where you chose either way.
     pub record: bool,
+    /// Labels every recorded interactive session is given, besides those of
+    /// `--label`.
+    pub labels: Vec<String>,
 }
 
 /// The `tui.keys:` section: which bindings the terminal uses
@@ -116,6 +119,7 @@ impl Default for TuiConfig {
             voice: VoiceConfig::default(),
             keys: KeysConfig::default(),
             record: true,
+            labels: Vec::new(),
         }
     }
 }

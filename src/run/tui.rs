@@ -215,13 +215,19 @@ pub(crate) async fn run_tui(
         observe_journal: None,
     };
     // An interactive session of a signed-in person is recorded on the server
-    // (SL-SPEC-004 D-10) unless `--local` or `tui.record: false` says not to.
+    // (SL-SPEC-004 D-10) unless `--local` or `tui.record: false` says not to;
+    // an account that requires recording (D-13) records it whatever they say.
     // An attached UI shows a conversation the server keeps already.
     #[cfg(feature = "network")]
     let login = sven_remote::login::load().ok().flatten();
     #[cfg(feature = "network")]
+    let required = match &login {
+        Some(login) if agent_task.is_none() => super::recording::recording_required(login).await,
+        _ => false,
+    };
+    #[cfg(feature = "network")]
     let record_choice =
-        super::recording::record_choice(cli.local, settings.tui.record, login.as_ref());
+        super::recording::record_choice(cli.local, settings.tui.record, login.as_ref(), required)?;
     let agent_task_attached = agent_task.is_some();
     #[cfg(feature = "network")]
     let recordings = match (!agent_task_attached, &record_choice, login) {
@@ -232,6 +238,7 @@ pub(crate) async fn run_tui(
             Some(super::recording::SessionRecordings::new(
                 login,
                 "terminal",
+                cli.label.iter().chain(&settings.tui.labels).cloned().collect(),
                 directory,
                 sven_session_store::journal_dir(),
             ))

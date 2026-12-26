@@ -59,7 +59,7 @@ pub(crate) async fn run_ci(
     let goal = cli.goal_terms().map_err(anyhow::Error::msg)?;
     let decoding = cli.decoding().map_err(anyhow::Error::msg)?;
     #[cfg(feature = "network")]
-    let recordings = headless_recordings(cli.share)?;
+    let recordings = headless_recordings(cli.share, cli.label.clone())?;
     #[cfg(feature = "network")]
     let observe_journal = recordings
         .as_ref()
@@ -332,7 +332,7 @@ pub(crate) async fn run_ci(
 /// A headless run is recorded only when it asks (`--share`, SL-SPEC-004
 /// D-10), and then only with a sign-in: asked for without one, it is
 /// refused before anything runs.
-fn headless_recordings(share: bool) -> anyhow::Result<Option<super::recording::SessionRecordings>> {
+fn headless_recordings(share: bool, labels: Vec<String>) -> anyhow::Result<Option<super::recording::SessionRecordings>> {
     if !share {
         return Ok(None);
     }
@@ -342,6 +342,7 @@ fn headless_recordings(share: bool) -> anyhow::Result<Option<super::recording::S
     Ok(Some(super::recording::SessionRecordings::new(
         login,
         "headless",
+        labels,
         directory,
         sven_session_store::journal_dir(),
     )))

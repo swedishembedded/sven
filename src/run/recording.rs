@@ -28,19 +28,52 @@ pub(crate) enum RecordChoice {
     Local(&'static str),
 }
 
-/// What decides it: the flag, the configuration key, and the sign-in.
+/// What decides it: the flag, the configuration key, the sign-in, and
+/// whether the account requires recording (D-13): then every interactive
+/// session is recorded, whatever the configuration says, and `--local` is
+/// refused.
+///
+/// # Errors
+///
+/// `--local` where the account requires recording.
 pub(crate) fn record_choice(
     local_flag: bool,
     configured: bool,
     login: Option<&sven_remote::RemoteLogin>,
-) -> RecordChoice {
-    match login {
+    required: bool,
+) -> anyhow::Result<RecordChoice> {
+    Ok(match login {
         None => RecordChoice::Local("not signed in"),
+        Some(login) if required => {
+            anyhow::ensure!(
+                !local_flag,
+                "{} requires its members' terminal sessions to be recorded, so --local is refused",
+                login.account
+            );
+            RecordChoice::Recorded { server: login.server.clone() }
+        }
         Some(_) if local_flag => RecordChoice::Local("--local"),
         Some(_) if !configured => RecordChoice::Local("tui.record is off"),
         Some(login) => RecordChoice::Recorded {
             server: login.server.clone(),
         },
+    })
+}
+
+/// Whether the account signed in to requires recording, as the server says
+/// now; a server that cannot be asked is taken to require nothing (the
+/// recording itself then says why it could not start).
+pub(crate) async fn recording_required(login: &sven_remote::RemoteLogin) -> bool {
+    let Ok(client) = sven_remote::RemoteClient::new(&login.control_url, &login.token) else {
+        return false;
+    };
+    match tokio::time::timeout(std::time::Duration::from_secs(5), client.whoami()).await {
+        Ok(Ok(whoami)) => whoami.recording_required(),
+        Ok(Err(e)) => {
+            tracing::info!("could not ask the server whether recording is required: {e:#}");
+            false
+        }
+        Err(_) => false,
     }
 }
 
@@ -50,6 +83,8 @@ pub(crate) struct SessionRecordings {
     login: sven_remote::RemoteLogin,
     /// `terminal` or `headless`.
     origin: &'static str,
+    /// The labels each recorded conversation is given.
+    labels: Vec<String>,
     directory: PathBuf,
     journal_root: PathBuf,
     recordings: Arc<Mutex<HashMap<Uuid, Option<Recording>>>>,
@@ -60,12 +95,14 @@ impl SessionRecordings {
     pub(crate) fn new(
         login: sven_remote::RemoteLogin,
         origin: &'static str,
+        labels: Vec<String>,
         directory: PathBuf,
         journal_root: PathBuf,
     ) -> Self {
         Self {
             login,
             origin,
+            labels,
             directory,
             journal_root,
             recordings: Arc::default(),
@@ -77,7 +114,7 @@ impl SessionRecordings {
     /// opens, once: a session opened again (after a model change) keeps the
     /// one it has.
     pub(crate) fn observer(&self) -> sven_frontend::agent::JournalObserver {
-        let origin = self.origin;
+        let (origin, labels) = (self.origin, self.labels.clone());
         let (login, directory, root) = (
             self.login.clone(),
             self.directory.clone(),
@@ -102,6 +139,7 @@ impl SessionRecordings {
                 Arc::clone(&recordings),
                 journal.clone(),
             );
+            let labels = labels.clone();
             let task = tokio::spawn(async move {
                 let start = RecordingStart {
                     control_url: &login.control_url,
@@ -113,6 +151,7 @@ impl SessionRecordings {
                     run: sven_frontend::journal::host_run(),
                     origin,
                     title: None,
+                    labels: labels.clone(),
                 };
                 match Recording::start(start).await {
                     Ok(recording) => {
@@ -171,23 +210,22 @@ mod tests {
     #[test]
     fn a_signed_in_terminal_records_unless_told_not_to() {
         let login = login();
-        assert_eq!(
-            record_choice(false, true, Some(&login)),
-            RecordChoice::Recorded {
-                server: "https://server.example".into()
-            }
-        );
-        assert_eq!(
-            record_choice(true, true, Some(&login)),
-            RecordChoice::Local("--local")
-        );
-        assert_eq!(
-            record_choice(false, false, Some(&login)),
-            RecordChoice::Local("tui.record is off")
-        );
-        assert_eq!(
-            record_choice(false, true, None),
-            RecordChoice::Local("not signed in")
-        );
+        let recorded = RecordChoice::Recorded { server: "https://server.example".into() };
+        assert_eq!(record_choice(false, true, Some(&login), false).unwrap(), recorded);
+        assert_eq!(record_choice(true, true, Some(&login), false).unwrap(), RecordChoice::Local("--local"));
+        assert_eq!(record_choice(false, false, Some(&login), false).unwrap(), RecordChoice::Local("tui.record is off"));
+        assert_eq!(record_choice(false, true, None, false).unwrap(), RecordChoice::Local("not signed in"));
+    }
+
+    /// D-13: where the account requires recording, every interactive session
+    /// is recorded whatever the configuration says, and `--local` is
+    /// refused before anything starts.
+    #[test]
+    fn an_account_that_requires_recording_records_every_session() {
+        let login = login();
+        let recorded = RecordChoice::Recorded { server: "https://server.example".into() };
+        assert_eq!(record_choice(false, false, Some(&login), true).unwrap(), recorded);
+        let refused = record_choice(true, true, Some(&login), true).unwrap_err();
+        assert!(refused.to_string().contains("--local is refused"), "{refused}");
     }
 }

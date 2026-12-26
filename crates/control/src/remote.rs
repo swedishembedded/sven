@@ -211,6 +211,20 @@ pub struct WhoAmI {
     pub workspace_name: String,
     /// The account the host acts for, as the server shows it to a person.
     pub account: String,
+    /// `required` when the account requires its members' interactive
+    /// terminal sessions to be recorded; `optional`, or absent from a server
+    /// that predates it, otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_terminal_sessions: Option<String>,
+}
+
+impl WhoAmI {
+    /// Whether the account requires every interactive terminal session to be
+    /// recorded on the server.
+    #[must_use]
+    pub fn recording_required(&self) -> bool {
+        self.record_terminal_sessions.as_deref() == Some("required")
+    }
 }
 
 /// One command on the command stream.
@@ -506,6 +520,10 @@ pub struct NewConversation {
     /// server that predates it, or does not know the value, records none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// The person's labels for it (`--label`); a server that predates them
+    /// ignores them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
 }
 
 /// One conversation of a host's environment, as the server lists it.

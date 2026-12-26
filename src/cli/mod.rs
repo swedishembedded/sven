@@ -215,6 +215,12 @@ pub struct Cli {
     #[arg(long)]
     pub share: bool,
 
+    /// A label for the conversation this run records on the server
+    /// (repeatable; `tui.labels` adds labels to every interactive session).
+    /// Labels are a set of at most 32, each at most 48 characters.
+    #[arg(long = "label", value_name = "NAME")]
+    pub label: Vec<String>,
+
     /// Output format for headless runs (conversation | json | compact)
     #[arg(long, value_enum, default_value = "conversation")]
     pub output_format: OutputFormatArg,
