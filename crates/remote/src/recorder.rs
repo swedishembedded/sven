@@ -15,7 +15,10 @@
 //! conversation there under the session's id, and from then on the uploader
 //! of `sven rc` ([`crate::host::journals`]) keeps the server's copy of the
 //! journal in step: woken by each append, and once more as the terminal
-//! stops. The journal stays on this machine whatever the server does; a
+//! stops. The server's own facts for the session (`journal_append`: a
+//! decision or a message recorded elsewhere) are taken from the command
+//! stream and appended to the journal as they were written. The journal
+//! stays on this machine whatever the server does; a
 //! server that cannot be reached is caught up with later. The model calls
 //! still go wherever the person chose; only the record goes to the server.
 
@@ -23,9 +26,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sven_control::remote::NewConversation;
-use sven_journal::Journal;
-use tokio::sync::Notify;
+use futures::StreamExt as _;
+use sven_control::remote::{EventBatch, NewConversation};
+use sven_control::ControlCommand;
+use sven_journal::{Journal, WriterKind};
+use tokio::sync::{watch, Notify};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -70,8 +75,8 @@ pub struct Recording {
     client: RemoteClient,
     journals: Arc<Journals>,
     session: Uuid,
-    stop: Arc<Notify>,
-    task: JoinHandle<()>,
+    stop: watch::Sender<bool>,
+    tasks: Vec<JoinHandle<()>>,
 }
 
 impl Recording {
@@ -109,20 +114,12 @@ impl Recording {
             let wake = Arc::clone(&wake);
             start.journal.on_appended(move || wake.notify_one());
         }
-        let stop = Arc::new(Notify::new());
-        let task = tokio::spawn(upload(
-            Arc::clone(&journals),
-            start.session,
-            wake,
-            Arc::clone(&stop),
-        ));
-        Ok(Self {
-            client,
-            journals,
-            session: start.session,
-            stop,
-            task,
-        })
+        let (stop, stopped) = watch::channel(false);
+        let tasks = vec![
+            tokio::spawn(upload(Arc::clone(&journals), start.session, Arc::clone(&wake), stopped.clone())),
+            tokio::spawn(take_facts(client.clone(), start.journal.clone(), start.session, start.run, wake, stopped)),
+        ];
+        Ok(Self { client, journals, session: start.session, stop, tasks })
     }
 
     /// For a session shared after it started: uploads the whole journal,
@@ -134,9 +131,8 @@ impl Recording {
     /// Entries are still not stored (the server could not be reached, or
     /// refused the run): nothing shows, and sharing again continues where
     /// this upload stopped.
-    pub async fn finish_import(self) -> anyhow::Result<()> {
-        self.stop.notify_one();
-        let _ = self.task.await;
+    pub async fn finish_import(mut self) -> anyhow::Result<()> {
+        self.stopped().await;
         let uploaded = self
             .journals
             .sync_all([self.session], LAST_UPLOAD_WITHIN)
@@ -160,9 +156,8 @@ impl Recording {
 
     /// Uploads what the server lacks, and lets the environment go so the
     /// session attaches at once when it is resumed.
-    pub async fn finish(self) {
-        self.stop.notify_one();
-        let _ = self.task.await;
+    pub async fn finish(mut self) {
+        self.stopped().await;
         if let Err(e) = self
             .journals
             .sync_all([self.session], LAST_UPLOAD_WITHIN)
@@ -182,13 +177,28 @@ impl Recording {
     }
 }
 
+impl Recording {
+    /// Stops its tasks and waits for them.
+    async fn stopped(&mut self) {
+        let _ = self.stop.send(true);
+        for task in self.tasks.drain(..) {
+            let _ = task.await;
+        }
+    }
+}
+
+/// Resolves once the recording is told to stop.
+async fn until_stopped(stopped: &mut watch::Receiver<bool>) {
+    let _ = stopped.wait_for(|stop| *stop).await;
+}
+
 /// Uploads at each append until told to stop, or until another run holds
 /// the session.
-async fn upload(journals: Arc<Journals>, session: Uuid, wake: Arc<Notify>, stop: Arc<Notify>) {
+async fn upload(journals: Arc<Journals>, session: Uuid, wake: Arc<Notify>, mut stopped: watch::Receiver<bool>) {
     loop {
         tokio::select! {
             () = wake.notified() => {}
-            () = stop.notified() => return,
+            () = until_stopped(&mut stopped) => return,
         }
         if let Err(e) = journals.sync_all([session], UPLOAD_WITHIN).await {
             if e.downcast_ref::<EnvironmentTaken>().is_some() {
@@ -198,6 +208,81 @@ async fn upload(journals: Arc<Journals>, session: Uuid, wake: Arc<Notify>, stop:
                 return;
             }
             tracing::warn!("recording {session}: {e:#}");
+        }
+    }
+}
+
+/// How long the command stream waits before it is opened again after it
+/// broke, at most.
+const MAX_REOPEN: Duration = Duration::from_secs(30);
+
+/// Takes the server's facts for the session from the environment's command
+/// stream, appends them to the journal as written, and says how far it took
+/// the stream. It takes nothing else: the terminal says only that it keeps
+/// its journal, so a command of another kind is not for it, and it stops
+/// acknowledging there, leaving that command (and what follows) to the
+/// server, which keeps it pending.
+async fn take_facts(
+    client: RemoteClient,
+    journal: Journal,
+    session: Uuid,
+    run: Uuid,
+    wake: Arc<Notify>,
+    mut stopped: watch::Receiver<bool>,
+) {
+    let mut taken = 0;
+    let mut reopen = Duration::from_millis(500);
+    loop {
+        let opened = tokio::select! {
+            opened = client.commands(taken) => opened,
+            () = until_stopped(&mut stopped) => return,
+        };
+        let mut commands = match opened {
+            Ok(commands) => Box::pin(commands),
+            Err(e) => {
+                if e.downcast_ref::<EnvironmentTaken>().is_some() {
+                    return;
+                }
+                tracing::info!("recording {session}: the command stream: {e:#}");
+                tokio::select! {
+                    () = tokio::time::sleep(reopen) => {}
+                    () = until_stopped(&mut stopped) => return,
+                }
+                reopen = (reopen * 2).min(MAX_REOPEN);
+                continue;
+            }
+        };
+        reopen = Duration::from_millis(500);
+        loop {
+            let next = tokio::select! {
+                next = commands.next() => next,
+                () = until_stopped(&mut stopped) => return,
+            };
+            let Some(Ok(envelope)) = next else { break };
+            match envelope.command {
+                ControlCommand::JournalAppend { session_id, entries } if session_id == session => {
+                    let facts: Vec<_> = entries.into_iter().filter(|fact| fact.writer.kind == WriterKind::Server).collect();
+                    let journal = journal.clone();
+                    match tokio::task::spawn_blocking(move || journal.append_facts(facts)).await {
+                        Ok(Ok(_)) => wake.notify_one(),
+                        _ => {
+                            tracing::warn!("recording {session}: a fact of the server could not be appended; it is taken again");
+                            break;
+                        }
+                    }
+                }
+                other => {
+                    tracing::info!("recording {session}: a command this terminal does not take waits on the server: {other:?}");
+                    // Nothing after it is acknowledged until another surface takes it.
+                    until_stopped(&mut stopped).await;
+                    return;
+                }
+            }
+            taken = envelope.seq;
+            let batch = EventBatch { run, events: Vec::new(), acked_through: Some(taken), working: Vec::new(), status: None };
+            if let Err(e) = client.post_events(&batch).await {
+                tracing::info!("recording {session}: the server was not told how far the stream was taken: {e:#}");
+            }
         }
     }
 }

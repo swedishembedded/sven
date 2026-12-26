@@ -23,6 +23,8 @@ struct Seen {
     entries: Vec<RawEntry>,
     /// Refuse every journal upload: another run holds the session now.
     failing: bool,
+    /// What the command stream sends from its start, as server-sent events.
+    commands: String,
 }
 
 fn answer(seen: &Mutex<Seen>, request: &Request) -> Response {
@@ -45,6 +47,10 @@ fn answer(seen: &Mutex<Seen>, request: &Request) -> Response {
         }
         ("GET", "/api/journal") => Response::new(200)
             .body(json!({"head": seen.entries.len(), "entries": seen.entries}).to_string()),
+        ("GET", "/api/commands") => Response::new(200)
+            .header("content-type", "text/event-stream")
+            .body(if request.path.contains("after=0") { seen.commands.clone() } else { String::new() }),
+        ("POST", "/api/events") => Response::new(204),
         ("POST", "/api/journal") if seen.failing => Response::new(409).body(
             json!({"error": "another run holds it", "code": "environment_superseded"}).to_string(),
         ),
@@ -98,6 +104,7 @@ async fn a_recorded_session_is_kept_on_the_server_under_its_own_id() {
         run,
         origin: "terminal",
         title: Some("fix the build".into()),
+        labels: Vec::new(),
     })
     .await
     .unwrap();
@@ -162,6 +169,7 @@ async fn shared(failing: bool) -> (Result<(), anyhow::Error>, Arc<Mutex<Seen>>, 
         run,
         origin: "imported",
         title: None,
+        labels: Vec::new(),
     })
     .await
     .unwrap();
@@ -207,4 +215,63 @@ async fn a_shared_session_whose_upload_fails_stays_hidden() {
         .requests
         .iter()
         .any(|(m, _, _, _)| m == "PATCH"));
+}
+
+/// A fact the server decided for the session (a person's message recorded
+/// elsewhere) is taken from the command stream into the journal as it was
+/// written, and the server is told how far the stream was taken.
+#[tokio::test]
+async fn the_servers_facts_for_the_session_reach_the_journal() {
+    let session = Uuid::new_v4();
+    let fact = json!({"seq": 7, "command": {"type": "journal_append", "session_id": session, "entries": [
+        {"thread": "main", "at_ms": 1_766_000_000_000_u64, "writer": {"kind": "server", "id": "site"},
+         "body": {"kind": "message", "role": "user", "content": {"form": "inline", "text": "typed in the browser"}}}]}});
+    let seen = Arc::new(Mutex::new(Seen {
+        commands: format!("data: {fact}\n\n"),
+        ..Seen::default()
+    }));
+    let held = Arc::clone(&seen);
+    let server = Server::start(move |request| answer(&held, request));
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("journal");
+    let run = Uuid::new_v4();
+    let journal = Journal::open(&root, &session.to_string(), Writer::host(run.to_string())).unwrap();
+    let recording = super::Recording::start(super::RecordingStart {
+        control_url: &format!("{}/api", server.url()),
+        token: "computer-key",
+        session,
+        directory: dir.path(),
+        journal_root: &root,
+        journal: journal.clone(),
+        run,
+        origin: "terminal",
+        title: None,
+        labels: Vec::new(),
+    })
+    .await
+    .unwrap();
+
+    // Waits for each outcome, however slow the machine.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while journal.raw_entries().unwrap().is_empty() {
+        assert!(std::time::Instant::now() < deadline, "the fact never reached the journal");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let acked = || {
+        seen.lock().unwrap().requests.iter().any(|(m, p, _, body)| {
+            m == "POST"
+                && p.starts_with("/api/events")
+                && serde_json::from_slice::<Value>(body).is_ok_and(|b| b["acked_through"] == 7)
+        })
+    };
+    while !acked() {
+        assert!(std::time::Instant::now() < deadline, "the stream was never acknowledged");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    recording.finish().await;
+
+    let entries = journal.raw_entries().unwrap();
+    assert_eq!(entries[0].writer, Writer::server("site"));
+    assert_eq!(entries[0].body["content"]["text"], "typed in the browser");
+    assert_eq!(seen.lock().unwrap().entries.len(), 1, "the fact is uploaded as one of the session's entries");
 }
