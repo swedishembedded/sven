@@ -120,6 +120,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- `sven acp serve` gives a session once its MCP servers listed their tools (at most 20 s), as `sven rc` and a headless run
+  do. An editor's first prompt could go to the model without them.
 - `sven rc` sends the server what a conversation's journal names by digest: texts over 16 KiB, images and the records of
   loop runs. A content that fits one request goes before the entry that names it, so the server can read every entry it
   stores; a longer one goes after, in parts and by a loop of its own, so a turn's end does not wait for it, and what an

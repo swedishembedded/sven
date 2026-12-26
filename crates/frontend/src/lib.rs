@@ -77,7 +77,7 @@ pub use agent::{kernel_session_task, AgentRequest, SessionLaunch};
 pub use context_usage::{ContextCategory, ContextInputs, ContextUsage, McpToolsUsage};
 pub use controller::{
     machine_for, AbortSlot, Gates, RequestError, SessionController, SessionOptions, SessionSpec,
-    SubmitError,
+    SubmitError, MCP_TOOLS_WAIT_MS,
 };
 pub use projection::{
     projection_channel, projection_to_session_state, MachineProjection, ProjectionRx, ProjectionTx,

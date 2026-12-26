@@ -25,10 +25,6 @@ pub fn write_stderr(msg: &str) {
     eprintln!("{msg}");
 }
 
-/// How long a headless session holds its first step for its MCP servers'
-/// tools: a model answers at once, a server takes a moment to start.
-pub const MCP_TOOLS_WAIT_MS: u64 = 20_000;
-
 /// Report what happens to a headless session's MCP servers as progress
 /// lines, never waiting on it: a server that wants a sign-in says how to
 /// give it one.

@@ -222,7 +222,7 @@ impl RuntimeRunner {
         let (events, mut events_rx) = tokio::sync::mpsc::channel(256);
         let mut options = SessionOptions::new(Arc::clone(&self.config), runtime_ctx, events);
         options.allow_interactive_oauth = false;
-        options.wait_for_mcp_tools_ms = Some(crate::output::MCP_TOOLS_WAIT_MS);
+        options.wait_for_mcp_tools_ms = Some(sven_frontend::MCP_TOOLS_WAIT_MS);
         options.decoding = opts.decoding;
         options.journal = opts.journal_root.as_deref().and_then(|root| {
             let conversation = opts

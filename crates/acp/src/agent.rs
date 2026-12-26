@@ -204,6 +204,8 @@ impl SvenAcpAgent {
         runtime.served_skills.clone_from(&self.served_skills);
         runtime.trace = trace;
         let mut options = SessionOptions::new(Arc::clone(&self.config), runtime, event_tx);
+        // The first prompt can come at once, and must find the person's tools.
+        options.wait_for_mcp_tools_ms = Some(sven_frontend::MCP_TOOLS_WAIT_MS);
         options.journal = self
             .journal_root
             .as_deref()
@@ -744,6 +746,53 @@ mod tests {
             .await
             .expect("a session");
         assert!(started.modes.is_none(), "{:?}", started.modes);
+    }
+
+    /// The first prompt goes with the tools of the person's MCP servers: a
+    /// session is given once they listed them, however soon the prompt comes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_is_given_with_the_tools_of_its_servers() {
+        use agent_client_protocol::Agent as _;
+        let listed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let told = Arc::clone(&listed);
+        let server = sven_test_support::http::Server::start(move |request| {
+            let asked: serde_json::Value =
+                serde_json::from_slice(&request.body).unwrap_or_default();
+            let result = match asked["method"].as_str() {
+                Some("initialize") => serde_json::json!({"protocolVersion": "2025-06-18",
+                    "capabilities": {"tools": {}}, "serverInfo": {"name": "s", "version": "1"}}),
+                Some("tools/list") => {
+                    std::thread::sleep(std::time::Duration::from_millis(700));
+                    told.store(true, std::sync::atomic::Ordering::SeqCst);
+                    serde_json::json!({"tools": [{"name": "look", "description": "d",
+                        "inputSchema": {"type": "object"}}]})
+                }
+                _ => return sven_test_support::http::Response::new(202),
+            };
+            sven_test_support::http::Response::new(200)
+                .header("content-type", "application/json")
+                .body(
+                    serde_json::json!({"jsonrpc": "2.0", "id": asked["id"], "result": result})
+                        .to_string(),
+                )
+        });
+        let mut config = Config::default();
+        config.model.provider = "mock".into();
+        config.model.name = "mock-model".into();
+        config.mcp_servers = serde_json::from_value(serde_json::json!({"s": {"transport":
+            {"type": "http", "url": format!("{}/mcp", server.url())}}}))
+        .unwrap();
+        let (conn_tx, _conn_rx) = mpsc::unbounded_channel();
+        let agent = SvenAcpAgent::new(Arc::new(config), conn_tx);
+        let dir = tempfile::tempdir().unwrap();
+        agent
+            .new_session(NewSessionRequest::new(dir.path()))
+            .await
+            .expect("a session");
+        assert!(
+            listed.load(std::sync::atomic::Ordering::SeqCst),
+            "the session was given before its server listed its tools"
+        );
     }
 
     /// N-1: an editor of v8 calls `session/set_mode` when

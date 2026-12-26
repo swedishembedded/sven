@@ -145,7 +145,7 @@ impl KernelAgent {
             agent_mode: initial_mode,
             model_cfg,
             history: Vec::new(),
-            wait_for_mcp_ms: crate::output::MCP_TOOLS_WAIT_MS,
+            wait_for_mcp_ms: sven_frontend::MCP_TOOLS_WAIT_MS,
             call_records: CallRecords::default(),
             decoding: sven_frontend::Decoding::default(),
             turn: TurnSteering::default(),

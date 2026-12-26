@@ -237,7 +237,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         uploads: uploads.clone(),
         sessions: options.sessions,
         asks,
-        mcp_tools_wait_ms: MCP_TOOLS_WAIT_MS,
+        mcp_tools_wait_ms: sven_frontend::MCP_TOOLS_WAIT_MS,
         environment: Arc::clone(&taps.environment),
         questions: Arc::default(),
         terminals: Arc::new(terminal::Terminals::new(offers.terminal)),
@@ -273,12 +273,6 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
     context.terminals.shutdown();
     result
 }
-
-/// How long a session opening waits for its MCP servers to list their tools
-/// (the connectors server reads each connected account's list from its
-/// service), so the first answer can already use them. A server slower than
-/// this still reaches the session once it lists them.
-const MCP_TOOLS_WAIT_MS: u64 = 20_000;
 
 /// What lists the skills the connected server serves a session, as
 /// (command, description). Skills of any other origin are left out: a
