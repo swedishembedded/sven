@@ -13,8 +13,8 @@
 //! conversation and draws its [`Snapshot`]. It asks the model, not its own
 //! code, what to show and what a person can do:
 //!
-//! * [`summary`]: the one-line state of the conversation;
-//! * [`entities`]: the typed objects to show as cards;
+//! * [`mod@summary`]: the one-line state of the conversation;
+//! * [`mod@entities`]: the typed objects to show as cards;
 //! * [`changed_files`]: the files the conversation changed, and which the
 //!   person reviewed;
 //! * [`work_tree`]: the runs, steps, attempts, gates and agents as a tree;
