@@ -408,6 +408,59 @@ pub struct UsageReport {
     pub disk_capacity_bytes: u64,
 }
 
+/// The endpoint, relative to `control_url`, that lists every conversation of
+/// the person whose own client asks (the unconfined key of a computer they
+/// signed in from), wherever it ran, page by page ([`PersonConversationPage`]).
+pub const PERSON_CONVERSATIONS_ENDPOINT: &str = "person/conversations";
+
+/// The endpoint, relative to `control_url`, of one of the person's
+/// conversations' journal: `?after=&limit=` answers a [`JournalPage`].
+#[must_use]
+pub fn person_journal_endpoint(conversation: Uuid) -> String {
+    format!("{PERSON_CONVERSATIONS_ENDPOINT}/{conversation}/journal")
+}
+
+/// The endpoint, relative to `control_url`, of the stored payload `digest`
+/// of one of the person's conversations: its bytes.
+#[must_use]
+pub fn person_payload_endpoint(conversation: Uuid, digest: &str) -> String {
+    format!(
+        "{}/payloads/{digest}",
+        person_journal_endpoint(conversation)
+    )
+}
+
+/// One conversation of the person, as the server lists it to the person's
+/// own client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonConversation {
+    pub id: Uuid,
+    pub title: String,
+    /// Where it was started (`terminal`, `headless`, `editor`, `browser`,
+    /// `schedule`, `loop`, `imported`); absent when not recorded.
+    #[serde(default)]
+    pub origin: Option<String>,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    /// `active` or `archived`.
+    pub state: String,
+    pub created_at: String,
+    pub updated_at: String,
+    /// The highest journal number the server holds; 0 for none.
+    #[serde(default)]
+    pub head: u64,
+}
+
+/// A page of [`PersonConversation`]s and the cursor of the next (none after
+/// the last).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonConversationPage {
+    #[serde(default)]
+    pub conversations: Vec<PersonConversation>,
+    #[serde(default)]
+    pub next_cursor: Option<String>,
+}
+
 /// The endpoint, relative to `control_url`, that lists and starts the
 /// conversations of the host's own environment.
 pub const CONVERSATIONS_ENDPOINT: &str = "conversations";

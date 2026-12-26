@@ -20,6 +20,7 @@ mod environment;
 mod errors;
 mod journal;
 mod manage;
+mod person;
 pub(crate) mod presence;
 mod upload;
 mod versions;

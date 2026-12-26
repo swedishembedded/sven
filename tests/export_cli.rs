@@ -45,7 +45,11 @@ fn every_saved_conversation_is_written_as_atif_and_a_broken_one_fails_the_run() 
 
     let ok = sven_export(home.path(), &dest);
 
-    assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+    assert!(
+        ok.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
     let written: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dest.join("s-1.json")).unwrap()).unwrap();
     assert_eq!(written["session_id"], "s-1");

@@ -34,6 +34,7 @@ pub mod client;
 pub mod console;
 pub mod container;
 pub mod device;
+pub mod export;
 pub mod host;
 pub mod login;
 pub mod presence;

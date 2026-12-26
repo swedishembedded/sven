@@ -79,17 +79,34 @@ pub(crate) fn run_migrate_sessions_command(dry_run: bool) -> anyhow::Result<()> 
     Ok(())
 }
 
-/// `sven export DIR`: every local conversation as an ATIF trajectory file.
-pub(crate) fn run_export_command(dir: &std::path::Path) -> anyhow::Result<()> {
-    let summary = sven_session_store::export_sessions(dir)?;
+/// `sven export DIR [--server]`: every local conversation as an ATIF
+/// trajectory file, and with `server` those on the signed-in server too,
+/// in `DIR/server`.
+pub(crate) async fn run_export_command(dir: &std::path::Path, server: bool) -> anyhow::Result<()> {
+    let local = sven_session_store::export_sessions(dir)?;
     println!(
-        "exported {} conversation(s) to {}.",
-        summary.exported.len(),
+        "exported {} local conversation(s) to {}.",
+        local.exported.len(),
         dir.display()
     );
-    if !summary.failed.is_empty() {
-        eprintln!("{} conversation(s) could not be read:", summary.failed.len());
-        for (id, err) in &summary.failed {
+    let mut failed = local.failed;
+    if server {
+        let login = sven_remote::login::load()?.ok_or_else(|| {
+            anyhow::anyhow!("not signed in to a server; run `sven auth login --server URL` first")
+        })?;
+        let client = sven_remote::RemoteClient::new(&login.control_url, &login.token)?;
+        let into = dir.join("server");
+        let remote = sven_remote::export::export_server(&client, &into).await?;
+        println!(
+            "exported {} conversation(s) from the server to {}.",
+            remote.exported.len(),
+            into.display()
+        );
+        failed.extend(remote.failed);
+    }
+    if !failed.is_empty() {
+        eprintln!("{} conversation(s) could not be read:", failed.len());
+        for (id, err) in &failed {
             eprintln!("  {id}: {err}");
         }
         std::process::exit(1);

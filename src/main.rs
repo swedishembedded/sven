@@ -341,8 +341,8 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
             Commands::Ledger { file, json } => {
                 return run_ledger_command(file, *json);
             }
-            Commands::Export { dir } => {
-                return run_export_command(dir);
+            Commands::Export { dir, server } => {
+                return run_export_command(dir, *server).await;
             }
             Commands::MigrateSessions { dry_run } => {
                 return run_migrate_sessions_command(*dry_run);

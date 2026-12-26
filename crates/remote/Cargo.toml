@@ -25,6 +25,7 @@ sven-tools-web     = { path = "../tools-web" }
 sven-tools-media   = { path = "../tools-media" }
 sven-session-sync  = { path = "../session-sync" }
 sven-session-store = { path = "../session-store" }
+sven-trajectory    = { path = "../trajectory" }
 sven-tool-api      = { path = "../tool-api" }
 sven-tools-agent   = { path = "../tools-agent" }
 sven-tools-exec    = { path = "../tools-exec" }
@@ -49,6 +50,8 @@ rand       = "0.8"
 reqwest    = { workspace = true }
 serde      = { workspace = true }
 serde_json = { workspace = true }
+atif = { path = "../atif" }
+chrono = { workspace = true }
 serde_yaml = { workspace = true }
 sha2       = { workspace = true }
 tokio      = { workspace = true }

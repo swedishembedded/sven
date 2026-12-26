@@ -5832,7 +5832,9 @@ version = "10.0.2"
 dependencies = [
  "anyhow",
  "async-trait",
+ "atif",
  "base64 0.22.1",
+ "chrono",
  "futures 0.3.34",
  "landlock",
  "libc",
@@ -5869,6 +5871,7 @@ dependencies = [
  "sven-tools-fs",
  "sven-tools-media",
  "sven-tools-web",
+ "sven-trajectory",
  "sven-turn",
  "sven-vocab",
  "sven-workspace",

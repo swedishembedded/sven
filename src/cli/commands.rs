@@ -212,14 +212,20 @@ pub enum Commands {
     /// trajectories (`<id>.json`), for offline data processing: the saved
     /// sessions and any legacy chats not yet migrated. A file an earlier
     /// export wrote for the same conversation is replaced; the sessions
-    /// themselves are only read. Exits 1 when a conversation could not be
-    /// read, after exporting the rest.
+    /// themselves are only read. With --server, also every conversation
+    /// the person keeps on the server `sven auth login` signed in to, into
+    /// DIR/server. Exits 1 when a conversation could not be read, after
+    /// exporting the rest.
     ///
     ///   sven export ~/atif
+    ///   sven export ~/atif --server
     Export {
         /// The directory to write into; created when missing.
         #[arg(value_name = "DIR")]
         dir: std::path::PathBuf,
+        /// Also export the conversations kept on the signed-in server.
+        #[arg(long)]
+        server: bool,
     },
     /// Convert PDFs and pictures of pages to Markdown with an OCR model (`convert`, `score`).
     #[cfg(feature = "document")]
