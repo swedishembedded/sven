@@ -578,9 +578,6 @@ impl RuntimeBuilder {
         runtime.system_prompt_override = self
             .runtime_ctx
             .system_prompt(self.config.agent.system_prompt.as_ref());
-        runtime.no_system = self.runtime_ctx.no_system;
-        runtime.keep_server_guidance = self.runtime_ctx.keep_server_guidance;
-        runtime.no_tools = self.runtime_ctx.no_tools;
         runtime.disclosure = self.config.instruction_disclosure();
         // Without the discovery tool there is nowhere to read the rest of a
         // server's guidance: the prompt carries it whole.

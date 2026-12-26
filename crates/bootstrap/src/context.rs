@@ -254,8 +254,9 @@ impl RuntimeContext {
     /// for seeding the kernel runtime built by [`crate::RuntimeBuilder`].
     ///
     /// The resulting context carries project/git/CI notes, skills, agents, and
-    /// knowledge but leaves `append_system_prompt`, `system_prompt_override`,
-    /// `no_system`, `no_tools`, and `prior_messages` at their defaults -
+    /// knowledge, and what is left out of the session (`no_system`,
+    /// `no_tools`), but leaves `append_system_prompt`,
+    /// `system_prompt_override` and `prior_messages` at their defaults -
     /// callers that need to inject additional prompt text or pre-loaded
     /// messages should mutate the returned struct before use (see
     /// `RuntimeBuilder::build`, which does exactly that for these fields).
@@ -281,6 +282,9 @@ impl RuntimeContext {
             subagent_slots: self.subagent_slots.clone(),
             trace: self.trace.clone(),
             document_budget: self.document_budget.clone(),
+            no_system: self.no_system,
+            keep_server_guidance: self.keep_server_guidance,
+            no_tools: self.no_tools,
             ..AgentRuntimeContext::default()
         }
     }
