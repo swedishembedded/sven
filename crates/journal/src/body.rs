@@ -234,6 +234,16 @@ pub enum Body {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Content>,
     },
+    /// What a command wrote whose call has no result that holds it: it ran
+    /// in the background, or was cut off. Written when the command ended.
+    CommandOutput {
+        call_id: String,
+        tool: String,
+        output: Content,
+        /// The disk ran low: how much of it is kept, and why not the rest.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cut: Option<OutputCut>,
+    },
     /// The model asked for a tool call; the arguments as it wrote them.
     ToolCall {
         call_id: String,
@@ -540,6 +550,7 @@ impl Body {
             Self::ToolCall { .. } => "tool_call",
             Self::RequestContext { .. } => "request_context",
             Self::ToolResult { .. } => "tool_result",
+            Self::CommandOutput { .. } => "command_output",
             Self::ApprovalAsked { .. } => "approval_asked",
             Self::ApprovalAnswered { .. } => "approval_answered",
             Self::QuestionAsked { .. } => "question_asked",
@@ -583,6 +594,7 @@ impl Body {
                 .chain(attachments)
                 .collect(),
             Self::ToolCall { arguments, .. } => vec![arguments],
+            Self::CommandOutput { output, .. } => vec![output],
             Self::ToolResult {
                 output,
                 shown,
@@ -629,6 +641,7 @@ impl Body {
                 content, reasoning, ..
             } => std::iter::once(content).chain(reasoning).collect(),
             Self::ToolCall { arguments, .. } => vec![arguments],
+            Self::CommandOutput { output, .. } => vec![output],
             Self::ToolResult { output, shown, .. } => {
                 std::iter::once(output).chain(shown).collect()
             }

@@ -15,7 +15,8 @@
 //! that prefix names. [`Kept`] says what became of a content: the text as it
 //! was kept, or why it is not there.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -26,6 +27,10 @@ use crate::body::Content;
 use crate::entry::Entry;
 use crate::id::{is_conversation_id, EntryId};
 use crate::raw::RawEntry;
+use crate::spool::unfinished;
+
+/// How much of a long payload is read at a time.
+const PIECE: usize = 256 * 1024;
 
 pub(crate) const JOURNAL_FILE: &str = "journal.jsonl";
 pub(crate) const PAYLOAD_DIR: &str = "payloads";
@@ -266,6 +271,81 @@ impl JournalReader {
             },
             Kept::Text,
         ))
+    }
+
+    /// [`Self::kept`], but of a stored text longer than `most` bytes only its
+    /// first `most`: for a view that shows the start of it, whatever its
+    /// length. A part is not compared with the digest.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::kept`].
+    pub fn start_of(&self, content: &Content, most: usize) -> io::Result<Kept> {
+        let long = match content {
+            Content::Stored { digest, bytes } if *bytes > most as u64 => digest,
+            _ => return self.kept(content),
+        };
+        let Some(path) = self.payload_path(long) else {
+            return self.kept(content);
+        };
+        let mut start = Vec::with_capacity(most);
+        match File::open(path) {
+            Ok(file) => file.take(most as u64).read_to_end(&mut start)?,
+            // Which it is said as it always is.
+            Err(_) => return self.kept(content),
+        };
+        let whole = start.len() - unfinished(&start);
+        start.truncate(whole);
+        Ok(String::from_utf8(start).map_or_else(
+            |_| Kept::Damaged {
+                digest: long.clone(),
+            },
+            Kept::Text,
+        ))
+    }
+
+    /// Why the payload `digest` (`bytes` long when written) cannot be given:
+    /// it was removed, does not match its digest or is not text. `None` when
+    /// it can. Reads it a piece at a time.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::kept`].
+    pub fn missing(&self, digest: &str, bytes: u64) -> io::Result<Option<Kept>> {
+        let damaged = Some(Kept::Damaged {
+            digest: digest.to_string(),
+        });
+        let Some(path) = self.payload_path(digest) else {
+            return Ok(damaged);
+        };
+        let mut file = match File::open(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Ok(Some(Kept::Removed {
+                    digest: digest.to_string(),
+                    bytes,
+                }))
+            }
+            Err(e) => return Err(e),
+        };
+        let mut hash = Sha256::new();
+        let mut piece = vec![0; PIECE];
+        // The start of a character whose end is in the next piece.
+        let mut begun = 0;
+        loop {
+            let read = file.read(&mut piece[begun..])?;
+            if read == 0 {
+                break;
+            }
+            hash.update(&piece[begun..begun + read]);
+            let held = begun + read;
+            begun = unfinished(&piece[..held]);
+            if std::str::from_utf8(&piece[..held - begun]).is_err() {
+                return Ok(damaged);
+            }
+            piece.copy_within(held - begun..held, 0);
+        }
+        Ok(damaged.filter(|_| begun > 0 || hex::encode(hash.finalize()) != digest))
     }
 
     /// Every content of the journal whose SHA-256 starts with `prefix` (at

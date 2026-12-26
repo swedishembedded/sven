@@ -26,6 +26,8 @@
 //! - [`chat`]: the chat view, from the entries alone.
 //! - [`JournalReader`], [`Kept`] and [`select`]: recall by exact id and
 //!   filter, and what became of a content (kept, cut, removed, damaged).
+//! - [`CommandOutputs`]: the whole output of commands, kept as it is written
+//!   whatever its length, while the disk has room.
 //! - [`run_steps`]: where each step of a run stands, from the entries alone;
 //!   [`task_states`] folds them into tasks.
 //!
@@ -48,10 +50,14 @@ mod entry;
 mod flags;
 mod fold;
 mod id;
+mod kept;
+mod live;
+mod outputs;
 mod raw;
 mod reader;
 mod rebase;
 mod select;
+mod spool;
 mod steps;
 mod store;
 mod writer;
@@ -65,6 +71,9 @@ pub use entry::{Entry, Writer, WriterKind, MAIN_THREAD};
 pub use flags::{flag_for, SYSTEM_RUN_FAILURES};
 pub use fold::{EventFold, Folded};
 pub use id::{is_conversation_id, EntryId, EntryIdError};
+pub use kept::KeptOutput;
+pub use live::finish_outputs;
+pub use outputs::{CommandOutputs, OutputWriter, ToolJournal, DEFAULT_MIN_FREE_BYTES};
 pub use raw::{Fact, RawEntry, Rebased};
 pub use reader::{read, read_payload, read_raw, JournalReader, Kept};
 pub use select::{is_failure, select, Filter};

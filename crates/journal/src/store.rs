@@ -11,6 +11,7 @@
 //! ```text
 //! <root>/<conversation>/journal.jsonl      one Entry per line, seq 1, 2, ...
 //! <root>/<conversation>/payloads/<sha256>  content longer than INLINE_LIMIT
+//! <root>/<conversation>/spool/             outputs of commands still running
 //! ```
 //!
 //! An append writes its whole batch in one write and `fsync`s it before it
@@ -29,12 +30,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
+use sven_vocab::OutputCut;
 
 use crate::body::{Body, Content, INLINE_LIMIT};
 use crate::entry::{Entry, Writer};
 use crate::id::EntryId;
+use crate::kept::{Captured, CapturedText};
 use crate::raw::{Fact, RawEntry};
 use crate::reader::{conversation_dir, parse, JournalReader, Kept, JOURNAL_FILE, PAYLOAD_DIR};
+use crate::spool::SpoolFile;
 
 /// A conversation's journal, open for appending.
 #[derive(Debug)]
@@ -69,6 +73,7 @@ impl JournalFile {
     /// damaged.
     pub fn open(root: &Path, conversation: &str) -> io::Result<Self> {
         let dir = conversation_dir(root, conversation)?;
+        crate::live::wait_for_closing(&dir);
         std::fs::create_dir_all(&dir)?;
         let path = dir.join(JOURNAL_FILE);
         let mut file = OpenOptions::new()
@@ -90,6 +95,7 @@ impl JournalFile {
             file.set_len(good)?;
             file.sync_data()?;
         }
+        crate::spool::sweep(&dir);
         let next_seq = entries.last().map_or(1, |e| e.seq + 1);
         Ok(Self {
             conversation: conversation.to_string(),
@@ -307,6 +313,38 @@ impl JournalFile {
             sven_roots::write_atomic(&path, bytes, sven_roots::Durability::Durable)?;
         }
         Ok(digest)
+    }
+
+    /// Keeps the output `kept`: in the entry when it is short, else its spool
+    /// becomes a payload. The text (none when none of it could be kept), and
+    /// what it lacks of what the command wrote.
+    pub(crate) fn keep_output(&self, mut kept: Captured) -> (Option<Content>, Option<OutputCut>) {
+        let content = match std::mem::replace(&mut kept.text, CapturedText::Short(String::new())) {
+            CapturedText::Short(text) => Ok(Content::text(text)),
+            CapturedText::Spooled(spool) => self.place(spool),
+        };
+        match content {
+            Ok(content) => (Some(content), kept.cut(kept.kept)),
+            Err(e) => {
+                kept.stopped = Some(format!("not kept: the disk refused it: {e}"));
+                (None, kept.cut(0))
+            }
+        }
+    }
+
+    /// Makes `spool` a payload.
+    fn place(&self, spool: SpoolFile) -> io::Result<Content> {
+        let content = Content::Stored {
+            digest: spool.digest.clone(),
+            bytes: spool.bytes,
+        };
+        let payloads = self.dir.join(PAYLOAD_DIR);
+        let path = payloads.join(&spool.digest);
+        if !path.exists() {
+            crate::spool::make_dir(&payloads)?;
+            spool.place(&path)?;
+        }
+        Ok(content)
     }
 
     /// A reader of this journal, which takes no lock.

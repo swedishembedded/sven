@@ -17,6 +17,7 @@
 //! shown of a call until the call finishes, the goal as it last stood).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use sven_vocab::goal::{Goal, GoalStatus};
 use sven_vocab::harness::HarnessEvent;
@@ -26,6 +27,7 @@ use sven_vocab::{NoticeFrom, ResultRecord, SessionEvent, SubagentUpdate};
 use crate::body::{
     AttemptOutcome, Body, Content, ContextCause, DiagnosticKind, Environment, Role, RunConclusion,
 };
+use crate::kept::KeptOutput;
 
 /// One entry body the fold derived, and the thread it belongs to.
 #[derive(Debug, Clone, PartialEq)]
@@ -132,6 +134,11 @@ impl EventFold {
             environment: Some(environment),
             ..Self::default()
         }
+    }
+
+    /// The whole output of the call `call_id`, as its result carries it.
+    pub(crate) fn whole_output(&self, call_id: &str) -> Option<Arc<KeptOutput>> {
+        KeptOutput::of(self.shown.get(call_id)?.1.as_ref()?)
     }
 
     /// Whether `event` is live stream only and never adds an entry (JNL-7):

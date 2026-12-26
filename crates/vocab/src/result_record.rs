@@ -20,6 +20,9 @@
 //! ([`SessionEvent::ResultShown`](crate::SessionEvent::ResultShown)) to
 //! whoever keeps the record.
 
+use std::any::Any;
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 /// The facts about a result a record keeps beside its text.
@@ -40,7 +43,31 @@ pub struct ResultRecord {
     /// ([`crate::entity`]); within its bounds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entities: Vec<crate::EntityRef>,
+    /// The whole output, when the tool returned part of it and the session
+    /// keeps the rest. It is for the recorder in this process, so it is
+    /// never on the wire.
+    #[serde(skip)]
+    pub whole: Option<WholeOutput>,
 }
+
+/// The whole output of a tool, held by whoever keeps it (a conversation's
+/// journal knows the type inside).
+#[derive(Clone)]
+pub struct WholeOutput(pub Arc<dyn Any + Send + Sync>);
+
+impl std::fmt::Debug for WholeOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WholeOutput")
+    }
+}
+
+impl PartialEq for WholeOutput {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for WholeOutput {}
 
 /// Where a failed tool result's failure comes from, when it is not the
 /// task's own. A record marks such a result for diagnosis (DIA-1).
@@ -65,6 +92,7 @@ impl ResultRecord {
             && self.file.is_none()
             && self.failure.is_none()
             && self.entities.is_empty()
+            && self.whole.is_none()
     }
 }
 

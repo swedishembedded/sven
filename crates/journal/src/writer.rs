@@ -12,16 +12,18 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sven_vocab::SessionEvent;
+use sven_vocab::{OutputCut, SessionEvent};
 
 use crate::body::{Body, Content, ContextCause, Environment, Role};
 use crate::chat::thread_entries;
 use crate::entry::{Entry, Writer, WriterKind, MAIN_THREAD};
 use crate::fold::{EventFold, Folded};
 use crate::id::EntryId;
+use crate::kept::{Captured, KeptOutput};
 use crate::raw::{Fact, RawEntry, Rebased};
 use crate::reader::JournalReader;
 use crate::store::JournalFile;
@@ -71,6 +73,33 @@ pub struct Journal {
     answering: Arc<Mutex<Answering>>,
     writer: Writer,
     clock: Clock,
+    /// The person was told that the disk is too full to keep an output.
+    told_low_disk: Arc<AtomicBool>,
+}
+
+/// A [`Journal`] that does not keep it open.
+#[derive(Clone)]
+pub(crate) struct WeakJournal {
+    shared: Weak<Mutex<Shared>>,
+    thread: Arc<Mutex<String>>,
+    answering: Arc<Mutex<Answering>>,
+    writer: Writer,
+    clock: Clock,
+    told_low_disk: Arc<AtomicBool>,
+}
+
+impl WeakJournal {
+    /// The journal, while anything else keeps it open.
+    pub(crate) fn upgrade(&self) -> Option<Journal> {
+        Some(Journal {
+            shared: self.shared.upgrade()?,
+            thread: Arc::clone(&self.thread),
+            answering: Arc::clone(&self.answering),
+            writer: self.writer.clone(),
+            clock: Arc::clone(&self.clock),
+            told_low_disk: Arc::clone(&self.told_low_disk),
+        })
+    }
 }
 
 impl std::fmt::Debug for Journal {
@@ -90,6 +119,11 @@ impl Journal {
     ///
     /// As [`JournalFile::open`].
     pub fn open(root: &Path, conversation: &str, writer: Writer) -> std::io::Result<Self> {
+        // Not waited for: it looks at every conversation there is.
+        let every = root.to_path_buf();
+        let _ = std::thread::Builder::new()
+            .name("spool-sweep".into())
+            .spawn(move || crate::spool::sweep_root(&every));
         Ok(Self {
             shared: Arc::new(Mutex::new(Shared {
                 file: JournalFile::open(root, conversation)?,
@@ -102,7 +136,54 @@ impl Journal {
             answering: Arc::default(),
             writer,
             clock: Arc::new(system_clock),
+            told_low_disk: Arc::default(),
         })
+    }
+
+    /// This journal, without keeping it open.
+    pub(crate) fn downgrade(&self) -> WeakJournal {
+        WeakJournal {
+            shared: Arc::downgrade(&self.shared),
+            thread: Arc::clone(&self.thread),
+            answering: Arc::clone(&self.answering),
+            writer: self.writer.clone(),
+            clock: Arc::clone(&self.clock),
+            told_low_disk: Arc::clone(&self.told_low_disk),
+        }
+    }
+
+    pub(crate) fn told_low_disk(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.told_low_disk)
+    }
+
+    /// The answer the entries being written name.
+    pub(crate) fn current_answer(&self) -> Option<String> {
+        self.answer_after(None)
+    }
+
+    /// Records the output `kept` of a command whose call has no result that
+    /// holds it, on `thread` and in `answer` as they were when it started.
+    pub(crate) fn record_command_output(
+        &self,
+        thread: &str,
+        answer: Option<&str>,
+        call_id: String,
+        tool: String,
+        kept: Captured,
+    ) -> std::io::Result<()> {
+        let at = (self.clock)();
+        let mut shared = self.lock();
+        let (output, cut) = shared.file.keep_output(kept);
+        let body = Body::CommandOutput {
+            call_id,
+            tool,
+            output: output.unwrap_or_else(|| Content::text("")),
+            cut,
+        };
+        shared
+            .file
+            .append_in(thread, &self.writer, at, answer, vec![body])
+            .map(drop)
     }
 
     /// The same journal, reading the time from `clock`.
@@ -434,6 +515,17 @@ impl Journal {
         event: &SessionEvent,
         complete: impl FnOnce(&mut Vec<Folded>),
     ) -> std::io::Result<Vec<Entry>> {
+        // The output of a long command is on disk before the result that
+        // names it is written, and nothing else waits for it.
+        if let SessionEvent::ResultShown {
+            record: Some(record),
+            ..
+        } = event
+        {
+            if let Some(whole) = KeptOutput::of(record) {
+                whole.wait();
+            }
+        }
         let mut shared = self.lock();
         let thread = self.thread();
         let answer = self.answer_after(Some(event));
@@ -445,9 +537,19 @@ impl Journal {
             shared.relayed -= 1;
             return Ok(Vec::new());
         }
+        let whole = match event {
+            SessionEvent::ToolCallFinished { call_id, .. } => shared.fold.whole_output(call_id),
+            _ => None,
+        };
         let mut folded = shared.fold.observe(event, &thread);
         if folded.is_empty() {
             return Ok(Vec::new());
+        }
+        if let Some(whole) = whole.and_then(|whole| whole.take()) {
+            let kept = shared.file.keep_output(whole);
+            for f in &mut folded {
+                hold_whole_output(&mut f.body, &kept);
+            }
         }
         complete(&mut folded);
         if folded.iter().any(|f| is_compaction(&f.body)) {
@@ -546,6 +648,31 @@ impl Journal {
     /// As [`JournalFile::content`].
     pub fn content(&self, content: &Content) -> std::io::Result<Option<String>> {
         self.lock().file.content(content)
+    }
+}
+
+/// Makes the whole output the `output` of the result `body`, and what the
+/// tool returned what the model was shown. What is still cut is what the
+/// record lacks, not what the tool left out.
+fn hold_whole_output(body: &mut Body, (whole, lacks): &(Option<Content>, Option<OutputCut>)) {
+    let Body::ToolResult {
+        output, shown, cut, ..
+    } = body
+    else {
+        return;
+    };
+    match whole {
+        Some(whole) => {
+            let returned = std::mem::replace(output, whole.clone());
+            shown.get_or_insert(returned);
+            cut.clone_from(lacks);
+        }
+        // The part the tool returned is all there is.
+        None => {
+            if let (Some(cut), Some(lacks)) = (cut, lacks) {
+                cut.rest.clone_from(&lacks.rest);
+            }
+        }
     }
 }
 

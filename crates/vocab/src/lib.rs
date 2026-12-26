@@ -68,7 +68,7 @@ pub use ledger::{
     DemotionRecord, LedgerSummary, ReportedUsage, RequestBreakdown, ToolActivity,
     STEP_DECISIONS_EXTRA_KEY, STEP_METRICS_EXTRA_KEY,
 };
-pub use result_record::{FailureOrigin, FileVersion, OutputCut, ResultRecord};
+pub use result_record::{FailureOrigin, FileVersion, OutputCut, ResultRecord, WholeOutput};
 pub use tool_image::{ShownImages, ToolImage, MAX_IMAGES, MAX_IMAGE_BASE64_BYTES};
 
 pub use conclusion::announces_unfinished_work;

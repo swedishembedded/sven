@@ -62,6 +62,7 @@ fn tool(body: &Body) -> Option<&str> {
     match body {
         Body::ToolCall { tool, .. }
         | Body::ToolResult { tool, .. }
+        | Body::CommandOutput { tool, .. }
         | Body::ApprovalAsked { tool, .. } => Some(tool),
         _ => None,
     }
