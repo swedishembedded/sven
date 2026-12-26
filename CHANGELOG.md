@@ -94,6 +94,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   conversation the person keeps on the signed-in server into `DIR/server`, made from its journal by the same converter
   (`sven_remote::export`; the server's `person/conversations` read, `RemoteClient::person_conversations`,
   `person_journal`, `person_payload`).
+- `sven_remote::recorder::Recording`: a terminal session recorded on the server it is signed in to. It attaches an
+  environment of its own for the session (`RemoteClient::attach_terminal`, the attach's new `session`, saying only
+  `journal`), starts the session's conversation under the session's id with its origin (`NewConversation::origin`), and
+  keeps the server's copy of the journal in step with the uploader of `sven rc`. `sven_journal::read_payload` reads
+  stored content back by its digest.
 
 ### Removed
 
@@ -101,6 +106,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- `sven rc` uploads the content a journal entry keeps apart (longer than an entry holds) before the entry that names it,
+  so the server can read every entry it stores; until now only a loop run's records were uploaded with their content.
 - The `grep` tool searches inside sven, on ripgrep's own libraries, and needs no program installed. Where `rg` was
   missing it fell back to the system `grep`, which read past `.gitignore` and through binary files: a search of a
   workspace holding a VM image ran for half an hour, and a search the watchdog aborted went on running. It now skips

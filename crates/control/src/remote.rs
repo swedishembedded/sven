@@ -374,6 +374,12 @@ pub struct AttachRequest {
     pub path: String,
     /// This run of the host.
     pub run: Uuid,
+    /// A terminal's session: the terminal attaches an environment of its own
+    /// for it, keyed by computer, directory and session, where its
+    /// conversation is. Absent for `sven rc` in a folder; a server that
+    /// predates it attaches the folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<Uuid>,
 }
 
 /// The environment a host attached to.
@@ -475,6 +481,10 @@ pub struct NewConversation {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Where the person started it: `terminal`, `headless` or `editor`. A
+    /// server that predates it, or does not know the value, records none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 /// One conversation of a host's environment, as the server lists it.

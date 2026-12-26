@@ -38,20 +38,55 @@ impl RemoteClient {
         run: Uuid,
         offers: sven_control::HostOffers,
     ) -> anyhow::Result<Uuid> {
+        self.attach(path, run, sven_control::host_capabilities(offers), None)
+            .await
+    }
+
+    /// Attaches this terminal to an environment of its own for `session` in
+    /// `path`, where the session's conversation is: the terminal holds that
+    /// conversation's lease with `run`, as `sven rc` holds a folder's. It
+    /// says only that it keeps its journal with the server
+    /// ([`sven_control::JOURNAL_CAPABILITY`]): it takes no command, so the
+    /// server sends it none.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::attach_environment`]; another live run of the same session
+    /// is [`EnvironmentTaken`](super::EnvironmentTaken).
+    pub async fn attach_terminal(
+        &mut self,
+        path: &str,
+        run: Uuid,
+        session: Uuid,
+    ) -> anyhow::Result<Uuid> {
+        self.attach(
+            path,
+            run,
+            sven_control::JOURNAL_CAPABILITY.to_string(),
+            Some(session),
+        )
+        .await
+    }
+
+    async fn attach(
+        &mut self,
+        path: &str,
+        run: Uuid,
+        capabilities: String,
+        session: Option<Uuid>,
+    ) -> anyhow::Result<Uuid> {
         let response = self
             .http
             .post(self.url("environment"))
             .bearer_auth(&self.token)
             // What this host honours: a turn marked `ask_every_tool` puts
             // every tool call to the server, so the server may send it one.
-            .header(
-                sven_control::HOST_CAPABILITIES_HEADER,
-                sven_control::host_capabilities(offers),
-            )
+            .header(sven_control::HOST_CAPABILITIES_HEADER, capabilities)
             .timeout(REQUEST_TIMEOUT)
             .json(&AttachRequest {
                 path: path.to_string(),
                 run,
+                session,
             })
             .send()
             .await?;

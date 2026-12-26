@@ -369,3 +369,37 @@ fn a_recorded_message_that_was_answered_is_not_taken_for_a_new_one() {
         .unwrap();
     assert!(!journal.person_message_relayed("again"));
 }
+
+/// Content longer than an entry holds is kept beside the journal under its
+/// digest, and an uploader reads it back by that digest to send it with the
+/// entry; a digest that is not one is refused before any file is touched.
+#[test]
+fn stored_content_is_read_back_by_its_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    let long = "x".repeat(sven_journal::INLINE_LIMIT + 1);
+    let entry = journal
+        .record(Body::Message {
+            role: Role::User,
+            content: sven_journal::Content::Inline { text: long.clone() },
+            reasoning: None,
+            attachments: Vec::new(),
+        })
+        .unwrap();
+    let Body::Message {
+        content: sven_journal::Content::Stored { digest, .. },
+        ..
+    } = entry.body
+    else {
+        panic!("long content is stored apart: {:?}", entry.body);
+    };
+
+    let read = sven_journal::read_payload(dir.path(), CONVERSATION, &digest).unwrap();
+
+    assert_eq!(read.as_deref(), Some(long.as_bytes()));
+    assert_eq!(
+        sven_journal::read_payload(dir.path(), CONVERSATION, &"0".repeat(64)).unwrap(),
+        None
+    );
+    assert!(sven_journal::read_payload(dir.path(), CONVERSATION, "../journal.jsonl").is_err());
+}

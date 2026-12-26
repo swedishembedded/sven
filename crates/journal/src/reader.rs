@@ -59,6 +59,36 @@ pub fn read_raw(root: &Path, conversation: &str) -> io::Result<Vec<RawEntry>> {
     read_as(root, conversation)
 }
 
+/// The bytes of the stored content `digest` (the lowercase hex SHA-256 its
+/// entry names) of `conversation` under `root`, or `None` when it is not
+/// kept here.
+///
+/// # Errors
+///
+/// `digest` is not 64 lowercase hex characters, `conversation` cannot name a
+/// journal, or the file cannot be read.
+pub fn read_payload(root: &Path, conversation: &str, digest: &str) -> io::Result<Option<Vec<u8>>> {
+    let hex = digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !hex {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("not a payload digest: {digest:?}"),
+        ));
+    }
+    match std::fs::read(
+        conversation_dir(root, conversation)?
+            .join(PAYLOAD_DIR)
+            .join(digest),
+    ) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 fn read_as<T: DeserializeOwned>(root: &Path, conversation: &str) -> io::Result<Vec<T>> {
     let path = conversation_dir(root, conversation)?.join(JOURNAL_FILE);
     let bytes = match std::fs::read(&path) {

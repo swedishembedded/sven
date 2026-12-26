@@ -1,0 +1,133 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//! A recorded terminal session against a scripted server: the terminal
+//! attaches an environment of its own for its session, saying only that it
+//! keeps its journal; it starts the session's conversation under the
+//! session's id with its origin; the entries it writes reach the server; and
+//! as it stops it uploads what is left and lets the environment go.
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+use sven_journal::{Body, Content, Journal, RawEntry, Role, Writer};
+use sven_test_support::http::{Request, Response, Server};
+use uuid::Uuid;
+
+const ENVIRONMENT: &str = "0b7f0a4e-58c4-4b8b-9b56-3c3f6e2a4d01";
+
+#[derive(Default)]
+struct Seen {
+    /// `(method, path, head, body)` of each request.
+    requests: Vec<(String, String, String, Vec<u8>)>,
+    entries: Vec<RawEntry>,
+}
+
+fn answer(seen: &Mutex<Seen>, request: &Request) -> Response {
+    let mut seen = seen.lock().unwrap();
+    seen.requests.push((
+        request.method.clone(),
+        request.path.clone(),
+        request.head.clone(),
+        request.body.clone(),
+    ));
+    let path = request.path.split('?').next().unwrap();
+    match (request.method.as_str(), path) {
+        ("POST", "/api/environment") => {
+            Response::new(200).body(json!({"environment_id": ENVIRONMENT}).to_string())
+        }
+        ("DELETE", "/api/environment") => Response::new(204),
+        ("POST", "/api/conversations") => {
+            let new: Value = serde_json::from_slice(&request.body).unwrap();
+            Response::new(201).body(json!({"id": new["id"], "title": null, "model": null, "created_at": "2026-12-26T00:00:00Z"}).to_string())
+        }
+        ("GET", "/api/journal") => Response::new(200)
+            .body(json!({"head": seen.entries.len(), "entries": seen.entries}).to_string()),
+        ("POST", "/api/journal") => {
+            let batch: Value = serde_json::from_slice(&request.body).unwrap();
+            let mut conversation = String::new();
+            for entry in batch["entries"].as_array().unwrap() {
+                let entry: RawEntry = serde_json::from_value(entry.clone()).unwrap();
+                conversation.clone_from(&entry.conversation);
+                if entry.seq == seen.entries.len() as u64 + 1 {
+                    seen.entries.push(entry);
+                }
+            }
+            let receipt = json!({"conversation": conversation, "head": seen.entries.len(), "accepted": seen.entries.len()});
+            Response::new(200).body(json!({"conversations": [receipt]}).to_string())
+        }
+        _ => Response::new(404),
+    }
+}
+
+fn said(text: &str) -> Body {
+    Body::Message {
+        role: Role::User,
+        content: Content::Inline { text: text.into() },
+        reasoning: None,
+        attachments: Vec::new(),
+    }
+}
+
+#[tokio::test]
+async fn a_recorded_session_is_kept_on_the_server_under_its_own_id() {
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let held = Arc::clone(&seen);
+    let server = Server::start(move |request| answer(&held, request));
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("journal");
+    let session = Uuid::new_v4();
+    let run = Uuid::new_v4();
+    let journal =
+        Journal::open(&root, &session.to_string(), Writer::host(run.to_string())).unwrap();
+    journal.record(said("before the recording")).unwrap();
+
+    let recording = super::Recording::start(super::RecordingStart {
+        control_url: &format!("{}/api", server.url()),
+        token: "computer-key",
+        session,
+        directory: dir.path(),
+        journal_root: &root,
+        journal: journal.clone(),
+        run,
+        origin: "terminal",
+        title: Some("fix the build".into()),
+    })
+    .await
+    .unwrap();
+    journal.record(said("while recorded")).unwrap();
+    recording.finish().await;
+
+    let seen = seen.lock().unwrap();
+    let (_, _, head, body) = seen
+        .requests
+        .iter()
+        .find(|(m, p, _, _)| m == "POST" && p == "/api/environment")
+        .unwrap();
+    let attach: Value = serde_json::from_slice(body).unwrap();
+    assert_eq!(attach["session"], session.to_string());
+    assert_eq!(attach["run"], run.to_string());
+    assert!(
+        head.to_lowercase()
+            .contains("x-sven-capabilities: journal\r\n"),
+        "only the journal is offered: {head}"
+    );
+    let (_, _, _, body) = seen
+        .requests
+        .iter()
+        .find(|(m, p, _, _)| m == "POST" && p.starts_with("/api/conversations"))
+        .unwrap();
+    let new: Value = serde_json::from_slice(body).unwrap();
+    assert_eq!(new["id"], session.to_string());
+    assert_eq!(new["origin"], "terminal");
+    let texts: Vec<&str> = seen
+        .entries
+        .iter()
+        .filter_map(|e| e.body["content"]["text"].as_str())
+        .collect();
+    assert_eq!(texts, ["before the recording", "while recorded"]);
+    assert!(seen
+        .requests
+        .iter()
+        .any(|(m, p, _, _)| m == "DELETE" && p.starts_with("/api/environment")));
+}

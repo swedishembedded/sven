@@ -54,7 +54,7 @@ mod environment;
 mod hosted;
 mod inbox;
 mod journaling;
-mod journals;
+pub(crate) mod journals;
 mod keeping;
 mod link;
 mod loop_run;

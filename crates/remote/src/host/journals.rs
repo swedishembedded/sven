@@ -84,7 +84,7 @@ struct State {
 
 /// Every conversation journal of this host, and their standing with the
 /// server.
-pub(super) struct Journals {
+pub(crate) struct Journals {
     root: PathBuf,
     writer: Writer,
     client: RemoteClient,
@@ -93,7 +93,7 @@ pub(super) struct Journals {
 }
 
 impl Journals {
-    pub(super) fn new(root: PathBuf, client: RemoteClient, run: Uuid) -> Self {
+    pub(crate) fn new(root: PathBuf, client: RemoteClient, run: Uuid) -> Self {
         Self {
             root,
             writer: Writer::host(run.to_string()),
@@ -115,6 +115,12 @@ impl Journals {
             return Some(open.clone());
         }
         let journal = self.opened(id).await?;
+        Some(self.open_with(id, journal).await)
+    }
+
+    /// [`Self::open`] for a journal this process already holds open (a
+    /// terminal's own session): the handshake, then it is uploaded from.
+    pub(crate) async fn open_with(&self, id: Uuid, journal: Journal) -> Journal {
         match tokio::time::timeout(HANDSHAKE, self.reconcile(id, &journal, None)).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => tracing::info!(
@@ -125,7 +131,7 @@ impl Journals {
             ),
         }
         self.state().open.insert(id, journal.clone());
-        Some(journal)
+        journal
     }
 
     /// Opens `id`'s journal without the handshake.
@@ -145,7 +151,7 @@ impl Journals {
     }
 
     /// `id` has entries the server may lack.
-    pub(super) fn touch(&self, id: Uuid) {
+    pub(crate) fn touch(&self, id: Uuid) {
         self.state().pending.insert(id);
     }
 
@@ -165,6 +171,50 @@ impl Journals {
             anyhow::bail!("the server keeps no journal from this host");
         }
         self.client.put_journal_payload(id, digest, bytes).await
+    }
+
+    /// Stores with the server the content kept apart that `entries` name,
+    /// before the entries go, so the server can read each one it stores. A
+    /// payload this machine no longer keeps, or the server will not store
+    /// (larger than it takes), is left out with a warning: the entry still
+    /// goes, naming its digest and size.
+    ///
+    /// # Errors
+    ///
+    /// The run was replaced ([`EnvironmentTaken`]), or the server could not
+    /// be reached: the batch waits.
+    async fn put_payloads_of(&self, id: Uuid, entries: &[RawEntry]) -> anyhow::Result<()> {
+        for digest in stored_digests(entries) {
+            let (root, conversation, wanted) = (self.root.clone(), id.to_string(), digest.clone());
+            let bytes = tokio::task::spawn_blocking(move || {
+                sven_journal::read_payload(&root, &conversation, &wanted)
+            })
+            .await?;
+            let bytes = match bytes {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => {
+                    tracing::warn!("conversation {id}: payload {digest} is no longer kept here; its entry goes without it");
+                    continue;
+                }
+                Err(e) => {
+                    tracing::warn!("conversation {id}: payload {digest}: {e}");
+                    continue;
+                }
+            };
+            if let Err(e) = self.put_payload(id, &digest, bytes).await {
+                if e.downcast_ref::<EnvironmentTaken>().is_some() {
+                    return Err(e);
+                }
+                if e.downcast_ref::<crate::client::ServerRefused>().is_some() {
+                    tracing::warn!(
+                        "conversation {id}: the server did not store payload {digest}: {e:#}"
+                    );
+                    continue;
+                }
+                return Err(e);
+            }
+        }
+        Ok(())
     }
 
     /// The conversations with entries the server may lack.
@@ -350,6 +400,7 @@ impl Journals {
                 self.state().pending.remove(&id);
                 return Ok(());
             };
+            self.put_payloads_of(id, &unsent).await?;
             let batch = {
                 let mut state = self.state();
                 state.batch += 1;
@@ -411,7 +462,7 @@ impl Journals {
     /// # Errors
     ///
     /// The run was replaced ([`EnvironmentTaken`]): nothing more is taken.
-    pub(super) async fn sync_all(
+    pub(crate) async fn sync_all(
         &self,
         ids: impl IntoIterator<Item = Uuid>,
         within: Duration,
@@ -439,6 +490,30 @@ impl Journals {
             backoff = (backoff * 2).min(super::MAX_BACKOFF);
         }
     }
+}
+
+/// The digests of the content kept apart (`{"form":"stored","digest"}`)
+/// anywhere in `entries`' bodies.
+fn stored_digests(entries: &[RawEntry]) -> std::collections::BTreeSet<String> {
+    fn walk(value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.get("form").and_then(serde_json::Value::as_str) == Some("stored") {
+                    if let Some(digest) = map.get("digest").and_then(serde_json::Value::as_str) {
+                        found.insert(digest.to_string());
+                    }
+                }
+                map.values().for_each(|v| walk(v, found));
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|v| walk(v, found)),
+            _ => {}
+        }
+    }
+    let mut found = std::collections::BTreeSet::new();
+    for entry in entries {
+        walk(&entry.body, &mut found);
+    }
+    found
 }
 
 /// The entries after `head` that fit one upload; the first always goes.

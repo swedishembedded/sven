@@ -40,6 +40,7 @@ pub mod login;
 pub mod presence;
 pub mod printable;
 pub mod process_tree;
+pub mod recorder;
 pub mod sandbox;
 pub mod sessions;
 pub mod start;

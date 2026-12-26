@@ -66,7 +66,7 @@ pub use flags::{flag_for, SYSTEM_RUN_FAILURES};
 pub use fold::{EventFold, Folded};
 pub use id::{is_conversation_id, EntryId, EntryIdError};
 pub use raw::{Fact, RawEntry, Rebased};
-pub use reader::{read, read_raw, JournalReader, Kept};
+pub use reader::{read, read_payload, read_raw, JournalReader, Kept};
 pub use select::{is_failure, select, Filter};
 pub use steps::{run_steps, task_states, RunSteps, StepState, StepStatus};
 pub use store::JournalFile;

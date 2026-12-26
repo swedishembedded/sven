@@ -31,6 +31,10 @@ struct Stored {
     /// The next journal uploads to refuse with a 500, as a server that is
     /// briefly away does.
     failing: usize,
+    /// The payloads stored, by digest, in the order they came.
+    payloads: Vec<(String, Vec<u8>)>,
+    /// What came, in order: `payload` or `batch`.
+    arrivals: Vec<&'static str>,
 }
 
 fn query<'a>(request: &'a Request, key: &str) -> Option<&'a str> {
@@ -47,6 +51,12 @@ fn answer(stored: &Mutex<Stored>, request: &Request) -> Response {
     if !request.path.starts_with("/api/journal") {
         return Response::new(204);
     }
+    if let Some(rest) = request.path.strip_prefix("/api/journal/payloads/") {
+        let digest = rest.split('?').next().unwrap().to_string();
+        stored.payloads.push((digest, request.body.clone()));
+        stored.arrivals.push("payload");
+        return Response::new(201).body("{}");
+    }
     if request.method == "GET" {
         let after: u64 = query(request, "after").unwrap().parse().unwrap();
         let entries: Vec<&RawEntry> = stored.entries.iter().filter(|e| e.seq > after).collect();
@@ -57,6 +67,7 @@ fn answer(stored: &Mutex<Stored>, request: &Request) -> Response {
         stored.failing -= 1;
         return Response::new(500);
     }
+    stored.arrivals.push("batch");
     let batch: Value = serde_json::from_slice(&request.body).unwrap();
     let mut receipt = json!({"conversation": "", "head": 0, "accepted": 0});
     let mut accepted = 0;
@@ -304,6 +315,7 @@ async fn each_refusal_is_handled_until_the_server_holds_what_the_host_holds() {
         ],
         outbox: Vec::new(),
         failing: 1,
+        ..Stored::default()
     });
     let client = crate::client::RemoteClient::new(&format!("{}/api", server.url()), "key").unwrap();
     let journals = super::journals::Journals::new(root.clone(), client, Uuid::new_v4());
@@ -366,5 +378,51 @@ async fn a_server_without_journals_ends_the_upload_for_the_run() {
             .unwrap()
             .len(),
         1
+    );
+}
+
+/// Content kept apart from an entry reaches the server before the entry
+/// that names it, so the server can read every entry it stores; a journal
+/// the process already holds open (a terminal's own) is uploaded from as it
+/// is.
+#[tokio::test]
+async fn stored_content_goes_before_the_entry_that_names_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, stored) = serving(Stored::default());
+    let client = crate::client::RemoteClient::new(&format!("{}/api", server.url()), "key").unwrap();
+    let root = dir.path().join("journal");
+    let conversation = Uuid::new_v4();
+    let run = Uuid::new_v4();
+    let journal = sven_journal::Journal::open(
+        &root,
+        &conversation.to_string(),
+        sven_journal::Writer::host(run.to_string()),
+    )
+    .unwrap();
+    let long = "y".repeat(sven_journal::INLINE_LIMIT + 1);
+    journal
+        .record(sven_journal::Body::Message {
+            role: sven_journal::Role::Assistant,
+            content: sven_journal::Content::Inline { text: long.clone() },
+            reasoning: None,
+            attachments: Vec::new(),
+        })
+        .unwrap();
+    let journals = super::journals::Journals::new(root, client, run);
+
+    journals.open_with(conversation, journal).await;
+    journals
+        .sync_all([conversation], std::time::Duration::from_secs(30))
+        .await
+        .unwrap();
+
+    let stored = stored.lock().unwrap();
+    assert_eq!(stored.arrivals, ["payload", "batch"]);
+    assert_eq!(stored.payloads.len(), 1);
+    assert_eq!(stored.payloads[0].1, long.as_bytes());
+    assert_eq!(stored.entries.len(), 1);
+    assert_eq!(
+        stored.entries[0].body["content"]["digest"],
+        stored.payloads[0].0
     );
 }
