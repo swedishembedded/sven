@@ -41,6 +41,11 @@ const DEFAULT_LIMIT: usize = 50;
 const MAX_LIMIT: usize = 500;
 /// Characters of an entry's first line shown in a listing.
 const PREVIEW_CHARS: usize = 100;
+/// Bytes of a stored content read to find that line.
+const PREVIEW_READ: usize = 16 * 1024;
+/// The longest output read back whole, in bytes: far more than a result
+/// carries, and little enough to hold.
+const MAX_OUTPUT: u64 = 1024 * 1024;
 
 /// What a recall that fails because the record is not what it should be
 /// says; a recall failure that says one of these is a defect of the system
@@ -198,8 +203,28 @@ impl JournalRecall {
             .iter()
             .filter(|e| matches!(&e.body, Body::ToolResult { call_id, .. } if call_id == id))
             .collect();
-        match results.as_slice() {
-            [one] => self.render(one).map(Answer::Text),
+        // What its command wrote beside its result: in the background, or
+        // before the call was cut off.
+        let written = entries
+            .iter()
+            .rfind(|e| matches!(&e.body, Body::CommandOutput { call_id, .. } if call_id == id));
+        match (results.as_slice(), written) {
+            ([one], Some(written)) => {
+                let result = self.render(one)?;
+                Ok(Answer::Text(format!(
+                    "{result}\n\nWhat its command wrote is entry {}.",
+                    written.id()
+                )))
+            }
+            ([one], None) => self.render(one).map(Answer::Text),
+            ([], Some(written)) => self.render(written).map(Answer::Text),
+            (results, _) => Self::no_single_result(id, results, entries),
+        }
+    }
+
+    /// Why the call `id` has no one result to give.
+    fn no_single_result(id: &str, results: &[&Entry], entries: &[Entry]) -> Result<Answer, String> {
+        match results {
             [] if entries
                 .iter()
                 .any(|e| matches!(&e.body, Body::ToolCall { call_id, .. } if call_id == id)) =>
@@ -283,8 +308,51 @@ impl JournalRecall {
                 if let Some(cut) = cut {
                     let _ = write!(out, "\n{}", cut_note(cut));
                 }
-                let text = self.text(output)?;
-                let _ = write!(out, "\n--- output ({} bytes) ---\n{text}", text.len());
+                match (output, shown) {
+                    // Too long to give: what the model read then, which says
+                    // how much there was.
+                    (Content::Stored { digest, bytes }, Some(shown)) if *bytes > MAX_OUTPUT => {
+                        let text = self.text(shown)?;
+                        let _ = write!(
+                            out,
+                            "\nIts whole output ({bytes} bytes, sha256 {digest}) is kept, too long \
+                             to give here.\n--- as shown then ({} bytes) ---\n{text}",
+                            text.len()
+                        );
+                    }
+                    _ => {
+                        if let Some(end) = self.command_end(tool, shown.as_ref()) {
+                            let _ = write!(out, "\n{end}");
+                        }
+                        let text = self.text(output)?;
+                        let _ = write!(out, "\n--- output ({} bytes) ---\n{text}", text.len());
+                    }
+                }
+            }
+            Body::CommandOutput {
+                call_id,
+                tool,
+                output,
+                cut,
+            } => {
+                let _ = write!(
+                    out,
+                    " of {tool} (call {call_id})\nWhat the command wrote: it ran in the \
+                     background or was cut off, so no result holds it."
+                );
+                if let Some(cut) = cut {
+                    let _ = write!(out, "\n{}", cut_note(cut));
+                }
+                let most = usize::try_from(MAX_OUTPUT).unwrap_or(usize::MAX);
+                let text = match self.reader.start_of(output, most) {
+                    Ok(Kept::Text(text)) => text,
+                    _ => self.text(output)?,
+                };
+                let _ = write!(
+                    out,
+                    "\n--- output (its first {} bytes) ---\n{text}",
+                    text.len()
+                );
             }
             Body::Message {
                 role,
@@ -341,6 +409,15 @@ impl JournalRecall {
             }
         }
         Ok(out)
+    }
+
+    /// How the command of a `shell` result ended, which its whole output does
+    /// not say: the exit line of what was shown.
+    fn command_end(&self, tool: &str, shown: Option<&Content>) -> Option<String> {
+        let shown = shown.filter(|_| tool == "shell")?;
+        let text = self.text(shown).ok()?;
+        let end = text.lines().rev().find(|line| line.starts_with("Exit: "))?;
+        Some(end.split(" | Buffer: ").next().unwrap_or(end).to_string())
     }
 
     /// How a recalled read compares with the file now (CTX-5).
@@ -432,6 +509,18 @@ impl JournalRecall {
                 }
                 Some(output)
             }
+            Body::CommandOutput {
+                call_id,
+                tool,
+                output,
+                cut,
+            } => {
+                let _ = write!(line, " {tool} call {call_id}");
+                if cut.is_some() {
+                    line.push_str(" cut");
+                }
+                Some(output)
+            }
             Body::ToolCall {
                 call_id,
                 tool,
@@ -461,14 +550,16 @@ impl JournalRecall {
                 Content::Inline { text } => {
                     let _ = write!(line, " {} B: {}", text.len(), preview(text));
                 }
-                Content::Stored { bytes, .. } => match self.reader.kept(content) {
-                    Ok(Kept::Text(text)) => {
-                        let _ = write!(line, " {bytes} B: {}", preview(&text));
+                Content::Stored { bytes, .. } => {
+                    match self.reader.start_of(content, PREVIEW_READ) {
+                        Ok(Kept::Text(text)) => {
+                            let _ = write!(line, " {bytes} B: {}", preview(&text));
+                        }
+                        _ => {
+                            let _ = write!(line, " {bytes} B (not available)");
+                        }
                     }
-                    _ => {
-                        let _ = write!(line, " {bytes} B (not available)");
-                    }
-                },
+                }
                 Content::Artifact { id, .. } => {
                     let _ = write!(line, " artifact {id}");
                 }
@@ -485,6 +576,12 @@ enum Answer {
 }
 
 fn cut_note(cut: &OutputCut) -> String {
+    if cut.rest.starts_with("not kept") {
+        return format!(
+            "CUT: {} of {} bytes are in the journal; the rest was {}.",
+            cut.kept_bytes, cut.total_bytes, cut.rest
+        );
+    }
     format!(
         "CUT by the tool before it was recorded: {} of {} bytes were kept; the rest was in {} \
          and is not in the journal.",

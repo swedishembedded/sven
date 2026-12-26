@@ -263,3 +263,38 @@ fn every_order_of_delivery_ends_in_the_snapshot_of_an_unbroken_one() {
         );
     }
 }
+
+/// A card shows what it can hold: of an output kept elsewhere, the part the
+/// model was shown.
+#[test]
+fn a_long_output_is_shown_as_the_model_was_shown_it() {
+    let shown_of = |output: Content| {
+        let call = Body::ToolCall {
+            call_id: "c1".into(),
+            tool: "shell".into(),
+            arguments: Content::text("{}"),
+        };
+        let result = Body::ToolResult {
+            call_id: "c1".into(),
+            tool: "shell".into(),
+            is_error: false,
+            output,
+            shown: Some(Content::text("first ... last")),
+            images: Vec::new(),
+            artifacts: Vec::new(),
+            cut: None,
+            file: None,
+            failure: None,
+            entities: Vec::new(),
+        };
+        let mut model = Model::main(Source::Record);
+        model.apply_entries(&[entry(1, "a1", call), entry(2, "a1", result)]);
+        serde_json::to_string(model.snapshot()).unwrap()
+    };
+    let stored = shown_of(Content::Stored {
+        digest: "ab".repeat(32),
+        bytes: 300_000_000,
+    });
+    assert!(stored.contains("first ... last"), "{stored}");
+    assert!(shown_of(Content::text("all of it")).contains("all of it"));
+}

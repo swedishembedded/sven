@@ -26,6 +26,9 @@ pub const DIAGNOSTICS_THREAD: &str = "diagnostics";
 const CONTEXT_ENTRIES: usize = 12;
 /// Characters of one entry the snapshot shows.
 const ENTRY_CHARS: usize = 1_500;
+/// Bytes read of a content for that: secrets are taken out before the text is
+/// cut, so more than is shown.
+const CONTENT_BYTES: usize = 64 * 1024;
 /// Characters of the whole snapshot; flags and what they name come first,
 /// the steps before them while there is room.
 const SNAPSHOT_CHARS: usize = 48 * 1024;
@@ -187,7 +190,7 @@ fn render(reader: &JournalReader, entry: &Entry) -> String {
 }
 
 fn text(reader: &JournalReader, content: &Content) -> String {
-    match reader.kept(content) {
+    match reader.start_of(content, CONTENT_BYTES) {
         Ok(Kept::Text(text)) => text,
         Ok(Kept::Removed { bytes, .. }) => format!("(not available: {bytes} bytes removed)"),
         Ok(Kept::Damaged { .. }) => "(not available: damaged)".to_string(),

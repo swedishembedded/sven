@@ -37,7 +37,7 @@ use crate::snapshot::{
     Message, MessageState, Part, Role, RunView, Snapshot, StepKey, StepStatus, StepView, ToolCall,
     ToolStatus,
 };
-use parts::{goal_view, message_key, set_words, shown, tool_part};
+use parts::{goal_view, message_key, of_result, set_words, shown, tool_part};
 
 /// Where the model's entries come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +293,7 @@ impl Model {
                 call_id,
                 is_error,
                 output,
+                shown: returned,
                 entities,
                 ..
             } => {
@@ -303,7 +304,7 @@ impl Model {
                     } else {
                         ToolStatus::Succeeded
                     };
-                    call.output = Some(shown(output));
+                    call.output = Some(shown(of_result(output, returned.as_ref())));
                     call.progress = None;
                 }
             }

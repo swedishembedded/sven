@@ -35,6 +35,15 @@ pub(super) fn shown(content: &Content) -> String {
     }
 }
 
+/// What a card shows of a result: the tool's own output while the entry
+/// holds it, else the part of it that the model was shown.
+pub(super) fn of_result<'a>(output: &'a Content, returned: Option<&'a Content>) -> &'a Content {
+    match (output, returned) {
+        (Content::Stored { .. }, Some(returned)) => returned,
+        _ => output,
+    }
+}
+
 pub(super) fn goal_view(goal: &Goal, by: Option<String>, met_by_person: bool) -> GoalView {
     let status = serde_json::to_value(goal.status)
         .ok()

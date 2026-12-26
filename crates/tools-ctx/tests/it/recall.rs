@@ -191,3 +191,76 @@ fn the_journal_is_listed_by_exact_filters_a_page_at_a_time() {
         .content;
     assert!(next.starts_with("1 entries match\nc1#5 "), "{next}");
 }
+
+/// A command whose whole output the journal keeps: a long one comes back
+/// whole with how the command ended, one too long to give as it was shown,
+/// and one of a background command under its own entry.
+#[test]
+fn a_commands_whole_output_is_recalled_within_bounds() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Journal::open(dir.path(), "c1", Writer::host("h")).unwrap();
+    let shown = "row 1\n[... lines omitted ...]\n\n[output truncated]\nLines: 9\n\
+                 Exit: 3 | Duration: 1.0s | Buffer: buf_0001\nUse task(...)";
+    let kept = |id: &str, whole: String| {
+        let mut body = result(id, &whole, true);
+        let Body::ToolResult { shown: s, .. } = &mut body else {
+            unreachable!()
+        };
+        *s = Some(Content::text(shown));
+        body
+    };
+    let long = "row\n".repeat(10_000);
+    let huge = "row\n".repeat(1_000_000);
+    journal.record(kept("long", long.clone())).unwrap(); // 1
+    journal.record(kept("huge", huge.clone())).unwrap(); // 2
+    journal
+        .record(result("job", "Started background job 1", false))
+        .unwrap(); // 3
+    journal
+        .record(Body::CommandOutput {
+            call_id: "job".into(),
+            tool: "shell".into(),
+            output: Content::text(huge),
+            cut: Some(OutputCut {
+                total_bytes: 9_000_000,
+                kept_bytes: 4_000_000,
+                rest: "not kept: the disk was low".into(),
+            }),
+        })
+        .unwrap(); // 4
+    let recall = JournalRecall::new(journal.reader());
+    let ask = |id: &str| {
+        let out = recall.recall(&call(json!({"action": "recall", "id": id})), None);
+        assert!(!out.is_error, "{}", out.content);
+        out.content
+    };
+
+    let whole = ask("long");
+    assert!(whole.ends_with(&long));
+    assert!(
+        whole.contains("\nExit: 3 | Duration: 1.0s\n---"),
+        "no buffer that is gone"
+    );
+
+    let bounded = ask("huge");
+    assert!(bounded.ends_with(shown), "{bounded}");
+    assert!(
+        bounded.contains("whole output (4000000 bytes, sha256 "),
+        "{bounded}"
+    );
+
+    assert!(ask("job").ends_with("What its command wrote is entry c1#4."));
+    let written = ask("c1#4");
+    assert!(written.len() < 1_100_000);
+    assert!(
+        written.contains("4000000 of 9000000 bytes are in the journal; the rest was not kept"),
+        "{}",
+        &written[..400]
+    );
+
+    let listed = recall.list(&call(json!({"action": "journal"}))).content;
+    assert!(
+        listed.contains("command_output shell call job cut 4000000 B: row"),
+        "{listed}"
+    );
+}
