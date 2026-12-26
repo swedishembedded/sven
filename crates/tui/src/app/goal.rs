@@ -67,6 +67,32 @@ impl App {
         self.agent.notice = Some("reported: kept with the conversation for diagnosis".into());
     }
 
+    /// `/share`: the active session is shared with the server the person is
+    /// signed in to, from its first entry (SL-SPEC-004 TUI-33). The upload
+    /// runs apart; a toast says how it ended.
+    pub(crate) async fn share(&mut self) {
+        let Some(tx) = self.agent.tx.clone() else {
+            return;
+        };
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        if tx.send(AgentRequest::Share { reply }).await.is_err() {
+            self.agent.notice = Some("warning: the agent session has stopped".into());
+            return;
+        }
+        self.agent.notice = Some("sharing: the session's history goes to the server".into());
+        let Some(toast_tx) = self.toast_tx.clone() else {
+            return;
+        };
+        tokio::spawn(async move {
+            let toast = match answer.await {
+                Ok(Ok(said)) => crate::ui::toast::Toast::success(said),
+                Ok(Err(why)) => crate::ui::toast::Toast::error(format!("not shared: {why}")),
+                Err(_) => crate::ui::toast::Toast::error("not shared: the agent session has stopped"),
+            };
+            let _ = toast_tx.send(toast).await;
+        });
+    }
+
     /// `/goal` alone: the goal the active session last reported.
     pub(crate) fn show_goal(&mut self) {
         let goal = self

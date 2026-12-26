@@ -121,6 +121,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- `/share` in the terminal shares the open session with the server you signed in to, with its whole history, and records it there from then on (SL-SPEC-004 TUI-33). A session recorded already is said to be; signed out, it says to sign in first. The upload runs apart and a toast says how it ended.
 - A signed-in interactive terminal records each session on the server it signed in to (SL-SPEC-004 D-10), with
   `sven_remote::recorder::Recording`; `--local` or `tui.record: false` keeps sessions on this machine, and without a
   sign-in nothing is recorded. The status bar says `recorded` or `local` from the start (SEC-3). `SessionLaunch` gains

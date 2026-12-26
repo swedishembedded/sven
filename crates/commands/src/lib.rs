@@ -138,6 +138,10 @@ pub enum ImmediateAction {
     Report {
         note: String,
     },
+    /// `/share`: share this session with the server the person is signed in
+    /// to, with its full history (SL-SPEC-004 TUI-33): the surface asks the
+    /// session's launch to record it from its first entry.
+    Share,
 }
 
 /// What `/mcp` does to a server.

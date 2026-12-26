@@ -78,7 +78,9 @@ pub(crate) async fn recording_required(login: &sven_remote::RemoteLogin) -> bool
 }
 
 /// The recordings of the sessions this process opens, one per session: a
-/// terminal's, or a headless run's (`--share`).
+/// terminal's, or a headless run's (`--share`). Armed, each session is
+/// recorded as it opens; otherwise each is kept ready, and `/share` records
+/// it from its first entry (SL-SPEC-004 TUI-33).
 pub(crate) struct SessionRecordings {
     login: sven_remote::RemoteLogin,
     /// `terminal` or `headless`.
@@ -87,8 +89,59 @@ pub(crate) struct SessionRecordings {
     labels: Vec<String>,
     directory: PathBuf,
     journal_root: PathBuf,
+    /// Whether each session is recorded as it opens.
+    armed: bool,
+    /// The sessions recorded, or starting (`None`).
     recordings: Arc<Mutex<HashMap<Uuid, Option<Recording>>>>,
+    /// The journals of the sessions not recorded, for `/share`.
+    ready: Arc<Mutex<HashMap<Uuid, sven_journal::Journal>>>,
     started: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+}
+
+/// What a recording needs besides its session and journal.
+#[derive(Clone)]
+struct Recorder {
+    login: sven_remote::RemoteLogin,
+    origin: &'static str,
+    labels: Vec<String>,
+    directory: PathBuf,
+    journal_root: PathBuf,
+    recordings: Arc<Mutex<HashMap<Uuid, Option<Recording>>>>,
+}
+
+impl Recorder {
+    /// Records `session` from its first entry and keeps the recording; a
+    /// failure leaves it on this machine, and says why.
+    async fn record(&self, session: Uuid, journal: sven_journal::Journal) -> Result<(), String> {
+        let start = RecordingStart {
+            control_url: &self.login.control_url,
+            token: &self.login.token,
+            session,
+            directory: &self.directory,
+            journal_root: &self.journal_root,
+            journal,
+            run: sven_frontend::journal::host_run(),
+            origin: self.origin,
+            title: None,
+            labels: self.labels.clone(),
+        };
+        match Recording::start(start).await {
+            Ok(recording) => {
+                self.recordings
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(session, Some(recording));
+                Ok(())
+            }
+            Err(e) => {
+                self.recordings
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&session);
+                Err(format!("{e:#}"))
+            }
+        }
+    }
 }
 
 impl SessionRecordings {
@@ -98,6 +151,7 @@ impl SessionRecordings {
         labels: Vec<String>,
         directory: PathBuf,
         journal_root: PathBuf,
+        armed: bool,
     ) -> Self {
         Self {
             login,
@@ -105,70 +159,93 @@ impl SessionRecordings {
             labels,
             directory,
             journal_root,
+            armed,
             recordings: Arc::default(),
+            ready: Arc::default(),
             started: Arc::default(),
         }
     }
 
-    /// The observer that starts a recording for each session this process
-    /// opens, once: a session opened again (after a model change) keeps the
-    /// one it has.
+    fn recorder(&self) -> Recorder {
+        Recorder {
+            login: self.login.clone(),
+            origin: self.origin,
+            labels: self.labels.clone(),
+            directory: self.directory.clone(),
+            journal_root: self.journal_root.clone(),
+            recordings: Arc::clone(&self.recordings),
+        }
+    }
+
+    /// The observer told of each session this process opens: armed, it
+    /// starts the session's recording, once (a session opened again after a
+    /// model change keeps the one it has); otherwise it keeps the session's
+    /// journal for `/share`.
     pub(crate) fn observer(&self) -> sven_frontend::agent::JournalObserver {
-        let (origin, labels) = (self.origin, self.labels.clone());
-        let (login, directory, root) = (
-            self.login.clone(),
-            self.directory.clone(),
-            self.journal_root.clone(),
-        );
-        let (recordings, started) = (Arc::clone(&self.recordings), Arc::clone(&self.started));
+        let recorder = self.recorder();
+        let (armed, ready, started) = (self.armed, Arc::clone(&self.ready), Arc::clone(&self.started));
         sven_frontend::agent::JournalObserver(Arc::new(move |conversation, journal| {
             let Ok(session) = Uuid::parse_str(conversation) else {
                 return;
             };
+            if !armed {
+                ready
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .entry(session)
+                    .or_insert_with(|| journal.clone());
+                return;
+            }
             {
-                let mut held = recordings.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut held = recorder.recordings.lock().unwrap_or_else(PoisonError::into_inner);
                 if held.contains_key(&session) {
                     return;
                 }
                 held.insert(session, None);
             }
-            let (login, directory, root, recordings, journal) = (
-                login.clone(),
-                directory.clone(),
-                root.clone(),
-                Arc::clone(&recordings),
-                journal.clone(),
-            );
-            let labels = labels.clone();
+            let (recorder, journal) = (recorder.clone(), journal.clone());
             let task = tokio::spawn(async move {
-                let start = RecordingStart {
-                    control_url: &login.control_url,
-                    token: &login.token,
-                    session,
-                    directory: &directory,
-                    journal_root: &root,
-                    journal,
-                    run: sven_frontend::journal::host_run(),
-                    origin,
-                    title: None,
-                    labels: labels.clone(),
-                };
-                match Recording::start(start).await {
-                    Ok(recording) => {
-                        recordings
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .insert(session, Some(recording));
-                    }
-                    Err(e) => {
-                        tracing::warn!("session {session} is kept on this machine only: {e:#}")
-                    }
+                if let Err(e) = recorder.record(session, journal).await {
+                    tracing::warn!("session {session} is kept on this machine only: {e}");
                 }
             });
             started
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(task);
+        }))
+    }
+
+    /// What `/share` calls: records the session from its first entry, and
+    /// says so; a session recorded already is said to be.
+    pub(crate) fn sharer(&self) -> sven_frontend::agent::JournalSharer {
+        let recorder = self.recorder();
+        let ready = Arc::clone(&self.ready);
+        let server = self.login.server.clone();
+        sven_frontend::agent::JournalSharer(Arc::new(move |conversation| {
+            let (recorder, ready, server) = (recorder.clone(), Arc::clone(&ready), server.clone());
+            Box::pin(async move {
+                let session = Uuid::parse_str(&conversation).map_err(|_| format!("{conversation} does not name a session sven can share"))?;
+                {
+                    let mut held = recorder.recordings.lock().unwrap_or_else(PoisonError::into_inner);
+                    if held.contains_key(&session) {
+                        return Ok(format!("this session is recorded on {server} already"));
+                    }
+                    held.insert(session, None);
+                }
+                let journal = ready.lock().unwrap_or_else(PoisonError::into_inner).remove(&session);
+                let Some(journal) = journal else {
+                    recorder.recordings.lock().unwrap_or_else(PoisonError::into_inner).remove(&session);
+                    return Err("this session keeps no journal to share".into());
+                };
+                match recorder.record(session, journal.clone()).await {
+                    Ok(()) => Ok(format!("shared with {server}; it is recorded there from now on")),
+                    Err(e) => {
+                        ready.lock().unwrap_or_else(PoisonError::into_inner).insert(session, journal);
+                        Err(e)
+                    }
+                }
+            })
         }))
     }
 
@@ -227,5 +304,23 @@ mod tests {
         assert_eq!(record_choice(false, false, Some(&login), true).unwrap(), recorded);
         let refused = record_choice(true, true, Some(&login), true).unwrap_err();
         assert!(refused.to_string().contains("--local is refused"), "{refused}");
+    }
+
+    /// TUI-33: `/share` of a session kept on this machine says why it cannot
+    /// when there is nothing to share, and that a recorded session is
+    /// recorded already; nothing is uploaded twice.
+    #[tokio::test]
+    async fn share_says_what_it_did_and_never_records_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let recordings = SessionRecordings::new(login(), "terminal", Vec::new(), dir.path().into(), dir.path().into(), false);
+        let share = recordings.sharer();
+        let not_a_session = (share.0)("not-a-uuid".into()).await.unwrap_err();
+        assert!(not_a_session.contains("does not name a session"), "{not_a_session}");
+        let session = Uuid::new_v4();
+        let none = (share.0)(session.to_string()).await.unwrap_err();
+        assert!(none.contains("keeps no journal"), "{none}");
+        recordings.recordings.lock().unwrap().insert(session, None);
+        let again = (share.0)(session.to_string()).await.unwrap();
+        assert_eq!(again, "this session is recorded on https://server.example already");
     }
 }

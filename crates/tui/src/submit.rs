@@ -184,6 +184,7 @@ impl App {
             ImmediateAction::Goal(command) => self.goal_command(command).await,
             ImmediateAction::ShowGoal => self.show_goal(),
             ImmediateAction::Report { note } => self.report(note).await,
+            ImmediateAction::Share => self.share().await,
             ImmediateAction::Notice { text } => self.show_notice(&text),
             ImmediateAction::SetThinkingBudget(budget) => {
                 // Process-wide and immediate - no session rebuild
@@ -1507,6 +1508,10 @@ mod submit_integration_tests {
         (
             "/mcp add docs https://mcp.example.com/mcp",
             r#"toast "MCP servers are not available: the session has not started yet"; chat ["earlier"]"#,
+        ),
+        (
+            "/share",
+            r#"request Share; notice "sharing: the session's history goes to the server"; chat ["earlier"]"#,
         ),
         ("/skills", r#"inspector; chat ["earlier"]"#),
         ("/subagents", r#"inspector; chat ["earlier"]"#),

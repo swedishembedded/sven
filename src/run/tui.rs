@@ -213,10 +213,12 @@ pub(crate) async fn run_tui(
         journal_root: Some(sven_session_store::journal_dir()),
         conversation: None,
         observe_journal: None,
+        share_journal: None,
     };
     // An interactive session of a signed-in person is recorded on the server
     // (SL-SPEC-004 D-10) unless `--local` or `tui.record: false` says not to;
     // an account that requires recording (D-13) records it whatever they say.
+    // One kept on this machine can still be shared with `/share` (TUI-33).
     // An attached UI shows a conversation the server keeps already.
     #[cfg(feature = "network")]
     let login = sven_remote::login::load().ok().flatten();
@@ -230,8 +232,8 @@ pub(crate) async fn run_tui(
         super::recording::record_choice(cli.local, settings.tui.record, login.as_ref(), required)?;
     let agent_task_attached = agent_task.is_some();
     #[cfg(feature = "network")]
-    let recordings = match (!agent_task_attached, &record_choice, login) {
-        (true, super::recording::RecordChoice::Recorded { .. }, Some(login)) => {
+    let recordings = match (agent_task_attached, login) {
+        (false, Some(login)) => {
             let directory = std::env::current_dir()
                 .and_then(|d| d.canonicalize())
                 .unwrap_or_default();
@@ -241,6 +243,7 @@ pub(crate) async fn run_tui(
                 cli.label.iter().chain(&settings.tui.labels).cloned().collect(),
                 directory,
                 sven_session_store::journal_dir(),
+                matches!(record_choice, super::recording::RecordChoice::Recorded { .. }),
             ))
         }
         _ => None,
@@ -250,6 +253,9 @@ pub(crate) async fn run_tui(
         observe_journal: recordings
             .as_ref()
             .map(super::recording::SessionRecordings::observer),
+        share_journal: recordings
+            .as_ref()
+            .map(super::recording::SessionRecordings::sharer),
         ..launch
     };
     let opts = AppOptions {

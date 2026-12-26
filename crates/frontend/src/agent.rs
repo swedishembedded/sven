@@ -87,6 +87,12 @@ pub enum AgentRequest {
         path: String,
         sha256: Option<String>,
     },
+    /// `/share`: share this session with the server the person is signed in
+    /// to, from its first entry (SL-SPEC-004 TUI-33), through the launch's
+    /// [`JournalSharer`]. `reply` gets what to tell the person, or why not.
+    Share {
+        reply: oneshot::Sender<Result<String, String>>,
+    },
 }
 
 /// How a person's session is launched: what the command line says about the
@@ -114,6 +120,26 @@ pub struct SessionLaunch {
     /// terminal that records its sessions on a server follows the session
     /// the person switches to.
     pub observe_journal: Option<JournalObserver>,
+    /// Shares a conversation with the server the person is signed in to
+    /// (`/share`); `None` where there is none to share with.
+    pub share_journal: Option<JournalSharer>,
+}
+
+/// Shares a conversation, named by its id, with the server the person is
+/// signed in to, from its first entry (SL-SPEC-004 TUI-33). The future
+/// answers what to tell the person, or why it was not shared.
+#[derive(Clone)]
+pub struct JournalSharer(pub std::sync::Arc<ShareJournal>);
+
+/// What a [`JournalSharer`] calls.
+pub type ShareJournal = dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>>
+    + Send
+    + Sync;
+
+impl std::fmt::Debug for JournalSharer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JournalSharer")
+    }
 }
 
 /// A function told of each journal a launch opens (`SessionLaunch`). It runs
@@ -277,6 +303,8 @@ pub(crate) async fn run_kernel_session_task(
     ) {
         (observe.0)(conversation, journal);
     }
+    let share_journal = launch.share_journal.clone();
+    let shared_conversation = options.journal.as_ref().and(launch.conversation.clone());
     options.approval = approval;
     options.gates = Gates::Modal(question_tx);
     options.abort_slot = Some(cancel_handle);
@@ -404,6 +432,24 @@ pub(crate) async fn run_kernel_session_task(
                     let _ = tx
                         .send(AgentEvent::Error(format!("not reported: {e}")))
                         .await;
+                }
+            },
+
+            AgentRequest::Share { reply } => match (&share_journal, &shared_conversation) {
+                // An upload can take a while: the session goes on meanwhile.
+                (Some(share), Some(conversation)) => {
+                    let sharing = (share.0)(conversation.clone());
+                    tokio::spawn(async move {
+                        let _ = reply.send(sharing.await);
+                    });
+                }
+                (None, _) => {
+                    let _ = reply.send(Err(
+                        "not signed in to a server; run `sven auth login --server URL` first".into(),
+                    ));
+                }
+                (Some(_), None) => {
+                    let _ = reply.send(Err("this session keeps no journal to share".into()));
                 }
             },
 

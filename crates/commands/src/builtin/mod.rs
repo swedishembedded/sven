@@ -18,4 +18,5 @@ pub mod quit;
 pub mod refresh;
 pub mod report;
 pub mod resume;
+pub mod share;
 pub mod think_limit;

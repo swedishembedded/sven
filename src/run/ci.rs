@@ -345,6 +345,7 @@ fn headless_recordings(share: bool, labels: Vec<String>) -> anyhow::Result<Optio
         labels,
         directory,
         sven_session_store::journal_dir(),
+        true,
     )))
 }
 
