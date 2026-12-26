@@ -473,21 +473,26 @@ fn guideline_sections() -> [(&'static str, String); 2] {
 /// given. `None` when neither is.
 pub(crate) fn compose_override(
     custom: Option<&str>,
+    servers: String,
     append: Option<&str>,
 ) -> Option<ComposedPrompt> {
+    // The texts that are there, a blank line between them.
+    let servers = Some(servers.trim_start()).filter(|text| !text.is_empty());
+    let parts = [
+        ("custom", custom),
+        ("mcp_servers", servers),
+        ("append", append),
+    ];
+    let parts: Vec<(&str, &str)> = parts
+        .into_iter()
+        .filter_map(|(id, text)| Some((id, text?)))
+        .collect();
+    let last = parts.len().checked_sub(1)?;
     let mut composer = Composer::default();
-    match (custom, append) {
-        (None, None) => return None,
-        (Some(custom), Some(extra)) => {
-            composer.push("custom", custom.trim_end());
-            composer.push("append", format!("\n\n{extra}"));
-        }
-        (Some(custom), None) => {
-            composer.push("custom", custom);
-        }
-        (None, Some(extra)) => {
-            composer.push("append", extra);
-        }
+    for (at, (id, text)) in parts.into_iter().enumerate() {
+        let text = if at == last { text } else { text.trim_end() };
+        let gap = if at == 0 { "" } else { "\n\n" };
+        composer.push(id, format!("{gap}{text}"));
     }
     Some(composer.finish())
 }
@@ -517,7 +522,8 @@ pub fn compose_system_prompt(
 ) -> ComposedPrompt {
     if custom.is_some() {
         // Even with a custom prompt, honour append if set.
-        return compose_override(custom, ctx.append).expect("a custom prompt is given");
+        return compose_override(custom, String::new(), ctx.append)
+            .expect("a custom prompt is given");
     }
 
     // Agent identity - fully static so this block is stable across turns

@@ -74,8 +74,9 @@ pub(super) fn connectors_tool(tool: &str) -> String {
 /// What a session works with. On a person's computer: the project it runs in,
 /// whose root, git state and context file the built-in prompt describes, with
 /// a configured `agent.system_prompt` as its identity. Hosted: the configured
-/// prompt (or [`HOSTED_SYSTEM_PROMPT`]) and nothing else, since the working
-/// directory is the site's own sandbox, not something to tell a visitor about.
+/// prompt (or [`HOSTED_SYSTEM_PROMPT`]) and what the site's tool servers say
+/// about using them, and nothing else, since the working directory is the
+/// site's own sandbox, not something to tell a visitor about.
 ///
 /// Its tools start in `working_dir` and are held to nothing by sven: what a
 /// session can reach is the system's to decide (the person's own machine,
@@ -102,6 +103,7 @@ pub(super) fn session_runtime(
     }
     if hosted {
         runtime.no_system = true;
+        runtime.keep_server_guidance = true;
         runtime
             .tool_prompt_notes
             .push(sven_bootstrap::ToolPromptNote {

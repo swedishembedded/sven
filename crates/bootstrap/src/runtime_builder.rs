@@ -577,6 +577,7 @@ impl RuntimeBuilder {
         runtime.append_system_prompt = self.runtime_ctx.append_system_prompt.take();
         runtime.system_prompt_override = self.runtime_ctx.system_prompt_override.take();
         runtime.no_system = self.runtime_ctx.no_system;
+        runtime.keep_server_guidance = self.runtime_ctx.keep_server_guidance;
         runtime.no_tools = self.runtime_ctx.no_tools;
         runtime.disclosure = self.config.instruction_disclosure();
         // Without the discovery tool there is nowhere to read the rest of a

@@ -41,6 +41,10 @@ pub struct AgentRuntimeContext {
     /// (from `--no-system`). See [`Self::build_system_message`] for exact
     /// semantics when combined with `system_prompt_override`/`append_system_prompt`.
     pub no_system: bool,
+    /// With `no_system`, still say what the connected MCP servers say about
+    /// using them: a host that keeps its own surroundings out of the prompt
+    /// connects servers whose tools the model has to know of.
+    pub keep_server_guidance: bool,
     /// Suppress tool availability entirely (from `--no-tools`): no tool
     /// schemas are sent to the model and any tool call is refused. Consumed
     /// by `RuntimeBuilder` (wires `TurnExecutor`/`ToolExecutor`), not by
@@ -133,7 +137,8 @@ impl AgentRuntimeContext {
     ///   message at all, so zero tokens are spent before the first message.
     /// - `no_system` with `system_prompt_override` set: the override text
     ///   verbatim (plus `append_system_prompt` if also given), with none of
-    ///   Sven's built-in identity/guidelines/context sections.
+    ///   Sven's built-in identity/guidelines/context sections, but for the
+    ///   connected servers' guidance under `keep_server_guidance`.
     /// - `no_system` with only `append_system_prompt` set (no override): the
     ///   appended text alone becomes the entire system message.
     #[must_use]
@@ -157,13 +162,19 @@ impl AgentRuntimeContext {
     }
 
     fn compose_system_prompt(&self, mode: AgentMode) -> Option<ComposedPrompt> {
+        let servers = self.server_instructions.get();
         if self.no_system {
+            let told: &[_] = if self.keep_server_guidance {
+                &servers
+            } else {
+                &[]
+            };
             return compose_override(
                 self.system_prompt_override.as_deref(),
+                crate::server_instructions::section(told, self.disclosure.servers),
                 self.append_system_prompt.as_deref(),
             );
         }
-        let servers = self.server_instructions.get();
         let ctx = PromptContext {
             project_root: self.project_root.as_deref(),
             scratch_dir: self.scratch_dir.as_deref(),
@@ -237,6 +248,34 @@ mod tests {
             .build_system_message(AgentMode::Agent)
             .expect("combined prompt");
         assert_eq!(msg.as_text().unwrap(), "Base.\n\nExtra.");
+    }
+
+    /// A host's own prompt leaves sven's out and still tells the model what
+    /// the servers it connected are for, or nobody would use them.
+    #[test]
+    fn no_system_can_keep_what_the_connected_servers_say() {
+        use crate::server_instructions::ServerInstructions;
+        let ctx = AgentRuntimeContext {
+            no_system: true,
+            keep_server_guidance: true,
+            system_prompt_override: Some("Base.".to_string()),
+            append_system_prompt: Some("Extra.".to_string()),
+            ..Default::default()
+        };
+        let text = || {
+            let message = ctx.build_system_message(AgentMode::Agent).unwrap();
+            message.as_text().unwrap().to_string()
+        };
+        assert_eq!(text(), "Base.\n\nExtra.", "no server said anything");
+        ctx.server_instructions.set(vec![ServerInstructions {
+            server: "notes".into(),
+            text: "Keeps the person's notes.".into(),
+        }]);
+        let told = text();
+        assert!(told.starts_with("Base.\n\n## Connected MCP servers"));
+        assert!(told.contains("- **notes**: Keeps the person's notes."));
+        assert!(told.ends_with("\n\nExtra."));
+        assert!(!told.contains("## Guidelines"));
     }
 
     #[test]

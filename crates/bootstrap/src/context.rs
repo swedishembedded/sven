@@ -61,6 +61,8 @@ pub struct RuntimeContext {
     /// Suppress Sven's built-in identity/guidelines/context prompt
     /// (from `--no-system`). See [`sven_turn::AgentRuntimeContext::build_system_message`].
     pub no_system: bool,
+    /// See [`sven_turn::AgentRuntimeContext::keep_server_guidance`].
+    pub keep_server_guidance: bool,
     /// Suppress tool availability entirely (from `--no-tools`): no tool
     /// schemas are sent to the model and any tool call is refused.
     pub no_tools: bool,
@@ -199,6 +201,7 @@ impl RuntimeContext {
             system_prompt_override: None,
             tool_prompt_notes: Vec::new(),
             no_system: false,
+            keep_server_guidance: false,
             no_tools: false,
             time_budget: None,
             usage_gate: None,

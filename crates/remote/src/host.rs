@@ -1044,8 +1044,9 @@ mod tests {
     }
 
     /// A hosted conversation's system message is the configured prompt, or
-    /// sven's hosted default, and nothing else: no project root, sandbox
-    /// path, git or tool index, which are the site's internals.
+    /// sven's hosted default, and what the site's tool servers say: no
+    /// project root, sandbox path, git or tool index, which are the site's
+    /// internals.
     #[test]
     fn a_hosted_session_is_prompted_with_its_configured_prompt_alone() {
         let dir = tempfile::tempdir().unwrap();
@@ -1055,6 +1056,10 @@ mod tests {
         assert!(
             runtime.no_system,
             "the built-in prompt and its context sections are left out"
+        );
+        assert!(
+            runtime.keep_server_guidance,
+            "the model learns what the person's connected tools are for"
         );
         assert_eq!(
             runtime.system_prompt_override.as_deref(),

@@ -26,6 +26,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   refuses an answer for a subject the gate no longer reviews.
 - **BREAKING** (SDK): a tool result can name typed objects (`ToolOutput::with_entities`, `sven_vocab::EntityRef`,
   bounded), which the journal keeps in `tool_result` as `entities`; `ResultRecord` gains `entities`.
+- A hosted `sven rc` conversation's prompt carries what the connected MCP servers say about using them, as every other
+  session's does. Without it the model never learned what they were for.
 - A request that the server refuses after its stream began (`invalid_request_error`, `authentication_error`,
   `permission_error`, `not_found_error`, `insufficient_quota`) ends the turn at once and is no longer sent again.
 - `sven chats export` saves the conversations of this computer as ATIF trajectories, those of an editor included, which
