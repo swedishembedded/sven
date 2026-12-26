@@ -5593,6 +5593,7 @@ dependencies = [
  "sven-journal",
  "sven-loop-doc",
  "sven-plan-model",
+ "sven-trajectory",
  "wasm-bindgen",
 ]
 

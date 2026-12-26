@@ -27,6 +27,9 @@ interprets a document itself:
   (`Conversation`): journal entries and live frames in, the snapshot, the
   one-line summary, the entities to show as cards, the actions a person can
   take now (with the reason one is not) and where a composed message goes.
+- a conversation's journal as an ATIF trajectory (`journalToAtif`), made by
+  the converter sven runs natively; stored payloads the page fetched are
+  passed by digest, and each one not passed reads as a short placeholder.
 
 ## Use
 

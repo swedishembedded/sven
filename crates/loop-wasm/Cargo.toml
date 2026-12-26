@@ -17,6 +17,7 @@ sven-journal      = { path = "../journal" }
 sven-interaction  = { path = "../interaction" }
 sven-loop-doc     = { path = "../loop-doc" }
 sven-plan-model   = { path = "../plan-model" }
+sven-trajectory   = { path = "../trajectory" }
 serde             = { workspace = true }
 serde_json        = { workspace = true }
 # An exact version: the JavaScript glue `wasm-bindgen` generates must match the

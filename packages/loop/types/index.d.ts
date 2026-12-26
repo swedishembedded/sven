@@ -106,6 +106,11 @@ export function applyEdits(bundle: Bundle, ops: EditOp[], base?: string): { ok: 
 export function readPart(document: string, path?: string): { ok: true; value: unknown } | Refused;
 export function projectRun(view: PlanView, entries: JournalEntry[], run?: string): RunState;
 export function diffRevisions(before: PlanView, after: PlanView): RevisionDiff;
+/** A conversation's journal as an ATIF trajectory (ATIF-v1.7), the same sven writes for it. */
+export function journalToAtif(
+  entries: JournalEntry[],
+  options?: { thread?: string; payloads?: Record<string, string> },
+): { schema_version: string; session_id?: string; agent: { name: string; version: string }; steps: unknown[] } & Record<string, unknown>;
 export const MESSAGE_DESTINATIONS: readonly MessageDestinationValue[];
 
 /** The live loop document held in a yjs `Y.Doc`. */

@@ -85,6 +85,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   only the actions available now; the palette leaves out the input box's editing keys; the library sizes its columns
   to the screen.
 
+### Added
+
+- `@swedishembedded/sven-loop` exports `journalToAtif(entries, {thread, payloads})`: a journal as the ATIF trajectory
+  sven writes for it, so a page copies the same ATIF.
+
 ### Removed
 
 - The repository-scope gate: the names sven may not use are refused when a commit is made, where sven is developed.

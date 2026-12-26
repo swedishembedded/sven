@@ -28,8 +28,10 @@ use sven_harness_spec::HarnessBundle;
 use sven_journal::Entry;
 use wasm_bindgen::prelude::*;
 
+mod atif;
 mod conversation;
 
+pub use atif::journal_to_atif;
 pub use conversation::Conversation;
 
 pub(crate) fn parse<T: serde::de::DeserializeOwned>(what: &str, text: &str) -> Result<T, JsError> {

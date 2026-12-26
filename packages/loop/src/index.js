@@ -56,6 +56,14 @@ export const projectRun = (view, entries, run) =>
 /** How revision `after` differs from `before`, task by task. */
 export const diffRevisions = (before, after) => json(wasm.diffRevisions(JSON.stringify(before), JSON.stringify(after)));
 
+/**
+ * A conversation's journal as an ATIF trajectory, built the way sven builds
+ * every trajectory. `payloads` maps the digest of each stored content the
+ * page fetched to its text; one it does not name stays a note of its size.
+ */
+export const journalToAtif = (entries, { thread, payloads } = {}) =>
+  json(wasm.journalToAtif(JSON.stringify(entries), thread ?? undefined, payloads ? JSON.stringify(payloads) : undefined));
+
 /** Where a message typed beside a loop goes (UI-5). */
 export const MESSAGE_DESTINATIONS = Object.freeze(["running_step", "change_loop", "discussion"]);
 
