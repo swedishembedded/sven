@@ -11,7 +11,15 @@
 //! account's connect tools, which sven calls on the model's behalf after the
 //! person said yes.
 
+use std::future::Future;
+use std::time::Duration;
+
 use super::McpManager;
+
+/// The longest a waiter goes without looking again, whether or not a change
+/// was announced: a backstop for a state that moves without saying so, never
+/// what a waiter normally wakes on.
+const RECHECK: Duration = Duration::from_secs(1);
 
 impl McpManager {
     /// Whether the connected server `server` offers `tool`, under the name
@@ -36,5 +44,49 @@ impl McpManager {
                 crate::ServerStatus::Initializing | crate::ServerStatus::Connecting
             )
         })
+    }
+
+    /// Waits until [`Self::every_server_answered`], at most `timeout`; false
+    /// when the time ran out first. It wakes when a server's state moves, so
+    /// the last server answering releases it at that moment.
+    pub async fn wait_until_answered(&self, timeout: Duration) -> bool {
+        self.wait_until(timeout, || self.every_server_answered())
+            .await
+    }
+
+    /// Waits until the connected server `server` lists at least one tool, at
+    /// most `timeout`; false when the time ran out first.
+    pub async fn wait_until_serving(&self, server: &str, timeout: Duration) -> bool {
+        self.wait_until(timeout, || async {
+            self.server_statuses().await.iter().any(|s| {
+                s.name == server
+                    && matches!(s.status, crate::ServerStatus::Connected)
+                    && s.tool_count > 0
+            })
+        })
+        .await
+    }
+
+    /// Looks at `ready` whenever a server's state moves, until it holds or
+    /// `timeout` passes. The first look comes after the wait is subscribed,
+    /// so a change in between is never missed.
+    async fn wait_until<F, Fut>(&self, timeout: Duration, mut ready: F) -> bool
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = bool>,
+    {
+        let mut changes = self.state_generation.subscribe();
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            changes.mark_unchanged();
+            if ready().await {
+                return true;
+            }
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let _ = tokio::time::timeout((deadline - now).min(RECHECK), changes.changed()).await;
+        }
     }
 }

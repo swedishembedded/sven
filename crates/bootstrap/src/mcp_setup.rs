@@ -76,24 +76,17 @@ pub(crate) async fn connect(
 
             let span = setup.trace.open(Stage::McpWait);
             let has_enabled_servers = setup.servers.values().any(|c| c.enabled);
-            if let Some(timeout_ms) = setup.wait_for_tools_ms {
-                if has_enabled_servers {
-                    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
-                    let poll_interval = Duration::from_millis(200);
-                    loop {
-                        // Every server answered, not "a tool is shown": a
-                        // server whose every tool is hidden from the model
-                        // has answered, and one still connecting has not.
-                        if mcp_manager.every_server_answered().await {
-                            info!("MCP servers answered for kernel runtime");
-                            break;
-                        }
-                        if tokio::time::Instant::now() >= deadline {
-                            warn!(timeout_ms, "MCP tools not available within timeout");
-                            break;
-                        }
-                        tokio::time::sleep(poll_interval).await;
-                    }
+            if let (Some(timeout_ms), true) = (setup.wait_for_tools_ms, has_enabled_servers) {
+                // Every server answered, not "a tool is shown": a server whose
+                // every tool is hidden from the model has answered, and one
+                // still connecting has not.
+                if mcp_manager
+                    .wait_until_answered(Duration::from_millis(timeout_ms))
+                    .await
+                {
+                    info!("MCP servers answered for kernel runtime");
+                } else {
+                    warn!(timeout_ms, "MCP tools not available within timeout");
                 }
             }
             let required = require_servers(&mcp_manager, setup.servers).await;
@@ -111,26 +104,12 @@ async fn require_servers(
     servers: &HashMap<String, sven_mcp_client::McpServerConfig>,
 ) -> anyhow::Result<()> {
     for (name, config) in servers.iter().filter(|(_, c)| c.enabled && c.required) {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(config.timeout_secs);
-        loop {
-            let ready = manager
-                .server_statuses()
-                .await
-                .into_iter()
-                .find(|s| &s.name == name)
-                .is_some_and(|s| {
-                    matches!(s.status, sven_mcp_client::ServerStatus::Connected) && s.tool_count > 0
-                });
-            if ready {
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                anyhow::bail!(
-                    "the required MCP server `{name}` did not start and offer a tool within {}s",
-                    config.timeout_secs
-                );
-            }
-            tokio::time::sleep(Duration::from_millis(200)).await;
+        let within = Duration::from_secs(config.timeout_secs);
+        if !manager.wait_until_serving(name, within).await {
+            anyhow::bail!(
+                "the required MCP server `{name}` did not start and offer a tool within {}s",
+                config.timeout_secs
+            );
         }
     }
     Ok(())
@@ -204,7 +183,10 @@ mod tests {
     #[tokio::test]
     async fn a_session_does_not_start_without_a_required_server() {
         let required = servers(true);
-        let error = connect(setup(&required, &TurnTrace::default())).await.err().expect("refused");
+        let error = connect(setup(&required, &TurnTrace::default()))
+            .await
+            .err()
+            .expect("refused");
         assert!(
             format!("{error:#}").contains("required MCP server `toolkit`"),
             "{error:#}"
@@ -214,6 +196,8 @@ mod tests {
     #[tokio::test]
     async fn a_server_that_is_not_required_never_stops_a_session() {
         let optional = servers(false);
-        assert!(connect(setup(&optional, &TurnTrace::default())).await.is_ok());
+        assert!(connect(setup(&optional, &TurnTrace::default()))
+            .await
+            .is_ok());
     }
 }

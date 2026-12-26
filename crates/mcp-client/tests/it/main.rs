@@ -9,6 +9,7 @@
 //! also the stdio servers it tests.
 
 mod account_connect;
+mod answer_wait;
 mod files;
 mod instructions;
 mod local_connect;

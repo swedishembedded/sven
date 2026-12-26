@@ -96,6 +96,10 @@ pub struct McpManager {
     /// tools current ([`Self::tool_changes`]), which no slow watcher can
     /// hold up or make it miss.
     tool_generation: watch::Sender<u64>,
+    /// How many times a server's state moved (connected, failed, away, in
+    /// need of a sign-in) or its tools changed: what [`Self::wait_until`]
+    /// sleeps on instead of a clock.
+    state_generation: watch::Sender<u64>,
     /// When false (headless/CI mode), never trigger interactive OAuth flows.
     /// Batch runs must complete without user interaction.
     allow_interactive_oauth: bool,
@@ -143,6 +147,7 @@ impl McpManager {
             store: Arc::new(store),
             event_tx,
             tool_generation: watch::Sender::new(0),
+            state_generation: watch::Sender::new(0),
             allow_interactive_oauth,
             page_opener: std::sync::RwLock::new(Arc::new(crate::callback::open_browser)),
             pasted: std::sync::Mutex::new(HashMap::new()),
@@ -159,6 +164,17 @@ impl McpManager {
     fn emit(&self, event: McpEvent) {
         if matches!(event, McpEvent::ToolsChanged) {
             self.tool_generation
+                .send_modify(|generation| *generation = generation.wrapping_add(1));
+        }
+        if matches!(
+            event,
+            McpEvent::ToolsChanged
+                | McpEvent::ServerConnected(_)
+                | McpEvent::ServerDisconnected(_)
+                | McpEvent::ServerFailed { .. }
+                | McpEvent::AuthRequired { .. }
+        ) {
+            self.state_generation
                 .send_modify(|generation| *generation = generation.wrapping_add(1));
         }
         if let Err(mpsc::error::TrySendError::Full(_)) = self.event_tx.try_send(event) {
