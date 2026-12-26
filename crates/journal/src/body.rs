@@ -391,6 +391,21 @@ pub enum Body {
     },
     /// Other progress of a run, as the harness reports it.
     RunProgress { run: String, event: HarnessEvent },
+    /// What the thread's requests are sent with beside its messages, whole.
+    /// It is about the request of the reply before it and every later one,
+    /// until the next such entry: written after the first reply, and again
+    /// after a reply whose request was sent with something else.
+    RequestContext {
+        /// The model the request asked for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        /// The system messages, in order.
+        #[serde(default)]
+        system: Vec<Content>,
+        /// The tools offered, in order: a JSON array of `{name, description,
+        /// parameters}`.
+        tools: Content,
+    },
     /// A context segment ended and the next one opened (CTX-2).
     ContextTransition {
         /// The segment that opens: segments of a thread are numbered from 1,
@@ -519,6 +534,7 @@ impl Body {
         match self {
             Self::Message { .. } => "message",
             Self::ToolCall { .. } => "tool_call",
+            Self::RequestContext { .. } => "request_context",
             Self::ToolResult { .. } => "tool_result",
             Self::ApprovalAsked { .. } => "approval_asked",
             Self::ApprovalAnswered { .. } => "approval_answered",
@@ -567,6 +583,9 @@ impl Body {
                 std::iter::once(output).chain(shown).collect()
             }
             Self::QuestionAnswered { answer, .. } => vec![answer],
+            Self::RequestContext { system, tools, .. } => {
+                system.iter().chain(std::iter::once(tools)).collect()
+            }
             Self::ContextTransition { summary, .. } => summary.iter().collect(),
             Self::TurnEnded { partial, .. } => partial.iter().collect(),
             _ => Vec::new(),
@@ -607,6 +626,9 @@ impl Body {
                 std::iter::once(output).chain(shown).collect()
             }
             Self::QuestionAnswered { answer, .. } => vec![answer],
+            Self::RequestContext { system, tools, .. } => {
+                system.iter_mut().chain(std::iter::once(tools)).collect()
+            }
             Self::ContextTransition { summary, .. } => summary.iter_mut().collect(),
             Self::TurnEnded { partial, .. } => partial.iter_mut().collect(),
             _ => Vec::new(),

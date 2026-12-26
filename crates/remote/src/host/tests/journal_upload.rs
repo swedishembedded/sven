@@ -273,6 +273,12 @@ async fn a_turns_entries_reach_the_server_before_its_end_and_a_relayed_message_i
         .find(|e| e.body["role"] == "assistant")
         .expect("the reply is recorded");
     assert_eq!(reply.answer_id.as_deref(), Some("a"), "it names its answer");
+    let asked_with = local
+        .iter()
+        .find(|e| e.body["kind"] == "request_context")
+        .expect("what the model was sent with is recorded");
+    assert_eq!(asked_with.seq, reply.seq + 1, "after the reply it is about");
+    assert_ne!(asked_with.body["system"], json!([]));
     assert_eq!(
         facts(&held),
         facts(&local),

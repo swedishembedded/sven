@@ -16,10 +16,11 @@
 //! The fold keeps the little state it needs to classify (what the model was
 //! shown of a call until the call finishes, the goal as it last stood).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use sven_vocab::goal::{Goal, GoalStatus};
 use sven_vocab::harness::HarnessEvent;
+use sven_vocab::served_prompt::ServedPrompt;
 use sven_vocab::{NoticeFrom, ResultRecord, SessionEvent, SubagentUpdate};
 
 use crate::body::{
@@ -41,6 +42,16 @@ struct DelegatedTurn {
     reasoning: String,
 }
 
+/// What `event`, the end of a request, says changed of what the request was
+/// sent with; `None` when nothing did.
+fn served(event: &SessionEvent) -> Option<&ServedPrompt> {
+    let SessionEvent::TokenUsage { breakdown, .. } = event else {
+        return None;
+    };
+    let served = breakdown.as_ref()?.served.as_ref()?;
+    (served.system.is_some() || served.tools.is_some()).then_some(served)
+}
+
 /// The thread a delegated agent's turns go to.
 fn delegated_thread(handle_id: &str) -> String {
     format!("agent-{handle_id}")
@@ -60,6 +71,56 @@ pub struct EventFold {
     delegated: HashMap<String, DelegatedTurn>,
     /// The conversation's model and mode as the last change left them.
     settings: (Option<String>, Option<String>),
+    /// What the last request was sent with.
+    offered: Offered,
+}
+
+/// What a thread's requests are sent with beside its messages, put together
+/// from what each request says changed.
+#[derive(Debug, Default)]
+struct Offered {
+    system: Vec<String>,
+    /// The digests of the tools offered, in order.
+    tools: Vec<String>,
+    /// Every definition seen, by its digest.
+    definitions: HashMap<String, serde_json::Value>,
+}
+
+impl Offered {
+    /// Takes what `served` says changed.
+    fn take(&mut self, served: &ServedPrompt) {
+        if let Some(system) = &served.system {
+            self.system.clone_from(system);
+        }
+        if let Some(tools) = &served.tools {
+            // A thread defines each tool once. Its first request defines all
+            // it offers, also where this fold saw them on an earlier build.
+            let mut seen = HashSet::new();
+            let offered: Vec<&String> = tools.iter().filter(|d| seen.insert(*d)).collect();
+            let all = offered.len() == served.tool_definitions.len();
+            let defined: Vec<String> = offered
+                .into_iter()
+                .filter(|d| all || !self.definitions.contains_key(*d))
+                .cloned()
+                .collect();
+            self.definitions
+                .extend(defined.into_iter().zip(served.tool_definitions.clone()));
+            self.tools.clone_from(tools);
+        }
+    }
+
+    fn body(&self, model: Option<String>) -> Body {
+        let tools: Vec<&serde_json::Value> = self
+            .tools
+            .iter()
+            .filter_map(|digest| self.definitions.get(digest))
+            .collect();
+        Body::RequestContext {
+            model,
+            system: self.system.iter().map(Content::text).collect(),
+            tools: Content::text(serde_json::json!(tools).to_string()),
+        }
+    }
 }
 
 impl EventFold {
@@ -86,12 +147,11 @@ impl EventFold {
                 | SessionEvent::ThinkingComplete(_)
                 | SessionEvent::ToolCallStarted(_)
                 | SessionEvent::ToolProgress { .. }
-                | SessionEvent::TokenUsage { .. }
                 | SessionEvent::ResponseSampled(_)
                 | SessionEvent::ModelWaiting { .. }
                 | SessionEvent::ContextBudget(_)
                 | SessionEvent::Transition { .. }
-        )
+        ) || matches!(event, SessionEvent::TokenUsage { .. }) && served(event).is_none()
     }
 
     /// The entries `event` adds to the journal, in order, of a writer on
@@ -334,6 +394,14 @@ impl EventFold {
                     summary: None,
                     refs: Vec::new(),
                 }]
+            }
+            SessionEvent::TokenUsage { breakdown, .. } => {
+                let Some(served) = served(event) else {
+                    return Vec::new();
+                };
+                self.offered.take(served);
+                let model = breakdown.as_ref().and_then(|b| b.requested_model.clone());
+                vec![self.offered.body(model)]
             }
             SessionEvent::Error(message) => vec![Body::DiagnosticFlag {
                 flag: DiagnosticKind::Error,

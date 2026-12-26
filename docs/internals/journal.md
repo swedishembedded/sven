@@ -56,6 +56,7 @@ Recall builds on these ids.
 | `attempt_ended` | `run`, `step`, `outcome` (`completed`, `failed`, `retried`), `item`, `call_id`, `duration_ms`, `reason`, `repositories`, `artifacts_used` |
 | `gate_verdict` | `run`, `step`, `passed`, `gate`, `exit_code` |
 | `run_progress` | `run`, `event`: any other harness event, as `HarnessEvent` spells it; an event of a later release reads as `HarnessEvent::Unknown`, so the entry stays readable |
+| `request_context` | what the thread's requests are sent with beside its messages, whole: `model` (the one asked for), `system` (the system messages, a list of contents) and `tools` (a content: the JSON array of `{name, description, parameters}` offered, in order). It is about the request of the reply before it and every later one until the next such entry: written after the first reply, and again after a reply whose request was sent with something else; a delegated agent's thread has none |
 | `context_transition` | `segment` (the one that opens), `cause` (`compaction` with its strategy, token counts and `round`, the tool round of the turn it happened in, written only when not 0, or `rewrite` of `system`, `tools` or `history`), `summary`, `refs` (entry ids) |
 
 A compaction is a `context_transition` that closes its segment and opens the
@@ -136,7 +137,7 @@ entry bodies, so the journal is the record of that stream's completed parts:
 | `SubagentStarted`, `SubagentEvent` | on the delegated agent's own thread `agent-<handle>`: a `thread_forked` naming the writer's thread as parent and keeping none of it, its prompt as a user `message`, its words as an assistant `message` when it calls a tool or ends, each `tool_call` and `tool_result`, and a failure as an `error` flag |
 
 Deltas, `TextComplete`, `ToolCallStarted` (the reply carries the call),
-progress, token usage, sampling records, waiting notices, the context budget
+progress, token usage (but for what a request says changed of its prompt), sampling records, waiting notices, the context budget
 and the kernel's transition trace are live stream only and are never entries
 (`EventFold::is_live_only`).
 
