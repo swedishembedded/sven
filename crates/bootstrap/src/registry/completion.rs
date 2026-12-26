@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use tokio::sync::Mutex;
 
-use sven_tool_registry::ToolRegistry;
+use sven_tool_registry::{NamePolicy, ToolRegistry};
 use sven_tools_agent::SkillTool;
 use sven_vocab::AgentMode;
 
@@ -91,10 +91,7 @@ pub(crate) fn complete(registry: &mut ToolRegistry, completion: Completion<'_>) 
     }
     // Last, so a disabled name is gone whoever registered it, and held for
     // the registry's life, so an MCP refresh cannot bring one back.
-    registry.set_name_policy(sven_tool_registry::NamePolicy::new(
-        completion.disabled,
-        completion.only,
-    ));
+    registry.set_name_policy(NamePolicy::new(completion.disabled, completion.only));
     for warning in surface_warnings(&registry.names(), completion.only, compact, &mcp_names) {
         tracing::warn!("{warning}");
     }
@@ -121,7 +118,11 @@ fn surface_warnings(
     if let Some(only) = only {
         let missing: Vec<&str> = only
             .iter()
-            .filter(|name| !offered.contains(name))
+            .filter(|entry| {
+                !offered
+                    .iter()
+                    .any(|name| NamePolicy::entry_admits(entry, name))
+            })
             .map(String::as_str)
             .collect();
         if !missing.is_empty() {
@@ -157,6 +158,22 @@ mod tests {
                 && warnings[0].contains("vim-vim")
         );
         assert!(warnings[1].contains("vim-vim") && warnings[1].contains("no tool at all"));
+    }
+
+    #[test]
+    fn an_allow_list_prefix_is_met_by_any_tool_of_that_server() {
+        let offered = names(&["connectors-ping", "read_file"]);
+        let only = names(&["connectors-*", "read_file"]);
+        assert!(surface_warnings(&offered, Some(&only), false, &[]).is_empty());
+
+        let none = names(&["read_file"]);
+        let warnings = surface_warnings(&none, Some(&only), false, &[]);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("connectors-*"), "{warnings:?}");
+        assert!(
+            !warnings[0].contains("read_file"),
+            "only the unmet entry is named: {warnings:?}"
+        );
     }
 
     #[test]

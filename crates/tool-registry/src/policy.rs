@@ -266,13 +266,20 @@ impl NamePolicy {
     #[must_use]
     pub fn permits(&self, name: &str) -> bool {
         !self.disabled.contains(name)
-            && self.only.as_ref().is_none_or(|only| {
-                only.contains(name)
-                    || only.iter().any(|entry| {
-                        entry.strip_suffix('*').is_some_and(|prefix| {
-                            name.len() > prefix.len() && name.starts_with(prefix)
-                        })
-                    })
-            })
+            && self
+                .only
+                .as_ref()
+                .is_none_or(|only| only.iter().any(|entry| Self::entry_admits(entry, name)))
+    }
+
+    /// Whether the `tools.only` `entry` admits the tool `name`: the name
+    /// itself, or, for an entry ending in `*`, any name that begins with what
+    /// precedes it.
+    #[must_use]
+    pub fn entry_admits(entry: &str, name: &str) -> bool {
+        entry == name
+            || entry
+                .strip_suffix('*')
+                .is_some_and(|prefix| name.len() > prefix.len() && name.starts_with(prefix))
     }
 }
