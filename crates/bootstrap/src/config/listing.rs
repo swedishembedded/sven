@@ -25,8 +25,12 @@ pub struct ListingConfig {
     pub disclosure: ListingDisclosure,
 }
 
+/// How long a host that opens many sessions (`sven rc`) keeps the skills its
+/// signed-in server offers for the sessions that open next.
+const SERVED_REUSE_SECS: u64 = 300;
+
 /// The `skills` section: the listing, and which kinds of skill are kept.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct SkillsConfig {
     /// As [`ListingConfig::disclosure`].
@@ -36,4 +40,20 @@ pub struct SkillsConfig {
     /// is neither listed nor loadable. Absent keeps every skill found.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origins: Option<Vec<sven_workspace::SkillOrigin>>,
+    /// Seconds a host that opens many sessions (`sven rc`) reuses the skills
+    /// its signed-in server offers after reading them, instead of reading
+    /// every file again for each session. A skill the person withdraws stays
+    /// listed to the sessions that open within this time (the server still
+    /// refuses to serve it); `0` reads for every session.
+    pub served_reuse_secs: u64,
+}
+
+impl Default for SkillsConfig {
+    fn default() -> Self {
+        Self {
+            disclosure: ListingDisclosure::default(),
+            origins: None,
+            served_reuse_secs: SERVED_REUSE_SECS,
+        }
+    }
 }

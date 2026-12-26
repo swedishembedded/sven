@@ -1144,10 +1144,11 @@ knowledge:
 | `knowledge` | a subsystem and the files it covers (a count above 50) | `search_knowledge`, `list_knowledge` |
 | `mcp_instructions` | each connected MCP server's `instructions` up to 400 characters, ended at a sentence; every server together within 2000, servers past it named | `help` on the server's name in the tool-discovery tool |
 
-`skills` has one more key:
+`skills` has two more keys:
 
 | Key | Default | Description |
 |-----|---------|-------------|
+| `served_reuse_secs` | `300` | `sven rc` and `sven acp serve` read the skills the server you signed in to offers once, then reuse them for the sessions that open within this many seconds, instead of reading every file again for each session; sessions that start together share one read. A skill the person withdraws stays listed to sessions that open within this time, and the server still refuses to serve it. `0` reads for every session. |
 | `origins` | absent (every skill found) | The kinds of place a session's skills may come from: `system`, `home`, `project`, `ancestor` (a directory above the project or home) and `served` (offered by the server you signed in to). A skill found anywhere else is neither listed nor loadable. Applies to every session the file configures, the terminal's and `sven rc`'s. |
 
 ```yaml

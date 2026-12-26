@@ -51,6 +51,7 @@ pub fn skill_path(uri: &str) -> Option<&str> {
 /// Writes every skill file the server behind `connection` offers into
 /// `dest`, replacing what was there. Answers how many files it wrote.
 pub async fn sync(connection: &Connection, dest: &Path) -> Result<usize> {
+    let started = std::time::Instant::now();
     let offered: Vec<_> = connection
         .list_resources()
         .await?
@@ -60,6 +61,7 @@ pub async fn sync(connection: &Connection, dest: &Path) -> Result<usize> {
             Some((path, resource.uri))
         })
         .collect();
+    let listed = started.elapsed();
     if offered.len() > MAX_FILES {
         bail!("the server offers more than {MAX_FILES} skill files");
     }
@@ -77,6 +79,7 @@ pub async fn sync(connection: &Connection, dest: &Path) -> Result<usize> {
     .buffered(CONCURRENT_READS)
     .collect()
     .await;
+    let read_in = started.elapsed() - listed;
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut total = 0usize;
     for read in reads {
@@ -115,6 +118,13 @@ pub async fn sync(connection: &Connection, dest: &Path) -> Result<usize> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::rename(&staging, dest)?;
+    tracing::info!(
+        files = files.len(),
+        listed_ms = u64::try_from(listed.as_millis()).unwrap_or(u64::MAX),
+        read_ms = u64::try_from(read_in.as_millis()).unwrap_or(u64::MAX),
+        total_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "served skills synced"
+    );
     Ok(files.len())
 }
 

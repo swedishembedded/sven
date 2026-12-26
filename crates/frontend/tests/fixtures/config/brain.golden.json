@@ -137,7 +137,8 @@
       }
     },
     "skills": {
-      "disclosure": "deferred"
+      "disclosure": "deferred",
+      "served_reuse_secs": 300
     },
     "subagents": {
       "disclosure": "deferred"

@@ -54,6 +54,9 @@ pub(super) struct SessionContext {
     pub(super) document_budget: Arc<sven_tool_api::document_budget::DocumentBudget>,
     /// The memory stores of every session here, each home's opened once.
     pub(super) memory_stores: sven_bootstrap::memory_stores::MemoryStores,
+    /// The signed-in server's skills, read once for every session here
+    /// within the configured window (`skills.served_reuse_secs`).
+    pub(super) served_skills: Option<sven_mcp_client::served_cache::ServedSkills>,
     /// The conversations' journals, kept with the server.
     pub(super) journals: super::journals::SharedJournals,
     /// The revision each conversation's loop holds, shared with the fronts.

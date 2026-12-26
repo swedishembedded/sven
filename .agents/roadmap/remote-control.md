@@ -46,6 +46,15 @@ writer, read by `sven rc show [--follow]`.
   discovered; a skill the `connectors` server serves after the session
   opened is not named until the session's skills are refreshed.
 
+- The first session a host opens reads every skill file the server offers
+  before its first request (`skills_load`: 39 files, 2.7 s in a real
+  capture, with the same time at 8 and at 40 reads in flight, so the server
+  answers them one after another). Later sessions of the host reuse them
+  (`skills.served_reuse_secs`); the first, and the first after a host
+  restart, still pays. It ends when the server lists a skill's revision
+  with the listing, or reads a skill's files in one request; sven would then
+  read only what changed.
+
 - Replicas that write: a person's message added offline and merged, which
   needs the server to authorize each update before the document can be the
   record itself.

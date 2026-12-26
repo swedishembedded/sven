@@ -136,6 +136,9 @@ pub struct SvenAcpAgent {
     approval: ApprovalMode,
     /// The memory stores every session of this server shares.
     memory_stores: MemoryStores,
+    /// The signed-in server's skills, read once for every session of this
+    /// server within `skills.served_reuse_secs`.
+    served_skills: Option<sven_mcp_client::served_cache::ServedSkills>,
     /// Where each session's journal is kept, named by its session id; `None`
     /// keeps none.
     journal_root: Option<std::path::PathBuf>,
@@ -143,6 +146,9 @@ pub struct SvenAcpAgent {
 
 impl SvenAcpAgent {
     pub fn new(config: Arc<Config>, conn_tx: mpsc::UnboundedSender<ConnMessage>) -> Self {
+        let served_skills = sven_bootstrap::connectors::served_skills(Duration::from_secs(
+            config.skills.served_reuse_secs,
+        ));
         Self {
             config,
             sessions: RefCell::new(HashMap::new()),
@@ -150,6 +156,7 @@ impl SvenAcpAgent {
             permission_timeout: DEFAULT_PERMISSION_TIMEOUT,
             approval: ApprovalMode::Auto,
             memory_stores: MemoryStores::default(),
+            served_skills,
             journal_root: None,
         }
     }
@@ -194,6 +201,7 @@ impl SvenAcpAgent {
         let mut runtime = RuntimeContext::auto_detect();
         runtime.project_root = Some(cwd.to_path_buf());
         runtime.memory_stores = self.memory_stores.clone();
+        runtime.served_skills.clone_from(&self.served_skills);
         runtime.trace = trace;
         let mut options = SessionOptions::new(Arc::clone(&self.config), runtime, event_tx);
         options.journal = self

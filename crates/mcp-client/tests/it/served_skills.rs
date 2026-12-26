@@ -14,6 +14,7 @@
 //! sending an email to info@swedishembedded.com.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -25,8 +26,11 @@ use tokio::sync::mpsc;
 use super::rpc::{rpc_body, rpc_reply};
 
 /// A server over plain HTTP whose resources are `offered` (uri to text), and
-/// the URL of its MCP endpoint.
-fn serve(offered: Arc<Mutex<Vec<(String, String)>>>) -> (Server, String) {
+/// the URL of its MCP endpoint. `reads` counts the files it is asked for.
+pub(super) fn serve(
+    offered: Arc<Mutex<Vec<(String, String)>>>,
+    reads: Arc<AtomicUsize>,
+) -> (Server, String) {
     let server = Server::start(move |http| {
         let request = rpc_body(http);
         let offered = offered.lock().unwrap().clone();
@@ -41,6 +45,7 @@ fn serve(offered: Arc<Mutex<Vec<(String, String)>>>) -> (Server, String) {
                 "uri": uri, "name": uri, "mimeType": "text/markdown",
             })).collect::<Vec<_>>() })),
             "resources/read" => {
+                reads.fetch_add(1, Ordering::SeqCst);
                 let uri = request["params"]["uri"].as_str().unwrap_or_default();
                 offered.iter().find(|(u, _)| u == uri).map(|(u, text)| {
                     json!({
@@ -64,7 +69,7 @@ async fn a_servers_skills_are_written_as_skill_directories_and_replaced_on_the_n
         ("skill://../escape/SKILL.md".to_string(), "never written".to_string()),
         ("file:///etc/passwd".to_string(), "not a skill".to_string()),
     ]));
-    let (_server, url) = serve(Arc::clone(&offered));
+    let (_server, url) = serve(Arc::clone(&offered), Arc::default());
     let home = tempfile::tempdir().unwrap();
     let (events, _) = mpsc::channel(64);
     let config = McpServerConfig {

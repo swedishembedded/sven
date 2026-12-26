@@ -116,7 +116,8 @@
     },
     "providers": {},
     "skills": {
-      "disclosure": "full"
+      "disclosure": "full",
+      "served_reuse_secs": 300
     },
     "subagents": {
       "disclosure": "deferred"

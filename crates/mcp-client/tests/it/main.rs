@@ -16,6 +16,7 @@ mod local_connect;
 mod observers;
 mod rpc;
 mod served_skills;
+mod served_skills_reuse;
 mod sign_in;
 mod slow_startup;
 mod spawn_restriction;

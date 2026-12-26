@@ -101,6 +101,10 @@ pub struct RuntimeContext {
     /// a clone of this context: a host that opens many sessions opens each
     /// home's store once ([`crate::memory_stores`]).
     pub memory_stores: crate::memory_stores::MemoryStores,
+    /// The signed-in server's skills as this host keeps them, shared by every
+    /// session built on a clone of this context. `None` reads them for the
+    /// session alone, as a one-shot run does.
+    pub served_skills: Option<sven_mcp_client::served_cache::ServedSkills>,
     /// Where tools publish files they wrote as files of the conversation, in
     /// a session of a service that keeps them (`sven rc`).
     pub conversation_files: Option<sven_tool_api::files::ConversationFiles>,
@@ -206,6 +210,7 @@ impl RuntimeContext {
             scratch_dir: None,
             memory_home: sven_roots::home_dir(),
             memory_stores: crate::memory_stores::MemoryStores::default(),
+            served_skills: None,
             conversation_files: None,
             preferred_ocr_model: None,
             mentioned_tools: None,

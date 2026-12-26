@@ -165,6 +165,14 @@ project or the home directory) or `Served` (added by the host with
 `add_served_skills`). It is the origin of the copy that won precedence, and
 commands carry one too.
 
+A host that opens many sessions (`sven rc`, `sven acp serve`) owns one
+`ServedSkills` (`sven-mcp-client`) and hands it to every session. It reads the
+server's `skill://` files into the served directory once, reuses them for
+`skills.served_reuse_secs`, and holds a lock across the read so sessions that
+start together share it and never replace the directory at once. A read that
+failed is not kept. The `skills_load` stage of a turn is the time a session
+spent here ([telemetry](../reference/telemetry.md#stages-of-a-turn)).
+
 `SvenSkillMeta` carries availability guards (`requires_bins`, `requires_env`),
 the `always` and `user_invocable_only` flags, and the optional `activation`
 block described in [instruction-disclosure.md](instruction-disclosure.md).

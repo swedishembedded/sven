@@ -224,6 +224,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         restrict_remote_session(&mut config);
     }
     use_server_services(&mut config, &options.login);
+    let served_reuse = Duration::from_secs(config.skills.served_reuse_secs);
     let context = Arc::new(SessionContext {
         config: Arc::new(config),
         working_dir: options.working_dir,
@@ -244,6 +245,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         subagent_slots: Arc::default(),
         document_budget: Arc::default(),
         memory_stores: Default::default(),
+        served_skills: sven_bootstrap::connectors::served_skills(served_reuse),
         journals,
         loop_revisions: Arc::clone(&taps.loop_revisions),
     });
@@ -1016,8 +1018,8 @@ mod tests {
     }
     use sven_control::{HistoryEntry, HistoryRole};
     use sven_model_drivers::ModelConfig;
-    use sven_tool_api::Permission;
     use sven_test_support::http::{Response, Server};
+    use sven_tool_api::Permission;
 
     /// A host searches through the server it signed in to, with its key:
     /// the server runs the search and bills that account.
@@ -1174,6 +1176,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            served_skills: None,
             journals: super::journals::offline(dir.join("kept").join("journal")),
             loop_revisions: Arc::default(),
         });
@@ -1800,6 +1803,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            served_skills: None,
             journals: super::journals::offline(dir.path().join("kept").join("journal")),
             loop_revisions: Arc::default(),
         });
@@ -1858,6 +1862,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            served_skills: None,
             journals: super::journals::offline(dir.path().join("kept").join("journal")),
             loop_revisions: Arc::default(),
         });
@@ -1916,6 +1921,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            served_skills: None,
             journals: super::journals::offline(dir.path().join("kept").join("journal")),
             loop_revisions: Arc::default(),
         });
@@ -1969,6 +1975,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            served_skills: None,
             journals: super::journals::offline(dir.path().join("kept").join("journal")),
             loop_revisions: Arc::default(),
         });
@@ -2080,6 +2087,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            served_skills: None,
             journals: super::journals::offline(dir.join("kept").join("journal")),
             loop_revisions: Arc::default(),
         })
@@ -3053,5 +3061,6 @@ responses:
     mod loop_commands;
     mod loop_person;
     mod model_free;
+    mod served_skills;
     mod start_stages;
 }

@@ -152,6 +152,10 @@ impl SessionActor {
         runtime.document_budget = Some(Arc::clone(&self.context.document_budget));
         // Its memory store is the host's, opened once for all of them.
         runtime.memory_stores = self.context.memory_stores.clone();
+        // Its skills from the server are the host's, read once for all of them.
+        runtime
+            .served_skills
+            .clone_from(&self.context.served_skills);
         let mut options = SessionOptions::new(
             attachments::for_session(&config, self.id, &dir),
             runtime,

@@ -347,7 +347,18 @@ pub fn served_skills_dir() -> Option<std::path::PathBuf> {
     sven_roots::data_dir().map(|dir| dir.join("sven").join("served-skills").join(SERVER))
 }
 
-/// Fetches the skills the signed-in server offers and adds them to `skills`
+/// The signed-in server's skills as `reuse` keeps them: for a host that opens
+/// many sessions, one object for all of them ([`sven_mcp_client::served_cache::ServedSkills`]).
+/// `None` when there is no data directory to keep them in.
+#[must_use]
+pub fn served_skills(
+    reuse: std::time::Duration,
+) -> Option<sven_mcp_client::served_cache::ServedSkills> {
+    served_skills_dir().map(|dir| sven_mcp_client::served_cache::ServedSkills::new(dir, reuse))
+}
+
+/// Fetches the skills the signed-in server offers (unless `served` holds
+/// them from a recent session) and adds them to `skills`
 /// at the lowest precedence. Only that server's: a skill puts instructions
 /// in front of the agent, so one offered by any other configured server is
 /// never taken. Best effort: a server without skills, or one that cannot be
@@ -355,10 +366,8 @@ pub fn served_skills_dir() -> Option<std::path::PathBuf> {
 async fn add_served_skills(
     manager: &sven_mcp_client::McpManager,
     skills: &sven_workspace::SharedSkills,
+    served: &sven_mcp_client::served_cache::ServedSkills,
 ) {
-    let Some(dir) = served_skills_dir() else {
-        return;
-    };
     if !manager
         .server_statuses()
         .await
@@ -367,26 +376,27 @@ async fn add_served_skills(
     {
         return;
     }
-    match manager.sync_served_skills(SERVER, &dir).await {
+    match served.ensure(manager, SERVER).await {
         Ok(0) => {}
         Ok(count) => {
             tracing::info!(count, "skill files offered by the signed-in server");
-            sven_workspace::add_served_skills(skills, &dir, "served");
+            sven_workspace::add_served_skills(skills, served.dir(), "served");
         }
         Err(e) => tracing::debug!("no skills from the signed-in server: {e:#}"),
     }
 }
 
-/// The skills a session ends up with: the signed-in server's added when
-/// `add_served` (a rebuilt session keeps those it already has), then only
-/// those of the origins `config` allows, the server's included.
+/// The skills a session ends up with: the signed-in server's added from
+/// `served`, then only
+/// those of the origins `config` allows, the server's included. A rebuilt
+/// session passes no `served`: it keeps the skills it already has.
 pub async fn settle_skills(
     manager: &sven_mcp_client::McpManager,
     (skills, config): (&sven_workspace::SharedSkills, &crate::config::SkillsConfig),
-    add_served: bool,
+    served: Option<&sven_mcp_client::served_cache::ServedSkills>,
 ) {
-    if add_served {
-        add_served_skills(manager, skills).await;
+    if let Some(served) = served {
+        add_served_skills(manager, skills, served).await;
     }
     if let Some(allowed) = &config.origins {
         sven_workspace::retain_skill_origins(skills, allowed);

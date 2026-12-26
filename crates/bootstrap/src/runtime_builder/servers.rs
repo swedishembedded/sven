@@ -55,8 +55,17 @@ impl RuntimeBuilder {
         })
         .await?;
         let span = self.runtime_ctx.trace.open(Stage::SkillsLoad);
+        // A rebuilt session keeps the skills it already has.
+        let served = (!reused_mcp)
+            .then(|| {
+                self.runtime_ctx
+                    .served_skills
+                    .clone()
+                    .or_else(|| crate::connectors::served_skills(std::time::Duration::ZERO))
+            })
+            .flatten();
         let skills = (&self.runtime_ctx.skills, &self.config.skills);
-        crate::connectors::settle_skills(&manager, skills, !reused_mcp).await;
+        crate::connectors::settle_skills(&manager, skills, served.as_ref()).await;
         span.finish(Outcome::Ok);
         Ok((manager, events))
     }

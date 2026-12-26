@@ -241,7 +241,8 @@
       "disclosure": "full",
       "origins": [
         "project"
-      ]
+      ],
+      "served_reuse_secs": 300
     },
     "subagents": {
       "disclosure": "full"

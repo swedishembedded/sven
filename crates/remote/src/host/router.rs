@@ -609,6 +609,7 @@ mod tests {
             subagent_slots: Arc::default(),
             document_budget: Arc::default(),
             memory_stores: Default::default(),
+            served_skills: None,
             journals: super::super::journals::offline(dir.path().join("kept").join("journal")),
             loop_revisions: Arc::default(),
         });

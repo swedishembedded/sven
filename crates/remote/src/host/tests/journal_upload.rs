@@ -189,6 +189,7 @@ async fn a_turns_entries_reach_the_server_before_its_end_and_a_relayed_message_i
         subagent_slots: Arc::default(),
         document_budget: Arc::default(),
         memory_stores: Default::default(),
+        served_skills: None,
         journals,
         loop_revisions: Arc::default(),
     });
