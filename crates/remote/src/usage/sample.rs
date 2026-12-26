@@ -122,33 +122,6 @@ pub(super) fn millicores(before: CpuTimes, after: CpuReading) -> u64 {
     u64::try_from(in_use.min(capacity)).unwrap_or(u64::MAX)
 }
 
-/// Storage in use and the size of the filesystem `path` is on.
-pub(super) fn disk(path: &Path) -> anyhow::Result<(u64, u64)> {
-    use std::os::unix::ffi::OsStrExt as _;
-    let path =
-        std::ffi::CString::new(path.as_os_str().as_bytes()).context("a path with a NUL in it")?;
-    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
-    // SAFETY: `path` is a NUL-terminated string that outlives the call, and
-    // `stat` is writable memory of the size the call fills.
-    let status = unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) };
-    if status != 0 {
-        return Err(std::io::Error::last_os_error()).context("statvfs of the working directory");
-    }
-    // SAFETY: the call succeeded, so it filled the structure.
-    let stat = unsafe { stat.assume_init() };
-    // The field widths differ between targets.
-    #[allow(clippy::unnecessary_cast)]
-    let (blocks, free, unit) = (
-        stat.f_blocks as u64,
-        stat.f_bfree as u64,
-        stat.f_frsize as u64,
-    );
-    Ok((
-        blocks.saturating_sub(free).saturating_mul(unit),
-        blocks.saturating_mul(unit),
-    ))
-}
-
 /// Reads the machine's load, remembering the CPU counters so each report
 /// averages over the time since the one before.
 pub(crate) struct Sampler {
@@ -191,7 +164,8 @@ impl Sampler {
         };
         let cpu = parse_cpu(&read("stat")?)?;
         let memory = parse_memory(&read("meminfo")?)?;
-        let (disk_used_bytes, disk_capacity_bytes) = disk(&self.working_dir)?;
+        let disk = sven_roots::disk_space(&self.working_dir)
+            .context("the storage of the working directory")?;
         let previous = self.previous.replace(cpu.times);
         let previous = previous.context("no earlier CPU reading to average from yet")?;
         let cpu_millicores = millicores(previous, cpu);
@@ -200,8 +174,8 @@ impl Sampler {
             cpu_capacity_millicores: cpu.online_cores * 1000,
             memory_bytes: memory.used,
             memory_capacity_bytes: memory.total,
-            disk_used_bytes,
-            disk_capacity_bytes,
+            disk_used_bytes: disk.total.saturating_sub(disk.free),
+            disk_capacity_bytes: disk.total,
         })
     }
 }
@@ -292,14 +266,6 @@ mod tests {
         assert_eq!(memory.used, 6_000_000 * 1024);
         assert!(parse_memory("MemTotal: 1 kB\n").is_err());
         assert!(parse_memory("MemTotal: x kB\nMemAvailable: 1 kB\n").is_err());
-    }
-
-    #[test]
-    fn storage_is_that_of_the_filesystem_the_directory_is_on() {
-        let dir = tempfile::tempdir().unwrap();
-        let (used, capacity) = disk(dir.path()).unwrap();
-        assert!(capacity > 0 && used <= capacity, "{used} of {capacity}");
-        assert!(disk(&dir.path().join("missing")).is_err());
     }
 
     #[test]
