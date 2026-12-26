@@ -154,7 +154,7 @@ where
     SseStream::from_bytes_stream(stream).boxed()
 }
 
-fn is_event_too_large_error(error: &SseError) -> bool {
+pub(crate) fn is_event_too_large_error(error: &SseError) -> bool {
     matches!(
         error,
         SseError::Body(error)

@@ -46,3 +46,8 @@ tower-service = "0.3"
 [[test]]
 name    = "conformance"
 harness = false
+
+# Its own main for the same reason.
+[[test]]
+name    = "answer_limit"
+harness = false

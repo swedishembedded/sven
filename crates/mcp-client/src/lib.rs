@@ -38,6 +38,7 @@ pub mod manager;
 pub mod package;
 pub mod served_cache;
 pub mod served_skills;
+mod stdio;
 
 // ── Public re-exports ─────────────────────────────────────────────────────────
 

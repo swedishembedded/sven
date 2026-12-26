@@ -19,7 +19,7 @@ use tracing::debug;
 
 use super::common::client_side_sse::{
     DEFAULT_MAX_SSE_EVENT_SIZE, ExponentialBackoff, ReconnectErrorDisposition, SseRetryPolicy,
-    SseStreamReconnect,
+    SseStreamReconnect, is_event_too_large_error,
 };
 use crate::{
     RoleClient,
@@ -1835,11 +1835,21 @@ impl<C: StreamableHttpClient> Worker for StreamableHttpClientWorker<C> {
                             .remove(&request_id)
                             .is_some_and(|registration| registration.token().is_cancelled());
                         if pending_stream_response_ids.remove(&request_id) && !cancelled {
+                            let why = match &result {
+                                // Not `transport_closed`, which is told
+                                // without its message.
+                                Err(StreamableHttpError::Sse(error))
+                                    if is_event_too_large_error(error) =>
+                                {
+                                    ErrorData::internal_error(error.to_string(), None)
+                                }
+                                _ => ErrorData::transport_closed(
+                                    "streamable HTTP response stream closed before its final response",
+                                ),
+                            };
                             context
                                 .send_to_handler(ServerJsonRpcMessage::error(
-                                    ErrorData::transport_closed(
-                                        "streamable HTTP response stream closed before its final response",
-                                    ),
+                                    why,
                                     Some(request_id),
                                 ))
                                 .await?;

@@ -277,11 +277,6 @@ impl McpManager {
             .health
             .status = ServerStatus::Connecting;
 
-        let timeout = Duration::from_secs(if cfg.timeout_secs == 0 {
-            30
-        } else {
-            cfg.timeout_secs
-        });
         let (endpoint, signed_in) = match &cfg.transport {
             McpTransport::Stdio { command, args } => (
                 Endpoint::Stdio {
@@ -349,7 +344,7 @@ impl McpManager {
             }
         };
 
-        let opened = Connection::open(name, endpoint, timeout, self.changed_tx.clone()).await;
+        let opened = Connection::open(name, endpoint, cfg.limits(), self.changed_tx.clone()).await;
         let result = match opened {
             Ok(connection) => {
                 let tools = connection.list_tools().await.unwrap_or_else(|e| {
@@ -777,7 +772,7 @@ fn config_changed(old: &McpServerConfig, new: &McpServerConfig) -> bool {
     if old.enabled != new.enabled {
         return true;
     }
-    if old.timeout_secs != new.timeout_secs {
+    if old.timeout_secs != new.timeout_secs || old.max_answer_mb != new.max_answer_mb {
         return true;
     }
     if old.env != new.env || old.tools != new.tools {

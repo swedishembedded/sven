@@ -62,6 +62,23 @@ fn http_status_error(status: StatusCode, headers: &HeaderMap) -> Option<HttpStat
     Some(HttpStatusError::new(status.as_u16(), retry_after))
 }
 
+/// The body of `response`, which may be `max_size` bytes, as one SSE event may.
+async fn bounded_body(
+    mut response: reqwest::Response,
+    max_size: usize,
+) -> Result<Vec<u8>, StreamableHttpError<reqwest::Error>> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if body.len().saturating_add(chunk.len()) > max_size {
+            return Err(StreamableHttpError::UnexpectedServerResponse(Cow::Owned(
+                format!("JSON response exceeded the maximum size of {max_size} bytes"),
+            )));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 impl StreamableHttpClient for reqwest::Client {
     type Error = reqwest::Error;
 
@@ -357,7 +374,7 @@ impl StreamableHttpClient for reqwest::Client {
                 // reply. Treat an unusable JSON body as Accepted. A request
                 // still needs a reply; the same body is an error so the worker
                 // does not wait on SSE forever.
-                let body = response.bytes().await?;
+                let body = bounded_body(response, max_sse_event_size).await?;
                 match serde_json::from_slice::<ServerJsonRpcMessage>(&body) {
                     Ok(parsed) => Ok(StreamableHttpPostResponse::Json(parsed, session_id)),
                     Err(e)

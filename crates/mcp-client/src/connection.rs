@@ -27,6 +27,7 @@
 //! nothing has both lists fetched again every [`RELIST_EVERY`].
 
 use std::collections::HashMap;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,10 +41,12 @@ use rmcp::transport::auth::AuthClient;
 use rmcp::transport::streamable_http_client::{
     AuthRequiredError, StreamableHttpClientTransport, StreamableHttpClientTransportConfig,
 };
-use rmcp::transport::TokioChildProcess;
 use rmcp::{ClientHandler, ClientLifecycleMode, ClientServiceExt, Peer, RoleClient};
 use tokio::sync::mpsc;
 use tracing::debug;
+
+use crate::config::Limits;
+use crate::stdio::StdioServer;
 
 /// How often a server that offers no listen stream is listed again.
 pub const RELIST_EVERY: Duration = Duration::from_secs(10 * 60);
@@ -236,13 +239,19 @@ fn lifecycle() -> ClientLifecycleMode {
 
 impl Connection {
     /// Connect to the server named `server` and finish the protocol startup,
-    /// within `timeout`. Its `list_changed` notifications go to `changed`.
-    pub async fn open(
+    /// within the timeout of `limits`. Its `list_changed` notifications go to `changed`.
+    /// Over either transport an answer longer than `limits` allow fails its
+    /// request at once.
+    pub(crate) async fn open(
         server: &str,
         endpoint: Endpoint<'_>,
-        timeout: Duration,
+        limits: Limits,
         changed: mpsc::Sender<(String, ListChanged)>,
     ) -> Result<Self> {
+        let Limits {
+            timeout,
+            answer: most,
+        } = limits;
         let handler = handler_for(server, &changed);
         let service = match endpoint {
             Endpoint::Stdio {
@@ -254,7 +263,7 @@ impl Connection {
                 let first = within(
                     timeout,
                     handler.clone().serve_with_lifecycle(
-                        spawn(server, command, args, env, restrict)?,
+                        spawn(server, command, args, env, restrict, most)?,
                         lifecycle(),
                     ),
                 )
@@ -266,7 +275,7 @@ impl Connection {
                         within(
                             timeout,
                             handler.serve_with_lifecycle(
-                                spawn(server, command, args, env, restrict)?,
+                                spawn(server, command, args, env, restrict, most)?,
                                 ClientLifecycleMode::Initialize,
                             ),
                         )
@@ -281,7 +290,8 @@ impl Connection {
                 auth,
                 exchange,
             } => {
-                let config = http_config(url, headers)?;
+                let mut config = http_config(url, headers)?;
+                config.max_sse_event_size = most;
                 let serve = |mode: ClientLifecycleMode| {
                     serve_http(
                         handler.clone(),
@@ -505,9 +515,13 @@ fn spawn(
     args: &[String],
     env: &HashMap<String, String>,
     restrict: Option<&crate::config::SpawnRestriction>,
-) -> Result<TokioChildProcess> {
+    most: usize,
+) -> Result<StdioServer> {
     let mut cmd = tokio::process::Command::new(command);
     cmd.args(args).env_clear().kill_on_drop(true);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(path) = std::env::var_os("PATH") {
         cmd.env("PATH", path);
     }
@@ -516,11 +530,10 @@ fn spawn(
         (restrict.0)(cmd.as_std_mut())
             .map_err(|e| anyhow!("MCP server {server} cannot be confined: {e}"))?;
     }
-    let (process, stderr) = TokioChildProcess::builder(cmd)
-        .stderr(std::process::Stdio::piped())
+    let mut process = cmd
         .spawn()
         .with_context(|| format!("failed to spawn MCP server: {command}"))?;
-    if let Some(stderr) = stderr {
+    if let Some(stderr) = process.stderr.take() {
         let server = server.to_string();
         tokio::spawn(async move {
             use tokio::io::AsyncBufReadExt;
@@ -530,7 +543,12 @@ fn spawn(
             }
         });
     }
-    Ok(process)
+    let refusal = format!(
+        "the answer is longer than the {} MiB that MCP server `{server}` may answer with \
+         (mcp_servers.{server}.max_answer_mb)",
+        most / (1024 * 1024)
+    );
+    Ok(StdioServer::new(process, most, refusal)?)
 }
 
 fn http_config(

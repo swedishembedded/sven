@@ -13,6 +13,7 @@
 //! info@swedishembedded.com.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -134,6 +135,15 @@ fn default_mcp_timeout() -> u64 {
     30
 }
 
+/// The most one message may be, unless configured. It is one line (or one
+/// event, or one HTTP body) and is in memory whole, two or three times while
+/// it is parsed. 128 MiB is a 96 MB file as base64, or a day of logs: past
+/// anything a tool has reason to answer with, and still under half a GiB of
+/// a computer that runs several servers.
+fn default_max_answer_mb() -> u64 {
+    128
+}
+
 /// What sven may do with one of a server's tools without asking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -246,6 +256,10 @@ pub struct McpServerConfig {
     /// Request timeout in seconds.
     #[serde(default = "default_mcp_timeout")]
     pub timeout_secs: u64,
+    /// The longest one answer of the server may be, in MiB; `0` is the
+    /// default. A longer one fails its call at once and names this limit.
+    #[serde(default = "default_max_answer_mb")]
+    pub max_answer_mb: u64,
     /// What sven may do with each tool without asking ([`tool_policy`]).
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub tools: HashMap<String, McpToolPolicy>,
@@ -300,6 +314,15 @@ pub struct McpServerConfig {
     pub states_approvals: bool,
 }
 
+/// What bounds one request to a server.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    /// The longest it may take.
+    pub(crate) timeout: Duration,
+    /// The most bytes the message that answers it may be.
+    pub(crate) answer: usize,
+}
+
 impl McpServerConfig {
     /// What sven may do with `tool` without asking: the configured policy
     /// ([`tool_policy`]) where there is one, else what the signed-in
@@ -317,6 +340,18 @@ impl McpServerConfig {
             .and_then(|a| a.destructive_hint)
             .unwrap_or(false);
         tool_policy(&self.tools, &tool.name, destructive)
+    }
+
+    /// What bounds each request to this server.
+    pub(crate) fn limits(&self) -> Limits {
+        let or = |set: u64, default: u64| if set == 0 { default } else { set };
+        let most = or(self.max_answer_mb, default_max_answer_mb()).saturating_mul(1024 * 1024);
+        Limits {
+            timeout: Duration::from_secs(or(self.timeout_secs, default_mcp_timeout())),
+            // No buffer is longer than half the address space.
+            answer: usize::try_from(most)
+                .map_or(isize::MAX as usize, |n| n.min(isize::MAX as usize)),
+        }
     }
 
     /// A Streamable HTTP server at `url` that takes `token` as a bearer
@@ -358,6 +393,7 @@ impl Default for McpServerConfig {
             env: HashMap::new(),
             oauth: None,
             timeout_secs: default_mcp_timeout(),
+            max_answer_mb: default_max_answer_mb(),
             tools: HashMap::new(),
             token_exchange: None,
             request_meta: serde_json::Map::new(),

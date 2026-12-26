@@ -362,8 +362,9 @@ debug    = "line-tables-only"
 inherits      = "dev"
 debug         = 0
 
-# rmcp 3.8.0 with one fix (third_party/rmcp/PATCHED.md): a result carrying
-# only `_meta`, which servers stamp on every result, is not a tool result.
-# Remove once a release carries the fix.
+# rmcp 3.8.0 with two fixes (third_party/rmcp/PATCHED.md): a result carrying
+# only `_meta`, which servers stamp on every result, is not a tool result; and
+# an HTTP answer has one limit, which the error of its call names.
+# Remove once a release carries them.
 [patch.crates-io]
 rmcp = { path = "third_party/rmcp" }

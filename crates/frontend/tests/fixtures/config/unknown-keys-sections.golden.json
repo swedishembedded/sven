@@ -95,6 +95,7 @@
         "env": {
           "ANY_NAME": "x"
         },
+        "max_answer_mb": 128,
         "oauth": {},
         "timeout_secs": 30,
         "tools": {

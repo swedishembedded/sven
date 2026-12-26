@@ -116,6 +116,7 @@
         "env": {
           "TOKEN": "value"
         },
+        "max_answer_mb": 128,
         "oauth": {
           "callback_port": 5598,
           "client_id": "id",
