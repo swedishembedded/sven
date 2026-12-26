@@ -129,6 +129,39 @@ the host's own and sends none; the context identifies and never authorizes.
 The model requests of a traced turn carry it as HTTP headers and its
 sub-agents get it in their prompt (`docs/reference/acp.md`, "Trace context").
 
+### Stages of a turn
+
+Each finished stage of a traced turn is one `tracing` event on the
+`sven::trace` target (fields `trace_id`, `span_id`, `parent_span_id`, `stage`,
+`start_unix_ms`, `duration_ms`, `outcome`) and one record in the session's
+bounded log. Every stage is a child span of its turn; `stage` is one of a
+fixed set, so a record never holds a prompt, a path or any content. The stages
+run one after the other, in the order below, so their durations sum to no more
+than the turn's (a compaction inside `prompt_build` is the one nesting: its
+`model_request` lies within it).
+
+| `stage` | what it times | how often |
+|---|---|---|
+| `turn` | the whole turn, from the input to its answer | every turn |
+| `workspace_prepare` | the conversation's directory, scratch space and runtime context | once per session, in its first turn |
+| `model_probe` | asking the model server what it serves | once per session |
+| `mcp_connect` | starting the connections to the configured MCP servers | once per session |
+| `mcp_wait` | waiting for every MCP server to answer (bounded by the session's wait), and for the servers marked required | once per session |
+| `skills_load` | reading the skills the session offers, the signed-in server's included | once per session |
+| `context_build` | wiring the project knowledge the tools search | once per session |
+| `memory_open` | opening the memory store (builds with the `memory` feature) | once per session |
+| `tool_registry` | building the tool registry | once per session |
+| `system_prompt` | composing the system prompt and seeding the conversation | once per session |
+| `kernel_start` | assembling the executors and starting the kernel | once per session |
+| `prompt_build` | building one model request, up to the request itself | every turn, and again for each tool round |
+| `model_request` | one request to the model server, streamed to its end | every model request |
+| `sub_agent` | one run of the `task` tool | per sub-agent |
+| `turn_close` | the last event uploaded and the conversation kept, after the last token | every turn |
+
+A session opens inside its first turn, so the first turn's `turn` record is
+longer than a later one by exactly the once-per-session stages; the gap
+between `turn` and the sum of its stages is what no stage covers.
+
 ### Status
 
 Every batch carries `status`, the host as it is when the batch is sent:

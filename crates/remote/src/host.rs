@@ -22,11 +22,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sven_bootstrap::Config;
-use sven_control::{ControlEvent, HistoryEntry, SessionState};
+use sven_control::{ControlEvent, SessionState};
 use sven_frontend::SessionController;
 use sven_machines::AgentEvent;
 use sven_model::Message;
-use sven_tool_api::Permission;
 use sven_vocab::goal::Goal;
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -66,6 +65,8 @@ mod preview;
 mod questions;
 mod router;
 mod services;
+mod session_command;
+use session_command::SessionCommand;
 mod slash;
 mod steering;
 mod stops;
@@ -276,43 +277,6 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
 /// service), so the first answer can already use them. A server slower than
 /// this still reaches the session once it lists them.
 const MCP_TOOLS_WAIT_MS: u64 = 20_000;
-
-enum SessionCommand {
-    Open {
-        history: Vec<HistoryEntry>,
-        /// The server took turns back: `history` replaces the conversation
-        /// of a session already running, instead of being ignored.
-        replace: bool,
-    },
-    Model(String),
-    Input(answers::Input),
-    /// The server tells the conversation something (`notify`).
-    Notice(sven_vocab::Notice, NoticeTurn),
-    /// Let go of the session to free what it holds: its record is saved and
-    /// the actor ends; the next command for it starts it again from that
-    /// record (`router::release_idle`). Sent only while no turn runs.
-    Release,
-    /// The server's answer to a tool call waiting for permission.
-    Decide {
-        call_id: String,
-        answer: Permission,
-    },
-    /// Stop the answer named (`None`: the turn running, from a server that
-    /// names none).
-    Cancel(Option<String>),
-    /// Stop one tool call of the running turn, by the model's id for it.
-    CancelTool(String),
-    /// The server asks how the session's goal stands.
-    ReportGoal,
-    /// Its conversation was archived or deleted: end it and forget it.
-    Close,
-    /// Facts the server decided, for the conversation's journal.
-    JournalAppend(Vec<sven_journal::Fact>),
-    /// A command for the conversation's loop.
-    Loop(sven_control::loops::LoopCommand),
-    /// The host restarted: resume the loop run it kept for this session.
-    ResumeLoop,
-}
 
 /// What lists the skills the connected server serves a session, as
 /// (command, description). Skills of any other origin are left out: a
@@ -784,6 +748,9 @@ impl SessionActor {
             self.steered().await;
         }
         let stopped = matches!(event, AgentEvent::Aborted { .. });
+        // What follows the last token is a stage of the turn: the final
+        // events reach the server and the conversation is kept.
+        let closing = finished.then(|| self.trace.open(sven_turn::trace::Stage::TurnClose));
         let described = self.describe_call(&event);
         self.upload(event, self.answers.current()).await;
         if let Some(described) = described {
@@ -803,6 +770,9 @@ impl SessionActor {
                 self.work_log.turn_ended(stopped, Instant::now())
             );
             self.answers.ended();
+            if let Some(closing) = closing {
+                closing.finish(sven_turn::trace::Outcome::Ok);
+            }
             self.end_turn_trace(if stopped {
                 sven_turn::trace::Outcome::Cancelled
             } else {
@@ -1044,8 +1014,9 @@ mod tests {
             (true, false)
         );
     }
-    use sven_control::HistoryRole;
+    use sven_control::{HistoryEntry, HistoryRole};
     use sven_model_drivers::ModelConfig;
+    use sven_tool_api::Permission;
     use sven_test_support::http::{Response, Server};
 
     /// A host searches through the server it signed in to, with its key:
@@ -3082,4 +3053,5 @@ responses:
     mod loop_commands;
     mod loop_person;
     mod model_free;
+    mod start_stages;
 }

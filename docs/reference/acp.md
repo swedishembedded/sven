@@ -359,7 +359,7 @@ child of the turn's context in its `_meta["traceparent"]` (and
 and the model requests it makes, join the same trace. Outside a traced turn the
 sub-agent is started without them.
 
-Each finished stage of a turn (`turn`, `model_request`, `sub_agent`) is one `tracing` event
+Each finished stage of a turn (`turn`, `model_request`, `sub_agent` and the stages of opening a session and building a request, listed in `docs/reference/telemetry.md`) is one `tracing` event
 on the `sven::trace` target with the fields `trace_id`, `span_id`,
 `parent_span_id`, `stage`, `start_unix_ms`, `duration_ms` and `outcome`
 (`ok`, `error`, `cancelled`), and one entry in the session's bounded record

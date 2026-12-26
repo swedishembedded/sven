@@ -14,6 +14,7 @@ use std::sync::Arc;
 use sven_frontend::{SessionController, SessionOptions, SessionSpec};
 use sven_model::{CompletionRequest, ModelProvider, ResponseStream};
 use sven_model_drivers::ModelConfig;
+use sven_turn::trace::{Outcome, Stage};
 use sven_vocab::goal::GoalCommand;
 
 use super::conversation_files::ConversationUpload;
@@ -100,6 +101,7 @@ impl SessionActor {
         &mut self,
         model: ModelConfig,
     ) -> anyhow::Result<SessionController> {
+        let preparing = self.trace.open(Stage::WorkspacePrepare);
         let dir = self.conversation_dir()?;
         // The host's configuration, with what its environment lends now.
         let config = self.context.environment.merged(&self.context.config);
@@ -188,6 +190,7 @@ impl SessionActor {
         );
         let spec = SessionSpec::for_mode(sven_vocab::AgentMode::Agent, model);
         let history = std::mem::take(&mut self.history);
+        preparing.finish(Outcome::Ok);
         let (controller, _notices) = SessionController::open(options, spec, history).await?;
         controller.follow_mcp_tools();
         if self.context.hosted {

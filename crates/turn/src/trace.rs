@@ -43,6 +43,43 @@ pub enum Stage {
     ModelRequest,
     /// One sub-agent run by the `task` tool.
     SubAgent,
+    /// Preparing where a session works: its directory, scratch space and
+    /// the runtime context its tools and prompt are built from. Once per
+    /// session, inside its first turn.
+    WorkspacePrepare,
+    /// Asking the model server what it serves, so the first request is
+    /// sized to the real window. Once per session.
+    ModelProbe,
+    /// Starting the connections to the configured MCP servers. Once per
+    /// session.
+    McpConnect,
+    /// Waiting for every MCP server to answer, so the first answer already
+    /// has its tools; bounded by the session's wait. Once per session.
+    McpWait,
+    /// Reading the skills the session offers, the signed-in server's
+    /// included. Once per session.
+    SkillsLoad,
+    /// Opening the memory store the session reads and writes. Once per
+    /// session.
+    MemoryOpen,
+    /// Building the tool registry from the built-in, MCP and extra tools.
+    /// Once per session.
+    ToolRegistry,
+    /// Wiring the session's project knowledge (the chunk index its tools
+    /// search). Once per session.
+    ContextBuild,
+    /// Composing the system prompt and seeding the conversation with it and
+    /// the history kept so far. Once per session.
+    SystemPrompt,
+    /// Assembling the executors and starting the kernel that runs the
+    /// session. Once per session.
+    KernelStart,
+    /// Building one model request: the messages, the tools offered and the
+    /// compaction decision, up to the request itself. Every turn.
+    PromptBuild,
+    /// Finishing a turn once its last token is in: the final events are
+    /// uploaded and the conversation is kept. Every turn.
+    TurnClose,
 }
 
 impl Stage {
@@ -53,6 +90,18 @@ impl Stage {
             Self::Turn => "turn",
             Self::ModelRequest => "model_request",
             Self::SubAgent => "sub_agent",
+            Self::WorkspacePrepare => "workspace_prepare",
+            Self::ModelProbe => "model_probe",
+            Self::McpConnect => "mcp_connect",
+            Self::McpWait => "mcp_wait",
+            Self::SkillsLoad => "skills_load",
+            Self::MemoryOpen => "memory_open",
+            Self::ToolRegistry => "tool_registry",
+            Self::ContextBuild => "context_build",
+            Self::SystemPrompt => "system_prompt",
+            Self::KernelStart => "kernel_start",
+            Self::PromptBuild => "prompt_build",
+            Self::TurnClose => "turn_close",
         }
     }
 }

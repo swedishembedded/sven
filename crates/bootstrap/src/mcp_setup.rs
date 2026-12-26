@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sven_mcp_client::{McpEvent, McpManager};
+use sven_turn::trace::{Outcome, Stage, TurnTrace};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
@@ -29,6 +30,8 @@ pub(crate) struct McpSetup<'a> {
     pub allow_interactive_oauth: bool,
     /// Wait up to this long for every server to answer.
     pub wait_for_tools_ms: Option<u64>,
+    /// The session's trace: the connecting and the waiting are its stages.
+    pub trace: &'a TurnTrace,
 }
 
 /// The manager and its event stream. A reused manager yields a closed
@@ -66,9 +69,12 @@ pub(crate) async fn connect(
                 mcp_event_tx,
                 setup.allow_interactive_oauth,
             );
+            let span = setup.trace.open(Stage::McpConnect);
             mcp_manager.connect_all().await;
             mcp_manager.start_background_tasks();
+            span.finish(Outcome::Ok);
 
+            let span = setup.trace.open(Stage::McpWait);
             let has_enabled_servers = setup.servers.values().any(|c| c.enabled);
             if let Some(timeout_ms) = setup.wait_for_tools_ms {
                 if has_enabled_servers {
@@ -90,7 +96,9 @@ pub(crate) async fn connect(
                     }
                 }
             }
-            require_servers(&mcp_manager, setup.servers).await?;
+            let required = require_servers(&mcp_manager, setup.servers).await;
+            span.finish(Outcome::of(&required));
+            required?;
             Ok((mcp_manager, mcp_event_rx))
         }
     }
@@ -179,20 +187,24 @@ mod tests {
         [("toolkit".to_string(), config)].into_iter().collect()
     }
 
-    fn setup(servers: &HashMap<String, McpServerConfig>) -> McpSetup<'_> {
+    fn setup<'a>(
+        servers: &'a HashMap<String, McpServerConfig>,
+        trace: &'a TurnTrace,
+    ) -> McpSetup<'a> {
         McpSetup {
             shared: None,
             no_builtin_tools: false,
             servers,
             allow_interactive_oauth: false,
             wait_for_tools_ms: None,
+            trace,
         }
     }
 
     #[tokio::test]
     async fn a_session_does_not_start_without_a_required_server() {
         let required = servers(true);
-        let error = connect(setup(&required)).await.err().expect("refused");
+        let error = connect(setup(&required, &TurnTrace::default())).await.err().expect("refused");
         assert!(
             format!("{error:#}").contains("required MCP server `toolkit`"),
             "{error:#}"
@@ -202,6 +214,6 @@ mod tests {
     #[tokio::test]
     async fn a_server_that_is_not_required_never_stops_a_session() {
         let optional = servers(false);
-        assert!(connect(setup(&optional)).await.is_ok());
+        assert!(connect(setup(&optional, &TurnTrace::default())).await.is_ok());
     }
 }

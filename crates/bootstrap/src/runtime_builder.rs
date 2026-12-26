@@ -33,6 +33,7 @@ use sven_model::Message;
 use sven_model_drivers::ModelConfig;
 use sven_tool_api::PermissionRequester;
 use sven_tools_agent::QuestionRequest;
+use sven_turn::trace::{Outcome, Stage};
 use sven_vocab::{AgentMode, ApprovalMode};
 use tokio::sync::mpsc;
 
@@ -131,6 +132,8 @@ pub struct RuntimeBuilder {
         sven_hsm::PermissionPolicy,
     )>,
 }
+
+mod servers;
 
 impl RuntimeBuilder {
     /// Create a builder with the given configuration.
@@ -531,6 +534,7 @@ impl RuntimeBuilder {
         Arc<McpManager>,
         mpsc::Receiver<McpEvent>,
     )> {
+        let trace = self.runtime_ctx.trace.clone();
         let profile = self.config.agent.profile;
         self.builtin_tools = profile.builtin_tools(self.builtin_tools);
         // ── Look up machine ───────────────────────────────────────────────────
@@ -556,29 +560,10 @@ impl RuntimeBuilder {
             .model_cfg_override
             .clone()
             .unwrap_or(self.config.model.clone());
-        // An injected provider (see `with_model_provider`) wins over the
-        // config-constructed one - that is how metering/gateway wrappers get
-        // between the kernel and the model.
-        let model: Arc<dyn sven_model::ModelProvider> = match self.model_provider_override.take() {
-            Some(provider) => provider,
-            None => crate::model_provider::probed(&model_cfg).await?,
-        };
+        let model = self.model_provider(&model_cfg).await?;
 
         // ── MCP setup ────────────────────────────────────────────────────────
-        let reused_mcp = self.shared_mcp_manager.is_some();
-        let (mcp_manager, mcp_event_rx) = crate::mcp_setup::connect(crate::mcp_setup::McpSetup {
-            shared: self.shared_mcp_manager.take(),
-            no_builtin_tools: self.builtin_tools == BuiltinTools::None
-                || profile == crate::RunProfile::Compact,
-            servers: &self.config.mcp_servers,
-            allow_interactive_oauth: self.allow_interactive_oauth,
-            wait_for_tools_ms: self.wait_for_mcp_tools_ms,
-        })
-        .await?;
-        // The server's skills join (once per session), then the configured
-        // origins bind every skill the session holds.
-        let skills = (&self.runtime_ctx.skills, &self.config.skills);
-        crate::connectors::settle_skills(&mcp_manager, skills, !reused_mcp).await;
+        let (mcp_manager, mcp_event_rx) = self.connect_servers().await?;
 
         // ── Build tool registry ───────────────────────────────────────────────
         // Seed the mode lock from the interactive mode so in-session `/mode`
@@ -618,12 +603,22 @@ impl RuntimeBuilder {
         let (question_tx, question_rx) = mpsc::channel::<UserQuestion>(16);
         let (approval_tx, approval_rx) = mpsc::channel::<ApprovalRequest>(16);
         let root = self.runtime_ctx.project_root.as_deref();
+        let span = trace.open(Stage::ContextBuild);
         let context = ContextWiring::for_session(
             &self.config,
             root,
             self.kernel_snapshot.as_ref(),
             &mut self.context_facts,
         );
+        span.finish(Outcome::Ok);
+        #[cfg(feature = "memory")]
+        let memory_store = {
+            let span = trace.open(Stage::MemoryOpen);
+            let store = self.runtime_ctx.memory_store().await;
+            span.finish(Outcome::Ok);
+            store
+        };
+        let registry_span = trace.open(Stage::ToolRegistry);
         let decision_notices = tool_event_tx.clone();
         let integration_providers =
             IntegrationProviders::for_session(crate::registry::SessionIntegrations {
@@ -632,7 +627,7 @@ impl RuntimeBuilder {
                 approval_tx: &approval_tx,
                 config: &self.config,
                 #[cfg(feature = "memory")]
-                memory_store: self.runtime_ctx.memory_store().await,
+                memory_store,
                 near_match: crate::delegation_decision::for_session(&decision, &decision_notices),
                 chunks: context.as_ref().map(ContextWiring::session),
                 connectors: crate::connectors::provider_for(&self.config, &mcp_manager),
@@ -716,6 +711,7 @@ impl RuntimeBuilder {
         if let Some(requester) = self.permission_requester {
             tool_registry.set_permission_requester(requester);
         }
+        registry_span.finish(Outcome::Ok);
 
         let ask_question_available = tool_registry.get("ask_question").is_some();
         let tool_registry = Arc::new(tool_registry);
@@ -741,6 +737,7 @@ impl RuntimeBuilder {
                 self.agent_mode.unwrap_or(AgentMode::Agent),
             );
         }
+        let span = trace.open(Stage::SystemPrompt);
         let (conv_store, call_id_to_thread) = crate::session_start::seed_conversation(
             crate::session_start::ConversationSeed {
                 mode: &self.mode,
@@ -754,6 +751,7 @@ impl RuntimeBuilder {
             &mut runtime,
             &tool_registry,
         );
+        span.finish(Outcome::Ok);
         // Clone for the RuntimeHandle before the store is moved into the
         // ToolExecutor below (frontends reach it for history seeding / resume).
         let conv_store_for_handle = Arc::clone(&conv_store);
@@ -777,6 +775,7 @@ impl RuntimeBuilder {
         let audit_trail = sven_hsm::AuditTrailHandle::new();
 
         // ── Assemble executor ─────────────────────────────────────────────────
+        let kernel_span = trace.open(Stage::KernelStart);
         let cancel_handle = self
             .cancel_handle
             .clone()
@@ -889,6 +888,7 @@ impl RuntimeBuilder {
             approval_rx,
         };
 
+        kernel_span.finish(Outcome::Ok);
         Ok((erased_runtime, handle, channels, mcp_manager, mcp_event_rx))
     }
 

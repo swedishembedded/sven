@@ -76,6 +76,7 @@ use sven_hsm::{Effect, Event, ObservationSink, ToolCallId, UiEvent};
 use sven_kernel::{EffectExecutor, EventSink};
 use sven_model::{Message, ResponseFormat, Role};
 use sven_tool_registry::ToolRegistry;
+use sven_turn::trace::{Outcome, Stage};
 use sven_turn::{to_model_schemas, AbortedError, ModelResolver};
 use sven_vocab::{Notice, TurnRequest};
 use tokio::sync::{mpsc, oneshot, Mutex as TokioMutex};
@@ -262,6 +263,7 @@ impl EffectExecutor for TurnExecutor {
             }
         };
 
+        let building = self.trace.open(Stage::PromptBuild);
         let thread_id = req.thread.clone();
         // A turn a harness asked for is judged by the harness: an empty reply
         // is its to retry or to name, not the executor's to count as a streak
@@ -649,6 +651,7 @@ impl EffectExecutor for TurnExecutor {
             self.machine_ends_turn,
         );
 
+        building.finish(Outcome::Ok);
         let result = tokio::select! {
             biased;
             _ = cancel_rx => {
