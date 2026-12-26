@@ -731,11 +731,13 @@ fn reset_transient_retries(ctx: &mut Context) {
 }
 
 /// The turn asked again after a transient failure, with its backoff, or
-/// `None` once the repeats are spent. The thread already holds everything
+/// `None` once the repeats are spent: the turn ends, and the next one has
+/// repeats of its own. The thread already holds everything
 /// the failed request carried, so the repeat is a continuation.
 fn retry_transient(ctx: &mut Context) -> Option<Effect> {
     let done = transient_retries(ctx);
     if done >= transient_budget(ctx) {
+        reset_transient_retries(ctx);
         return None;
     }
     let first_delay_ms = transient_first_delay_ms(ctx);
@@ -1116,6 +1118,12 @@ mod tests {
         assert!(delays.windows(2).all(|w| w[0] < w[1]), "{delays:?}");
         hsm.dispatch(&transient, &mut ctx);
         assert_eq!(hsm.state(), ReactiveState::Idle);
+
+        // What the last message spent is not the next one's.
+        hsm.dispatch(&Event::user_message("and now?"), &mut ctx);
+        let out = hsm.dispatch(&transient, &mut ctx);
+        assert_eq!(hsm.state(), ReactiveState::Generating);
+        assert_eq!(out.effects.len(), 1, "asked again");
     }
 
     /// The embedding application owns the repeat budget and the pause: a

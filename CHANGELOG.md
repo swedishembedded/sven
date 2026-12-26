@@ -28,6 +28,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   bounded), which the journal keeps in `tool_result` as `entities`; `ResultRecord` gains `entities`.
 - A hosted `sven rc` conversation's prompt carries what the connected MCP servers say about using them, as every other
   session's does. Without it the model never learned what they were for.
+- A message after one whose turn ended in a passing failure of the model's server is asked again as often as any other; it
+  was given up at the first failure.
 - A request that the server refuses after its stream began (`invalid_request_error`, `authentication_error`,
   `permission_error`, `not_found_error`, `insufficient_quota`) ends the turn at once and is no longer sent again.
 - `sven chats export` saves the conversations of this computer as ATIF trajectories, those of an editor included, which
