@@ -34,16 +34,18 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use atif::{CallResult, GateAuthority, GateDecision, GateOutcome, StepMetrics, Trajectory};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use sven_journal::{
     thread_entries, Body, Content, ContextCause, DiagnosticKind, Entry, Kept, Role, WriterKind,
     MAIN_THREAD,
 };
-use sven_model::{ContentPart, Message, ToolContentPart};
+use sven_model::manifest::tool_digest;
+use sven_model::{ContentPart, Message, ToolContentPart, ToolSchema};
 use sven_vocab::{CompactionRecord, Notice, NoticeFrom};
 
 use crate::record_steps::{conversation_steps_located, ConversationFacts};
-use crate::step_request::SYSTEM_PROMPT_KEY;
+use crate::served_prompt::recorded_schema;
+use crate::step_request::{sven_object, SYSTEM_PROMPT_KEY, TOOL_DEFINITIONS_KEY, TOOL_DIGESTS_KEY};
 use crate::trace_images::TrajectoryImage;
 use crate::trace_session::ATIF_SCHEMA_VERSION;
 
@@ -164,6 +166,59 @@ struct Asked {
     model: Option<String>,
     /// The system messages, where they differ from the request before.
     system: Option<Vec<String>>,
+    /// The digests of the tools offered, in order, where they differ from the
+    /// request before, and the definitions no request had before.
+    tools: Option<(Vec<String>, Vec<Value>)>,
+}
+
+impl Asked {
+    /// Adds what changed to `sven`, as a request's own account holds it
+    /// ([`crate::step_request`]).
+    fn file(&self, sven: &mut Map<String, Value>) {
+        if let Some(system) = &self.system {
+            sven.insert(SYSTEM_PROMPT_KEY.into(), json!(system));
+        }
+        let Some((digests, defined)) = &self.tools else {
+            return;
+        };
+        sven.insert(TOOL_DIGESTS_KEY.into(), json!(digests));
+        if !defined.is_empty() {
+            let held = sven
+                .entry(TOOL_DEFINITIONS_KEY)
+                .or_insert_with(|| json!([]));
+            if let Some(held) = held.as_array_mut() {
+                held.extend(defined.iter().cloned());
+            }
+        }
+    }
+}
+
+/// The tools a thread's requests offered.
+#[derive(Default)]
+struct Offered {
+    /// The digests of the last request's, in order.
+    last: Vec<String>,
+    /// Every tool, as first offered, with its digest.
+    all: Vec<(String, ToolSchema)>,
+}
+
+impl Offered {
+    /// Takes the tools of the next request: their digests in order, and the
+    /// definitions not seen before.
+    fn take(&mut self, definitions: Vec<Value>) -> (Vec<String>, Vec<Value>) {
+        let mut fresh = Vec::new();
+        self.last.clear();
+        for definition in definitions {
+            let schema = recorded_schema(&definition);
+            let digest = tool_digest(&schema);
+            if !self.all.iter().any(|(known, _)| *known == digest) {
+                self.all.push((digest.clone(), schema));
+                fresh.push(definition);
+            }
+            self.last.push(digest);
+        }
+        (self.last.clone(), fresh)
+    }
 }
 
 /// The facts of a thread, taken entry by entry.
@@ -180,7 +235,8 @@ struct Facts {
     origins: Vec<(usize, String)>,
     asked: Vec<Asked>,
     system: Option<Vec<String>>,
-    tools: Option<Vec<Value>>,
+    /// None until a request says what it offered.
+    offered: Option<Offered>,
     /// The model the thread's requests ask for, as last said.
     model: Option<String>,
     /// The model in force at each message.
@@ -326,10 +382,16 @@ impl Facts {
                 for text in system {
                     texts.push(self.text(entry, text, kept)?.unwrap_or_else(not_held));
                 }
-                let tools = self.text(entry, tools, kept)?;
-                if let Some(tools) = tools.and_then(|t| serde_json::from_str(&t).ok()) {
-                    self.tools = Some(tools);
-                }
+                let tools: Option<Vec<Value>> = self
+                    .text(entry, tools, kept)?
+                    .and_then(|t| serde_json::from_str(&t).ok());
+                let tools = tools.and_then(|tools| {
+                    let first = self.offered.is_none();
+                    let offered = self.offered.get_or_insert_with(Offered::default);
+                    let before = offered.last.clone();
+                    let sent = offered.take(tools);
+                    (first || sent.0 != before).then_some(sent)
+                });
                 let changed = self.system.as_ref() != Some(&texts);
                 self.model.clone_from(model);
                 // It is about the reply before it.
@@ -338,6 +400,7 @@ impl Facts {
                         at,
                         model: model.clone(),
                         system: changed.then(|| texts.clone()),
+                        tools,
                     });
                 }
                 self.system = Some(texts);
@@ -468,9 +531,11 @@ impl Facts {
             if asked.model.is_some() {
                 step.model_name.clone_from(&asked.model);
             }
-            if let Some(system) = &asked.system {
-                step.metrics.get_or_insert_with(StepMetrics::default).extra =
-                    Some(json!({"sven": {(SYSTEM_PROMPT_KEY): system}}));
+            if asked.system.is_some() || asked.tools.is_some() {
+                let metrics = step.metrics.get_or_insert_with(StepMetrics::default);
+                if let Some(sven) = sven_object(metrics) {
+                    asked.file(sven);
+                }
             }
         }
         let mut gaps: Vec<Gap> = self
@@ -482,7 +547,7 @@ impl Facts {
                 step: step_of.get(at).or(step_of.last()).copied(),
             })
             .collect();
-        if self.tools.is_none() {
+        if self.offered.is_none() {
             gaps.push(Gap {
                 kind: GapKind::NoRequestContext,
                 entry: None,
@@ -491,7 +556,16 @@ impl Facts {
         }
         let mut agent = atif::AgentProfile::new("sven", VERSION_NOT_RECORDED);
         agent.model_name = self.model;
-        agent.tool_definitions = self.tools.filter(|tools| !tools.is_empty());
+        // Every tool the thread had; what each request offered is on its step.
+        agent.tool_definitions = self
+            .offered
+            .map(|offered| {
+                let tools = offered.all.iter();
+                tools
+                    .map(|(_, t)| atif::function_tool(&t.name, &t.description, &t.parameters))
+                    .collect::<Vec<Value>>()
+            })
+            .filter(|tools| !tools.is_empty());
         let mut trajectory = Trajectory::new(ATIF_SCHEMA_VERSION, agent);
         let conversation = entries.first().map(|e| e.conversation.clone());
         trajectory.trajectory_id = conversation.as_ref().map(|id| {

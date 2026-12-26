@@ -167,14 +167,10 @@ impl Rebuilder {
             .into_iter()
             .flatten()
         {
-            let schema = ToolSchema {
-                name: field_text(definition, "name"),
-                description: field_text(definition, "description"),
-                parameters: definition.get("parameters").cloned().unwrap_or(Value::Null),
-                is_mcp: false,
-            };
             self.defined
-                .insert(sven_model::manifest::tool_digest(&schema));
+                .insert(sven_model::manifest::tool_digest(&recorded_schema(
+                    definition,
+                )));
         }
         if let Some(tools) = request.get(TOOL_DIGESTS_KEY) {
             self.tools = Some(
@@ -223,6 +219,16 @@ impl Rebuilder {
             &tools_sha256(tools),
             &history,
         ))
+    }
+}
+
+/// The tool a recorded `definition` (`{name, description, parameters}`) is of.
+pub(crate) fn recorded_schema(definition: &Value) -> ToolSchema {
+    ToolSchema {
+        name: field_text(definition, "name"),
+        description: field_text(definition, "description"),
+        parameters: definition.get("parameters").cloned().unwrap_or(Value::Null),
+        is_mcp: false,
     }
 }
 

@@ -55,6 +55,14 @@ fn result(call_id: &str, output: &str, is_error: bool) -> SessionEvent {
 }
 
 fn asked_with(system: &str) -> SessionEvent {
+    asked_offering(system, &["shell"])
+}
+
+fn definition(name: &str) -> Value {
+    json!({"name": name, "description": format!("Runs {name}."), "parameters": {}})
+}
+
+fn asked_offering(system: &str, tools: &[&str]) -> SessionEvent {
     SessionEvent::TokenUsage {
         input: 0,
         output: 0,
@@ -70,8 +78,8 @@ fn asked_with(system: &str) -> SessionEvent {
             served: Some(ServedPrompt {
                 sha256: "00".into(),
                 system: Some(vec![system.into()]),
-                tools: Some(vec!["d".into()]),
-                tool_definitions: vec![json!({"name": "shell", "parameters": {}})],
+                tools: Some(tools.iter().map(|t| format!("digest of {t}")).collect()),
+                tool_definitions: tools.iter().map(|t| definition(t)).collect(),
             }),
             ..RequestBreakdown::default()
         })),
@@ -169,18 +177,85 @@ fn a_turn_reads_back_as_the_model_saw_it() {
     assert_eq!(observed["content"], "line (cut)", "what the model saw");
     assert_eq!(observed["extra"]["sven"]["raw_output"], long);
     assert_eq!(observed["extra"]["is_error"], true);
+    let mut sent = acted["metrics"]["extra"]["sven"].clone();
+    let digests = sent.as_object_mut().unwrap().remove("tool_digests");
+    assert_eq!(digests.unwrap().as_array().unwrap().len(), 1);
     assert_eq!(
-        acted["metrics"],
-        json!({"extra": {"sven": {"system_prompt": ["be exact"]}}}),
+        sent,
+        json!({"system_prompt": ["be exact"], "tool_definitions": [definition("shell")]})
+    );
+    assert_eq!(
+        acted["metrics"].as_object().unwrap().len(),
+        1,
         "no token count, id or log-probability is made up"
     );
     let agent = &made.trajectory.agent;
     assert_eq!(agent.model_name.as_deref(), Some("m1"));
-    assert_eq!(agent.tool_definitions.as_ref().unwrap()[0]["name"], "shell");
+    assert_eq!(
+        agent.tool_definitions.as_ref().unwrap(),
+        &[atif::function_tool("shell", "Runs shell.", &json!({}))]
+    );
     assert_eq!(made.gaps, []);
 
     let again = recorded.thread("main").unwrap();
     assert_eq!(made.trajectory, again.trajectory, "the same document");
+}
+
+/// Tools join a conversation as the model loads them and leave when a last
+/// request offers none: a step is learned from with the tools it had.
+#[test]
+fn each_step_says_which_tools_it_was_offered() {
+    let recorded = Recorded::new();
+    person(&recorded.journal, "write it down");
+    let call = |id: &str| reply("", "", &[(id, "{}")]);
+    recorded.events([
+        call("a"),
+        asked_offering("s", &["tools"]),
+        result("a", "loaded", false),
+        call("b"),
+        asked_offering("s", &["tools", "write"]),
+        result("b", "written", false),
+        call("c"),
+        asked_offering("s", &["tools", "write"]),
+        result("c", "written", false),
+        reply("", "Done.", &[]),
+        asked_offering("s", &[]),
+        SessionEvent::TurnComplete,
+    ]);
+    let made = recorded.thread("main").unwrap().trajectory;
+    let sent: Vec<Value> = made.steps[1..]
+        .iter()
+        .map(|step| {
+            step.metrics
+                .as_ref()
+                .and_then(|m| m.extra.as_ref())
+                .map_or(Value::Null, |extra| extra["sven"].clone())
+        })
+        .collect();
+    let digests = |step: usize| sent[step]["tool_digests"].as_array().unwrap().clone();
+    assert_eq!(digests(0).len(), 1);
+    assert_eq!(sent[0]["tool_definitions"], json!([definition("tools")]));
+    assert_eq!(
+        digests(1)[0],
+        digests(0)[0],
+        "a digest names one definition"
+    );
+    assert_eq!(digests(1).len(), 2);
+    assert_eq!(sent[1]["tool_definitions"], json!([definition("write")]));
+    assert_eq!(sent[2], Value::Null, "nothing changed");
+    assert_eq!(digests(3), Vec::<Value>::new());
+    assert_eq!(sent[3].get("tool_definitions"), None);
+
+    let all = made.agent.tool_definitions.unwrap();
+    let names: Vec<&str> = all
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["tools", "write"],
+        "every tool it had, as first offered"
+    );
 }
 
 #[test]

@@ -112,7 +112,9 @@ pub fn record_response(
 }
 
 /// The object `extra.sven` of a step's metrics, created when absent.
-fn sven_object(metrics: &mut StepMetrics) -> Option<&mut serde_json::Map<String, Value>> {
+pub fn sven_object(
+    metrics: &mut StepMetrics,
+) -> Option<&mut serde_json::Map<String, Value>> {
     metrics
         .extra
         .get_or_insert_with(|| json!({}))

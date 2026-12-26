@@ -29,7 +29,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - `sven chats export` saves the conversations of this computer as ATIF trajectories, those of an editor included, which
   kept only a journal.
 - `sven rc export` saves the signed-in person's own conversations, wherever they ran, as ATIF trajectories that allow
-  training that person's own models ([guide](docs/guides/remote-control.md#exporting-your-conversations)).
+  training that person's own models ([guide](docs/guides/remote-control.md#exporting-your-conversations)). As in the
+  trajectory of a run, each step says which tools its request offered where that changed.
 - The journal records the system prompt and the tool definitions a thread's requests are sent with (`request_context`),
   where they change, and the images a tool returned, so a conversation can be read back as the model saw it. `sven rc` keeps it with the server as every
   entry.
