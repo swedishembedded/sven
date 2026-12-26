@@ -671,7 +671,10 @@ Exporting your work allows training **your own** models on it: each trajectory
 carries that permission (`extra.sven.usage_record`, scope `tenant_only`, terms
 `self-export-1/<id>`) and where it is from (`extra.sven.origin`). The model was
 reached through the server, so there are no sampled token ids or
-log-probabilities.
+log-probabilities. What the record lacks is under `extra.sven.origin.gaps`, each
+with its `kind`, the `step` it is of and, for a missing content, its `part`: a
+missing `output` is the whole text of a tool result of which the model saw what
+the step shows, and every other part is something the model saw.
 
 Run the command again to go on after an interruption or to take in what is
 new: a conversation is replaced as a whole, and the same conversation gives the

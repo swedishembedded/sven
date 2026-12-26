@@ -16,7 +16,7 @@ use atif::{StepOrigin, TraceStep};
 use serde_json::{json, Value};
 use sven_journal::{read, Body, Content, Journal, JournalReader, Kept, Role, Writer};
 use sven_session_store::journal_trajectory::{
-    thread_trajectory, threads, GapKind, ThreadTrajectory,
+    thread_trajectory, threads, GapKind, GapPart, ThreadTrajectory,
 };
 use sven_vocab::ledger::RequestBreakdown;
 use sven_vocab::served_prompt::ServedPrompt;
@@ -377,7 +377,7 @@ fn what_is_not_there_is_said_where_it_is_missing() {
         .unwrap();
     recorded.events([
         reply("", "", &[("a", "{}")]),
-        asked_with("s"),
+        asked_with(&"rules ".repeat(5_000)),
         SessionEvent::ToolCallFinished {
             call_id: "a".into(),
             tool_name: "screenshot".into(),
@@ -419,18 +419,25 @@ fn what_is_not_there_is_said_where_it_is_missing() {
     })
     .unwrap()
     .unwrap();
-    let gaps: Vec<(GapKind, Option<&str>, Option<u64>)> = absent
+    type Said<'a> = (GapKind, Option<GapPart>, Option<&'a str>, Option<u64>);
+    let gaps: Vec<Said> = absent
         .gaps
         .iter()
-        .map(|g| (g.kind, g.entry.as_deref(), g.step))
+        .map(|g| (g.kind, g.part, g.entry.as_deref(), g.step))
         .collect();
+    let missing = |part, entry, step| {
+        let kind = GapKind::ContentNotReceived;
+        (kind, Some(part), Some(entry), Some(step))
+    };
     assert_eq!(
         gaps,
         [
-            (GapKind::ContentNotReceived, Some("c1#1"), Some(1)),
-            (GapKind::ContentNotReceived, Some("c1#4"), Some(2)),
-            (GapKind::ContentNotReceived, Some("c1#4"), Some(2)),
-            (GapKind::EventsDropped, Some("c1#6"), Some(3)),
+            missing(GapPart::Attachment, "c1#1", 1),
+            // Of the reply it was sent for, not of what came after.
+            missing(GapPart::SystemPrompt, "c1#3", 2),
+            missing(GapPart::Shown, "c1#4", 2),
+            missing(GapPart::Image, "c1#4", 2),
+            (GapKind::EventsDropped, None, Some("c1#6"), Some(3)),
         ]
     );
     let result: Value = serde_json::to_value(&absent.trajectory.steps[1]).unwrap();

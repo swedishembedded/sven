@@ -76,10 +76,38 @@ pub enum GapKind {
     NoRequestContext,
 }
 
+/// What of its entry a missing content is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GapPart {
+    /// The words of a message, or the notes of a compaction.
+    Message,
+    /// A file or picture a message carried.
+    Attachment,
+    /// The reasoning of a reply.
+    Reasoning,
+    /// The arguments of a tool call.
+    Arguments,
+    /// What the model was shown of a tool's result.
+    Shown,
+    /// A picture a tool returned.
+    Image,
+    /// The whole output of a tool, beside what the model was shown of it: the
+    /// conversation is as the model saw it without this.
+    Output,
+    /// The system prompt a request was sent with.
+    SystemPrompt,
+    /// The tools a request offered.
+    Tools,
+}
+
 /// One gap and where it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Gap {
     pub kind: GapKind,
+    /// The content that is missing; none for a gap that is no content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<GapPart>,
     /// The entry it is in, `<conversation>#<seq>`; none for the whole thread.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
@@ -241,8 +269,8 @@ struct Facts {
     model: Option<String>,
     /// The model in force at each message.
     models: Vec<Option<String>>,
-    /// Gaps with the number of messages before them.
-    gaps: Vec<(usize, GapKind, String)>,
+    /// Gaps with the message each is of.
+    gaps: Vec<(usize, GapKind, Option<GapPart>, String)>,
     /// The reply being taken has its first message: its reasoning is placed.
     answered: bool,
 }
@@ -254,10 +282,11 @@ impl Facts {
         self.models.push(self.model.clone());
     }
 
-    /// The text of `content`, or a placeholder and a gap.
+    /// The text of `content`, the `part` of `entry`; without it, a gap.
     fn text(
         &mut self,
         entry: &Entry,
+        part: GapPart,
         content: &Content,
         kept: &mut dyn FnMut(&Content) -> std::io::Result<Kept>,
     ) -> std::io::Result<Option<String>> {
@@ -266,8 +295,13 @@ impl Facts {
             Kept::Damaged { .. } => GapKind::ContentDamaged,
             Kept::Removed { .. } | Kept::Artifact { .. } => GapKind::ContentNotReceived,
         };
+        // What a request was sent with is of the reply before it.
+        let at = match part {
+            GapPart::SystemPrompt | GapPart::Tools => self.messages.len().saturating_sub(1),
+            _ => self.messages.len(),
+        };
         self.gaps
-            .push((self.messages.len(), kind, entry.id().to_string()));
+            .push((at, kind, Some(part), entry.id().to_string()));
         Ok(None)
     }
 
@@ -285,10 +319,12 @@ impl Facts {
                 reasoning,
                 attachments,
             } => {
-                let text = self.text(entry, content, kept)?.unwrap_or_else(not_held);
+                let text = self
+                    .text(entry, GapPart::Message, content, kept)?
+                    .unwrap_or_else(not_held);
                 let mut parts = Vec::new();
                 for attachment in attachments {
-                    if let Some(url) = self.text(entry, attachment, kept)? {
+                    if let Some(url) = self.text(entry, GapPart::Attachment, attachment, kept)? {
                         parts.push(attached(url));
                     }
                 }
@@ -297,7 +333,8 @@ impl Facts {
                         self.answered = true;
                         let mut message = Message::assistant(text);
                         if let Some(reasoning) = reasoning {
-                            message.reasoning = self.text(entry, reasoning, kept)?;
+                            message.reasoning =
+                                self.text(entry, GapPart::Reasoning, reasoning, kept)?;
                         }
                         message
                     }
@@ -327,7 +364,9 @@ impl Facts {
                 arguments,
             } => {
                 self.answered = true;
-                let arguments = self.text(entry, arguments, kept)?.unwrap_or_else(not_held);
+                let arguments = self
+                    .text(entry, GapPart::Arguments, arguments, kept)?
+                    .unwrap_or_else(not_held);
                 self.push(entry, copied, Message::tool_call(call_id, tool, arguments));
             }
             Body::ToolResult {
@@ -339,9 +378,13 @@ impl Facts {
                 cut,
                 ..
             } => {
-                let raw = self.text(entry, output, kept)?;
+                let part = match shown {
+                    Some(_) => GapPart::Output,
+                    None => GapPart::Shown,
+                };
+                let raw = self.text(entry, part, output, kept)?;
                 let shown = match shown {
-                    Some(shown) => self.text(entry, shown, kept)?,
+                    Some(shown) => self.text(entry, GapPart::Shown, shown, kept)?,
                     None => raw.clone(),
                 }
                 .unwrap_or_else(not_held);
@@ -349,6 +392,7 @@ impl Facts {
                     self.gaps.push((
                         self.messages.len(),
                         GapKind::ToolOutputCut,
+                        None,
                         entry.id().to_string(),
                     ));
                 }
@@ -362,7 +406,7 @@ impl Facts {
                     text: shown.clone(),
                 }];
                 for image in images {
-                    if let Some(image_url) = self.text(entry, image, kept)? {
+                    if let Some(image_url) = self.text(entry, GapPart::Image, image, kept)? {
                         parts.push(ToolContentPart::Image { image_url });
                     }
                 }
@@ -380,10 +424,13 @@ impl Facts {
             } => {
                 let mut texts = Vec::with_capacity(system.len());
                 for text in system {
-                    texts.push(self.text(entry, text, kept)?.unwrap_or_else(not_held));
+                    texts.push(
+                        self.text(entry, GapPart::SystemPrompt, text, kept)?
+                            .unwrap_or_else(not_held),
+                    );
                 }
                 let tools: Option<Vec<Value>> = self
-                    .text(entry, tools, kept)?
+                    .text(entry, GapPart::Tools, tools, kept)?
                     .and_then(|t| serde_json::from_str(&t).ok());
                 let tools = tools.and_then(|tools| {
                     let first = self.offered.is_none();
@@ -429,7 +476,9 @@ impl Facts {
                     ));
                     // What the model read from then on starts with the notes.
                     if let Some(summary) = summary {
-                        let notes = self.text(entry, summary, kept)?.unwrap_or_else(not_held);
+                        let notes = self
+                            .text(entry, GapPart::Message, summary, kept)?
+                            .unwrap_or_else(not_held);
                         self.origins
                             .push((self.messages.len(), COMPACTION_ORIGIN.into()));
                         self.push(entry, copied, Message::user(notes));
@@ -486,6 +535,7 @@ impl Facts {
             } => self.gaps.push((
                 self.messages.len(),
                 GapKind::EventsDropped,
+                None,
                 entry.id().to_string(),
             )),
             _ => {}
@@ -541,8 +591,9 @@ impl Facts {
         let mut gaps: Vec<Gap> = self
             .gaps
             .into_iter()
-            .map(|(at, kind, entry)| Gap {
+            .map(|(at, kind, part, entry)| Gap {
                 kind,
+                part,
                 entry: Some(entry),
                 step: step_of.get(at).or(step_of.last()).copied(),
             })
@@ -550,6 +601,7 @@ impl Facts {
         if self.offered.is_none() {
             gaps.push(Gap {
                 kind: GapKind::NoRequestContext,
+                part: None,
                 entry: None,
                 step: None,
             });
