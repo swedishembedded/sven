@@ -29,7 +29,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - `sven rc export` saves the signed-in person's own conversations, wherever they ran, as ATIF trajectories that allow
   training that person's own models ([guide](docs/guides/remote-control.md#exporting-your-conversations)).
 - The journal records the system prompt and the tool definitions a thread's requests are sent with (`request_context`),
-  where they change, so a conversation can be read back as the model saw it. `sven rc` keeps it with the server as every
+  where they change, and the images a tool returned, so a conversation can be read back as the model saw it. `sven rc` keeps it with the server as every
   entry.
 - The journal records the end of each turn (`turn_ended`, with a stopped answer's partial words) and each change of the
   conversation's model or mode (`settings_changed`), so a client rebuilding from the journal knows an answer ended.

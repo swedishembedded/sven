@@ -135,6 +135,7 @@ fn conversation() -> Vec<(Vec<Entry>, Vec<Frame>)> {
                     is_error: false,
                     output: Content::text("src"),
                     shown: None,
+                    images: Vec::new(),
                     artifacts: Vec::new(),
                     cut: None,
                     file: None,

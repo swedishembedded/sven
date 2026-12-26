@@ -41,6 +41,7 @@ fn result_with(
         is_error,
         output: Content::text(output),
         shown: None,
+        images: Vec::new(),
         artifacts: Vec::new(),
         cut,
         file,

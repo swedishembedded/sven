@@ -250,6 +250,10 @@ pub enum Body {
         /// What the model was shown of it, where that differs.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shown: Option<Content>,
+        /// The images it returned, each as its data URL, always stored by
+        /// digest as a message's attachments are.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<Content>,
         /// Files the result names, by handle.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         artifacts: Vec<String>,
@@ -579,9 +583,12 @@ impl Body {
                 .chain(attachments)
                 .collect(),
             Self::ToolCall { arguments, .. } => vec![arguments],
-            Self::ToolResult { output, shown, .. } => {
-                std::iter::once(output).chain(shown).collect()
-            }
+            Self::ToolResult {
+                output,
+                shown,
+                images,
+                ..
+            } => std::iter::once(output).chain(shown).chain(images).collect(),
             Self::QuestionAnswered { answer, .. } => vec![answer],
             Self::RequestContext { system, tools, .. } => {
                 system.iter().chain(std::iter::once(tools)).collect()
@@ -640,6 +647,7 @@ impl Body {
     pub(crate) fn attachments_mut(&mut self) -> Vec<&mut Content> {
         match self {
             Self::Message { attachments, .. } => attachments.iter_mut().collect(),
+            Self::ToolResult { images, .. } => images.iter_mut().collect(),
             _ => Vec::new(),
         }
     }

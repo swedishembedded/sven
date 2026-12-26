@@ -262,7 +262,8 @@ fn a_delegated_agent_has_its_own_and_a_loop_runs_agents_are_left_out() {
         input_digest: "i".into(),
     })
     .unwrap();
-    run.record_event(&reply("", "the run's agent", &[])).unwrap();
+    run.record_event(&reply("", "the run's agent", &[]))
+        .unwrap();
     recorded.events([result("t", "three", false), reply("", "Three.", &[])]);
 
     let main = recorded.thread("main").unwrap();
@@ -302,12 +303,29 @@ fn what_is_not_there_is_said_where_it_is_missing() {
     recorded.events([
         reply("", "", &[("a", "{}")]),
         asked_with("s"),
-        result("a", &"x".repeat(20_000), false),
+        SessionEvent::ToolCallFinished {
+            call_id: "a".into(),
+            tool_name: "screenshot".into(),
+            output: "x".repeat(20_000),
+            is_error: false,
+            images: vec![sven_vocab::ToolImage {
+                media_type: "image/png".into(),
+                data: "iVBORw0KGgoB".into(),
+            }],
+            artifacts: Vec::new(),
+        },
         reply("", "done", &[]),
         SessionEvent::EventsDropped { count: 2 },
     ]);
     let whole = recorded.thread("main").unwrap();
-    assert_eq!(whole.images.len(), 1, "the image is a file beside it");
+    assert_eq!(
+        whole.images.len(),
+        2,
+        "the person's and the tool's, as files"
+    );
+    let returned = serde_json::to_value(&whole.trajectory.steps[1]).unwrap();
+    let shown = &returned["observation"]["results"][0]["content"];
+    assert_eq!(shown[1]["source"]["path"], whole.images[1].path);
     assert_eq!(
         whole.gaps.iter().map(|g| g.kind).collect::<Vec<_>>(),
         [GapKind::EventsDropped]
@@ -335,6 +353,7 @@ fn what_is_not_there_is_said_where_it_is_missing() {
         gaps,
         [
             (GapKind::ContentNotReceived, Some("c1#1"), Some(1)),
+            (GapKind::ContentNotReceived, Some("c1#4"), Some(2)),
             (GapKind::ContentNotReceived, Some("c1#4"), Some(2)),
             (GapKind::EventsDropped, Some("c1#6"), Some(3)),
         ]

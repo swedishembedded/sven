@@ -39,7 +39,7 @@ use sven_journal::{
     thread_entries, Body, Content, ContextCause, DiagnosticKind, Entry, Kept, Role, WriterKind,
     MAIN_THREAD,
 };
-use sven_model::{ContentPart, Message};
+use sven_model::{ContentPart, Message, ToolContentPart};
 use sven_vocab::{CompactionRecord, Notice, NoticeFrom};
 
 use crate::record_steps::{conversation_steps_located, ConversationFacts};
@@ -279,6 +279,7 @@ impl Facts {
                 is_error,
                 output,
                 shown,
+                images,
                 cut,
                 ..
             } => {
@@ -301,7 +302,20 @@ impl Facts {
                     raw: raw.filter(|raw| *raw != shown),
                     shown: Some(shown.clone()),
                 });
-                self.push(entry, copied, Message::tool_result(call_id, shown));
+                let mut parts = vec![ToolContentPart::Text {
+                    text: shown.clone(),
+                }];
+                for image in images {
+                    if let Some(image_url) = self.text(entry, image, kept)? {
+                        parts.push(ToolContentPart::Image { image_url });
+                    }
+                }
+                let message = if parts.len() > 1 {
+                    Message::tool_result_with_parts(call_id, parts)
+                } else {
+                    Message::tool_result(call_id, shown)
+                };
+                self.push(entry, copied, message);
             }
             Body::RequestContext {
                 model,

@@ -240,6 +240,7 @@ impl EventFold {
                 is_error: *is_error,
                 output: Content::text(output.clone()),
                 shown: None,
+                images: Vec::new(),
                 artifacts: Vec::new(),
                 cut: None,
                 file: None,
@@ -338,7 +339,7 @@ impl EventFold {
                 output,
                 is_error,
                 artifacts,
-                ..
+                images,
             } => {
                 let (shown, record) = self.shown.remove(call_id).unzip();
                 let record = record.flatten().map(|r| *r).unwrap_or_default();
@@ -349,6 +350,10 @@ impl EventFold {
                     is_error: *is_error,
                     output: Content::text(output.clone()),
                     shown,
+                    images: images
+                        .iter()
+                        .map(|i| Content::text(format!("data:{};base64,{}", i.media_type, i.data)))
+                        .collect(),
                     artifacts: artifacts.iter().map(|a| a.uri.clone()).collect(),
                     cut: record.cut,
                     file: record.file,
