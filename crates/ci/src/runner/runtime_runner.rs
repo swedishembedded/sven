@@ -114,6 +114,8 @@ pub struct RuntimeRunnerOptions {
     /// Where the run's journal is kept, named by its trajectory file's stem
     /// (else a fresh id); `None` keeps none.
     pub journal_root: Option<std::path::PathBuf>,
+    /// Told of the run's journal as it opens (`--share`).
+    pub observe_journal: Option<sven_frontend::agent::JournalObserver>,
 }
 
 /// The terms of a goal whose objective is a headless run's whole prompt.
@@ -232,7 +234,11 @@ impl RuntimeRunner {
                     || uuid::Uuid::new_v4().to_string(),
                     |stem| stem.to_string_lossy().to_string(),
                 );
-            sven_frontend::journal::open_in(root, &conversation)
+            let journal = sven_frontend::journal::open_in(root, &conversation)?;
+            if let Some(observe) = &opts.observe_journal {
+                (observe.0)(&conversation, &journal);
+            }
+            Some(journal)
         });
         let spec = SessionSpec {
             machine: kernel_mode.to_string(),
@@ -518,6 +524,7 @@ mod tests {
             output_trace: None,
             decoding: Default::default(),
             journal_root: None,
+            observe_journal: None,
         };
         assert!(format!("{opts:?}").contains("agent"));
     }

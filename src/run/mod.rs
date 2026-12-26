@@ -29,7 +29,7 @@ pub(crate) mod oauth;
 pub(crate) mod pipeline;
 pub(crate) mod provider_doctor;
 pub(crate) mod questions;
-#[cfg(all(feature = "network", feature = "tui"))]
+#[cfg(feature = "network")]
 pub(crate) mod recording;
 #[cfg(feature = "network")]
 pub(crate) mod remote;

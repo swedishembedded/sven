@@ -44,23 +44,28 @@ pub(crate) fn record_choice(
     }
 }
 
-/// The recordings of this terminal's sessions, one per session it opened.
-pub(crate) struct TerminalRecordings {
+/// The recordings of the sessions this process opens, one per session: a
+/// terminal's, or a headless run's (`--share`).
+pub(crate) struct SessionRecordings {
     login: sven_remote::RemoteLogin,
+    /// `terminal` or `headless`.
+    origin: &'static str,
     directory: PathBuf,
     journal_root: PathBuf,
     recordings: Arc<Mutex<HashMap<Uuid, Option<Recording>>>>,
     started: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
 
-impl TerminalRecordings {
+impl SessionRecordings {
     pub(crate) fn new(
         login: sven_remote::RemoteLogin,
+        origin: &'static str,
         directory: PathBuf,
         journal_root: PathBuf,
     ) -> Self {
         Self {
             login,
+            origin,
             directory,
             journal_root,
             recordings: Arc::default(),
@@ -68,10 +73,11 @@ impl TerminalRecordings {
         }
     }
 
-    /// The observer that starts a recording for each session the terminal
+    /// The observer that starts a recording for each session this process
     /// opens, once: a session opened again (after a model change) keeps the
     /// one it has.
     pub(crate) fn observer(&self) -> sven_frontend::agent::JournalObserver {
+        let origin = self.origin;
         let (login, directory, root) = (
             self.login.clone(),
             self.directory.clone(),
@@ -105,7 +111,7 @@ impl TerminalRecordings {
                     journal_root: &root,
                     journal,
                     run: sven_frontend::journal::host_run(),
-                    origin: "terminal",
+                    origin,
                     title: None,
                 };
                 match Recording::start(start).await {

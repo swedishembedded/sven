@@ -206,8 +206,14 @@ pub struct Cli {
     /// Keep this interactive session on this machine only: it is not
     /// recorded on the server you signed in to (the default when signed in;
     /// `tui.record: false` turns it off for every run).
-    #[arg(long)]
+    #[arg(long, conflicts_with = "share")]
     pub local: bool,
+
+    /// Record this headless run (a pipe, `--stdin`, a script) on the server
+    /// you signed in to, as an interactive session is by default. Without a
+    /// sign-in the run is refused before it starts.
+    #[arg(long)]
+    pub share: bool,
 
     /// Output format for headless runs (conversation | json | compact)
     #[arg(long, value_enum, default_value = "conversation")]

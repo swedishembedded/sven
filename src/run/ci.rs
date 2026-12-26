@@ -58,6 +58,20 @@ pub(crate) async fn run_ci(
     // Checked in `run_cli` before anything ran; read again for the runner.
     let goal = cli.goal_terms().map_err(anyhow::Error::msg)?;
     let decoding = cli.decoding().map_err(anyhow::Error::msg)?;
+    #[cfg(feature = "network")]
+    let recordings = headless_recordings(cli.share)?;
+    #[cfg(feature = "network")]
+    let observe_journal = recordings
+        .as_ref()
+        .map(super::recording::SessionRecordings::observer);
+    #[cfg(not(feature = "network"))]
+    let observe_journal = {
+        anyhow::ensure!(
+            !cli.share,
+            "this sven was built without the network, so it cannot record a run"
+        );
+        None
+    };
     // `--mode`, else `SVEN_MODE`, else the configured default: the one mode
     // the run's tools are held to, whichever runner takes it.
     let mode = match mode_from_env(std::env::var("SVEN_MODE").ok())? {
@@ -258,8 +272,13 @@ pub(crate) async fn run_ci(
                 output_trace: cli.effective_output_trace().cloned(),
                 decoding,
                 journal_root: Some(sven_session_store::journal_dir()),
+                observe_journal,
             })
             .await;
+        #[cfg(feature = "network")]
+        if let Some(recordings) = recordings {
+            recordings.finish().await;
+        }
         super::exit_after_run(code);
     }
 
@@ -298,9 +317,34 @@ pub(crate) async fn run_ci(
         decoding,
         control_socket: cli.control_socket,
         journal_root: Some(sven_session_store::journal_dir()),
+        observe_journal,
     };
 
-    CiRunner::new(config).run(opts).await
+    let result = CiRunner::new(config).run(opts).await;
+    #[cfg(feature = "network")]
+    if let Some(recordings) = recordings {
+        recordings.finish().await;
+    }
+    result
+}
+
+#[cfg(feature = "network")]
+/// A headless run is recorded only when it asks (`--share`, SL-SPEC-004
+/// D-10), and then only with a sign-in: asked for without one, it is
+/// refused before anything runs.
+fn headless_recordings(share: bool) -> anyhow::Result<Option<super::recording::SessionRecordings>> {
+    if !share {
+        return Ok(None);
+    }
+    let login = sven_remote::login::load()?
+        .ok_or_else(|| anyhow::anyhow!("--share records the run on the server you signed in to; run `sven auth login --server URL` first"))?;
+    let directory = std::env::current_dir().and_then(|d| d.canonicalize())?;
+    Ok(Some(super::recording::SessionRecordings::new(
+        login,
+        "headless",
+        directory,
+        sven_session_store::journal_dir(),
+    )))
 }
 
 /// The mode `SVEN_MODE` names, when it is set (an empty variable is how a

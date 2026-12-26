@@ -229,8 +229,9 @@ pub(crate) async fn run_tui(
             let directory = std::env::current_dir()
                 .and_then(|d| d.canonicalize())
                 .unwrap_or_default();
-            Some(super::recording::TerminalRecordings::new(
+            Some(super::recording::SessionRecordings::new(
                 login,
+                "terminal",
                 directory,
                 sven_session_store::journal_dir(),
             ))
@@ -241,7 +242,7 @@ pub(crate) async fn run_tui(
     let launch = sven_frontend::agent::SessionLaunch {
         observe_journal: recordings
             .as_ref()
-            .map(super::recording::TerminalRecordings::observer),
+            .map(super::recording::SessionRecordings::observer),
         ..launch
     };
     let opts = AppOptions {

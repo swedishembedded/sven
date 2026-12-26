@@ -126,6 +126,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   sign-in nothing is recorded. The status bar says `recorded` or `local` from the start (SEC-3). `SessionLaunch` gains
   `observe_journal` (`JournalObserver`), told of each journal a launch opens; `sven_frontend::journal::host_run` is the
   process's run that journals are written as.
+- `--share` records a headless run on the signed-in server (SL-SPEC-004 TUI-32), as an interactive session is by default:
+  its conversation is started there with the origin `headless` and its journal uploaded before the run exits. Refused
+  without a sign-in and with `--local`; headless runs stay local without it. `CiOptions` and `RuntimeRunnerOptions` gain
+  `observe_journal`.
 - `sven share SESSION` shares a session kept on this machine with the signed-in server, with its full history
   (SL-SPEC-004 TUI-33): the journal is uploaded from its first entry into a conversation with the session's id and
   origin `imported`, which the server shows once every entry is stored (`Recording::finish_import`,
@@ -156,6 +160,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   stores; a longer one goes after, in parts and by a loop of its own, so a turn's end does not wait for it, and what an
   earlier release left behind is sent when the host next runs. Content of any size goes whole (over 16 MiB in parts): a
   run's record is no longer cut to its first 16 MiB.
+- A sven built without the network builds again: `sven export --server` says it needs the network instead.
 - The `grep` tool searches inside sven, on ripgrep's own libraries, and needs no program installed. Where `rg` was
   missing it fell back to the system `grep`, which read past `.gitignore` and through binary files: a search of a
   workspace holding a VM image ran for half an hour, and a search the watchdog aborted went on running. It now skips

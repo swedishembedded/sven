@@ -97,18 +97,7 @@ pub(crate) async fn run_export_command(dir: &std::path::Path, server: bool) -> a
     );
     let mut failed = local.failed;
     if server {
-        let login = sven_remote::login::load()?.ok_or_else(|| {
-            anyhow::anyhow!("not signed in to a server; run `sven auth login --server URL` first")
-        })?;
-        let client = sven_remote::RemoteClient::new(&login.control_url, &login.token)?;
-        let into = dir.join("server");
-        let remote = sven_remote::export::export_server(&client, &into).await?;
-        println!(
-            "exported {} conversation(s) from the server to {}.",
-            remote.exported.len(),
-            into.display()
-        );
-        failed.extend(remote.failed);
+        failed.extend(export_server(dir).await?);
     }
     if !failed.is_empty() {
         eprintln!("{} conversation(s) could not be read:", failed.len());
@@ -177,6 +166,31 @@ fn export_journals(root: &Path, ids: &[String], out: &Path) -> anyhow::Result<us
         }
     }
     Ok(written)
+}
+
+/// The server half of `sven export --server`: every conversation the person
+/// keeps on the signed-in server, into `DIR/server`; what could not be read.
+#[cfg(feature = "network")]
+async fn export_server(dir: &std::path::Path) -> anyhow::Result<Vec<(String, String)>> {
+    let login = sven_remote::login::load()?.ok_or_else(|| {
+        anyhow::anyhow!("not signed in to a server; run `sven auth login --server URL` first")
+    })?;
+    let client = sven_remote::RemoteClient::new(&login.control_url, &login.token)?;
+    let into = dir.join("server");
+    let remote = sven_remote::export::export_server(&client, &into).await?;
+    println!(
+        "exported {} conversation(s) from the server to {}.",
+        remote.exported.len(),
+        into.display()
+    );
+    Ok(remote.failed)
+}
+
+#[cfg(not(feature = "network"))]
+async fn export_server(_dir: &std::path::Path) -> anyhow::Result<Vec<(String, String)>> {
+    anyhow::bail!(
+        "this sven was built without the network, so it cannot read the server's conversations"
+    )
 }
 
 #[cfg(test)]

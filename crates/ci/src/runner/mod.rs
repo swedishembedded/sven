@@ -210,6 +210,9 @@ pub struct CiOptions {
     /// Where the run's journal is kept, named by the session it records;
     /// `None` keeps none.
     pub journal_root: Option<PathBuf>,
+    /// Told of the run's journal as it opens (`--share`: the run is recorded
+    /// on the server signed in to).
+    pub observe_journal: Option<sven_frontend::agent::JournalObserver>,
 }
 
 // ── Runner ────────────────────────────────────────────────────────────────────
@@ -567,11 +570,14 @@ impl CiRunner {
                 .unwrap_or_else(trace_session::new_session_id)
         });
         // The run's journal, named by the session it records.
-        agent.set_journal(
-            opts.journal_root
-                .as_deref()
-                .and_then(|root| sven_frontend::journal::open_in(root, &run_session_id)),
-        );
+        let journal = opts
+            .journal_root
+            .as_deref()
+            .and_then(|root| sven_frontend::journal::open_in(root, &run_session_id));
+        if let (Some(observe), Some(journal)) = (&opts.observe_journal, &journal) {
+            (observe.0)(&run_session_id, journal);
+        }
+        agent.set_journal(journal);
         let mut interventions = Interventions::serve(
             opts.control_socket.as_deref(),
             sven_frontend::control_socket::ServedSession {

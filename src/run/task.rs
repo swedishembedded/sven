@@ -116,6 +116,7 @@ async fn run(
             output_trace: None,
             decoding: Default::default(),
             journal_root: Some(sven_session_store::journal_dir()),
+            observe_journal: None,
         })
         .await;
     super::exit_after_run(code);
