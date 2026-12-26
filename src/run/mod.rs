@@ -50,3 +50,15 @@ pub(crate) mod tui;
 pub(crate) use startup_failure::record as record_startup_failure;
 pub(crate) use sven_ci::UsageError;
 mod variant;
+
+/// Waits for what the commands of the sessions that just ended wrote last to
+/// be recorded: a moment, or as long as the disk takes for a long output.
+pub(crate) fn finish_outputs() {
+    sven_journal::finish_outputs(std::time::Duration::from_secs(10));
+}
+
+/// Ends the process with `code` after a run whose sessions are gone.
+pub(crate) fn exit_after_run(code: i32) -> ! {
+    finish_outputs();
+    std::process::exit(code)
+}

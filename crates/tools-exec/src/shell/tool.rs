@@ -15,6 +15,7 @@ use sven_process::Command;
 use tokio::sync::Mutex;
 
 use sven_hsm::ToolCapability;
+use sven_journal::CommandOutputs;
 
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolDisplay, ToolOutput};
@@ -28,6 +29,7 @@ use super::render::{
     left_output_out, render, BufferAccess, Captured, Footer, Limits, OutputMode,
     DEFAULT_VISIBLE_BYTES, DEFAULT_VISIBLE_LINES, MAX_VISIBLE_BYTES, MAX_VISIBLE_LINES,
 };
+use super::whole::{cut_with_whole, WholeOutput};
 
 /// The ceiling on a call's `timeout_secs` unless `tools.max_timeout_secs`
 /// sets one: none. A command runs until it ends, or until the person stops
@@ -110,9 +112,20 @@ pub struct ShellTool {
     /// The session's background commands (`background: true`); `None`
     /// offers none.
     pub jobs: Option<Arc<super::jobs::JobTable>>,
+    /// Where the conversation's journal keeps the whole output of every
+    /// command, whatever its length; `None` where there is no journal.
+    /// Nothing the model sees depends on it.
+    pub outputs: Option<CommandOutputs>,
 }
 
 impl ShellTool {
+    /// Keep the whole output of every command in the conversation's journal.
+    #[must_use]
+    pub fn with_outputs(mut self, outputs: Option<CommandOutputs>) -> Self {
+        self.outputs = outputs;
+        self
+    }
+
     /// Offer `background: true`, running such commands as jobs of `jobs`.
     #[must_use]
     pub fn with_jobs(mut self, jobs: Arc<super::jobs::JobTable>) -> Self {
@@ -152,6 +165,7 @@ impl Default for ShellTool {
             launcher: None,
             tmpdir: None,
             jobs: None,
+            outputs: None,
         }
     }
 }
@@ -475,9 +489,10 @@ impl Tool for ShellTool {
             },
             self.capture_quota_bytes,
         );
-        let sink = Sink {
+        let mut sink = Sink {
             store: Arc::clone(&self.buffers),
             handle,
+            whole: WholeOutput::open(self.outputs.as_ref(), &call.id),
         };
         if call.args.get("background").and_then(Value::as_bool) == Some(true) {
             let Some(jobs) = &self.jobs else {
@@ -521,6 +536,7 @@ impl Tool for ShellTool {
             }
         }
 
+        let whole = sink.whole.take().map(WholeOutput::finish);
         let captured = self.captured(&sink.handle, limits.lines).await;
         let silent = captured.observed_bytes == 0;
         let footer = Footer {
@@ -549,7 +565,8 @@ impl Tool for ShellTool {
         };
         let content = render(&captured, limits, &footer);
         // The rest of a long output lives in the session's buffer, which ends
-        // with the session: a record of the result says it is partial.
+        // with the session, and whole in the conversation's journal where it
+        // has one: any other record of the result says it is partial.
         let cut = left_output_out(&content).then(|| OutputCut {
             total_bytes: captured.observed_bytes as u64,
             kept_bytes: content.len() as u64,
@@ -568,7 +585,7 @@ impl Tool for ShellTool {
             ToolOutput::ok(&call.id, content)
         };
         match cut {
-            Some(cut) => output.with_cut(cut),
+            Some(cut) => cut_with_whole(output, cut, whole),
             None => output,
         }
     }

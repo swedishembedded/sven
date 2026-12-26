@@ -260,7 +260,7 @@ pub(crate) async fn run_ci(
                 journal_root: Some(sven_session_store::journal_dir()),
             })
             .await;
-        std::process::exit(code);
+        super::exit_after_run(code);
     }
 
     // ── Map CLI output format ─────────────────────────────────────────────────

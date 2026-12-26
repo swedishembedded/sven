@@ -13,6 +13,7 @@
 //! and block the command. Whole lines are handed to the buffer so that the
 //! two streams interleave on line boundaries; the buffer, not this module,
 //! enforces the capture quota, and keeps counting what it no longer retains.
+//! Where the conversation has a journal, the same bytes go on to it, whole.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -22,6 +23,8 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::Mutex;
 
 use sven_tools_fs::OutputBufferStore;
+
+use super::whole::WholeOutput;
 
 /// Read size per `read` call.
 const READ_CHUNK_BYTES: usize = 64 * 1024;
@@ -41,31 +44,49 @@ const KILLED_DRAIN: Duration = Duration::from_secs(1);
 pub(super) struct Sink {
     pub(super) store: Arc<Mutex<OutputBufferStore>>,
     pub(super) handle: String,
+    /// The whole output, where the session keeps it.
+    pub(super) whole: Option<WholeOutput>,
 }
 
 impl Sink {
-    async fn append(&self, bytes: &[u8]) {
+    /// Takes `bytes`, leaving it empty.
+    async fn append(&self, bytes: &mut Vec<u8>) {
         self.store.lock().await.append(&self.handle, bytes);
+        if let Some(whole) = &self.whole {
+            whole.write(bytes).await;
+        }
+        bytes.clear();
     }
 }
 
 /// Reads one pipe to EOF, passing complete lines to the [`Sink`].
-struct Pump<R> {
+struct Pump<'a, R> {
     reader: R,
     pending: Vec<u8>,
+    sink: &'a Sink,
 }
 
-impl<R: AsyncRead + Unpin> Pump<R> {
-    fn new(reader: R) -> Self {
+impl<R> Drop for Pump<'_, R> {
+    /// The call was dropped: a line it had not finished is still output.
+    fn drop(&mut self) {
+        if let (false, Some(whole)) = (self.pending.is_empty(), &self.sink.whole) {
+            whole.write_last(std::mem::take(&mut self.pending));
+        }
+    }
+}
+
+impl<'a, R: AsyncRead + Unpin> Pump<'a, R> {
+    fn new(reader: R, sink: &'a Sink) -> Self {
         Self {
             reader,
             pending: Vec::new(),
+            sink,
         }
     }
 
     /// Read until EOF (or a read error, which ends a pipe the same way).
     /// Cancel safe: unfinished lines stay in `pending` for [`Pump::flush`].
-    async fn run(&mut self, sink: &Sink) {
+    async fn run(&mut self) {
         let mut chunk = vec![0u8; READ_CHUNK_BYTES];
         loop {
             let n = match self.reader.read(&mut chunk).await {
@@ -76,23 +97,21 @@ impl<R: AsyncRead + Unpin> Pump<R> {
             match chunk.iter().rposition(|&b| b == b'\n') {
                 Some(last) => {
                     self.pending.extend_from_slice(&chunk[..=last]);
-                    sink.append(&self.pending).await;
-                    self.pending.clear();
+                    self.sink.append(&mut self.pending).await;
                     self.pending.extend_from_slice(&chunk[last + 1..]);
                 }
                 None => self.pending.extend_from_slice(chunk),
             }
             if self.pending.len() >= PENDING_LINE_MAX_BYTES {
-                self.flush(sink).await;
+                self.flush().await;
             }
         }
-        self.flush(sink).await;
+        self.flush().await;
     }
 
-    async fn flush(&mut self, sink: &Sink) {
+    async fn flush(&mut self) {
         if !self.pending.is_empty() {
-            sink.append(&self.pending).await;
-            self.pending.clear();
+            self.sink.append(&mut self.pending).await;
         }
     }
 }
@@ -160,12 +179,12 @@ pub(super) async fn run_child(mut child: Child, limit: Option<Duration>, sink: &
             elapsed: started.elapsed(),
         };
     };
-    let mut out = Pump::new(stdout);
-    let mut err = Pump::new(stderr);
+    let mut out = Pump::new(stdout, sink);
+    let mut err = Pump::new(stderr, sink);
 
     let run = async {
         let drain = async {
-            tokio::join!(out.run(sink), err.run(sink));
+            tokio::join!(out.run(), err.run());
         };
         tokio::pin!(drain);
         tokio::select! {
@@ -193,14 +212,14 @@ pub(super) async fn run_child(mut child: Child, limit: Option<Duration>, sink: &
             // was already in the pipes.
             let _ = child.kill().await;
             let _ = tokio::time::timeout(KILLED_DRAIN, async {
-                tokio::join!(out.run(sink), err.run(sink));
+                tokio::join!(out.run(), err.run());
             })
             .await;
             Exit::TimedOut
         }
     };
-    out.flush(sink).await;
-    err.flush(sink).await;
+    out.flush().await;
+    err.flush().await;
     Outcome {
         exit,
         elapsed: started.elapsed(),

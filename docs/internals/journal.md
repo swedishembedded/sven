@@ -46,6 +46,7 @@ Recall builds on these ids.
 | `message` | `role` (`user`, `assistant`, `note`, `host`, `peer`), `content`, `reasoning`, `attachments` (images and sounds) |
 | `tool_call` | `call_id`, `tool`, `arguments` (the argument text as the model wrote it) |
 | `tool_result` | `call_id`, `tool`, `is_error`, `output` (the tool's own), `shown` (what the model was shown, where it differs), `images` (those it returned, as a message's attachments), `artifacts` (file handles), `cut` (the tool cut its output before sven got it: `total_bytes`, `kept_bytes`, and where the `rest` was), `file` (the version of the file it read: `path`, `sha256`, `bytes`, `modified_ms`); `entities`, the typed objects the result names (`sven_vocab::entity`, bounded), written only when there are some |
+| `command_output` | `call_id`, `tool`, `output`, `cut`: what a command wrote whose call has no result that holds it (it ran in the background, or was cut off); written when the command ended ([below](#the-whole-output-of-a-command)) |
 | `approval_asked`, `approval_answered` | `call_id`, `tool`, `capability`; `approved`, `by` |
 | `question_asked`, `question_answered` | `id`, `questions`, `link`; `answer` |
 | `goal_set`, `goal_changed`, `goal_met`, `goal_given_up`, `goal_cleared` | the whole `goal` as it stands; `note`; `reason` (given up); `goal_id` (cleared). The goal of a loop step's agent is journaled with the same kinds (from the run's `goal` harness events); its `goal_met` also names the `run` and `step`, and `by`, the person, when a person marked it met (absent when its check or the agent's report did) |
@@ -224,6 +225,7 @@ and the kernel's transition trace are live stream only and are never entries
 ```text
 <root>/<conversation>/journal.jsonl      one entry per line
 <root>/<conversation>/payloads/<sha256>  stored content
+<root>/<conversation>/spool/             outputs of commands still running
 ```
 
 An append writes its batch in one write and `fsync`s it before it returns; a
@@ -262,13 +264,57 @@ The journal keeps every completed part whether context assembly is on or
 not. What it cannot keep is said in the entry: a tool that cuts its own
 output before sven gets it attaches the cut to its result
 (`sven_vocab::ResultRecord`, carried by `SessionEvent::ResultShown`), and
-the `tool_result` keeps it. `shell` does so when it shows part of a long
-output (the rest lives in the session's output buffer, which ends with the
-session); `read_file` attaches the version of the file it read, even when it
+the `tool_result` keeps it. `shell` shows part of a long output, but the
+journal keeps all of it, so its `cut` says only what the disk had no room for
+([below](#the-whole-output-of-a-command)); `read_file` attaches the version of the file it read, even when it
 shows only part of it (the rest is in that version of the file). The
 history's own cap (`tool_result_token_cap`) is not a gap: `output` is the
 tool's whole output and `shown` what the model was given of it. A delegated
 agent's results are kept as its updates carry them.
+
+## The whole output of a command
+
+A `shell` result that left part of the output out is recorded with everything
+the command wrote as `output`, and what the model was shown as `shown`. (A
+result that left nothing out is the text and its exit line, once.) No output
+has a limit of its own. What the model sees does not depend on any of this.
+
+**One command is one record.** A command that returned its result, also one
+that failed or ran out of time, has its output in its `tool_result`. One that
+has no result to hold it gets a `command_output` entry when it ends, naming its
+call: a command cut off with its turn or by the person (what sven had read of
+it), and a background command (`background: true`, whose result only says that
+it started), also when `jobs` stopped it or the session ended. What `jobs` and
+`task` show of it on the way are results of their own calls. A process that is
+killed records nothing of the commands it was running.
+
+**On its way** (`sven_journal::CommandOutputs`), the first 16 KiB wait in
+memory; a longer output goes to a file in `spool/`, written by a thread of its
+own, at most 4 MiB behind the command. The digest is computed from the file
+when the command leaves the thread time. At the end the file is `fsync`ed and
+renamed into `payloads/`. Nothing waits for that but the entry and the events
+after it on their way to the surface: the model has its result already. Text
+is what is kept: bytes that are not UTF-8 become U+FFFD, as everywhere else.
+
+**The disk.** An output stops being kept when the file system of the journal
+has less than `journal.min_free_disk_mb` (5120) available. That is asked before
+the first byte is spooled, and again after 8 MiB or a second. What is there
+stays; the rest is drained and counted, so the command goes on to its end, and
+`cut` says `total_bytes`, `kept_bytes` and why. A write the disk refuses does
+the same. The person is told once per open journal, with a warning. So a
+command that never ends takes the disk down to that room and no further.
+
+A running output holds a lock on its spool file. One that nobody holds was left
+by a killed process, and goes when a journal is opened: that conversation's at
+once, every other's under the same root in the background. Spools and payloads
+have the permissions of the journal beside them, go with the conversation's
+directory when it is deleted or pruned, and hold whatever the command printed,
+secrets too, as every output in the journal does. A session without a journal
+spools nothing.
+
+A long output is never read whole for a view: recall gives one up to 1 MiB and
+otherwise what was shown then, a card shows `shown`, and an export copies it
+from its file into the document (`sven_session_store::LongOutputs`).
 
 ## Recall by id
 
@@ -296,7 +342,7 @@ was compacted. A step that lists its `tools` names `context` to have it. `recall
 | id | answer |
 |---|---|
 | `<conversation>#<seq>` | that entry of any thread of the conversation; a tool result with its output as kept |
-| a call id | the result of that tool call; a call id two results share is answered with their entry ids |
+| a call id | the result of that tool call, or what its command wrote when it has none; a call id two results share is answered with their entry ids |
 | `c-<16 hex>` | the evidence store's chunk when the session has it, else the journal content with that digest |
 | a SHA-256 | the stored content, or the artifact version published with that digest |
 

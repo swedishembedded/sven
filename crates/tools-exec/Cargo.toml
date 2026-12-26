@@ -11,6 +11,7 @@ sven-tool-registry = { path = "../tool-registry" }
 sven-tools-fs = { path = "../tools-fs", default-features = false }
 sven-hsm      = { path = "../hsm" }
 sven-vocab    = { path = "../vocab" }
+sven-journal  = { path = "../journal" }
 sven-harness-spec = { path = "../harness-spec" }
 sven-process  = { path = "../process" }
 anyhow        = { workspace = true }

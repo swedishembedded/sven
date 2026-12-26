@@ -732,7 +732,7 @@ async fn assemble(
 ) -> anyhow::Result<(KernelAgentSession, mpsc::Receiver<McpEvent>)> {
     // The session recalls earlier outputs from its journal by id (CTX-3).
     let mut runtime = options.runtime.clone();
-    runtime.journal = options.journal.as_ref().map(sven_journal::Journal::reader);
+    runtime.journal = options.journal.as_ref().map(|j| j.for_tools());
     let mut builder = RuntimeBuilder::new(Arc::clone(&options.config), spec.machine.clone())
         .with_runtime_context(runtime)
         .with_model_config(spec.model.clone())

@@ -24,6 +24,7 @@ mod context;
 mod cost;
 mod delegation;
 mod disclosure;
+mod journal;
 mod listing;
 mod ocr;
 mod orchestration;
@@ -45,6 +46,7 @@ pub use context::{AssemblyConfig, AssemblyMode, ContextSettings};
 pub use cost::CostSettings;
 pub use delegation::{DelegationConfig, DelegationPolicy};
 pub use disclosure::DisclosureConfig;
+pub use journal::JournalConfig;
 pub use listing::{ListingConfig, SkillsConfig};
 pub use ocr::{OcrConfig, Specs};
 pub use orchestration::Orchestration;
@@ -112,6 +114,9 @@ pub struct Config {
     /// which authority, resolving which names. See
     /// `docs/guides/independent-agents.md`.
     pub network: NetworkConfig,
+    /// How the record of a conversation treats the disk it is on. See
+    /// `docs/internals/journal.md`.
+    pub journal: JournalConfig,
     /// Whether the conversation's flagged entries are diagnosed while it is
     /// idle, and what becomes of the report. See `docs/guides/diagnostics.md`.
     pub diagnostics: sven_diagnostics::DiagnosticsConfig,

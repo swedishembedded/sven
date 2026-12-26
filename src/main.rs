@@ -120,6 +120,8 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?
         .block_on(run_cli(cli, rc_start));
+    // The sessions' commands ended with the runtime.
+    run::finish_outputs();
     if let (Err(error), Some(path)) = (&result, failure_trace) {
         run::record_startup_failure(&path, error, prompt.as_deref(), started);
     }

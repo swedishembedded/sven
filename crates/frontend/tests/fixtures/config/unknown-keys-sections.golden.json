@@ -80,6 +80,9 @@
     "diagnostics": {
       "mode": "off"
     },
+    "journal": {
+      "min_free_disk_mb": 5120
+    },
     "knowledge": {
       "disclosure": "deferred"
     },

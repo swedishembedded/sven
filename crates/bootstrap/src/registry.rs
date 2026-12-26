@@ -88,8 +88,9 @@ pub struct IntegrationProviders {
     /// answers; the pair is offered only when it is set.
     pub connectors: Option<Arc<dyn sven_mcp_client::connect::ConnectorProvider>>,
     /// The session's conversation journal: the `context` tool then recalls
-    /// any earlier output of the conversation by id.
-    pub journal: Option<sven_journal::JournalReader>,
+    /// any earlier output of the conversation by id, and the `shell` tool
+    /// keeps the whole output of its commands.
+    pub journal: Option<sven_journal::ToolJournal>,
 }
 
 /// What a session's integrations are opened from.
@@ -107,7 +108,7 @@ pub(crate) struct SessionIntegrations<'a> {
     pub(crate) near_match: Option<Arc<dyn crate::task_tool::NearMatch>>,
     pub chunks: Option<Arc<sven_executors::ChunkSession>>,
     pub connectors: Option<Arc<dyn sven_mcp_client::connect::ConnectorProvider>>,
-    pub journal: Option<sven_journal::JournalReader>,
+    pub journal: Option<sven_journal::ToolJournal>,
 }
 
 impl IntegrationProviders {
@@ -215,7 +216,7 @@ pub fn build_tool_registry_with_integrations(
             approver: integrations.approver.clone(),
             approval_mode: integrations.approval_mode,
             expansion: integrations.expander(),
-            recall: integrations.journal.clone().map(JournalRecall::new),
+            journal: integrations.journal.clone(),
             chunks: integrations.chunks.clone(),
             near_match: integrations.near_match.clone(),
             connectors: integrations.connectors.clone(),
@@ -237,7 +238,7 @@ pub fn build_tool_registry_with_integrations(
             approver: integrations.approver.clone(),
             approval_mode: integrations.approval_mode,
             expansion: integrations.expander(),
-            recall: integrations.journal.clone().map(JournalRecall::new),
+            journal: integrations.journal.clone(),
             chunks: integrations.chunks.clone(),
             near_match: integrations.near_match.clone(),
             connectors: integrations.connectors.clone(),
@@ -254,15 +255,16 @@ pub fn build_tool_registry_with_integrations(
         ToolSetProfile::SubAgent {
             todos,
             buffer_store,
-        } => build_profile_subagent(
+        } => build_profile_subagent(SubAgentProfileParams {
             cfg,
             model,
             mode_lock,
             todos,
             tool_event_tx,
-            &sub_agent_runtime,
+            runtime: &sub_agent_runtime,
             buffer_store,
-        ),
+            journal: integrations.journal.clone(),
+        }),
     };
 
     evidence::register_reference_tool(&mut reg, &integrations, &sub_agent_runtime.path_scope);
@@ -360,7 +362,7 @@ struct FullProfileParams<'a> {
     approver: Option<ChildApprover>,
     approval_mode: sven_vocab::ApprovalMode,
     expansion: Option<ChunkExpander>,
-    recall: Option<JournalRecall>,
+    journal: Option<sven_journal::ToolJournal>,
     chunks: Option<Arc<sven_executors::ChunkSession>>,
     near_match: Option<Arc<dyn crate::task_tool::NearMatch>>,
     connectors: Option<Arc<dyn sven_mcp_client::connect::ConnectorProvider>>,
@@ -394,7 +396,7 @@ fn build_profile_full(p: FullProfileParams<'_>) -> ToolRegistry {
             buffers_readable,
             include_full: p.include_gdb_context,
             expansion: p.expansion,
-            recall: p.recall,
+            journal: p.journal,
             consent: terminal_consent(&p.questions),
         },
     );
@@ -487,42 +489,42 @@ fn build_profile_research(
     reg
 }
 
-/// SubAgent profile: Coding minus ask_question minus task.
-fn build_profile_subagent(
-    cfg: &Config,
+/// Parameters of [`build_profile_subagent`].
+struct SubAgentProfileParams<'a> {
+    cfg: &'a Config,
     model: Arc<dyn ModelProvider>,
     mode_lock: Arc<Mutex<AgentMode>>,
     todos: Arc<Mutex<Vec<TodoItem>>>,
     tool_event_tx: mpsc::Sender<ToolEvent>,
-    runtime: &AgentRuntimeContext,
+    runtime: &'a AgentRuntimeContext,
     buffer_store: Arc<Mutex<OutputBufferStore>>,
-) -> ToolRegistry {
+    journal: Option<sven_journal::ToolJournal>,
+}
+
+/// SubAgent profile: Coding minus ask_question minus task.
+fn build_profile_subagent(p: SubAgentProfileParams<'_>) -> ToolRegistry {
     let mut reg = ToolRegistry::new();
-    reg.register(system_tool(
-        Arc::clone(&mode_lock),
-        tool_event_tx.clone(),
-        false,
-    ));
+    reg.register(system_tool(p.mode_lock, p.tool_event_tx.clone(), false));
 
     register_base_tools(
         &mut reg,
         BaseTools {
-            cfg,
-            model: Some(model),
-            tool_event_tx: tool_event_tx.clone(),
-            runtime,
-            buffer_store,
+            cfg: p.cfg,
+            model: Some(p.model),
+            tool_event_tx: p.tool_event_tx.clone(),
+            runtime: p.runtime,
+            buffer_store: p.buffer_store,
             buffers_readable: false, // No `task` tool to read them with
             include_full: false,     // No GDB/context in sub-agents
             expansion: None,
-            recall: None,
+            journal: p.journal,
             consent: None, // Sub-agents run headless.
         },
     );
 
     // ask_question omitted: sub-agents run headless.
     // TaskTool omitted: prevent unbounded nesting.
-    reg.register(TodoTool::new(todos, tool_event_tx));
+    reg.register(TodoTool::new(p.todos, p.tool_event_tx));
 
     reg
 }
@@ -543,9 +545,10 @@ struct BaseTools<'a> {
     /// Lets the `context` tool expand shortened results; only the Full
     /// profile has that tool.
     expansion: Option<ChunkExpander>,
-    /// Lets the `context` tool recall from the conversation's journal; only
-    /// the Full profile has that tool.
-    recall: Option<JournalRecall>,
+    /// The conversation's journal: `shell` keeps the whole output of its
+    /// commands in it, and the `context` tool (only the Full profile has it)
+    /// recalls from it.
+    journal: Option<sven_journal::ToolJournal>,
     /// Who `run_model` asks before a model that may keep data runs; only a
     /// session someone answers has one.
     consent: Option<Arc<dyn SharingConsent>>,
@@ -568,7 +571,7 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
         buffers_readable,
         include_full,
         expansion,
-        recall,
+        journal,
         consent,
     } = params;
     // ── File I/O ─────────────────────────────────────────────────────────────
@@ -641,7 +644,12 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
         .tools
         .shell_tool(paths.clone())
         .with_tmpdir(runtime.scratch_dir.clone())
-        .with_buffers(Arc::clone(&buffer_store), buffers_readable);
+        .with_buffers(Arc::clone(&buffer_store), buffers_readable)
+        .with_outputs(
+            journal
+                .as_ref()
+                .map(|j| cfg.journal.outputs(j.outputs.clone(), &tool_event_tx)),
+        );
     if model.is_some() {
         let jobs = runtime
             .background_jobs
@@ -711,8 +719,9 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
                 Some(expander) => context.with_expansion(expander),
                 None => context,
             };
-            reg.register(match recall {
-                Some(recall) => context.with_recall(recall.with_scope(paths.clone())),
+            reg.register(match journal {
+                Some(journal) => context
+                    .with_recall(JournalRecall::new(journal.reader).with_scope(paths.clone())),
                 None => context,
             });
         }
@@ -723,7 +732,7 @@ fn register_base_tools(reg: &mut ToolRegistry, params: BaseTools<'_>) {
         sven_tools_gdb::register(reg, &cfg.tools.gdb, cfg.tools.policy(), paths.clone());
     } else {
         // Suppress the unused warnings for what only those tools take.
-        let _ = (tool_event_tx, expansion, recall, model);
+        let _ = (tool_event_tx, expansion, journal, model);
     }
 }
 

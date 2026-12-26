@@ -236,7 +236,10 @@ Use task(action="grep", handle="buf_0042", pattern="error|FAILED") or task(actio
 ```
 
 When nothing was cut the result is the output and one `Exit: N | Duration: Ts`
-line. Past the buffer's quota the footer reports bytes observed against
+line. The conversation's journal keeps the whole output of a command that wrote
+more than is shown, whatever its length, while the disk has room
+([`journal`](configuration.md#journal)); it is in the record and its export, not
+in the result. Past the buffer's quota the footer reports bytes observed against
 retained, and the end of the output is still shown. Sub-agents have no `task`
 tool, so their results carry no buffer advice. Exit 1 with no output at all
 ("no match", "false") is not an error; any other non-zero code, and exit 1 with

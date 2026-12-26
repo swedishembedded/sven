@@ -112,7 +112,17 @@ async fn open(
     provider: Scripted,
     history: Vec<Message>,
 ) -> (SessionController, mpsc::Receiver<AgentEvent>) {
-    let mut config = Config::default();
+    open_with(Config::default(), root, journals, provider, history).await
+}
+
+/// [`open`], configured by `config` but for the model.
+async fn open_with(
+    mut config: Config,
+    root: &Path,
+    journals: &Path,
+    provider: Scripted,
+    history: Vec<Message>,
+) -> (SessionController, mpsc::Receiver<AgentEvent>) {
     config.model.provider = "mock".into();
     config.model.name = "scripted".into();
     let mut runtime = RuntimeContext::empty();
@@ -376,4 +386,59 @@ async fn the_first_failing_output_is_recalled_exactly_after_many_compactions_and
     assert!(entries
         .iter()
         .any(|e| matches!(&e.body, Body::ToolResult { output: Content::Inline { text }, .. } if text.contains(FAILING))));
+}
+
+/// Spec (SL-SPEC-009 LEN-10): a session records everything a command wrote
+/// while the model is shown a part, and tells the person once when the disk
+/// has no more room for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sessions_long_command_is_recorded_whole_while_the_disk_has_room() {
+    let whole: String = (1..=30_000).map(|i| format!("{i}\n")).collect();
+    for (min_free_disk_mb, warnings) in [(0, 0), (u64::MAX, 1)] {
+        let root = tempfile::tempdir().unwrap();
+        let journals = tempfile::tempdir().unwrap();
+        let mut config = Config::default();
+        config.journal.min_free_disk_mb = min_free_disk_mb;
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let provider = Scripted {
+            window: 200_000,
+            script: Arc::new(|_, turn| match turn {
+                0 | 1 => call(
+                    &format!("k{turn}"),
+                    "shell",
+                    serde_json::json!({ "shell_command": "seq 1 30000" }),
+                ),
+                _ => say("done"),
+            }),
+            turns: Arc::default(),
+            forks: Arc::default(),
+            seen: Arc::clone(&seen),
+        };
+        let (session, mut rx) =
+            open_with(config, root.path(), journals.path(), provider, Vec::new()).await;
+        session.post("count".to_string()).await.unwrap();
+        let told = tokio::time::timeout(HANG, async {
+            let mut told = Vec::new();
+            loop {
+                match rx.recv().await.expect("the turn ends first") {
+                    AgentEvent::Warning(text) => told.push(text),
+                    AgentEvent::TurnComplete => return told,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(told.len(), warnings, "{told:?}");
+        let shown = last_result(seen.lock().unwrap().last().unwrap());
+        assert!(
+            shown.contains("lines omitted") && shown.contains("Exit: 0"),
+            "{shown}"
+        );
+        for id in ["k0", "k1"] {
+            let (kept, _) = result_of(journals.path(), id);
+            assert!(whole.starts_with(&kept));
+            assert_eq!(kept == whole, warnings == 0);
+        }
+    }
 }

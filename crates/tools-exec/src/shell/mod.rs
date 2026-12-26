@@ -13,6 +13,7 @@ pub mod jobs;
 mod jobs_tool;
 mod render;
 mod tool;
+mod whole;
 
 #[cfg(test)]
 mod bounded_tests;

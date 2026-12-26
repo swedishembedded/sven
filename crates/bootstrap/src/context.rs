@@ -132,8 +132,9 @@ pub struct RuntimeContext {
     pub document_budget: Option<std::sync::Arc<sven_tool_api::document_budget::DocumentBudget>>,
     /// The conversation's journal, which the session's `context` tool
     /// recalls earlier outputs from by id, and whose compactions then end
-    /// with the index of the calls they replace. `None`: no recall.
-    pub journal: Option<sven_journal::JournalReader>,
+    /// with the index of the calls they replace, and which keeps the whole
+    /// output of its commands. `None`: neither.
+    pub journal: Option<sven_journal::ToolJournal>,
 }
 
 impl RuntimeContext {

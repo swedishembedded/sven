@@ -11,6 +11,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- The conversation's journal keeps the whole output of every `shell` command, whatever its length: `output` holds what
+  the command wrote and `shown` what the model saw, which does not change. A background command, or one that was cut
+  off, has an entry of its own when it ends (`command_output`; a release before it skips the entry). There is no limit
+  on an output: one stops being kept only while the disk has less than `journal.min_free_disk_mb` (new, default 5120)
+  available, its entry then says how much of it is kept, and the person is told once.
+- **BREAKING** (SDK): `ResultRecord` gains `whole`, never on the wire, so a host that builds one by hand must add it
+  (`..Default::default()`).
 - **BREAKING** (SDK): a person gate can name the role that decides: `gates: <name>: {person: {instructions, evidence,
   role}}`. The `person_asked` harness event carries the `role` (omitted when the gate names none) so a host can route
   the question; sven does not enforce it ([ADR 0010](docs/adr/0010-person-gate-names-a-role.md)). `HarnessEvent::PersonAsked`

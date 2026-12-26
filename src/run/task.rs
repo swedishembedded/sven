@@ -118,5 +118,5 @@ async fn run(
             journal_root: Some(sven_session_store::journal_dir()),
         })
         .await;
-    std::process::exit(code);
+    super::exit_after_run(code);
 }

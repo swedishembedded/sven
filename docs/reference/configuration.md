@@ -118,6 +118,7 @@ configure:
 | `mcp_servers` | external MCP servers |
 | `context`, `cost`, `delegation` | context assembly, the cache-aware cost gate and the delegation policy |
 | `decision` | the decision model that advises the harness |
+| `journal` | the room the record of a conversation leaves free on its disk |
 | `skills`, `subagents`, `knowledge` | how much of each catalog the system prompt lists |
 | `tui` | the interactive UI (default build only) |
 
@@ -523,6 +524,13 @@ context:
     keep_recent_rounds: 2
     min_demote_tokens: 64
     resident_bytes: 16777216
+
+
+# ── Conversation journal ───────────────────────────────────────────────────
+
+journal:
+  # MiB the whole outputs of commands leave free on the journal's disk.
+  min_free_disk_mb: 5120
 
 
 # ── Cache-aware cost gate ──────────────────────────────────────────────────
@@ -1437,6 +1445,17 @@ context:
 The evidence is kept under `.sven/context/<id>/` in the project; the id is a
 session fact, so a resumed session finds what its transcript refers to.
 `--context-assembly off|demote|reconstruct` sets the mode for one process and overrides the file.
+
+---
+
+### `journal`
+
+The [record](../internals/journal.md) of each conversation keeps the whole output of its
+commands, however long.
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `min_free_disk_mb` | `5120` | MiB to leave available on the disk the conversations are kept on. While there is less, the output of a command past its first 16 KiB is counted but no longer kept: the command goes on, its entry says how much of the output it holds and why, and you are told once. `0` leaves none |
 
 ---
 

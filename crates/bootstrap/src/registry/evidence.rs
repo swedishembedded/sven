@@ -54,7 +54,7 @@ pub(super) fn register_reference_tool(
     let recall = integrations
         .journal
         .clone()
-        .map(|journal| JournalRecall::new(journal).with_scope(scope.clone()));
+        .map(|journal| JournalRecall::new(journal.reader).with_scope(scope.clone()));
     if let Some(tool) = ReferenceTool::new(integrations.expander(), recall) {
         reg.register(tool);
     }

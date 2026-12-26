@@ -271,7 +271,7 @@ impl HarnessRun {
         // The run's agent steps recall any earlier output of the run's
         // conversation by id, read only (CTX-3): the conversation is the
         // unit a run may read.
-        runtime_ctx.journal = self.journal.as_ref().map(sven_journal::Journal::reader);
+        runtime_ctx.journal = self.journal.as_ref().map(sven_journal::Journal::for_tools);
         // What the run's model requests cost is counted by the executor that
         // makes them, so a request that spends the budget is also the last.
         let budgets = Arc::new(super::budgets::Budgets::new(
