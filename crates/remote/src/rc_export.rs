@@ -37,13 +37,16 @@
 //! is a gap, said in `export.json` and in the trajectory.
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sven_control::export::{ExportedConversation, ExportedRun};
-use sven_journal::{Body, Content, Entry, JournalReader, Kept, RunConclusion};
+use sven_journal::{Body, Content, Entry, JournalReader, RunConclusion};
+use sven_roots::{AtomicFile, Durability};
 use sven_session_store::journal_trajectory::{thread_trajectory, threads, Gap};
+use sven_session_store::LongOutputs;
 use uuid::Uuid;
 
 use crate::client::RemoteClient;
@@ -285,8 +288,8 @@ impl Making {
             .into_iter()
             .filter(|thread| sven_journal::is_conversation_id(thread))
         {
-            let mut kept =
-                |content: &Content| -> std::io::Result<Kept> { self.reader.kept(content) };
+            let outputs = LongOutputs::new(&self.reader);
+            let mut kept = |part, content: &Content| outputs.kept(part, content);
             let Some(made) = thread_trajectory(&self.entries, thread, &mut kept)? else {
                 continue;
             };
@@ -305,7 +308,9 @@ impl Making {
                 private_dir(path.parent().unwrap_or(&dir))?;
                 write_private(&path, &image.bytes)?;
             }
-            write_json(&dir.join("trajectory.json"), &document)?;
+            write_whole(&dir.join("trajectory.json"), |file| {
+                outputs.write(&document, file)
+            })?;
             exported.threads += 1;
             exported.gaps.extend(gaps);
         }
@@ -490,7 +495,6 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    use std::io::Write as _;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -501,11 +505,20 @@ fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 
 /// Writes `value` as JSON, in place of the file before as a whole.
 fn write_json(path: &Path, value: &impl Serialize) -> anyhow::Result<()> {
-    let mut bytes = serde_json::to_vec(value)?;
-    bytes.push(b'\n');
-    let partial = path.with_extension("tmp");
-    write_private(&partial, &bytes)?;
-    std::fs::rename(partial, path)?;
+    let bytes = serde_json::to_vec(value)?;
+    write_whole(path, |file| file.write_all(&bytes))
+}
+
+/// Writes the line `write` gives to `path`, readable by its owner only, in
+/// place of the file before as a whole.
+fn write_whole(
+    path: &Path,
+    write: impl FnOnce(&mut AtomicFile) -> std::io::Result<()>,
+) -> anyhow::Result<()> {
+    let mut file = AtomicFile::create_private(path)?;
+    write(&mut file)?;
+    file.write_all(b"\n")?;
+    file.commit(Durability::ProcessCrash)?;
     Ok(())
 }
 

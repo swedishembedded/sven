@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::Context as _;
 use sven_session_store::journal_trajectory::{thread_trajectory, threads};
 use sven_session_store::{
-    journal_dir, list_all_sessions, migrate_legacy_chats, trace_session::session_dir,
+    journal_dir, list_all_sessions, migrate_legacy_chats, trace_session::session_dir, LongOutputs,
 };
 
 /// Print the list of saved sessions to stdout.
@@ -153,8 +153,11 @@ fn export_journals(root: &Path, ids: &[String], out: &Path) -> anyhow::Result<us
     for id in &kept {
         let reader = sven_journal::JournalReader::new(root, id);
         let entries = reader.entries().with_context(|| format!("reading {id}"))?;
+        let outputs = LongOutputs::new(&reader);
         for thread in threads(&entries) {
-            let made = thread_trajectory(&entries, thread, &mut |content| reader.kept(content))?;
+            let made = thread_trajectory(&entries, thread, &mut |part, content| {
+                outputs.kept(part, content)
+            })?;
             let Some(mut made) = made else { continue };
             made.trajectory.extra = Some(serde_json::json!({"sven": {"origin": {
                 "conversation": id, "thread": thread, "run": null,
@@ -167,10 +170,9 @@ fn export_journals(root: &Path, ids: &[String], out: &Path) -> anyhow::Result<us
                 std::fs::write(&path, &image.bytes)?;
             }
             std::fs::create_dir_all(&dir)?;
-            sven_config::write_private(
-                &dir.join("trajectory.json"),
-                &serde_json::to_string(&made.trajectory)?,
-            )?;
+            let mut file = sven_roots::AtomicFile::create_private(&dir.join("trajectory.json"))?;
+            outputs.write(&made.trajectory, &mut file)?;
+            file.commit(sven_roots::Durability::Durable)?;
             written += 1;
         }
     }

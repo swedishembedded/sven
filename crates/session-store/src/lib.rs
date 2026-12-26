@@ -8,6 +8,7 @@ pub mod goal_record;
 pub mod inflight;
 pub mod journal_trajectory;
 pub mod library;
+mod long_outputs;
 pub mod question_ledger;
 mod queue;
 pub mod record_steps;
@@ -40,6 +41,7 @@ pub use conversation::{
 };
 pub use export::{export_sessions, ExportSummary};
 pub use goal_record::{read_goal, write_goal};
+pub use long_outputs::LongOutputs;
 pub use question_ledger::{
     QuestionAnsweredRecord, QuestionAskedRecord, QuestionLedger, QuestionLedgerEntry,
     QuestionLedgerError,

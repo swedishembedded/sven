@@ -675,7 +675,11 @@ reached through the server, so there are no sampled token ids or
 log-probabilities. What the record lacks is under `extra.sven.origin.gaps`, each
 with its `kind`, the `step` it is of and, for a missing content, its `part`: a
 missing `output` is the whole text of a tool result of which the model saw what
-the step shows, and every other part is something the model saw.
+the step shows, and every other part is something the model saw. The whole
+output of a long command is in the document (`raw_output`); `tool_output_cut`
+says that part of one is not, because the disk of the computer it ran on was
+low. An export copies long outputs from file to file, so its memory does not
+grow with them.
 
 Run the command again to go on after an interruption or to take in what is
 new: a conversation is replaced as a whole, and the same conversation gives the

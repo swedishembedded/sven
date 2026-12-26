@@ -18,6 +18,7 @@ use sven_journal::{read, Body, Content, Journal, JournalReader, Kept, Role, Writ
 use sven_session_store::journal_trajectory::{
     thread_trajectory, threads, GapKind, GapPart, ThreadTrajectory,
 };
+use sven_session_store::LongOutputs;
 use sven_vocab::ledger::RequestBreakdown;
 use sven_vocab::served_prompt::ServedPrompt;
 use sven_vocab::{
@@ -116,7 +117,7 @@ impl Recorded {
     fn thread(&self, thread: &str) -> Option<ThreadTrajectory> {
         let entries = read(self.dir.path(), CONVERSATION).unwrap();
         let reader = JournalReader::new(self.dir.path(), CONVERSATION);
-        thread_trajectory(&entries, thread, &mut |content| reader.kept(content)).unwrap()
+        thread_trajectory(&entries, thread, &mut |_, content| reader.kept(content)).unwrap()
     }
 }
 
@@ -407,7 +408,7 @@ fn what_is_not_there_is_said_where_it_is_missing() {
     );
 
     let entries = read(recorded.dir.path(), CONVERSATION).unwrap();
-    let absent = thread_trajectory(&entries, "main", &mut |content| {
+    let absent = thread_trajectory(&entries, "main", &mut |_, content| {
         Ok(match content {
             Content::Inline { text } => Kept::Text(text.clone()),
             Content::Stored { digest, bytes } => Kept::Removed {
@@ -452,4 +453,121 @@ fn a_thread_no_agent_answered_on_is_none() {
     let recorded = Recorded::new();
     person(&recorded.journal, "hello?");
     assert!(recorded.thread("main").is_none());
+}
+
+/// Call `id`, whose command wrote `output` and whose model saw its end.
+fn long_result(recorded: &Recorded, id: &str, output: &str) {
+    recorded
+        .journal
+        .record(Body::ToolResult {
+            call_id: id.into(),
+            tool: "shell".into(),
+            is_error: false,
+            output: Content::text(output),
+            shown: Some(Content::text("the end")),
+            images: Vec::new(),
+            artifacts: Vec::new(),
+            cut: None,
+            file: None,
+            failure: None,
+            entities: Vec::new(),
+        })
+        .unwrap();
+}
+
+/// A long output is copied into the document from its file: the same bytes as
+/// if it had been held, and a gap when it is damaged.
+#[test]
+fn a_long_output_is_in_the_document_whole_without_being_held() {
+    let output: String = (0..60_000)
+        .map(|i| format!("{i} \"quoted\" \\ h\u{f6}st\t\u{1}\u{8}\u{c}\u{1f}\u{7f}\r\n"))
+        .collect();
+    let recorded = Recorded::new();
+    person(&recorded.journal, "build it");
+    recorded.events([reply("", "", &[("k", "{}")])]);
+    long_result(&recorded, "k", &output);
+    let entries = read(recorded.dir.path(), CONVERSATION).unwrap();
+    let reader = JournalReader::new(recorded.dir.path(), CONVERSATION);
+    let outputs = LongOutputs::new(&reader);
+    let made = || {
+        thread_trajectory(&entries, "main", &mut |part, c| outputs.kept(part, c))
+            .unwrap()
+            .unwrap()
+    };
+
+    let marked = made();
+    let held = serde_json::to_string(&marked.trajectory).unwrap();
+    assert!(
+        held.len() < 10_000,
+        "the output is not held: {}",
+        held.len()
+    );
+    let mut document = Vec::new();
+    outputs.write(&marked.trajectory, &mut document).unwrap();
+    let whole = recorded.thread("main").unwrap().trajectory;
+    assert_eq!(
+        whole.steps[1].observation.as_ref().unwrap().results[0].raw_output(),
+        Some(output.as_str())
+    );
+    assert!(document == serde_json::to_vec(&whole).unwrap());
+
+    let Body::ToolResult {
+        output: Content::Stored { digest, .. },
+        ..
+    } = &entries[2].body
+    else {
+        panic!("{:?}", entries[2]);
+    };
+    std::fs::write(reader.payload_path(digest).unwrap(), "other").unwrap();
+    let gaps = made().gaps;
+    assert!(
+        gaps.iter()
+            .any(|g| g.kind == GapKind::ContentDamaged && g.part == Some(GapPart::Output)),
+        "{gaps:?}"
+    );
+}
+
+/// What a background command wrote, or one that was cut off before its call
+/// was answered, is the output of its call; what the disk had no room for is
+/// a gap.
+#[test]
+fn what_a_command_wrote_without_a_result_is_its_calls_output() {
+    let recorded = Recorded::new();
+    let wrote = |id: &str, output: &str, cut| {
+        recorded
+            .journal
+            .record(Body::CommandOutput {
+                call_id: id.into(),
+                tool: "shell".into(),
+                output: Content::text(output),
+                cut,
+            })
+            .unwrap();
+    };
+    person(&recorded.journal, "go");
+    recorded.events([reply("", "", &[("job", "{}"), ("cut", "{}")])]);
+    recorded.events([result("job", "Started background job 1", false)]);
+    wrote("cut", "half a build", None);
+    recorded.events([result("cut", "stopped: the turn was cancelled", true)]);
+    let room = sven_vocab::OutputCut {
+        total_bytes: 99,
+        kept_bytes: 9,
+        rest: "not kept".into(),
+    };
+    wrote("job", "listening", Some(room));
+
+    let made = recorded.thread("main").unwrap();
+    let results = &made.trajectory.steps[1]
+        .observation
+        .as_ref()
+        .unwrap()
+        .results;
+    let raw: Vec<Option<&str>> = results.iter().map(|r| r.raw_output()).collect();
+    assert_eq!(raw, [Some("listening"), Some("half a build")]);
+    let cut: Vec<_> = made
+        .gaps
+        .iter()
+        .filter(|g| g.kind == GapKind::ToolOutputCut)
+        .collect();
+    assert_eq!(cut.len(), 1);
 }

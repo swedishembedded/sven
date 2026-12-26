@@ -68,8 +68,9 @@ pub enum GapKind {
     ContentDamaged,
     /// Events were lost before they were journaled.
     EventsDropped,
-    /// The tool gave sven a part of its output. The model saw that part, so
-    /// the conversation is whole.
+    /// The record holds a part of a tool's output: the tool gave sven no
+    /// more, or the disk had no room for the rest of a command's. What the
+    /// model saw is there, so the conversation is whole.
     ToolOutputCut,
     /// No entry says what the requests were sent with: the journal is of a
     /// release that did not record it, or the thread is a delegated agent's.
@@ -136,9 +137,13 @@ pub fn threads(entries: &[Entry]) -> Vec<&str> {
         .collect()
 }
 
+/// Resolves a content, given what of its entry it is.
+pub type Keeper<'a> = dyn FnMut(GapPart, &Content) -> std::io::Result<Kept> + 'a;
+
 /// The trajectory of `thread` of the journal `entries`; `None` when no agent
 /// answered on it. `kept` resolves a content the way
-/// [`JournalReader::kept`](sven_journal::JournalReader::kept) does. Steps a
+/// [`JournalReader::kept`](sven_journal::JournalReader::kept) does, or
+/// [`LongOutputs`](crate::LongOutputs) without holding long ones. Steps a
 /// fork took over from its parent are marked as copied context.
 ///
 /// # Errors
@@ -147,7 +152,7 @@ pub fn threads(entries: &[Entry]) -> Vec<&str> {
 pub fn thread_trajectory(
     entries: &[Entry],
     thread: &str,
-    kept: &mut dyn FnMut(&Content) -> std::io::Result<Kept>,
+    kept: &mut Keeper<'_>,
 ) -> std::io::Result<Option<ThreadTrajectory>> {
     let of_runs = entries_of_runs(entries);
     let mut facts = Facts::default();
@@ -258,6 +263,8 @@ struct Facts {
     compactions: Vec<(usize, CompactionRecord)>,
     rewrites: Vec<(usize, crate::record_steps::RewriteFact)>,
     call_results: Vec<CallResult>,
+    /// What a command wrote whose call has no result yet, by call id.
+    written: HashMap<String, String>,
     asked_capability: HashMap<String, String>,
     gate_decisions: Vec<GateDecision>,
     origins: Vec<(usize, String)>,
@@ -288,9 +295,9 @@ impl Facts {
         entry: &Entry,
         part: GapPart,
         content: &Content,
-        kept: &mut dyn FnMut(&Content) -> std::io::Result<Kept>,
+        kept: &mut Keeper<'_>,
     ) -> std::io::Result<Option<String>> {
-        let kind = match kept(content)? {
+        let kind = match kept(part, content)? {
             Kept::Text(text) => return Ok(Some(text)),
             Kept::Damaged { .. } => GapKind::ContentDamaged,
             Kept::Removed { .. } | Kept::Artifact { .. } => GapKind::ContentNotReceived,
@@ -305,12 +312,17 @@ impl Facts {
         Ok(None)
     }
 
-    fn take(
-        &mut self,
-        entry: &Entry,
-        copied: bool,
-        kept: &mut dyn FnMut(&Content) -> std::io::Result<Kept>,
-    ) -> std::io::Result<()> {
+    /// `entry` holds a part of what its tool wrote.
+    fn output_cut(&mut self, entry: &Entry) {
+        self.gaps.push((
+            self.messages.len(),
+            GapKind::ToolOutputCut,
+            None,
+            entry.id().to_string(),
+        ));
+    }
+
+    fn take(&mut self, entry: &Entry, copied: bool, kept: &mut Keeper<'_>) -> std::io::Result<()> {
         let not_held = || NOT_HELD.to_string();
         match &entry.body {
             Body::Message {
@@ -389,17 +401,14 @@ impl Facts {
                 }
                 .unwrap_or_else(not_held);
                 if cut.is_some() {
-                    self.gaps.push((
-                        self.messages.len(),
-                        GapKind::ToolOutputCut,
-                        None,
-                        entry.id().to_string(),
-                    ));
+                    self.output_cut(entry);
                 }
+                // A call that was cut off is answered after its command ended.
+                let written = self.written.remove(call_id);
                 self.call_results.push(CallResult {
                     call_id: call_id.clone(),
                     is_error: *is_error,
-                    raw: raw.filter(|raw| *raw != shown),
+                    raw: written.or(raw.filter(|raw| *raw != shown)),
                     shown: Some(shown.clone()),
                 });
                 let mut parts = vec![ToolContentPart::Text {
@@ -416,6 +425,29 @@ impl Facts {
                     Message::tool_result(call_id, shown)
                 };
                 self.push(entry, copied, message);
+            }
+            // The tool's own output of its call, as one its result holds.
+            Body::CommandOutput {
+                call_id,
+                output,
+                cut,
+                ..
+            } => {
+                let output = self.text(entry, GapPart::Output, output, kept)?;
+                if cut.is_some() {
+                    self.output_cut(entry);
+                }
+                let result = self
+                    .call_results
+                    .iter_mut()
+                    .rfind(|r| r.call_id == *call_id);
+                match (result, output) {
+                    (Some(result), Some(output)) => result.raw = Some(output),
+                    (None, Some(output)) => {
+                        self.written.insert(call_id.clone(), output);
+                    }
+                    (_, None) => {}
+                }
             }
             Body::RequestContext {
                 model,
