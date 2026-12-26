@@ -575,7 +575,8 @@ impl RuntimeBuilder {
             tokio::sync::mpsc::channel::<sven_tool_api::events::ToolEvent>(64);
         let mut runtime = self.runtime_ctx.to_agent_runtime();
         runtime.append_system_prompt = self.runtime_ctx.append_system_prompt.take();
-        runtime.system_prompt_override = self.runtime_ctx.system_prompt_override.take();
+        let given = self.runtime_ctx.system_prompt_override.take();
+        runtime.system_prompt_override = given.or_else(|| self.config.agent.system_prompt.clone());
         runtime.no_system = self.runtime_ctx.no_system;
         runtime.keep_server_guidance = self.runtime_ctx.keep_server_guidance;
         runtime.no_tools = self.runtime_ctx.no_tools;
@@ -1384,6 +1385,25 @@ mod tests {
             .collect();
         assert_eq!(system_msgs.len(), 1);
         assert_eq!(system_msgs[0].as_text(), Some("Exact prompt."));
+    }
+
+    /// Every surface builds its session here, so a configured prompt is the
+    /// session's wherever it runs, and one given for this run comes first.
+    #[tokio::test]
+    async fn a_configured_system_prompt_is_the_sessions() {
+        let asked = |given: Option<&str>| {
+            let mut ctx = RuntimeContext::empty();
+            ctx.system_prompt_override = given.map(str::to_string);
+            let mut config = mock_config();
+            config.agent.system_prompt = Some("Configured.".into());
+            first_request_configured(config, ctx)
+        };
+        let told = |req: &sven_model::CompletionRequest| {
+            let first = req.messages.first().unwrap();
+            first.as_text().unwrap().to_string()
+        };
+        assert_eq!(told(&asked(None).await), "Configured.");
+        assert_eq!(told(&asked(Some("Given.")).await), "Given.");
     }
 
     #[tokio::test]

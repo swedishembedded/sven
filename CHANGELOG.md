@@ -31,6 +31,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   signed-in account's server is believed; another server's mark is ignored, and a shared turn still asks about every call.
 - A hosted `sven rc` conversation's prompt carries what the connected MCP servers say about using them, as every other
   session's does. Without it the model never learned what they were for.
+- `agent.system_prompt` holds in the terminal UI and in `sven acp` too; only headless runs, the SDK and `sven rc` had it.
 - A message after one whose turn ended in a passing failure of the model's server is asked again as often as any other; it
   was given up at the first failure.
 - A request that the server refuses after its stream began (`invalid_request_error`, `authentication_error`,

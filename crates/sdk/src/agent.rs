@@ -296,10 +296,7 @@ impl Agent {
         // knows no project at all.
         let discovered = project_context(&self.engine, self.engine.paths());
         let runtime_ctx = RuntimeContext {
-            system_prompt_override: options
-                .role
-                .clone()
-                .or_else(|| self.engine.config().agent.system_prompt.clone()),
+            system_prompt_override: options.role.clone(),
             no_tools: options.no_tools,
             background_jobs: Some(Arc::clone(&self.jobs)),
             // A run that announces its deadline tells the model its time as

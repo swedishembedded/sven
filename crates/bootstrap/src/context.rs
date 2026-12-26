@@ -52,7 +52,8 @@ pub struct RuntimeContext {
     pub project_context_file: Option<PathBuf>,
     /// Text appended after the default system prompt Guidelines section.
     pub append_system_prompt: Option<String>,
-    /// Full system prompt override (from `--system-prompt-file`).
+    /// Full system prompt override (from `--system-prompt-file`); without one,
+    /// the session has the configured `agent.system_prompt`.
     pub system_prompt_override: Option<String>,
     /// Sentences added to the system prompt when the session has the tool
     /// they name, decided once its MCP servers' tools are known, so a prompt

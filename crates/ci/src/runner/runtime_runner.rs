@@ -191,7 +191,6 @@ impl RuntimeRunner {
         let runtime_ctx = RuntimeContext {
             project_context_file,
             append_system_prompt: opts.append_system_prompt.clone(),
-            system_prompt_override: self.config.agent.system_prompt.clone(),
             no_system: opts.no_system,
             no_tools: opts.no_tools,
             time_budget: deadline.map(|by| TimeBudget::starting_now(by - started)),
