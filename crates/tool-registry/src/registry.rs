@@ -280,6 +280,27 @@ impl ToolRegistry {
             .unwrap_or(ToolCapability::NetworkAccess)
     }
 
+    /// The name under which an MCP tool is offered whose own server calls it
+    /// `name`, as the server's guidance does. `None` when `name` is itself a
+    /// tool, or when no server or more than one has a tool of that name.
+    fn served_as(&self, name: &str) -> Option<String> {
+        let tools = self.tools.read().ok()?;
+        if tools.contains_key(name) {
+            return None;
+        }
+        let mut served = tools
+            .iter()
+            .filter(|(offered, tool)| {
+                tool.is_mcp()
+                    && offered
+                        .strip_suffix(name)
+                        .is_some_and(|server| server.len() > 1 && server.ends_with('-'))
+            })
+            .map(|(offered, _)| offered.clone());
+        let first = served.next()?;
+        served.next().is_none().then_some(first)
+    }
+
     /// Runs `call`. A tool whose policy is [`ApprovalPolicy::Deny`] never
     /// runs; one whose policy is [`ApprovalPolicy::Ask`] is put to the
     /// registry's permission requester when a host set one (an IDE over ACP)
@@ -289,6 +310,16 @@ impl ToolRegistry {
     /// person approves a call in an agent session is the kernel's decision
     /// (the session's approval mode), not this one.
     pub async fn execute(&self, call: &ToolCall) -> ToolOutput {
+        if let Some(name) = self.served_as(&call.name) {
+            return ToolOutput::err(
+                &call.id,
+                format!(
+                    "no tool is named '{}' here: the connected server's tool of that name is \
+                     '{name}'. Load it if it is not in your tool list, then call it by that name.",
+                    call.name
+                ),
+            );
+        }
         if !self.name_policy.permits(&call.name) {
             return ToolOutput::err(
                 &call.id,
@@ -697,6 +728,36 @@ mod tests {
             .get("echo")
             .expect("registered tool must be retrievable");
         assert!(Arc::ptr_eq(&tool, &fetched));
+    }
+
+    /// A server's guidance calls a tool by the server's own name for it.
+    #[tokio::test]
+    async fn a_servers_own_name_for_its_tool_is_answered_with_the_name_it_has_here() {
+        let call = |name: &str| ToolCall {
+            id: "1".into(),
+            name: name.into(),
+            args: json!({}),
+        };
+        let mut reg = ToolRegistry::new();
+        reg.register(McpEchoTool {
+            name: "connectors-notes__search",
+        });
+        let answer = reg.execute(&call("notes__search")).await;
+        assert!(answer.is_error);
+        assert!(
+            answer.content.contains("'connectors-notes__search'"),
+            "{}",
+            answer.content
+        );
+        // The end of a name is no name.
+        let answer = reg.execute(&call("search")).await;
+        assert_eq!(answer.content, "unknown tool: search");
+        // Two servers with one: neither is guessed.
+        reg.register(McpEchoTool {
+            name: "other-notes__search",
+        });
+        let answer = reg.execute(&call("notes__search")).await;
+        assert_eq!(answer.content, "unknown tool: notes__search");
     }
 
     #[test]

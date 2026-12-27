@@ -11,6 +11,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- The system prompt says that the tool `t` of the connected server `s` is `s-t`, and a call by the server's own name is
+  answered with the name to call. A model that followed a server's guidance word by word was told only that the tool is
+  not enabled.
 - With 41 to 120 tools to load, the description of `tools` names them all. It said only how many there are, so one MCP
   tool more than 40 hid every name, and a model that had learned to load a tool by its name no longer could.
 
