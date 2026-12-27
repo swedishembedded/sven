@@ -149,7 +149,10 @@ subtle       = "2.6"
 lru          = "0.12"
 pulldown-cmark = "0.12"
 ratatui      = "0.30"
-crossterm    = { version = "0.28", features = ["event-stream"] }
+# use-dev-tty: the default input source loses keys that arrive with a window
+# resize until the next key is pressed (it returns the resize and drops the
+# edge-triggered readiness of the keyboard); this one polls both each time.
+crossterm    = { version = "0.29", features = ["event-stream", "use-dev-tty"] }
 unicode-width = { version = "0.2", features = ["cjk"] }
 nvim-rs      = { version = "0.9", features = ["use_tokio"] }
 rmpv         = "1.3"

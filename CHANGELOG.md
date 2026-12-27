@@ -11,6 +11,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- Keys that arrive together with a change of the window's size are taken at once. They waited for the next key.
 - `@swedishembedded/sven-loop`: the graph calls its ends Start and End instead of `$start` and `$success`, and its
   arrowheads take the colour of the edges, so they show on a dark theme. The ids are as before.
 - The conversation's journal keeps the whole output of every `shell` command, whatever its length: `output` holds what
