@@ -193,6 +193,7 @@
         "bind": {},
         "profile": "vim"
       },
+      "labels": [],
       "record": true,
       "show_thinking": false,
       "theme": "dark",
