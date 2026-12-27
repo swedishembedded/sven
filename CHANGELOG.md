@@ -9,6 +9,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Fixed
+
+- The keys overlay (`F1`) uses the whole screen and wraps each description under itself instead of cutting it at the column's edge; it shows two columns only where both fit, and a screen too small for every key says how many it leaves out and where they all are.
+- A signed-in start that names no model shows `sven (account default)` in the status bar instead of `sven/`, and the model the server answers with once it has answered; a model you chose keeps its own name.
+
 ## [11.0.0] - 2026-12-27
 
 ### Changed

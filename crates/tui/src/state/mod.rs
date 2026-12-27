@@ -33,7 +33,7 @@ pub struct SessionState {
 
 impl SessionState {
     pub fn new(model_cfg: ModelConfig, mode: AgentMode) -> Self {
-        let model_display = format!("{}/{}", model_cfg.provider, model_cfg.name);
+        let model_display = display_of(&model_cfg);
         Self {
             model_cfg,
             model_display,
@@ -50,9 +50,19 @@ impl SessionState {
     /// also stored in `staged_model` so `consume_staged()` can forward it to
     /// the background agent task with the next submitted message.
     pub fn stage_model(&mut self, cfg: ModelConfig) {
-        self.model_display = format!("{}/{}", cfg.provider, cfg.name);
+        self.model_display = display_of(&cfg);
         self.model_cfg = cfg.clone();
         self.staged_model = Some(cfg);
+    }
+
+    /// The model a response says answered (`Sampled::model`): shown when the
+    /// configuration named none, as for a signed-in `sven`, whose server
+    /// picks the account's default. Display only: nothing is sent as a
+    /// choice, and a model the person chose keeps its own name.
+    pub fn note_answering_model(&mut self, model: &str) {
+        if self.model_cfg.name.is_empty() && !model.is_empty() {
+            self.model_display = format!("{}/{}", self.model_cfg.provider, model);
+        }
     }
 
     /// Switch the active mode.
@@ -69,7 +79,7 @@ impl SessionState {
     /// Used by the `SubmitBufferToAgent` path where a `/model` command inside
     /// the Neovim buffer takes effect right away.
     pub fn apply_model(&mut self, cfg: ModelConfig) {
-        self.model_display = format!("{}/{}", cfg.provider, cfg.name);
+        self.model_display = display_of(&cfg);
         self.model_cfg = cfg;
         self.staged_model = None;
     }
@@ -100,6 +110,16 @@ impl SessionState {
     }
 }
 
+/// What the status bar calls `cfg`'s model: `provider/name`, or, when it
+/// names none, who picks it.
+fn display_of(cfg: &ModelConfig) -> String {
+    match (cfg.provider.as_str(), cfg.name.is_empty()) {
+        (_, false) => format!("{}/{}", cfg.provider, cfg.name),
+        ("sven", true) => "sven (account default)".to_string(),
+        (provider, true) => format!("{provider} (default model)"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +130,30 @@ mod tests {
             name: name.to_string(),
             ..ModelConfig::default()
         }
+    }
+
+    /// A start that names no model (a signed-in `sven`, whose server picks
+    /// the account's default) says so, and shows the model the server
+    /// answers with once it has answered; a model the person chose keeps
+    /// its name whatever the server reports.
+    #[test]
+    fn a_start_with_no_model_named_shows_the_model_that_answers() {
+        let mut s = SessionState::new(mock_cfg("sven", ""), AgentMode::Agent);
+        assert_eq!(s.model_display, "sven (account default)");
+        s.note_answering_model("deepseek/deepseek-v4.1-flash");
+        assert_eq!(s.model_display, "sven/deepseek/deepseek-v4.1-flash");
+        assert!(
+            s.staged_model.is_none(),
+            "only shown, never sent as a choice"
+        );
+
+        let mut chosen = SessionState::new(mock_cfg("openai", "gpt-4o"), AgentMode::Agent);
+        chosen.note_answering_model("gpt-4o-2024-08-06");
+        assert_eq!(chosen.model_display, "openai/gpt-4o");
+        assert_eq!(
+            SessionState::new(mock_cfg("brain", ""), AgentMode::Agent).model_display,
+            "brain (default model)"
+        );
     }
 
     #[test]

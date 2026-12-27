@@ -116,6 +116,11 @@ impl App {
                     }
                 });
             }
+            AgentEvent::ResponseSampled(sampled) => {
+                if let Some(model) = &sampled.model {
+                    self.session.note_answering_model(model);
+                }
+            }
             AgentEvent::ContextBudget(budget) => {
                 self.agent.context_budget = Some(budget);
             }
