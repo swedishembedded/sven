@@ -9,6 +9,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Changed
+
+- With 41 to 120 tools to load, the description of `tools` names them all. It said only how many there are, so one MCP
+  tool more than 40 hid every name, and a model that had learned to load a tool by its name no longer could.
+
 ### Fixed
 
 - The keys overlay (`F1`) uses the whole screen and wraps each description under itself instead of cutting it at the column's edge; it shows two columns only where both fit, and a screen too small for every key says how many it leaves out and where they all are.

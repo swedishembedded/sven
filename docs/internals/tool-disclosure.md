@@ -81,10 +81,12 @@ Not loaded:
 ...
 ```
 
-A line is `name: summary`, the summary at most 100 characters. Above 40 unloaded
-tools the index gives counts by category instead (`read 3; network 2; ...`),
-so a session with hundreds of MCP tools does not pay for hundreds of lines on
-every request; `tools` `list` is the live view either way.
+A line is `name: summary`, the summary at most 100 characters. From 41 to 120
+unloaded tools the index gives their names alone, which take no more room than
+40 lines and still let the model load a tool without a search. Above 120 it
+gives counts by category (`read 3; network 2; ...`), so a session with hundreds
+of MCP tools does not pay for them on every request; `tools` `list` is the live
+view either way.
 
 **The `tools` tool.**
 

@@ -52,10 +52,13 @@ const LIST_PAGE: usize = 25;
 const MAX_NAMES: usize = 16;
 /// The most definitions one `help` prints, in full.
 const MAX_HELP: usize = 3;
-/// Above this many unloaded tools the description carries counts by category
-/// instead of one line each, so a session with hundreds of MCP tools does not
-/// pay for hundreds of lines on every request.
+/// Up to this many unloaded tools, the description carries a line for each.
 pub const INLINE_INDEX_LIMIT: usize = 40;
+/// Up to this many, it carries their names alone, which take no more room than
+/// the lines of [`INLINE_INDEX_LIMIT`] tools: a model that sees a tool's name
+/// can load it without a search. Above it, counts by category, so a session
+/// with hundreds of MCP tools does not pay for them on every request.
+pub const NAMED_INDEX_LIMIT: usize = 120;
 
 /// What the discovery tool says about itself before its index is fixed.
 const DESCRIPTION: &str = "Find and load tools missing from your tool list. search: ranked by a \
@@ -551,7 +554,7 @@ pub(crate) fn preload(
 }
 
 /// What the discovery tool's description adds to its own text: how loading
-/// works and, while there are few enough, which tools are not loaded. `None`
+/// works and which tools are not loaded, the shorter the more there are. `None`
 /// when `registry` defers nothing in `mode`.
 #[must_use]
 pub fn index_listing(registry: &ToolRegistry, mode: AgentMode) -> Option<String> {
@@ -573,6 +576,9 @@ pub fn index_listing(registry: &ToolRegistry, mode: AgentMode) -> Option<String>
         for tool in &tools {
             out.push_str(&format!("- {}\n", tool.index_line()));
         }
+    } else if tools.len() <= NAMED_INDEX_LIMIT {
+        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+        out.push_str(&format!("Not loaded: {}\n", names.join(", ")));
     } else {
         out.push_str(&format!(
             "{} tools are not loaded, by category:",

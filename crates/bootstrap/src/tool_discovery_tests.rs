@@ -23,7 +23,7 @@ use sven_tool_registry::{ToolRegistry, DISCOVERY_TOOL};
 use sven_vocab::AgentMode;
 use sven_workspace::{SharedSkills, SkillInfo};
 
-use super::{enable, DiscoveryIndex};
+use super::{enable, index_listing, DiscoveryIndex, INLINE_INDEX_LIMIT, NAMED_INDEX_LIMIT};
 use sven_turn::server_instructions::{ServerInstructions, SharedServerInstructions};
 
 struct Named(&'static str, bool);
@@ -223,5 +223,47 @@ async fn a_search_names_the_skills_that_match_with_the_call_that_loads_them() {
         out.content.contains(r#"skill(action="load""#),
         "{}",
         out.content
+    );
+}
+
+/// The index of a session with `count` tools to load, named `server__tool_<n>`.
+fn index_of(count: usize) -> String {
+    let mut registry = ToolRegistry::new();
+    for n in 0..count {
+        let name: &'static str = Box::leak(format!("server__tool_{n}").into_boxed_str());
+        registry.register(Named(name, true));
+    }
+    enable(
+        &mut registry,
+        Arc::new(Mutex::new(AgentMode::Agent)),
+        None,
+        DiscoveryIndex::default(),
+        None,
+        SharedServerInstructions::default(),
+    );
+    index_listing(&registry, AgentMode::Agent).expect("an index")
+}
+
+#[test]
+fn one_tool_more_shortens_the_index_and_never_hides_the_names() {
+    let described = index_of(INLINE_INDEX_LIMIT);
+    assert!(
+        described.contains("- server__tool_0: Searches notes by topic."),
+        "{described}"
+    );
+
+    for count in [INLINE_INDEX_LIMIT + 1, NAMED_INDEX_LIMIT] {
+        let named = index_of(count);
+        assert!(!named.contains("Searches notes"), "{named}");
+        let names = named.rsplit("Not loaded: ").next().expect("the names");
+        assert_eq!(names.trim_end().split(", ").count(), count, "{named}");
+        assert!(names.contains(&format!("server__tool_{}", count - 1)));
+    }
+
+    let counted = index_of(NAMED_INDEX_LIMIT + 1);
+    assert!(!counted.contains("server__tool_0"), "{counted}");
+    assert!(
+        counted.contains(&format!("mcp {}", NAMED_INDEX_LIMIT + 1)),
+        "{counted}"
     );
 }
