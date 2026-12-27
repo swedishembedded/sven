@@ -50,7 +50,9 @@ pub(crate) fn record_choice(
                 "{} requires its members' terminal sessions to be recorded, so --local is refused",
                 login.account
             );
-            RecordChoice::Recorded { server: login.server.clone() }
+            RecordChoice::Recorded {
+                server: login.server.clone(),
+            }
         }
         Some(_) if local_flag => RecordChoice::Local("--local"),
         Some(_) if !configured => RecordChoice::Local("tui.record is off"),
@@ -183,7 +185,11 @@ impl SessionRecordings {
     /// journal for `/share`.
     pub(crate) fn observer(&self) -> sven_frontend::agent::JournalObserver {
         let recorder = self.recorder();
-        let (armed, ready, started) = (self.armed, Arc::clone(&self.ready), Arc::clone(&self.started));
+        let (armed, ready, started) = (
+            self.armed,
+            Arc::clone(&self.ready),
+            Arc::clone(&self.started),
+        );
         sven_frontend::agent::JournalObserver(Arc::new(move |conversation, journal| {
             let Ok(session) = Uuid::parse_str(conversation) else {
                 return;
@@ -197,7 +203,10 @@ impl SessionRecordings {
                 return;
             }
             {
-                let mut held = recorder.recordings.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut held = recorder
+                    .recordings
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 if held.contains_key(&session) {
                     return;
                 }
@@ -225,23 +234,40 @@ impl SessionRecordings {
         sven_frontend::agent::JournalSharer(Arc::new(move |conversation| {
             let (recorder, ready, server) = (recorder.clone(), Arc::clone(&ready), server.clone());
             Box::pin(async move {
-                let session = Uuid::parse_str(&conversation).map_err(|_| format!("{conversation} does not name a session sven can share"))?;
+                let session = Uuid::parse_str(&conversation).map_err(|_| {
+                    format!("{conversation} does not name a session sven can share")
+                })?;
                 {
-                    let mut held = recorder.recordings.lock().unwrap_or_else(PoisonError::into_inner);
+                    let mut held = recorder
+                        .recordings
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
                     if held.contains_key(&session) {
                         return Ok(format!("this session is recorded on {server} already"));
                     }
                     held.insert(session, None);
                 }
-                let journal = ready.lock().unwrap_or_else(PoisonError::into_inner).remove(&session);
+                let journal = ready
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&session);
                 let Some(journal) = journal else {
-                    recorder.recordings.lock().unwrap_or_else(PoisonError::into_inner).remove(&session);
+                    recorder
+                        .recordings
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .remove(&session);
                     return Err("this session keeps no journal to share".into());
                 };
                 match recorder.record(session, journal.clone()).await {
-                    Ok(()) => Ok(format!("shared with {server}; it is recorded there from now on")),
+                    Ok(()) => Ok(format!(
+                        "shared with {server}; it is recorded there from now on"
+                    )),
                     Err(e) => {
-                        ready.lock().unwrap_or_else(PoisonError::into_inner).insert(session, journal);
+                        ready
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .insert(session, journal);
                         Err(e)
                     }
                 }
@@ -287,11 +313,25 @@ mod tests {
     #[test]
     fn a_signed_in_terminal_records_unless_told_not_to() {
         let login = login();
-        let recorded = RecordChoice::Recorded { server: "https://server.example".into() };
-        assert_eq!(record_choice(false, true, Some(&login), false).unwrap(), recorded);
-        assert_eq!(record_choice(true, true, Some(&login), false).unwrap(), RecordChoice::Local("--local"));
-        assert_eq!(record_choice(false, false, Some(&login), false).unwrap(), RecordChoice::Local("tui.record is off"));
-        assert_eq!(record_choice(false, true, None, false).unwrap(), RecordChoice::Local("not signed in"));
+        let recorded = RecordChoice::Recorded {
+            server: "https://server.example".into(),
+        };
+        assert_eq!(
+            record_choice(false, true, Some(&login), false).unwrap(),
+            recorded
+        );
+        assert_eq!(
+            record_choice(true, true, Some(&login), false).unwrap(),
+            RecordChoice::Local("--local")
+        );
+        assert_eq!(
+            record_choice(false, false, Some(&login), false).unwrap(),
+            RecordChoice::Local("tui.record is off")
+        );
+        assert_eq!(
+            record_choice(false, true, None, false).unwrap(),
+            RecordChoice::Local("not signed in")
+        );
     }
 
     /// D-13: where the account requires recording, every interactive session
@@ -300,10 +340,18 @@ mod tests {
     #[test]
     fn an_account_that_requires_recording_records_every_session() {
         let login = login();
-        let recorded = RecordChoice::Recorded { server: "https://server.example".into() };
-        assert_eq!(record_choice(false, false, Some(&login), true).unwrap(), recorded);
+        let recorded = RecordChoice::Recorded {
+            server: "https://server.example".into(),
+        };
+        assert_eq!(
+            record_choice(false, false, Some(&login), true).unwrap(),
+            recorded
+        );
         let refused = record_choice(true, true, Some(&login), true).unwrap_err();
-        assert!(refused.to_string().contains("--local is refused"), "{refused}");
+        assert!(
+            refused.to_string().contains("--local is refused"),
+            "{refused}"
+        );
     }
 
     /// TUI-33: `/share` of a session kept on this machine says why it cannot
@@ -312,15 +360,28 @@ mod tests {
     #[tokio::test]
     async fn share_says_what_it_did_and_never_records_twice() {
         let dir = tempfile::tempdir().unwrap();
-        let recordings = SessionRecordings::new(login(), "terminal", Vec::new(), dir.path().into(), dir.path().into(), false);
+        let recordings = SessionRecordings::new(
+            login(),
+            "terminal",
+            Vec::new(),
+            dir.path().into(),
+            dir.path().into(),
+            false,
+        );
         let share = recordings.sharer();
         let not_a_session = (share.0)("not-a-uuid".into()).await.unwrap_err();
-        assert!(not_a_session.contains("does not name a session"), "{not_a_session}");
+        assert!(
+            not_a_session.contains("does not name a session"),
+            "{not_a_session}"
+        );
         let session = Uuid::new_v4();
         let none = (share.0)(session.to_string()).await.unwrap_err();
         assert!(none.contains("keeps no journal"), "{none}");
         recordings.recordings.lock().unwrap().insert(session, None);
         let again = (share.0)(session.to_string()).await.unwrap();
-        assert_eq!(again, "this session is recorded on https://server.example already");
+        assert_eq!(
+            again,
+            "this session is recorded on https://server.example already"
+        );
     }
 }

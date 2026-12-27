@@ -87,7 +87,9 @@ impl App {
             let toast = match answer.await {
                 Ok(Ok(said)) => crate::ui::toast::Toast::success(said),
                 Ok(Err(why)) => crate::ui::toast::Toast::error(format!("not shared: {why}")),
-                Err(_) => crate::ui::toast::Toast::error("not shared: the agent session has stopped"),
+                Err(_) => {
+                    crate::ui::toast::Toast::error("not shared: the agent session has stopped")
+                }
             };
             let _ = toast_tx.send(toast).await;
         });

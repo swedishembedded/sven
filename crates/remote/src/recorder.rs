@@ -116,10 +116,28 @@ impl Recording {
         }
         let (stop, stopped) = watch::channel(false);
         let tasks = vec![
-            tokio::spawn(upload(Arc::clone(&journals), start.session, Arc::clone(&wake), stopped.clone())),
-            tokio::spawn(take_facts(client.clone(), start.journal.clone(), start.session, start.run, wake, stopped)),
+            tokio::spawn(upload(
+                Arc::clone(&journals),
+                start.session,
+                Arc::clone(&wake),
+                stopped.clone(),
+            )),
+            tokio::spawn(take_facts(
+                client.clone(),
+                start.journal.clone(),
+                start.session,
+                start.run,
+                wake,
+                stopped,
+            )),
         ];
-        Ok(Self { client, journals, session: start.session, stop, tasks })
+        Ok(Self {
+            client,
+            journals,
+            session: start.session,
+            stop,
+            tasks,
+        })
     }
 
     /// For a session shared after it started: uploads the whole journal,
@@ -194,7 +212,12 @@ async fn until_stopped(stopped: &mut watch::Receiver<bool>) {
 
 /// Uploads at each append until told to stop, or until another run holds
 /// the session.
-async fn upload(journals: Arc<Journals>, session: Uuid, wake: Arc<Notify>, mut stopped: watch::Receiver<bool>) {
+async fn upload(
+    journals: Arc<Journals>,
+    session: Uuid,
+    wake: Arc<Notify>,
+    mut stopped: watch::Receiver<bool>,
+) {
     loop {
         tokio::select! {
             () = wake.notified() => {}
@@ -260,8 +283,14 @@ async fn take_facts(
             };
             let Some(Ok(envelope)) = next else { break };
             match envelope.command {
-                ControlCommand::JournalAppend { session_id, entries } if session_id == session => {
-                    let facts: Vec<_> = entries.into_iter().filter(|fact| fact.writer.kind == WriterKind::Server).collect();
+                ControlCommand::JournalAppend {
+                    session_id,
+                    entries,
+                } if session_id == session => {
+                    let facts: Vec<_> = entries
+                        .into_iter()
+                        .filter(|fact| fact.writer.kind == WriterKind::Server)
+                        .collect();
                     let journal = journal.clone();
                     match tokio::task::spawn_blocking(move || journal.append_facts(facts)).await {
                         Ok(Ok(_)) => wake.notify_one(),
@@ -279,7 +308,13 @@ async fn take_facts(
                 }
             }
             taken = envelope.seq;
-            let batch = EventBatch { run, events: Vec::new(), acked_through: Some(taken), working: Vec::new(), status: None };
+            let batch = EventBatch {
+                run,
+                events: Vec::new(),
+                acked_through: Some(taken),
+                working: Vec::new(),
+                status: None,
+            };
             if let Err(e) = client.post_events(&batch).await {
                 tracing::info!("recording {session}: the server was not told how far the stream was taken: {e:#}");
             }

@@ -48,7 +48,10 @@ mod tests {
     #[test]
     fn it_shares_the_session_and_sends_nothing_to_the_model() {
         let result = ShareCommand.execute(vec![]);
-        assert!(matches!(result.immediate_action, Some(ImmediateAction::Share)));
+        assert!(matches!(
+            result.immediate_action,
+            Some(ImmediateAction::Share)
+        ));
         assert!(result.message_to_send.is_none());
     }
 }

@@ -332,7 +332,10 @@ pub(crate) async fn run_ci(
 /// A headless run is recorded only when it asks (`--share`, SL-SPEC-004
 /// D-10), and then only with a sign-in: asked for without one, it is
 /// refused before anything runs.
-fn headless_recordings(share: bool, labels: Vec<String>) -> anyhow::Result<Option<super::recording::SessionRecordings>> {
+fn headless_recordings(
+    share: bool,
+    labels: Vec<String>,
+) -> anyhow::Result<Option<super::recording::SessionRecordings>> {
     if !share {
         return Ok(None);
     }

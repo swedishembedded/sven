@@ -132,7 +132,9 @@ pub struct SessionLaunch {
 pub struct JournalSharer(pub std::sync::Arc<ShareJournal>);
 
 /// What a [`JournalSharer`] calls.
-pub type ShareJournal = dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>>
+pub type ShareJournal = dyn Fn(
+        String,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>>
     + Send
     + Sync;
 
@@ -445,7 +447,8 @@ pub(crate) async fn run_kernel_session_task(
                 }
                 (None, _) => {
                     let _ = reply.send(Err(
-                        "not signed in to a server; run `sven auth login --server URL` first".into(),
+                        "not signed in to a server; run `sven auth login --server URL` first"
+                            .into(),
                     ));
                 }
                 (Some(_), None) => {

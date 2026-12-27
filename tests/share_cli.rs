@@ -137,7 +137,15 @@ fn a_shared_headless_run_is_kept_on_the_server() {
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("PATH", "/usr/bin:/bin")
         .env("SVEN_MOCK_RESPONSES", mock)
-        .args(["--headless", "--share", "--label", "nightly", "--model", "mock", "hello"])
+        .args([
+            "--headless",
+            "--share",
+            "--label",
+            "nightly",
+            "--model",
+            "mock",
+            "hello",
+        ])
         .stdin(Stdio::null())
         .output()
         .expect("the sven binary runs");

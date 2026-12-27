@@ -49,7 +49,11 @@ fn answer(seen: &Mutex<Seen>, request: &Request) -> Response {
             .body(json!({"head": seen.entries.len(), "entries": seen.entries}).to_string()),
         ("GET", "/api/commands") => Response::new(200)
             .header("content-type", "text/event-stream")
-            .body(if request.path.contains("after=0") { seen.commands.clone() } else { String::new() }),
+            .body(if request.path.contains("after=0") {
+                seen.commands.clone()
+            } else {
+                String::new()
+            }),
         ("POST", "/api/events") => Response::new(204),
         ("POST", "/api/journal") if seen.failing => Response::new(409).body(
             json!({"error": "another run holds it", "code": "environment_superseded"}).to_string(),
@@ -235,7 +239,8 @@ async fn the_servers_facts_for_the_session_reach_the_journal() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("journal");
     let run = Uuid::new_v4();
-    let journal = Journal::open(&root, &session.to_string(), Writer::host(run.to_string())).unwrap();
+    let journal =
+        Journal::open(&root, &session.to_string(), Writer::host(run.to_string())).unwrap();
     let recording = super::Recording::start(super::RecordingStart {
         control_url: &format!("{}/api", server.url()),
         token: "computer-key",
@@ -254,7 +259,10 @@ async fn the_servers_facts_for_the_session_reach_the_journal() {
     // Waits for each outcome, however slow the machine.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while journal.raw_entries().unwrap().is_empty() {
-        assert!(std::time::Instant::now() < deadline, "the fact never reached the journal");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the fact never reached the journal"
+        );
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     let acked = || {
@@ -265,7 +273,10 @@ async fn the_servers_facts_for_the_session_reach_the_journal() {
         })
     };
     while !acked() {
-        assert!(std::time::Instant::now() < deadline, "the stream was never acknowledged");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the stream was never acknowledged"
+        );
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     recording.finish().await;
@@ -273,5 +284,9 @@ async fn the_servers_facts_for_the_session_reach_the_journal() {
     let entries = journal.raw_entries().unwrap();
     assert_eq!(entries[0].writer, Writer::server("site"));
     assert_eq!(entries[0].body["content"]["text"], "typed in the browser");
-    assert_eq!(seen.lock().unwrap().entries.len(), 1, "the fact is uploaded as one of the session's entries");
+    assert_eq!(
+        seen.lock().unwrap().entries.len(),
+        1,
+        "the fact is uploaded as one of the session's entries"
+    );
 }

@@ -240,10 +240,17 @@ pub(crate) async fn run_tui(
             Some(super::recording::SessionRecordings::new(
                 login,
                 "terminal",
-                cli.label.iter().chain(&settings.tui.labels).cloned().collect(),
+                cli.label
+                    .iter()
+                    .chain(&settings.tui.labels)
+                    .cloned()
+                    .collect(),
                 directory,
                 sven_session_store::journal_dir(),
-                matches!(record_choice, super::recording::RecordChoice::Recorded { .. }),
+                matches!(
+                    record_choice,
+                    super::recording::RecordChoice::Recorded { .. }
+                ),
             ))
         }
         _ => None,
