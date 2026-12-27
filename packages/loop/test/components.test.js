@@ -50,6 +50,8 @@ test("React renders the graph, the inspector, the diff and the destination", () 
   assert.match(graph, /data-node="tidy"/);
   assert.match(graph, /class="sven-loop-edge sven-loop-edge-data"/);
   assert.match(graph, /class="sven-loop-edge sven-loop-edge-execution"/);
+  assert.match(graph, />End<\/text>/, "the end has a name a person knows");
+  assert.doesNotMatch(graph, />\$success</);
 
   const node = view.nodes.find((n) => n.id === "plan");
   const inspector = renderToString(

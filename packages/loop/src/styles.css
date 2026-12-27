@@ -41,6 +41,7 @@
 .sven-loop-toggle rect { fill: var(--sven-loop-surface); stroke: var(--sven-loop-border); }
 .sven-loop-toggle text { font-size: 14px; fill: var(--sven-loop-text); }
 .sven-loop-edge { fill: none; stroke-width: 1.5; marker-end: url(#sven-loop-arrow); }
+#sven-loop-arrow path { fill: var(--sven-loop-execution); }
 .sven-loop-edge-execution { stroke: var(--sven-loop-execution); }
 .sven-loop-edge-data { stroke: var(--sven-loop-data); stroke-dasharray: 5 4; }
 .sven-loop-node.sven-loop-status-running > .sven-loop-box { stroke: var(--sven-loop-running); stroke-width: 2; }

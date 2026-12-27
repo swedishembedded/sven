@@ -11,6 +11,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- `@swedishembedded/sven-loop`: the graph calls its ends Start and End instead of `$start` and `$success`, and its
+  arrowheads take the colour of the edges, so they show on a dark theme. The ids are as before.
 - The conversation's journal keeps the whole output of every `shell` command, whatever its length: `output` holds what
   the command wrote and `shown` what the model saw, which does not change. A background command, or one that was cut
   off, has an entry of its own when it ends (`command_output`; a release before it skips the entry). There is no limit

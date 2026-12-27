@@ -79,7 +79,7 @@ export function LoopGraph({ view, runState, diff, selected, expanded, onSelect, 
     const status = statusOf(node.id);
     const children = [
       h("rect", { key: "box", className: "sven-loop-box", width: node.width, height: node.height, rx: 8 }),
-      h("text", { key: "name", className: "sven-loop-name", x: 12, y: 22 }, node.id),
+      h("text", { key: "name", className: "sven-loop-name", x: 12, y: 22 }, END_NAMES[node.id]?.name ?? node.id),
       h(
         "text",
         { key: "detail", className: "sven-loop-detail", x: 12, y: 42 },
@@ -161,9 +161,15 @@ export function LoopGraph({ view, runState, diff, selected, expanded, onSelect, 
   );
 }
 
+/** The ends of the graph as a person reads them: their ids are sven's own. */
+const END_NAMES = {
+  $start: { name: "Start", detail: "the run begins" },
+  $success: { name: "End", detail: "the run is done" },
+};
+
 /** The second line of a node: its kind and what the run did there. */
 function detail(node, state, statusLabel) {
-  const parts = [node.kind.replace("_", " ")];
+  const parts = [END_NAMES[node.id]?.detail ?? node.kind.replace("_", " ")];
   if (node.loop && node.collapsed) parts.push("closed");
   if (state) {
     parts.push(statusLabel);
