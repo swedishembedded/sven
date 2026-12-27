@@ -226,6 +226,7 @@ tui:
   wrap_width: 80
   ascii_borders: true
   show_thinking: true
+  labels: [bench]
   voice:
     provider: local
     model: asr

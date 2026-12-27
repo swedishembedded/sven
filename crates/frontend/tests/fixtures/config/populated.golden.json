@@ -324,7 +324,9 @@
         },
         "profile": "cua"
       },
-      "labels": [],
+      "labels": [
+        "bench"
+      ],
       "record": true,
       "show_thinking": true,
       "theme": "light",
