@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+#
+# cargo-nextest (0.9.154) runs the workspace tests. The profile ci
+# is the one the test steps use (test-list.json): it writes JUnit XML to
+# target/nextest/ci/junit.xml, which scripts/test-steps.py copies into the
+# step's JUnit directory, and it runs every test past a failure so one run
+# reports all of them.
+
+[profile.ci]
+fail-fast = false
+
+[profile.ci.junit]
+path = "junit.xml"

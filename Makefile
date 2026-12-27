@@ -70,6 +70,14 @@ RELEASE_CHECKS ?= check/fmt check/gates check/arch check/clippy check/doc
 # manifests, so adding a crate adds its build/crate/<package> and
 # test/crate/<package> targets. The first `name =` after [package] is the
 # package name.
+# The steps of the tests: test-list.json names each step, its command and what
+# it reads; scripts/test-steps.py runs one and writes its JUnit XML to
+# .cache/junit/<step>/. A make variable that came from the environment is
+# refused where a step reads it.
+TEST_STEPS := python3 scripts/test-steps.py
+TEST_STEP_TARGETS := $(addprefix test/step/,$(shell $(TEST_STEPS) steps 2>/dev/null))
+command_line_only = $(foreach v,$(1),$(if $(filter environment%,$(origin $(v))),$(error $(v) came from the environment; give it on the command line: make $@ $(v)=...)))
+
 CRATE_PACKAGES := $(shell sed -sn '/^\[package\]/,/^name *=/s/^name *= *"\(.*\)"/\1/p' Cargo.toml crates/*/Cargo.toml samples/*/*/Cargo.toml xtask/Cargo.toml)
 
 # MAKE TARGETS (rule: .agents/rules/make-targets.md). A target is
@@ -216,7 +224,7 @@ package/deb/publish:
 ## Tests, static checks, formal models and benchmarks. Only `test`, `check` and
 ## `benchmark` run their default set; the other areas are opt-in.
 
-## test - default: workspace unit + integration tests, then test/features, test/gates
+## test - default: workspace unit + integration tests (cargo-nextest), doc tests, then test/features, test/gates
 ##   (test/e2e, test/harness, test/crate and test/formal are separate)
 # --workspace is required: the root Cargo.toml defines both a [workspace] and
 # its own [package] (the `sven` binary), so plain `cargo test` here tests
@@ -224,8 +232,11 @@ package/deb/publish:
 # sven-tui, sven-executors, ...) get compiled as library dependencies but
 # their #[cfg(test)] modules never run. Confirmed: without --workspace this
 # silently skipped 2800+ tests across 26 crates while still exiting 0.
+# The unit step runs cargo-nextest with --workspace for the same reason, and the
+# doc tests, which nextest does not run, are the doctest step.
 test:
-	$(CARGO) test --workspace $(CARGO_FLAGS)
+	@$(TEST_STEPS) run unit
+	@$(TEST_STEPS) run doctest
 	$(MAKE) test/features
 	$(MAKE) test/gates
 	$(MAKE) test/package
@@ -233,18 +244,18 @@ test:
 ## test/features - the feature-off configurations' own tests (see check/features)
 test/features:
 	@for p in $(FEATURE_OFF_PACKAGES); do \
-		echo "test -p $$p --no-default-features"; \
-		$(CARGO) test -q -p $$p --no-default-features $(CARGO_FLAGS) || exit 1; \
+		echo "nextest -p $$p --no-default-features"; \
+		$(CARGO) nextest run -p $$p --no-default-features $(CARGO_FLAGS) --status-level fail || exit 1; \
 	done
 
 ## test/gates - self-tests of the text gates on scratch trees and Makefiles (bats, no build)
 ##   Proves the gates fail on bad input, not only pass on this tree.
 test/gates:
-	bats tests/gates/
+	@$(TEST_STEPS) run gate-tests
 
 ## test/package - the specs of the release publishing script and the two install scripts, against scratch repositories, a fake gh, a fake GitHub and a fake make (bats, no build)
 test/package:
-	bats tests/package/publish_deb.bats tests/package/install.bats tests/package/install_deb.bats
+	@$(TEST_STEPS) run package
 
 ## test/wasm - the portable tests compiled to wasm32 and run on a JavaScript
 ##   event loop (Node, through wasm-bindgen-test-runner): the kernel's
@@ -294,6 +305,31 @@ test/wasm/browser:
 	@test -n "$(CHROME)" || { echo "CHROME names a Chrome or Chromium binary" >&2; exit 1; }
 	$(MAKE) --no-print-directory build/wasm
 	CHROME="$(CHROME)" SVEN_WASM_PKG=target/wasm-pkg/web node --test crates/wasm/tests/browser.mjs
+
+## test/list - the steps of the tests as JSON (test-list.json, validated); runs nothing
+test/list:
+	@$(TEST_STEPS) list
+
+## test/step - lists the steps; runs nothing
+test/step:
+	@$(TEST_STEPS) steps
+
+## test/step/<step> - run one step, JUnit XML in .cache/junit/<step>/ (FILES=<units> CASES=<file of classname TAB name> JUNIT=<dir>)
+##   Generated from test-list.json; FILES, CASES and JUNIT are taken from the command line only.
+$(TEST_STEP_TARGETS): test/step/%:
+	$(call command_line_only,FILES CASES JUNIT)@$(TEST_STEPS) run $* $(if $(JUNIT),--junit $(JUNIT)) $(if $(FILES),--files $(FILES)) $(if $(CASES),--cases $(CASES))
+
+# The end-to-end suites run the debug build.
+test/step/e2e: build
+
+## test/failed - the test cases that failed in the last run of each step, again (read from .cache/junit/)
+test/failed:
+	@$(TEST_STEPS) failed
+
+## test/all - every step of test/list, unselected; a step that names a resource not given in WITH=<names>
+##   (mingw, java, lean, model-server) is listed as not run
+test/all: build
+	$(call command_line_only,WITH)@$(TEST_STEPS) all $(if $(WITH),--with $(WITH))
 
 ## test/crate - lists the per-package test targets; tests nothing
 test/crate:
@@ -984,7 +1020,7 @@ generate/roadmap/index:
 
 # Declared last so every generated list above is already defined.
 .PHONY: all install build build/debug build/release build/profiling $(BUILD_CRATE_TARGETS) build/crate \
-        test test/features test/gates test/package test/e2e test/e2e/basic/deferred test/e2e/basic/instructions-deferred test/e2e/basic/demote $(E2E_SUITE_TARGETS) $(E2E_TEST_TARGETS) \
+        test test/features test/gates test/package test/list test/step $(TEST_STEP_TARGETS) test/failed test/all test/e2e test/e2e/basic/deferred test/e2e/basic/instructions-deferred test/e2e/basic/demote $(E2E_SUITE_TARGETS) $(E2E_TEST_TARGETS) \
         test/benchmarks test/e2e/delegation test/e2e/delegation/local-model test/e2e/presence test/e2e/recovery test/capacity test/capacity/clients test/harness $(HARNESS_TARGETS) \
         generate \
         generate/config generate/config/golden generate/harness generate/harness/plan-view-schema generate/roadmap generate/roadmap/index \

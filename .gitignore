@@ -71,3 +71,6 @@ portal-devices.yaml
 
 # Generated documentation publication
 /build/
+
+# Test step results (JUnit XML and logs of scripts/test-steps.py)
+/.cache/

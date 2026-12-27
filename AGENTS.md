@@ -94,7 +94,8 @@ Such a name is refused when a commit is made.
 | Command | Purpose |
 |---------|---------|
 | `make build` / `make build/release` | Debug / release build of every binary |
-| `make test` | Workspace unit and integration tests, then `test/features`, `test/gates`, `test/package` |
+| `make test` | Workspace unit and integration tests (cargo-nextest 0.9.154), doc tests, then `test/features`, `test/gates`, `test/package` |
+| `make test/step` | The steps of `test-list.json`; `make test/step/<step>` runs one and writes JUnit to `.cache/junit/<step>/`, `make test/failed` reruns the failed cases |
 | `make test/crate/<package>` | One package's tests (`make test/crate` lists them) |
 | `make check` | `check/fmt`, `check/gates`, `check/arch`, `check/features`, `check/wasm`, `check/windows`, `check/clippy` (`-D warnings`), `check/doc` |
 | `make check/gates` | Every text gate (well under a second); `make check/gates/<gate>` runs one |

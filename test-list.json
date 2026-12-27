@@ -1,0 +1,665 @@
+{
+  "$comment": "The steps of sven's tests (scripts/test-steps.py, make test/step/<step>). Rust tests run under cargo-nextest (profile ci writes JUnit); doc tests are the step doctest, since nextest does not run them. The text gates are one step, gates, with each gate a test case. Code steps leave out only the documentation that no code reads: docs/ and benchmarks/ stay inputs, since tests read docs/reference/keys.md and benchmarks/ablation/matrix.yaml.",
+  "schemaVersion": 1,
+  "steps": [
+    {
+      "name": "fmt",
+      "run": [
+        "make",
+        "check/fmt"
+      ],
+      "adapter": "shell",
+      "inputs": [
+        "**/*.rs",
+        "rustfmt.toml",
+        "rust-toolchain.toml",
+        "Makefile"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "gates",
+      "run": [
+        "bash"
+      ],
+      "adapter": "shell",
+      "selectable": true,
+      "units": [
+        "scripts/gates/check-*.sh"
+      ],
+      "$comment": "Each text gate is one test case, run alone (as make check/gates/<gate> does); a new scripts/gates/check-<gate>.sh needs no edit here. The gates read Markdown, so the whole project is their input."
+    },
+    {
+      "name": "arch",
+      "run": [
+        "make",
+        "check/arch"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**",
+        "tests/e2e/**",
+        "tests/gates/**",
+        "tests/package/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "features",
+      "run": [
+        "make",
+        "check/features"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**",
+        "tests/e2e/**",
+        "tests/gates/**",
+        "tests/package/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "wasm",
+      "run": [
+        "make",
+        "check/wasm"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**",
+        "tests/e2e/**",
+        "tests/gates/**",
+        "tests/package/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "windows",
+      "run": [
+        "make",
+        "check/windows"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**",
+        "tests/e2e/**",
+        "tests/gates/**",
+        "tests/package/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ],
+        [
+          "x86_64-w64-mingw32-gcc",
+          "--version"
+        ]
+      ],
+      "resources": {
+        "named": [
+          "mingw"
+        ]
+      }
+    },
+    {
+      "name": "clippy",
+      "run": [
+        "make",
+        "check/clippy"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**",
+        "tests/e2e/**",
+        "tests/gates/**",
+        "tests/package/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "doc",
+      "run": [
+        "make",
+        "check/doc"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**",
+        "tests/e2e/**",
+        "tests/gates/**",
+        "tests/package/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ],
+      "$comment": "rustdoc with every intra-doc link resolving."
+    },
+    {
+      "name": "unit",
+      "run": [
+        "cargo",
+        "nextest",
+        "run",
+        "--locked",
+        "--workspace",
+        "--profile",
+        "ci"
+      ],
+      "adapter": "nextest",
+      "selectable": true,
+      "$comment": "Every crate's unit and integration tests; FILES names nextest binary ids (e.g. sven-vocab).",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**",
+        "tests/e2e/**",
+        "tests/gates/**",
+        "tests/package/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ],
+        [
+          "cargo",
+          "nextest",
+          "--version"
+        ]
+      ],
+      "resources": {
+        "memoryGiB": 16,
+        "processors": 8
+      }
+    },
+    {
+      "name": "doctest",
+      "run": [
+        "cargo",
+        "test",
+        "--locked",
+        "--workspace",
+        "--doc"
+      ],
+      "adapter": "cargo",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**",
+        "tests/e2e/**",
+        "tests/gates/**",
+        "tests/package/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "features-test",
+      "run": [
+        "make",
+        "test/features"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**",
+        "tests/e2e/**",
+        "tests/gates/**",
+        "tests/package/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ],
+        [
+          "cargo",
+          "nextest",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "gate-tests",
+      "run": [
+        "bats"
+      ],
+      "adapter": "bats",
+      "selectable": true,
+      "units": [
+        "tests/gates"
+      ],
+      "inputs": [
+        "tests/gates/**",
+        "scripts/gates/**",
+        "scripts/make-help.sh"
+      ],
+      "tools": [
+        [
+          "bats",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "package",
+      "run": [
+        "bats"
+      ],
+      "adapter": "bats",
+      "selectable": true,
+      "units": [
+        "tests/package/publish_deb.bats",
+        "tests/package/install.bats",
+        "tests/package/install_deb.bats"
+      ],
+      "inputs": [
+        "tests/package/**",
+        "scripts/publish-deb.sh",
+        "scripts/install.sh",
+        "scripts/install-deb.sh"
+      ],
+      "tools": [
+        [
+          "bats",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "e2e",
+      "run": [
+        "bats"
+      ],
+      "adapter": "bats",
+      "selectable": true,
+      "units": [
+        "tests/e2e/basic",
+        "tests/e2e/media"
+      ],
+      "$comment": "The bats end-to-end suites on the mock model, against the debug build (make test/step/e2e builds it first).",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ],
+        [
+          "bats",
+          "--version"
+        ]
+      ],
+      "resources": {
+        "memoryGiB": 8,
+        "processors": 4
+      }
+    },
+    {
+      "name": "e2e-deferred",
+      "run": [
+        "make",
+        "test/e2e/basic/deferred"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "e2e-instructions-deferred",
+      "run": [
+        "make",
+        "test/e2e/basic/instructions-deferred"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "e2e-demote",
+      "run": [
+        "make",
+        "test/e2e/basic/demote"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "wasm-test",
+      "run": [
+        "make",
+        "test/wasm"
+      ],
+      "adapter": "shell",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ],
+        [
+          "node",
+          "--version"
+        ],
+        [
+          "wasm-bindgen",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "loop",
+      "run": [
+        "make",
+        "test/loop"
+      ],
+      "adapter": "shell",
+      "inputs": [
+        "packages/loop/**",
+        "crates/**",
+        "Cargo.toml",
+        "Cargo.lock",
+        "Makefile"
+      ],
+      "except": [
+        "**/*.md"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ],
+        [
+          "node",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "formal",
+      "run": [
+        "make",
+        "test/formal"
+      ],
+      "adapter": "shell",
+      "inputs": [
+        "formal/**",
+        "Makefile"
+      ],
+      "resources": {
+        "named": [
+          "java",
+          "lean"
+        ]
+      }
+    },
+    {
+      "name": "benchmarks",
+      "run": [
+        "make",
+        "test/benchmarks"
+      ],
+      "adapter": "shell",
+      "inputs": [
+        "benchmarks/**/*.py",
+        "Makefile"
+      ],
+      "tools": [
+        [
+          "python3",
+          "--version"
+        ]
+      ]
+    },
+    {
+      "name": "capture",
+      "run": [
+        "make",
+        "test/e2e/capture"
+      ],
+      "adapter": "shell",
+      "$comment": "A real model server answers an agent run: needs BRAIN_BIN and MODELS_DIR (exit 3 without them, never a pass).",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ]
+      ],
+      "resources": {
+        "named": [
+          "model-server"
+        ]
+      }
+    }
+  ]
+}
