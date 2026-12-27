@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [11.0.0] - 2026-12-27
+
 ### Changed
 
 - Keys that arrive together with a change of the window's size are taken at once. They waited for the next key.
