@@ -332,6 +332,9 @@ assets = [
     ["target/completions/sven.bash", "usr/share/bash-completion/completions/sven",    "644"],
     ["target/completions/_sven",     "usr/share/zsh/vendor-completions/_sven",        "644"],
     ["target/completions/sven.fish", "usr/share/fish/vendor_completions.d/sven.fish", "644"],
+    # The notices that statically linked libraries ask for (LGPL-3.0, MPL-2.0)
+    ["THIRD_PARTY_NOTICES.md",       "usr/share/doc/sven/THIRD_PARTY_NOTICES.md",     "644"],
+    ["THIRD_PARTY_LICENSES.txt",     "usr/share/doc/sven/THIRD_PARTY_LICENSES.txt",   "644"],
 ]
 
 [profile.release]

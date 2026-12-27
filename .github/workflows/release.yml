@@ -319,6 +319,9 @@ jobs:
       - name: List artifacts
         run: ls -lh dist/
 
+      - name: Add the notices that statically linked libraries ask for
+        run: cp THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt dist/
+
       - name: Generate checksums
         run: |
           cd dist

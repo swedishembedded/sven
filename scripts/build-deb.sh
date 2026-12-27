@@ -122,6 +122,9 @@ if [[ "${GOT_COMPLETIONS}" == "true" ]]; then
     install -m 644 "${COMP_DIR}/sven.fish" "${STAGING}/usr/share/fish/vendor_completions.d/sven.fish"
 fi
 
+# ── Notices that statically linked libraries ask for (LGPL-3.0, MPL-2.0) ────────
+install -m 644 "${ROOT}/THIRD_PARTY_NOTICES.md" "${ROOT}/THIRD_PARTY_LICENSES.txt" "${STAGING}/usr/share/doc/sven/"
+
 # ── Copyright ─────────────────────────────────────────────────────────────────
 cat > "${STAGING}/usr/share/doc/sven/copyright" <<EOF
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
