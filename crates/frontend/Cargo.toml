@@ -21,7 +21,6 @@ sven-machines        = { path = "../machines" }
 sven-vocab       = { path = "../vocab" }
 # The conversation journal a session records into (`journal`).
 sven-journal     = { path = "../journal" }
-sven-interaction = { path = "../interaction" }
 sven-diagnostics = { path = "../diagnostics" }
 # The gate requests a journaled session records as they pass (`journal`).
 sven-executors   = { path = "../executors" }
@@ -49,6 +48,8 @@ pulldown-cmark   = { workspace = true }
 async-trait      = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
+# The control socket, which is Unix's alone.
+sven-interaction = { path = "../interaction" }
 libc             = { workspace = true }
 
 [dev-dependencies]
