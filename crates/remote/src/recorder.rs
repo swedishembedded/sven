@@ -13,7 +13,7 @@
 //! The terminal attaches an environment of its own for the session (keyed by
 //! the computer, the directory and the session), starts the session's
 //! conversation there under the session's id, and from then on the uploader
-//! of `sven rc` ([`crate::host::journals`]) keeps the server's copy of the
+//! of `sven rc` (`host::journals`) keeps the server's copy of the
 //! journal in step: woken by each append, and once more as the terminal
 //! stops. The server's own facts for the session (`journal_append`: a
 //! decision or a message recorded elsewhere) are taken from the command
