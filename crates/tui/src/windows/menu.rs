@@ -137,7 +137,12 @@ impl Menu {
 
     /// Draws the menu over what is drawn, the highlighted entry reversed.
     pub(crate) fn draw(&self, buf: &mut Buffer, ascii: bool) {
-        Clear.render(self.rect, buf);
+        // A screen made smaller since it opened cuts it, never more.
+        let rect = self.rect.intersection(buf.area);
+        if rect.width < 3 || rect.height < 3 {
+            return;
+        }
+        Clear.render(rect, buf);
         let block = Block::default().borders(Borders::ALL).border_set(if ascii {
             ratatui::symbols::border::Set {
                 top_left: "+",
@@ -152,8 +157,8 @@ impl Menu {
         } else {
             ratatui::symbols::border::PLAIN
         });
-        let inner = block.inner(self.rect);
-        block.render(self.rect, buf);
+        let inner = block.inner(rect);
+        block.render(rect, buf);
         for (i, (entry, key)) in self.entries.iter().enumerate() {
             let y = inner.y + u16::try_from(i).unwrap_or(u16::MAX);
             if y >= inner.bottom() {

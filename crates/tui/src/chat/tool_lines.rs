@@ -306,7 +306,8 @@ pub(crate) fn result_box(
         ("─", "│", "┌", "┐", "└", "┘", "█")
     };
     let title = format!(" result · {} lines ", thousands(total));
-    let fill = (inner + 2).saturating_sub(display_width(&title) + 1);
+    // The rules are as wide as a row: indent, rule, space, text, bar.
+    let fill = inner.saturating_sub(display_width(&title));
     let mut lines = vec![Line::from(Span::styled(
         format!("  {tl}{h}{title}{}{tr}", h.repeat(fill)),
         dim,

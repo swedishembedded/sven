@@ -308,6 +308,72 @@ pub(super) async fn release_review() -> App {
     app
 }
 
+/// The unit tests of the release, their long log in a box of the chat with
+/// its count and scrollbar (SL-SPEC-012 TBX-1).
+async fn test_log_box() -> App {
+    let mut app = release().await;
+    let modules = [
+        "i2c", "spi", "uart", "adc", "rtc", "flash", "watchdog", "gpio",
+    ];
+    let log: Vec<String> = (0..118)
+        .map(|i| {
+            let module = modules[i % modules.len()];
+            format!("test drivers::{module}::case_{i:03} ... ok")
+        })
+        .chain([
+            String::new(),
+            "test result: ok. 118 passed; 0 failed; finished in 4.12s".to_string(),
+        ])
+        .collect();
+    tool_for(
+        &mut app,
+        "t1",
+        "shell",
+        serde_json::json!({"shell_command": "make test/unit"}),
+        &log.join("\n"),
+        false,
+        4.1,
+    )
+    .await;
+    let call = app
+        .chat
+        .segments()
+        .iter()
+        .rposition(|s| {
+            matches!(s, crate::chat::segment::ChatSegment::Message(m)
+                if matches!(&m.content, sven_model::MessageContent::ToolCall { tool_call_id, .. } if tool_call_id == "t1"))
+        })
+        .expect("the test run");
+    app.chat.set_expand_level(call, 1);
+    app.chat.focus_segment(call);
+    app.ui.focus = crate::ui::FocusPane::Chat;
+    app.build_display_from_segments();
+    app.scroll_to_bottom();
+    app
+}
+
+/// The menu of the model's answer: copy it as written, as text, with its
+/// tool calls or as ATIF (SL-SPEC-012 MNU-4).
+async fn turn_menu() -> App {
+    let mut app = release().await;
+    let answer = app
+        .chat
+        .segments()
+        .iter()
+        .rposition(|s| {
+            matches!(s, crate::chat::segment::ChatSegment::Message(m)
+                if m.role == sven_model::Role::Assistant
+                    && matches!(&m.content, sven_model::MessageContent::Text(_)))
+        })
+        .expect("the answer");
+    app.chat.focus_segment(answer);
+    app.ui.focus = crate::ui::FocusPane::Chat;
+    app.build_display_from_segments();
+    app.screen_text(160, 45);
+    app.dispatch_action(Action::OpenMenu).await;
+    app
+}
+
 /// Hardening: every driver module brought to 90 % line coverage with no new
 /// warnings, one module after another, none skipped; four agents work on
 /// the modules in parallel.
@@ -851,4 +917,6 @@ async fn demo_shots() {
     write_shots(&dir, "06-attention", &mut attention().await);
     write_shots(&dir, "07-library", &mut library().await);
     write_shots(&dir, "08-release-review", &mut release_review().await);
+    write_shots(&dir, "09-test-log-box", &mut test_log_box().await);
+    write_shots(&dir, "10-turn-menu", &mut turn_menu().await);
 }
