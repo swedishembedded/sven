@@ -101,6 +101,8 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
                 hello.meta.as_ref().unwrap()["sven.extensions"],
                 serde_json::json!([
                     "_sven/conversation/steer",
+                    "_sven/attach/choices",
+                    "_sven/attach/content",
                     "_sven/loop/command",
                     "_sven/loop/plan_view",
                     "_sven/journal/read",

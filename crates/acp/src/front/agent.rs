@@ -52,6 +52,8 @@ pub(crate) struct Shared {
     /// The task that tells the client what the journals it read gain, once
     /// a host runs.
     pub(crate) follow: Option<tokio::sync::mpsc::UnboundedSender<super::loops::Follow>>,
+    /// The signed-in server's attach reads, made on their first use.
+    pub(crate) attach: Option<std::sync::Arc<sven_remote::attach_items::AttachClient>>,
 }
 
 pub(crate) struct HostFront {
@@ -364,6 +366,13 @@ impl agent_client_protocol::Agent for HostFront {
                     .map_err(|e| Error::internal_error().data(e.to_string()))?;
                 return Ok(ExtResponse::new(raw.into()));
             }
+        }
+        if let Some(result) =
+            super::attach_items::handle(&args.method, args.params.get(), &self.shared).await
+        {
+            let raw = serde_json::value::to_raw_value(&result?)
+                .map_err(|e| Error::internal_error().data(e.to_string()))?;
+            return Ok(ExtResponse::new(raw.into()));
         }
         match &*args.method {
             super::STEER_METHOD => {

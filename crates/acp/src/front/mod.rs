@@ -25,6 +25,8 @@
 //!   instead of as ACP updates.
 //! * [`MODELS_METHOD`] (request): the server's model catalogue, as its own
 //!   interface presents it.
+//! * [`ATTACH_CHOICES_METHOD`], [`ATTACH_CONTENT_METHOD`] (requests): what
+//!   can be attached from the server, and an item's content (`attach_items`).
 //! * `sven/cancel_tool` (notification): stop one call.
 //! * Notifications to the client: [`HISTORY_METHOD`] (a loaded
 //!   conversation's messages, whole), [`USER_MESSAGE_METHOD`],
@@ -53,6 +55,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 mod agent;
+mod attach_items;
 mod attachments;
 mod history;
 mod loops;
@@ -93,6 +96,12 @@ pub const HOST_STOP_METHOD: &str = "sven/host/stop";
 /// Request: lend the host's sessions this client's tools while it is
 /// connected (`{name, server, preload}`; `server` absent withdraws them).
 pub const ENVIRONMENT_TOOLS_METHOD: &str = "sven/environment/tools";
+/// Request: what can be attached from the signed-in server for a text
+/// (`{q}`, answered `{choices, knowledgeAway}`; SL-SPEC-012 ATT-6).
+pub const ATTACH_CHOICES_METHOD: &str = "sven/attach/choices";
+/// Request: the content of an item of the server (`{reference}`, answered
+/// `{name, data}`, the bytes in base64).
+pub const ATTACH_CONTENT_METHOD: &str = "sven/attach/content";
 /// Request: steer the turn running in a session (`{sessionId, text}`,
 /// answered `{}`): the server hands the text to the turn, which takes it at
 /// its next safe point and records it as the person's message. An error when
@@ -105,8 +114,10 @@ pub const EXTENSIONS_META_KEY: &str = "sven.extensions";
 /// can back. Capabilities, requirements and specifications wait for a
 /// service read the front can relay. A client that sees the loop and
 /// journal methods is also told [`JOURNAL_APPENDED_METHOD`].
-pub const ADVERTISED_EXTENSIONS: [&str; 5] = [
+pub const ADVERTISED_EXTENSIONS: [&str; 7] = [
     "_sven/conversation/steer",
+    "_sven/attach/choices",
+    "_sven/attach/content",
     "_sven/loop/command",
     "_sven/loop/plan_view",
     "_sven/journal/read",
@@ -498,6 +509,7 @@ where
                 lent: Vec::new(),
                 full_events: false,
                 follow: None,
+                attach: None,
             }));
             let (to_client, mut to_client_rx) = mpsc::unbounded_channel::<ToClient>();
             let host = Rc::new(RefCell::new(link.clone()));

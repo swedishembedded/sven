@@ -18,6 +18,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `sven/pastes/attached/` and the message names the item and the file, never the content; an item that cannot be read
   stops the send with the reason and keeps the draft and the pills (SL-SPEC-012 ATT-2 to ATT-5). The key is never sent
   past the server's own origin.
+- **acp**: the host front answers `sven/attach/choices` and `sven/attach/content`, the same reads for an editor's input,
+  and lists them in `_meta["sven.extensions"]`.
 
 - A served model has two more facts, read from the server's model list where it gives them and stated by a driver:
   strict tool schemas and structured output (`schema`, `json`, `none`), each kept apart from "not reported". A tool that

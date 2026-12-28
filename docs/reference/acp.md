@@ -163,7 +163,14 @@ next safe point and records it as a message of the conversation; with no such
 turn the request is an error, and a server that does not steer refuses it as a
 message to a busy conversation. The `initialize` response lists the extension
 requests the front answers, by wire name, in `_meta["sven.extensions"]`
-(`_sven/conversation/steer` and the loop and journal requests below).
+(`_sven/conversation/steer`, the two attach requests and the loop and journal
+requests below).
+`sven/attach/choices` `{q}` answers what can be attached from the signed-in
+server for the text, as the terminal's attachment picker lists it:
+`{choices: [{group, title, detail, reference}], knowledgeAway}`.
+`sven/attach/content` `{reference}` answers an item's content,
+`{name, data}` with the bytes in base64, for a client to attach when it sends
+its message. Without a sign-in both are refused as "authentication required".
 `sven/cancel_tool` stops one call, as for `sven acp serve`.
 
 An agent's question (its `ask_question` tool) is put to whoever has the
