@@ -17,6 +17,10 @@
 //! None of these knows the terminal, a view kind or the application
 //! (WIN-5): identities and minimum sizes are plain values.
 
+// Nothing here waits for a file, a program or a blocking receive
+// (SL-SPEC-012 RSP-5, `clippy.toml`).
+#![deny(clippy::disallowed_methods)]
+
 pub(crate) mod registry;
 pub(crate) mod view;
 

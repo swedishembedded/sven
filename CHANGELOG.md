@@ -20,6 +20,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   (SL-SPEC-012 W1). The library and the changes view read the session store, the diffs and `git` off the task that
   takes keys and draws, so a large library or a slow repository no longer stops the screen; each viewer has a search of
   its own. A view over the whole screen takes the mouse alone, and toasts and questions show over it.
+- The terminal takes a key before any waiting message and echoes it at once; agent events that wait are taken together,
+  up to 256, before one frame, and while an answer streams the screen is drawn at the animation tick. The embedded
+  Neovim publishes its screen when it flushes, so a frame never waits for its lock. The window system and the views
+  may not read a file, run a program or block (`crates/tui/clippy.toml`, SL-SPEC-012 RSP-1 to RSP-8).
 
 ### Fixed
 

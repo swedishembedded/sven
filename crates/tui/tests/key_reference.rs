@@ -5,6 +5,10 @@
 //! with `--bless` (`make generate/docs/keys`) to rewrite it after the table
 //! changed; without it, a page that differs fails.
 
+// An integration test reads and writes files; the drawing task's rule
+// (`clippy.toml`) is for the crate's views.
+#![allow(clippy::disallowed_methods)]
+
 use std::path::Path;
 
 fn main() {

@@ -48,6 +48,8 @@ pub struct NvimBridge {
     pub submit_notify: Arc<Notify>,
     /// Fired when Neovim sends `sven_quit` (triggered by `:q` / `:qa`).
     pub quit_notify: Arc<Notify>,
+    /// The screen as of Neovim's last flush.
+    screen: tokio::sync::watch::Receiver<crate::handler::Screen>,
 }
 
 impl NvimBridge {
@@ -70,6 +72,7 @@ impl NvimBridge {
             submit_notify.clone(),
             quit_notify.clone(),
         );
+        let screen = handler.screen();
 
         let mut cmd = Command::new("nvim");
         cmd.arg("--embed").arg("--clean");
@@ -109,7 +112,15 @@ impl NvimBridge {
             flush_notify,
             submit_notify,
             quit_notify,
+            screen,
         })
+    }
+
+    /// The screen as of Neovim's last flush, kept current by the handler: a
+    /// terminal draws it without taking the bridge's lock (SL-SPEC-012
+    /// RSP-4).
+    pub fn screen(&self) -> tokio::sync::watch::Receiver<crate::handler::Screen> {
+        self.screen.clone()
     }
 
     /// Replace the entire conversation buffer content.

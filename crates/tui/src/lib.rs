@@ -1,6 +1,11 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
+
+// The methods of `clippy.toml` are refused only where the drawing task
+// runs: the window system and the views deny them (SL-SPEC-012 RSP-5).
+#![allow(clippy::disallowed_methods)]
+
 mod agent;
 mod app;
 mod chat;

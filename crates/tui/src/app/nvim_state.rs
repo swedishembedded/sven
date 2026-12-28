@@ -18,6 +18,9 @@ pub(crate) struct NvimState {
     pub submit_notify: Option<Arc<tokio::sync::Notify>>,
     /// Notified by Neovim when the user quits via `:q` / `:qa`.
     pub quit_notify: Option<Arc<tokio::sync::Notify>>,
+    /// Neovim's screen as of its last flush: what a frame draws, read
+    /// without the bridge's lock (SL-SPEC-012 RSP-4).
+    pub screen: Option<tokio::sync::watch::Receiver<sven_tui_nvim::handler::Screen>>,
     /// True when Neovim is disabled (`--no-nvim`).
     pub disabled: bool,
 }
@@ -29,6 +32,7 @@ impl NvimState {
             flush_notify: None,
             submit_notify: None,
             quit_notify: None,
+            screen: None,
             disabled,
         }
     }

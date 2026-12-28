@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the task that takes keys and draws must never wait for (SL-SPEC-012
+# RSP-1, RSP-5): files, programs and blocking receives. The lints are denied
+# in the window system and the views (`windows/mod.rs`, `views/mod.rs`) and
+# allowed in the rest of the crate, whose workers and start-up do read files.
+disallowed-methods = [
+    { path = "std::fs::read", reason = "a view reads nothing on the drawing task; ask for it by a load effect (RSP-3)" },
+    { path = "std::fs::read_to_string", reason = "a view reads nothing on the drawing task; ask for it by a load effect (RSP-3)" },
+    { path = "std::fs::read_dir", reason = "a view reads nothing on the drawing task; ask for it by a load effect (RSP-3)" },
+    { path = "std::fs::write", reason = "a view writes nothing on the drawing task; return an effect (VIEW-4)" },
+    { path = "std::fs::create_dir_all", reason = "a view writes nothing on the drawing task; return an effect (VIEW-4)" },
+    { path = "std::fs::File::open", reason = "a view reads nothing on the drawing task; ask for it by a load effect (RSP-3)" },
+    { path = "std::fs::File::create", reason = "a view writes nothing on the drawing task; return an effect (VIEW-4)" },
+    { path = "std::process::Command::new", reason = "a view runs no program on the drawing task (RSP-1)" },
+    { path = "futures::executor::block_on", reason = "the drawing task never blocks (RSP-1)" },
+    { path = "tokio::sync::mpsc::Receiver::blocking_recv", reason = "the drawing task never blocks (RSP-1)" },
+    { path = "std::sync::mpsc::Receiver::recv", reason = "the drawing task never blocks (RSP-1)" },
+    { path = "sven_session_store::list_all_sessions", reason = "the store is read by a worker (RSP-3)" },
+    { path = "sven_session_store::load_session_from", reason = "the store is read by a worker (RSP-3)" },
+]

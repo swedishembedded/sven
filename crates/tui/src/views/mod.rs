@@ -10,6 +10,10 @@
 //! registers them (SL-SPEC-012 REG-3). Each implements the view contract
 //! (`windows::view::View`); the window system knows none of them by type.
 
+// A view waits for no file, program or blocking receive: it asks by a load
+// effect (SL-SPEC-012 RSP-3, RSP-5, `clippy.toml`).
+#![deny(clippy::disallowed_methods)]
+
 pub(crate) mod attention;
 pub(crate) mod changes;
 pub(crate) mod library;
@@ -88,4 +92,27 @@ pub(crate) fn registry() -> ViewRegistry {
             make: viewer::ViewerView::boxed,
         },
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    /// SL-SPEC-012 RSP-5, VER-W15: the window system and the views deny the
+    /// methods that would make the drawing task wait, so a view that reads a
+    /// file fails the lint gate (`make check` runs clippy with `-D warnings`).
+    #[test]
+    fn the_drawing_task_cannot_read_a_file_or_run_a_program() {
+        let refused = include_str!("../../clippy.toml");
+        for method in [
+            "std::fs::read\"",
+            "std::fs::write\"",
+            "std::process::Command::new\"",
+            "sven_session_store::load_session_from\"",
+            "futures::executor::block_on\"",
+        ] {
+            assert!(refused.contains(method), "clippy.toml refuses {method}");
+        }
+        for module in [include_str!("mod.rs"), include_str!("../windows/mod.rs")] {
+            assert!(module.contains("#![deny(clippy::disallowed_methods)]"));
+        }
+    }
 }

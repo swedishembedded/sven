@@ -9,14 +9,23 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use nvim_rs::{compat::tokio::Compat, Handler, Neovim};
+use ratatui::text::Line;
 use rmpv::Value;
 use tokio::{
     process::ChildStdin,
-    sync::{Mutex, Notify},
+    sync::{watch, Mutex, Notify},
 };
 use tracing::debug;
 
 use super::grid::{Cell, Grid, HlAttr};
+
+/// What Neovim shows, as of its last flush: the grid as lines and the
+/// cursor. Cheap to clone; the terminal draws it without waiting.
+#[derive(Debug, Clone, Default)]
+pub struct Screen {
+    pub lines: Arc<Vec<Line<'static>>>,
+    pub cursor: (u16, u16),
+}
 
 /// Handles Neovim RPC notifications (redraw events).  All shared state is
 /// behind `Arc<Mutex<...>>` so it can safely be read from the TUI render loop.
@@ -31,6 +40,8 @@ pub struct NvimHandler {
     pub(super) submit_notify: Arc<Notify>,
     /// Fired when Neovim sends `sven_quit` (e.g. `:q` / `:qa`).
     pub(super) quit_notify: Arc<Notify>,
+    /// The screen as of the last flush (SL-SPEC-012 RSP-4).
+    screen: Arc<watch::Sender<Screen>>,
 }
 
 impl NvimHandler {
@@ -49,7 +60,28 @@ impl NvimHandler {
             flush_notify,
             submit_notify,
             quit_notify,
+            screen: Arc::new(watch::Sender::new(Screen::default())),
         }
+    }
+
+    /// The screen as of Neovim's last flush, kept current.
+    pub fn screen(&self) -> watch::Receiver<Screen> {
+        self.screen.subscribe()
+    }
+
+    /// Renders the grid and publishes it with the cursor: Neovim has
+    /// finished drawing.
+    async fn publish(&self) {
+        let lines = {
+            let grid = self.grid.lock().await;
+            let attrs = self.hl_attrs.lock().await;
+            crate::render::render_grid_to_lines(&grid, &attrs, 0, grid.height)
+        };
+        let cursor = *self.cursor_pos.lock().await;
+        self.screen.send_replace(Screen {
+            lines: Arc::new(lines),
+            cursor,
+        });
     }
 
     async fn handle_redraw_event(&self, event_name: &str, args: &[Value]) {
@@ -62,6 +94,7 @@ impl NvimHandler {
             "hl_attr_define" => self.handle_hl_attr_define(args).await,
             "flush" => {
                 debug!("Redraw flush - notifying TUI");
+                self.publish().await;
                 self.flush_notify.notify_one();
             }
             _ => debug!("Unhandled redraw event: {}", event_name),
@@ -304,6 +337,37 @@ mod tests {
         assert_eq!(g.cells[3][6].text, "i", "row=3 col=6");
         assert_eq!(g.cells[3][4].text, " ", "col before start unchanged");
         assert_eq!(g.cells[3][7].text, " ", "col after end unchanged");
+    }
+
+    /// SL-SPEC-012 RSP-4: the screen is published when Neovim flushes, so
+    /// the terminal draws the newest one without waiting for a lock; what
+    /// is drawn before a flush is not published.
+    #[tokio::test]
+    async fn a_flush_publishes_the_screen_and_nothing_before_it() {
+        let (handler, _, _, _) = make_handler();
+        let screen = handler.screen();
+        handler
+            .handle_grid_line(&[grid_line_event(0, 0, &[("hi", 0, 1)])])
+            .await;
+        assert!(
+            !screen
+                .borrow()
+                .lines
+                .iter()
+                .any(|l| l.to_string().contains("hi")),
+            "not before the flush"
+        );
+        handler.handle_redraw_event("flush", &[]).await;
+        let shown = screen.borrow().clone();
+        assert!(
+            shown
+                .lines
+                .first()
+                .is_some_and(|l| l.to_string().starts_with("hi")),
+            "{:?}",
+            shown.lines.first()
+        );
+        assert_eq!(shown.lines.len(), 24, "the whole grid");
     }
 
     #[tokio::test]

@@ -179,6 +179,7 @@ impl App {
                     self.nvim.flush_notify = Some(bridge.flush_notify.clone());
                     self.nvim.submit_notify = Some(bridge.submit_notify.clone());
                     self.nvim.quit_notify = Some(bridge.quit_notify.clone());
+                    self.nvim.screen = Some(bridge.screen());
                     self.nvim.bridge = Some(Arc::new(tokio::sync::Mutex::new(bridge)));
                 }
                 Err(e) => {
@@ -226,6 +227,10 @@ impl App {
         // enhanced-keyboard mode after an unclean exit.
         let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableBracketedPaste);
 
+        // Whether the next turn of the loop draws (RSP-8): at once after a
+        // key; after other messages only when no animation tick runs, else
+        // at the tick, so a fast stream costs one frame per tick.
+        let mut redraw = true;
         loop {
             // ── Layout cache update ───────────────────────────────────────────
             if let Ok(size) = terminal.size() {
@@ -275,56 +280,66 @@ impl App {
                 );
             }
 
-            // ── Compute Neovim render data (async, before draw) ───────────────
-            let (nvim_lines, nvim_draw_scroll, nvim_cursor) =
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let bridge = nvim_bridge.lock().await;
-                    let lines = bridge.render_to_lines(0, bridge.height).await;
-                    let cursor = bridge.get_cursor_pos().await;
-                    (lines, 0usize, Some(cursor))
-                } else {
-                    (Vec::new(), self.chat.scroll_offset, None)
-                };
+            // ── Neovim's newest screen, read without waiting (RSP-4) ──────────
+            let nvim_screen = self.nvim.screen.as_ref().map(|s| s.borrow().clone());
+            let no_lines = Vec::new();
+            let (nvim_lines, nvim_draw_scroll, nvim_cursor) = match &nvim_screen {
+                Some(screen) => (screen.lines.as_ref(), 0usize, Some(screen.cursor)),
+                None => (&no_lines, self.chat.scroll_offset, None),
+            };
 
             // ── Draw ──────────────────────────────────────────────────────────
-            terminal.draw(|frame| {
-                self.view(frame, &nvim_lines, nvim_draw_scroll, nvim_cursor);
-            })?;
+            if redraw {
+                terminal.draw(|frame| {
+                    self.view(frame, nvim_lines, nvim_draw_scroll, nvim_cursor);
+                })?;
+            }
 
             // ── Event select ──────────────────────────────────────────────────
             let flush_notify_clone = self.nvim.flush_notify.clone();
             let submit_notify_clone = self.nvim.submit_notify.clone();
             let quit_notify_clone = self.nvim.quit_notify.clone();
-            tokio::select! {
-                Some((session_id, agent_event)) = self.recv_agent_event() => {
-                    if self.handle_agent_event(session_id, agent_event).await { break; }
-                }
+            let woke = tokio::select! {
+                // A key first, before any waiting message (RSP-6).
+                biased;
                 Some(Ok(term_event)) = crossterm_events.next() => {
                     if self.handle_term_event(term_event).await { break; }
+                    Woke::Terminal
+                }
+                Some((session_id, agent_event)) = self.recv_agent_event() => {
+                    if self.take_agent_batch(session_id, agent_event).await { break; }
+                    Woke::Message
                 }
                 Some(answer) = answers.recv() => {
                     self.receive_background(answer).await;
+                    Woke::Message
                 }
                 Some(req) = question_rx.recv() => {
                     self.handle_question_request(req);
+                    Woke::Message
                 }
                 Some(id) = withdrawn_rx.recv() => {
                     self.withdraw_question(&id);
+                    Woke::Message
                 }
                 Some(toast) = toast_rx.recv() => {
                     self.ui.push_toast(toast);
+                    Woke::Message
                 }
                 Some(notice) = notice_rx.recv() => {
                     self.show_link_notice(&notice);
+                    Woke::Message
                 }
                 Some(event) = voice_rx.recv() => {
                     self.handle_voice_event(event);
+                    Woke::Message
                 }
                 // A model list refreshed in the background (`/model` asks for
                 // one each time it opens): an open menu shows the new models.
                 () = sven_model_drivers::listing::listings_changed().notified(),
                     if self.ui.completion.is_some() => {
                     self.update_completion_overlay();
+                    Woke::Message
                 }
                 // Idle-must-be-stable invariant: this is the ONLY branch that can
                 // fire on a timer, and it is gated on a busy flag. When nothing is
@@ -335,9 +350,7 @@ impl App {
                 // every path which sets a busy flag MUST have a path that clears
                 // it (the turn-exit guard);
                 // a stuck busy flag would repaint the screen at 12fps forever.
-                _ = anim_tick.tick(), if self.agent.busy
-                    || self.sessions.any_background_busy()
-                    || self.voice.is_listening() => {
+                _ = anim_tick.tick(), if self.ticking() => {
                     // Advance the clock-driven animation frame. This branch also
                     // serves as the display refresh for streaming text: TextDelta
                     // handlers only buffer incoming tokens; the actual render
@@ -351,15 +364,19 @@ impl App {
                         self.scroll_to_bottom();
                         self.nvim_scroll_to_bottom().await;
                     }
+                    Woke::Tick
                 }
-                _ = Self::nvim_notify_future(flush_notify_clone.as_deref()) => {}
+                // Neovim finished drawing: its screen is new.
+                _ = Self::nvim_notify_future(flush_notify_clone.as_deref()) => Woke::Terminal,
                 _ = Self::nvim_notify_future(submit_notify_clone.as_deref()) => {
                     let _ = self.dispatch(Action::SubmitBufferToAgent).await;
+                    Woke::Terminal
                 }
                 _ = Self::nvim_notify_future(quit_notify_clone.as_deref()) => {
                     break;
                 }
-            }
+            };
+            redraw = draws_after(woke, self.ticking());
         }
 
         // Synchronous final save so messages are never lost on clean exit.
@@ -405,11 +422,63 @@ impl App {
         self.sessions.multi_event_rx.recv().await
     }
 
+    /// Takes `first` and every agent event already waiting, up to
+    /// [`BATCH`], before the next frame (RSP-7): many events, one frame.
+    /// Whether to quit.
+    pub(crate) async fn take_agent_batch(
+        &mut self,
+        session_id: sven_session_store::SessionId,
+        first: AgentEvent,
+    ) -> bool {
+        if self.handle_agent_event(session_id, first).await {
+            return true;
+        }
+        for _ in 1..BATCH {
+            let Ok((session_id, event)) = self.sessions.multi_event_rx.try_recv() else {
+                break;
+            };
+            if self.handle_agent_event(session_id, event).await {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether the animation tick runs: an answer streams, a session works
+    /// in the background, or voice listens.
+    fn ticking(&self) -> bool {
+        self.agent.busy || self.sessions.any_background_busy() || self.voice.is_listening()
+    }
+
     async fn nvim_notify_future(notify: Option<&tokio::sync::Notify>) {
         match notify {
             Some(n) => n.notified().await,
             None => std::future::pending().await,
         }
+    }
+}
+
+/// The most agent events one turn of the loop takes before it draws
+/// (SL-SPEC-012 RSP-7).
+const BATCH: usize = 256;
+
+/// What woke the loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Woke {
+    /// A key, a click, a paste, a resize, or Neovim's new screen.
+    Terminal,
+    /// A message: the agent, a worker's answer, a question, a toast.
+    Message,
+    /// The animation clock.
+    Tick,
+}
+
+/// Whether the loop draws after what woke it (RSP-8): a key's echo at once;
+/// a message at once only when no tick runs, else at the next tick.
+fn draws_after(woke: Woke, ticking: bool) -> bool {
+    match woke {
+        Woke::Terminal | Woke::Tick => true,
+        Woke::Message => !ticking,
     }
 }
 
@@ -452,5 +521,52 @@ async fn mcp_event_consumer(
             }
         };
         let _ = toast_tx.send(toast).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::App;
+
+    /// SL-SPEC-012 RSP-8: a key is echoed at once; a message is drawn at
+    /// once only when no animation tick runs, else at the tick.
+    #[test]
+    fn a_key_draws_at_once_and_a_message_waits_for_the_tick_that_runs() {
+        assert!(draws_after(Woke::Terminal, true));
+        assert!(draws_after(Woke::Terminal, false));
+        assert!(draws_after(Woke::Tick, true));
+        assert!(
+            draws_after(Woke::Message, false),
+            "nothing ticks: draw it now"
+        );
+        assert!(!draws_after(Woke::Message, true), "the tick draws it");
+    }
+
+    /// SL-SPEC-012 RSP-7, VER-W14: the events already waiting are taken in
+    /// one turn, up to the bound, before a frame; none is lost, and the
+    /// streamed text holds every delta in order.
+    #[tokio::test]
+    async fn the_events_that_wait_are_taken_before_one_frame_and_none_is_lost() {
+        let (mut app, _rx) = App::for_testing();
+        let sid = app.sessions.active_id.clone();
+        let tx = app.sessions.multi_event_tx.clone();
+        for i in 0..300 {
+            tx.send((sid.clone(), AgentEvent::TextDelta(format!("{i},"))))
+                .await
+                .expect("the channel holds 512");
+        }
+        let (session_id, first) = app.recv_agent_event().await.expect("an event");
+        assert!(!app.take_agent_batch(session_id, first).await);
+        let expected: String = (0..BATCH).map(|i| format!("{i},")).collect();
+        assert_eq!(app.chat.streaming_buffer, expected, "one batch, in order");
+        let (session_id, first) = app.recv_agent_event().await.expect("the rest waits");
+        assert!(!app.take_agent_batch(session_id, first).await);
+        let all: String = (0..300).map(|i| format!("{i},")).collect();
+        assert_eq!(app.chat.streaming_buffer, all, "no delta is lost");
+        assert!(
+            app.sessions.multi_event_rx.try_recv().is_err(),
+            "nothing left"
+        );
     }
 }

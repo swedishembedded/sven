@@ -57,6 +57,24 @@ pub(crate) struct Background {
     sent: u64,
     /// Requests sent and not yet answered.
     pub(crate) outstanding: usize,
+    /// What carries out a load on a worker: the store, the files and `git`,
+    /// or a test's stand-in.
+    loader: Loader,
+}
+
+/// Carries out a load, on a worker.
+pub(crate) type Loader = std::sync::Arc<dyn Fn(Load) -> Loaded + Send + Sync>;
+
+/// The loads as the terminal carries them out: the store, the files, `git`.
+fn real_load(load: Load) -> Loaded {
+    match load {
+        Load::Changes { root, files } => Loaded::Changes(crate::app::changes::load(files, &root)),
+        Load::Library => Loaded::Library(crate::app::library::list()),
+        Load::Preview { entry } => Loaded::Preview {
+            lines: crate::app::library::preview_of(&entry.0),
+            id: entry.0.session_id.clone(),
+        },
+    }
 }
 
 impl Background {
@@ -68,7 +86,14 @@ impl Background {
             newest: std::collections::HashMap::new(),
             sent: 0,
             outstanding: 0,
+            loader: std::sync::Arc::new(real_load),
         }
+    }
+
+    /// Carries out every load with `loader` instead (the tests' stand-ins).
+    #[cfg(test)]
+    pub(crate) fn load_with(&mut self, loader: Loader) {
+        self.loader = loader;
     }
 
     /// Runs `work` on a blocking worker and sends its answer back.
@@ -109,19 +134,11 @@ impl App {
         self.background.sent += 1;
         let generation = self.background.sent;
         self.background.newest.insert(kind, generation);
+        let loader = self.background.loader.clone();
         self.background.spawn(move || Answer::Loaded {
             kind,
             generation,
-            answer: match load {
-                Load::Changes { root, files } => {
-                    Loaded::Changes(crate::app::changes::load(files, &root))
-                }
-                Load::Library => Loaded::Library(crate::app::library::list()),
-                Load::Preview { entry } => Loaded::Preview {
-                    lines: crate::app::library::preview_of(&entry.0),
-                    id: entry.0.session_id.clone(),
-                },
-            },
+            answer: loader(load),
         });
     }
 
@@ -346,5 +363,103 @@ impl App {
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{mpsc as std_mpsc, Arc, Mutex};
+
+    use crate::app::App;
+    use crate::keys::Action;
+    use crate::ui::changes_view::FileDiff;
+    use crate::windows::view::{Load, Loaded};
+
+    /// A file of a changes answer, named `path`.
+    fn file(path: &str) -> FileDiff {
+        FileDiff {
+            path: path.into(),
+            added: 1,
+            removed: 0,
+            reviewed: false,
+            hunks: Vec::new(),
+            note: None,
+        }
+    }
+
+    /// SL-SPEC-012 RSP-1 to RSP-3, VER-W12: while every load is stuck, the
+    /// terminal still takes keys and draws them. Nothing here waits for a
+    /// time: the stand-in waits for the test to release it.
+    #[tokio::test]
+    async fn keys_are_taken_and_drawn_while_every_slow_source_is_stuck() {
+        let (mut app, _rx) = App::for_testing();
+        let (release, held) = std_mpsc::channel::<()>();
+        let held = Arc::new(Mutex::new(held));
+        app.background.load_with(Arc::new(move |load| {
+            // Stuck until the test releases it.
+            let _ = held.lock().expect("the stand-in's gate").recv();
+            match load {
+                Load::Library | Load::Preview { .. } => Loaded::Library(Vec::new()),
+                Load::Changes { .. } => Loaded::Changes(Vec::new()),
+            }
+        }));
+        app.dispatch_action(Action::OpenLibrary).await;
+        app.dispatch_action(Action::OpenChanges).await;
+        app.view_action(Action::ModalCancel).await;
+        assert!(app.ui.view.is_none());
+        app.dispatch_action(Action::FocusInput).await;
+        for c in "steady".chars() {
+            app.dispatch_action(Action::InputChar(c)).await;
+        }
+        assert!(
+            app.screen_text(80, 24).contains("steady"),
+            "the word is drawn while the loads are stuck"
+        );
+        for _ in 0..app.background.outstanding {
+            release.send(()).expect("the stand-in waits");
+        }
+        app.settle_background().await;
+    }
+
+    /// SL-SPEC-012 RSP-3, VER-W13: answers that come back out of order show
+    /// the newest request's data and never an older one's.
+    #[tokio::test]
+    async fn only_the_newest_answer_of_a_kind_is_shown() {
+        let (mut app, _rx) = App::for_testing();
+        let gates: Vec<_> = (0..3).map(|_| std_mpsc::channel::<()>()).collect();
+        let (senders, receivers): (Vec<_>, Vec<_>) = gates.into_iter().unzip();
+        let receivers = Arc::new(Mutex::new(
+            receivers.into_iter().map(Some).collect::<Vec<_>>(),
+        ));
+        let calls = Arc::new(Mutex::new(0usize));
+        app.background.load_with(Arc::new(move |_load| {
+            let call = {
+                let mut calls = calls.lock().expect("the call count");
+                *calls += 1;
+                *calls
+            };
+            let gate = receivers.lock().expect("the gates")[call - 1]
+                .take()
+                .expect("one gate a call");
+            let _ = gate.recv();
+            Loaded::Changes(vec![file(&format!("answer-{call}"))])
+        }));
+        // Three requests of one kind: open, close and open again, twice.
+        app.dispatch_action(Action::OpenChanges).await;
+        app.dispatch_action(Action::OpenChanges).await;
+        app.dispatch_action(Action::OpenChanges).await;
+        app.dispatch_action(Action::OpenChanges).await;
+        app.dispatch_action(Action::OpenChanges).await;
+        assert_eq!(app.background.outstanding, 3);
+        for i in [2, 0, 1] {
+            senders[i].send(()).expect("the stand-in waits");
+        }
+        app.settle_background().await;
+        let screen = app.screen_text(100, 20);
+        assert!(screen.contains("answer-3"), "{screen}");
+        assert!(
+            !screen.contains("answer-1") && !screen.contains("answer-2"),
+            "{screen}"
+        );
     }
 }
