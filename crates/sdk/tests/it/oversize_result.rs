@@ -144,6 +144,10 @@ async fn run(n: u64, window: Option<u32>) -> (String, Option<String>) {
 async fn a_result_larger_than_the_window_allows_is_replaced_by_a_message_saying_so() {
     let (shown, raw) = run(100_000, Some(WINDOW)).await;
     assert!(!shown.contains("a line of output"), "none of it is shown");
+    assert!(
+        shown.contains("context(action=\"recall\", id=\""),
+        "the call that reads the kept output is named: {shown}"
+    );
     for fact in [
         "100000 bytes",
         "25000 tokens",

@@ -557,7 +557,7 @@ impl EffectExecutor for ToolExecutor {
             // shown the tool's whole output (a tool that has to bound its
             // answer says so itself, with the call that gives the rest).
             if let Some((tid, orig)) = mapping {
-                let text = match too_large_notice(&output.content, window) {
+                let text = match too_large_notice(&output.content, window, &tool_call.id) {
                     Some(notice) => notice,
                     None => output.content.clone(),
                 };
@@ -710,8 +710,8 @@ fn sized_for_model(output: ToolOutput) -> ToolOutput {
 
 /// What the model is told in place of a result that cannot fit its context
 /// window at all, or `None` when it fits (or the window is not known). The
-/// whole result stays in the journal; the model must ask for less.
-fn too_large_notice(content: &str, window: Option<u32>) -> Option<String> {
+/// whole result stays in the journal, where it can be recalled in parts by its call.
+fn too_large_notice(content: &str, window: Option<u32>, call_id: &str) -> Option<String> {
     let room = sven_model::budget::result_room_tokens(window)?;
     let tokens = content.len() / 4;
     if tokens <= room {
@@ -720,9 +720,10 @@ fn too_large_notice(content: &str, window: Option<u32>) -> Option<String> {
     Some(format!(
         "This result is too large for the model's context window and none of it is shown: it is \
          about {tokens} tokens ({} bytes), and there is room for about {room} tokens of one \
-         result in a window of {} tokens. The whole output is kept in the journal. Ask for less: \
-         a page (offset or limit), a filter, a narrower query, or write it to a file and search \
-         the file with grep.",
+         result in a window of {} tokens. Ask for less: a page (offset or limit), a filter, a \
+         narrower query, or write it to a file and search the file with grep. The whole output is \
+         kept: a `context` tool with action=recall reads it in parts, as \
+         context(action=\"recall\", id=\"{call_id}\").",
         content.len(),
         window.unwrap_or(0)
     ))
