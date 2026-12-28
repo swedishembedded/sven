@@ -32,6 +32,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - **acp**: the host front answers `sven/attach/choices` and `sven/attach/content`, the same reads for an editor's input,
   and lists them in `_meta["sven.extensions"]`.
 
+- The `loop` tool has eight actions (`find`, `read`, `write`, `edit`, `fill`, `report`, `control`, `save`) on the conversation's own loop, replacing `search`, `inspect`, `define` and `run`, and is in every session. A plan is written as a compact document and changed by step name; a step that started, a protected step and a check are kept as the person left them; each refusal names the argument and the fix. Each loop prompt starts with a header that says where the loop is, a person's turn carries a bounded loop block, and `save` keeps a plan as a saved loop or a template. A built-in skill `loops`, the command `/loop` and the templates `each-item` and `plan-build-check` come with sven.
+- Loop commands `open`, `start` with no revision, `fill`, `rerun` and `close` for a host that says `conversation-loops`, over the remote-control wire and ACP; `rerun` carries on from the run that rests and marks the steps that read its results stale. `loop_yaml` copies a loop as one document that `sven harness compile` accepts.
 - A served model has two more facts, read from the server's model list where it gives them and stated by a driver:
   strict tool schemas and structured output (`schema`, `json`, `none`), each kept apart from "not reported". A tool that
   asks (`ToolSchema::strict`) is sent with `strict: true` only for a model whose fact is yes and a schema in the strict

@@ -1,0 +1,55 @@
+api_version: "2"
+name: each-item
+description: Change each item of a list the same way, checking and committing each one, then validate the whole (for example refactor every file that matches a rule)
+agent:
+  context: conversation
+execution:
+  limits:
+    model_turns: 500
+inputs:
+  criterion:
+    type: string
+    description: Which items to change, in words (for example "files that call the old parser"). Ask the person if the conversation does not say.
+  instruction:
+    type: string
+    description: What to do to each item (for example "move the parser state into ParseCtx"). Take it from the person's request.
+  test_command:
+    type: string
+    description: The command that checks one change, exit 0 when it passes (for example "cargo test"). Find it in the repository's build files.
+  integration_command:
+    type: string
+    description: The command that validates the whole system after every item, exit 0 when it passes. Often the full test or build command.
+variables:
+  files:
+    type: json
+    description: The items to change, as a JSON array of strings (paths). Found by the first step and completed by the second.
+workflow:
+  - name: list
+    description: List the items
+    task: "List every item that matches: {{ inputs.criterion }}. Give the result as a JSON array of strings in the field `files`."
+    vars: { files: required }
+    done: The field `files` holds every item that matches the criterion.
+  - name: recheck
+    description: Check for missed items
+    task: "Search again in another way for items that match: {{ inputs.criterion }}. Add each missed item to `files` with the full new list."
+    vars: { files: write }
+    done: No other item matches the criterion that is not in `files`.
+  - name: each
+    description: Change each item
+    for_each: { source: { variable: files } }
+    do:
+      - name: change
+        description: Make the change
+        task: "Apply this instruction to {{ item }} and to nothing else: {{ inputs.instruction }}"
+        done: The item is changed as instructed and nothing else was touched.
+      - name: test
+        description: Check the change
+        command: "{{ inputs.test_command }}"
+        repair: { attempts: 3 }
+      - name: commit
+        description: Commit the item
+        command: "git add -A && (git diff --cached --quiet || git commit -m 'Change {{ item }}')"
+  - name: integrate
+    description: Validate the whole system
+    command: "{{ inputs.integration_command }}"
+    repair: { attempts: 3 }

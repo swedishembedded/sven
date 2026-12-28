@@ -1,0 +1,40 @@
+api_version: "2"
+name: plan-build-check
+description: Plan a change, wait for the person's approval, build it, check it, then sweep for what the change made stale (docs, callers, tests)
+agent:
+  context: conversation
+execution:
+  limits:
+    model_turns: 500
+inputs:
+  goal:
+    type: string
+    description: The change to make, in the person's words. Take it from the conversation.
+  check_command:
+    type: string
+    description: The command that checks the change, exit 0 when it passes (for example "make check"). Find it in the repository's build files.
+workflow:
+  - name: plan
+    description: Write the plan
+    task: "Read the code the goal touches and write a short plan of the change: the steps, the files and how each is checked. The goal: {{ inputs.goal }}"
+    done: The plan is written in the conversation, with its steps, files and checks.
+  - name: approval
+    description: Wait for the person's approval
+    task: "Show the person the plan and ask them to approve it. Report this step as blocked, with the obstacle `waiting for your approval of the plan`; the person marks it done when they approve, or tries again after they changed the plan."
+    done: The person approved the plan.
+  - name: build
+    description: Build the change
+    task: "Make the change as planned and nothing beyond it. The goal: {{ inputs.goal }}"
+    done: Every step of the plan is made.
+  - name: check
+    description: Check the change
+    command: "{{ inputs.check_command }}"
+    repair: { attempts: 3 }
+  - name: sweep
+    description: Sweep for what went stale
+    task: "Search for what the change made stale: documentation, callers, examples, tests and comments that still describe the old behaviour. Fix each one."
+    done: Nothing in the repository still describes the behaviour that was changed.
+  - name: recheck
+    description: Check again after the sweep
+    command: "{{ inputs.check_command }}"
+    repair: { attempts: 3 }

@@ -70,4 +70,26 @@ mod tests {
         assert_eq!(index_digest().len(), 64);
         assert_eq!(index().len(), FILES.len());
     }
+
+    /// Spec SL-SPEC-014 SKL-3: the `loops` skill's main text is at most 120
+    /// lines; the rest goes in the reference file beside it.
+    #[test]
+    fn the_loops_skill_keeps_its_main_text_within_120_lines() {
+        let (_, bytes) = FILES
+            .iter()
+            .find(|(p, _)| *p == "skills/loops/SKILL.md")
+            .expect("the loops skill is built in");
+        let text = std::str::from_utf8(bytes).unwrap();
+        let main = text
+            .splitn(3, "---\n")
+            .nth(2)
+            .expect("a body after the front matter");
+        assert!(
+            main.lines().count() <= 120,
+            "{} lines",
+            main.lines().count()
+        );
+        assert!(FILES.iter().any(|(p, _)| *p == "skills/loops/reference.md"));
+        assert!(FILES.iter().any(|(p, _)| *p == "commands/loop.md"));
+    }
 }

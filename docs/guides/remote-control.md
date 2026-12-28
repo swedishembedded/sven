@@ -759,7 +759,19 @@ A host that says `loops` runs a conversation's loop (a harness document,
 | `steer` | hands `text` to the step execution's next model turn | `run`, `step`, `attempt` |
 | `answer_gate` | a person's verdict at the person gate `gate` the run waits at: `verdict` `accept`, `reject` (with `findings`) or `block`, `by` who answered, `comments` on the gate's subject (each `text`, optional `path` and `lines`) and `subject`, the version judged; refused for a gate the run does not wait at, and for a `subject` other than the one the gate now reviews | `run` |
 | `goal` | a person's control of the running step's goal: `control` `change` (with `objective`), `clear` or `met` (the step completes and the loop goes on), recorded as the decision of `by`; the goal is that of the task the running step execution (`step` as `step_started` names it) belongs to | `run`, `step`, `attempt` |
-| `resolve` | a person's decision (`decision`: `done`, `redo` or `skip`; `by` optional) on the task `task`, which the run waits at because it declares `effect: external` and was interrupted, so whether its effect happened is not known; the task is never run again until this arrives; `step` is the step the run waits at (the `uncertain` event names it), so a decision never lands on another task of the same name | `run`, `step` |
+| `resolve` | a person's decision (`decision`: `done`, `redo` or `skip`; `by` optional) on the task `task`, which the run waits at because it declares `effect: external` and was interrupted, so whether its effect happened is not known, or because a step of a conversation loop rests Blocked; the task is never run again until this arrives; `step` is the step the run waits at (the `uncertain` and `blocked` events name it), so a decision never lands on another task of the same name | `run`, `step` |
+
+A host that also says `conversation-loops` holds a loop in the conversation and takes these:
+
+| Action | Does | Names in `against` |
+|---|---|---|
+| `open` | holds `revision` (its text; `digest` as for `start`) as the conversation's loop, Ready, and files it as an accepted revision with who made it; `source` names the saved loop or template it came from, whose steps are then protected; refused while a run has not ended | nothing |
+| `start` with no `revision` | starts the plan that is held, on the values given to its inputs before the start | `revision_digest` |
+| `fill` | a person gives the input `field` the `value` before the start (`source` is `person` unless named); checked against the field's declaration | `revision_digest` |
+| `rerun` | runs the step `step` again as a new attempt; the earlier attempts stay in the record. The run that rests (Blocked, paused or ended) is continued by a run that carries every step it completed except this one; with `with_stale` the steps that read its results run again too, without it they are carried and the pane marks them stale. A step with `effect: external` runs again only with `confirm`; refused while a goal is active, for a step that does not exist and for one item of a for-each | `run` (the last one when it ended) |
+| `close` | removes the loop from the conversation; refused while a run has not ended | `revision_digest` |
+
+A host without the capability refuses these as unknown actions and records the refusal; a client then shows the plan read-only ("Update sven on this computer to run loops here."). The same actions go over ACP in `sven/loop/command`.
 
 Every command carries a `request_id`: one the conversation's journal holds
 an outcome for has no second effect, after a restart too. A command whose

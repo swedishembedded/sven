@@ -976,7 +976,11 @@ while the loop runs: it is answered after the turn in flight ends and before the
 prompt, which then says that the person wrote. A model request for the verdict turn is held
 to its schema as the served model's facts say (`strict_tools`, `structured_output`); with no
 constrained output the schema is in the prompt and the answer is validated all the same. The
-`sven rc` host takes the turns on the conversation's own session. A run that was given none (`sven harness run`) makes one conversation that all its conversation steps share (SCX-5).
+`sven rc` host takes the turns on the conversation's own session.
+
+**What a loop prompt carries.** Each prompt begins with a header of at most 12 lines: the loop's name, `step n of m` and the step's title, `item k of j` and its id inside a for-each, the step's `done` text, and the titles of the step before and the two after (`HarnessPlan::task_lines`, left out of the plan's digest). In a turn the person starts, while the conversation has a loop, the request also carries one block of at most 1,200 characters (name, state, step, the reason when Blocked, the count of fields without a value); it is put on the newest message of each request and never stored. A conversation with no loop adds nothing.
+
+**The `loop` tool** has eight actions: `find`, `read` (the plan, a saved loop by `name`, one `step`, or `as_yaml`), `write` (from a saved loop or template, or a compact `document`: the tool adds `api_version`, `agent.context: conversation` and a bound on model turns; every field needs a description; at most 200 steps), `edit` (operations that name steps: `add`, `change`, `move`, `remove`), `fill`, `report`, `control` (`start`, `pause`, `resume`, `rerun`) and `save` (`template: true` drops every filled value and refuses a prompt, command or check that still holds one). A step that started cannot change; a step that was in the saved loop or template, or that a person wrote last, and every command and check is protected: a turn that a loop prompt started cannot change it at all, and a turn the person started needs their approval to remove or weaken it. Its schema is in the strict subset, so a model served with strict tool schemas cannot send a call that does not fit. A run that was given none (`sven harness run`) makes one conversation that all its conversation steps share (SCX-5).
 
 ### MCP servers the launcher names
 
