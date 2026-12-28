@@ -1,24 +1,24 @@
-╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ LIBRARY  1 of 1  (all) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
-▶  Harbour sensor battery   active     2026-12-25 10:00  harbour terminal #pilot
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<Enter> open  / search  f filter  h here  <Space> mark  r rename  l label  y for
+  <Enter> open · / search · f filter · h here · <Space> mark · r rename · l labe
+ Chat  [4 msgs] ───────────────────────│ library · 1 of 1 (all) ━━━━━━━━━━━━━━━━
+───────────────────────────────────────│▶  Harbour se  active     2026-12-25 10:
+                                       │
+which files are here?                  │
+                                       │
+▸ ▶ list_dir  .  ✓  0.0s               │
+                                       │
+A README and a source directory.       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+───────────────────────────────────────│
+ Input ────────────────────────────────│
+> Ask anything...                      │
+                                       │
+                                       │
+──Enter:send  Alt+Enter:newline  ^↑↓:hi│

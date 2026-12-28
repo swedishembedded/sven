@@ -6,10 +6,14 @@ The terminal interface, sessions, slash commands and the keys that drive them.
 
 ### Layout
 
-The TUI has a status bar, the chat pane, an input box, an agents panel that
-appears under the chat while the session has subagents, and a queue panel that
-appears above the input box while messages are waiting. The chat pane always spans
-the full terminal width.
+The TUI has a status bar and, below it, one or more panes. A pane holds a view:
+the chat (the conversation, its agents and queue panels and its input box), the
+work view, the changes view, the attention view, the library, the viewer. At start
+the chat is the only pane and spans the whole terminal. A view's key (`F6`, `F7`,
+`F9`, `Ctrl+R`, `Ctrl+T`) opens it in a new pane beside the pane in focus: side by
+side when that pane is wide, stacked when it is tall. The same key again puts focus
+on the view, or closes it when it has focus. Each pane has one title row with the
+view's name and state (`work · 1 needs you`); the pane in focus has a heavy rule.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -120,18 +124,28 @@ word, so nothing is lost.
 
 ### Focus and pane switching
 
-The chat pane, the agents and queue panels (while they are shown) and the input
-box can each have focus; focus starts on the input box. Switch with the `Ctrl+W`
-chord:
+One pane has focus; a click on a pane gives it focus, and the wheel scrolls the
+pane under the pointer. Inside the chat, the transcript, the agents and queue
+panels (while they are shown) and the input box each take focus; focus starts on
+the input box. The `Ctrl+W` chord moves between them and between panes, as in vim:
 
 | Sequence | Effect |
 |----------|--------|
-| `Ctrl+W` then `K` or `↑` | Focus the pane above |
-| `Ctrl+W` then `J` or `↓` | Focus the pane below |
+| `Ctrl+W` then `h` `j` `k` `l` or an arrow | Focus the pane to the left, below, above, to the right (inside the chat, up and down first move between its parts) |
+| `Ctrl+W` then `w` / `W` / `p` | The next pane, the previous one, the one that had focus before |
+| `Ctrl+W` then `s` / `v` | Split the pane: a second view of it below / beside |
+| `Ctrl+W` then `c` or `q` / `o` | Close the pane / close every other pane |
+| `Ctrl+W` then `z` | The pane alone, and back |
+| `Ctrl+W` then `+` `-` `>` `<` | A taller, shorter, wider, narrower pane (in the input box, `+` and `-` resize the input box) |
+| `Ctrl+W` then `e` | The resize mode: `h` `j` `k` `l` or the arrows move a border until `Esc` |
+| `Ctrl+W` then `=` | Give every pane the same room |
+| `Ctrl+W` then `x` / `r` / `R` | Exchange with the next pane / move the panes on / back |
+| `Ctrl+W` then `H` `J` `K` `L` | Move the pane to the far left, bottom, top, right |
 | `Ctrl+W` then `A` | Focus the agents panel |
-| `Ctrl+W` then `+` / `-` | Grow / shrink the input box |
 
-When the input box has focus, printable characters go to the text field.
+When the input box has focus, printable characters go to the text field. Closing
+a chat pane stops nothing: the conversation goes on and is in the library. Every
+key here can be changed in `tui.keys` (`docs/reference/keys.md`).
 
 ---
 
@@ -302,13 +316,14 @@ development headers and `cmake` to build on Linux). In a build without it,
 
 ---
 
-### Full-screen pager
+### The viewer
 
-Press `Ctrl+T` to open the chat history full screen, which is useful for reading
-long responses or code blocks. It scrolls like `less`: `j` / `k`, `Ctrl+D` /
+Press `Ctrl+T` to open the chat history in the viewer, a pane beside the chat
+(`Ctrl+W z` draws it alone), which is useful for reading long responses or code
+blocks. It scrolls like `less`: `j` / `k`, `Ctrl+D` /
 `Ctrl+U`, `Space`, `PgUp` / `PgDn`, `gg` / `G`, and `/` to search. `Esc` or `q`
 closes it. The inspector commands (`/skills`, `/tools` and the others below) show
-their output in the same pager.
+their output in the same kind of pane. Each viewer has its own search.
 
 ---
 

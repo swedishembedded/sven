@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn every_description_is_shown_whole_on_a_screen_that_holds_them() {
         let keymap = Keymap::of(Profile::Vim);
-        let text = drawn(100, 40, Scope::Input);
+        let text = drawn(140, 50, Scope::Input);
         let words: Vec<&str> = text.split_whitespace().collect();
         for (key, desc) in keymap.in_scope(Scope::Input) {
             assert!(text.contains(key.as_str()), "the key {key} is shown");

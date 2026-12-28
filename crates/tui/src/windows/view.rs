@@ -30,6 +30,9 @@ use crate::keys::Action;
 pub(crate) struct Title {
     pub name: String,
     pub state: String,
+    /// Lit when the tab has one pane: the chat lights its rule while its
+    /// transcript has focus, as it always did.
+    pub lit: bool,
 }
 
 /// One open conversation as a view that shows every conversation reads it.
@@ -60,6 +63,24 @@ pub(crate) struct ViewContext<'a> {
     pub workdir: &'a std::path::Path,
     /// The subject's transcript as the chat draws it, for the viewer.
     pub transcript: &'a crate::markdown::StyledLines,
+    /// What the chat view draws and in which scopes it takes keys: the one
+    /// conversation the application holds, until each chat view holds its
+    /// own (SL-SPEC-012 ARC-6, W6). Only the chat view reads it.
+    pub chat: Option<&'a dyn ChatSurface>,
+}
+
+/// The conversation's column as the application draws it: the transcript,
+/// the attention line, the queue, the input box and the search bar. It is
+/// lent to the chat view, which has no state of its own until W6 (ARC-6).
+pub(crate) trait ChatSurface {
+    /// Draws the column into `area`, below the pane's title row; returns
+    /// the terminal's cursor when the column shows one in a pane in focus.
+    fn draw_column(&self, area: Rect, buf: &mut Buffer, focused: bool) -> Option<Position>;
+    /// The words of the pane's title rule.
+    fn chat_title(&self) -> Title;
+    /// The scopes in force for a key in the chat, highest first: the input
+    /// box, the transcript, the queue, the search bar or an edit.
+    fn chat_scopes(&self) -> &'static [Scope];
 }
 
 impl ViewContext<'_> {
@@ -225,6 +246,15 @@ pub(crate) trait View: Send {
 
     /// The key scope in force in the view now.
     fn scope(&self) -> Scope;
+
+    /// The scopes in force for a key in the view, highest first: its own
+    /// and then the global scope (KEYW-3).
+    fn scopes(&self, _cx: &ViewContext) -> Vec<Scope> {
+        if self.scope() == Scope::Resize {
+            return vec![Scope::Resize];
+        }
+        vec![self.scope(), Scope::Global]
+    }
 
     /// Draws into `area` and nowhere else; returns where the terminal's
     /// cursor goes when the view shows one.

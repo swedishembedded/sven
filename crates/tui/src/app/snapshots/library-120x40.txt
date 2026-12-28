@@ -1,40 +1,40 @@
-╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ LIBRARY  1 of 1  (all) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
-▶  Harbour sensor battery                                           active     2026-12-25 10:00  harbour terminal #pilot
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<Enter> open  / search  f filter  h here  <Space> mark  r rename  l label  y fork  d delete  <Esc> close
+ ⬡   <Enter> open · / search · f filter · h here · <Space> mark · r rename · l label · y fork · d delete · <Esc> close
+ Chat  [4 msgs] ────────────────────────────────────────────│ library · 1 of 1 (all) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+────────────────────────────────────────────────────────────│▶  Harbour sensor batte  active     2026-12-25 10:00  harbo
+                                                            │
+which files are here?                                       │
+                                                            │
+▸ ▶ list_dir  .  ✓  0.0s                                    │
+                                                            │
+A README and a source directory.                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+────────────────────────────────────────────────────────────│
+ Input ─────────────────────────────────────────────────────│
+> Ask anything... (Enter to send, / for commands)           │
+                                                            │
+                                                            │
+───────Enter:send  Alt+Enter:newline  ^↑↓:history  ^w k:chat│

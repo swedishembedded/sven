@@ -14,7 +14,7 @@ use crate::keys::Action;
 use Only::{Both, Cua, Vim};
 use Scope::{
     Activity, Attention, Changes, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette,
-    Picker, PickerText, Question, QuestionText, Queue, Search, Work,
+    Picker, PickerText, Question, QuestionText, Queue, Resize, Search, Work,
 };
 
 macro_rules! rows {
@@ -34,9 +34,28 @@ pub const ROWS: &[Row] = rows! {
     Global "C-w <Left>" NavLeft Both "focus the pane to the left";
     Global "C-w l" NavRight Both "focus the pane to the right";
     Global "C-w <Right>" NavRight Both "focus the pane to the right";
-    Global "C-w +" ResizeInputGrow Both "grow the input box";
-    Global "C-w =" ResizeInputGrow Both "grow the input box";
-    Global "C-w -" ResizeInputShrink Both "shrink the input box";
+    Global "C-w w" FocusNextPane Both "focus the next pane";
+    Global "C-w W" FocusPrevPane Both "focus the previous pane";
+    Global "C-w p" FocusLastPane Both "focus the pane that had focus before";
+    Global "C-w s" SplitStacked Both "split the pane: a second view of it below";
+    Global "C-w v" SplitBeside Both "split the pane: a second view of it beside";
+    Global "C-w c" ClosePane Both "close the pane";
+    Global "C-w q" ClosePane Both "close the pane";
+    Global "C-w o" OnlyPane Both "close every other pane";
+    Global "C-w z" ZoomPane Both "the pane alone, or back";
+    Global "C-w =" EqualisePanes Both "give every pane the same room";
+    Global "C-w +" PaneTaller Both "a taller pane; in the input box, a taller input box";
+    Global "C-w -" PaneShorter Both "a shorter pane; in the input box, a shorter input box";
+    Global "C-w >" PaneWider Both "a wider pane";
+    Global "C-w <" PaneNarrower Both "a narrower pane";
+    Global "C-w e" ResizeMode Both "resize the pane with h j k l or the arrows until Esc";
+    Global "C-w x" SwapPane Both "exchange the pane with the next one";
+    Global "C-w r" RotatePanes Both "move the panes one place on";
+    Global "C-w R" RotatePanesBack Both "move the panes one place back";
+    Global "C-w H" MovePaneFarLeft Both "move the pane to the far left";
+    Global "C-w J" MovePaneFarBottom Both "move the pane to the bottom";
+    Global "C-w K" MovePaneFarTop Both "move the pane to the top";
+    Global "C-w L" MovePaneFarRight Both "move the pane to the far right";
     Global "C-w a" FocusActivity Both "focus the agents panel";
     Global "<F1>" Help Both "show every key";
     Global "<F4>" CycleMode Both "switch the agent mode";
@@ -47,8 +66,32 @@ pub const ROWS: &[Row] = rows! {
     Global "<F7>" OpenWork Both "the work view: runs, steps, attempts, gates and agents";
     Global "<F9>" OpenAttention Both "the attention view: what waits for you in every conversation";
     Global "<F12>" OpenRecord Both "the activity view: the journal entries and live frames, with their ids";
-    Global "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
-    Global "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
+
+    // The resize mode of a pane (SL-SPEC-012 WIN-9a): in force alone.
+    Resize "h" PaneNarrower Both "move the border left";
+    Resize "<Left>" PaneNarrower Both "move the border left";
+    Resize "l" PaneWider Both "move the border right";
+    Resize "<Right>" PaneWider Both "move the border right";
+    Resize "k" PaneShorter Both "move the border up";
+    Resize "<Up>" PaneShorter Both "move the border up";
+    Resize "j" PaneTaller Both "move the border down";
+    Resize "<Down>" PaneTaller Both "move the border down";
+    Resize "<Esc>" ResizeModeEnd Both "end the resize mode";
+    Resize "<Enter>" ResizeModeEnd Both "end the resize mode";
+    Resize "q" ResizeModeEnd Both "end the resize mode";
+
+    // The conversation's page keys, wherever the chat has focus: a view
+    // in another pane has page keys of its own (SL-SPEC-012 KEYW-4).
+    Chat "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
+    Chat "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
+    Input "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
+    Input "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
+    Queue "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
+    Queue "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
+    Activity "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
+    Activity "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
+    Search "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
+    Search "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
 
     // The input box: insert mode in the vim profile.
     Input "<Enter>" Submit Both "send the message";

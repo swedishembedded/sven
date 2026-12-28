@@ -12,7 +12,6 @@ use ratatui::{
 use crate::keys::Action;
 use crate::markdown::StyledLines;
 use crate::theme::BG_ELEVATED;
-use crate::width_utils::display_width;
 
 /// What the pager wants the app to do after handling a key.
 pub enum PagerAction {
@@ -92,6 +91,28 @@ impl PagerOverlay {
         self.lines.clone()
     }
 
+    /// The document's title, as its header named it ("TRANSCRIPT").
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// Whether `y` copies something.
+    pub fn copies(&self) -> bool {
+        self.copy_text.is_some()
+    }
+
+    /// Where the reader is, as a percentage of the document scrolled.
+    pub fn percent(&self) -> u8 {
+        let visible = self.last_visible_height.max(1);
+        let total = self.lines.len();
+        if total == 0 || visible >= total {
+            return 100;
+        }
+        let max_scroll = total - visible;
+        let pos = self.clamped_offset(visible).min(max_scroll);
+        u8::try_from(pos * 100 / max_scroll).unwrap_or(100)
+    }
+
     /// Scroll the pager so that `line` is visible near the top.
     pub fn scroll_to_line(&mut self, line: usize) {
         self.scroll_offset = line;
@@ -164,34 +185,13 @@ impl PagerOverlay {
         search_current: usize,
         search_query: &str,
         search_regex: Option<&regex::Regex>,
-        ascii: bool,
     ) {
-        let content_h = area.height.saturating_sub(3); // 1 header + 2 footer
-        let content_area = Rect::new(area.x, area.y + 1, area.width, content_h);
-        let sep_area = Rect::new(area.x, area.y + 1 + content_h, area.width, 1);
-        let hints_area = Rect::new(area.x, area.y + 2 + content_h, area.width, 1);
-
+        // The pane's title row names the document and where the reader is
+        // in it, and the status line its keys (SL-SPEC-012 VIEW-6).
+        let content_h = area.height;
+        let content_area = area;
         self.last_visible_height = content_h as usize;
-
-        // Clear the whole screen for the overlay
         Clear.render(area, buf);
-
-        // ── Header ────────────────────────────────────────────────────────────
-        let dash = if ascii { "-" } else { "╌" };
-        let title_text = format!(" {} ", self.title);
-        let half_w = (area.width as usize / 2).saturating_sub(display_width(&title_text) / 2 + 1);
-        let fill = dash.repeat(half_w);
-        let header = Line::from(vec![
-            Span::styled(fill.clone(), Style::default().fg(Color::DarkGray)),
-            Span::styled(
-                title_text,
-                Style::default()
-                    .fg(Color::Gray)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(fill, Style::default().fg(Color::DarkGray)),
-        ]);
-        Paragraph::new(header).render(Rect::new(area.x, area.y, area.width, 1), buf);
 
         // ── Content ───────────────────────────────────────────────────────────
         let visible_height = content_h as usize;
@@ -223,51 +223,6 @@ impl PagerOverlay {
         Paragraph::new(visible_lines)
             .style(Style::default().bg(BG_ELEVATED))
             .render(content_area, buf);
-
-        // ── Footer separator with scroll percentage ───────────────────────────
-        let total = self.lines.len();
-        let percent: u8 = if total == 0 || visible_height >= total {
-            100
-        } else {
-            let max_scroll = total.saturating_sub(visible_height);
-            let pos = offset.min(max_scroll);
-            ((pos as f64 / max_scroll as f64) * 100.0).round() as u8
-        };
-
-        let sep_char = if ascii { "-" } else { "─" };
-        let pct_str = format!(" {percent}% ");
-        let sep_width = area.width.saturating_sub(display_width(&pct_str) as u16) as usize;
-        let sep_fill = sep_char.repeat(sep_width);
-        let sep_line = Line::from(vec![
-            Span::styled(sep_fill, Style::default().fg(Color::DarkGray)),
-            Span::styled(pct_str, Style::default().fg(Color::Gray)),
-        ]);
-        Paragraph::new(sep_line).render(sep_area, buf);
-
-        // ── Key hints ─────────────────────────────────────────────────────────
-        let k = Style::default().fg(Color::Gray);
-        let d = Style::default().fg(Color::DarkGray);
-        let mut hints = Line::from(vec![
-            Span::styled(" j/k", k),
-            Span::styled(":line  ", d),
-            Span::styled("^u/^d", k),
-            Span::styled(":½pg  ", d),
-            Span::styled("Space/^b", k),
-            Span::styled(":page  ", d),
-            Span::styled("gg/G", k),
-            Span::styled(":top/bot  ", d),
-            Span::styled("//? ", k),
-            Span::styled(":search  ", d),
-            Span::styled("n/N", k),
-            Span::styled(":match  ", d),
-            Span::styled("q/Esc", k),
-            Span::styled(":close", d),
-        ]);
-        if self.copy_text.is_some() {
-            hints.spans.push(Span::styled("  y", k));
-            hints.spans.push(Span::styled(":copy link", d));
-        }
-        Paragraph::new(hints).render(hints_area, buf);
     }
 }
 

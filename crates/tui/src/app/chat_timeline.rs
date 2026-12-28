@@ -566,7 +566,7 @@ impl App {
             },
         };
         drop(displays);
-        self.ui.view = Some(crate::views::viewer::ViewerView::inspector(
+        self.open_with(crate::views::viewer::ViewerView::inspector(
             InspectorOverlay::for_content(lines, title),
         ));
     }

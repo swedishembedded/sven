@@ -49,6 +49,32 @@ impl App {
                 .collect::<Vec<_>>()
                 .join(" · ")
         };
+        // The resize mode and a pane that is not the chat name their own
+        // keys, read from the key map (STA-1).
+        if self.ui.resizing {
+            return pair(
+                key(Scope::Resize, Action::PaneWider),
+                "resize: h j k l",
+                key(Scope::Resize, Action::ResizeModeEnd),
+                "done",
+            );
+        }
+        if !self.chat_has_focus() {
+            if let Some(pane) = self.tab.pane(self.focused_pane()) {
+                let view = &pane.view;
+                return view
+                    .hints()
+                    .iter()
+                    .filter_map(|(action, words)| {
+                        self.keymap
+                            .keys_for(view.scope(), action)
+                            .or_else(|| self.keymap.keys_for(Scope::Global, action))
+                            .map(|k| format!("{k} {words}"))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+            }
+        }
         if self.ui.search.active {
             return pair(
                 key(Scope::Search, Action::SearchNextMatch),

@@ -12,23 +12,27 @@
 //! returns. Until panes come (W2) a view shows over the whole frame, as the
 //! full-screen views did; the palette stays a float over it.
 
-use ratatui::Frame;
+use ratatui::{buffer::Buffer, layout::Rect};
 use sven_frontend::agent::AgentRequest;
 use tokio::sync::mpsc;
 
 use super::App;
 use crate::keys::Action;
 use crate::ui::FocusPane;
+use crate::windows::registry::Place;
+use crate::windows::tab::Placement;
 use crate::windows::view::{
     Conversation, Effect, LibraryRequest, Load, Loaded, Reply, View, ViewContext,
 };
+use crate::windows::{Dir, PaneId, Side};
 
 /// What comes back from work done off the drawing task (SL-SPEC-012 RSP-3).
 #[derive(Debug)]
 pub(crate) enum Answer {
-    /// The answer to a view's load, with its kind and the generation of its
-    /// request.
+    /// The answer to a view's load: the pane that asked, the kind and the
+    /// generation of its request.
     Loaded {
+        pane: PaneId,
         kind: &'static str,
         generation: u64,
         answer: Loaded,
@@ -50,9 +54,9 @@ pub(crate) struct Background {
     /// Taken by the event loop of `run`, which waits on it beside the
     /// terminal and the agents; a test takes the answers from it directly.
     pub(crate) rx: Option<mpsc::UnboundedReceiver<Answer>>,
-    /// The generation of the newest load of each kind; an older answer is
-    /// dropped.
-    newest: std::collections::HashMap<&'static str, u64>,
+    /// The generation of the newest load of each kind for each pane; an
+    /// older answer is dropped.
+    newest: std::collections::HashMap<(PaneId, &'static str), u64>,
     /// The generation of the last request sent, of any kind.
     sent: u64,
     /// Requests sent and not yet answered.
@@ -109,23 +113,119 @@ impl Background {
 }
 
 impl App {
-    /// Opens the view registered as `name` (OPEN-1 in one pane: the view is
-    /// shown; its key again while it shows closes it).
-    pub(crate) async fn open_view(&mut self, name: &str) {
-        if self.ui.view.as_ref().is_some_and(|v| v.name() == name) {
-            self.ui.view = None;
-            return;
-        }
-        let Some(mut view) = self.views.make(name) else {
-            return;
-        };
-        let effects = self.with_view(view.as_mut(), |v, cx| v.opened(cx));
-        self.ui.view = Some(view);
-        Box::pin(self.apply_effects(effects)).await;
+    /// The pane in focus.
+    pub(crate) fn focused_pane(&self) -> PaneId {
+        self.tab.focus()
     }
 
-    /// Starts `load` off the drawing task, as the newest of its kind.
-    fn start_load(&mut self, load: Load) {
+    /// The pane of the chat, when the tab has one.
+    pub(crate) fn chat_pane(&self) -> Option<PaneId> {
+        self.tab.find("chat")
+    }
+
+    /// Whether the chat's pane has focus: keys and the cursor are the
+    /// chat's.
+    pub(crate) fn chat_has_focus(&self) -> bool {
+        self.chat_pane() == Some(self.focused_pane())
+    }
+
+    /// The name of the view in the pane in focus.
+    pub(crate) fn focused_view_name(&self) -> &'static str {
+        self.tab
+            .pane(self.focused_pane())
+            .map_or("", |p| p.view.name())
+    }
+
+    /// A view-opening key (OPEN-1): the view in focus closes; a view the tab
+    /// shows gets focus; any other opens in a new pane beside the pane in
+    /// focus, where the registry places it (OPEN-2 to OPEN-4).
+    pub(crate) async fn open_view(&mut self, name: &str) {
+        if self.focused_view_name() == name {
+            self.close_pane(self.focused_pane());
+            return;
+        }
+        if let Some(id) = self.tab.find(name) {
+            self.tab.set_focus(id);
+            return;
+        }
+        let Some(spec) = self.views.get(name) else {
+            return;
+        };
+        let placement = match spec.place {
+            Place::Auto => Placement::Auto,
+            Place::FarBelow => Placement::Far(Side::Bottom),
+        };
+        let share = spec.share;
+        let Some(view) = self.views.make(name) else {
+            return;
+        };
+        let area = self.ui.tab_area;
+        let id = self.tab.open(view, placement, share, area);
+        self.view_opened(id).await;
+    }
+
+    /// Opens `view`, made by the application rather than by its name (a
+    /// document in the viewer, an inspector page), as a view-opening key
+    /// opens one: beside the pane in focus, where the registry places its
+    /// name (OPEN-2). A pane in focus that holds a view of that name shows
+    /// the new one instead (the viewer shows the newest document).
+    pub(crate) fn open_with(&mut self, view: Box<dyn View>) -> PaneId {
+        let name = view.name();
+        if self.focused_view_name() == name {
+            let id = self.focused_pane();
+            self.tab.put(id, view);
+            return id;
+        }
+        let (placement, share) = match self.views.get(name) {
+            Some(spec) if spec.place == Place::FarBelow => {
+                (Placement::Far(Side::Bottom), spec.share)
+            }
+            Some(spec) => (Placement::Auto, spec.share),
+            None => (Placement::Auto, 50),
+        };
+        let area = self.ui.tab_area;
+        self.tab.open(view, placement, share, area)
+    }
+
+    /// The view of pane `name`, when the tab shows one (the tests).
+    #[cfg(test)]
+    pub(crate) fn view_named(&self, name: &str) -> Option<&dyn View> {
+        self.tab
+            .find(name)
+            .and_then(|id| self.tab.pane(id))
+            .map(|p| p.view.as_ref())
+    }
+
+    /// Asks the new view of pane `id` what it loads, and carries it out.
+    async fn view_opened(&mut self, id: PaneId) {
+        let effects = self.with_pane(id, |v, cx| v.opened(cx)).unwrap_or_default();
+        Box::pin(self.apply_effects(id, effects)).await;
+    }
+
+    /// Splits the pane in focus with a second view of its kind (WIN-6).
+    pub(crate) async fn split_pane(&mut self, dir: Dir) {
+        let name = self.focused_view_name();
+        let Some(view) = self.views.make(name) else {
+            return;
+        };
+        let id = self.tab.split(view, dir);
+        self.view_opened(id).await;
+    }
+
+    /// Closes pane `id` (WIN-7). A chat pane that closes stops nothing: its
+    /// conversation goes on and is in the library. The last pane is not
+    /// closed: the toast says how to quit.
+    pub(crate) fn close_pane(&mut self, id: PaneId) {
+        if self.tab.close(id).is_err() {
+            self.ui.push_toast(crate::ui::toast::Toast::info(
+                "the last pane stays; /quit to leave sven",
+            ));
+        }
+    }
+
+    /// Starts `load` off the drawing task for pane `pane`, as the newest of
+    /// its kind there.
+    fn start_load(&mut self, pane: PaneId, load: Load) {
         let kind = match &load {
             Load::Changes { .. } => "changes",
             Load::Library => "library",
@@ -133,9 +233,10 @@ impl App {
         };
         self.background.sent += 1;
         let generation = self.background.sent;
-        self.background.newest.insert(kind, generation);
+        self.background.newest.insert((pane, kind), generation);
         let loader = self.background.loader.clone();
         self.background.spawn(move || Answer::Loaded {
+            pane,
             kind,
             generation,
             answer: loader(load),
@@ -177,17 +278,14 @@ impl App {
             .spawn(move || Answer::Library(crate::app::library::carry_out(request, &open_ids)));
     }
 
-    /// A key map action for the view that shows, as a key in it raises
-    /// (the palette and the slash commands reach a view this way).
+    /// A key map action for the view in focus, as a key in it raises (the
+    /// palette and the slash commands reach a view this way). Whether to
+    /// quit.
     pub(crate) async fn view_action(&mut self, action: Action) -> bool {
-        let Some(mut view) = self.ui.view.take() else {
-            return false;
-        };
-        let reply = self.with_view(view.as_mut(), |v, cx| v.act(&action, cx));
-        self.ui.view = Some(view);
-        match reply {
-            Reply::Took(effects) => self.apply_effects(effects).await,
-            Reply::NotMine => false,
+        let id = self.focused_pane();
+        match self.with_pane(id, |v, cx| v.act(&action, cx)) {
+            Some(Reply::Took(effects)) => self.apply_effects(id, effects).await,
+            _ => false,
         }
     }
 
@@ -196,21 +294,22 @@ impl App {
         self.background.outstanding = self.background.outstanding.saturating_sub(1);
         match answer {
             Answer::Loaded {
+                pane,
                 kind,
                 generation,
                 answer,
             } => {
-                // Only the newest request's answer of its kind is shown
-                // (RSP-3).
-                if self.background.newest.get(kind) != Some(&generation) {
+                // Only the newest request's answer of its kind is shown, and
+                // only to a pane still open (RSP-3).
+                if self.background.newest.get(&(pane, kind)) != Some(&generation) {
                     return;
                 }
-                let Some(mut view) = self.ui.view.take() else {
+                let Some(mut view) = self.tab.take(pane) else {
                     return;
                 };
                 let effects = view.loaded(answer);
-                self.ui.view = Some(view);
-                Box::pin(self.apply_effects(effects)).await;
+                self.tab.put(pane, view);
+                Box::pin(self.apply_effects(pane, effects)).await;
             }
             Answer::Library(outcome) => {
                 self.ui
@@ -218,8 +317,8 @@ impl App {
                         Ok(done) => done,
                         Err(why) => format!("not done: {why}"),
                     }));
-                if self.ui.view.as_ref().is_some_and(|v| v.name() == "library") {
-                    self.start_load(Load::Library);
+                if let Some(pane) = self.tab.find("library") {
+                    self.start_load(pane, Load::Library);
                 }
             }
             Answer::Reviewed { path, sha256 } => {
@@ -243,6 +342,26 @@ impl App {
         view: &mut dyn View,
         work: impl FnOnce(&mut dyn View, &ViewContext) -> R,
     ) -> R {
+        let no_lines = Vec::new();
+        self.with_view_drawing(
+            view,
+            crate::app::chat_draw::NvimFrame {
+                lines: &no_lines,
+                scroll: 0,
+                cursor: None,
+            },
+            work,
+        )
+    }
+
+    /// Lends `view` a context with the embedded Neovim's screen of this
+    /// frame, for the chat to draw.
+    pub(crate) fn with_view_drawing<R>(
+        &self,
+        view: &mut dyn View,
+        nvim: crate::app::chat_draw::NvimFrame<'_>,
+        work: impl FnOnce(&mut dyn View, &ViewContext) -> R,
+    ) -> R {
         let titled: Vec<(_, String)> = self
             .sessions
             .display_order
@@ -264,6 +383,7 @@ impl App {
                 snapshot,
             })
             .collect();
+        let column = crate::app::chat_draw::ChatColumn { app: self, nvim };
         let cx = ViewContext {
             keymap: &self.keymap,
             ascii: self.ascii(),
@@ -274,52 +394,234 @@ impl App {
             anim_frame: self.agent.anim_frame,
             workdir: &self.workdir,
             transcript: &self.chat.lines,
+            chat: Some(&column),
         };
         work(view, &cx)
     }
 
-    /// Draws the view that shows over the whole frame.
-    pub(crate) fn draw_shown_view(&mut self, frame: &mut Frame) {
-        let Some(mut view) = self.ui.view.take() else {
-            return;
-        };
-        let area = frame.area();
-        self.ui.view_area = area;
-        let cursor = self.with_view(view.as_mut(), |v, cx| {
-            v.draw(area, frame.buffer_mut(), cx, true)
-        });
-        if let Some(pos) = cursor {
-            frame.set_cursor_position(pos);
-        }
-        self.ui.view = Some(view);
+    /// Lends the view of pane `id` a context, for one call; `None` when the
+    /// tab has no such pane.
+    pub(crate) fn with_pane<R>(
+        &mut self,
+        id: PaneId,
+        work: impl FnOnce(&mut dyn View, &ViewContext) -> R,
+    ) -> Option<R> {
+        let mut view = self.tab.take(id)?;
+        let out = self.with_view(view.as_mut(), work);
+        self.tab.put(id, view);
+        Some(out)
     }
 
-    /// A key while a view shows: `None` when none shows, else whether to
-    /// quit. The view's scope is in force alone, as it was for the
-    /// full-screen views (KEYW-3 adds the global scope with panes).
-    pub(crate) async fn shown_view_key(&mut self, k: &crossterm::event::KeyEvent) -> Option<bool> {
-        let scope = self.ui.view.as_ref()?.scope();
-        if let Some(action) = self.overlay_key(k, scope) {
-            let mut view = self.ui.view.take()?;
-            let reply = self.with_view(view.as_mut(), |v, cx| v.act(&action, cx));
-            self.ui.view = Some(view);
-            if let Reply::Took(effects) = reply {
-                return Some(self.apply_effects(effects).await);
+    /// Draws every pane of the tab into `area` with its chrome (CHR-1 to
+    /// CHR-7), and returns the cursor of the pane in focus.
+    pub(crate) fn draw_panes(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        nvim: &crate::app::chat_draw::NvimFrame<'_>,
+    ) -> Option<ratatui::layout::Position> {
+        use crate::windows::Folded;
+        self.ui.tab_area = area;
+        let arranged = self.tab.arrange(area);
+        let many = self.tab.len() > 1;
+        let focus = self.focused_pane();
+        let ascii = self.ascii();
+        let mut cursor = None;
+        for (id, rect, folded) in arranged.panes {
+            if rect.height == 0 || rect.width == 0 {
+                continue;
+            }
+            let Some(mut view) = self.tab.take(id) else {
+                continue;
+            };
+            let focused = id == focus;
+            let content = Rect {
+                y: rect.y + 1,
+                height: rect.height - 1,
+                ..rect
+            };
+            let frame_nvim = crate::app::chat_draw::NvimFrame {
+                lines: nvim.lines,
+                scroll: nvim.scroll,
+                cursor: nvim.cursor,
+            };
+            let (title, drawn) = self.with_view_drawing(view.as_mut(), frame_nvim, |v, cx| {
+                let drawn = (folded == Folded::Open && content.height > 0)
+                    .then(|| v.draw(content, buf, cx, focused))
+                    .flatten();
+                (v.title(cx), drawn)
+            });
+            self.tab.put(id, view);
+            crate::windows::chrome::title_row(
+                buf,
+                Rect { height: 1, ..rect },
+                &title,
+                crate::windows::chrome::Emphasis::of(focused, many, self.ui.resizing && focused),
+                ascii,
+            );
+            if focused {
+                cursor = drawn;
             }
         }
-        Some(false)
+        for separator in arranged.separators {
+            crate::windows::chrome::separator(buf, separator, ascii);
+        }
+        cursor
     }
 
-    /// Carries out what a view asked (VIEW-4); whether to quit.
-    pub(crate) async fn apply_effects(&mut self, effects: Vec<Effect>) -> bool {
+    /// A key in the pane in focus that is not the chat's: the key map in the
+    /// view's scopes (KEYW-3), then the view, then the application for an
+    /// action the view does not take (ARC-3). Whether to quit.
+    pub(crate) async fn pane_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
+        let id = self.focused_pane();
+        let scopes = if self.ui.resizing {
+            vec![crate::keymap::Scope::Resize]
+        } else {
+            self.with_pane(id, |v, cx| v.scopes(cx)).unwrap_or_default()
+        };
+        let Some(action) = self.keymap.press_in(
+            &scopes,
+            &mut self.ui.pending_keys,
+            crate::keymap::Chord::of(k),
+        ) else {
+            return false;
+        };
+        if self.window_command(&action).await {
+            return false;
+        }
+        match self.with_pane(id, |v, cx| v.act(&action, cx)) {
+            Some(Reply::Took(effects)) => self.apply_effects(id, effects).await,
+            _ => Box::pin(self.dispatch(action)).await,
+        }
+    }
+
+    /// A mouse event over the panes: a press puts focus on the pane under
+    /// the pointer (MOU-1); the wheel scrolls the pane under the pointer and
+    /// moves no focus (MOU-4). A pane that is not the chat gets the event;
+    /// `None` leaves an event over the chat to the chat's own handling.
+    pub(crate) async fn pane_mouse(
+        &mut self,
+        mouse: &crossterm::event::MouseEvent,
+    ) -> Option<bool> {
+        use crossterm::event::{MouseButton, MouseEventKind};
+        let area = self.ui.tab_area;
+        let (id, rect) = self
+            .tab
+            .arrange(area)
+            .panes
+            .into_iter()
+            .find(|(_, r, _)| r.contains(ratatui::layout::Position::new(mouse.column, mouse.row)))
+            .map(|(id, r, _)| (id, r))?;
+        let wheel = matches!(
+            mouse.kind,
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+        );
+        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+            self.tab.set_focus(id);
+        }
+        if Some(id) == self.chat_pane() {
+            return None;
+        }
+        if !wheel && id != self.focused_pane() {
+            return Some(false);
+        }
+        let content = Rect {
+            y: rect.y + 1,
+            height: rect.height.saturating_sub(1),
+            ..rect
+        };
+        match self.with_pane(id, |v, cx| v.mouse(mouse, content, cx)) {
+            Some(Reply::Took(effects)) => Some(self.apply_effects(id, effects).await),
+            _ => Some(false),
+        }
+    }
+
+    /// Carries out a window command (section 8); false when `action` is
+    /// none.
+    pub(crate) async fn window_command(&mut self, action: &Action) -> bool {
+        let area = self.ui.tab_area;
+        let step_rows = 2;
+        let step_cols = 4;
+        match action {
+            Action::NavLeft => {
+                self.tab.focus_toward(Side::Left, area);
+            }
+            Action::NavRight => {
+                self.tab.focus_toward(Side::Right, area);
+            }
+            Action::NavUp => {
+                self.tab.focus_toward(Side::Top, area);
+            }
+            Action::NavDown => {
+                self.tab.focus_toward(Side::Bottom, area);
+            }
+            Action::FocusNextPane => self.tab.focus_cycle(true),
+            Action::FocusPrevPane => self.tab.focus_cycle(false),
+            Action::FocusLastPane => self.tab.focus_last(),
+            Action::SplitStacked => self.split_pane(Dir::Col).await,
+            Action::SplitBeside => self.split_pane(Dir::Row).await,
+            Action::ClosePane => self.close_pane(self.focused_pane()),
+            Action::OnlyPane => drop(self.tab.only()),
+            Action::ZoomPane => self.tab.toggle_zoom(),
+            Action::EqualisePanes => self.tab.equalise(),
+            Action::PaneTaller | Action::PaneShorter => {
+                let side = if self.tab.at_edge(Side::Bottom, area) {
+                    Side::Top
+                } else {
+                    Side::Bottom
+                };
+                let grow = matches!(action, Action::PaneTaller);
+                self.tab
+                    .resize(side, if grow { step_rows } else { -step_rows }, area);
+            }
+            Action::PaneWider | Action::PaneNarrower => {
+                let side = if self.tab.at_edge(Side::Right, area) {
+                    Side::Left
+                } else {
+                    Side::Right
+                };
+                let grow = matches!(action, Action::PaneWider);
+                self.tab
+                    .resize(side, if grow { step_cols } else { -step_cols }, area);
+            }
+            Action::ResizeMode => self.ui.resizing = true,
+            Action::ResizeModeEnd => self.ui.resizing = false,
+            Action::SwapPane => self.tab.swap(),
+            Action::RotatePanes => self.tab.rotate(true),
+            Action::RotatePanesBack => self.tab.rotate(false),
+            Action::MovePaneFarLeft => self.tab.move_to_edge(Side::Left),
+            Action::MovePaneFarBottom => self.tab.move_to_edge(Side::Bottom),
+            Action::MovePaneFarTop => self.tab.move_to_edge(Side::Top),
+            Action::MovePaneFarRight => self.tab.move_to_edge(Side::Right),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Carries out what the view of pane `from` asked (VIEW-4); whether to
+    /// quit.
+    pub(crate) async fn apply_effects(&mut self, from: PaneId, effects: Vec<Effect>) -> bool {
         for effect in effects {
             match effect {
-                Effect::Close => self.ui.view = None,
+                Effect::Close => self.close_pane(from),
                 Effect::OpenView(name) => Box::pin(self.open_view(name)).await,
                 Effect::Write(text) => {
                     if let Some(text) = text {
                         self.input.cursor = text.len();
                         self.input.buffer = text;
+                    }
+                    // The source pane's input box (FOC-4): the chat's.
+                    match self.chat_pane() {
+                        Some(chat) => self.tab.set_focus(chat),
+                        None => {
+                            let area = self.ui.tab_area;
+                            self.tab.open(
+                                crate::views::chat::ChatView::boxed(),
+                                Placement::Auto,
+                                50,
+                                area,
+                            );
+                        }
                     }
                     self.ui.focus = FocusPane::Input;
                 }
@@ -329,7 +631,7 @@ impl App {
                         return true;
                     }
                 }
-                Effect::Load(load) => self.start_load(load),
+                Effect::Load(load) => self.start_load(from, load),
                 Effect::Reviewed { root, path } => {
                     // The model and the view show it at once; the journal
                     // records it with the version seen, read off the
@@ -387,6 +689,55 @@ mod tests {
         }
     }
 
+    /// SL-SPEC-012 OPEN-1, WIN-7, FOC-2: a view key opens its view beside the
+    /// chat with focus; the key again from another pane puts focus on it,
+    /// and from the pane itself closes it; focus moves by direction and a
+    /// closed pane gives focus back.
+    #[tokio::test]
+    async fn a_view_key_opens_focuses_and_closes_its_pane() {
+        let (mut app, _rx) = App::for_testing();
+        assert!(app.chat_has_focus());
+        app.dispatch_action(Action::OpenWork).await;
+        assert_eq!(app.focused_view_name(), "work", "opened beside, with focus");
+        assert_eq!(app.tab.len(), 2);
+        app.dispatch_action(Action::NavLeft).await;
+        assert!(app.chat_has_focus(), "C-w h moves to the chat");
+        app.dispatch_action(Action::OpenWork).await;
+        assert_eq!(app.focused_view_name(), "work", "the key again focuses it");
+        assert_eq!(app.tab.len(), 2, "and opens no second one");
+        app.dispatch_action(Action::OpenWork).await;
+        assert_eq!(app.tab.len(), 1, "from its own pane, the key closes it");
+        assert!(app.chat_has_focus(), "focus goes back to the chat");
+        app.dispatch_action(Action::ClosePane).await;
+        assert_eq!(app.tab.len(), 1, "the last pane stays");
+    }
+
+    /// SL-SPEC-012 WIN-6, WIN-8, WIN-12: a split shows a second view of the
+    /// same kind; zoom draws the pane alone and a second zoom ends it.
+    #[tokio::test]
+    async fn a_split_doubles_the_view_and_zoom_is_undone_by_zoom() {
+        let (mut app, _rx) = App::for_testing();
+        app.dispatch_action(Action::OpenAttention).await;
+        app.dispatch_action(Action::SplitStacked).await;
+        assert_eq!(app.tab.len(), 3);
+        assert_eq!(app.focused_view_name(), "attention");
+        app.dispatch_action(Action::ZoomPane).await;
+        let screen = app.screen_text(100, 30);
+        assert!(
+            !screen.contains("Chat"),
+            "zoomed: the chat is not drawn\n{screen}"
+        );
+        app.dispatch_action(Action::ZoomPane).await;
+        assert!(app.screen_text(100, 30).contains("Chat"), "the zoom ended");
+        app.dispatch_action(Action::OnlyPane).await;
+        assert_eq!(app.tab.len(), 1);
+        assert_eq!(
+            app.focused_view_name(),
+            "attention",
+            "only keeps the pane in focus"
+        );
+    }
+
     /// SL-SPEC-012 RSP-1 to RSP-3, VER-W12: while every load is stuck, the
     /// terminal still takes keys and draws them. Nothing here waits for a
     /// time: the stand-in waits for the test to release it.
@@ -406,7 +757,7 @@ mod tests {
         app.dispatch_action(Action::OpenLibrary).await;
         app.dispatch_action(Action::OpenChanges).await;
         app.view_action(Action::ModalCancel).await;
-        assert!(app.ui.view.is_none());
+        assert!(app.view_named("changes").is_none());
         app.dispatch_action(Action::FocusInput).await;
         for c in "steady".chars() {
             app.dispatch_action(Action::InputChar(c)).await;

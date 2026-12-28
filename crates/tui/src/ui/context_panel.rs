@@ -284,7 +284,7 @@ mod tests {
         let (width, height) = (90, 36);
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
-            .draw(|f| pager.render(f.area(), f.buffer_mut(), &[], 0, "", None, ascii))
+            .draw(|f| pager.render(f.area(), f.buffer_mut(), &[], 0, "", None))
             .unwrap();
         let buf = terminal.backend().buffer();
         (0..height)

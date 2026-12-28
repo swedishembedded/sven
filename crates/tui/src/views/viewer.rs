@@ -137,7 +137,28 @@ impl View for ViewerView {
     fn title(&self, _cx: &ViewContext) -> Title {
         Title {
             name: self.name.into(),
-            state: String::new(),
+            state: format!(
+                "{} · {}%",
+                self.pager.title().to_lowercase(),
+                self.pager.percent()
+            ),
+            lit: false,
+        }
+    }
+
+    fn hints(&self) -> &'static [(Action, &'static str)] {
+        if self.pager.copies() {
+            &[
+                (Action::PagerCopy, "copy"),
+                (Action::PagerSearch, "search"),
+                (Action::PagerClose, "close"),
+            ]
+        } else {
+            &[
+                (Action::PagerHalfDown, "half page"),
+                (Action::PagerSearch, "search"),
+                (Action::PagerClose, "close"),
+            ]
         }
     }
 
@@ -170,7 +191,6 @@ impl View for ViewerView {
             self.search.current,
             &self.search.query,
             self.search.regex.as_ref(),
-            cx.ascii,
         );
         if self.search.active {
             let bar = Rect::new(

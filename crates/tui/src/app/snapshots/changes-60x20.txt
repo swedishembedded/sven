@@ -1,4 +1,14 @@
- CHANGES  1 files, 0 reviewed
+  n next hunk · c comment · r reviewed · e editor · <Esc> cl
+ Chat  [4 msgs] ────────────────────────────────────────────
+
+which files are here?
+
+▸ ▶ list_dir  .  ✓  0.0s
+
+A README and a source directory.
+
+────────────────────────────────────────────────────────────
+ changes · 1 file ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 >   src/main.rs +1 -1    @@ -1,2 +1,2 @@
                           fn main() {
                          -    old();
@@ -8,13 +18,3 @@
 
 
 
-
-
-
-
-
-
-
-
-
-n next hunk  c comment  r reviewed  e editor  <Esc> close

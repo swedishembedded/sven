@@ -41,9 +41,28 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `C-w <Left>` | ✓ | ✓ | `nav_left` | focus the pane to the left |
 | `C-w l` | ✓ | ✓ | `nav_right` | focus the pane to the right |
 | `C-w <Right>` | ✓ | ✓ | `nav_right` | focus the pane to the right |
-| `C-w +` | ✓ | ✓ | `resize_input_grow` | grow the input box |
-| `C-w =` | ✓ | ✓ | `resize_input_grow` | grow the input box |
-| `C-w -` | ✓ | ✓ | `resize_input_shrink` | shrink the input box |
+| `C-w w` | ✓ | ✓ | `focus_next_pane` | focus the next pane |
+| `C-w W` | ✓ | ✓ | `focus_prev_pane` | focus the previous pane |
+| `C-w p` | ✓ | ✓ | `focus_last_pane` | focus the pane that had focus before |
+| `C-w s` | ✓ | ✓ | `split_stacked` | split the pane: a second view of it below |
+| `C-w v` | ✓ | ✓ | `split_beside` | split the pane: a second view of it beside |
+| `C-w c` | ✓ | ✓ | `close_pane` | close the pane |
+| `C-w q` | ✓ | ✓ | `close_pane` | close the pane |
+| `C-w o` | ✓ | ✓ | `only_pane` | close every other pane |
+| `C-w z` | ✓ | ✓ | `zoom_pane` | the pane alone, or back |
+| `C-w =` | ✓ | ✓ | `equalise_panes` | give every pane the same room |
+| `C-w +` | ✓ | ✓ | `pane_taller` | a taller pane; in the input box, a taller input box |
+| `C-w -` | ✓ | ✓ | `pane_shorter` | a shorter pane; in the input box, a shorter input box |
+| `C-w >` | ✓ | ✓ | `pane_wider` | a wider pane |
+| `C-w <` | ✓ | ✓ | `pane_narrower` | a narrower pane |
+| `C-w e` | ✓ | ✓ | `resize_mode` | resize the pane with h j k l or the arrows until Esc |
+| `C-w x` | ✓ | ✓ | `swap_pane` | exchange the pane with the next one |
+| `C-w r` | ✓ | ✓ | `rotate_panes` | move the panes one place on |
+| `C-w R` | ✓ | ✓ | `rotate_panes_back` | move the panes one place back |
+| `C-w H` | ✓ | ✓ | `move_pane_far_left` | move the pane to the far left |
+| `C-w J` | ✓ | ✓ | `move_pane_far_bottom` | move the pane to the bottom |
+| `C-w K` | ✓ | ✓ | `move_pane_far_top` | move the pane to the top |
+| `C-w L` | ✓ | ✓ | `move_pane_far_right` | move the pane to the far right |
 | `C-w a` | ✓ | ✓ | `focus_activity` | focus the agents panel |
 | `<F1>` | ✓ | ✓ | `help` | show every key |
 | `<F4>` | ✓ | ✓ | `cycle_mode` | switch the agent mode |
@@ -54,13 +73,13 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<F7>` | ✓ | ✓ | `open_work` | the work view: runs, steps, attempts, gates and agents |
 | `<F9>` | ✓ | ✓ | `open_attention` | the attention view: what waits for you in every conversation |
 | `<F12>` | ✓ | ✓ | `open_record` | the activity view: the journal entries and live frames, with their ids |
-| `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
-| `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 
 ## input
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
+| `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 | `<Enter>` | ✓ | ✓ | `submit` | send the message |
 | `A-<Enter>` | ✓ | ✓ | `input_newline` | insert a newline |
 | `S-<Enter>` | ✓ | ✓ | `input_newline` | insert a newline (a terminal with the Kitty keyboard protocol) |
@@ -105,6 +124,8 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
+| `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 | `<Space> p` | ✓ |  | `open_palette` | the command palette |
 | `<Space> c` | ✓ |  | `open_changes` | the changes view |
 | `<Space> w` | ✓ |  | `open_work` | the work view |
@@ -168,6 +189,8 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
+| `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 | `k` | ✓ |  | `queue_nav_up` | the previous message |
 | `j` | ✓ |  | `queue_nav_down` | the next message |
 | `<Up>` | ✓ | ✓ | `queue_nav_up` | the previous message |
@@ -185,6 +208,8 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
+| `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 | `k` | ✓ |  | `activity_nav_up` | the previous agent |
 | `j` | ✓ |  | `activity_nav_down` | the next agent |
 | `<Up>` | ✓ | ✓ | `activity_nav_up` | the previous agent |
@@ -198,6 +223,8 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
+| `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 | `<Esc>` | ✓ | ✓ | `search_close` | close, staying on the match |
 | `<Enter>` | ✓ | ✓ | `search_close` | close, staying on the match |
 | `<BS>` | ✓ | ✓ | `search_backspace` | delete a character |
@@ -395,3 +422,19 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Esc>` | ✓ | ✓ | `modal_cancel` | cancel |
 | `<Enter>` | ✓ | ✓ | `modal_confirm` | apply |
 | `<BS>` | ✓ | ✓ | `input_backspace` | delete a character |
+
+## resize
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `h` | ✓ | ✓ | `pane_narrower` | move the border left |
+| `<Left>` | ✓ | ✓ | `pane_narrower` | move the border left |
+| `l` | ✓ | ✓ | `pane_wider` | move the border right |
+| `<Right>` | ✓ | ✓ | `pane_wider` | move the border right |
+| `k` | ✓ | ✓ | `pane_shorter` | move the border up |
+| `<Up>` | ✓ | ✓ | `pane_shorter` | move the border up |
+| `j` | ✓ | ✓ | `pane_taller` | move the border down |
+| `<Down>` | ✓ | ✓ | `pane_taller` | move the border down |
+| `<Esc>` | ✓ | ✓ | `resize_mode_end` | end the resize mode |
+| `<Enter>` | ✓ | ✓ | `resize_mode_end` | end the resize mode |
+| `q` | ✓ | ✓ | `resize_mode_end` | end the resize mode |

@@ -54,6 +54,45 @@ pub enum Action {
     /// Focus the activity panel listing the session's subagents (Ctrl+w a).
     FocusActivity,
 
+    // The window commands (SL-SPEC-012 section 8).
+    /// Focus the next pane in reading order, around the end (Ctrl+w w).
+    FocusNextPane,
+    /// Focus the previous pane in reading order (Ctrl+w W).
+    FocusPrevPane,
+    /// Focus the pane that had focus before this one (Ctrl+w p).
+    FocusLastPane,
+    /// Split the pane in focus: a second view of its kind below (Ctrl+w s).
+    SplitStacked,
+    /// Split the pane in focus: a second view of its kind beside (Ctrl+w v).
+    SplitBeside,
+    /// Close the pane in focus (Ctrl+w c, Ctrl+w q).
+    ClosePane,
+    /// Close every other pane of the tab (Ctrl+w o).
+    OnlyPane,
+    /// Draw the pane in focus alone, or end that (Ctrl+w z).
+    ZoomPane,
+    /// Give every pane of every split the same share (Ctrl+w =).
+    EqualisePanes,
+    /// Make the pane in focus taller, shorter, wider or narrower by a step;
+    /// in the input box, taller and shorter resize the input box (WIN-9).
+    PaneTaller,
+    PaneShorter,
+    PaneWider,
+    PaneNarrower,
+    /// Start the resize mode for the pane in focus (Ctrl+w e), and end it.
+    ResizeMode,
+    ResizeModeEnd,
+    /// Exchange the pane with the next one of its split (Ctrl+w x).
+    SwapPane,
+    /// Move the panes of the split one place on, or back (Ctrl+w r, R).
+    RotatePanes,
+    RotatePanesBack,
+    /// Move the pane to the far edge: left, bottom, top, right (Ctrl+w H J K L).
+    MovePaneFarLeft,
+    MovePaneFarBottom,
+    MovePaneFarTop,
+    MovePaneFarRight,
+
     // Activity panel
     /// Highlight the previous / next agent in the open panel.
     ActivityNavUp,

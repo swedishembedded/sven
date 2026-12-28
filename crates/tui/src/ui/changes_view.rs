@@ -73,36 +73,17 @@ impl ChangesState {
 
 pub(crate) struct ChangesView<'a> {
     pub state: &'a ChangesState,
-    /// The view's keys, as one line.
-    pub hint: &'a str,
     pub ascii: bool,
 }
 
 impl Widget for ChangesView<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         Clear.render(area, buf);
-        if area.height < 3 || area.width < 20 {
+        if area.height < 1 || area.width < 20 {
             return;
         }
         let state = self.state;
-        let reviewed = state.files.iter().filter(|f| f.reviewed).count();
-        let title = format!(
-            " CHANGES  {} files, {} reviewed ",
-            state.files.len(),
-            reviewed
-        );
-        Paragraph::new(Line::styled(
-            title,
-            Style::default().fg(TEXT).add_modifier(Modifier::BOLD),
-        ))
-        .render(Rect::new(area.x, area.y, area.width, 1), buf);
-        Paragraph::new(Line::styled(
-            self.hint.to_string(),
-            Style::default().fg(TEXT_DIM),
-        ))
-        .render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buf);
-
-        let body = Rect::new(area.x, area.y + 1, area.width, area.height - 2);
+        let body = area;
         if state.files.is_empty() {
             Paragraph::new(Line::styled(
                 "  The conversation has changed no file.",

@@ -47,6 +47,9 @@ pub struct ChatPane<'a> {
     /// Line range (start, end) of the keyboard-highlighted segment when chat has focus.
     /// Drawn as a subtle full-line highlight; actions (e/y/r/x) apply to this segment.
     pub highlight_line_range: Option<(usize, usize)>,
+    /// Draw the top rule. In a pane the window system draws it as the
+    /// pane's title row (SL-SPEC-012 CHR-1), and the pane leaves it out.
+    pub top_rule: bool,
 }
 
 impl Widget for ChatPane<'_> {
@@ -57,12 +60,28 @@ impl Widget for ChatPane<'_> {
             "Chat".to_string()
         };
 
-        let block = open_pane_block(&title, self.focused, self.ascii);
-        let inner = block.inner(area);
+        let mut block = open_pane_block(&title, self.focused, self.ascii);
+        if !self.top_rule {
+            block = block.borders(ratatui::widgets::Borders::BOTTOM);
+        }
+        // The inner area is the same with the rule or without: a pane's
+        // title row stands where the rule was.
+        let inner = open_pane_block(&title, self.focused, self.ascii).inner(area);
         // Clear inner area before rendering to prevent stale cells from
         // persisting when content shrinks or the scroll offset changes.
         Clear.render(inner, buf);
-        block.render(area, buf);
+        if self.top_rule {
+            block.render(area, buf);
+        } else {
+            block.render(
+                Rect {
+                    y: area.y + 1,
+                    height: area.height.saturating_sub(1),
+                    ..area
+                },
+                buf,
+            );
+        }
 
         let match_set: HashSet<usize> = self.search_matches.iter().copied().collect();
         let current_match_line = self.search_matches.get(self.search_current).copied();
@@ -242,6 +261,7 @@ mod tests {
 
     fn pane<'a>(styled_lines: &'a StyledLines, count: usize) -> ChatPane<'a> {
         ChatPane {
+            top_rule: true,
             lines: styled_lines,
             scroll_offset: 0,
             focused: true,

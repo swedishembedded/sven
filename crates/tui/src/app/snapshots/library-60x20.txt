@@ -1,4 +1,14 @@
-╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ LIBRARY  1 of 1  (all) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  <Enter> open · / search · f filter · h here · <Space> mark
+ Chat  [4 msgs] ────────────────────────────────────────────
+
+which files are here?
+
+▸ ▶ list_dir  .  ✓  0.0s
+
+A README and a source directory.
+
+────────────────────────────────────────────────────────────
+ library · 1 of 1 (all) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ▶  Harbour sensor batte  active     2026-12-25 10:00  harbou
 
 
@@ -8,13 +18,3 @@
 
 
 
-
-
-
-
-
-
-
-
-
-<Enter> open  / search  f filter  h here  <Space> mark  r re

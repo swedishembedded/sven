@@ -52,6 +52,7 @@ impl Context {
             anim_frame: 0,
             workdir: std::path::Path::new("."),
             transcript: &self.transcript,
+            chat: None,
         })
     }
 }

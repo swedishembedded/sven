@@ -61,12 +61,11 @@ impl App {
         self.dispatch(action).await
     }
 
-    /// The first line of the view that shows, as its probe reads it.
+    /// The first line of the view in focus, as its probe reads it.
     pub fn shown_view_first_line(&self) -> String {
-        self.ui
-            .view
-            .as_ref()
-            .and_then(|v| v.probe().into_iter().next())
+        self.tab
+            .pane(self.focused_pane())
+            .and_then(|p| p.view.probe().into_iter().next())
             .unwrap_or_default()
     }
 

@@ -234,7 +234,10 @@ mod tests {
         act(&mut app, Action::LibraryDelete).await;
         type_in(&mut app, "y").await;
         assert_eq!(saved_with(&marker), 0);
-        let rows = app.ui.view.as_ref().map(|v| v.probe()).unwrap_or_default();
+        let rows = app
+            .view_named("library")
+            .map(|v| v.probe())
+            .unwrap_or_default();
         assert!(
             !rows.iter().any(|t| t.contains(&marker)),
             "the library reads the store again: {rows:?}"

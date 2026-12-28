@@ -284,10 +284,10 @@ mod tests {
         app.dispatch_action(Action::OpenChanges).await;
         app.settle_background().await;
         let files = |app: &mut App| {
-            let mut view = app.ui.view.take().expect("the changes view shows");
-            let title = app.with_view(view.as_mut(), |v, cx| v.title(cx));
-            app.ui.view = Some(view);
-            title.state
+            let id = app.tab.find("changes").expect("the changes view shows");
+            app.with_pane(id, |v, cx| v.title(cx))
+                .expect("its pane")
+                .state
         };
         assert_eq!(
             files(&mut app),
@@ -311,9 +311,10 @@ mod tests {
 
         app.view_action(Action::ChangesComment).await;
         assert!(
-            app.ui.view.is_none(),
+            app.view_named("changes").is_none(),
             "a comment is written in the input box"
         );
+        assert!(app.chat_has_focus(), "the input box of the chat has focus");
         assert_eq!(app.input.buffer, "About a.txt lines 1-3: ");
     }
 }

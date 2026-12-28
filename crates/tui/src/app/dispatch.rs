@@ -23,6 +23,33 @@ impl App {
     // ── Action dispatcher ─────────────────────────────────────────────────────
 
     pub(crate) async fn dispatch(&mut self, action: Action) -> bool {
+        // The chat takes a move of focus or a resize first (FOC-3, WIN-9):
+        // up and down move between its transcript, queue and input box, and
+        // in the input box a taller or shorter pane is a taller or shorter
+        // input box. At its edge the window system moves between panes.
+        if self.chat_has_focus() {
+            match action {
+                Action::NavUp | Action::NavDown => {
+                    let before = self.ui.focus;
+                    self.focus_neighbour_pane(action == Action::NavDown);
+                    if self.ui.focus != before {
+                        return false;
+                    }
+                }
+                Action::PaneTaller | Action::PaneShorter if self.ui.focus == FocusPane::Input => {
+                    let resize = if action == Action::PaneTaller {
+                        Action::ResizeInputGrow
+                    } else {
+                        Action::ResizeInputShrink
+                    };
+                    return self.dispatch_input(resize).await;
+                }
+                _ => {}
+            }
+        }
+        if self.window_command(&action).await {
+            return false;
+        }
         // Route input-manipulation actions to the edit buffer whenever we are in
         // any edit mode - both chat-segment edits and queue-item edits.
         if self.edit.active() {
@@ -121,13 +148,7 @@ impl App {
             Action::OpenWork => self.open_view("work").await,
             Action::OpenAttention => self.open_view("attention").await,
             Action::OpenRecord => self.open_record(),
-            Action::NavUp => self.focus_neighbour_pane(false),
-            Action::NavDown => self.focus_neighbour_pane(true),
             Action::FocusActivity => self.focus_activity(),
-            // No horizontal neighbour pane exists any more (the sidebar is
-            // gone); Ctrl+w h/l are now no-ops, same as vim's own Ctrl-w h/l
-            // with no window in that direction.
-            Action::NavLeft | Action::NavRight => {}
             Action::ActivityNavUp => self.step_activity(false),
             Action::ActivityNavDown => self.step_activity(true),
             Action::ToggleActivity => self.toggle_activity(),
@@ -274,7 +295,7 @@ impl App {
             Action::ToggleVoice => self.toggle_voice(),
 
             Action::OpenPager => {
-                self.ui.view = Some(crate::views::viewer::ViewerView::transcript(
+                self.open_with(crate::views::viewer::ViewerView::transcript(
                     self.ui.search.current_line(),
                 ));
             }

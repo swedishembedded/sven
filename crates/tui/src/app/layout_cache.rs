@@ -106,10 +106,41 @@ impl LayoutCache {
 // ── Layout of the current state ───────────────────────────────────────────────
 
 impl App {
-    /// The layout of a terminal of size `area`, with the input pane as tall
-    /// as the text being typed or edited needs - up to half the screen, and
-    /// never shorter than the user's preferred height.
+    /// The layout of a terminal of size `area`: the status line on its top
+    /// row, and the chat's column in the chat's pane, when the tab shows it
+    /// open (SL-SPEC-012); every rectangle of the column is empty when it
+    /// does not.
     pub(crate) fn layout_for(&self, area: Rect) -> AppLayout {
+        let status_bar = Rect {
+            height: area.height.min(1),
+            ..area
+        };
+        let tab_area = Rect {
+            y: area.y + status_bar.height,
+            height: area.height - status_bar.height,
+            ..area
+        };
+        let chat = self.chat_pane().and_then(|id| {
+            self.tab
+                .arrange(tab_area)
+                .panes
+                .into_iter()
+                .find(|(pane, _, folded)| *pane == id && *folded == crate::windows::Folded::Open)
+                .map(|(_, rect, _)| rect)
+        });
+        let mut layout = match chat {
+            Some(pane) => self.chat_layout_in(pane),
+            None => AppLayout::compute(Rect::default(), PaneSizes::default()),
+        };
+        layout.status_bar = status_bar;
+        layout
+    }
+
+    /// The layout of the chat's column in `area`, whose top row stands for
+    /// the status line: the input pane as tall as the text being typed or
+    /// edited needs - up to half the area, and never shorter than the
+    /// person's preferred height.
+    pub(crate) fn column_layout_for(&self, area: Rect) -> AppLayout {
         const PROMPT_WIDTH: u16 = 2; // `> `
         let wrap_width = usize::from(area.width.saturating_sub(PROMPT_WIDTH).max(1));
         let text = if self.edit.queue_index.is_some() || self.edit.message_index.is_some() {

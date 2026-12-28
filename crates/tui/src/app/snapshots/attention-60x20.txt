@@ -1,20 +1,20 @@
- ATTENTION  2 rows, 1 need you
-> New chat  1 waiting          New chat
-    question  needs you
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<Enter> go to it  <Esc> close
+ ⬡ sven │   openrouter/ope  <Enter> go to it · <Esc> close
+ Chat  [4 msgs] ──────────────│ attention · 1 needs you ━━━━
+──────────────────────────────│> New cha  1 waiting New chat
+                              │    quest  needs you
+which files are here?         │
+                              │
+▸ ▶ list_dir  ✓  0.0s         │
+                              │
+A README and a source         │
+directory.                    │
+                              │
+                              │
+                              │
+──────────────────────────────│
+ ⚑ Waiting for your answer    │
+ Input ───────────────────────│
+> Ask anything...             │
+                              │
+                              │
+──Enter:send  Alt+Enter:newlin│

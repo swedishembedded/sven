@@ -134,11 +134,12 @@ impl View for AttentionView {
             .sum();
         Title {
             name: "attention".into(),
-            state: if waiting == 0 {
-                String::new()
-            } else {
-                format!("{waiting} need you")
+            state: match waiting {
+                0 => String::new(),
+                1 => "1 needs you".into(),
+                n => format!("{n} need you"),
             },
+            lit: false,
         }
     }
 
@@ -164,14 +165,11 @@ impl View for AttentionView {
         let rows = rows(cx);
         let actions = self.action_lines(cx, &rows);
         let shown: Vec<ViewRow> = rows.into_iter().map(|r| r.row).collect();
-        let hint = cx.hint(Scope::Attention, HINTS);
         Tree {
-            title: "ATTENTION",
             empty: "Nothing waits for you in any open conversation.",
             rows: &shown,
             selected: self.selected,
             actions: &actions,
-            hint: &hint,
         }
         .render(area, buf);
         None

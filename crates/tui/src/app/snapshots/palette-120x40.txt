@@ -11,17 +11,17 @@ A README and a source di│>                                                    
                         │  focus the pane below                                           C-w j│
                         │  focus the pane to the left                                     C-w h│
                         │  focus the pane to the right                                    C-w l│
-                        │  grow the input box                                             C-w +│
-                        │  shrink the input box                                           C-w -│
-                        │  focus the agents panel                                         C-w a│
-                        │  show every key                                                  <F1>│
-                        │  switch the agent mode                                           <F4>│
-                        │  open the conversation in the viewer                              C-t│
-                        │  open the session library                                         C-r│
-                        │  the command palette: every action, command and view              C-p│
-                        │  the changes view: the files the conversation changed            <F6>│
-                        │  the work view: runs, steps, attempts, gates and agents          <F7>│
-                        │  the attention view: what waits for you in every conversation    <F9>│
+                        │  focus the next pane                                            C-w w│
+                        │  focus the previous pane                                        C-w W│
+                        │  focus the pane that had focus before                           C-w p│
+                        │  split the pane: a second view of it below                      C-w s│
+                        │  split the pane: a second view of it beside                     C-w v│
+                        │  close the pane                                                 C-w c│
+                        │  close every other pane                                         C-w o│
+                        │  the pane alone, or back                                        C-w z│
+                        │  give every pane the same room                                  C-w =│
+                        │  a taller pane; in the input box, a taller input box            C-w +│
+                        │  a shorter pane; in the input box, a shorter input box          C-w -│
                         └──────────────────────────────────────────────────────────────────────┘
 
 

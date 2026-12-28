@@ -194,7 +194,8 @@ impl View for LibraryView {
     fn title(&self, _cx: &ViewContext) -> Title {
         Title {
             name: "library".into(),
-            state: format!("{} conversations", self.entries.len()),
+            state: crate::ui::session_picker::describe(&self.state, &self.entries),
+            lit: false,
         }
     }
 
@@ -280,12 +281,9 @@ impl View for LibraryView {
             );
         }
         self.state.preview = preview;
-        let hint = cx.hint(Scope::Picker, HINTS);
         SessionPickerOverlay {
             entries: &self.entries,
             state: &mut self.state,
-            ascii: cx.ascii,
-            hint: &hint,
         }
         .render(area, buf);
         None

@@ -23,11 +23,11 @@ pub(crate) struct UiState {
     pub confirm_modal: Option<ConfirmModal>,
     /// The command palette, while it is open.
     pub palette: Option<crate::app::palette::PaletteState>,
-    /// The view that shows over the chat, while one is open (SL-SPEC-012
-    /// W1: one pane; panes come in W2).
-    pub view: Option<Box<dyn crate::windows::view::View>>,
-    /// Where the view was last drawn, for its mouse events.
-    pub view_area: ratatui::layout::Rect,
+    /// Where the tab's panes were last drawn: where a new pane is placed
+    /// and a border moves.
+    pub tab_area: ratatui::layout::Rect,
+    /// The resize mode of the pane in focus is on (SL-SPEC-012 WIN-9a).
+    pub resizing: bool,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
@@ -52,8 +52,8 @@ impl UiState {
             confirm_modal: None,
             pending_keys: Vec::new(),
             palette: None,
-            view: None,
-            view_area: ratatui::layout::Rect::default(),
+            tab_area: ratatui::layout::Rect::new(0, 1, 80, 23),
+            resizing: false,
             toasts: Vec::new(),
             activity: Default::default(),
             peers: Vec::new(),

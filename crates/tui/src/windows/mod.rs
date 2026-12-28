@@ -21,7 +21,9 @@
 // (SL-SPEC-012 RSP-5, `clippy.toml`).
 #![deny(clippy::disallowed_methods)]
 
+pub(crate) mod chrome;
 pub(crate) mod registry;
+pub(crate) mod tab;
 pub(crate) mod view;
 
 mod focus;

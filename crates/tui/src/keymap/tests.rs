@@ -82,7 +82,7 @@ fn a_chord_prefix_waits_for_its_second_key() {
         press(&map, CHAT, "g g"),
         Resolved::Action(Action::ScrollTop)
     );
-    assert_eq!(press(&map, CHAT, "C-w z"), Resolved::Unbound);
+    assert_eq!(press(&map, CHAT, "C-w y"), Resolved::Unbound);
     assert_eq!(
         press(&map, INPUT, "C-c"),
         Resolved::Action(Action::InterruptAgent)
@@ -204,7 +204,7 @@ fn a_character_no_binding_takes_is_typed_where_text_is_written() {
     );
     assert_eq!(typed(&map, &input, "C-w k"), Some(Action::NavUp));
     assert_eq!(
-        typed(&map, &input, "C-w x"),
+        typed(&map, &input, "C-w y"),
         None,
         "a chord that does not continue is dropped"
     );

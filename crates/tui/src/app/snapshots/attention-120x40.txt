@@ -1,40 +1,40 @@
- ATTENTION  2 rows, 1 need you
-> New chat  1 waiting                                        New chat
-    question  needs you
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<Enter> go to it  <Esc> close
+ ⬡ sven │   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%  Waiting for your an  <Enter> go to it · <Esc> close
+ Chat  [4 msgs] ────────────────────────────────────────────│ attention · 1 needs you ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+────────────────────────────────────────────────────────────│> New chat  1 waiting         New chat
+                                                            │    question  needs you
+which files are here?                                       │
+                                                            │
+▸ ▶ list_dir  .  ✓  0.0s                                    │
+                                                            │
+A README and a source directory.                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+────────────────────────────────────────────────────────────│
+ ⚑ Waiting for your answer                                  │
+ Input ─────────────────────────────────────────────────────│
+> Ask anything... (Enter to send, / for commands)           │
+                                                            │
+                                                            │
+───────Enter:send  Alt+Enter:newline  ^↑↓:history  ^w k:chat│

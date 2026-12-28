@@ -1,21 +1,18 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! Drawing the whole TUI into a ratatui [`Frame`], plus the chat-list/peers
-//! scroll-offset helpers that keep click handling (`dispatch.rs`) and
-//! rendering agreeing on which visual row maps to which item.
+//! Drawing the whole terminal into a ratatui [`Frame`]: the status line,
+//! the panes of the tab with their chrome (`view_host.rs`), then the floats
+//! over them in their order (SL-SPEC-012 T-07).
 
 use ratatui::Frame;
 
-use crate::theme::open_pane_block;
-use crate::ui::FocusPane;
 use crate::{
     app::App,
     markdown::StyledLines,
     ui::{
-        input_cursor_screen_pos, nvim_cursor_screen_pos, ChatPane, CompletionMenu,
-        ConfirmModalView, HelpOverlay, InputEditMode, InputPane, QuestionModalView, QueueItem,
-        QueuePanel, SearchBar, StatusBar, ToastStack, WelcomeScreen, WhichKeyOverlay,
+        CompletionMenu, ConfirmModalView, HelpOverlay, QuestionModalView, StatusBar, ToastStack,
+        WhichKeyOverlay,
     },
 };
 
@@ -90,202 +87,20 @@ impl App {
             layout.status_bar,
         );
 
-        // ── Attention bar: what waits for the person ─────────────────────────
-        if let Some((first, more)) = self.attention_line() {
-            frame.render_widget(
-                crate::ui::attention_bar::AttentionBar {
-                    first: &first,
-                    more,
-                    hint: "",
-                    ascii,
-                },
-                layout.attention_bar,
-            );
-        }
-
-        // ── Chat pane ─────────────────────────────────────────────────────────
-        // Show the welcome screen when the chat is empty and the agent is idle.
-        let show_welcome = self.chat.segments().is_empty()
-            && self.chat.streaming_buffer.is_empty()
-            && !self.agent.busy
-            && self.nvim.disabled;
-
-        if show_welcome {
-            let mode_label = self.session.mode.to_string();
-            let mode_style = crate::theme::mode_style(self.session.mode);
-            frame.render_widget(
-                WelcomeScreen {
-                    model_name: &self.session.model_display,
-                    mode_label: &mode_label,
-                    mode_style,
-                },
-                layout.chat_pane,
-            );
-        }
-
-        let lines_to_draw = if !nvim_lines.is_empty() {
-            nvim_lines
-        } else {
-            &self.chat.lines
+        // ── The panes of the tab, each with its title row ──────────────────
+        let area = frame.area();
+        let tab_area = ratatui::layout::Rect {
+            y: area.y + area.height.min(1),
+            height: area.height.saturating_sub(1),
+            ..area
         };
-        let editing_range = self
-            .edit
-            .message_index
-            .and_then(|idx| self.chat.segment_line_ranges.get(idx))
-            .copied();
-
-        let auto_scroll_paused = !self.chat.auto_scroll && !self.chat.lines.is_empty();
-        let highlight_line_range = (self.ui.focus == FocusPane::Chat && self.nvim.disabled)
-            .then(|| self.focused_item_range())
-            .flatten();
-        if !show_welcome {
-            frame.render_widget(
-                ChatPane {
-                    lines: lines_to_draw,
-                    scroll_offset: nvim_draw_scroll,
-                    focused: self.ui.focus == FocusPane::Chat,
-                    ascii,
-                    search_query: &self.ui.search.query,
-                    search_matches: &self.ui.search.matches,
-                    search_current: self.ui.search.current,
-                    search_regex: self.ui.search.regex.as_ref(),
-                    editing_line_range: editing_range,
-                    segment_count: self.chat.segments().len(),
-                    auto_scroll_paused,
-                    selection: self.chat.normalized_selection(),
-                    highlight_line_range,
-                },
-                layout.chat_pane,
-            );
-        } // end if !show_welcome
-
-        // Neovim cursor (placed after chat widget renders).
-        if let Some(cursor) = nvim_cursor {
-            let block_inner = {
-                let block = open_pane_block("Chat", self.ui.focus == FocusPane::Chat, ascii);
-                block.inner(layout.chat_pane)
-            };
-            if let Some(pos) = nvim_cursor_screen_pos(
-                block_inner,
-                cursor,
-                nvim_draw_scroll,
-                self.ui.focus == FocusPane::Chat,
-            ) {
-                frame.set_cursor_position(pos);
-            }
-        }
-
-        // ── Input pane ────────────────────────────────────────────────────────
-        let edit_mode = if self.edit.queue_index.is_some() {
-            InputEditMode::Queue
-        } else if self.edit.message_index.is_some() {
-            InputEditMode::Segment
-        } else {
-            InputEditMode::Normal
+        let nvim = crate::app::chat_draw::NvimFrame {
+            lines: nvim_lines,
+            scroll: nvim_draw_scroll,
+            cursor: nvim_cursor,
         };
-        let in_edit = edit_mode != InputEditMode::Normal;
-        let (content, cursor_pos, scroll) = if in_edit {
-            (
-                self.edit.buffer.as_str(),
-                self.edit.cursor,
-                self.edit.scroll_offset,
-            )
-        } else {
-            (
-                self.input.buffer.as_str(),
-                self.input.cursor,
-                self.input.scroll_offset,
-            )
-        };
-
-        // Suppress input cursor when a modal owns it.
-        let input_cursor_active = (self.ui.focus == FocusPane::Input || in_edit)
-            && self.ui.question_modal.is_none()
-            && self.ui.confirm_modal.is_none();
-
-        let voice_status = self.voice_status();
-        let voice_rows = usize::from(voice_status.is_some());
-        frame.render_widget(
-            InputPane {
-                content,
-                cursor_pos,
-                scroll_offset: scroll,
-                focused: self.ui.focus == FocusPane::Input || in_edit,
-                ascii,
-                edit_mode,
-                attachments: &self.input.attachments,
-                is_resizing: matches!(
-                    self.layout.resize_drag,
-                    Some(crate::app::layout_cache::ResizeDrag::InputHeight { .. })
-                ),
-                agent_busy: self.agent.busy,
-                voice: voice_status,
-            },
-            layout.input_pane,
-        );
-
-        if input_cursor_active {
-            if let Some(pos) = input_cursor_screen_pos(
-                layout.input_pane,
-                content,
-                cursor_pos,
-                scroll,
-                true,
-                ascii,
-                edit_mode,
-                self.input.attachments.len() + voice_rows,
-            ) {
-                frame.set_cursor_position(pos);
-            }
-        }
-
-        // ── Activity panel ────────────────────────────────────────────────────
-        let agents: Vec<_> = self.activity_agents().into_iter().map(|(_, a)| a).collect();
-        if !agents.is_empty() {
-            frame.render_widget(
-                crate::ui::activity_panel::ActivityPanel {
-                    agents: &agents,
-                    expanded: self.ui.activity.expanded,
-                    selected: self.ui.activity.selected,
-                    scroll: self.ui.activity.scroll,
-                    focused: self.ui.focus == FocusPane::Activity,
-                    ascii,
-                    now: std::time::Instant::now(),
-                    anim_frame: self.agent.anim_frame,
-                },
-                layout.activity_pane,
-            );
-        }
-
-        // ── Queue panel ───────────────────────────────────────────────────────
-        if !self.queue.messages.is_empty() {
-            let model_labels: Vec<Option<String>> = self
-                .queue
-                .messages
-                .iter()
-                .map(|qm| qm.model_transition.as_ref().map(|d| d.display_label()))
-                .collect();
-            let items: Vec<QueueItem> = self
-                .queue
-                .messages
-                .iter()
-                .zip(&model_labels)
-                .map(|(qm, label)| QueueItem {
-                    content: &qm.content,
-                    model_label: label.as_deref(),
-                    mode_label: qm.mode_transition,
-                })
-                .collect();
-            frame.render_widget(
-                QueuePanel {
-                    items: &items,
-                    selected: self.queue.selected,
-                    editing: self.edit.queue_index,
-                    focused: self.ui.focus == FocusPane::Queue,
-                    ascii,
-                },
-                layout.queue_pane,
-            );
+        if let Some(pos) = self.draw_panes(tab_area, frame.buffer_mut(), &nvim) {
+            frame.set_cursor_position(pos);
         }
 
         // ── Completion overlay ────────────────────────────────────────────────
@@ -297,18 +112,6 @@ impl App {
                     ascii,
                 },
                 frame.area(),
-            );
-        }
-
-        // ── Search bar ────────────────────────────────────────────────────────
-        if self.ui.search.active {
-            frame.render_widget(
-                SearchBar {
-                    query: &self.ui.search.query,
-                    match_count: self.ui.search.matches.len(),
-                    current_match: self.ui.search.current,
-                },
-                layout.search_bar,
             );
         }
 
@@ -324,9 +127,6 @@ impl App {
                 frame.area(),
             );
         }
-
-        // ── The view that shows over the chat ────────────────────────────────
-        self.draw_shown_view(frame);
 
         // ── Command palette ───────────────────────────────────────────────────
         if let Some(state) = &self.ui.palette {

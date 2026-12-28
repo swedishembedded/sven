@@ -89,9 +89,7 @@ async fn a_result_s_objects_are_cards_under_its_tool() {
     app.chat.focus = Some(ChatFocus::Segment(tool));
     app.open_chat_item();
     let opened: String = app
-        .ui
-        .view
-        .as_ref()
+        .view_named("inspector")
         .expect("the tool opens")
         .probe()
         .iter()

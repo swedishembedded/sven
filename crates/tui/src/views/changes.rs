@@ -73,13 +73,17 @@ impl View for ChangesView {
 
     fn title(&self, _cx: &ViewContext) -> Title {
         let files = self.state.files.len();
+        let reviewed = self.state.files.iter().filter(|f| f.reviewed).count();
+        let state = match (files, reviewed) {
+            (0, _) => String::new(),
+            (1, 0) => "1 file".into(),
+            (n, 0) => format!("{n} files"),
+            (n, r) => format!("{n} files, {r} reviewed"),
+        };
         Title {
             name: "changes".into(),
-            state: match files {
-                0 => String::new(),
-                1 => "1 file".into(),
-                n => format!("{n} files"),
-            },
+            state,
+            lit: false,
         }
     }
 
@@ -128,10 +132,8 @@ impl View for ChangesView {
         cx: &ViewContext,
         _focused: bool,
     ) -> Option<Position> {
-        let hint = cx.hint(Scope::Changes, HINTS);
         Diffs {
             state: &self.state,
-            hint: &hint,
             ascii: cx.ascii,
         }
         .render(area, buf);

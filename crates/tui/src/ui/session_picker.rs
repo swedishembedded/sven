@@ -195,65 +195,56 @@ impl SessionPickerState {
     }
 }
 
+/// The library's state in a few words, for its pane's title: how many of
+/// the conversations show, and the filters, search and marks that choose
+/// them.
+#[must_use]
+pub fn describe(state: &SessionPickerState, entries: &[UnifiedSessionEntry]) -> String {
+    let mut filters = vec![state.filter.name().to_string()];
+    filters.extend(
+        state
+            .here
+            .as_deref()
+            .map(|d| format!("in {}", place(Some(d)))),
+    );
+    if !state.query.is_empty() {
+        filters.push(format!("\"{}\"", state.query));
+    }
+    if !state.marked.is_empty() {
+        filters.push(format!("{} marked", state.marked.len()));
+    }
+    format!(
+        "{} of {} ({})",
+        state.shown(entries).len(),
+        entries.len(),
+        filters.join(", ")
+    )
+}
+
 /// The last part of a directory, for a row.
 fn place(dir: Option<&str>) -> String {
     dir.and_then(|d| std::path::Path::new(d).file_name())
         .map_or(String::new(), |n| n.to_string_lossy().into_owned())
 }
 
-/// The session library over the whole frame.
+/// The session library in a pane's content area.
 pub struct SessionPickerOverlay<'a> {
     pub entries: &'a [UnifiedSessionEntry],
     pub state: &'a mut SessionPickerState,
-    pub ascii: bool,
-    /// The library's keys, as one line.
-    pub hint: &'a str,
 }
 
 impl Widget for SessionPickerOverlay<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         Clear.render(area, buf);
-        if area.height < 3 {
+        if area.height < 1 {
             return;
         }
         let state = self.state;
         let shown = state.shown(self.entries);
 
-        let dash = if self.ascii { "-" } else { "\u{254c}" };
-        let mut filters = vec![state.filter.name().to_string()];
-        filters.extend(
-            state
-                .here
-                .as_deref()
-                .map(|d| format!("in {}", place(Some(d)))),
-        );
-        if !state.query.is_empty() {
-            filters.push(format!("\"{}\"", state.query));
-        }
-        if !state.marked.is_empty() {
-            filters.push(format!("{} marked", state.marked.len()));
-        }
-        let title_text = format!(
-            " LIBRARY  {} of {}  ({}) ",
-            shown.len(),
-            self.entries.len(),
-            filters.join(", ")
-        );
-        let half_w = (area.width as usize).saturating_sub(display_width(&title_text)) / 2;
-        let fill = dash.repeat(half_w);
-        Paragraph::new(Line::from(vec![
-            Span::styled(fill.clone(), Style::default().fg(Color::DarkGray)),
-            Span::styled(
-                title_text,
-                Style::default()
-                    .fg(Color::Gray)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(fill, Style::default().fg(Color::DarkGray)),
-        ]))
-        .render(Rect::new(area.x, area.y, area.width, 1), buf);
-
-        let bottom = match &state.prompt {
+        // The bottom row is where the person writes, while they do; the
+        // pane's title names the library and its filters (VIEW-6).
+        let body = match &state.prompt {
             Some(p) => {
                 let label = match p.kind {
                     PromptKind::Search => "search: ",
@@ -261,21 +252,15 @@ impl Widget for SessionPickerOverlay<'_> {
                     PromptKind::Label => "labels, comma separated: ",
                     PromptKind::Delete => "delete? y to confirm: ",
                 };
-                Line::from(vec![
+                Paragraph::new(Line::from(vec![
                     Span::styled(label, Style::default().fg(BAR_AGENT)),
                     Span::styled(p.text.clone(), Style::default().fg(TEXT)),
-                ])
+                ]))
+                .render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buf);
+                Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1))
             }
-            None => Line::styled(self.hint.to_string(), Style::default().fg(TEXT_DIM)),
+            None => area,
         };
-        Paragraph::new(bottom).render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buf);
-
-        let body = Rect::new(
-            area.x,
-            area.y + 1,
-            area.width,
-            area.height.saturating_sub(2),
-        );
         let (list, side) = if body.width >= 140 {
             let w = body.width * 3 / 5;
             (
@@ -485,8 +470,6 @@ mod tests {
         SessionPickerOverlay {
             entries: &entries,
             state: &mut state,
-            ascii: false,
-            hint: "",
         }
         .render(area, &mut buf);
 
@@ -507,15 +490,14 @@ mod tests {
         SessionPickerOverlay {
             entries: &entries,
             state: &mut state,
-            ascii: false,
-            hint: "",
         }
         .render(area, &mut buf);
 
+        // The pane's title row is above the content: the first row says it.
         let mut row = String::new();
         for x in 0..area.width {
-            row.push_str(buf[(x, 1)].symbol());
+            row.push_str(buf[(x, 0)].symbol());
         }
-        assert!(row.contains("No saved sessions"));
+        assert!(row.contains("No saved sessions"), "{row}");
     }
 }

@@ -1,0 +1,77 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements terminal interfaces whose every view works
+// in any pane, for its clients. If your team needs expertise in extensible
+// terminal user interfaces then you can procure our services by sending an
+// email to info@swedishembedded.com.
+//! The chat as a view like any other (SL-SPEC-012 D-02): it can be split,
+//! moved, zoomed and closed. Until each chat view holds its conversation's
+//! presentation (W6, ARC-6), it draws the column the application holds and
+//! leaves its keys to the application: closing it stops nothing, the
+//! conversation goes on.
+
+use ratatui::{
+    buffer::Buffer,
+    layout::{Position, Rect},
+};
+
+use crate::keymap::Scope;
+use crate::keys::Action;
+use crate::windows::view::{Reply, Title, View, ViewContext};
+
+/// The chat view.
+#[derive(Debug, Default)]
+pub(crate) struct ChatView;
+
+impl ChatView {
+    pub(crate) fn boxed() -> Box<dyn View> {
+        Box::new(Self)
+    }
+}
+
+impl View for ChatView {
+    fn name(&self) -> &'static str {
+        "chat"
+    }
+
+    fn title(&self, cx: &ViewContext) -> Title {
+        cx.chat.map(|c| c.chat_title()).unwrap_or(Title {
+            name: "Chat".into(),
+            state: String::new(),
+            lit: false,
+        })
+    }
+
+    /// Three rows of transcript and three of input (FOLD-6).
+    fn min_size(&self) -> (u16, u16) {
+        (30, 6)
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Chat
+    }
+
+    fn scopes(&self, cx: &ViewContext) -> Vec<Scope> {
+        cx.chat.map_or_else(
+            || vec![Scope::Chat, Scope::Global],
+            |c| c.chat_scopes().to_vec(),
+        )
+    }
+
+    fn draw(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        cx: &ViewContext,
+        focused: bool,
+    ) -> Option<Position> {
+        cx.chat.and_then(|c| c.draw_column(area, buf, focused))
+    }
+
+    /// Every key of the chat is the application's until W6.
+    fn act(&mut self, _action: &Action, _cx: &ViewContext) -> Reply {
+        Reply::NotMine
+    }
+}

@@ -1,24 +1,24 @@
- CHANGES  1 files, 0 reviewed
->   src/main.rs +1 -1      @@ -1,2 +1,2 @@
-                            fn main() {
-                           -    old();
-                           +    new();
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-n next hunk  c comment  r reviewed  e editor  <Esc> close
+ ⬡ sven │   ope  n next hunk · c comment · r reviewed · e editor · <Esc> close
+ Chat  [4 msgs] ───────────────────────│ changes · 1 file ━━━━━━━━━━━━━━━━━━━━━━
+───────────────────────────────────────│>   src/main.rs +1 -1    @@ -1,2 +1,2 @@
+                                       │                          fn main() {
+which files are here?                  │                         -    old();
+                                       │                         +    new();
+▸ ▶ list_dir  .  ✓  0.0s               │
+                                       │
+A README and a source directory.       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+───────────────────────────────────────│
+ Input ────────────────────────────────│
+> Ask anything...                      │
+                                       │
+                                       │
+──Enter:send  Alt+Enter:newline  ^↑↓:hi│

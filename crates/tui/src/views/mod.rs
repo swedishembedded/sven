@@ -16,6 +16,7 @@
 
 pub(crate) mod attention;
 pub(crate) mod changes;
+pub(crate) mod chat;
 pub(crate) mod library;
 pub(crate) mod viewer;
 pub(crate) mod work;
@@ -45,6 +46,22 @@ pub(crate) const TERMINAL_CAPABILITIES: Capabilities = Capabilities {
 /// entry here (SL-SPEC-012 section 17.2).
 pub(crate) fn registry() -> ViewRegistry {
     ViewRegistry::new(vec![
+        ViewSpec {
+            name: "chat",
+            description: "Open a chat: the conversation and its input box",
+            scopes: &[
+                Scope::Chat,
+                Scope::Input,
+                Scope::Queue,
+                Scope::Search,
+                Scope::Edit,
+                Scope::Completion,
+            ],
+            all_conversations: false,
+            place: Place::Auto,
+            share: 50,
+            make: chat::ChatView::boxed,
+        },
         ViewSpec {
             name: "work",
             description: "Open the work view: runs, steps and agents",
@@ -147,6 +164,7 @@ mod a_view_added_later {
             Title {
                 name: "counter".into(),
                 state: format!("{} moved", self.moved),
+                lit: false,
             }
         }
         fn min_size(&self) -> (u16, u16) {
@@ -199,6 +217,37 @@ mod a_view_added_later {
         app.view_action(Action::PagerLineDown).await;
         assert!(app.screen_text(60, 10).contains("counter moved 2"));
         app.view_action(Action::PagerClose).await;
-        assert!(app.ui.view.is_none());
+        assert!(app.view_named("counter").is_none());
+    }
+}
+
+#[cfg(test)]
+mod scopes {
+    use crate::keymap::{Scope, PANE_SCOPES};
+
+    /// SL-SPEC-012 KEYW-5: every scope a registered view can be in is one
+    /// the key map's conflict test checks with the global scope, or the
+    /// chat's own; a view added with a new scope fails here until the key
+    /// map knows it.
+    #[test]
+    fn every_scope_of_a_registered_view_is_checked_for_conflicts() {
+        let chat = [
+            Scope::Chat,
+            Scope::Input,
+            Scope::Queue,
+            Scope::Search,
+            Scope::Edit,
+            Scope::Completion,
+        ];
+        for spec in super::registry().specs() {
+            for scope in spec.scopes {
+                assert!(
+                    PANE_SCOPES.contains(scope) || (spec.name == "chat" && chat.contains(scope)),
+                    "{} {:?}",
+                    spec.name,
+                    scope
+                );
+            }
+        }
     }
 }

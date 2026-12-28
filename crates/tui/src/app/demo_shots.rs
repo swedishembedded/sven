@@ -248,9 +248,8 @@ async fn release_work() -> App {
 /// Moves the shown view's cursor to row `index`, as the person does.
 fn select_row(app: &mut App, index: usize) {
     for _ in 0..index {
-        let mut view = app.ui.view.take().expect("a view shows");
-        app.with_view(view.as_mut(), |v, cx| v.act(&Action::ModalDown, cx));
-        app.ui.view = Some(view);
+        let id = app.focused_pane();
+        app.with_pane(id, |v, cx| v.act(&Action::ModalDown, cx));
     }
 }
 
@@ -271,7 +270,7 @@ async fn release_changes() -> App {
         ("config/release.toml", "@@ -1,4 +1,4 @@\n [firmware]\n-version = \"4.1.3\"\n+version = \"4.2.0\"\n channel = \"field\"\n", true),
         ("CHANGELOG.md", "@@ -3,6 +3,9 @@\n ## Unreleased\n \n+- The I2C driver recovers a bus a sensor holds after a brown-out.\n+- `sample_rate` accepts `48_000`.\n+\n ## 4.1.3\n", true),
     ];
-    app.ui.view = Some(crate::views::changes::ChangesView::showing(
+    app.open_with(crate::views::changes::ChangesView::showing(
         crate::app::changes::ChangesState {
             files: files
                 .iter()
@@ -634,7 +633,7 @@ async fn library() -> App {
             &["drivers"],
         ),
     ];
-    app.ui.view = Some(crate::views::library::LibraryView::listing(entries));
+    app.open_with(crate::views::library::LibraryView::listing(entries));
     app
 }
 

@@ -1,24 +1,24 @@
- WORK  0 rows
-No loop run or agent in this                 discuss: type it in the input box
-conversation.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-s steer  x stop  g goal  <Esc> close
+ ⬡ sven │   openrouter/openrouter/aut  s steer · x stop · g goal · <Esc> close
+ Chat  [4 msgs] ────────────────────────│ work ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+────────────────────────────────────────│No loop run or agent     discuss: type
+                                        │in this              it in the input
+which files are here?                   │conversation.        box
+                                        │
+▸ ▶ list_dir  .  ✓  0.0s                │
+                                        │
+A README and a source directory.        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+────────────────────────────────────────│
+ Input ─────────────────────────────────│
+> Ask anything...                       │
+                                        │
+                                        │
+──Enter:send  Alt+Enter:newline  ^↑↓:his│

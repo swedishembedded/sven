@@ -37,6 +37,10 @@ macro_rules! named {
         pub fn action_from_name(name: &str) -> Option<Action> {
             match name {
                 $($name => Some(Action::$action),)*
+                // Names a person's overrides may still use (SL-SPEC-012
+                // KEYW-2): in the input box a taller pane is a taller input.
+                "resize_input_grow" => Some(Action::PaneTaller),
+                "resize_input_shrink" => Some(Action::PaneShorter),
                 other => CHOOSE
                     .iter()
                     .position(|n| *n == other)
@@ -141,6 +145,28 @@ named! {
     LeaveActivity => "leave_activity",
     LeaveInsert => "leave_insert",
     NavDown => "nav_down",
+    FocusNextPane => "focus_next_pane",
+    FocusPrevPane => "focus_prev_pane",
+    FocusLastPane => "focus_last_pane",
+    SplitStacked => "split_stacked",
+    SplitBeside => "split_beside",
+    ClosePane => "close_pane",
+    OnlyPane => "only_pane",
+    ZoomPane => "zoom_pane",
+    EqualisePanes => "equalise_panes",
+    PaneTaller => "pane_taller",
+    PaneShorter => "pane_shorter",
+    PaneWider => "pane_wider",
+    PaneNarrower => "pane_narrower",
+    ResizeMode => "resize_mode",
+    ResizeModeEnd => "resize_mode_end",
+    SwapPane => "swap_pane",
+    RotatePanes => "rotate_panes",
+    RotatePanesBack => "rotate_panes_back",
+    MovePaneFarLeft => "move_pane_far_left",
+    MovePaneFarBottom => "move_pane_far_bottom",
+    MovePaneFarTop => "move_pane_far_top",
+    MovePaneFarRight => "move_pane_far_right",
     NavLeft => "nav_left",
     NavRight => "nav_right",
     NavUp => "nav_up",
@@ -153,8 +179,6 @@ named! {
     QueueSubmitSelected => "queue_submit_selected",
     RemoveChatSegment => "remove_chat_segment",
     RerunFromSegment => "rerun_from_segment",
-    ResizeInputGrow => "resize_input_grow",
-    ResizeInputShrink => "resize_input_shrink",
     ScrollBottom => "scroll_bottom",
     ScrollDown => "scroll_down",
     ScrollFullPageDown => "scroll_full_page_down",

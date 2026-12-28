@@ -1,40 +1,40 @@
- WORK  0 rows
-No loop run or agent in this conversation.                       discuss: type it in the input box
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-s steer  x stop  g goal  <Esc> close
+ ⬡ sven │   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%              s steer · x stop · g goal · <Esc> close
+ Chat  [4 msgs] ────────────────────────────────────────────│ work ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+────────────────────────────────────────────────────────────│No loop run or agent in this      discuss: type it in the
+                                                            │conversation.                 input box
+which files are here?                                       │
+                                                            │
+▸ ▶ list_dir  .  ✓  0.0s                                    │
+                                                            │
+A README and a source directory.                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+────────────────────────────────────────────────────────────│
+ Input ─────────────────────────────────────────────────────│
+> Ask anything... (Enter to send, / for commands)           │
+                                                            │
+                                                            │
+───────Enter:send  Alt+Enter:newline  ^↑↓:history  ^w k:chat│

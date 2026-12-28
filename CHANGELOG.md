@@ -86,6 +86,15 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - Trajectories record a skill's origin `builtin`, `package` or `session`; a reader keeps an origin it does not know
   (`other`) instead of refusing the trajectory.
 
+- The terminal's views open in panes beside the pane in focus, as vim's windows (SL-SPEC-012 W2): the chat is a view
+  like any other; `F6`, `F7`, `F9`, `Ctrl+R` and `Ctrl+T` open their view beside, focus it, or close it when it has
+  focus. Each pane has a title row with its view's state, and the status line names the keys of the pane in focus. The
+  `Ctrl+W` chord focuses by direction (`h j k l`), cycles, splits, closes, zooms, resizes (with a resize mode, `C-w e`),
+  swaps, rotates and moves panes to a far edge. Changed keys: `C-w =` gives every pane the same room (it grew the input
+  box); `C-w +` and `C-w -` resize the pane in focus, and still the input box when it has focus; `C-w h` and `C-w l`
+  move focus; `PgUp` and `PgDn` scroll the conversation from the chat's parts, not from every view. The names
+  `resize_input_grow` and `resize_input_shrink` in `tui.keys` still work.
+
 ### Fixed
 
 - The command menu is as wide as its longest description, up to the screen: a wide terminal shows the whole reason a

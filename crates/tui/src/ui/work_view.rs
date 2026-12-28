@@ -47,15 +47,25 @@ pub(crate) struct ActionLine {
     pub availability: Availability,
 }
 
+/// The tree and the details, in a pane's content area: the pane's title
+/// row names the view and its state, and the status line its keys
+/// (SL-SPEC-012 VIEW-6).
 pub(crate) struct WorkView<'a> {
-    /// `WORK`, `ATTENTION`.
-    pub title: &'a str,
     /// What the view says with no row.
     pub empty: &'a str,
     pub rows: &'a [ViewRow],
     pub selected: usize,
     pub actions: &'a [ActionLine],
-    pub hint: &'a str,
+}
+
+/// The state of a tree in a few words, for its pane's title: how many rows
+/// wait for the person (CHR-3).
+pub(crate) fn waiting_words(rows: &[ViewRow]) -> String {
+    match rows.iter().filter(|r| r.state == "needs you").count() {
+        0 => String::new(),
+        1 => "1 needs you".into(),
+        n => format!("{n} need you"),
+    }
 }
 
 fn state_style(state: &str) -> Style {
@@ -71,30 +81,10 @@ fn state_style(state: &str) -> Style {
 impl Widget for WorkView<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         Clear.render(area, buf);
-        if area.height < 3 || area.width < 20 {
+        if area.height < 1 || area.width < 20 {
             return;
         }
-        let waiting = self.rows.iter().filter(|r| r.state == "needs you").count();
-        let title = if waiting > 0 {
-            format!(
-                " {}  {} rows, {waiting} need you ",
-                self.title,
-                self.rows.len()
-            )
-        } else {
-            format!(" {}  {} rows ", self.title, self.rows.len())
-        };
-        Paragraph::new(Line::styled(
-            title,
-            Style::default().fg(TEXT).add_modifier(Modifier::BOLD),
-        ))
-        .render(Rect::new(area.x, area.y, area.width, 1), buf);
-        Paragraph::new(Line::styled(
-            self.hint.to_string(),
-            Style::default().fg(TEXT_DIM),
-        ))
-        .render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buf);
-        let body = Rect::new(area.x, area.y + 1, area.width, area.height - 2);
+        let body = area;
         let tree_w = (body.width / 2).clamp(20, 60);
         let tree = Rect::new(body.x, body.y, tree_w, body.height);
         let side = Rect::new(

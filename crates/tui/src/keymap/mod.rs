@@ -102,10 +102,12 @@ pub enum Scope {
     Attention,
     /// The library's bottom line while the person writes in it.
     PickerText,
+    /// The resize mode of a pane (SL-SPEC-012 WIN-9a), in force alone.
+    Resize,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 18] = [
+    pub const ALL: [Scope; 19] = [
         Scope::Global,
         Scope::Input,
         Scope::Completion,
@@ -124,6 +126,7 @@ impl Scope {
         Scope::Work,
         Scope::Attention,
         Scope::PickerText,
+        Scope::Resize,
     ];
 
     /// The scope as configuration and the reference name it.
@@ -148,13 +151,14 @@ impl Scope {
             Self::Work => "work",
             Self::Attention => "attention",
             Self::PickerText => "picker_text",
+            Self::Resize => "resize",
         }
     }
 
     /// This scope in force alone, as a float's or a full-screen view's is.
     #[must_use]
     pub fn alone(self) -> &'static [Scope] {
-        static EVERY: [Scope; 18] = Scope::ALL;
+        static EVERY: [Scope; 19] = Scope::ALL;
         let at = EVERY
             .iter()
             .position(|s| *s == self)
@@ -177,6 +181,19 @@ pub struct Row {
     pub help: &'static str,
 }
 
+/// The scopes of the views that sit in panes, each in force with the global
+/// scope (SL-SPEC-012 KEYW-3). A registered view's scopes are among these or
+/// the chat's (a test of the registry holds it).
+pub const PANE_SCOPES: &[Scope] = &[
+    Scope::Work,
+    Scope::Attention,
+    Scope::Changes,
+    Scope::Picker,
+    Scope::PickerText,
+    Scope::Pager,
+    Scope::Search,
+];
+
 /// What the key press lands on.
 #[derive(Debug, Clone, Copy)]
 pub struct KeyContext {
@@ -197,8 +214,8 @@ impl KeyContext {
     /// what the conflict test checks (SL-SPEC-012 KEYW-5). A scope added
     /// to the key map is checked with no list to update.
     #[must_use]
-    pub fn every() -> Vec<&'static [Scope]> {
-        let mut found: Vec<&'static [Scope]> = Vec::new();
+    pub fn every() -> Vec<Vec<Scope>> {
+        let mut found: Vec<Vec<Scope>> = Vec::new();
         let overlays = std::iter::once(None).chain(Scope::ALL.into_iter().map(Some));
         for overlay in overlays {
             for pane in Scope::ALL {
@@ -210,11 +227,18 @@ impl KeyContext {
                         completing: flags & 4 != 0,
                         overlay,
                     };
-                    let scopes = context.scopes();
+                    let scopes = context.scopes().to_vec();
                     if !found.contains(&scopes) {
                         found.push(scopes);
                     }
                 }
+            }
+        }
+        // A pane's view takes a key in its scope and then the global one.
+        for scope in PANE_SCOPES {
+            let scopes = vec![*scope, Scope::Global];
+            if !found.contains(&scopes) {
+                found.push(scopes);
             }
         }
         found
@@ -376,7 +400,20 @@ impl Keymap {
         pending: &mut Vec<Chord>,
         next: Chord,
     ) -> Option<Action> {
-        let scopes = context.scopes();
+        self.press_in(context.scopes(), pending, next)
+    }
+
+    /// As [`Keymap::press`], in the scopes a view put in force, highest
+    /// first (SL-SPEC-012 KEYW-3).
+    pub fn press_in(
+        &self,
+        scopes: &[Scope],
+        pending: &mut Vec<Chord>,
+        next: Chord,
+    ) -> Option<Action> {
+        if scopes.is_empty() {
+            return None;
+        }
         match self.resolve(scopes, pending, next) {
             Resolved::Action(action) => {
                 pending.clear();
@@ -488,7 +525,7 @@ impl Keymap {
                 ));
             }
         }
-        for scopes in KeyContext::every() {
+        for scopes in &KeyContext::every() {
             let live: Vec<&Binding> = self
                 .bindings
                 .iter()

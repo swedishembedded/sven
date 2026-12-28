@@ -105,10 +105,13 @@ impl View for WorkView {
         "work"
     }
 
-    fn title(&self, _cx: &ViewContext) -> Title {
+    fn title(&self, cx: &ViewContext) -> Title {
+        let rows: Vec<crate::ui::work_view::ViewRow> =
+            Self::rows(cx).into_iter().map(Into::into).collect();
         Title {
             name: "work".into(),
-            state: String::new(),
+            state: crate::ui::work_view::waiting_words(&rows),
+            lit: false,
         }
     }
 
@@ -144,14 +147,11 @@ impl View for WorkView {
                 availability: a,
             })
             .collect();
-        let hint = cx.hint(Scope::Work, HINTS);
         Tree {
-            title: "WORK",
             empty: "No loop run or agent in this conversation.",
             rows: &rows,
             selected: self.selected,
             actions: &actions,
-            hint: &hint,
         }
         .render(area, buf);
         None

@@ -14,6 +14,7 @@ mod attach_tests;
 mod cards_tests;
 pub(crate) mod catalog;
 pub(crate) mod changes;
+pub(crate) mod chat_draw;
 pub(crate) mod chat_ops;
 pub(crate) mod chat_scroll;
 pub(crate) mod chat_state;
@@ -152,6 +153,9 @@ pub struct App {
     pub(crate) keymap: crate::keymap::Keymap,
     /// Every kind of view, by its registered name (SL-SPEC-012 REG-1).
     pub(crate) views: crate::windows::registry::ViewRegistry,
+    /// The panes of the screen and the view in each (SL-SPEC-012); the
+    /// chat is the first.
+    pub(crate) tab: crate::windows::tab::Tab,
     /// Work sent off the drawing task and its answers (SL-SPEC-012 RSP-3).
     pub(crate) background: crate::app::view_host::Background,
     /// The directory sven works in: where a changed file's path is read.

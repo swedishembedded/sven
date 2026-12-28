@@ -251,13 +251,13 @@ async fn an_expanded_tool_is_never_taller_than_the_chat_pane_and_opens_in_full()
     let scroll = app.chat.scroll_offset;
     press(&mut app, Action::OpenChatItem).await;
     assert_eq!(
-        app.ui.view.as_ref().map(|v| v.name()),
+        Some(app.focused_view_name()),
         Some("inspector"),
         "the viewer is open"
     );
-    let lines = app.ui.view.as_ref().map_or(0, |v| v.probe().len());
+    let lines = app.view_named("inspector").map_or(0, |v| v.probe().len());
     assert!(lines >= 100_000, "the whole output is in it: {lines}");
-    app.ui.view = None;
+    app.dispatch_action(Action::ClosePane).await;
     assert_eq!(app.chat.scroll_offset, scroll, "the chat did not move");
     assert_eq!(app.chat.focused_segment(), Some(call));
 }

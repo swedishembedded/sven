@@ -1,20 +1,20 @@
- WORK  0 rows
-No loop run or agent in this       discuss: type it in the
-conversation.                  input box
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-s steer  x stop  g goal  <Esc> close
+ ⬡ sven │   openr  s steer · x stop · g goal · <Esc> close
+ Chat  [4 msgs] ──────────────│ work ━━━━━━━━━━━━━━━━━━━━━━━
+──────────────────────────────│No loop run or agent     disc
+                              │in this              uss:
+which files are here?         │conversation.        type it
+                              │                     in the
+▸ ▶ list_dir  ✓  0.0s         │                     input
+                              │                     box
+A README and a source         │
+directory.                    │
+                              │
+                              │
+                              │
+                              │
+──────────────────────────────│
+ Input ───────────────────────│
+> Ask anything...             │
+                              │
+                              │
+──Enter:send  Alt+Enter:newlin│

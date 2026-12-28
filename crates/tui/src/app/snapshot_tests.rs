@@ -172,7 +172,7 @@ async fn the_changes_view() {
     let (hunks, added, removed) = crate::app::changes::parse_diff(
         "@@ -1,2 +1,2 @@\n fn main() {\n-    old();\n+    new();\n",
     );
-    app.ui.view = Some(crate::views::changes::ChangesView::showing(
+    app.open_with(crate::views::changes::ChangesView::showing(
         crate::app::changes::ChangesState {
             files: vec![crate::app::changes::FileDiff {
                 path: "src/main.rs".into(),
@@ -207,6 +207,6 @@ async fn the_library() {
         origin: Some("terminal".into()),
         labels: vec!["pilot".into()],
     }];
-    app.ui.view = Some(crate::views::library::LibraryView::listing(entries));
+    app.open_with(crate::views::library::LibraryView::listing(entries));
     check(&mut app, "library");
 }

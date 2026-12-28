@@ -57,13 +57,10 @@ impl App {
                     return false;
                 }
 
-                // The palette is a float over everything (T-07); then the
-                // view that shows takes the key in its own scope.
+                // The floats take every key while open (FLT-1): the
+                // palette, a question, a confirmation.
                 if self.ui.palette.is_some() {
                     return self.handle_palette_key(&k).await;
-                }
-                if let Some(quit) = self.shown_view_key(&k).await {
-                    return quit;
                 }
                 if self.ui.question_modal.is_some() {
                     return self.handle_modal_key(k);
@@ -71,11 +68,15 @@ impl App {
                 if self.ui.confirm_modal.is_some() {
                     return self.handle_confirm_modal_key(k).await;
                 }
+                // A pane that is not the chat, and the resize mode, take the
+                // key in their own scopes (KEYW-3); the chat's keys follow.
+                if !self.chat_has_focus() || self.ui.resizing {
+                    return self.pane_key(&k).await;
+                }
 
                 let chord = Chord::of(&k);
                 let in_search = self.ui.search.active;
                 if self.ui.focus == FocusPane::Chat
-                    && self.ui.view.is_none()
                     && !in_search
                     && self.ui.pending_keys.is_empty()
                     && self.nvim.bridge.is_some()
@@ -103,16 +104,11 @@ impl App {
             }
 
             Event::Mouse(mouse) => {
-                // ── A view over the whole frame takes the mouse alone: the
-                // chat under it is not on the screen.
-                if let Some(mut view) = self.ui.view.take() {
-                    let area = self.ui.view_area;
-                    let reply = self.with_view(view.as_mut(), |v, cx| v.mouse(&mouse, area, cx));
-                    self.ui.view = Some(view);
-                    if let crate::windows::view::Reply::Took(effects) = reply {
-                        return self.apply_effects(effects).await;
-                    }
-                    return false;
+                // ── A click focuses the pane under the pointer and the
+                // wheel scrolls it (MOU-1, MOU-4); a pane that is not the
+                // chat takes the event itself.
+                if let Some(quit) = self.pane_mouse(&mouse).await {
+                    return quit;
                 }
 
                 // ── Pane border resize (stateful drag; spans multiple events) ─
