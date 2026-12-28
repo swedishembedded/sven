@@ -390,6 +390,111 @@ impl Tab {
     }
 
     /// The shape of the tree, for a layout or the window state.
+    /// The tab's arrangement as a layout: its tree, each pane named by its
+    /// view (LAY-1). It holds no conversation and no content (LAY-2).
+    pub(crate) fn layout(&self) -> sven_frontend::Layout {
+        use sven_frontend::Layout;
+        fn walk(tab: &Tab, node: &Node, share: u16) -> Layout {
+            match node {
+                Node::Pane(id) => Layout::View {
+                    view: tab.pane(*id).map_or("", |p| p.view.name()).into(),
+                    share,
+                },
+                Node::Split { dir, children } => {
+                    let children = children.iter().map(|(s, c)| walk(tab, c, *s)).collect();
+                    match dir {
+                        Dir::Row => Layout::Row {
+                            row: children,
+                            share,
+                        },
+                        Dir::Col => Layout::Col {
+                            col: children,
+                            share,
+                        },
+                    }
+                }
+            }
+        }
+        walk(self, self.tree.root(), 1)
+    }
+
+    /// Arranges the tab as `layout` (LAY-5): the first pane of each view it
+    /// names keeps its view and that view's state, `make` makes the views
+    /// it lacks, and the panes it does not name close; their views are
+    /// returned. A view `make` cannot make is left out. The tab keeps its
+    /// focus when that pane stays, and the zoom ends.
+    pub(crate) fn apply(
+        &mut self,
+        layout: &sven_frontend::Layout,
+        make: &mut dyn FnMut(&str) -> Option<Box<dyn View>>,
+    ) -> Vec<Box<dyn View>> {
+        let mut unused = self.order();
+        let Some(node) = self.build(layout, &mut unused, make) else {
+            return Vec::new();
+        };
+        let Some(tree) = Tree::from_node(node) else {
+            return Vec::new();
+        };
+        self.tree = tree;
+        let mut closed = Vec::new();
+        for id in unused {
+            if let Some(at) = self.panes.iter().position(|p| p.id == id) {
+                closed.push(self.panes.remove(at).view);
+            }
+        }
+        let present = self.tree.panes();
+        self.recency.retain(|id| present.contains(id));
+        if self.recency.is_empty() {
+            self.recency.push(present[0]);
+        }
+        self.zoomed = false;
+        closed
+    }
+
+    /// The node for `layout`, taking panes of `unused` by their views' names
+    /// and making the others.
+    fn build(
+        &mut self,
+        layout: &sven_frontend::Layout,
+        unused: &mut Vec<PaneId>,
+        make: &mut dyn FnMut(&str) -> Option<Box<dyn View>>,
+    ) -> Option<Node> {
+        use sven_frontend::Layout;
+        let (dir, children) = match layout {
+            Layout::View { view, .. } => {
+                let kept = unused
+                    .iter()
+                    .position(|id| self.pane(*id).is_some_and(|p| p.view.name() == view));
+                let id = match kept {
+                    Some(at) => unused.remove(at),
+                    None => {
+                        let made = make(view)?;
+                        let id = PaneId(self.next);
+                        self.next += 1;
+                        self.panes.push(Pane {
+                            id,
+                            view: made,
+                            pinned: false,
+                        });
+                        id
+                    }
+                };
+                return Some(Node::Pane(id));
+            }
+            Layout::Row { row, .. } => (Dir::Row, row),
+            Layout::Col { col, .. } => (Dir::Col, col),
+        };
+        let children: Vec<(u16, Node)> = children
+            .iter()
+            .filter_map(|c| Some((c.share(), self.build(c, unused, make)?)))
+            .collect();
+        match children.len() {
+            0 => None,
+            1 => children.into_iter().next().map(|(_, n)| n),
+            _ => Some(Node::Split { dir, children }),
+        }
+    }
+
     pub(crate) fn shape(&self) -> &Node {
         self.tree.root()
     }
@@ -615,6 +720,40 @@ pub(super) mod tests {
     /// A view named `name`, for the tests of the window system.
     pub(in crate::windows) fn view(name: &'static str) -> Box<dyn View> {
         Box::new(Plain(name, (20, 3)))
+    }
+
+    /// LAY-5: applying a layout keeps the first pane of each view it names,
+    /// makes the views it lacks, closes the others and returns their views;
+    /// the tab's layout is then the one applied.
+    #[test]
+    fn a_layout_keeps_the_views_it_names_and_makes_the_others() {
+        let area = Rect::new(0, 0, 160, 40);
+        let mut tab = Tab::new(view("chat"));
+        let work = tab.open(view("work"), Placement::Auto, 50, area);
+        tab.open(view("attention"), Placement::Auto, 50, area);
+        tab.set_focus(work);
+        let review = crate::windows::layout::builtins()[2].1.clone();
+        let mut made = Vec::new();
+        let closed = tab.apply(&review, &mut |name| {
+            made.push(name.to_string());
+            Some(view(if name == "changes" {
+                "changes"
+            } else {
+                "other"
+            }))
+        });
+        assert_eq!(made, ["changes"], "only what it lacked");
+        let closed: Vec<&str> = closed.iter().map(|v| v.name()).collect();
+        assert_eq!(closed, ["attention"]);
+        assert_eq!(tab.layout(), review);
+        assert_eq!(tab.find("work"), Some(work), "the work pane is the same");
+        assert_eq!(tab.focus(), work, "focus stays");
+
+        let chat = crate::windows::layout::builtins()[0].1.clone();
+        let closed = tab.apply(&chat, &mut |_| None);
+        assert_eq!(closed.len(), 2);
+        assert_eq!(tab.layout(), chat);
+        assert_eq!(tab.len(), 1);
     }
 
     const WIDE: Rect = Rect {

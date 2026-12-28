@@ -35,6 +35,9 @@ pub(crate) mod goal;
 pub(crate) mod hit_test;
 pub(crate) mod input_state;
 pub(crate) mod layout_cache;
+pub(crate) mod layouts;
+#[cfg(test)]
+mod layouts_tests;
 pub(crate) mod library;
 pub(crate) mod nvim_state;
 pub(crate) mod oversight;
@@ -169,6 +172,8 @@ pub struct App {
     pub(crate) tab: crate::windows::tab::Tab,
     /// The tabs that do not show, and which one does (SL-SPEC-012 W3).
     pub(crate) tabs: crate::windows::tabs::Tabs,
+    /// The layout applied last: where `C-w Space` goes on from (LAY-6).
+    pub(crate) last_layout: Option<String>,
     /// Work sent off the drawing task and its answers (SL-SPEC-012 RSP-3).
     pub(crate) background: crate::app::view_host::Background,
     /// The directory sven works in: where a changed file's path is read.

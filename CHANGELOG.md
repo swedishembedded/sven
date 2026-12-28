@@ -130,6 +130,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   view on its step and the changes view on its file. `C-w f` pins a pane so it keeps what it shows;
   `tui.windows.follow: false` (new) turns following off. The interaction model's tool calls name the step execution
   they were made in (`step`), and `Snapshot::calls_of` gives the calls of a selection, for every surface.
+- Layouts (SL-SPEC-012 13.1): `C-w Space` arranges the tab as the next of `chat`, `work`, `review` and `oversee`, and the
+  palette lists each ("Layout: review"); a layout keeps the panes the tab has when it names their views. Named layouts
+  of your own go under `tui.windows.layouts` (new) and replace a built-in of their name; one that names an unknown view,
+  has an empty split or a share of 0 is not used, and sven says why. "Save layout as" (`C-w S`) shows the tab's
+  arrangement in that form, to paste.
 
 ### Fixed
 

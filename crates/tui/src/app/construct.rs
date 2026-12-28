@@ -212,6 +212,7 @@ impl App {
             background: crate::app::view_host::Background::new(),
             workdir: std::env::current_dir().unwrap_or_default(),
             open_on_start: None,
+            last_layout: None,
             agent: AgentConn::new(),
             nvim: NvimState::new(opts.no_nvim),
             prefs: crate::app::layout_cache::SplitPrefs::new(),
@@ -241,6 +242,7 @@ impl App {
         for warning in app.keymap.warnings() {
             app.ui.push_toast(crate::ui::toast::Toast::info(warning));
         }
+        app.say_refused_layouts();
         Ok(app)
     }
 }

@@ -90,6 +90,19 @@ impl App {
                 }
             }
         }
+        // The layouts, and saving the tab's own (SL-SPEC-012 LAY-6, LAY-7).
+        for (name, _) in self.layout_choices() {
+            out.push(PaletteEntry {
+                label: format!("Layout: {name}"),
+                detail: String::new(),
+                run: PaletteRun::Layout(name),
+            });
+        }
+        out.push(PaletteEntry {
+            label: "Save layout as".into(),
+            detail: "the tab's arrangement, to paste into the configuration".into(),
+            run: PaletteRun::Action(Action::SaveLayout),
+        });
         // The catalog's commands (SL-SPEC-011 TRM-1): each with its
         // namespace; one that cannot run here shows its reason (D-17).
         if let Some(generation) = self.command_registry.generation() {
@@ -202,6 +215,10 @@ impl App {
         };
         match self.palette_action(action) {
             Some(PaletteRun::Action(action)) => self.dispatch(action).await,
+            Some(PaletteRun::Layout(name)) => {
+                self.apply_layout(&name).await;
+                false
+            }
             Some(PaletteRun::Command(command)) => {
                 self.ui.focus = crate::ui::FocusPane::Input;
                 self.input.buffer = command;

@@ -192,6 +192,8 @@ named! {
     NextTab => "next_tab",
     PrevTab => "previous_tab",
     PinPane => "pin_pane",
+    NextLayout => "next_layout",
+    SaveLayout => "save_layout",
     NavLeft => "nav_left",
     NavRight => "nav_right",
     NavUp => "nav_up",

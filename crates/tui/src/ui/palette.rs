@@ -24,6 +24,8 @@ pub(crate) enum PaletteRun {
     Action(Action),
     /// Put a slash command in the input box, to complete or send.
     Command(String),
+    /// Arrange the tab as the named layout (SL-SPEC-012 LAY-6).
+    Layout(String),
     /// Nothing: the entry says why it is not available.
     Unavailable,
 }

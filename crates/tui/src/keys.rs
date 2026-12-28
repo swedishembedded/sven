@@ -104,6 +104,10 @@ pub enum Action {
     /// Pin the pane in focus, so it keeps what it shows, or unpin it
     /// (Ctrl+w f).
     PinPane,
+    /// Apply the next named layout to the tab (Ctrl+w Space).
+    NextLayout,
+    /// Show the tab's arrangement as configuration, to save as a layout.
+    SaveLayout,
 
     // Scrolling (in chat pane)
     ScrollUp,

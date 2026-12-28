@@ -71,6 +71,10 @@ pub struct WindowsConfig {
     /// The other panes of a tab show what the person selects in one (the
     /// default); `false` keeps each where it is.
     pub follow: bool,
+    /// Named layouts, each a tree of `row`, `col` and `view` nodes with
+    /// optional `share`s; one named as a built-in (`chat`, `work`,
+    /// `review`, `oversee`) replaces it.
+    pub layouts: std::collections::BTreeMap<String, Layout>,
 }
 
 impl Default for WindowsConfig {
@@ -78,6 +82,53 @@ impl Default for WindowsConfig {
         Self {
             open: WindowOpen::default(),
             follow: true,
+            layouts: std::collections::BTreeMap::new(),
+        }
+    }
+}
+
+/// An arrangement of views as data: views side by side (`row`), stacked
+/// (`col`), or one view by its registered name, each with its share of
+/// its parent's length (default 1). It holds no conversation and no
+/// content, so it can be shared and used in any folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Layout {
+    /// Children side by side.
+    Row {
+        row: Vec<Layout>,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        share: u16,
+    },
+    /// Children stacked.
+    Col {
+        col: Vec<Layout>,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        share: u16,
+    },
+    /// One view.
+    View {
+        view: String,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        share: u16,
+    },
+}
+
+fn one() -> u16 {
+    1
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_one(share: &u16) -> bool {
+    *share == 1
+}
+
+impl Layout {
+    /// Its share of its parent's length.
+    #[must_use]
+    pub fn share(&self) -> u16 {
+        match self {
+            Self::Row { share, .. } | Self::Col { share, .. } | Self::View { share, .. } => *share,
         }
     }
 }

@@ -823,6 +823,8 @@ impl App {
             Action::MovePaneFarTop => self.tab.move_to_edge(Side::Top),
             Action::MovePaneFarRight => self.tab.move_to_edge(Side::Right),
             Action::PinPane => self.toggle_pin(),
+            Action::NextLayout => self.next_layout().await,
+            Action::SaveLayout => self.save_layout(),
             _ => return self.tab_command(action).await,
         }
         true

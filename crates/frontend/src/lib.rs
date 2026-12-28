@@ -88,7 +88,9 @@ pub use segment::{
     segment_is_rerunnable, segment_short_preview, segment_tool_call_id,
     tool_result_insert_position, tool_runs, ChatSegment, ToolRun,
 };
-pub use settings::{KeysConfig, Settings, TuiConfig, VoiceConfig, WindowOpen, WindowsConfig};
+pub use settings::{
+    KeysConfig, Layout, Settings, TuiConfig, VoiceConfig, WindowOpen, WindowsConfig,
+};
 pub use sven_session_model::{SubagentActivity, SubagentState};
 pub use sven_turn::Decoding;
 pub use types::{FrontendOptions, ModelDirective, QueuedMessage, SessionMeta};

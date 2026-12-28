@@ -147,6 +147,7 @@ the input box. The `Ctrl+W` chord moves between them and between panes, as in vi
 | `Ctrl+W` then `1` to `9` | Show that tab |
 | `Ctrl+W` then `g t` / `g T` | Show the next / the previous tab (`g t` and `g T` alone in the chat's transcript) |
 | `Ctrl+W` then `f` | Pin the pane: it keeps what it shows; again to unpin |
+| `Ctrl+W` then `Space` / `S` | Arrange the tab as the next layout / show the tab's arrangement, to save as a layout |
 
 When the input box has focus, printable characters go to the text field. Closing
 a chat pane stops nothing: the conversation goes on and is in the library. Every
@@ -159,6 +160,16 @@ in the chat and the work view moves to its step and the changes view to its
 file. Only your own moves select: new output does not, and a pane that follows
 does not move the others in turn. A pinned pane (`pinned` in its title) keeps
 what it shows; `tui.windows.follow: false` turns following off.
+
+A layout arranges a whole tab at once: `chat` (the chat alone), `work` (the
+chat and the work view), `review` (the chat, and the changes view over the work
+view) and `oversee` (the chat, and the work view over the attention view).
+`Ctrl+W Space` goes through them, and the palette lists each as "Layout:
+review". A layout keeps the panes the tab already has when it names their
+views, with their place in what they show, and closes the others; a chat pane
+that closes stops nothing. "Save layout as" (`Ctrl+W S`) shows the tab's
+arrangement as configuration, to paste under `tui.windows.layouts` with a name
+of your own (see the configuration reference).
 
 With two tabs or more, the tab line under the status line names each by its
 number: the shown one in brackets (`[2 work]`), and a tab that waits for you

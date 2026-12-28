@@ -67,6 +67,8 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `C-w T` | ✓ | ✓ | `move_pane_to_new_tab` | move the pane to a new tab of its own |
 | `C-w g t` | ✓ | ✓ | `next_tab` | show the next tab |
 | `C-w g T` | ✓ | ✓ | `previous_tab` | show the previous tab |
+| `C-w <Space>` | ✓ | ✓ | `next_layout` | arrange the tab as the next layout |
+| `C-w S` | ✓ | ✓ | `save_layout` | show the tab's arrangement, to save as a layout |
 | `C-w f` | ✓ | ✓ | `pin_pane` | pin the pane: it keeps what it shows; or unpin it |
 | `C-w 1` | ✓ | ✓ | `go_to_tab_1` | show tab 1 |
 | `C-w 2` | ✓ | ✓ | `go_to_tab_2` | show tab 2 |

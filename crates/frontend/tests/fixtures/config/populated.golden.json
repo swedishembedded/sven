@@ -339,6 +339,7 @@
       },
       "windows": {
         "follow": true,
+        "layouts": {},
         "open": "beside"
       },
       "wrap_width": 80
