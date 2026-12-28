@@ -22,7 +22,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   the terminal to it, as `sven rc attach --tui` does, which now opens it the same way. The terminal keeps no file of a
   server's conversation and refuses to rename, label, fork or delete it (SL-SPEC-004 TUI-26). The first session takes
   a loaded trajectory's own id in the session list too, so the window state names the conversation by the id it is
-  saved under.
+  saved under. A pane of the last layout that showed a conversation of the server shows it again, found by reading the
+  account's list; nothing is attached until its pane is in use (SL-SPEC-012 RST-11).
 - A split of the chat is a second view of the same conversation with its own scroll and highlight, as vim shows one
   buffer in two windows: the pane in focus holds the input box, another draws the transcript where it was left and
   takes the wheel alone, and focus back on a pane finds it where it was (SL-SPEC-012 WIN-6).

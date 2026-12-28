@@ -124,3 +124,57 @@ async fn the_library_lists_the_server_s_conversations_and_opening_one_attaches_t
         "no file of it here"
     );
 }
+
+/// SL-SPEC-012 RST-11 in connected mode: a pane of the restored state that
+/// names a conversation of the server shows it, found by reading the list;
+/// nothing is attached while its pane is not in use.
+#[tokio::test]
+async fn restore_brings_back_a_conversation_of_the_server_without_attaching_to_it() {
+    use crate::app::restore::WindowsStart;
+    use crate::app::window_state::WindowStore;
+    let server = Arc::new(StandIn::default());
+    let (mut app, _rx) = App::for_testing();
+    app.service_conversations =
+        Some(Arc::clone(&server) as crate::app::service_conversations::SharedServiceConversations);
+    app.screen_text(160, 40);
+    app.dispatch_action(Action::SplitStacked).await;
+    let mut state = app.window_state();
+    state.tabs[0].panes[1].conversation = Some("0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0".into());
+    state.tabs[0].focus = 0;
+    app.dispatch_action(Action::OnlyPane).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".sven")).unwrap();
+    let store = WindowStore::locate(dir.path(), None, None).unwrap();
+    app.start_windows(WindowsStart {
+        store,
+        restored: Ok(Some(state)),
+        layout: None,
+        conversation_asked: false,
+        missing: 0,
+    })
+    .await;
+    assert_eq!(app.tab.len(), 2);
+    let restored = sven_session_store::SessionId::from_string(
+        "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0".to_string(),
+    );
+    assert!(
+        app.is_server_session(&restored),
+        "registered as the server's"
+    );
+    assert!(
+        app.screen_text(160, 40).contains("Pump firmware review"),
+        "its pane shows it"
+    );
+    assert!(
+        app.ui
+            .toasts
+            .iter()
+            .all(|t| !t.message.contains("not here any more")),
+        "nothing is missing"
+    );
+    assert!(
+        server.attached.lock().unwrap().is_empty(),
+        "nothing is attached to restore it"
+    );
+}

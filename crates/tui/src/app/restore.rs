@@ -161,6 +161,9 @@ impl App {
             }
         }
         let mut saved_sessions: Option<Vec<sven_session_store::UnifiedSessionEntry>> = None;
+        // The account's conversations on the server, listed once when a pane
+        // names one not saved here (RST-11, connected mode).
+        let mut server: Option<Vec<crate::app::service_conversations::ServiceConversation>> = None;
         let mut missing = 0;
         for (index, saved) in state.tabs.iter().enumerate() {
             if index > 0 {
@@ -182,7 +185,14 @@ impl App {
                 if conversation == self.conversation_key(&self.sessions.active_id) {
                     continue;
                 }
-                let kept = match self.restore_conversation(conversation, &mut saved_sessions) {
+                let found = match self.restore_conversation(conversation, &mut saved_sessions) {
+                    Some(id) => Some(id),
+                    None => {
+                        self.restore_server_conversation(conversation, &mut server)
+                            .await
+                    }
+                };
+                let kept = match found {
                     Some(id) => id,
                     None => {
                         missing += 1;
@@ -234,6 +244,27 @@ impl App {
             self.chat_previews.insert(known.clone(), chat);
         }
         Some(known)
+    }
+
+    /// Conversation `id` of the window state when the server still gives it
+    /// to the account (RST-11): found by reading the conversation list once,
+    /// and registered as the library opens one, to be attached to when its
+    /// pane is in use. Nothing is started, attached or woken to find it.
+    async fn restore_server_conversation(
+        &mut self,
+        id: &str,
+        listed: &mut Option<Vec<crate::app::service_conversations::ServiceConversation>>,
+    ) -> Option<sven_session_store::SessionId> {
+        let server = self.service_conversations.clone()?;
+        if listed.is_none() {
+            // The server away: nothing of it is restored, as for a gone conversation.
+            *listed = Some(server.list().await.unwrap_or_default());
+        }
+        let found = listed.as_ref()?.iter().find(|c| c.id == id)?.clone();
+        Some(
+            self.sessions
+                .ensure_registered(crate::app::service_conversations::library_entry(found)),
+        )
     }
 
     /// Sends the window state to the writer when a person changed it since

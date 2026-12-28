@@ -157,19 +157,19 @@ impl App {
         }
         // `--trace PATH` is kept in sync after every turn; `--load-trace`-only
         // (or no flag at all) falls back to the canonical per-session path.
-        let initial_session_path = opts
-            .trace_path
-            .clone()
-            .filter(|_| !server_start)
-            .or_else(|| {
-                // A conversation of the server keeps no file here.
-                if server_start {
-                    return None;
-                }
-                sven_session_store::ensure_session_dir()
-                    .ok()
-                    .map(|dir| dir.join(format!("{}.json", active_session_id)))
-            });
+        let initial_session_path =
+            opts.trace_path
+                .clone()
+                .filter(|_| !server_start)
+                .or_else(|| {
+                    // A conversation of the server keeps no file here.
+                    if server_start {
+                        return None;
+                    }
+                    sven_session_store::ensure_session_dir()
+                        .ok()
+                        .map(|dir| dir.join(format!("{}.json", active_session_id)))
+                });
 
         // Register the initial session entry (without stored_chat - App.chat IS the chat).
         session_manager.register(initial_session_entry);
