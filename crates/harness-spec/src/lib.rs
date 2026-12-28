@@ -49,6 +49,7 @@ pub mod package;
 mod parse;
 mod person_gate;
 mod plan;
+pub mod plan_author;
 mod plan_parts;
 mod plan_tasks;
 pub mod plan_view;
