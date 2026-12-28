@@ -39,7 +39,7 @@ pub use conversation::{
     serialize_conversation_turn_with_metadata, serialize_jsonl_records, ConversationFile,
     ConversationRecord, ParsedJsonlConversation, TurnMetadata,
 };
-pub use export::{export_sessions, ExportSummary};
+pub use export::{export_session_to, export_sessions, ExportSummary};
 pub use goal_record::{read_goal, write_goal};
 pub use long_outputs::LongOutputs;
 pub use question_ledger::{

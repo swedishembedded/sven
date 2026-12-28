@@ -70,6 +70,38 @@ pub fn export_sessions_between(
     Ok(summary)
 }
 
+/// Writes the conversation `id` as one ATIF trajectory to `file`, made as
+/// [`export_sessions`] makes it: from its session, else from its legacy
+/// chat.
+///
+/// # Errors
+///
+/// No conversation `id` is kept, it cannot be read, or `file` cannot be
+/// written.
+pub fn export_session_to(id: &str, file: &Path) -> Result<()> {
+    export_session_between(&session_dir(), &chat_document::chat_dir(), id, file)
+}
+
+/// [`export_session_to`] with the store's directories given.
+pub fn export_session_between(
+    session_dir: &Path,
+    chat_dir: &Path,
+    id: &str,
+    file: &Path,
+) -> Result<()> {
+    let native = session_dir.join(format!("{id}.json"));
+    let trajectory = if native.is_file() {
+        crate::trace_session::load_session_from(&native)?
+    } else {
+        let legacy = chat_dir.join(format!("{id}.yaml"));
+        if !legacy.is_file() {
+            bail!("no conversation {id} is kept here");
+        }
+        import_legacy_chat_document(&chat_document::load_chat_from(&legacy)?)
+    };
+    Ok(atif::persist::write_trajectory(file, &trajectory)?)
+}
+
 fn write(dest: &Path, id: &str, trajectory: &atif::Trajectory) -> Result<()> {
     Ok(atif::persist::write_trajectory(
         &dest.join(format!("{id}.json")),
@@ -164,6 +196,38 @@ mod tests {
         fn export(&self) -> Result<ExportSummary> {
             export_sessions_between(self.sessions.path(), self.chats.path(), self.dest.path())
         }
+    }
+
+    /// One conversation exported to a file is the same trajectory as in the
+    /// export of every conversation.
+    #[test]
+    fn one_conversation_exports_as_in_the_whole_export() {
+        let store = Store::new();
+        let saved = chat("saved", "first question");
+        let legacy = chat("legacy", "older question");
+        store.save(&saved);
+        store.save_legacy(&legacy);
+        store.export().unwrap();
+        for doc in [&saved, &legacy] {
+            let one = store.dest.path().join(format!("one-{}.atif.json", doc.id));
+            export_session_between(
+                store.sessions.path(),
+                store.chats.path(),
+                &doc.id.to_string(),
+                &one,
+            )
+            .unwrap();
+            let whole = store.dest.path().join(format!("{}.json", doc.id));
+            assert_eq!(fs::read(&one).unwrap(), fs::read(&whole).unwrap());
+        }
+        let missing = store.dest.path().join("missing.json");
+        assert!(export_session_between(
+            store.sessions.path(),
+            store.chats.path(),
+            "nope",
+            &missing
+        )
+        .is_err());
     }
 
     #[test]
