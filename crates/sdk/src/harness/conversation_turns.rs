@@ -43,13 +43,22 @@ impl AgentTurns {
     /// The turn executor that serves `run` on `agent`: the agent's turns are
     /// the run's, and its `loop` tool answers at the run's desk.
     pub async fn for_run(agent: Arc<Mutex<Agent>>, run: &HarnessRun) -> Self {
+        Self::open(agent, &run.plan, run.run_id().to_string()).await
+    }
+
+    /// The turn executor of the run `run_id` of `plan`, on `agent`.
+    pub(super) async fn open(
+        agent: Arc<Mutex<Agent>>,
+        plan: &sven_harness_spec::HarnessPlan,
+        run_id: String,
+    ) -> Self {
         let desk = Arc::new(LoopDesk::new());
-        desk.open(&run.plan);
+        desk.open(plan);
         agent.lock().await.drive_with(Arc::clone(&desk));
         Self {
             agent,
             desk,
-            run: run.run_id().to_string(),
+            run: run_id,
             person: Arc::default(),
         }
     }

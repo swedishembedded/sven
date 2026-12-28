@@ -259,6 +259,16 @@ impl HarnessRun {
             ));
         }
         self.executed = true;
+        // With no conversation to take its turns, a run whose steps say
+        // `context: conversation` makes one that all such steps share
+        // (SL-SPEC-014 SCX-5).
+        if self.plan.context.is_some() && self.conversation_turns.is_none() {
+            let agent = Arc::new(tokio::sync::Mutex::new(self.engine.agent(HARNESS_MODE)));
+            let plan = Arc::clone(&self.plan);
+            let run_id = self.run_id.clone();
+            let turns = super::conversation_turns::AgentTurns::open(agent, &plan, run_id).await;
+            self.conversation_turns = Some(Arc::new(turns));
+        }
         self.workspace_revision = self
             .working_directory()
             .and_then(|dir| sven_workspace::workspace_revision(&dir));

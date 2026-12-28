@@ -488,3 +488,27 @@ async fn resume_of_a_step_that_was_in_the_middle_of_its_turns_sends_a_resume_pro
         "{resumed}"
     );
 }
+
+#[tokio::test]
+async fn a_run_with_no_conversation_makes_one_that_all_its_conversation_steps_share() {
+    // The `sven harness run` case: nobody gave the run a conversation.
+    let world = world(
+        plain_route(),
+        vec![
+            reports_done("one"),
+            says("one done"),
+            reports_done("two"),
+            says("two done"),
+        ],
+    );
+    let harness = world.engine.load_harness_from_str(PLAN).expect("loads");
+    let mut run = harness.start(json!({})).expect("starts");
+    let outcome = run.execute(RunOptions::new()).await.expect("executes");
+    assert_eq!(outcome.conclusion, RunConclusion::Success);
+    let seen = world.seen.lock().unwrap();
+    let last = format!("{:?}", seen[2].messages);
+    assert!(
+        last.contains("Do the first thing.") && last.contains("Do the second thing."),
+        "the second step reads the first's turns: one conversation: {last}"
+    );
+}

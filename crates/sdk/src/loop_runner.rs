@@ -40,13 +40,6 @@ impl LoopRunner for EngineLoopRunner {
         }
         let engine = builder.build()?;
         let harness = engine.load_harness_from_str(&request.bundle_yaml)?;
-        // A conversation's loop takes its turns on a conversation's agent;
-        // this runner has none, so the run would only block at its first step.
-        anyhow::ensure!(
-            harness.plan().context.is_none(),
-            "this loop takes its turns in the conversation (`context: conversation`); \
-             run it from a conversation that hosts loops, not from here"
-        );
         let mut run = harness.start(request.inputs)?;
         let outcome = run.execute(RunOptions::new()).await?;
         let result = match &outcome.result {
@@ -75,32 +68,5 @@ impl LoopRunner for EngineLoopRunner {
             trail,
             in_conversation: false,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A loop that takes its turns in a conversation is refused where there
-    /// is no conversation to take them, with the reason, instead of starting
-    /// and resting Blocked at its first step.
-    #[tokio::test]
-    async fn a_conversation_loop_is_refused_by_a_runner_with_no_conversation() {
-        let bundle = "api_version: \"2\"\nname: c\nagent: { context: conversation }\nexecution: { limits: { steps: 9, model_turns: 9 } }\nworkflow:\n  - name: one\n    task: Do it.\n";
-        let model: std::sync::Arc<dyn sven_model::ModelProvider> =
-            std::sync::Arc::new(sven_model_mock::ScriptedMockProvider::new(Vec::new()));
-        let error = EngineLoopRunner
-            .run(LoopRun {
-                bundle_yaml: bundle.into(),
-                inputs: serde_json::json!({}),
-                config: std::sync::Arc::default(),
-                model,
-                root: None,
-                read_only: true,
-            })
-            .await
-            .expect_err("refused");
-        assert!(error.to_string().contains("in the conversation"), "{error}");
     }
 }
