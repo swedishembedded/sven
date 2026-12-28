@@ -119,17 +119,16 @@ disclosure mode:
 
 ## Progressive disclosure of skills
 
-`skills.disclosure` ([configuration](../reference/configuration.md#skills-subagents-and-knowledge))
-or `--skill-disclosure` for one process (the subagent and knowledge listings
-have [their own](#subagents-and-knowledge-documents)). The default is `deferred`
-for a program that reads the configuration file and does not set the mode, and
-`full` for a `Config` built in code, as for
-[tool disclosure](tool-disclosure.md):
-
-| mode | the system prompt lists |
-|------|-------------------------|
-| `full` | every skill's command, name and whole description in an `<available_skills>` block |
-| `deferred` | one line per skill, `- <command>: <summary>`, the summary the first line of the description cut to 80 characters, with an opening such as "This skill should be used when" or "Use when" dropped |
+The system prompt always lists skills as an index: one line per skill,
+`- <command>: <summary>`, the summary the first line of the description cut to
+80 characters, with an opening such as "This skill should be used when" or
+"Use when" dropped; a skill marked `always` is listed whole. The whole listing
+(every description in an `<available_skills>` block) is gone: the instruction
+benchmark (`make benchmark/ledger INSTRUCTIONS=full|deferred`) showed it
+costing more for the same requests and tool calls (SL-SPEC-011 R-08).
+`skills.disclosure` and `--skill-disclosure` are still read, so a file or a
+script that sets them works, and change nothing. The subagent and knowledge
+listings keep [their own modes](#subagents-and-knowledge-documents).
 
 Above 50 skills the index gives a count per package instead of a line per skill
 (`- auth: 4`), so a project with hundreds of skills does not pay for hundreds

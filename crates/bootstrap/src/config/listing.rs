@@ -33,7 +33,9 @@ const SERVED_REUSE_SECS: u64 = 300;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct SkillsConfig {
-    /// As [`ListingConfig::disclosure`].
+    /// Read and kept so a file that sets it still loads; it changes nothing:
+    /// skills are always listed as an index, their details through the
+    /// `skill` tool (SL-SPEC-011 R-08).
     pub disclosure: ListingDisclosure,
     /// The kinds of place a session's skills may come from (`system`,
     /// `home`, `project`, `ancestor`, `served`); a skill found anywhere else

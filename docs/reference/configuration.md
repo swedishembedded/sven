@@ -588,10 +588,9 @@ decision:
 
 
 # ── Instruction catalogs ───────────────────────────────────────────────────
-# full | deferred (deferred is the default of a program that reads a file)
+# full | deferred (deferred is the default of a program that reads a file);
+# skills are always listed as an index, and skills.disclosure is read but changes nothing
 
-skills:
-  disclosure: deferred
 subagents:
   disclosure: deferred
 knowledge:
@@ -1135,11 +1134,9 @@ Three sections of one shape, one per listing in the system prompt.
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `disclosure` | `deferred` | `full` lists every entry's whole metadata in the system prompt. `deferred` lists a short line per entry and leaves the details to the tool that serves the catalog. |
+| `disclosure` | `deferred` | `full` lists every entry's whole metadata in the system prompt. `deferred` lists a short line per entry and leaves the details to the tool that serves the catalog. Skills are always listed as the index: `skills.disclosure` is read, so a file that sets it loads, and changes nothing (SL-SPEC-011 R-08). |
 
 ```yaml
-skills:
-  disclosure: deferred
 subagents:
   disclosure: deferred
 knowledge:

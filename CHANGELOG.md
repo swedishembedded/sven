@@ -75,6 +75,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - **BREAKING**: every skill is usable by agents. `sven.user_invocable_only` is ignored; put a workflow you want to start
   yourself behind a command.
 - The agent field `is_background` is ignored: every agent runs as a background process.
+- The system prompt always lists skills as an index (a command and a short summary each; a skill marked `always`
+  whole): the whole listing cost more tokens for the same work in the instruction benchmark. `skills.disclosure` and
+  `--skill-disclosure` are still read and change nothing.
 - A skill whose `requires_bins` or `requires_env` is not met is recorded with the reason instead of being dropped
   silently, and a program counts only when the file on the path is executable.
 - `/refresh` finds commands, skills and agents again.

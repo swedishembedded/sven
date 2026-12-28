@@ -204,89 +204,6 @@ fn fit_entries_to_budget<'a>(
 
 // ─── Skills section ───────────────────────────────────────────────────────────
 
-/// Maximum total characters for the `<available_skills>` block in the system
-/// prompt.  Binary search is used to fit within this budget when there are many
-/// skills.
-pub const MAX_SKILLS_PROMPT_CHARS: usize = 30_000;
-
-/// Format the available-skills block for injection into the system prompt.
-///
-/// Skills with `always: true` bypass the char-budget check and are always
-/// included.
-///
-/// Returns an empty string when `skills` is empty.
-pub fn build_skills_section(skills: &[SkillInfo]) -> String {
-    if skills.is_empty() {
-        return String::new();
-    }
-
-    let always_skills: Vec<&SkillInfo> = skills
-        .iter()
-        .filter(|s| s.sven_meta.as_ref().is_some_and(|m| m.always))
-        .collect();
-
-    let candidate_skills: Vec<&SkillInfo> = skills
-        .iter()
-        .filter(|s| !s.sven_meta.as_ref().is_some_and(|m| m.always))
-        .collect();
-
-    // Build XML entries for always-included skills.
-    let always_entries: Vec<String> = always_skills
-        .iter()
-        .map(|s| crate::instruction_index::entry(s))
-        .collect();
-
-    let remaining_budget = MAX_SKILLS_PROMPT_CHARS
-        .saturating_sub(always_entries.iter().map(|e| e.len()).sum::<usize>());
-
-    let candidate_entries: Vec<String> = candidate_skills
-        .iter()
-        .map(|s| crate::instruction_index::entry(s))
-        .collect();
-
-    // Walk forward through candidate entries, accumulating size, and stop once the
-    // budget would be exceeded.  Skills are bounded in practice (< a few hundred),
-    // so a linear scan is both correct and efficient.
-    let (fitted_entries, _) = fit_entries_to_budget(
-        &candidate_entries,
-        candidate_entries.len(),
-        remaining_budget,
-        "",
-    );
-    let fitted_count = fitted_entries.len();
-
-    let all_entries: Vec<&str> = always_entries
-        .iter()
-        .chain(fitted_entries.iter())
-        .map(String::as_str)
-        .collect();
-
-    if all_entries.is_empty() {
-        return String::new();
-    }
-
-    let truncated = fitted_count < candidate_entries.len();
-    let truncation_note = if truncated {
-        format!(
-            "\n⚠ Skills truncated: showing {} of {}.",
-            fitted_count + always_entries.len(),
-            skills.len()
-        )
-    } else {
-        String::new()
-    };
-
-    format!(
-        "## Skills\n\n\
-         These skills are available. Use a skill's `<description>` to decide whether it \
-         applies to the task; load its full instructions before proceeding when it clearly \
-         does, and at most one skill per task.\
-         {truncation_note}\n\n\
-         <available_skills>\n{}\n</available_skills>",
-        all_entries.join("\n")
-    )
-}
-
 // ─── Agents section ───────────────────────────────────────────────────────────
 
 /// Maximum total characters for the `<available_agents>` block.
@@ -626,10 +543,9 @@ pub fn compose_system_prompt(
     // what a session touches.
     let skills_section = {
         let (listed, dormant) = unconditional(&ctx.skills, instructions::skill_is_unconditional);
-        let s = match ctx.disclosure.skills {
-            ListingDisclosure::Full => build_skills_section(&listed),
-            ListingDisclosure::Deferred => instruction_index::build_skills_index(&listed),
-        };
+        // Always the index: the instruction benchmark showed the whole listing
+        // costing more for the same work (SL-SPEC-011 R-08).
+        let s = instruction_index::build_skills_index(&listed);
         with_dormant_note(s, "Skills", "skill", dormant)
     };
 
@@ -958,17 +874,13 @@ mod tests {
             "prompt should list skill command"
         );
         assert!(
-            pr.contains("<command>"),
-            "prompt should include command element"
-        );
-        assert!(
             pr.contains("available_skills"),
             "prompt should include available_skills block"
         );
-        // How a skill is loaded is the skill tool's own description.
+        // Always the index, whatever the disclosure (SL-SPEC-011 R-08).
         assert!(
-            pr.contains("applies to the task; load its full instructions"),
-            "one paragraph, no source indentation: {pr}"
+            pr.contains("The index gives each skill's command and a short summary."),
+            "{pr}"
         );
     }
 
@@ -990,58 +902,14 @@ mod tests {
     }
 
     #[test]
-    fn skills_section_always_skill_bypasses_budget() {
+    fn an_always_skill_is_listed_whole_in_the_index() {
         use sven_workspace::SvenSkillMeta;
-        // Construct an "always" skill and verify it appears even when budget is tight.
         let mut always = make_test_skill("critical", "Always included.");
         always.sven_meta = Some(SvenSkillMeta {
             always: true,
             ..Default::default()
         });
-        let skills = vec![always];
-        let section = build_skills_section(&skills);
-        assert!(
-            section.contains("critical"),
-            "always-skill must appear in section"
-        );
-    }
-
-    #[test]
-    fn skills_section_char_budget_truncates_large_sets() {
-        // Create more skills than the budget can hold.
-        let skills: Vec<_> = (0..200)
-            .map(|i| {
-                make_test_skill(
-                    &format!("skill-{i:03}"),
-                    &"This skill does task number. ".repeat(20),
-                )
-            })
-            .collect();
-        let section = build_skills_section(&skills);
-        assert!(
-            section.len() <= crate::prompts::MAX_SKILLS_PROMPT_CHARS + 500,
-            "skills section should be bounded by the char budget (with tolerance for wrapper text)"
-        );
-        assert!(
-            section.contains("⚠ Skills truncated"),
-            "truncation notice should appear"
-        );
-    }
-
-    #[test]
-    fn build_skills_section_empty_returns_empty_string() {
-        let section = build_skills_section(&[]);
-        assert!(section.is_empty());
-    }
-
-    #[test]
-    fn build_skills_section_single_skill_includes_xml_tags() {
-        let skills = vec![make_test_skill("my-skill", "Does something.")];
-        let section = build_skills_section(&skills);
-        assert!(section.contains("<available_skills>"));
-        assert!(section.contains("</available_skills>"));
-        assert!(section.contains("<command>my-skill</command>"));
-        assert!(section.contains("<name>my-skill</name>"));
-        assert!(section.contains("<description>Does something.</description>"));
+        let section = crate::instruction_index::build_skills_index(&[always]);
+        assert!(section.contains("<command>critical</command>"), "{section}");
     }
 }

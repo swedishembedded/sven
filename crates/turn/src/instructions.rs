@@ -47,8 +47,6 @@ pub enum ListingDisclosure {
 /// MCP servers say about using them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InstructionDisclosure {
-    /// The `## Skills` section; details through the `skill` tool.
-    pub skills: ListingDisclosure,
     /// The `## Subagents` section; details through `task` `action: "agents"`.
     pub subagents: ListingDisclosure,
     /// The `## Knowledge Base` section; details through `search_knowledge`

@@ -57,12 +57,10 @@ pub struct DisclosureFlags {
     )]
     pub tool_disclosure: Option<DisclosureArg>,
 
-    /// How much of each skill the system prompt carries, overriding
-    /// `skills.disclosure` of the configuration file for this process.
-    ///
-    /// `full` lists every skill's name and description. `deferred` lists a
-    /// command and a short summary per skill; the description and the body
-    /// load through the `skill` tool, which also searches the skills.
+    /// Accepted so a script that passes it keeps working; it changes nothing.
+    /// The system prompt always lists skills as an index (a command and a
+    /// short summary each); the description and the body load through the
+    /// `skill` tool, which also searches the skills.
     #[arg(
         long,
         value_enum,
@@ -104,9 +102,6 @@ impl DisclosureFlags {
     pub fn apply(&self, config: &mut sven_bootstrap::Config) {
         if let Some(mode) = self.tool_disclosure {
             config.tools.disclosure.mode = mode.into();
-        }
-        if let Some(mode) = self.skill_disclosure {
-            config.skills.disclosure = mode.into();
         }
         if let Some(mode) = self.subagent_disclosure {
             config.subagents.disclosure = mode.into();

@@ -314,7 +314,6 @@ impl Config {
     #[must_use]
     pub fn instruction_disclosure(&self) -> sven_turn::instructions::InstructionDisclosure {
         sven_turn::instructions::InstructionDisclosure {
-            skills: self.skills.disclosure,
             subagents: self.subagents.disclosure,
             knowledge: self.knowledge.disclosure,
             servers: self.mcp_instructions.disclosure,
@@ -349,9 +348,6 @@ impl Config {
         self.settle(section.as_ref());
         if !document.contains_path(&["tools", "disclosure", "mode"]) {
             self.tools.disclosure.mode = sven_tool_registry::Disclosure::Deferred;
-        }
-        if !document.contains_path(&["skills", "disclosure"]) {
-            self.skills.disclosure = sven_turn::instructions::ListingDisclosure::Deferred;
         }
         for (section, listing) in [
             ("subagents", &mut self.subagents),
@@ -495,7 +491,6 @@ mod tests {
     fn a_program_that_reads_the_file_defers_the_catalogs_unless_the_file_says_otherwise() {
         use sven_turn::instructions::{InstructionDisclosure, ListingDisclosure::*};
         let all = |mode| InstructionDisclosure {
-            skills: mode,
             subagents: mode,
             knowledge: mode,
             servers: mode,
@@ -509,7 +504,6 @@ mod tests {
         assert_eq!(
             mixed.instruction_disclosure(),
             InstructionDisclosure {
-                skills: Full,
                 subagents: Deferred,
                 knowledge: Deferred,
                 servers: Full,

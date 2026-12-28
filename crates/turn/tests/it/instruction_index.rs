@@ -36,13 +36,11 @@ const LONG: &str = "This skill should be used when the user asks to \"work on th
 service\", \"change billing behaviour\", or \"explain how billing is wired\". It covers the \
 module layout and the commands that build it.";
 
-fn prompt(skills: Vec<SkillInfo>, disclosure: ListingDisclosure) -> String {
+/// The system prompt with `skills`, every other listing whole: skills are
+/// listed as the index whatever the disclosure (SL-SPEC-011 R-08).
+fn prompt(skills: Vec<SkillInfo>) -> String {
     let ctx = PromptContext {
         skills: skills.into(),
-        disclosure: InstructionDisclosure {
-            skills: disclosure,
-            ..InstructionDisclosure::default()
-        },
         ..PromptContext::default()
     };
     system_prompt(AgentMode::Agent, None, ctx)
@@ -60,10 +58,7 @@ fn skills_section(prompt: &str) -> &str {
 
 #[test]
 fn the_index_lists_a_command_and_a_short_summary_not_the_whole_description() {
-    let p = prompt(
-        vec![skill("billing", LONG, None)],
-        ListingDisclosure::Deferred,
-    );
+    let p = prompt(vec![skill("billing", LONG, None)]);
     let section = skills_section(&p);
     assert!(section.contains("- billing: "), "{section}");
     assert!(!section.contains("module layout"), "{section}");
@@ -83,27 +78,10 @@ fn the_index_lists_a_command_and_a_short_summary_not_the_whole_description() {
 #[test]
 fn the_index_asks_for_a_skill_to_be_loaded_without_naming_the_tool() {
     // How to load and search is the skill tool's own description.
-    let p = prompt(
-        vec![skill("billing", LONG, None)],
-        ListingDisclosure::Deferred,
-    );
+    let p = prompt(vec![skill("billing", LONG, None)]);
     let section = skills_section(&p);
     assert!(section.contains("load its instructions"), "{section}");
     assert!(!section.contains("`skill`"), "{section}");
-}
-
-#[test]
-fn the_index_is_much_smaller_than_the_full_listing() {
-    let many: Vec<SkillInfo> = (0..40)
-        .map(|i| skill(&format!("area{}/skill{i}", i % 10), LONG, None))
-        .collect();
-    let full = prompt(many.clone(), ListingDisclosure::Full);
-    let deferred = prompt(many, ListingDisclosure::Deferred);
-    let (deferred, full) = (skills_section(&deferred).len(), skills_section(&full).len());
-    assert!(
-        deferred * 2 < full,
-        "deferred {deferred} vs full {full} characters"
-    );
 }
 
 #[test]
@@ -111,7 +89,7 @@ fn above_the_limit_the_index_gives_counts_by_package() {
     let many: Vec<SkillInfo> = (0..60)
         .map(|i| skill(&format!("pkg{}/s{i}", i % 3), LONG, None))
         .collect();
-    let p = prompt(many, ListingDisclosure::Deferred);
+    let p = prompt(many);
     let section = skills_section(&p);
     assert!(section.contains("- pkg0: 20"), "{section}");
     assert!(!section.contains("pkg0/s0"), "{section}");
@@ -127,10 +105,7 @@ fn a_pinned_skill_keeps_its_full_entry_in_the_index() {
             ..SvenSkillMeta::default()
         }),
     );
-    let p = prompt(
-        vec![pinned, skill("other", LONG, None)],
-        ListingDisclosure::Deferred,
-    );
+    let p = prompt(vec![pinned, skill("other", LONG, None)]);
     let section = skills_section(&p);
     assert!(section.contains("<command>style</command>") && section.contains("module layout"));
     assert!(section.contains("- other: "));
@@ -149,10 +124,7 @@ fn a_conditional_skill_is_left_to_its_announcement() {
             ..SvenSkillMeta::default()
         }),
     );
-    let p = prompt(
-        vec![conditional, skill("open", LONG, None)],
-        ListingDisclosure::Deferred,
-    );
+    let p = prompt(vec![conditional, skill("open", LONG, None)]);
     let section = skills_section(&p);
     assert!(!section.contains("scoped"), "{section}");
     assert!(
@@ -162,14 +134,17 @@ fn a_conditional_skill_is_left_to_its_announcement() {
 }
 
 #[test]
-fn full_disclosure_is_the_listing_it_always_was() {
-    let p = prompt(vec![skill("billing", LONG, None)], ListingDisclosure::Full);
-    assert!(p.contains("<available_skills>") && p.contains("<description>"));
+fn whole_disclosure_still_lists_skills_as_the_index() {
+    let p = prompt(vec![skill("billing", LONG, None)]);
+    assert!(
+        p.contains("<available_skills>") && !p.contains("<description>"),
+        "{p}"
+    );
 }
 
 #[test]
-fn no_skills_means_no_section_in_either_mode() {
-    assert!(!prompt(vec![], ListingDisclosure::Deferred).contains("## Skills"));
+fn no_skills_means_no_section() {
+    assert!(!prompt(vec![]).contains("## Skills"));
 }
 
 // ── Subagents and knowledge ──────────────────────────────────────────────────
@@ -224,7 +199,6 @@ fn catalog_prompt(
 
 fn deferred() -> InstructionDisclosure {
     InstructionDisclosure {
-        skills: ListingDisclosure::Deferred,
         subagents: ListingDisclosure::Deferred,
         knowledge: ListingDisclosure::Deferred,
         servers: ListingDisclosure::Deferred,

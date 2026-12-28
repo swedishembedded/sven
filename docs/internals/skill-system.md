@@ -181,20 +181,15 @@ block described in [instruction-disclosure.md](instruction-disclosure.md).
 
 ## System prompt injection (`sven-turn`)
 
-Under `skills.disclosure: full` (the default of a configuration built in code),
-`build_skills_section()` serialises the discovered skills into an XML block that
-is appended to the system prompt. A program that reads the configuration file
-lists a one-line index instead (`build_skills_index()`), with the descriptions
-and bodies behind the `skill` tool; see
-[instruction-disclosure.md](instruction-disclosure.md). The full listing:
+`build_skills_index()` lists the discovered skills as a one-line index in the
+system prompt, with the descriptions and bodies behind the `skill` tool; see
+[instruction-disclosure.md](instruction-disclosure.md). A skill marked `always`
+is listed whole, as an XML entry:
 
 ```xml
 ## Skills
 
-When you recognize that the current task matches one of the available skills
-listed below, call the `skill` tool with `action: "load"` and the skill's command as `name`
-to load the full skill instructions
-before proceeding. ...
+The index gives each skill's command and a short summary. ...
 
 <available_skills>
   <skill>
@@ -202,12 +197,8 @@ before proceeding. ...
     <name>Sven Methodology</name>
     <description>Use when the user asks to work on a task ...</description>
   </skill>
-  <skill>
-    <command>sven/plan</command>
-    <name>Sven Plan</name>
-    <description>Use this skill for the planning phase ...</description>
-  </skill>
-  ...
+- sven/plan: the planning phase ...
+...
 </available_skills>
 ```
 

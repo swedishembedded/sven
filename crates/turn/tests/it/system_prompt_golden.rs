@@ -125,7 +125,6 @@ fn cases() -> Vec<(String, String)> {
     }
     let deferred = PromptContext {
         disclosure: InstructionDisclosure {
-            skills: ListingDisclosure::Deferred,
             subagents: ListingDisclosure::Deferred,
             knowledge: ListingDisclosure::Deferred,
             servers: ListingDisclosure::Deferred,
@@ -193,8 +192,8 @@ const GOLDEN: &[(&str, usize, &str)] = &[
     ),
     (
         "blank-volatile",
-        3132,
-        "6d673db7a68e2266c08afebbfd39082d3f301ad2945c77bc91b6c709b80d9432",
+        3015,
+        "00374f8660f38ec1597ab59bfda53f8b7f0a70590929f79832fea794debaab44",
     ),
     (
         "custom+append",
@@ -228,17 +227,17 @@ const GOLDEN: &[(&str, usize, &str)] = &[
     ),
     (
         "full/agent",
-        3169,
-        "6a51063963e74972f060eec8274b9076df34f65b6964e35de6a5511c6c49c1a7",
+        3052,
+        "fb2650ac24360a39c38f3b4223c252f8ae46aed9e03e76ad6ef4f41d27afe3fc",
     ),
     (
         "full/plan",
-        3488,
-        "4badc6a7d3c53b0cd4cc3c660d9c48a5596bb6169729a6ca77322e01cf45686d",
+        3371,
+        "93dde49ac68054df1acea4f5959dc541b589582645783fae85717ca1385be780",
     ),
     (
         "full/research",
-        3206,
-        "de8a484c4a1009345511d16b661fe1e0dd971f9a1999499cf4bb9392ec3b3590",
+        3089,
+        "b72d7659ff19794d856fe2f071d6fa0d069de19f6da6fa6f90aa47961f846cf5",
     ),
 ];
