@@ -59,7 +59,16 @@ async fn an_endless_answer_is_read_only_up_to_max_bytes() {
         ))
         .await;
     assert!(!out.is_error, "{}", out.content);
-    assert!(out.content.contains("truncated"));
+    assert!(
+        out.content.contains("cut at max_bytes 1000"),
+        "{}",
+        out.content
+    );
+    assert!(
+        out.content.contains("max_bytes=") && out.content.contains("4194304"),
+        "the next call and its ceiling are named: {}",
+        out.content
+    );
     assert!(out.content.matches('z').count() == 1000);
     let sent = tokio::time::timeout(Duration::from_secs(15), async {
         loop {

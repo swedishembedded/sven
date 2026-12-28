@@ -89,8 +89,21 @@ pub(crate) async fn search(ranker: &dyn ToolRanker, skills: &[SkillInfo], query:
             candidates.len()
         );
     }
+    let matched = ranked
+        .iter()
+        .filter(|r| candidates.iter().any(|s| s.command == r.name))
+        .count();
+    let more = if matched > lines.len() {
+        format!(
+            "\n<!-- {} more skills matched and are not shown: refine the query, or call \
+             skill(action=\"list\") for every skill -->",
+            matched - lines.len()
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "<skills count=\"{}\" of=\"{}\">\n{}\n</skills>",
+        "<skills count=\"{}\" of=\"{}\">\n{}{more}\n</skills>",
         lines.len(),
         candidates.len(),
         lines.join("\n")

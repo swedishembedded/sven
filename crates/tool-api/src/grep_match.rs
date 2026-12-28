@@ -123,6 +123,33 @@ pub fn render_matches(pattern: &str, matches: &[GrepMatch], unnamed: &str) -> St
     lines.join("\n")
 }
 
+/// [`render_matches`] for a search that asked for one match more than the
+/// `limit` it shows (`matches` holds at most `limit + 1`): when that extra
+/// match is there, it is not shown, and the answer says there are more and
+/// gives the call that shows them.
+#[must_use]
+pub fn render_limited_matches(
+    tool: &str,
+    handle: &str,
+    pattern: &str,
+    mut matches: Vec<GrepMatch>,
+    limit: usize,
+    unnamed: &str,
+) -> String {
+    let more = matches.len() > limit;
+    matches.truncate(limit);
+    let mut out = render_matches(pattern, &matches, unnamed);
+    if more {
+        let plural = if limit == 1 { "match" } else { "matches" };
+        out.push_str(&format!(
+            "[{limit} {plural} shown, and there are more: call {tool}(handle=\"{handle}\", \
+             pattern={pattern:?}, limit={}) to see them, or use a narrower pattern]",
+            limit.saturating_mul(2)
+        ));
+    }
+    out
+}
+
 /// What a grep tool is asked: which handle, the pattern, and how much to
 /// show (2 context lines and 50 matches unless the call says otherwise).
 pub struct GrepArgs {

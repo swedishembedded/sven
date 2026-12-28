@@ -73,7 +73,11 @@ impl Tool for WebFetchTool {
                 },
                 "max_chars": {
                     "type": "integer",
-                    "description": "Truncate to this many characters (default 20000, tools.web.fetch_max_chars)"
+                    "description": "Characters of one part (default 20000, tools.web.fetch_max_chars; at most 100000)"
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "First character to give, to read a long page part by part; default 0"
                 }
             },
             "required": ["url"],
@@ -97,8 +101,12 @@ impl Tool for WebFetchTool {
             call.args.get("max_chars").and_then(|v| v.as_u64()),
             self.default_max_chars,
         );
-
-        match fetch_url(&url, max_chars, self.public_only).await {
+        let offset = call
+            .args
+            .get("offset")
+            .and_then(|v| v.as_u64())
+            .map_or(0, |n| usize::try_from(n).unwrap_or(usize::MAX));
+        match fetch_url(&url, offset, max_chars, self.public_only).await {
             // Provenance names exactly what was fetched: this tool never
             // writes memory itself - it only attaches the provenance of what
             // it returned.
@@ -143,7 +151,12 @@ async fn capped_body(mut response: reqwest::Response) -> anyhow::Result<(String,
     Ok((String::from_utf8_lossy(&body).into_owned(), cut))
 }
 
-async fn fetch_url(url: &str, max_chars: usize, public_only: bool) -> anyhow::Result<String> {
+async fn fetch_url(
+    url: &str,
+    offset: usize,
+    max_chars: usize,
+    public_only: bool,
+) -> anyhow::Result<String> {
     let max_chars = max_chars.min(MAX_OUTPUT_CHARS);
     let client = crate::client::web_client(std::time::Duration::from_secs(30), public_only)?;
     let parsed = crate::client::checked_url(url, public_only)?;
@@ -172,24 +185,28 @@ async fn fetch_url(url: &str, max_chars: usize, public_only: bool) -> anyhow::Re
         body
     };
 
-    if body_cut && content.len() <= max_chars {
-        return Ok(format!(
-            "{content}...[truncated: the page is larger than {MAX_BODY_BYTES} bytes]"
+    // The model picks both the URL and the window, so the offsets are
+    // model-influenced and land mid-character on any non-ASCII page: round
+    // them down to a character boundary. Offsets count characters of the text
+    // as converted, in bytes of its UTF-8.
+    let start = content.floor_char_boundary(offset.min(content.len()));
+    let end = content.floor_char_boundary(start.saturating_add(max_chars).min(content.len()));
+    let mut page = content[start..end].to_string();
+    if end < content.len() {
+        let of = if body_cut { "at least " } else { "" };
+        page.push_str(&format!(
+            "\n[part of a page of {of}{} characters: {start}-{end} are shown; \
+             call web_fetch(url={url:?}, offset={end}) for the next part]",
+            content.len()
         ));
     }
-    if content.len() > max_chars {
-        // The model picks both the URL and `max_chars`, so this offset is
-        // attacker- and model-influenced and lands mid-character on any
-        // non-ASCII page. Round down to the nearest boundary.
-        let cut = content.floor_char_boundary(max_chars);
-        Ok(format!(
-            "{}...[truncated at {max_chars} chars; total {} chars]",
-            &content[..cut],
-            content.len()
-        ))
-    } else {
-        Ok(content)
+    if body_cut {
+        page.push_str(&format!(
+            "\n[the page is larger than {MAX_BODY_BYTES} bytes: only its first {MAX_BODY_BYTES} \
+             bytes were read, and this tool reads no more than that]"
+        ));
     }
+    Ok(page)
 }
 
 /// Convert HTML to plain text using html2text.
@@ -264,15 +281,47 @@ mod tests {
                 .header("content-type", "text/plain"),
         );
         let address = server.addr();
-        let text = fetch_url(&format!("http://{address}/"), usize::MAX, false)
+        let text = fetch_url(&format!("http://{address}/"), 0, usize::MAX, false)
             .await
             .unwrap();
         assert!(
-            text.contains("truncated"),
+            text.contains("larger than"),
             "{}",
             &text[text.len().saturating_sub(200)..]
         );
-        assert!(text.len() <= MAX_OUTPUT_CHARS + 200, "{}", text.len());
+        assert!(text.len() <= MAX_OUTPUT_CHARS + 600, "{}", text.len());
+    }
+
+    /// A page longer than `max_chars` is given in parts: each says that it is
+    /// a part, how much of the page it holds, and the exact call that gives
+    /// the next one; the last says nothing.
+    #[tokio::test]
+    async fn a_long_page_is_read_part_by_part_with_the_call_that_gives_the_next() {
+        let page: String = (0..300).map(|n| format!("row {n:04}\n")).collect(); // 2700 chars
+        let server = Server::reply(
+            Response::new(200)
+                .header("content-type", "text/plain")
+                .body(page.clone()),
+        );
+        let url = format!("http://{}/", server.addr());
+
+        let first = fetch_url(&url, 0, 1000, false).await.unwrap();
+        assert!(first.starts_with(&page[..1000]), "{first}");
+        assert!(
+            first.contains("part of a page of 2700 characters"),
+            "{first}"
+        );
+        assert!(
+            first.contains(&format!("web_fetch(url={url:?}, offset=1000)")),
+            "{first}"
+        );
+
+        let last = fetch_url(&url, 2000, 1000, false).await.unwrap();
+        assert_eq!(
+            last,
+            &page[2000..],
+            "the last part is the rest, with no notice"
+        );
     }
 
     /// The model chooses `max_chars`; an absurd value is clamped.

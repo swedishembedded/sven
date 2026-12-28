@@ -439,3 +439,21 @@ fn plan_tasks_is_offered_only_when_orchestration_is_plan() {
     assert!(!offered(Orchestration::Off));
     assert!(offered(Orchestration::Plan));
 }
+
+#[test]
+fn a_cut_verification_output_says_how_much_is_missing_and_how_to_read_the_rest() {
+    let log = "x".repeat(10_000);
+    let shown = super::tail(&log, 6_000);
+    assert!(shown.ends_with(&"x".repeat(6_000)));
+    assert!(
+        shown.starts_with("[the last 6000 of 10000 characters of the output follow;"),
+        "{}",
+        &shown[..200]
+    );
+    assert!(shown.contains("grep, head or tail"), "{}", &shown[..300]);
+    assert_eq!(
+        super::tail("short", 6_000),
+        "short",
+        "a short output is not touched"
+    );
+}

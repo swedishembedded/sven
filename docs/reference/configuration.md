@@ -1335,7 +1335,7 @@ too large to fit in the model's context window.  See
 |-----|---------|-------------|
 | `max_parallel` | `4` | Maximum concurrent sub-agent queries in a `context_query` call |
 | `default_chunk_lines` | `500` | Lines per chunk when `chunk_lines` is not specified |
-| `sub_query_max_chars` | `120000` | Character cap on the prompt sent to each sub-query (≈ 30 000 tokens) |
+| `sub_query_max_chars` | `120000` | Most characters one sub-query is given (≈ 30 000 tokens); a longer input is refused with an error, never cut |
 | `sub_query_timeout_secs` | `120` | Seconds before one sub-query is cancelled and recorded as an error for its chunk; `0` = no limit |
 
 **Example:**

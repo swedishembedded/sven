@@ -40,8 +40,8 @@ use crate::config::{Config, Orchestration};
 /// Extra time beyond a child's own budget for its worktree to be integrated
 /// before the controller gives up on it.
 const INTEGRATION_GRACE: Duration = Duration::from_secs(120);
-/// The longest verification output a result carries, in characters (its end,
-/// where a test run says what failed).
+/// The most of a verification output a result carries, in characters (its
+/// end, where a test run says what failed); a longer one says so.
 const VERIFY_OUTPUT_CHARS: usize = 6000;
 
 /// Registers `task` and, when `agent.orchestration` is `plan`, `plan_tasks`
@@ -149,7 +149,10 @@ fn tail(text: &str, chars: usize) -> String {
         return text.to_string();
     }
     let kept: String = text.chars().skip(total - chars).collect();
-    format!("[earlier output cut]\n{kept}")
+    format!(
+        "[the last {chars} of {total} characters of the output follow; to see the rest, run the \
+         command yourself, piped through grep, head or tail, or redirected to a file]\n{kept}"
+    )
 }
 
 fn refusal(call: &ToolCall, problems: &[String]) -> ToolOutput {

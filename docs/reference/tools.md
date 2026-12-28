@@ -97,6 +97,11 @@ back as an image in builds with the `media` feature.
 | `offset` | First line, 1-indexed (default 1) |
 | `limit` | Maximum lines (default 200) |
 
+A page ends at 64 KB or at `limit` lines, whichever comes first, at a line
+boundary (a line longer than a page is a page of its own, never cut). A page
+that is part of the file says which lines it shows, of how many, and
+`use offset=N to continue`.
+
 ### `find_file`
 
 Find files by name glob under a directory, recursively; names only. A pattern
@@ -108,7 +113,7 @@ file name anywhere below. Skips `.git`, `target`, `node_modules` and `.cargo`.
 | `pattern` | Glob such as `*.rs`; omit to list everything |
 | `root` | Directory to search (default: working directory) |
 | `case_insensitive` | Default `false` |
-| `max_results` | Default 40; the reply says when more matched |
+| `max_results` | Default 100; a reply of up to 64 KB is given whole. When more matched, the reply says how many are shown and gives the call that shows more (`max_results=N`) |
 | `timeout_secs` | Seconds before the search stops (default 10) |
 
 When nothing matches, the reply is `(no matches)` followed by two bracketed
@@ -135,7 +140,7 @@ reported in name order, paths as the agent names them.
 | `include` | File-name glob filter |
 | `whole_project` | Skip `.git`, `target`, `node_modules`, `dist`, `__pycache__` and `*.lock` (default `false`) |
 | `case_sensitive` | Default `true` |
-| `limit` | Maximum output lines (default 100); the rest are counted |
+| `limit` | Maximum matches (default 100); the rest are counted, and the reply gives the call (`limit=N`) that shows them all |
 | `output_mode` | `content` (default, `file:line:col:text` per match, `file-line-text` per context line), `files_with_matches` or `count` |
 | `context_lines` | Lines around each match in `content` mode (default 0) |
 
@@ -367,7 +372,8 @@ it reaches only the allowed hosts; a refusal names the host.
 | Parameter | Description |
 |-----------|-------------|
 | `url` (required) | http or https URL |
-| `max_chars` | Truncate to this many characters (default `tools.web.fetch_max_chars`, 20000) |
+| `max_chars` | Characters of one part (default `tools.web.fetch_max_chars`, 20000; at most 100000) |
+| `offset` | First character to give, to read a long page part by part (default 0). A part that is not the last ends with `web_fetch(url=..., offset=N)`, the call that gives the next part |
 
 ### `http_request`
 
@@ -388,7 +394,7 @@ are in the trajectory like any tool call.
 | `method` | `GET` (default), `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE` |
 | `headers` | Object of request headers (at most 32). `Host`, `Content-Length`, `Transfer-Encoding`, `Connection` and `Upgrade` belong to the transport and are refused |
 | `body` | Request body text, at most 1 MiB |
-| `max_bytes` | Response bytes to read, default 65536, at most 4 MiB |
+| `max_bytes` | Response bytes to read, default 65536, at most 4 MiB. A longer body is cut there, and the reply says so and gives the `max_bytes` to ask for (a request that is safe to repeat only: this tool does not repeat one) |
 | `timeout_secs` | Default 30, at most 120 |
 
 `tools.web.public_only` applies to it as to `web_fetch`.

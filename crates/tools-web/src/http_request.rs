@@ -239,9 +239,13 @@ async fn send(args: &Value, public_only: bool) -> anyhow::Result<String> {
         }
     }
     if cut {
+        // The request was sent once and is not repeated by this tool: only a
+        // request that is safe to repeat (a GET) can be asked for again.
         text.push_str(&format!(
-            "\n[truncated: the answer is larger than max_bytes {}]",
-            request.max_bytes
+            "\n[the body is longer and was cut at max_bytes {}; to read more, repeat a request \
+             that is safe to repeat with max_bytes={} (at most {MAX_RESPONSE_BYTES})]",
+            request.max_bytes,
+            request.max_bytes.saturating_mul(4).min(MAX_RESPONSE_BYTES)
         ));
     }
     Ok(text)

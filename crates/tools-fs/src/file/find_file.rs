@@ -111,16 +111,16 @@ fn glob_segment_match(pattern: &str, text: &str) -> bool {
 /// How many paths an untuned `find_file` returns.
 ///
 /// A tool has to be useful before anyone has tuned it, and the first call is
-/// always the untuned one. 200 absolute paths against a deep tree measured
-/// 19 KB - enough to end a turn on a 40k context - so the default is a page
-/// the caller can act on, with the count of what was left behind.
-pub(crate) const DEFAULT_MAX_RESULTS: usize = 40;
+/// always the untuned one, so the default is a page the caller can act on,
+/// with the count of what was left behind and the call that gives more.
+pub(crate) const DEFAULT_MAX_RESULTS: usize = 100;
 
-/// Hard ceiling on the reply, whatever `max_results` says.
+/// Ceiling on the reply, whatever `max_results` says: a page of about 16 000
+/// tokens, given when the model asks for it.
 ///
 /// `max_results` bounds the number of paths, not their length, and one deeply
 /// nested tree defeats any count-based budget on its own.
-pub(crate) const MAX_OUTPUT_CHARS: usize = 4000;
+pub(crate) const MAX_OUTPUT_CHARS: usize = 64_000;
 
 /// Walk `root` recursively and return paths matching `pattern`, up to `max`
 /// results.  Skips excluded directories.  Times out at `deadline`.
@@ -234,7 +234,7 @@ impl Tool for FindFileTool {
                 },
                 "max_results": {
                     "type": "integer",
-                    "description": "Maximum results (default 40)"
+                    "description": "Maximum results (default 100)"
                 },
                 "timeout_secs": {
                     "type": "integer",
@@ -354,8 +354,11 @@ fn render_page(mut matches: Vec<String>, max: usize) -> String {
         } else {
             format!("{held_back} more")
         };
+        // A page cut by its size is asked for again with more results only
+        // if the size allows: the rest is reached by a narrower pattern.
+        let next = max.max(shown).saturating_mul(4);
         out.push_str(&format!(
-            "[{shown} shown, {more} matched - narrow 'pattern' or raise 'max_results']\n"
+            "[{shown} shown, {more} matched - call find_file again with max_results={next}, or narrow 'pattern']\n"
         ));
     }
     out
@@ -640,8 +643,40 @@ mod tests {
             out.content
         );
         assert!(
-            out.content.contains("max_results"),
-            "no way offered to see more: {}",
+            out.content.contains("max_results="),
+            "no exact call offered to see more: {}",
+            out.content
+        );
+    }
+
+    /// A page the model asks for may be long: paths are not cut at 4 000
+    /// characters when `max_results` says how many it wants.
+    #[tokio::test]
+    async fn a_page_asked_for_is_given_whole_up_to_64_kb() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..300 {
+            std::fs::write(
+                dir.path()
+                    .join(format!("a_file_with_a_longer_name_{i:04}.txt")),
+                "x",
+            )
+            .unwrap();
+        }
+        let out = FindFileTool::default()
+            .execute(&call(json!({
+                "pattern": "*",
+                "root": dir.path().to_str().unwrap(),
+                "max_results": 300
+            })))
+            .await;
+        assert!(!out.is_error, "{}", out.content);
+        assert_eq!(
+            out.content.lines().filter(|l| l.ends_with(".txt")).count(),
+            300
+        );
+        assert!(
+            !out.content.contains("shown"),
+            "nothing was left out: {}",
             out.content
         );
     }

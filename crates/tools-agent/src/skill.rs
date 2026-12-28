@@ -16,8 +16,8 @@
 //! `<available_skills>` block.  The `load` action returns:
 //!
 //! - The full SKILL.md body (everything after the frontmatter fence).
-//! - The skill's bundled files (`scripts/`, `references/`, `assets/`), up to
-//!   `MAX_BUNDLED_FILES`, each by its path relative to the skill, which
+//! - The skill's bundled files (`scripts/`, `references/`, `assets/`), the first
+//!   `MAX_BUNDLED_FILES` (the count of the rest is said), each by its path relative to the skill, which
 //!   `read` takes.
 //! - The skill's directory on this machine, so a shell can run its scripts,
 //!   unless locations are hidden ([`SkillTool::hiding_locations`]): a hosted
@@ -40,8 +40,8 @@ use sven_hsm::ToolCapability;
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
 
-/// Maximum number of bundled file paths to list in the tool response.
-const MAX_BUNDLED_FILES: usize = 20;
+/// Most bundled file paths one `load` lists; the count of the rest is said.
+const MAX_BUNDLED_FILES: usize = 200;
 
 /// The most of a bundled file `read` returns.
 const MAX_READ_BYTES: u64 = 256 * 1024;
@@ -246,6 +246,7 @@ impl SkillTool {
         };
 
         let mut bundled_files = bundled_files_of(skill);
+        let unlisted = bundled_files.len().saturating_sub(MAX_BUNDLED_FILES);
         bundled_files.truncate(MAX_BUNDLED_FILES);
 
         let files_block = if bundled_files.is_empty() {
@@ -256,10 +257,18 @@ impl SkillTool {
                 .map(|p| format!("<file>{p}</file>"))
                 .collect::<Vec<_>>()
                 .join("\n");
+            let unlisted = if unlisted > 0 {
+                format!(
+                    "\n<!-- {unlisted} more files are not listed; skill(action=read, name=<command>, \
+                     path=<file>) reads any file of the skill by its path. -->"
+                )
+            } else {
+                String::new()
+            };
             format!(
                 "\n\n<skill_files>\n\
                  <!-- Call skill(action=read, name=<command>, path=<file>) to read one. -->\n\
-                 {list}\n</skill_files>"
+                 {list}{unlisted}\n</skill_files>"
             )
         };
 
@@ -687,6 +696,28 @@ mod tests {
         let out = tool.execute(&load_call("case-manager")).await;
         assert!(
             out.content.contains("<file>references/guide.md</file>"),
+            "{}",
+            out.content
+        );
+    }
+
+    #[tokio::test]
+    async fn load_says_how_many_bundled_files_it_does_not_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let skill = skill_with_reference(&tmp);
+        for n in 0..(MAX_BUNDLED_FILES + 5) {
+            fs::write(
+                skill.skill_dir.join(format!("references/part{n:03}.md")),
+                "x",
+            )
+            .unwrap();
+        }
+        let out = make_tool(vec![skill])
+            .execute(&load_call("case-manager"))
+            .await;
+        assert!(
+            out.content.contains("6 more files are not listed")
+                && out.content.contains("skill(action=read"),
             "{}",
             out.content
         );

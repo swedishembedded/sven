@@ -47,7 +47,7 @@ fn a_conflict_and_a_failure_are_told_apart_and_name_the_kept_branch() {
 }
 
 #[test]
-fn a_long_report_is_cut() {
+fn a_long_report_reaches_the_parent_whole() {
     let out = ToolOutput::ok("c", "x".repeat(10_000));
-    assert!(read_outcome(&out, None).report.len() < 3100);
+    assert_eq!(read_outcome(&out, None).report.len(), 10_000);
 }

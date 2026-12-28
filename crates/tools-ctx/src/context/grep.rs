@@ -9,7 +9,7 @@ use tokio::sync::Mutex;
 
 use sven_hsm::ToolCapability;
 
-use sven_tool_api::grep_match::{grep_schema, render_matches, GrepArgs};
+use sven_tool_api::grep_match::{grep_schema, render_limited_matches, GrepArgs};
 use sven_tool_api::params::opt_str;
 use sven_tool_api::policy::ApprovalPolicy;
 use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
@@ -91,10 +91,14 @@ impl Tool for ContextGrepTool {
             &pattern,
             file_hint.as_deref(),
             context_lines,
-            limit,
+            // One match more than shown tells whether the limit hid any.
+            limit.saturating_add(1),
         ) {
             Err(e) => ToolOutput::err(&call.id, format!("context_grep failed: {e}")),
-            Ok(matches) => ToolOutput::ok(&call.id, render_matches(&pattern, &matches, "")),
+            Ok(matches) => ToolOutput::ok(
+                &call.id,
+                render_limited_matches("context_grep", &handle, &pattern, matches, limit, ""),
+            ),
         }
     }
 }
@@ -211,10 +215,10 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                "false|2 match(es) for '^fn':\n\n  2 | alpha\n<path>:L2: fn one()\n  2 | �bad\n\n  5 | mid\n<path>:L5: fn two()\n  5 | last\n",
-                "false|1 match(es) for '^fn':\n\n<path>:L2: fn one()\n",
-                "false|2 match(es) for 'bad|last':\n\n  3 | alpha\n  3 | fn one()\n<path>:L3: �bad\n  3 | mid\n  3 | fn two()\n\n  6 | mid\n  6 | fn two()\n<path>:L6: last\n",
-                "false|(no matches for 'absent')",
+                "false|2 match(es) for '^fn':\n\n  2 | alpha\n<path>:L2: fn one()\n  2 | �bad\n\n  5 | mid\n<path>:L5: fn two()\n  5 | last\n".to_string(),
+                format!("false|1 match(es) for '^fn':\n\n<path>:L2: fn one()\n[1 match shown, and there are more: call context_grep(handle=\"{handle}\", pattern=\"^fn\", limit=2) to see them, or use a narrower pattern]"),
+                "false|2 match(es) for 'bad|last':\n\n  3 | alpha\n  3 | fn one()\n<path>:L3: �bad\n  3 | mid\n  3 | fn two()\n\n  6 | mid\n  6 | fn two()\n<path>:L6: last\n".to_string(),
+                "false|(no matches for 'absent')".to_string(),
             ]
         );
     }

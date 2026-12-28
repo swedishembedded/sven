@@ -206,8 +206,9 @@ This is the `llm_query()` function from the RLM paper.
 `ModelSubQueryRunner` (`crates/bootstrap/src/context_query.rs`) wraps the
 session's `ModelProvider`. Each call:
 
-1. Truncates a prompt longer than `sub_query_max_chars` (default 120,000
-   characters) and appends a note of how many bytes were omitted.
+1. Refuses a prompt longer than `sub_query_max_chars` (default 120,000
+   characters) with an error that says so and names `chunk_lines`; a prompt is
+   never sent shortened.
 2. Sends a streaming completion with the two messages and no tools, through
    `sven_turn::complete_text`, which applies the agent's stall limits (first
    byte, first token, stream idle; `agent.turn_limits()`).
@@ -272,7 +273,7 @@ whole handle (`read_all`) and runs `tree_reduce` with the reduce system prompt
 ```
 tree_reduce(content, prompt, depth=0):
   if depth >= 4 (MAX_REDUCE_DEPTH):
-    truncate content to sub_query_max_chars with a notice; send content + prompt.
+    if len(content) > sub_query_max_chars: fail, saying the findings did not fit.
   if len(content) <= sub_query_max_chars:
     send content + "\n\n" + prompt as one call.
   else:

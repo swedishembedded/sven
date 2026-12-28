@@ -128,7 +128,7 @@ async fn limit_keeps_at_most_limit_lines_and_counts_the_rest() {
         2
     );
     assert!(
-        out.content.contains("[8 more matches not shown"),
+        out.content.contains("[8 more matches not shown") && out.content.contains("limit=10"),
         "{}",
         out.content
     );

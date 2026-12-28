@@ -78,14 +78,15 @@ parent cancels the children and removes their worktrees.
 ## The result and verification
 
 The model gets one JSON result: a one-line summary, then per task its status,
-files changed, kept branch, the child's report (cut at 3000 characters),
+files changed, kept branch, the child's report (whole),
 provider-reported tokens when known, and wall time; `graphs_left`; and `next`,
 which says whether anything is left to repair.
 
 A child's report is its own claim. When the plan sets `verify_command`, sven
 runs it after the graph, through the session's shell tool (so
 `tools.deny_patterns` and the shell's limits apply), and returns `passed` and
-the tail of its output. On failure the model repairs the work itself or submits
+the tail of its output (the last 6000 characters; a longer output says how much
+is missing and to run the command with `grep`, `head` or `tail`). On failure the model repairs the work itself or submits
 a follow-up graph, bounded by `orchestration_max_graphs` per session. With no
 `verify_command` the result says nothing verified the work. Under a standing
 goal (`/goal --check`, `--goal-check`) the goal's check still decides when the

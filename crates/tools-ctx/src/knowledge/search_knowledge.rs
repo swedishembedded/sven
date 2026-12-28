@@ -113,9 +113,17 @@ impl Tool for SearchKnowledgeTool {
                     .map(|d| format!(" (updated {d})"))
                     .unwrap_or_default();
 
+                // Excerpts merge close matches and stop at the limit; say so when
+                // the page shows fewer than the document has.
+                let shown = if match_count > excerpts.len() && excerpts.len() == MAX_MATCHES_PER_DOC
+                {
+                    format!("{match_count} match(es), the first {MAX_MATCHES_PER_DOC} shown")
+                } else {
+                    format!("{match_count} match(es)")
+                };
                 let mut block = vec![format!(
-                    "### {} - `{}`{}  [{} match(es)]",
-                    doc.subsystem, filename, updated_hint, match_count
+                    "### {} - `{}`{}  [{shown}]",
+                    doc.subsystem, filename, updated_hint
                 )];
                 for excerpt in &excerpts {
                     block.push(String::new());
@@ -139,7 +147,11 @@ impl Tool for SearchKnowledgeTool {
 
         // Sort by descending match count so most relevant doc comes first.
         results.sort_by_key(|r| std::cmp::Reverse(r.0));
-        results.truncate(MAX_DOCS_IN_RESULTS);
+        let left_out: Vec<String> = results
+            .split_off(results.len().min(MAX_DOCS_IN_RESULTS))
+            .into_iter()
+            .map(|(_, block)| document_name(&block))
+            .collect();
 
         let total_docs_searched = docs.len();
         let total_matches: usize = results.iter().map(|(c, _)| c).sum();
@@ -152,6 +164,14 @@ impl Tool for SearchKnowledgeTool {
         let mut lines = vec![header];
         lines.extend(results.into_iter().map(|(_, block)| block));
         lines.push(String::new());
+        if !left_out.is_empty() {
+            lines.push(format!(
+                "{} more document(s) matched and are not listed: {}. Narrow the query to see \
+                 them, or read one with `read_file <path>`.",
+                left_out.len(),
+                left_out.join(", ")
+            ));
+        }
         lines.push(
             "Use `read_file <path>` to load the full document, or `list_knowledge` to see all docs."
                 .to_string(),
@@ -159,6 +179,17 @@ impl Tool for SearchKnowledgeTool {
 
         ToolOutput::ok(&call.id, lines.join("\n"))
     }
+}
+
+/// The subsystem a formatted result block (`### <subsystem> - ...`) is for.
+fn document_name(block: &str) -> String {
+    block
+        .strip_prefix("### ")
+        .and_then(|rest| rest.split_once(" - "))
+        .map_or_else(
+            || block.lines().next().unwrap_or("").to_string(),
+            |(name, _)| name.to_string(),
+        )
 }
 
 /// Extract matching excerpts from `body` for the given `query_lower`.
@@ -322,6 +353,44 @@ mod tests {
         assert!(
             beta_pos < alpha_pos,
             "Beta (more matches) should rank first"
+        );
+    }
+
+    #[tokio::test]
+    async fn documents_left_out_of_the_page_are_named() {
+        // Ten documents match; the page lists eight. The two left out are
+        // named, so that the model can read them.
+        let docs: Vec<KnowledgeInfo> = (0..10)
+            .map(|n| {
+                // More mentions rank first: doc 0 and 1 have the fewest.
+                let body = "target\n\n\n\n\n\n\n".repeat(n + 1);
+                make_doc(&format!("Doc{n}"), &body)
+            })
+            .collect();
+        let t = SearchKnowledgeTool {
+            knowledge: SharedKnowledge::new(docs),
+        };
+        let out = t.execute(&call("target")).await;
+        assert!(!out.is_error, "{}", out.content);
+        assert!(
+            out.content
+                .contains("2 more document(s) matched and are not listed: Doc1, Doc0"),
+            "{}",
+            out.content
+        );
+    }
+
+    #[tokio::test]
+    async fn a_document_with_more_matches_than_excerpts_says_how_many_are_shown() {
+        let body = "target\n\n\n\n\n\n\n".repeat(8);
+        let t = SearchKnowledgeTool {
+            knowledge: SharedKnowledge::new(vec![make_doc("HSM", &body)]),
+        };
+        let out = t.execute(&call("target")).await;
+        assert!(
+            out.content.contains("8 match(es), the first 5 shown"),
+            "{}",
+            out.content
         );
     }
 

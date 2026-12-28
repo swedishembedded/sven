@@ -23,9 +23,6 @@ use super::schedule::{ChildOutcome, Spawner, Status};
 use crate::task_tool::isolation::{BRANCH_MARK, CONFLICT_MARK, FILES_HEADER};
 use crate::task_tool::TaskTool;
 
-/// The longest child report a graph result carries, in characters.
-const REPORT_CHARS: usize = 3000;
-
 /// Runs tasks through `task`. Every child is reported under the id of the
 /// `plan_tasks` call, so a trajectory ties each embedded child to it.
 pub(super) struct TaskToolSpawner {
@@ -75,14 +72,6 @@ fn files_of(content: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn bounded(text: &str) -> String {
-    let text = text.trim();
-    match text.char_indices().nth(REPORT_CHARS) {
-        Some((end, _)) => format!("{}... [report cut]", &text[..end]),
-        None => text.to_string(),
-    }
-}
-
 /// What a `task` result says happened to its child.
 pub(super) fn read_outcome(output: &ToolOutput, tokens: Option<(u64, u64)>) -> ChildOutcome {
     let content = &output.content;
@@ -110,7 +99,7 @@ pub(super) fn read_outcome(output: &ToolOutput, tokens: Option<(u64, u64)>) -> C
             files_of(content)
         },
         branch: branch_of(content),
-        report: bounded(report),
+        report: report.trim().to_string(),
         tokens,
     }
 }

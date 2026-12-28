@@ -55,8 +55,9 @@ pub struct ContextConfig {
     /// Default number of lines per chunk when `chunk_lines` is not specified
     /// in a `context_query` call.
     pub default_chunk_lines: usize,
-    /// Maximum characters sent to each sub-query call.
-    /// Sub-queries are simple completions without tools; this caps their input.
+    /// Most characters sent to each sub-query call.
+    /// Sub-queries are simple completions without tools; a longer input is
+    /// refused with an error, never cut.
     pub sub_query_max_chars: usize,
     /// Timeout in seconds for each individual sub-query API call.
     /// If a sub-query does not complete within this time it is cancelled and
@@ -84,8 +85,8 @@ impl Default for ContextConfig {
 /// matches the paper's `llm_query()` which is a plain completion, not an agent.
 pub struct ModelSubQueryRunner {
     provider: Arc<dyn ModelProvider>,
-    /// Soft cap on the prompt sent to each sub-query.  When the caller's
-    /// prompt exceeds this limit it is truncated with a notice.
+    /// Most bytes of prompt one sub-query is given.  A longer prompt is
+    /// refused with an error that says so, never shortened.
     max_chars: usize,
     /// Whole-call timeout.  Zero means no total timeout; the stall limits
     /// below always apply.
@@ -118,18 +119,13 @@ impl ModelSubQueryRunner {
     }
 
     async fn query_inner(&self, system: &str, prompt: &str) -> Result<String, String> {
-        // Cap the prompt to avoid exceeding the sub-query context window.
-        let prompt_str = if prompt.len() > self.max_chars {
-            format!(
-                "{}\n[... {} bytes omitted - prompt truncated to fit sub-query context ...]",
-                &prompt[..self.max_chars],
-                prompt.len() - self.max_chars
-            )
-        } else {
-            prompt.to_string()
-        };
-
-        let messages = vec![Message::system(system), Message::user(prompt_str)];
+        // A prompt over the limit is refused, never sent shortened: a sub-query
+        // answered from part of its input would be taken for an answer about
+        // all of it.
+        if prompt.len() > self.max_chars {
+            return Err(too_long(prompt.len(), self.max_chars));
+        }
+        let messages = vec![Message::system(system), Message::user(prompt)];
 
         let req = CompletionRequest {
             messages,
@@ -161,6 +157,15 @@ impl SubQueryRunner for ModelSubQueryRunner {
 }
 
 // ─── ContextQueryTool ─────────────────────────────────────────────────────────
+
+/// Why a sub-query's input was not sent, and what to do about it.
+fn too_long(bytes: usize, max_chars: usize) -> String {
+    format!(
+        "the sub-query input is {bytes} bytes, over the {max_chars} that one sub-query may be \
+         given (tools.context.sub_query_max_chars): nothing was cut and nothing was asked. Use a \
+         smaller chunk_lines so each chunk fits"
+    )
+}
 
 /// Dispatches analysis to sub-agents over chunks of a context handle.
 pub struct ContextQueryTool {
@@ -658,17 +663,16 @@ async fn tree_reduce_inner(
     depth: usize,
 ) -> Result<String, String> {
     if depth >= MAX_REDUCE_DEPTH {
-        // At max depth: just truncate and send.
-        let truncated = if content.len() > max_chars {
-            format!(
-                "{}\n[... {} bytes omitted - tree reduction depth limit reached ...]",
-                &content[..content.floor_char_boundary(max_chars)],
-                content.len() - max_chars
-            )
-        } else {
-            content.to_string()
-        };
-        let user_prompt = format!("{}\n\n{}", truncated, prompt);
+        // Never ask about a shortened input: say that the findings did not fit.
+        if content.len() > max_chars {
+            return Err(format!(
+                "after {MAX_REDUCE_DEPTH} rounds the findings are still {} bytes, over the {max_chars} \
+                 one sub-query may be given (tools.context.sub_query_max_chars), so they have not \
+                 been summarised; reduce a smaller handle, or ask for shorter findings",
+                content.len()
+            ));
+        }
+        let user_prompt = format!("{}\n\n{}", content, prompt);
         return runner.query(system, &user_prompt).await;
     }
 
@@ -756,4 +760,44 @@ pub fn build_context_query_tools(
     );
 
     (query_tool, reduce_tool)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sven_model_mock::ScriptedMockProvider;
+
+    /// Answers every query with `reply`.
+    struct Answers(String);
+
+    #[async_trait]
+    impl SubQueryRunner for Answers {
+        async fn query(&self, _system: &str, _prompt: &str) -> Result<String, String> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sub_query_input_over_its_limit_is_refused_and_never_cut() {
+        let runner = ModelSubQueryRunner::new(Arc::new(ScriptedMockProvider::new(vec![])), 100, 0);
+        let error = runner
+            .query("system", &"x".repeat(250))
+            .await
+            .expect_err("a prompt over the limit is not sent shortened");
+        for fact in ["250 bytes", "100", "sub_query_max_chars", "chunk_lines"] {
+            assert!(error.contains(fact), "the refusal says {fact:?}: {error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reduction_that_cannot_shrink_its_input_says_so_instead_of_cutting_it() {
+        // Every answer is as long as the limit, so the findings never fit.
+        let runner = Answers("y".repeat(100));
+        let content: String = (0..50).map(|n| format!("line {n}\n")).collect();
+        let error = tree_reduce(&runner, "system", &content, "summarise", 100, 5)
+            .await
+            .expect_err("the reduction does not end quietly with a cut input");
+        assert!(error.contains("sub_query_max_chars"), "{error}");
+        assert!(error.contains("not been summarised"), "{error}");
+    }
 }

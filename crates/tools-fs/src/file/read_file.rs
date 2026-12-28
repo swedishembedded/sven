@@ -18,10 +18,11 @@ use sven_vocab::FileVersion;
 /// can paginate with offset + limit to get more.
 const DEFAULT_LINE_LIMIT: usize = 200;
 
-/// Hard byte ceiling applied in addition to the line limit.
-/// Whichever constraint is hit first determines where the output is cut.
-/// 20 KB ≈ 5,000 tokens - safe for a 40 K-token context window.
-const MAX_BYTES: usize = 20_000;
+/// Byte ceiling of one page, applied in addition to the line limit. Whichever
+/// constraint is hit first ends the page, at a line boundary, and the notice
+/// names the line to continue from. 64 KB ≈ 16,000 tokens, given when the
+/// model asks for that many lines.
+const MAX_BYTES: usize = 64_000;
 
 /// What the model is told; images are mentioned only where they are decoded.
 macro_rules! description {
@@ -231,7 +232,8 @@ impl Tool for ReadFileTool {
         let mut truncated_by_bytes = false;
         for (i, line) in all_lines.iter().enumerate().skip(start).take(limit) {
             let line_bytes = line.len() + 1; // +1 for the newline
-            if byte_count + line_bytes > MAX_BYTES {
+                                             // A page is never empty: a line longer than the page is its page.
+            if byte_count + line_bytes > MAX_BYTES && !selected.is_empty() {
                 truncated_by_bytes = true;
                 break;
             }
@@ -657,25 +659,62 @@ mod tests {
 
     #[tokio::test]
     async fn byte_cap_truncates_before_line_limit() {
-        // 500 lines × 50 bytes each = 25 KB > MAX_BYTES (20 KB)
+        // 2000 lines × 50 bytes each = 100 KB > MAX_BYTES (64 KB)
         let line = "x".repeat(49); // 49 chars + newline = 50 bytes
-        let content: String = (0..500).map(|_| format!("{}\n", line)).collect();
+        let content: String = (0..2000).map(|_| format!("{}\n", line)).collect();
         let path = tmp_file(&content);
         let t = ReadFileTool::default();
-        // Request 500 lines but byte cap should kick in first
-        let out = t.execute(&call(json!({"path": path, "limit": 500}))).await;
+        // Request 2000 lines but byte cap should kick in first
+        let out = t.execute(&call(json!({"path": path, "limit": 2000}))).await;
         assert!(!out.is_error);
         assert!(
             out.content.contains("byte limit"),
             "should mention byte limit: {}",
             out.content
         );
-        // Should have fewer than 500 lines
+        // Should have fewer than 2000 lines
         let l_count = out.content.lines().filter(|l| l.starts_with('L')).count();
         assert!(
-            l_count < 500,
-            "should be fewer than 500 lines: got {}",
+            l_count < 2000,
+            "should be fewer than 2000 lines: got {}",
             l_count
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn a_page_the_model_asks_for_may_be_as_long_as_64_kb() {
+        // 1000 lines × 50 bytes = 50 KB: asked for whole, it is given whole.
+        let line = "x".repeat(49);
+        let content: String = (0..1000).map(|_| format!("{}\n", line)).collect();
+        let path = tmp_file(&content);
+        let out = ReadFileTool::default()
+            .execute(&call(json!({"path": path, "limit": 1000})))
+            .await;
+        assert!(!out.is_error);
+        assert_eq!(
+            out.content.lines().filter(|l| l.starts_with('L')).count(),
+            1000
+        );
+        assert!(!out.content.contains("offset="), "{}", out.content);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn a_line_longer_than_a_page_is_shown_whole_and_the_next_page_follows() {
+        // A page is never empty and never cuts a line: the page is its one
+        // long line, and the notice names the next line to read.
+        let long = "y".repeat(100_000);
+        let path = tmp_file(&format!("{long}\nsecond\n"));
+        let out = ReadFileTool::default()
+            .execute(&call(json!({"path": path})))
+            .await;
+        assert!(!out.is_error);
+        assert!(out.content.contains(&long), "the line is whole");
+        assert!(
+            out.content.contains("use offset=2 to continue"),
+            "{}",
+            &out.content[100_000..]
         );
         let _ = std::fs::remove_file(&path);
     }

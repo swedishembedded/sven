@@ -177,8 +177,10 @@ impl Tool for GrepTool {
         let mut output = found.lines.join("\n");
         if found.more > 0 {
             output.push_str(&format!(
-                "\n...[{} more matches not shown - narrow with path= or include= to see all results]",
-                found.more
+                "\n...[{} more matches not shown; call grep again with limit={} to see them all, \
+                 or narrow with path= or include=]",
+                found.more,
+                limit.saturating_add(found.more)
             ));
         }
         ToolOutput::ok(&call.id, output)
