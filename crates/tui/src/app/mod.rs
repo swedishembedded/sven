@@ -73,6 +73,9 @@ pub(crate) mod run;
 pub(crate) mod select_keys;
 #[cfg(test)]
 mod selection_tests;
+pub mod service_conversations;
+#[cfg(test)]
+mod service_conversations_tests;
 pub(crate) mod session_lifecycle;
 pub(crate) mod session_manager;
 pub(crate) mod session_subagents;
@@ -177,6 +180,13 @@ pub struct AppOptions {
     /// The service sven is signed in to, as the attachment picker asks it;
     /// none when it is not signed in (SL-SPEC-012 ATT-2).
     pub attach_service: Option<crate::app::attach_service::SharedAttachService>,
+    /// The account's conversations on the server sven is signed in to, for
+    /// the library; none when it is not signed in (SL-SPEC-004 TUI-26).
+    pub service_conversations:
+        Option<crate::app::service_conversations::SharedServiceConversations>,
+    /// A conversation of the server to start attached to (`sven rc attach
+    /// --tui`): the first session is it, as when the library opens it.
+    pub open_server_conversation: Option<crate::app::service_conversations::ServiceConversation>,
 }
 
 /// A block of text for the pager, with an address the person can copy with
@@ -248,6 +258,9 @@ pub struct App {
     pub(crate) presence_activity: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// See [`AppOptions::attach_service`].
     pub(crate) attach_service: Option<crate::app::attach_service::SharedAttachService>,
+    /// See [`AppOptions::service_conversations`].
+    pub(crate) service_conversations:
+        Option<crate::app::service_conversations::SharedServiceConversations>,
     pub(crate) session: crate::state::SessionState,
     pub(crate) command_registry: Arc<CommandRegistry>,
     pub(crate) completion_manager: CompletionManager,

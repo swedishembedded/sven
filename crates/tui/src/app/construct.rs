@@ -132,6 +132,15 @@ impl App {
             initial_session_entry =
                 SessionEntry::from_trajectory_into(trajectory, restored_id, None, false);
         }
+        // `sven rc attach --tui`: the first session is the server's
+        // conversation, as when the library opens it (TUI-26).
+        let server_start = opts.open_server_conversation.is_some();
+        if let Some(c) = opts.open_server_conversation.clone() {
+            initial_session_entry = crate::app::session_manager::session_entry_from_unified(
+                crate::app::service_conversations::library_entry(c),
+                None,
+            );
+        }
         // The prompt the command line gives is not the person's typing; every
         // later user turn is.
         let given = usize::from(opts.initial_prompt.is_some());
@@ -139,13 +148,28 @@ impl App {
             .user_origins
             .extend(std::iter::repeat_n(None, given));
         let active_session_id = initial_session_entry.id.clone();
+        // The first session took another id (a loaded trajectory's own, or the
+        // server's conversation): the manager names it as the one in use.
+        if session_manager.active_id != active_session_id {
+            let blank =
+                std::mem::replace(&mut session_manager.active_id, active_session_id.clone());
+            session_manager.display_order.retain(|id| *id != blank);
+        }
         // `--trace PATH` is kept in sync after every turn; `--load-trace`-only
         // (or no flag at all) falls back to the canonical per-session path.
-        let initial_session_path = opts.trace_path.clone().or_else(|| {
-            sven_session_store::ensure_session_dir()
-                .ok()
-                .map(|dir| dir.join(format!("{}.json", active_session_id)))
-        });
+        let initial_session_path = opts
+            .trace_path
+            .clone()
+            .filter(|_| !server_start)
+            .or_else(|| {
+                // A conversation of the server keeps no file here.
+                if server_start {
+                    return None;
+                }
+                sven_session_store::ensure_session_dir()
+                    .ok()
+                    .map(|dir| dir.join(format!("{}.json", active_session_id)))
+            });
 
         // Register the initial session entry (without stored_chat - App.chat IS the chat).
         session_manager.register(initial_session_entry);
@@ -183,6 +207,7 @@ impl App {
             record: opts.record,
             presence_activity: opts.presence_activity,
             attach_service: opts.attach_service,
+            service_conversations: opts.service_conversations,
             no_color: opts.no_color,
             in_tmux: opts.in_tmux,
             #[cfg(test)]

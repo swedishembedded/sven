@@ -285,6 +285,27 @@ impl App {
             Load::Library => "library",
             Load::Preview { .. } => "preview",
         };
+        // With the saved conversations, the account's on the server (TUI-26).
+        if matches!(load, Load::Library) {
+            if let Some(server) = self.service_conversations.clone() {
+                self.background.sent += 1;
+                let generation = self.background.sent;
+                self.background.newest.insert((pane, "service"), generation);
+                self.background.spawn_async(async move {
+                    let listed = server.list().await.map(|all| {
+                        all.into_iter()
+                            .map(crate::app::service_conversations::library_entry)
+                            .collect()
+                    });
+                    Answer::Loaded {
+                        pane,
+                        kind: "service",
+                        generation,
+                        answer: Loaded::Service(listed),
+                    }
+                });
+            }
+        }
         self.background.sent += 1;
         let generation = self.background.sent;
         self.background.newest.insert((pane, kind), generation);
@@ -301,6 +322,19 @@ impl App {
     /// the terminal at once, so its next save keeps the change; the files
     /// are written off the drawing task.
     fn change_library(&mut self, request: LibraryRequest) {
+        // A conversation of the server has no file here: it changes where it is kept (TUI-26).
+        let touched: Vec<&crate::windows::view::Saved> = match &request {
+            LibraryRequest::Rename { entry, .. } | LibraryRequest::Fork { entry } => vec![entry],
+            LibraryRequest::Label { targets, .. } | LibraryRequest::Delete { targets } => {
+                targets.iter().collect()
+            }
+        };
+        if touched.iter().any(|t| t.path.as_os_str().is_empty()) {
+            self.ui.push_toast(crate::ui::toast::Toast::info(
+                "a conversation of the server is renamed, labelled, forked and deleted in the web app",
+            ));
+            return;
+        }
         let open = |id: &str| sven_session_store::SessionId::from_string(id.to_string());
         match &request {
             LibraryRequest::Rename { entry, title } if !entry.legacy => {

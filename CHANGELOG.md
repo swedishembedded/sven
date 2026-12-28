@@ -18,6 +18,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `sven/pastes/attached/` and the message names the item and the file, never the content; an item that cannot be read
   stops the send with the reason and keeps the draft and the pills (SL-SPEC-012 ATT-2 to ATT-5). The key is never sent
   past the server's own origin.
+- Signed in, the library lists the account's conversations on the server beside the saved ones; opening one attaches
+  the terminal to it, as `sven rc attach --tui` does, which now opens it the same way. The terminal keeps no file of a
+  server's conversation and refuses to rename, label, fork or delete it (SL-SPEC-004 TUI-26). The first session takes
+  a loaded trajectory's own id in the session list too, so the window state names the conversation by the id it is
+  saved under.
 - A split of the chat is a second view of the same conversation with its own scroll and highlight, as vim shows one
   buffer in two windows: the pane in focus holds the input box, another draws the transcript where it was left and
   takes the wheel alone, and focus back on a pane finds it where it was (SL-SPEC-012 WIN-6).

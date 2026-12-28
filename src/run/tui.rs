@@ -20,15 +20,18 @@ use sven_tui::{App, AppOptions};
 static KEYBOARD_ENHANCEMENT_ACTIVE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// The full-screen UI. With `agent_task`, it shows a conversation running
-/// elsewhere through that agent (`sven rc attach --tui`) and starts nothing
-/// of its own: no local session history, no initial prompt.
+/// The full-screen UI. With `agent_task` (`sven attach`), or `server` (a
+/// conversation of the signed-in server, `sven rc attach --tui`, opened as
+/// the library opens one), it shows a conversation running elsewhere and
+/// starts nothing of its own: no local session history, no initial prompt.
 pub(crate) async fn run_tui(
     mut cli: Cli,
     settings: Settings,
     agent_task: Option<sven_tui::AgentTask>,
+    server: Option<sven_tui::ServiceConversation>,
 ) -> anyhow::Result<()> {
-    if agent_task.is_some() {
+    let elsewhere = agent_task.is_some() || server.is_some();
+    if elsewhere {
         cli.resume = None;
         cli.prompt = None;
     }
@@ -60,7 +63,7 @@ pub(crate) async fn run_tui(
     // no layout, the conversation the terminal was left on comes back, by
     // reading the session store and nothing more (RST-10, RST-11). An
     // attached UI keeps no window state.
-    let windows = if agent_task.is_some() {
+    let windows = if elsewhere {
         None
     } else {
         let start = std::env::current_dir().unwrap_or_default();
@@ -233,7 +236,7 @@ pub(crate) async fn run_tui(
     // a native ATIF trajectory (see `crates/tui/src/app/mod.rs`/`chat_ops.rs`).
     // An attached UI shows a conversation the server keeps; nothing of it is
     // loaded from or saved to this machine's session history.
-    let (trace_load_path, trace_save_path) = if agent_task.is_some() {
+    let (trace_load_path, trace_save_path) = if elsewhere {
         (None, None)
     } else {
         (
@@ -265,13 +268,13 @@ pub(crate) async fn run_tui(
     let login = sven_remote::login::load().ok().flatten();
     #[cfg(feature = "network")]
     let required = match &login {
-        Some(login) if agent_task.is_none() => super::recording::recording_required(login).await,
+        Some(login) if !elsewhere => super::recording::recording_required(login).await,
         _ => false,
     };
     #[cfg(feature = "network")]
     let record_choice =
         super::recording::record_choice(cli.local, settings.tui.record, login.as_ref(), required)?;
-    let agent_task_attached = agent_task.is_some();
+    let agent_task_attached = elsewhere;
     #[cfg(feature = "network")]
     let recordings = match (agent_task_attached, login) {
         (false, Some(login)) => {
@@ -319,6 +322,8 @@ pub(crate) async fn run_tui(
         launch,
         presence_activity: None,
         attach_service: None,
+        service_conversations: None,
+        open_server_conversation: server,
         // no-color.org: present and not empty turns colour off.
         no_color: std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
         // A copy passes through tmux to the terminal only in tmux's form.
@@ -347,6 +352,8 @@ pub(crate) async fn run_tui(
     #[cfg(feature = "network")]
     let opts = AppOptions {
         attach_service: super::attach_items::signed_in(),
+        // The library lists the account's conversations (SL-SPEC-004 TUI-26).
+        service_conversations: super::service_conversations::signed_in(),
         ..opts
     };
     #[cfg(feature = "network")]

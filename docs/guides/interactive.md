@@ -475,6 +475,14 @@ into a new session with its history, and `d` deletes the selected or marked
 sessions with their journals after you confirm with `y`. An open session is
 not deleted.
 
+Signed in (`sven auth login`), the library also lists your account's
+conversations on the server, beside the saved ones (their origin is
+`server`). Opening one attaches the terminal to it: the server's record is
+shown, what you type goes to the conversation there, and the machine it runs
+on answers, as in the web app. The terminal keeps no file of it; it is
+renamed, labelled, forked and deleted in the web app. `sven rc attach --tui
+<id>` opens a conversation of the server the same way.
+
 Changing the model or mode with `/model` or `/mode` affects only the current
 session, and takes effect on the next message you send.
 

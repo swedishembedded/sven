@@ -44,6 +44,8 @@ pub(crate) mod remote_local;
 pub(crate) mod replay;
 mod replay_sample;
 pub(crate) mod secret;
+#[cfg(all(feature = "network", feature = "tui"))]
+pub(crate) mod service_conversations;
 #[cfg(feature = "network")]
 pub(crate) mod share;
 mod startup_failure;

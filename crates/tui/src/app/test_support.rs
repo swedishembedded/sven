@@ -33,6 +33,8 @@ impl App {
             launch: Default::default(),
             presence_activity: None,
             attach_service: None,
+            service_conversations: None,
+            open_server_conversation: None,
             no_color: false,
             in_tmux: false,
             windows: None,
@@ -99,6 +101,14 @@ impl App {
     /// Waits until every piece of work the app sent off the drawing task
     /// has answered, and takes each answer as the drawing task does. It
     /// waits for the outcomes, never for a time (no flaky tests).
+    /// Handles every agent event its sessions sent so far, as the event
+    /// loop of `run` does.
+    pub async fn drain_agent_events_for_test(&mut self) {
+        while let Ok((id, event)) = self.sessions.multi_event_rx.try_recv() {
+            self.handle_agent_event(id, event).await;
+        }
+    }
+
     pub async fn settle_background(&mut self) {
         while self.background.outstanding > 0 {
             let rx = self

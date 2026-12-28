@@ -47,7 +47,13 @@ const HINTS: &[(Action, &str)] = &[
 /// place, search, filters and marks among them.
 #[derive(Default)]
 pub(crate) struct LibraryView {
+    /// The saved conversations and the server's that are not saved here,
+    /// latest activity first.
     entries: Vec<UnifiedSessionEntry>,
+    /// The saved conversations, as last read.
+    local: Vec<UnifiedSessionEntry>,
+    /// The account's conversations on the server, as last listed (TUI-26).
+    server: Vec<UnifiedSessionEntry>,
     state: SessionPickerState,
     /// The preview of the selected conversation as read from its file; the
     /// lines of what waits in it are added from the model when drawn.
@@ -77,10 +83,30 @@ impl LibraryView {
     #[cfg(test)]
     pub(crate) fn listing(entries: Vec<UnifiedSessionEntry>) -> Box<dyn View> {
         Box::new(Self {
+            local: entries.clone(),
             entries,
             loaded: true,
             ..Self::default()
         })
+    }
+
+    /// The list shown: the saved conversations and the server's not saved
+    /// here, latest activity first.
+    fn merge(&mut self) {
+        let mut all = self.local.clone();
+        all.extend(
+            self.server
+                .iter()
+                .filter(|s| !self.local.iter().any(|l| l.session_id == s.session_id))
+                .cloned(),
+        );
+        all.sort_by_key(|e| std::cmp::Reverse(e.updated_at));
+        self.entries = all;
+        let shown = self.shown();
+        let at = self.state.list_state.selected().unwrap_or(0);
+        self.state
+            .list_state
+            .select(Some(at.min(shown.saturating_sub(1))));
     }
 
     fn shown(&self) -> usize {
@@ -111,7 +137,12 @@ impl LibraryView {
                 self.previewed = Some(id);
                 self.preview = vec![entry.title.clone()];
                 self.preview.extend(entry.working_directory.clone());
-                if entry.is_legacy {
+                if crate::app::service_conversations::is_server_entry(&entry) {
+                    self.preview
+                        .push("On the server: Enter attaches this terminal to it".into());
+                }
+                // A conversation of the server has no file to preview.
+                if entry.is_legacy || crate::app::service_conversations::is_server_entry(&entry) {
                     Vec::new()
                 } else {
                     vec![Effect::Load(Load::Preview {
@@ -245,7 +276,8 @@ impl View for LibraryView {
     fn loaded(&mut self, answer: Loaded) -> Vec<Effect> {
         match answer {
             Loaded::Library(entries) => {
-                self.entries = entries;
+                self.local = entries;
+                self.merge();
                 self.loaded = true;
                 let shown = self.shown();
                 let at = self.state.list_state.selected().unwrap_or(0);
@@ -264,6 +296,12 @@ impl View for LibraryView {
                     self.preview.extend(lines);
                 }
                 Vec::new()
+            }
+            Loaded::Service(listed) => {
+                // The server away leaves the saved conversations as they are.
+                self.server = listed.unwrap_or_default();
+                self.merge();
+                self.preview_effects()
             }
             Loaded::Changes(_) => Vec::new(),
         }

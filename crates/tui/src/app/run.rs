@@ -61,7 +61,9 @@ impl App {
         let mux_tx = self.sessions.multi_event_tx.clone();
         // What a session this process runs has in flight is noted beside its
         // trajectory as its events pass; one running elsewhere keeps its own.
-        let mut inflight = self.agent_task.is_none().then(|| {
+        // A conversation running elsewhere (`sven attach`, or one of the server) keeps its own record.
+        let server = self.server_agent_for(&active_id);
+        let mut inflight = (self.agent_task.is_none() && server.is_none()).then(|| {
             sven_frontend::inflight::InFlightTap::beside(
                 &self
                     .session_path
@@ -81,7 +83,7 @@ impl App {
             }
         });
 
-        if let Some(task) = self.agent_task.take() {
+        if let Some(task) = self.agent_task.take().or(server) {
             // A conversation running elsewhere: its agent is not started here.
             tokio::spawn(task(submit_rx, event_tx, question_tx.clone()));
         } else {

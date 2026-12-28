@@ -339,7 +339,7 @@ impl SessionEntry {
 
 /// Build a [`SessionEntry`] from a listing row ([`UnifiedSessionEntry`]),
 /// with no stored chat/agent state yet (populated lazily on first switch-to).
-fn session_entry_from_unified(
+pub(crate) fn session_entry_from_unified(
     entry: UnifiedSessionEntry,
     parent_id: Option<SessionId>,
 ) -> SessionEntry {
@@ -351,7 +351,8 @@ fn session_entry_from_unified(
         status: entry.status,
         labels: entry.labels,
         origin: entry.origin,
-        session_path: if entry.is_legacy {
+        // A conversation of the server has no file here (TUI-26).
+        session_path: if entry.is_legacy || entry.path.as_os_str().is_empty() {
             None
         } else {
             Some(entry.path.clone())

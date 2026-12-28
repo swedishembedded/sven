@@ -99,7 +99,33 @@ pub(crate) async fn attach_remote_conversation(conversation: uuid::Uuid) -> anyh
     }
 }
 
-/// The agent the full-screen UI talks to for `sven rc attach --tui`: the
+/// Conversation `conversation` of the signed-in server as the terminal
+/// opens it (`sven rc attach --tui`, TUI-26): its title from the person's
+/// conversations, or its id when it is not among the first of them.
+#[cfg(feature = "tui")]
+pub(crate) async fn server_conversation(
+    conversation: uuid::Uuid,
+) -> anyhow::Result<sven_tui::ServiceConversation> {
+    let login = signed_in()?;
+    let client = sven_remote::RemoteClient::new(&login.control_url, &login.token)?;
+    let listed = client.person_conversations(None).await.ok();
+    let found = listed.and_then(|page| {
+        page.conversations
+            .into_iter()
+            .find(|c| c.id == conversation)
+    });
+    Ok(sven_tui::ServiceConversation {
+        id: conversation.to_string(),
+        title: found
+            .as_ref()
+            .map_or_else(|| conversation.to_string(), |c| c.title.clone()),
+        updated_at: found
+            .and_then(|c| chrono::DateTime::parse_from_rfc3339(&c.updated_at).ok())
+            .map_or_else(chrono::Utc::now, |t| t.with_timezone(&chrono::Utc)),
+    })
+}
+
+/// The agent the terminal talks to for a conversation of the server: the
 /// conversation as the server keeps it (`sven_remote::attach`).
 #[cfg(feature = "tui")]
 pub(crate) fn attached_agent(conversation: uuid::Uuid) -> anyhow::Result<sven_tui::AgentTask> {

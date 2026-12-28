@@ -419,23 +419,33 @@ impl App {
         // its trajectory as its events pass.
         let mux_tx = self.sessions.multi_event_tx.clone();
         let session_id = id.clone();
-        let mut inflight = sven_frontend::inflight::InFlightTap::beside(
-            &self
-                .sessions
-                .get(id)
-                .and_then(|e| e.session_path.clone())
-                .unwrap_or_else(|| sven_session_store::session_path(id.as_str())),
-        );
+        // A conversation of the server keeps its own record: no file here.
+        let mut inflight = (!self.is_server_session(id)).then(|| {
+            sven_frontend::inflight::InFlightTap::beside(
+                &self
+                    .sessions
+                    .get(id)
+                    .and_then(|e| e.session_path.clone())
+                    .unwrap_or_else(|| sven_session_store::session_path(id.as_str())),
+            )
+        });
         tokio::spawn(async move {
             let mut rx = evt_rx;
             while let Some(event) = rx.recv().await {
-                inflight.observe(&event);
+                if let Some(inflight) = inflight.as_mut() {
+                    inflight.observe(&event);
+                }
                 if mux_tx.send((session_id.clone(), event)).await.is_err() {
                     break;
                 }
             }
         });
 
+        // A conversation of the server: its agent is the server's (TUI-26).
+        if let Some(task) = self.server_agent_for(id) {
+            tokio::spawn(task(submit_rx, evt_tx, question_tx));
+            return;
+        }
         let cfg = self.config.clone();
         let mode = self.session.mode;
         let startup_model_cfg = self.session.model_cfg.clone();

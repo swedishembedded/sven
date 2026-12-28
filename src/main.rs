@@ -30,8 +30,6 @@ use run::task::run_task_command;
 // verbatim with the standalone binaries.
 use run::oauth::run_oauth_callback;
 use run::pipeline::{run_map_command, run_reduce_command, run_tee_command};
-#[cfg(all(feature = "tui", feature = "network"))]
-use run::remote::attached_agent;
 #[cfg(feature = "network")]
 use run::remote::{attach_remote_conversation, run_remote_host, show_remote_conversation};
 use run::tool::run_tool_command;
@@ -332,10 +330,10 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
                         conversation,
                         tui: true,
                     }) => {
-                        let conversation = *conversation;
+                        // The same path as opening it from the library (SL-SPEC-004 TUI-26).
                         let settings = load_settings(&cli)?;
-                        let task = attached_agent(conversation)?;
-                        return run_tui(cli, settings, Some(task)).await;
+                        let server = run::remote::server_conversation(*conversation).await?;
+                        return run_tui(cli, settings, None, Some(server)).await;
                     }
                     #[cfg(not(feature = "tui"))]
                     Some(cli::RcAction::Attach { tui: true, .. }) => {
@@ -373,7 +371,7 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
                 {
                     let task = run::attach::attached_agent(socket).await?;
                     let settings = load_settings(&cli)?;
-                    return run_tui(cli, settings, Some(task)).await;
+                    return run_tui(cli, settings, Some(task), None).await;
                 }
                 #[cfg(not(feature = "tui"))]
                 anyhow::bail!("this sven was built without the full-screen UI");
@@ -558,7 +556,7 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
     } else {
         #[cfg(feature = "tui")]
         {
-            run_tui(cli, settings, None).await
+            run_tui(cli, settings, None, None).await
         }
         #[cfg(not(feature = "tui"))]
         {

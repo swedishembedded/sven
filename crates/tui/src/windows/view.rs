@@ -179,7 +179,13 @@ impl Eq for Entry {}
 pub(crate) enum Loaded {
     Changes(Vec<crate::ui::changes_view::FileDiff>),
     Library(Vec<sven_session_store::UnifiedSessionEntry>),
-    Preview { id: String, lines: Vec<String> },
+    /// The account's conversations on the server, or why they could not be
+    /// listed (TUI-26).
+    Service(Result<Vec<sven_session_store::UnifiedSessionEntry>, String>),
+    Preview {
+        id: String,
+        lines: Vec<String>,
+    },
 }
 
 /// A saved conversation as the library acts on it.
