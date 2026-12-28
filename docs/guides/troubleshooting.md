@@ -180,13 +180,10 @@ agent:
   compaction_summary_tokens: 16000  # allow longer notes (default: 10000)
 ```
 
-If compaction triggers very frequently due to large tool outputs, reduce the
-tool result cap so individual outputs don't fill the context:
-
-```yaml
-agent:
-  tool_result_token_cap: 2000   # trim tool outputs to ~2000 tokens each
-```
+If compaction triggers very frequently due to large tool outputs, the model is
+asking for too much at once: tool results are never cut for it. Ask it to read
+a page, filter, or pipe a command through `grep`, `head` or `tail`. The old
+`tool_result_token_cap` key is ignored.
 
 To see how full the context is at any time, check the status bar's `ctx` gauge.
 When emergency compaction fires (the model could not write notes), the TUI

@@ -18,7 +18,7 @@ use sven_hsm::ToolCapability;
 use sven_journal::CommandOutputs;
 
 use sven_tool_api::policy::ApprovalPolicy;
-use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolDisplay, ToolOutput};
+use sven_tool_api::tool::{Tool, ToolCall, ToolDisplay, ToolOutput};
 use sven_tool_api::PathScope;
 use sven_tool_registry::ToolPolicy;
 use sven_tools_fs::{BufferSource, OutputBufferStore};
@@ -424,12 +424,6 @@ impl Tool for ShellTool {
 
     fn default_policy(&self) -> ApprovalPolicy {
         ApprovalPolicy::Ask
-    }
-    fn output_category(&self) -> OutputCategory {
-        // The result already fits its budget and ends with a footer (exit
-        // code, buffer handle) that the model needs; global truncation must
-        // cut the body, never the footer.
-        OutputCategory::Bounded
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ExecuteShell

@@ -8,7 +8,7 @@
 // our services by sending an email to info@swedishembedded.com.
 //! Spec: a step's observation is what the model was shown.
 //!
-//! A tool's output is truncated to the history's cap and a failure is framed
+//! The model is shown a tool's whole output, and a failure is framed
 //! as `error: ...` before the model reads it. A trainer that learns from a
 //! trajectory needs the text the model reacted to, so every observation result
 //! equals the tool message of the next request; the tool's own output stays
@@ -53,10 +53,16 @@ impl Tool for Fixed {
     async fn execute(&self, call: &ToolCall) -> ToolOutput {
         match self.name {
             "long" => ToolOutput::ok(&call.id, "a line of output\n".repeat(400)),
+            "whole" => ToolOutput::ok(&call.id, whole_output()),
             "fail" => ToolOutput::err(&call.id, "no such file"),
             _ => ToolOutput::ok(&call.id, "deployed"),
         }
     }
+}
+
+/// Some 60 KB, with what matters most at the end.
+fn whole_output() -> String {
+    format!("{}the decision", "a line of output\n".repeat(3500))
 }
 
 fn call(index: u32, id: &str, name: &str) -> ResponseEvent {
@@ -101,10 +107,8 @@ async fn every_observation_equals_the_tool_message_the_next_request_carried() {
             _ => vec![ResponseEvent::TextDelta("done".into()), ResponseEvent::Done],
         }
     });
-    let mut config = sven_sdk::config::Config::default();
-    config.agent.tool_result_token_cap = 50;
     let engine = Engine::builder()
-        .config(config)
+        .config(sven_sdk::config::Config::default())
         .model_provider(Arc::new(provider))
         .tool(Arc::new(Fixed {
             name: "long",
@@ -179,8 +183,8 @@ async fn every_observation_equals_the_tool_message_the_next_request_carried() {
     assert!(!by_id("c_long").is_error());
     assert_eq!(
         by_id("c_long").raw_output(),
-        Some("a line of output\n".repeat(400).as_str()),
-        "the truncated result keeps the tool's own output"
+        None,
+        "a result shown whole has no second copy"
     );
     assert!(by_id("c_fail").is_error());
     assert_eq!(by_id("c_fail").raw_output(), Some("no such file"));
@@ -192,4 +196,35 @@ async fn every_observation_equals_the_tool_message_the_next_request_carried() {
         .resume(serde_json::from_str(&state).expect("the state reads"))
         .expect("it resumes");
     assert_eq!(resumed.trajectory().steps, trajectory.steps);
+}
+
+#[tokio::test]
+async fn a_long_result_reaches_the_model_whole() {
+    let requests: Arc<Mutex<Vec<CompletionRequest>>> = Arc::default();
+    let seen = Arc::clone(&requests);
+    let provider = CallbackProvider::new(move |request| {
+        let mut seen = seen.lock().expect("requests");
+        seen.push(request.clone());
+        match seen.len() {
+            1 => vec![call(0, "c_whole", "whole"), ResponseEvent::Done],
+            _ => vec![ResponseEvent::TextDelta("done".into()), ResponseEvent::Done],
+        }
+    });
+    let engine = Engine::builder()
+        .config(sven_sdk::config::Config::default())
+        .model_provider(Arc::new(provider))
+        .tool(Arc::new(Fixed {
+            name: "whole",
+            capability: ToolCapability::ReadFile,
+        }))
+        .build()
+        .expect("an engine builds");
+    let mut agent = engine.agent("agent");
+    tokio::time::timeout(Duration::from_secs(20), agent.send("go"))
+        .await
+        .expect("the run ends")
+        .expect("an outcome");
+
+    let shown = tool_messages(&requests.lock().expect("requests")[1]);
+    assert_eq!(shown, [("c_whole".to_string(), whole_output())]);
 }

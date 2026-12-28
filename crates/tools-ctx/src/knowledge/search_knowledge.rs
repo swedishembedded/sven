@@ -10,7 +10,7 @@ use sven_workspace::SharedKnowledge;
 use sven_hsm::ToolCapability;
 
 use sven_tool_api::policy::ApprovalPolicy;
-use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolOutput};
+use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
 
 /// Number of context lines shown before and after each match.
 const CONTEXT_LINES: usize = 3;
@@ -64,10 +64,6 @@ impl Tool for SearchKnowledgeTool {
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ReadFile
-    }
-
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::MatchList
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {

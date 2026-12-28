@@ -29,6 +29,6 @@ pub use search::{Bm25Ranker, PreparedRanking, RankedTool, RankingParams, ToolRan
 // ApprovalPolicy, ...}` works without an extra `sven-tool-api` dependency.
 pub use sven_tool_api::mentions::{MentionedTools, MENTION_BUDGET_BYTES};
 pub use sven_tool_api::{
-    ApprovalPolicy, OutputCategory, PermissionRequester, Tool, ToolCall, ToolCapability,
-    ToolDisplay, ToolDisplayRegistry, ToolOutput, ToolOutputPart,
+    ApprovalPolicy, PermissionRequester, Tool, ToolCall, ToolCapability, ToolDisplay,
+    ToolDisplayRegistry, ToolOutput, ToolOutputPart,
 };

@@ -33,7 +33,7 @@ use sven_model::{CompletionRequest, Message, ModelProvider};
 use sven_tool_api::{
     events::ToolEvent,
     policy::ApprovalPolicy,
-    tool::{OutputCategory, Tool, ToolCall, ToolOutput},
+    tool::{Tool, ToolCall, ToolOutput},
 };
 use sven_tools_ctx::{ContextStore, SubQueryRunner};
 use sven_turn::TurnLimits;
@@ -277,10 +277,6 @@ impl Tool for ContextQueryTool {
     /// Sends the content to the model provider.
     fn kernel_capability(&self) -> sven_tool_api::ToolCapability {
         sven_tool_api::ToolCapability::NetworkAccess
-    }
-
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::Generic
     }
 
     fn modes(&self) -> &[AgentMode] {
@@ -568,10 +564,6 @@ impl Tool for ContextReduceTool {
     /// Sends the content to the model provider.
     fn kernel_capability(&self) -> sven_tool_api::ToolCapability {
         sven_tool_api::ToolCapability::NetworkAccess
-    }
-
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::Generic
     }
 
     fn modes(&self) -> &[AgentMode] {

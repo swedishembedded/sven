@@ -940,10 +940,11 @@ teacher.continue_with(RunOptions::new()).await?;
 The fork replays every recorded tool call, in order, through the tools the
 engine offers (held to `tools.disabled` and `tools.only`, as its sessions
 are), into the fresh workspace, and compares each observation with
-the one the transcript recorded (after the same deterministic truncation,
-error marking and repeat note the tool executor applies). It is refused with a
+the one the transcript recorded (after the same error marking and repeat note
+the tool executor applies). It is refused with a
 `ForkError` naming the first disagreement when a replayed observation differs
-(`ResultMismatch`), the workspace it leaves does not hash to the recorded
+(`ResultMismatch`; `RecordedCut` when the recording holds a result that an
+older sven cut to a cap, which cannot be replayed whole), the workspace it leaves does not hash to the recorded
 digest (`WorkspaceMismatch`), the visible transcript does not hash to the
 recorded one (`TranscriptMismatch`), or a recorded call cannot be replayed
 faithfully (`UnknownTool`, `Unreplayable`, unpaired calls). A refused fork

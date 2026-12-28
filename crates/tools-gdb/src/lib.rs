@@ -69,38 +69,3 @@ pub fn register(
             .with_scope(paths),
     );
 }
-
-// ─── OutputCategory contract tests ───────────────────────────────────────────
-//
-// Pins each tool's declared `OutputCategory`: the executor's truncation
-// strategy depends on it, so a silent change would change what the model
-// sees of every oversized result.
-#[cfg(all(test, unix, feature = "mi"))]
-mod output_category_tests {
-    use super::*;
-    use std::sync::Arc;
-    use sven_tool_api::tool::{OutputCategory, Tool};
-    use tokio::sync::Mutex;
-
-    fn gdb_state() -> Arc<Mutex<state::GdbSessionState>> {
-        Arc::new(Mutex::new(state::GdbSessionState::default()))
-    }
-
-    #[test]
-    fn gdb_command_is_headtail() {
-        let t = GdbCommandTool::new(gdb_state(), GdbConfig::default());
-        assert_eq!(t.output_category(), OutputCategory::HeadTail);
-    }
-
-    #[test]
-    fn gdb_wait_stopped_is_headtail() {
-        let t = GdbWaitStoppedTool::new(gdb_state());
-        assert_eq!(t.output_category(), OutputCategory::HeadTail);
-    }
-
-    #[test]
-    fn gdb_interrupt_is_headtail() {
-        let t = GdbInterruptTool::new(gdb_state());
-        assert_eq!(t.output_category(), OutputCategory::HeadTail);
-    }
-}

@@ -315,17 +315,6 @@ agent:
   # (also capped at a quarter of the window).
   compaction_summary_tokens: 10000
 
-  # Maximum tokens allowed for a single tool result before it is
-  # deterministically truncated before entering the session.
-  # Truncation is content-aware:
-  #   shell                         : keeps first 60 + last 40 lines
-  #   grep                          : keeps leading matches
-  #   read_file                     : keeps head + tail lines
-  #   everything else               : hard-truncates at the character limit
-  # A truncation notice is always appended so the model knows more exists.
-  # Set to 0 to disable per-result truncation entirely.
-  tool_result_token_cap: 4000
-
   # A call that repeats an earlier call of the same run and gets the same
   # result carries a note saying so ("unchanged; take a different action").
   # Calls are compared without cosmetic differences: a `description` field,
@@ -818,7 +807,6 @@ Controls the agent's autonomy and defaults.
 | `compaction_threshold` | `0.98` | Fraction of the input budget that triggers compaction |
 | `compaction_output_reserve` | `0.02` | Fraction of the window kept free for the response (reasoning included) when judging the conversation full |
 | `compaction_summary_tokens` | `10000` | Most tokens the compaction notes may take; also capped at a quarter of the window |
-| `tool_result_token_cap` | `4000` | Token cap per tool result before smart truncation; `0` disables |
 | `note_repeated_results` | `true` | Note on the result of a call that repeats an earlier one with the same result |
 | `compaction_overhead_reserve` | `0.0` | Fraction of the input budget set aside for what the token count does not see |
 | `system_prompt` | - | System prompt override (leave unset to use built-in) |
@@ -947,24 +935,23 @@ thinking and produces no answer, sven reports the tokens used, compacts the
 conversation, and asks again once. The reasoning of the failed attempt is not
 resent.
 
-**Smart tool-result truncation** - Before any tool result enters the session,
-`tool_result_token_cap` is applied. Truncation is content-aware:
-shell output keeps the head and tail; grep output keeps leading matches;
-file content keeps head and tail. A notice is always appended so the model
-can retrieve more with a targeted follow-up call.
+**Tool results are never cut** - A tool's result reaches the model whole. A
+tool that has to bound its own answer (`shell`, a paged read, a capped list)
+says so in the answer: that it is part, how much is missing and the exact
+next call that gives the rest.
 
-The keys `compaction_keep_recent` and `compaction_strategy` no longer do
-anything (a compaction summarises the whole conversation, with one prompt).
-They are still accepted and reported at start-up as ignored.
+The keys `compaction_keep_recent`, `compaction_strategy` and
+`tool_result_token_cap` no longer do anything (a compaction summarises the
+whole conversation, with one prompt; a result is not cut to a cap). They are
+still accepted and reported at start-up as ignored.
 
 ##### CI / long-running workflow tuning
 
-For CI pipelines with many tool calls and large file outputs:
+For CI pipelines with many tool calls and large file outputs, compact earlier:
 
 ```yaml
 agent:
   compaction_threshold: 0.80
-  tool_result_token_cap: 2000   # tighter cap for CI workloads
 ```
 
 For interactive sessions where you want more detail kept in the notes:
@@ -972,7 +959,6 @@ For interactive sessions where you want more detail kept in the notes:
 ```yaml
 agent:
   compaction_summary_tokens: 16000
-  tool_result_token_cap: 6000
 ```
 
 #### Thinking-loop watchdog
@@ -1517,7 +1503,7 @@ and resources. Each server is identified by its key in the map (e.g. `atlassian`
 | `env` | Environment variables for stdio servers; values accept `${VAR}` and `${VAR:-default}` |
 | `oauth` | OAuth 2.0 config for HTTP servers that require authentication |
 | `timeout_secs` | Longest a single call to the server may take, in seconds (default: `30`, also for `0`). It bounds the whole call - connecting, the response and, for HTTP, the response body - so a tool that needs longer needs a larger value. A call that exceeds it fails with an error naming the method |
-| `max_answer_mb` | Longest one answer of the server may be, in MiB, over either transport (default: `128`, also for `0`). An answer is in memory whole while it is read. A longer one fails its call at once with an error that names the limit, and the connection goes on. The answer reaches the conversation's journal whole; the model is shown it cut to `agent.tool_result_token_cap` like every other result |
+| `max_answer_mb` | Longest one answer of the server may be, in MiB, over either transport (default: `128`, also for `0`). An answer is in memory whole while it is read. A longer one fails its call at once with an error that names the limit, and the connection goes on. The answer reaches the conversation's journal and the model whole |
 | `tools` | What sven may do with each of the server's tools without asking: `allow`, `ask` or `deny`, by tool name, `"*"` for every tool not named; a tool in neither asks, and one the server marks destructive asks under `"*": allow` unless named ([MCP](mcp.md#tools-and-prompts)) |
 
 A server's tools are named `<server>-<tool>` (server `github`, tool

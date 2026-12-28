@@ -27,7 +27,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use sven_hsm::ToolCapability;
 use sven_tool_api::policy::ApprovalPolicy;
-use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolOutput};
+use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
 use sven_vocab::AgentMode;
 
 /// The profile's identifier, `<name>/<version>`, recorded in a trajectory's
@@ -161,9 +161,6 @@ impl Tool for CompactTool {
     }
     fn modes(&self) -> &[AgentMode] {
         self.inner.modes()
-    }
-    fn output_category(&self) -> OutputCategory {
-        self.inner.output_category()
     }
     fn is_mcp(&self) -> bool {
         self.inner.is_mcp()

@@ -267,9 +267,10 @@ output before sven gets it attaches the cut to its result
 the `tool_result` keeps it. `shell` shows part of a long output, but the
 journal keeps all of it, so its `cut` says only what the disk had no room for
 ([below](#the-whole-output-of-a-command)); `read_file` attaches the version of the file it read, even when it
-shows only part of it (the rest is in that version of the file). The
-history's own cap (`tool_result_token_cap`) is not a gap: `output` is the
-tool's whole output and `shown` what the model was given of it. A delegated
+shows only part of it (the rest is in that version of the file). A
+tool result is never cut on its way to the model: `output` is the tool's
+whole output and `shown` what the model was given of it (the same, apart
+from the `error: ` frame of a failure). A delegated
 agent's results are kept as its updates carry them.
 
 ## The whole output of a command

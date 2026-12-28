@@ -265,7 +265,6 @@ pub(crate) fn compose(
                 parts.conv_store,
             )
             .with_no_tools(parts.no_tools)
-            .with_tool_result_token_cap(parts.config.agent.tool_result_token_cap)
             .with_repeat_notes(parts.config.agent.note_repeated_results)
             .with_tool_timeout(tool_watchdog(parts.config.tools.max_timeout_secs))
             .with_chunk_session(chunk_session)

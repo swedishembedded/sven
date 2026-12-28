@@ -12,22 +12,3 @@ pub mod shell;
 pub use gate::{GateCommandTool, TrajectoryHook};
 pub use search_path::inherited_dirs as search_path_dirs;
 pub use shell::{JobsTool, ShellTool, LAUNCHER_WITH_CONFINEMENT};
-
-// ─── OutputCategory contract tests ───────────────────────────────────────────
-//
-// Pins each tool's declared `OutputCategory`: the executor's truncation
-// strategy depends on it, so a silent change would change what the model
-// sees of every oversized result.
-#[cfg(test)]
-mod output_category_tests {
-    use sven_tool_api::tool::{OutputCategory, Tool};
-
-    #[test]
-    fn shell_tool_is_bounded() {
-        let t = super::ShellTool {
-            timeout_secs: 30,
-            ..Default::default()
-        };
-        assert_eq!(t.output_category(), OutputCategory::Bounded);
-    }
-}

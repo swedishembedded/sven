@@ -15,7 +15,7 @@ use sven_vocab::AgentMode;
 use sven_hsm::ToolCapability;
 
 use sven_tool_api::policy::ApprovalPolicy;
-use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolOutput};
+use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
 
 use super::state::GdbSessionState;
 
@@ -80,9 +80,6 @@ impl Tool for GdbInterruptTool {
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ExecuteShell
-    }
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::HeadTail
     }
 
     fn modes(&self) -> &[AgentMode] {

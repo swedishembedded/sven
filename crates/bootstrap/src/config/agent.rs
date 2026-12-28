@@ -59,9 +59,6 @@ fn default_compaction_summary_tokens() -> u32 {
 fn default_note_repeated_results() -> bool {
     true
 }
-fn default_tool_result_token_cap() -> usize {
-    4000
-}
 fn default_compaction_overhead_reserve() -> f32 {
     0.0
 }
@@ -80,6 +77,8 @@ fn default_compaction_output_reserve() -> f32 {
         "a compaction now summarises the whole conversation; remove the key",
     "compaction_strategy":
         "a compaction now asks for one set of notes on the whole conversation; remove the key",
+    "tool_result_token_cap":
+        "a tool's result reaches the model whole, so there is no cap to set; remove the key",
 }))]
 pub struct AgentConfig {
     /// Default mode when none is specified on the CLI
@@ -125,21 +124,6 @@ pub struct AgentConfig {
     /// leaves less room before the next compaction.
     #[serde(default = "default_compaction_summary_tokens")]
     pub compaction_summary_tokens: u32,
-    /// Maximum tokens allowed for a single tool result before it is
-    /// deterministically truncated before entering the session, applied by
-    /// `ToolExecutor` on the way into the conversation store (`sven_machines::
-    /// smart_truncate`; category comes from the tool's own
-    /// `Tool::output_category()`).
-    ///
-    /// Truncation is content-aware: shell output keeps head+tail lines, grep
-    /// keeps leading matches, read_file keeps head+tail lines.  A value of
-    /// 0 disables per-result truncation entirely.
-    ///
-    /// Only affects what's stored for the model's next turn - the full,
-    /// untruncated output still reaches `UiEvent::ToolFinished` (TUI
-    /// display) and the audit trail.
-    #[serde(default = "default_tool_result_token_cap")]
-    pub tool_result_token_cap: usize,
     /// Append a note to the result of a tool call that repeats an earlier
     /// call of the same run and gets the same result, telling the model the
     /// result is unchanged and that it must take a different action. Calls
@@ -372,7 +356,6 @@ impl Default for AgentConfig {
             drop_context_blocks: Vec::new(),
             compaction_threshold: default_compaction_threshold(),
             compaction_summary_tokens: default_compaction_summary_tokens(),
-            tool_result_token_cap: default_tool_result_token_cap(),
             note_repeated_results: default_note_repeated_results(),
             compaction_overhead_reserve: default_compaction_overhead_reserve(),
             compaction_output_reserve: default_compaction_output_reserve(),
@@ -517,9 +500,9 @@ mod tests {
     }
 
     #[test]
-    fn the_retired_compaction_keys_still_load_and_are_reported_as_ignored() {
+    fn the_retired_keys_still_load_and_are_reported_as_ignored() {
         let section = "compaction_keep_recent: 6\ncompaction_strategy: narrative\n\
-                       compaction_summary_tokens: 5000\n";
+                       tool_result_token_cap: 4000\ncompaction_summary_tokens: 5000\n";
         let agent: AgentConfig = serde_yaml::from_str(section).unwrap();
         assert_eq!(agent.compaction_summary_tokens, 5000);
         let document = sven_config::ConfigDocument::from_yaml(&format!(
@@ -531,7 +514,7 @@ mod tests {
         ))
         .unwrap();
         let warnings = document.unknown_keys(&sven_config::Schema::of::<super::super::Config>());
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
         assert!(
             warnings.iter().all(|w| w.contains("is ignored")),
             "{warnings:?}"

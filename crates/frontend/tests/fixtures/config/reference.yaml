@@ -141,17 +141,6 @@ agent:
   # "narrative": uses a free-form summarisation prompt.
   compaction_strategy: structured
 
-  # Maximum tokens allowed for a single tool result before it is
-  # deterministically truncated before entering the session.
-  # Truncation is content-aware:
-  #   shell                         : keeps first 60 + last 40 lines
-  #   grep                          : keeps leading matches
-  #   read_file                     : keeps head + tail lines
-  #   everything else               : hard-truncates at the character limit
-  # A truncation notice is always appended so the model knows more exists.
-  # Set to 0 to disable per-result truncation entirely.
-  tool_result_token_cap: 4000
-
   # Fraction of the context window reserved for tool schemas, the dynamic
   # context block (git / CI info), and measurement error in the token
   # approximation. Reduces the effective compaction trigger threshold.

@@ -11,7 +11,7 @@ use sven_hsm::ToolCapability;
 
 use sven_tool_api::grep_match::{read_schema, ReadArgs};
 use sven_tool_api::policy::ApprovalPolicy;
-use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolOutput};
+use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
 
 use super::store::OutputBufferStore;
 
@@ -57,10 +57,6 @@ impl Tool for BufReadTool {
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ReadFile
-    }
-
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::FileContent
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {

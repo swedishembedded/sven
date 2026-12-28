@@ -57,6 +57,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- **BREAKING:** a tool's result reaches the model whole. sven cut every result to `agent.tool_result_token_cap` tokens
+  (default 4000) by the shape of the tool's output, which dropped facts a tool had reported as complete: the tail of an
+  answer from a connected MCP server, the second half of a `read_file` page. That second cut is gone, with the public API
+  that served it: `sven_turn::smart_truncate`, `sven_sdk::tool::OutputCategory` and `Tool::output_category`, which every
+  `Tool` implementation may delete. The key `tool_result_token_cap` is still accepted and reported at start-up as
+  ignored. A recording made by an older sven that holds a cut result cannot be forked: `Engine::fork` refuses it with the
+  new `ForkError::RecordedCut`, which says why, instead of an unexplained `ResultMismatch`.
 - The system prompt says that the tool `t` of the connected server `s` is `s-t`, and a call by the server's own name is
   answered with the name to call. A model that followed a server's guidance word by word was told only that the tool is
   not enabled.

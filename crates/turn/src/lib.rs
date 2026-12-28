@@ -45,7 +45,7 @@ pub mod stream_turn;
 mod thinking_budget;
 mod turn_decoding;
 
-pub use compact::{emergency_compact, smart_truncate, todo_block};
+pub use compact::{emergency_compact, todo_block};
 pub use fork::{
     apply_summary, estimate_tokens, plan_fork, ForkPlan, COMPACTION_PROMPT, FORK_MARGIN_TOKENS,
 };

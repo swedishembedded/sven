@@ -74,14 +74,6 @@ pub struct ToolExecutor {
     /// told about tools it was never offered, but this guarantees no tool
     /// runs even if one is invoked anyway (a malformed/adversarial response).
     no_tools: bool,
-    /// Maximum tokens for a single tool result before it is deterministically
-    /// truncated on the way into the conversation store (see
-    /// `sven_turn::smart_truncate`; category comes from
-    /// `ToolRegistry::output_category`). `0` disables truncation. Mirrors
-    /// `AgentConfig::tool_result_token_cap`; only affects what's stored for
-    /// the model's next turn - `UiEvent::ToolFinished`/`Event::ToolSucceeded`
-    /// still carry the full, untruncated output for human/audit visibility.
-    tool_result_token_cap: usize,
     /// Wall-clock backstop for a single tool invocation.
     ///
     /// Nothing else bounds one: the machine advances only when the spawned
@@ -121,7 +113,6 @@ impl ToolExecutor {
             call_id_to_thread: Arc::new(Mutex::new(HashMap::new())),
             store: Arc::new(Mutex::new(ThreadStore::new())),
             no_tools: false,
-            tool_result_token_cap: 0,
             tool_timeout: DEFAULT_TOOL_TIMEOUT,
             cancel: CancelScope::new(),
             reconcile_capability: false,
@@ -165,15 +156,6 @@ impl ToolExecutor {
     #[must_use]
     pub fn with_no_tools(mut self, no_tools: bool) -> Self {
         self.no_tools = no_tools;
-        self
-    }
-
-    /// Deterministically truncate tool results over `cap` tokens before they
-    /// enter the conversation store (`0` disables truncation). See
-    /// `sven_turn::smart_truncate`.
-    #[must_use]
-    pub fn with_tool_result_token_cap(mut self, cap: usize) -> Self {
-        self.tool_result_token_cap = cap;
         self
     }
 
@@ -222,7 +204,6 @@ impl ToolExecutor {
             call_id_to_thread,
             store,
             no_tools: false,
-            tool_result_token_cap: 0,
             tool_timeout: DEFAULT_TOOL_TIMEOUT,
             cancel: CancelScope::new(),
             reconcile_capability: false,
@@ -369,7 +350,6 @@ impl EffectExecutor for ToolExecutor {
         let store = Arc::clone(&self.store);
         let sink = sink.clone();
         let obs = obs.clone();
-        let tool_result_token_cap = self.tool_result_token_cap;
         // A tool that declares a longer bound for its own work gets it; the
         // watchdog still ends one that runs past that.
         let tool_timeout = self
@@ -429,8 +409,7 @@ impl EffectExecutor for ToolExecutor {
             // turn goes on.
             let call_scope = cancel.call(&tool_call.id);
             let output = {
-                // Shadowed inside this block only; the outer `registry` is
-                // still used below for `output_category`.
+                // Shadowed inside this block only.
                 let registry = Arc::clone(&registry);
                 let call = tool_call.clone();
                 // The calls the tool runs on someone's behalf (a sub-agent's)
@@ -553,17 +532,12 @@ impl EffectExecutor for ToolExecutor {
                 }
             }
 
-            // Append to conversation thread if a mapping exists. Truncated
-            // deterministically and content-aware (`sven_turn::smart_truncate`,
-            // category from the tool's own declaration) so the stored history
-            // never carries an oversized single result into every future turn
-            // - unlike UiEvent::ToolFinished/Event::ToolSucceeded above, which
-            // always carry the full output for human/audit visibility.
+            // Append to conversation thread if a mapping exists. The model is
+            // shown the tool's whole output (a tool that has to bound its
+            // answer says so itself, with the call that gives the rest).
             if let Some((tid, orig)) = mapping {
-                let category = registry.output_category(&name);
-                let truncated =
-                    sven_turn::smart_truncate(&output.content, category, tool_result_token_cap);
-                let mut stored = sven_vocab::tool_result_history_text(truncated, output.is_error);
+                let mut stored =
+                    sven_vocab::tool_result_history_text(output.content.clone(), output.is_error);
                 if let Some(chunks) = &chunks {
                     chunks.record_result(&name, &tool_call.args, &stored);
                 }
@@ -710,7 +684,7 @@ fn sized_for_model(output: ToolOutput) -> ToolOutput {
     output
 }
 
-/// The history message of a tool result: its (truncated) text, followed by
+/// The history message of a tool result: its text, followed by
 /// the images and audio the tool returned, so a model that accepts them sees
 /// them. Which of them a given model is sent is decided per turn
 /// (`sven_model::sanitize`), not here.
@@ -967,12 +941,10 @@ mod tests {
         );
     }
 
-    // ── tool_result_token_cap / smart_truncate wiring ─────────────────────────
+    // ── a large result is stored whole ─────────────────────────────────────────
 
-    /// A registered tool that always returns a large, fixed-category output
-    /// so truncation behavior can be observed deterministically.
+    /// A registered tool that always returns a large output.
     struct BigOutputTool {
-        category: sven_tool_api::OutputCategory,
         is_error: bool,
     }
 
@@ -992,9 +964,6 @@ mod tests {
         }
         fn default_policy(&self) -> sven_tool_api::ApprovalPolicy {
             sven_tool_api::ApprovalPolicy::Auto
-        }
-        fn output_category(&self) -> sven_tool_api::OutputCategory {
-            self.category
         }
         async fn execute(&self, call: &sven_tool_api::ToolCall) -> sven_tool_api::ToolOutput {
             // 100 numbered lines, comfortably over any small token cap.
@@ -1160,7 +1129,7 @@ mod tests {
     /// and a pre-registered call_id -> thread mapping, then returns exactly
     /// what was appended to the conversation thread - unlike
     /// `run_tool_effect`, which only reports the event kind, this is what's
-    /// needed to assert on the *content* truncation produces.
+    /// needed to assert on the *content* the model is shown.
     async fn run_tool_effect_and_get_stored_content(
         exec: &mut ToolExecutor,
         store: Arc<Mutex<crate::thread_store::ThreadStore>>,
@@ -1222,10 +1191,7 @@ mod tests {
     async fn two_identical_calls(repeat_notes: bool) -> (String, String) {
         use sven_model::{FunctionCall, Message, MessageContent, Role};
         let mut registry = ToolRegistry::new();
-        registry.register(BigOutputTool {
-            category: sven_tool_api::OutputCategory::Generic,
-            is_error: false,
-        });
+        registry.register(BigOutputTool { is_error: false });
         let store = Arc::new(Mutex::new(crate::thread_store::ThreadStore::new()));
         let mut exec =
             ToolExecutor::unrestricted(Arc::new(registry)).with_repeat_notes(repeat_notes);
@@ -1290,14 +1256,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tool_result_token_cap_zero_disables_truncation() {
+    async fn a_large_output_is_stored_whole() {
         let mut registry = ToolRegistry::new();
-        registry.register(BigOutputTool {
-            category: sven_tool_api::OutputCategory::Generic,
-            is_error: false,
-        });
+        registry.register(BigOutputTool { is_error: false });
         let store = Arc::new(Mutex::new(crate::thread_store::ThreadStore::new()));
-        let mut exec = ToolExecutor::unrestricted(Arc::new(registry)); // cap defaults to 0
+        let mut exec = ToolExecutor::unrestricted(Arc::new(registry));
 
         let content = run_tool_effect_and_get_stored_content(
             &mut exec,
@@ -1307,104 +1270,19 @@ mod tests {
             "big",
         )
         .await;
-        assert!(
-            content.contains("line 99"),
-            "the full output must be stored untruncated"
-        );
+        assert!(content.contains("line 99"), "the full output is stored");
         assert!(
             !content.contains("omitted"),
-            "no truncation notice when the cap is 0: {content}"
+            "nothing is cut, so nothing says so: {content}"
         );
     }
 
     #[tokio::test]
-    async fn tool_result_token_cap_truncates_large_output() {
+    async fn a_large_error_is_stored_whole_after_its_prefix() {
         let mut registry = ToolRegistry::new();
-        registry.register(BigOutputTool {
-            category: sven_tool_api::OutputCategory::Generic,
-            is_error: false,
-        });
+        registry.register(BigOutputTool { is_error: true });
         let store = Arc::new(Mutex::new(crate::thread_store::ThreadStore::new()));
-        let mut exec =
-            ToolExecutor::unrestricted(Arc::new(registry)).with_tool_result_token_cap(10);
-
-        let content = run_tool_effect_and_get_stored_content(
-            &mut exec,
-            store,
-            "t1",
-            ToolCallId::new(),
-            "big",
-        )
-        .await;
-        assert!(
-            content.contains("omitted"),
-            "a truncation notice must be present: {content}"
-        );
-        assert!(
-            !content.contains("line 99"),
-            "the tail of a 100-line Generic-category output must be cut, not kept: {content}"
-        );
-    }
-
-    #[tokio::test]
-    async fn tool_result_token_cap_respects_output_category() {
-        // HeadTail keeps both ends; Generic hard-cuts from the start only.
-        // Same content, same cap, different category -> different result,
-        // proving the category actually reaches smart_truncate.
-        let store = Arc::new(Mutex::new(crate::thread_store::ThreadStore::new()));
-
-        let mut generic_registry = ToolRegistry::new();
-        generic_registry.register(BigOutputTool {
-            category: sven_tool_api::OutputCategory::Generic,
-            is_error: false,
-        });
-        let mut generic_exec =
-            ToolExecutor::unrestricted(Arc::new(generic_registry)).with_tool_result_token_cap(30);
-        let generic_content = run_tool_effect_and_get_stored_content(
-            &mut generic_exec,
-            Arc::clone(&store),
-            "t-generic",
-            ToolCallId::new(),
-            "big",
-        )
-        .await;
-
-        let mut headtail_registry = ToolRegistry::new();
-        headtail_registry.register(BigOutputTool {
-            category: sven_tool_api::OutputCategory::HeadTail,
-            is_error: false,
-        });
-        let mut headtail_exec =
-            ToolExecutor::unrestricted(Arc::new(headtail_registry)).with_tool_result_token_cap(30);
-        let headtail_content = run_tool_effect_and_get_stored_content(
-            &mut headtail_exec,
-            store,
-            "t-headtail",
-            ToolCallId::new(),
-            "big",
-        )
-        .await;
-
-        assert!(
-            !generic_content.contains("line 99"),
-            "Generic must not keep the tail: {generic_content}"
-        );
-        assert!(
-            headtail_content.contains("line 99"),
-            "HeadTail must keep the tail: {headtail_content}"
-        );
-    }
-
-    #[tokio::test]
-    async fn tool_result_token_cap_applies_to_error_output_too() {
-        let mut registry = ToolRegistry::new();
-        registry.register(BigOutputTool {
-            category: sven_tool_api::OutputCategory::Generic,
-            is_error: true,
-        });
-        let store = Arc::new(Mutex::new(crate::thread_store::ThreadStore::new()));
-        let mut exec =
-            ToolExecutor::unrestricted(Arc::new(registry)).with_tool_result_token_cap(10);
+        let mut exec = ToolExecutor::unrestricted(Arc::new(registry));
 
         let content = run_tool_effect_and_get_stored_content(
             &mut exec,
@@ -1419,8 +1297,8 @@ mod tests {
             "error prefix must be preserved: {content}"
         );
         assert!(
-            content.contains("omitted"),
-            "error output must also be truncated: {content}"
+            content.contains("line 99"),
+            "error output is whole too: {content}"
         );
     }
 }

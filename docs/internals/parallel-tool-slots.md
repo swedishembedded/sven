@@ -98,10 +98,8 @@ When a task finishes, `ToolExecutor`:
 
 1. Emits `UiEvent::ToolCallFinished` with the full, untruncated output.
 2. Appends the result to the call's thread under the id the model assigned,
-   truncated by `sven_turn::smart_truncate` according to the tool's
-   `OutputCategory` to `agent.tool_result_token_cap` tokens (default 4000, 0
-   disables; see
-   [prompt-compaction.md](prompt-compaction.md#layer-3---smart-tool-result-truncation)).
+   whole (see
+   [prompt-compaction.md](prompt-compaction.md#layer-3---tool-results-are-shown-whole)).
    An error result is stored with an `error: ` prefix.
 3. Posts `Event::ToolSucceeded` or `Event::ToolFailed` to the machine. On
    success it first posts `ToolsActivated` and `InstructionsActivated` when the

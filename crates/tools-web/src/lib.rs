@@ -24,37 +24,3 @@ pub use http_request::HttpRequestTool;
 pub use read_lints::ReadLintsTool;
 pub use web_fetch::WebFetchTool;
 pub use web_search::{SearchBackend, SvenEndpoint, WebSearchTool};
-
-// ─── OutputCategory contract tests ───────────────────────────────────────────
-//
-// Pins each tool's declared `OutputCategory`: the executor's truncation
-// strategy depends on it, so a silent change would change what the model
-// sees of every oversized result.
-#[cfg(test)]
-mod output_category_tests {
-    use sven_tool_api::tool::{OutputCategory, Tool};
-
-    #[test]
-    fn grep_tool_is_matchlist() {
-        let t = super::GrepTool::default();
-        assert_eq!(t.output_category(), OutputCategory::MatchList);
-    }
-
-    #[test]
-    fn read_lints_is_matchlist() {
-        let t = super::ReadLintsTool;
-        assert_eq!(t.output_category(), OutputCategory::MatchList);
-    }
-
-    #[test]
-    fn web_fetch_is_generic() {
-        let t = super::WebFetchTool::default();
-        assert_eq!(t.output_category(), OutputCategory::Generic);
-    }
-
-    #[test]
-    fn web_search_is_generic() {
-        let t = super::WebSearchTool::brave(None);
-        assert_eq!(t.output_category(), OutputCategory::Generic);
-    }
-}

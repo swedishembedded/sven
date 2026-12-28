@@ -34,7 +34,6 @@ agent:
   drop_context_blocks: [git]
   compaction_threshold: 0.5
   compaction_summary_tokens: 500
-  tool_result_token_cap: 100
   note_repeated_results: false
   compaction_overhead_reserve: 0.1
   compaction_output_reserve: 0.1

@@ -206,6 +206,35 @@ async fn a_fork_is_refused_when_a_replayed_observation_differs_from_the_recorded
 }
 
 #[tokio::test]
+async fn a_recording_that_holds_a_result_cut_by_an_older_sven_is_refused_with_that_reason() {
+    // Older versions cut long results to a cap and recorded the cut text.
+    // Results are whole now, so the replay cannot reproduce it: say so,
+    // rather than report an unexplained difference.
+    let tree = tempfile::tempdir().expect("a tree");
+    let long: String = (0..2000).map(|n| format!("line {n}\n")).collect();
+    base(tree.path(), &long);
+    let (mut transcript, _) = student_run(tree.path()).await;
+    for turn in &mut transcript {
+        if let Turn::ToolResult { text, .. } = turn {
+            *text = "line 0\n[... 1990 lines omitted (16000 bytes); \
+                     use read_file with offset/limit to see more ...]\nline 1999"
+                .to_string();
+        }
+    }
+    let recorded = RecordedState::of(&transcript, tree.path()).expect("the recording is made");
+
+    let teacher = Arc::new(ScriptedMockProvider::new(vec![says("unused")]));
+    let refused = engine(tree.path(), teacher)
+        .fork(&Fork::new(transcript, tree.path(), recorded))
+        .await;
+    match refused {
+        Err(ForkError::RecordedCut { call_id, .. }) => assert_eq!(call_id, "c1"),
+        Err(other) => panic!("refused for another reason: {other}"),
+        Ok(_) => panic!("a cut recording was admitted"),
+    }
+}
+
+#[tokio::test]
 async fn a_fork_is_refused_when_the_replayed_workspace_is_not_the_recorded_one() {
     let student_tree = tempfile::tempdir().expect("a student tree");
     base(student_tree.path(), "alpha");

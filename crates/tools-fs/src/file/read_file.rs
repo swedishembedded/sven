@@ -9,7 +9,7 @@ use sven_hsm::ToolCapability;
 use sha2::{Digest, Sha256};
 use sven_tool_api::params::{opt_u64, require_str};
 use sven_tool_api::policy::ApprovalPolicy;
-use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolDisplay, ToolOutput};
+use sven_tool_api::tool::{Tool, ToolCall, ToolDisplay, ToolOutput};
 use sven_tool_api::{OpenError, OpenMode, PathScope};
 use sven_vocab::FileVersion;
 
@@ -95,9 +95,6 @@ impl Tool for ReadFileTool {
 
     fn default_policy(&self) -> ApprovalPolicy {
         ApprovalPolicy::Auto
-    }
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::FileContent
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ReadFile

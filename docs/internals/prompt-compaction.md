@@ -66,7 +66,7 @@ stream_turn()                 ← model call
   │            → warn with the tokens used, compact, ask again once
   ▼
 ToolExecutor (per tool call, concurrently)
-  └─ smart_truncate()         ← cap each result before it enters the thread
+  └─ the result enters the thread whole
 ```
 
 ---
@@ -228,53 +228,23 @@ provider and the model, instead of sending a request the server would reject.
 
 ---
 
-## Layer 3 - Smart tool-result truncation
+## Layer 3 - Tool results are shown whole
 
-Large tool outputs are the primary cause of sudden context spikes. Before a
-tool result is appended to the conversation thread, `ToolExecutor` passes it
-through `sven_turn::smart_truncate`, which applies a content-aware extraction
-based on the tool's declared `OutputCategory`. The untruncated output still
-reaches `UiEvent::ToolCallFinished` and the audit trail.
+sven never cuts a tool result on its way to the model. An earlier version
+cut every result to `agent.tool_result_token_cap` tokens by the shape of the
+tool's output; that second cut dropped facts a tool had reported as complete
+(the tail of an MCP answer, the second half of a `read_file` page), and a
+cut that the tool did not make itself is unexpected behaviour. It is gone:
+`ToolExecutor` appends the tool's own text, and the untruncated output
+reaches `UiEvent::ToolCallFinished`, the journal and the audit trail as
+before.
 
-### OutputCategory
-
-Each tool in the `Tool` trait declares its output category via
-`fn output_category(&self) -> OutputCategory`. The default is `Generic`.
-The executor dispatches on the category - it never references tool names
-directly.
-
-| Category | Tools | Strategy |
-|---|---|---|
-| `HeadTail` | `shell`, `gdb` | Keep first 60 + last 40 lines; both the command preamble and the final result remain visible |
-| `MatchList` | `grep`, `read_lints`, `memory`, knowledge and context search | Keep leading matches only; later matches are less relevant |
-| `FileContent` | `read_file`, context and buffer reads | Balanced head + tail split; preserves imports/declarations and the most recent changes |
-| `Generic` | all others | Hard-truncate at the nearest line boundary |
-
-Every truncated result carries an explicit notice saying what was omitted,
-for example:
-
-```
-[... 42 lines / 18340 bytes omitted ...]                                            (HeadTail)
-[... 42 more matches omitted (18340 bytes); use a more specific pattern to see them ...]
-[... 42 lines omitted (18340 bytes); use read_file with offset/limit to see more ...]
-[... 18340 bytes omitted; content truncated to fit context budget ...]              (Generic)
-```
-
-The token cap is controlled by `tool_result_token_cap` (default 4000 tokens;
-`0` disables truncation). The cap uses the same `chars / 4` approximation as
-`approx_tokens`, so a token-dense code file might be allowed slightly more
-than 4000 tokens after truncation; the budget check before the next model
-call catches any remaining excess.
-
-### Why separation of concerns matters here
-
-By putting `output_category()` on the `Tool` trait rather than in
-`compact.rs`, sven keeps crates independent:
-
-- Each tool crate owns *what shape* each tool's output has.
-- `sven-turn` owns *how to truncate* each shape; `sven-executors` applies it.
-- Adding a new tool never requires editing either. The tool just overrides
-  `output_category()`.
+What is left is the tool's own bound, where it has one. A tool that bounds its
+answer must say, in the answer, that it is part, how much is missing and the
+exact next call that gives the rest (an `offset`, a page, the path of a full
+log); `shell` is the one tool that shortens its output, and teaches the model
+to pipe long commands through `grep`, `head` or `tail`. What the model can
+ask for stays bounded by the context window, which Layers 1 and 2 guard.
 
 ---
 
@@ -342,17 +312,15 @@ files that are read).
 | `compaction_output_reserve` | `0.02` | Fraction of the window kept free for the response, reasoning included |
 | `compaction_summary_tokens` | `10000` | Most tokens the notes may take (also at most a quarter of the window) |
 | `compaction_overhead_reserve` | `0.0` | Fraction of the input budget set aside for what the token count does not see |
-| `tool_result_token_cap` | `4000` | Per-result token ceiling before truncation (`0` disables) |
 
-`compaction_keep_recent` and `compaction_strategy` are retired: they are
-accepted and reported as ignored.
+`compaction_keep_recent`, `compaction_strategy` and `tool_result_token_cap` are
+retired: they are accepted and reported as ignored.
 
 ### Tuning for CI / long-running workflows
 
 ```yaml
 agent:
   compaction_threshold: 0.75       # fire earlier, more margin
-  tool_result_token_cap: 2000      # tighter cap if build logs are large
 ```
 
 ### Tuning for interactive sessions
@@ -360,7 +328,6 @@ agent:
 ```yaml
 agent:
   compaction_summary_tokens: 16000 # more detail in the notes
-  tool_result_token_cap: 8000      # more context per file read
 ```
 
 ---

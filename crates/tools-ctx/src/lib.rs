@@ -25,29 +25,3 @@ pub use context::{
 };
 pub use knowledge::{ListKnowledgeTool, SearchKnowledgeTool};
 pub use memory::{MemoryConfig, MemoryTool};
-
-// ─── OutputCategory contract tests ───────────────────────────────────────────
-//
-// Pins each tool's declared `OutputCategory`: the executor's truncation
-// strategy depends on it, so a silent change would change what the model
-// sees of every oversized result.
-#[cfg(test)]
-mod output_category_tests {
-    use sven_tool_api::tool::{OutputCategory, Tool};
-
-    #[test]
-    fn list_knowledge_is_matchlist() {
-        let t = super::ListKnowledgeTool {
-            knowledge: sven_workspace::SharedKnowledge::empty(),
-        };
-        assert_eq!(t.output_category(), OutputCategory::MatchList);
-    }
-
-    #[test]
-    fn search_knowledge_is_matchlist() {
-        let t = super::SearchKnowledgeTool {
-            knowledge: sven_workspace::SharedKnowledge::empty(),
-        };
-        assert_eq!(t.output_category(), OutputCategory::MatchList);
-    }
-}

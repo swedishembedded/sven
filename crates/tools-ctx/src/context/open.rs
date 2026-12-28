@@ -10,7 +10,7 @@ use tokio::sync::Mutex;
 use sven_hsm::ToolCapability;
 
 use sven_tool_api::policy::ApprovalPolicy;
-use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolOutput};
+use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
 use sven_tool_api::PathScope;
 
 use super::store::ContextStore;
@@ -94,10 +94,6 @@ impl Tool for ContextOpenTool {
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ReadFile
-    }
-
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::Generic
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {

@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Shared tool-call vocabulary.
 //!
-//! [`ToolCall`], [`ToolOutput`]/[`ToolOutputPart`], [`ToolSchema`], and
-//! [`OutputCategory`] are pure data types with no behavior - no execution,
+//! [`ToolCall`], [`ToolOutput`]/[`ToolOutputPart`] and [`ToolSchema`]
+//! are pure data types with no behavior - no execution,
 //! no registry, no permission policy. They exist here, below
 //! `sven-tool-api`, so that crates which only need to *name* a tool call or
 //! its result (a wire protocol, a control protocol) don't have to depend on
@@ -442,39 +442,6 @@ mod tool_output_tests {
                 .is_none()
         );
     }
-}
-
-/// Describes the shape of a tool's text output for context-aware truncation.
-///
-/// When a tool result exceeds the configured token cap, the tool executor
-/// (`sven-executors`) uses this category to pick the right extraction
-/// strategy.  Each tool declares its own category; the executor never
-/// hard-codes tool names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum OutputCategory {
-    /// Terminal / process output: keep the first 60 + last 40 lines so both
-    /// the command preamble and the final result are visible.
-    /// Suitable for: shell, run_terminal_command, gdb commands.
-    HeadTail,
-    /// Ordered match list: keep the leading matches so the model sees the
-    /// highest-relevance results first.
-    /// Suitable for: grep, search_codebase, read_lints.
-    MatchList,
-    /// File content: keep a head and tail window with a separator so the
-    /// model sees both the top of the file (imports, declarations) and the
-    /// end (recent changes).
-    /// Suitable for: read_file, fs read operations.
-    FileContent,
-    /// Output the tool already bounded itself and ended with a footer that
-    /// the model needs (a handle to the full output, an exit code). The
-    /// footer is the final block, after the last blank line; global
-    /// truncation, when it still applies, cuts the body and keeps the footer.
-    /// Suitable for: shell.
-    Bounded,
-    /// Generic text: hard-truncate at the character boundary.
-    /// Used for all tools that do not fit the categories above.
-    #[default]
-    Generic,
 }
 
 /// A tool schema - mirrors `sven_model::ToolSchema` but keeps this crate

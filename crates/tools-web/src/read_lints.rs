@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use sven_hsm::ToolCapability;
 
 use sven_tool_api::policy::ApprovalPolicy;
-use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolDisplay, ToolOutput};
+use sven_tool_api::tool::{Tool, ToolCall, ToolDisplay, ToolOutput};
 
 pub struct ReadLintsTool;
 
@@ -49,9 +49,6 @@ impl Tool for ReadLintsTool {
 
     fn default_policy(&self) -> ApprovalPolicy {
         ApprovalPolicy::Auto
-    }
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::MatchList
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ReadFile

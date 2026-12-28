@@ -26,8 +26,9 @@
 //!
 //! What a recording must make reproducible: the recorded observations are
 //! what the model was shown, so a replayed result is compared after the same
-//! deterministic truncation, error marking and repeat note the tool executor
-//! applies. A call whose effect is not the workspace is refused rather than
+//! error marking and repeat note the tool executor applies. Results are shown
+//! whole: a recording made by an older sven, which cut long results to a cap,
+//! holds the cut text and is refused with [`ForkError::RecordedCut`]. A call whose effect is not the workspace is refused rather than
 //! approximated ([`ForkError::Unreplayable`]): delegation, asking a person,
 //! memory, skills and the web all read state that outlives the tree.
 //!
@@ -446,6 +447,25 @@ pub enum ForkError {
         /// What the replay observed.
         replayed: String,
     },
+    /// The recording holds a result cut short by an older sven (which cut long
+    /// results to `agent.tool_result_token_cap`, a key that is ignored now).
+    /// Results are shown whole, so the replay cannot reproduce the cut text;
+    /// the recording cannot be forked.
+    #[error(
+        "call {call_id} to {tool} holds a result that an older sven cut short ({recorded_len} \
+         bytes recorded, {replayed_len} observed now); results are shown whole now, so \
+         this recording cannot be replayed"
+    )]
+    RecordedCut {
+        /// The call.
+        call_id: String,
+        /// The tool it names.
+        tool: String,
+        /// Length of the recorded, cut text.
+        recorded_len: usize,
+        /// Length of the whole result the replay observed.
+        replayed_len: usize,
+    },
     /// A fork whose engine offers built-in tools needs the engine's model to
     /// build them.
     #[error("a fork with built-in tools needs an engine with a model provider")]
@@ -544,7 +564,6 @@ impl Engine {
     async fn replay(&self, fork: &Fork, calls: &[RecordedCall]) -> Result<(), ForkError> {
         let registry = self.replay_tools(&fork.workspace)?;
         let config = self.config();
-        let cap = config.agent.tool_result_token_cap;
         let repeat_notes = config.agent.note_repeated_results;
         let mut replayed: Vec<Message> = Vec::new();
         let mut results: BTreeMap<&str, &str> = calls
@@ -573,7 +592,6 @@ impl Engine {
                             record,
                             result,
                             &replayed,
-                            cap,
                             repeat_notes,
                         )
                         .await?;
@@ -597,7 +615,6 @@ impl Engine {
         record: &ToolCallRecord,
         recorded: &str,
         replayed: &[Message],
-        cap: usize,
         repeat_notes: bool,
     ) -> Result<String, ForkError> {
         if let Some((_, reason)) = UNREPLAYABLE.iter().find(|(name, _)| *name == record.name) {
@@ -644,9 +661,7 @@ impl Engine {
                 args,
             })
             .await;
-        let category = registry.output_category(&record.name);
-        let truncated = sven_turn::smart_truncate(&output.content, category, cap);
-        let mut stored = sven_vocab::tool_result_history_text(truncated, output.is_error);
+        let mut stored = sven_vocab::tool_result_history_text(output.content, output.is_error);
         if repeat_notes {
             let earlier = sven_model::repeat::earlier_identical_results(
                 replayed,
@@ -659,6 +674,14 @@ impl Engine {
             }
         }
         if without_harness_values(&stored) != without_harness_values(recorded) {
+            if shows_an_older_cut(recorded, &stored) {
+                return Err(ForkError::RecordedCut {
+                    call_id: record.id.clone(),
+                    tool: record.name.clone(),
+                    recorded_len: recorded.len(),
+                    replayed_len: stored.len(),
+                });
+            }
             return Err(ForkError::ResultMismatch {
                 call_id: record.id.clone(),
                 tool: record.name.clone(),
@@ -704,6 +727,14 @@ impl Engine {
             self.tools(),
         ))
     }
+}
+
+/// Whether `recorded` is shorter than the whole result and carries the
+/// omission notice (`[... N ... omitted ...]`) that sven's former per-result
+/// cap put in its place. A heuristic on the notice's wording, used only to
+/// say why a mismatch cannot be replayed, never to admit one.
+fn shows_an_older_cut(recorded: &str, whole: &str) -> bool {
+    recorded.len() < whole.len() && recorded.contains("[... ") && recorded.contains(" omitted")
 }
 
 /// Splits a recorded transcript into the system prompt it ran under, if it

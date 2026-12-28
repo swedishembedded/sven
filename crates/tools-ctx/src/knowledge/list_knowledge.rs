@@ -10,7 +10,7 @@ use sven_workspace::SharedKnowledge;
 use sven_hsm::ToolCapability;
 
 use sven_tool_api::policy::ApprovalPolicy;
-use sven_tool_api::tool::{OutputCategory, Tool, ToolCall, ToolOutput};
+use sven_tool_api::tool::{Tool, ToolCall, ToolOutput};
 
 /// List all project knowledge documents with their subsystem names, covered
 /// file patterns, and last-updated dates.
@@ -52,10 +52,6 @@ impl Tool for ListKnowledgeTool {
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::ReadFile
-    }
-
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::MatchList
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {

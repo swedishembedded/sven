@@ -23,8 +23,7 @@
       "profile": "default",
       "stream_idle_timeout_secs": 600,
       "system_prompt": "You are a careful coding assistant.",
-      "thinking_timeout_secs": 300,
-      "tool_result_token_cap": 2000
+      "thinking_timeout_secs": 300
     },
     "context": {
       "assembly": {

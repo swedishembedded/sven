@@ -3,7 +3,6 @@
 agent:
   compaction_threshold: 0.80
   compaction_overhead_reserve: 0.12
-  tool_result_token_cap: 2000   # tighter cap for CI workloads
   compaction_output_reserve: 0.30
   compaction_summary_tokens: 6000
   max_thinking_tokens: 20000

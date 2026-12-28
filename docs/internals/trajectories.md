@@ -74,7 +74,7 @@ same for every child the run starts.
 ## What an observation result carries
 
 An observation result's `content` is the tool message the model was shown: the tool's
-output truncated to the history's cap (`agent.tool_result_token_cap`) and a failure framed
+output, whole, and a failure framed
 as `error: ...`, exactly as the next request carried it. Where the tool's own output differs
 from that, it is kept beside it in `extra.sven.raw_output`. In a trajectory made from a
 conversation's journal that is everything a command wrote, also in the background

@@ -6,9 +6,7 @@ use serde_json::Value;
 
 use sven_hsm::ToolCapability;
 use sven_vocab::AgentMode;
-pub use sven_vocab::{
-    ArtifactRef, OutputCategory, ParkedAnswer, ToolCall, ToolOutput, ToolOutputPart,
-};
+pub use sven_vocab::{ArtifactRef, ParkedAnswer, ToolCall, ToolOutput, ToolOutputPart};
 
 use crate::policy::ApprovalPolicy;
 
@@ -50,14 +48,6 @@ pub trait Tool: sven_rt::MaybeSend + sven_rt::MaybeSync {
     /// Default: all modes (Research, Plan, Agent).
     fn modes(&self) -> &[AgentMode] {
         &[AgentMode::Research, AgentMode::Plan, AgentMode::Agent]
-    }
-    /// Describes the shape of this tool's output for context-aware truncation.
-    ///
-    /// Override this when your tool produces output whose leading or trailing
-    /// portion is more useful than a hard cut.  The default is
-    /// [`OutputCategory::Generic`] (hard truncation).
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::Generic
     }
     /// Whether this tool comes from an external MCP server.
     ///
@@ -209,111 +199,5 @@ impl ToolDisplayRegistry {
 impl Default for ToolDisplayRegistry {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-// ─── Unit tests ──────────────────────────────────────────────────────────────
-
-#[cfg(test)]
-mod tests {
-    use async_trait::async_trait;
-    use serde_json::{json, Value};
-
-    use super::*;
-    use crate::policy::ApprovalPolicy;
-
-    // -- OutputCategory --
-
-    #[test]
-    fn output_category_default_is_generic() {
-        assert_eq!(OutputCategory::default(), OutputCategory::Generic);
-    }
-
-    #[test]
-    fn output_category_variants_are_distinct() {
-        assert_ne!(OutputCategory::HeadTail, OutputCategory::MatchList);
-        assert_ne!(OutputCategory::HeadTail, OutputCategory::FileContent);
-        assert_ne!(OutputCategory::HeadTail, OutputCategory::Generic);
-        assert_ne!(OutputCategory::MatchList, OutputCategory::FileContent);
-        assert_ne!(OutputCategory::MatchList, OutputCategory::Generic);
-        assert_ne!(OutputCategory::FileContent, OutputCategory::Generic);
-    }
-
-    #[test]
-    fn output_category_copy_semantics() {
-        let a = OutputCategory::HeadTail;
-        let b = a; // Copy - no move
-        assert_eq!(a, b);
-    }
-
-    // -- Tool trait default output_category --
-
-    struct MinimalTool;
-
-    #[async_trait]
-    impl Tool for MinimalTool {
-        fn name(&self) -> &str {
-            "minimal"
-        }
-        fn kernel_capability(&self) -> crate::ToolCapability {
-            crate::ToolCapability::ReadFile
-        }
-        fn description(&self) -> &str {
-            "a minimal tool"
-        }
-        fn parameters_schema(&self) -> Value {
-            json!({ "type": "object" })
-        }
-        fn default_policy(&self) -> ApprovalPolicy {
-            ApprovalPolicy::Auto
-        }
-        async fn execute(&self, call: &ToolCall) -> ToolOutput {
-            ToolOutput::ok(&call.id, "ok")
-        }
-    }
-
-    #[test]
-    fn tool_default_output_category_is_generic() {
-        assert_eq!(MinimalTool.output_category(), OutputCategory::Generic);
-    }
-
-    struct HeadTailTool;
-
-    #[async_trait]
-    impl Tool for HeadTailTool {
-        fn name(&self) -> &str {
-            "ht"
-        }
-        fn kernel_capability(&self) -> crate::ToolCapability {
-            crate::ToolCapability::ReadFile
-        }
-        fn description(&self) -> &str {
-            "produces terminal output"
-        }
-        fn parameters_schema(&self) -> Value {
-            json!({ "type": "object" })
-        }
-        fn default_policy(&self) -> ApprovalPolicy {
-            ApprovalPolicy::Auto
-        }
-        fn output_category(&self) -> OutputCategory {
-            OutputCategory::HeadTail
-        }
-        async fn execute(&self, call: &ToolCall) -> ToolOutput {
-            ToolOutput::ok(&call.id, "ok")
-        }
-    }
-
-    #[test]
-    fn tool_can_override_output_category() {
-        assert_eq!(HeadTailTool.output_category(), OutputCategory::HeadTail);
-    }
-
-    #[test]
-    fn overridden_category_differs_from_default() {
-        assert_ne!(
-            HeadTailTool.output_category(),
-            MinimalTool.output_category()
-        );
     }
 }

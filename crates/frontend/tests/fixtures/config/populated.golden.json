@@ -30,7 +30,6 @@
       "stream_idle_timeout_secs": 8,
       "system_prompt": "Be brief.",
       "thinking_timeout_secs": 7,
-      "tool_result_token_cap": 100,
       "transient_retries": 2,
       "transient_retry_delay_ms": 50
     },

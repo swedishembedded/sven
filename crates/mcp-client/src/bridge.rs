@@ -13,8 +13,7 @@ use rmcp::model::{CallToolResult, ContentBlock, ResourceContents};
 use serde_json::Value;
 
 use sven_tool_api::{
-    ApprovalPolicy, FailureOrigin, OutputCategory, Tool, ToolCall, ToolCapability, ToolOutput,
-    ToolOutputPart,
+    ApprovalPolicy, FailureOrigin, Tool, ToolCall, ToolCapability, ToolOutput, ToolOutputPart,
 };
 
 use crate::manager::McpManager;
@@ -142,10 +141,6 @@ impl Tool for McpTool {
         } else {
             ApprovalPolicy::Ask
         }
-    }
-
-    fn output_category(&self) -> OutputCategory {
-        OutputCategory::Generic
     }
 
     fn is_mcp(&self) -> bool {
@@ -276,9 +271,8 @@ impl Tool for ForwardedTool {
 /// needs; text that is only that data again (the specification's copy for
 /// text-only clients) is not sent twice, and any other text is kept after it:
 /// a digest, a notice that the data is partial, the explanation of a failure.
-/// Without structured content every block is kept. Text is bounded where all
-/// tool output is (`agent.tool_result_token_cap`), the data as much as the
-/// rest.
+/// Without structured content every block is kept. Nothing is cut: the model
+/// is shown the whole answer.
 pub fn tool_output(call_id: &str, result: CallToolResult) -> ToolOutput {
     let structured = result.structured_content;
     let mut parts: Vec<ToolOutputPart> = Vec::new();
