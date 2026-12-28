@@ -236,14 +236,24 @@ impl App {
     /// Copies `text` to the person's clipboard: the one copy of the
     /// terminal (SL-SPEC-012 CPY-1). It is sent to the terminal as OSC 52
     /// between two frames, in tmux's form inside tmux (CPY-2); more than
-    /// [`OSC52_MAX`] bytes is not sent, and the toast says so (CPY-3); a
+    /// `tui.clipboard.osc52_max` bytes is not sent, and the toast says so (CPY-3); a
     /// toast says what was copied and its size (CPY-4).
     pub(crate) fn copy_text(&mut self, text: &str, what: &str) {
         use crate::ui::toast::Toast;
-        if text.len() > OSC52_MAX {
+        if text.len() > self.tui_config.clipboard.osc52_max {
+            // Where the whole text can be read instead: the viewer's key, as
+            // the key map has it.
+            let viewer = self
+                .keymap
+                .keys_for(
+                    crate::keymap::Scope::Global,
+                    &crate::keys::Action::OpenPager,
+                )
+                .map(|k| format!(" ({k})"))
+                .unwrap_or_default();
             self.ui.push_toast(Toast::info(format!(
-                "{what} not copied: {} kB is more than a terminal takes; open it in the viewer (Ctrl+T)",
-                text.len() / 1000
+                "{what} not copied: {} kB is more than tui.clipboard.osc52_max lets a terminal take; open it in the viewer{viewer}",
+                text.len().div_ceil(1000)
             )));
             return;
         }
@@ -270,10 +280,6 @@ impl App {
 }
 
 // ── Clipboard via OSC 52 ──────────────────────────────────────────────────────
-
-/// The most bytes of text sent to the terminal's clipboard (CPY-3): a
-/// terminal refuses or cuts a longer OSC 52 sequence.
-pub(crate) const OSC52_MAX: usize = 100_000;
 
 /// The OSC 52 sequence that sets the clipboard to `text`; inside tmux,
 /// wrapped in tmux's pass-through form, with every escape doubled (CPY-2).

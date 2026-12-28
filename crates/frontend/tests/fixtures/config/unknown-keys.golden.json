@@ -209,6 +209,9 @@
       "chat": {
         "result_lines": 12
       },
+      "clipboard": {
+        "osc52_max": 100000
+      },
       "code_line_numbers": false,
       "keys": {
         "bind": {},

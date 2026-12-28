@@ -193,6 +193,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `Shift` with the arrows starts and extends one and `Ctrl+Shift+C` copies. It is the same selection as the mouse's. The
   `select` scope is new in `tui.keys.bind`. Changed key: the viewer's half page in the cua profile moves from
   `Shift+↑` / `Shift+↓` to `Alt+↑` / `Alt+↓`, which select now.
+- `tui.clipboard.osc52_max` (new, default 100 000) sets the largest copy sent to the terminal's clipboard; the notice for a larger one names the viewer's key from the key map.
 
 ### Fixed
 

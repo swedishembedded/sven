@@ -1626,6 +1626,12 @@ URL.
 |-----|---------|-------------|
 | `chat.result_lines` | `12` | An expanded tool result longer than this many lines is drawn in a box of this many rows, with a scrollbar and its count of lines; 0 turns boxes off |
 
+`tui.clipboard` sets how a copy reaches the clipboard:
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `clipboard.osc52_max` | `100000` | The most bytes of text a copy sends to the terminal's clipboard (OSC 52); a larger copy is not sent, and sven says how large it was and where to read it whole |
+
 `tui.voice` configures [voice dictation](../guides/interactive.md#voice-dictation):
 
 | Key | Default | Description |

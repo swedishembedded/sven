@@ -14,7 +14,7 @@
 
 use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
-use crate::app::chat_ops::{osc52_sequence, OSC52_MAX};
+use crate::app::chat_ops::osc52_sequence;
 use crate::app::App;
 use crate::pager::PagerOverlay;
 use crate::views::viewer::ViewerView;
@@ -229,7 +229,9 @@ async fn a_copy_passes_through_tmux_and_a_large_one_is_not_sent() {
         .any(|t| t.message.contains("Copied the entry")));
 
     let before = app.clipboard_log.len();
-    app.copy_text(&"x".repeat(OSC52_MAX + 1), "the conversation");
+    let limit = app.tui_config.clipboard.osc52_max;
+    assert_eq!(limit, 100_000, "the default");
+    app.copy_text(&"x".repeat(limit + 1), "the conversation");
     assert_eq!(app.clipboard_log.len(), before, "nothing is sent");
     assert!(
         app.ui

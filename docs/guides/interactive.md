@@ -244,7 +244,7 @@ out. On release the text is copied, and a toast says how much. A double click
 selects and copies the word under the pointer, a triple click the line. The
 selection stays shown until the next press, `Esc`, or a change of the text
 under it. A copy goes to the terminal's clipboard (OSC 52), in tmux's own form
-inside tmux; one larger than 100 000 bytes is not sent, and the toast says so.
+inside tmux; one larger than 100 000 bytes (`tui.clipboard.osc52_max`) is not sent, and the toast says so.
 To use your terminal's own selection instead, hold `Shift` while you drag
 (most terminals keep that for themselves).
 

@@ -61,6 +61,23 @@ pub struct TuiConfig {
     pub windows: WindowsConfig,
     /// How the chat draws what it shows.
     pub chat: ChatConfig,
+    /// How a copy reaches the clipboard.
+    pub clipboard: ClipboardConfig,
+}
+
+/// The `tui.clipboard:` section.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct ClipboardConfig {
+    /// The most bytes of text a copy sends to the terminal's clipboard
+    /// (OSC 52); a larger copy is not sent, and sven says so.
+    pub osc52_max: usize,
+}
+
+impl Default for ClipboardConfig {
+    fn default() -> Self {
+        Self { osc52_max: 100_000 }
+    }
 }
 
 /// The `tui.chat:` section.
@@ -228,6 +245,7 @@ impl Default for TuiConfig {
             labels: Vec::new(),
             windows: WindowsConfig::default(),
             chat: ChatConfig::default(),
+            clipboard: ClipboardConfig::default(),
         }
     }
 }
