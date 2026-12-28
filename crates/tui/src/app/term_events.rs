@@ -57,7 +57,12 @@ impl App {
                     return false;
                 }
 
-                if let Some(quit) = self.view_key(&k).await {
+                // The palette is a float over everything (T-07); then the
+                // view that shows takes the key in its own scope.
+                if self.ui.palette.is_some() {
+                    return self.handle_palette_key(&k).await;
+                }
+                if let Some(quit) = self.shown_view_key(&k).await {
                     return quit;
                 }
                 if self.ui.question_modal.is_some() {

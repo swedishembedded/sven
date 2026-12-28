@@ -116,3 +116,89 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod a_view_added_later {
+    use ratatui::{
+        buffer::Buffer,
+        layout::{Position, Rect},
+        text::Line,
+        widgets::Widget,
+    };
+
+    use crate::app::App;
+    use crate::keymap::Scope;
+    use crate::keys::Action;
+    use crate::windows::registry::{Place, ViewRegistry, ViewSpec};
+    use crate::windows::view::{Effect, Reply, Title, View, ViewContext};
+
+    /// A view no code of the window system or the app knows: it counts the
+    /// lines it is asked to move and draws the count.
+    #[derive(Default)]
+    struct Counter {
+        moved: usize,
+    }
+
+    impl View for Counter {
+        fn name(&self) -> &'static str {
+            "counter"
+        }
+        fn title(&self, _cx: &ViewContext) -> Title {
+            Title {
+                name: "counter".into(),
+                state: format!("{} moved", self.moved),
+            }
+        }
+        fn min_size(&self) -> (u16, u16) {
+            (10, 1)
+        }
+        fn scope(&self) -> Scope {
+            Scope::Pager
+        }
+        fn draw(
+            &mut self,
+            area: Rect,
+            buf: &mut Buffer,
+            _cx: &ViewContext,
+            _focused: bool,
+        ) -> Option<Position> {
+            Line::from(format!("counter moved {}", self.moved)).render(area, buf);
+            None
+        }
+        fn act(&mut self, action: &Action, _cx: &ViewContext) -> Reply {
+            match action {
+                Action::PagerLineDown => {
+                    self.moved += 1;
+                    Reply::took()
+                }
+                Action::PagerClose => Reply::effect(Effect::Close),
+                _ => Reply::NotMine,
+            }
+        }
+    }
+
+    /// SL-SPEC-012 ARC-5 (as far as W1 goes): a view added by one entry of
+    /// the registry is opened by its name, drawn, given its keys and closed
+    /// with no change to the window system, the key routing or the host.
+    #[tokio::test]
+    async fn a_view_registered_in_a_test_works_with_no_other_change() {
+        let (mut app, _rx) = App::for_testing();
+        let mut specs = super::registry().into_specs();
+        specs.push(ViewSpec {
+            name: "counter",
+            description: "a view of the test",
+            scopes: &[Scope::Pager],
+            all_conversations: false,
+            place: Place::Auto,
+            share: 50,
+            make: || Box::new(Counter::default()),
+        });
+        app.views = ViewRegistry::new(specs);
+        app.open_view("counter").await;
+        app.view_action(Action::PagerLineDown).await;
+        app.view_action(Action::PagerLineDown).await;
+        assert!(app.screen_text(60, 10).contains("counter moved 2"));
+        app.view_action(Action::PagerClose).await;
+        assert!(app.ui.view.is_none());
+    }
+}

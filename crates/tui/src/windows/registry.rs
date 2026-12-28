@@ -70,4 +70,10 @@ impl ViewRegistry {
     pub(crate) fn specs(&self) -> &[ViewSpec] {
         &self.specs
     }
+
+    /// The entries, to make a registry with one more (a test's view).
+    #[cfg(test)]
+    pub(crate) fn into_specs(self) -> Vec<ViewSpec> {
+        self.specs
+    }
 }

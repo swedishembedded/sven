@@ -52,7 +52,6 @@ pub(crate) mod test_support;
 mod transcript;
 pub(crate) mod ui_state;
 pub(crate) mod view_host;
-pub(crate) mod views;
 pub(crate) mod voice;
 
 use std::path::PathBuf;
