@@ -319,6 +319,15 @@ jobs:
       - name: List artifacts
         run: ls -lh dist/
 
+      # SL-SPEC-011 BLT-3: every artifact this runner can start carries the
+      # same built-in content. The hosted agents and the environments' pod run
+      # the static binary by its SHA-256 below, the editor and install.sh the
+      # same files, so a difference here would reach them all.
+      - name: Check the built-in content is the same in every artifact
+        run: |
+          chmod +x dist/sven-linux-x86_64 dist/sven-linux-x86_64-musl
+          bash scripts/check-builtin-index.sh dist/sven-linux-x86_64 dist/sven-linux-x86_64-musl dist/sven-linux-x86_64.deb
+
       - name: Add the notices that statically linked libraries ask for
         run: cp THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt dist/
 
