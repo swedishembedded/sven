@@ -53,7 +53,6 @@ pub mod fork;
 mod fork_observation;
 mod gates;
 mod harness;
-mod loop_runner;
 mod memory_scope;
 mod meter;
 mod method;
@@ -80,7 +79,6 @@ pub use harness::{
     NamedConversation, Publication, PublishedAs, RefusedMessage, RunRecords, TrajectoryImage,
     UsageRecord,
 };
-pub use loop_runner::EngineLoopRunner;
 pub use memory_scope::MemoryScope;
 pub use method::{Method, Strategy, DEFAULT_MAX_REPAIRS, REPAIR_EXCERPT_BYTES};
 pub use run::{

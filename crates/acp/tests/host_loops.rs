@@ -373,6 +373,100 @@ async fn an_editor_runs_a_loop_and_every_front_is_told_its_journal() {
     assert_eq!(entry["entry"]["body"]["request_id"], "r1");
 }
 
+/// Spec SL-SPEC-014 PRO-5: an editor holds a plan in the conversation, gives
+/// an input its value, starts the held plan and closes it with the same
+/// `_sven/loop/command`, each answered accepted or refused with the state.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_editor_holds_fills_starts_and_closes_the_conversations_loop_over_acp() {
+    let server = Server::start().await;
+    let work = tempfile::tempdir().unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    let link = support::start_host(
+        login(&server),
+        work.path().canonicalize().unwrap(),
+        kept.path().to_path_buf(),
+    )
+    .await
+    .unwrap();
+    let session = Uuid::new_v4();
+    link.send(ControlCommand::NewSession {
+        id: session,
+        working_dir: None,
+        history: Vec::new(),
+        replace_history: false,
+    })
+    .await
+    .unwrap();
+    let editor = Editor::attach(link).await;
+    let held = digest(GREET);
+    let call = |request: &str, against: Value, rest: Value| {
+        let mut command = json!({"session_id": session, "request_id": request, "against": against});
+        command
+            .as_object_mut()
+            .unwrap()
+            .extend(rest.as_object().unwrap().clone());
+        editor.call("sven/loop/command", command.to_string())
+    };
+    let opened = call(
+        "o1",
+        json!({}),
+        json!({"action": "open", "revision": GREET, "digest": held, "source": "greet-template"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(opened["outcome"], "accepted", "{opened}");
+    assert_eq!(opened["state"]["revision_digest"], held);
+    let again = call(
+        "o1",
+        json!({}),
+        json!({"action": "open", "revision": GREET, "digest": held}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        again["entry"], opened["entry"],
+        "one effect for one request id"
+    );
+    // Made against a plan that is not the held one: refused with the state.
+    let stale = call(
+        "o2",
+        json!({"revision_digest": "another"}),
+        json!({"action": "close"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stale["outcome"], "refused", "{stale}");
+    assert_eq!(stale["state"]["revision_digest"], held);
+    let unknown_field = call(
+        "o3",
+        json!({"revision_digest": held}),
+        json!({"action": "fill", "field": "nothing", "value": 1}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(unknown_field["outcome"], "refused", "{unknown_field}");
+    let closed = call(
+        "o4",
+        json!({"revision_digest": held}),
+        json!({"action": "close"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(closed["outcome"], "accepted", "{closed}");
+    let view = editor
+        .call(
+            "sven/loop/plan_view",
+            format!(r#"{{"sessionId":"{session}"}}"#),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        view["view"],
+        Value::Null,
+        "a closed conversation holds no plan: {view}"
+    );
+}
+
 /// What an editor of the previous release could send wrongly is refused as
 /// invalid, never taken: a command with no request id, a session that is
 /// not an id, an entry id that names no conversation.

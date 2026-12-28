@@ -23,6 +23,7 @@ use sven_journal::{Body, DiagnosticKind, Journal, RunConclusion};
 use sven_sdk::harness_edit::{apply_edits, revision_digest, EditOp, EditRefusal};
 use sven_sdk::harness_plan::HarnessBundle;
 use sven_sdk::{Harness, HarnessCheckpoint, TokenPrices};
+use sven_vocab::loop_plan::ChangedBy;
 
 use self::edit::{carried_into, refusals, started_tasks};
 use super::super::loop_run::keep::Keeper;
@@ -32,7 +33,28 @@ use super::package::Package;
 use super::Revision;
 use crate::sessions::{KeptLoop, KeptRun};
 
-mod edit;
+pub(in crate::host) mod edit;
+
+/// Who made a revision, and from what (JRN-6, EDT-3).
+pub(in crate::host) struct Adopted {
+    pub(in crate::host) by: ChangedBy,
+    /// A whole plan written from a saved loop or template: its steps are
+    /// protected.
+    pub(in crate::host) from_source: bool,
+    pub(in crate::host) source: Option<String>,
+    pub(in crate::host) operations: Vec<String>,
+}
+
+/// Marks the steps of `steps` (and of the bodies) that `protected` names.
+fn mark_protected(
+    steps: &mut [sven_vocab::loop_plan::OutlineStep],
+    protected: &std::collections::BTreeSet<String>,
+) {
+    for step in steps {
+        step.protected = protected.contains(&step.name);
+        mark_protected(&mut step.body, protected);
+    }
+}
 
 impl SessionActor {
     /// The harness a run of `revision` executes.
@@ -68,6 +90,7 @@ impl SessionActor {
         accepted: &Revision,
         previous: Option<String>,
         operations: Vec<String>,
+        by: ChangedBy,
     ) {
         if previous.as_deref() == Some(accepted.digest.as_str()) {
             return;
@@ -92,18 +115,26 @@ impl SessionActor {
         self.loops.revision_count = Some(number);
         let outline = sven_sdk::loop_outline(&accepted.bundle)
             .map_err(|e| tracing::warn!("session {}: no outline for a revision: {e}", self.id))
-            .ok();
+            .ok()
+            .map(|mut outline| {
+                let mut protected = accepted.protected.clone();
+                protected.extend(sven_harness_spec::plan_author::check_holders(
+                    &accepted.bundle,
+                ));
+                mark_protected(&mut outline.steps, &protected);
+                outline
+            });
         let bundle = accepted.text().ok().map(sven_journal::Content::text);
         let body = Body::LoopRevisionAccepted {
             loop_id: self.id.to_string(),
             revision: number,
             digest: accepted.digest.clone(),
             previous_digest: previous,
-            // Over the wire the host knows only that a command made it.
-            by: Some(sven_vocab::loop_plan::ChangedBy::Person),
+            by: Some(by),
             operations,
             bundle,
             outline,
+            source: accepted.source.clone(),
         };
         let journal = journal.clone();
         if !matches!(
@@ -182,9 +213,32 @@ impl SessionActor {
             document: edited.document,
             ..held.bundle.clone()
         };
+        let change = Adopted {
+            by: ChangedBy::Person,
+            from_source: false,
+            source: held.source.clone(),
+            operations,
+        };
+        self.adopt(bundle, change, active, journal).await
+    }
+
+    /// Makes `bundle` the loop's revision: refused when it changes a task a
+    /// run started (RUN-4, RUN-5); a run that has not ended and is running
+    /// is told, and continues in it (RUN-3). The accepted revision is filed
+    /// in the journal with who made it (JRN-6).
+    pub(in crate::host) async fn adopt(
+        &mut self,
+        bundle: HarnessBundle,
+        change: Adopted,
+        active: Option<Status>,
+        journal: &Journal,
+    ) -> Result<(), String> {
+        let held = self.loops.revision();
+        let compiled = bundle
+            .compile()
+            .map_err(|e| format!("the revision does not compile: {e}"))?;
         let running = matches!(active, Some(Status::Running | Status::Paused));
         if let (true, Some(run)) = (running, &self.loops.run) {
-            let plan = bundle.compile().map_err(|e| e.to_string())?.plan;
             let reading = journal.clone();
             let entries =
                 tokio::task::spawn_blocking(move || reading.entries().unwrap_or_default())
@@ -192,32 +246,41 @@ impl SessionActor {
                     .map_err(|e| e.to_string())?;
             let carried = carried_into(&entries, run.id());
             let started = started_tasks(run.harness().plan(), &entries, run.id(), &carried);
-            let refused = refusals(run.harness().plan(), &plan, &started);
+            let refused = refusals(run.harness().plan(), &compiled.plan, &started);
             if !refused.is_empty() {
                 return Err(refused.join("; "));
             }
         }
+        let digest = revision_digest(&bundle);
         if let Some(keeper) = &self.loops.keeper {
             keeper.revised(bundle.clone());
         }
         if let (true, Some(run)) = (active == Some(Status::Running), &self.loops.run) {
-            if revision_digest(run.revision()) != edited.revision_digest {
+            if revision_digest(run.revision()) != digest {
                 run.supersede();
             }
         }
-        let accepted = Revision {
-            bundle,
-            digest: edited.revision_digest,
-        };
-        let previous = Some(held.digest.clone());
-        self.loops.revisions.set(
-            self.id,
-            Revision {
-                bundle: accepted.bundle.clone(),
-                digest: accepted.digest.clone(),
+        let protected = sven_harness_spec::plan_author::protected_after(
+            held.as_ref().map_or("", |h| h.bundle.document.as_str()),
+            &held
+                .as_ref()
+                .map(|h| h.protected.clone())
+                .unwrap_or_default(),
+            sven_harness_spec::plan_author::RevisionFact {
+                document: &bundle.document,
+                by_person: change.by == ChangedBy::Person,
+                from_source: change.from_source,
             },
         );
-        self.record_revision(journal, &accepted, previous, operations)
+        let accepted = Revision {
+            bundle,
+            digest,
+            protected,
+            source: change.source,
+        };
+        let previous = held.map(|h| h.digest.clone());
+        self.loops.revisions.set(self.id, accepted.clone());
+        self.record_revision(journal, &accepted, previous, change.operations, change.by)
             .await;
         Ok(())
     }
@@ -235,7 +298,7 @@ impl SessionActor {
 
     /// Starts the continuation of run `from`, which left `checkpoint` under
     /// `previous` (its harness and the runs it continued itself).
-    async fn continue_run(
+    pub(super) async fn continue_run(
         &mut self,
         from: String,
         previous: (Harness, Vec<String>),
@@ -249,11 +312,13 @@ impl SessionActor {
             return;
         };
         let bundle = revision.bundle.clone();
+        let redo = self.loops.pending_redo.take().unwrap_or_default();
         let started = (|| -> anyhow::Result<LoopRun> {
             let left = checkpoint
                 .ok_or_else(|| anyhow::anyhow!("the superseded run left no checkpoint"))?;
             let harness = self.harness_of(&revision)?;
-            let continuation = harness.continuation(&previous.0, &left, &previous.1)?;
+            let continuation =
+                harness.continuation_redoing(&previous.0, &left, &previous.1, &redo)?;
             let (inputs, earlier_runs) = (
                 continuation.inputs.clone(),
                 continuation.earlier_runs.clone(),

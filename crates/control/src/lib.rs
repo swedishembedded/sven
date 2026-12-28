@@ -1099,6 +1099,7 @@ mod tests {
                 "ask-every-tool",
                 "cancel-tool",
                 "catalog",
+                "conversation-loops",
                 "goal-unlimited",
                 "inbox",
                 "invoke",

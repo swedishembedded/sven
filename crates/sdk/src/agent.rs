@@ -419,7 +419,7 @@ impl Agent {
             builder = builder.with_parked_approvals();
         }
         if let Some(desk) = &self.desk {
-            builder = builder.with_loop_runner(Arc::new(drive::DeskRunner(Arc::clone(desk))));
+            builder = builder.with_conversation_loop(Arc::new(drive::DeskRunner(Arc::clone(desk))));
         }
         if let Some(snapshot) = self.state.kernel.clone() {
             builder = builder.with_kernel_snapshot(snapshot);

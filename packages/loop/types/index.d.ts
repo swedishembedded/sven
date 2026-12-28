@@ -294,7 +294,7 @@ export interface PaneRow {
   actions: Availability[];
 }
 
-export type PaneField = { name: string; description: string; required: boolean; can_change: boolean } & (
+export type PaneField = { name: string; description: string; required: boolean; can_change: boolean; frozen_by?: string } & (
   | { state: "filled"; value: string; source: "person" | "model" | "command" | "default" | "unknown"; found_at?: string }
   | { state: "waiting"; who: string }
 );
@@ -339,6 +339,8 @@ export class Conversation {
   workTree(): WorkRow[];
   /** The loop pane, or null when the conversation holds no plan. */
   loopPane(capabilities?: Capabilities): LoopPane | null;
+  /** The loop as one harness v2 document that compiles, filled inputs as values (SAV-6); throws with the reason when nothing can be copied. */
+  loopYaml(): string;
   changedFiles(): ChangedFile[];
   reviewed(path: string): this;
   availableActions(selection?: Selection, capabilities?: Capabilities): Availability[];

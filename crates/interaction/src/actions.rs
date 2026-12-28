@@ -17,7 +17,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::snapshot::{Attention, Lifecycle, Snapshot, StepKey, StepStatus};
+use crate::snapshot::{Attention, Lifecycle, Part, Snapshot, StepKey, StepStatus};
 
 /// What the host and the service carry out, as they announced it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -398,5 +398,34 @@ pub fn resolve_destination(snapshot: &Snapshot, selection: &Selection) -> Destin
             },
         },
         _ => Destination::Discuss,
+    }
+}
+
+impl Snapshot {
+    /// The ids of the tool calls a selection stands for, oldest first: a
+    /// tool call itself, the calls made while a step execution ran, or
+    /// those of every step of a run (SL-SPEC-012 SEL-3). None for any
+    /// other selection.
+    #[must_use]
+    pub fn calls_of(&self, selection: &Selection) -> Vec<String> {
+        use Selection;
+        let of = |keep: &dyn Fn(&StepKey) -> bool| -> Vec<String> {
+            self.messages
+                .iter()
+                .flat_map(|m| m.parts.iter())
+                .filter_map(|p| match p {
+                    Part::Tool(call) if call.step.as_ref().is_some_and(&keep) => {
+                        Some(call.call_id.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        match selection {
+            Selection::Tool { call_id } => vec![call_id.clone()],
+            Selection::Step { key } => of(&|k| k == key),
+            Selection::Run { run } => of(&|k| &k.run == run),
+            _ => Vec::new(),
+        }
     }
 }

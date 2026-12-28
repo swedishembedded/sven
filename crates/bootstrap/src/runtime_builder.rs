@@ -116,9 +116,9 @@ pub struct RuntimeBuilder {
     /// machine runs - and seeds the tool registry's mode lock. `None`
     /// preserves the historical full-agent behaviour.
     agent_mode: Option<AgentMode>,
-    /// Runs the loops the session's `loop` tool starts
-    /// ([`Self::with_loop_runner`]).
-    loop_runner: Option<Arc<dyn crate::loop_tool::LoopRunner>>,
+    /// The conversation's loop, which the session's `loop` tool reaches
+    /// ([`Self::with_conversation_loop`]).
+    conversation_loop: Option<Arc<dyn crate::loop_tool::ConversationLoop>>,
     /// A pre-built, already-connected [`McpManager`] to reuse instead of
     /// creating a fresh one (see [`Self::with_mcp_manager`]). Interactive
     /// frontends share one manager across session rebuilds so the TUI's manager
@@ -176,7 +176,7 @@ impl RuntimeBuilder {
             extra_tools: Vec::new(),
             mode_registry: None,
             agent_mode: None,
-            loop_runner: None,
+            conversation_loop: None,
             shared_mcp_manager: None,
             harnesses: Arc::new(sven_harness_runtime::HarnessRegistry::new()),
             machine_override: None,
@@ -370,11 +370,14 @@ impl RuntimeBuilder {
     /// The slot is the same `Arc` held in `App::agent.cancel`. Before each
     /// LLM submission the executor stores its cancel sender there; the TUI's
     /// `send_abort_signal()` drops it to interrupt the in-flight call.
-    /// Gives the session a `loop` tool that runs loops with `runner`
-    /// (SL-SPEC-011 LOP-2).
+    /// Gives the session's `loop` tool the conversation's loop to work on
+    /// (SL-SPEC-014 PRO-6).
     #[must_use]
-    pub fn with_loop_runner(mut self, runner: Arc<dyn crate::loop_tool::LoopRunner>) -> Self {
-        self.loop_runner = Some(runner);
+    pub fn with_conversation_loop(
+        mut self,
+        port: Arc<dyn crate::loop_tool::ConversationLoop>,
+    ) -> Self {
+        self.conversation_loop = Some(port);
         self
     }
 
@@ -727,13 +730,8 @@ impl RuntimeBuilder {
         crate::loop_tool::finish_session(
             &mut tool_registry,
             &runtime.skills,
-            self.loop_runner.as_ref(),
-            (
-                &self.config,
-                &model,
-                self.runtime_ctx.project_root.as_deref(),
-            ),
-            self.agent_mode,
+            self.conversation_loop.as_ref(),
+            (&self.config, self.runtime_ctx.project_root.as_deref()),
         );
 
         let ask_question_available = tool_registry.get("ask_question").is_some();
@@ -847,6 +845,7 @@ impl RuntimeBuilder {
                 tool_executor_override: self.tool_executor_override.take(),
                 reconcile_capabilities: harness_session,
                 time_budget: self.runtime_ctx.time_budget,
+                loop_block: self.runtime_ctx.loop_block.clone(),
                 usage_gate: self.runtime_ctx.usage_gate.clone(),
                 conversation_turns: self.runtime_ctx.conversation_turns.clone(),
                 mentioned_tools: runtime.mentioned_tools.clone(),

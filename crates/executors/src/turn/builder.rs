@@ -51,6 +51,7 @@ impl TurnExecutor {
             rebuilds: Vec::new(),
             instructions: None,
             time_budget: None,
+            loop_block: None,
             time_notices: std::collections::HashMap::new(),
             attachment_root: None,
             segments: segments::Segments::default(),
@@ -156,6 +157,13 @@ impl TurnExecutor {
     #[must_use]
     pub fn with_time_budget(mut self, budget: Option<sven_turn::TimeBudget>) -> Self {
         self.time_budget = budget;
+        self
+    }
+
+    /// Puts the host's loop block on the newest message of every request.
+    #[must_use]
+    pub fn with_loop_block(mut self, block: Option<sven_turn::SharedLoopBlock>) -> Self {
+        self.loop_block = block;
         self
     }
 

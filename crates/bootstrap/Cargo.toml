@@ -37,6 +37,7 @@ sven-session-store = { path = "../session-store" }
 sven-cost = { path = "../cost" }
 sven-model-catalog = { path = "../model-catalog" }
 sven-vocab         = { path = "../vocab" }
+sven-interaction   = { path = "../interaction" }
 # Always linked for the `tools.gdb` configuration section; the tools themselves
 # are the `gdb` feature, Unix only.
 sven-tools-gdb     = { path = "../tools-gdb", default-features = false }

@@ -165,6 +165,8 @@ pub(crate) struct ExecutorParts {
     pub model_roles: Option<sven_turn::ModelResolver>,
     /// The run's deadline, when the host enforces one.
     pub time_budget: Option<sven_turn::TimeBudget>,
+    /// What the host says about the conversation's loop on each request.
+    pub loop_block: Option<sven_turn::SharedLoopBlock>,
     /// Holds the session's model requests to the host's budget.
     pub usage_gate: Option<Arc<dyn sven_executors::UsageGate>>,
     /// Takes the turns of a harness run's `conversation` steps.
@@ -225,6 +227,7 @@ pub(crate) fn compose(
     .with_context_assembler(assembler)
     .with_instructions(Some(parts.instructions.activator()))
     .with_time_budget(parts.time_budget)
+    .with_loop_block(parts.loop_block)
     .with_usage_gate(parts.usage_gate)
     .with_conversation_turns(parts.conversation_turns)
     .with_attachment_root(parts.instructions.project_root.clone());

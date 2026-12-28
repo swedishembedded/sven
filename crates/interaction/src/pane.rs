@@ -139,6 +139,10 @@ pub struct PaneField {
     pub state: FieldState,
     /// A person can still change it: no step that reads it has started.
     pub can_change: bool,
+    /// The for-each that began and read this field as its list: the list is
+    /// frozen from then on (FLD-10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen_by: Option<String>,
 }
 
 /// The pane's header (section 17.2).
@@ -328,6 +332,9 @@ fn plural<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
     }
 }
 
+/// Room for the steps of one run when positions order steps across runs.
+const POSITIONS_PER_RUN: usize = 1 << 20;
+
 struct Ctx<'a> {
     snapshot: &'a Snapshot,
     run: Option<&'a RunView>,
@@ -336,13 +343,58 @@ struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    /// The executions of a step in the run, in the order they started, as
-    /// (position in the run, execution).
+    /// The run and the runs it continued, oldest first: a step a continuation
+    /// carried completed in one of the earlier ones.
+    fn chain(&self) -> Vec<&'a RunView> {
+        let mut chain: Vec<&RunView> = Vec::new();
+        let mut at = self.run;
+        while let Some(run) = at {
+            if chain.iter().any(|seen| seen.run == run.run) {
+                break;
+            }
+            chain.push(run);
+            at = run
+                .continues
+                .as_deref()
+                .and_then(|from| self.snapshot.runs.iter().find(|r| r.run == from));
+        }
+        chain.reverse();
+        chain
+    }
+
+    /// The authored task a journal step belongs to. The engine names the steps
+    /// of a task `<task>__<part>` (`one__work`); a step named as the task is
+    /// the task's own.
+    fn task_of<'s>(&self, step: &'s str) -> &'s str {
+        let named = |name: &str| {
+            self.outline_steps
+                .iter()
+                .chain(self.outline_steps.iter().flat_map(|s| s.body.iter()))
+                .any(|s| s.name == name)
+        };
+        if named(step) {
+            return step;
+        }
+        step.split_once("__")
+            .map(|(task, _)| task)
+            .filter(|task| named(task))
+            .unwrap_or(step)
+    }
+
+    /// The executions of a task in the run and the runs it continued, in the
+    /// order they started, as (position, execution). A position orders them
+    /// across runs.
     fn executions<'s>(&'s self, name: &'s str) -> impl Iterator<Item = (usize, &'s StepView)> + 's {
-        self.run
+        self.chain()
             .into_iter()
-            .flat_map(|r| r.steps.iter().enumerate())
-            .filter(move |(_, s)| s.key.step == name)
+            .enumerate()
+            .flat_map(|(run, r)| {
+                r.steps
+                    .iter()
+                    .enumerate()
+                    .map(move |(at, s)| (run * POSITIONS_PER_RUN + at, s))
+            })
+            .filter(move |(_, s)| self.task_of(&s.key.step) == name)
     }
 
     fn has_value(&self, field: &OutlineField) -> bool {
@@ -482,7 +534,7 @@ impl<'a> Ctx<'a> {
             title: step.title.clone(),
             kind: step.kind,
             line: step.line.clone(),
-            attempt: latest.map_or(0, |s| s.key.attempt),
+            attempt: own.iter().map(|(_, s)| s.key.attempt).max().unwrap_or(0),
             stale,
             protected: step.protected,
             verdict: latest.and_then(|s| s.verdict.clone()),
@@ -505,7 +557,7 @@ impl<'a> Ctx<'a> {
             title: step.title.clone(),
             kind: step.kind,
             line: step.line.clone(),
-            attempt: views.last().map_or(0, |s| s.key.attempt),
+            attempt: views.iter().map(|s| s.key.attempt).max().unwrap_or(0),
             stale: false,
             protected: step.protected,
             verdict: None,
@@ -538,7 +590,7 @@ impl<'a> Ctx<'a> {
             let latest = |name: &str| {
                 all.iter()
                     .rev()
-                    .find(|s| s.key.step == name)
+                    .find(|s| self.task_of(&s.key.step) == name)
                     .map(|s| s.status)
             };
             let statuses: Vec<Option<StepStatus>> =
@@ -606,7 +658,11 @@ impl<'a> Ctx<'a> {
                     },
                 };
                 let started = self.outline_steps.iter().any(|s| {
-                    s.reads_fields.contains(&f.name) && self.executions(&s.name).next().is_some()
+                    // A step that gives the field its value may run: it is the
+                    // one that is filling it.
+                    s.reads_fields.contains(&f.name)
+                        && !s.sets_fields.contains(&f.name)
+                        && self.executions(&s.name).next().is_some()
                 });
                 PaneField {
                     name: f.name.clone(),
@@ -614,6 +670,15 @@ impl<'a> Ctx<'a> {
                     required: f.required,
                     state,
                     can_change: !started,
+                    frozen_by: self
+                        .outline_steps
+                        .iter()
+                        .find(|s| {
+                            s.kind == StepKind::ForEach
+                                && s.reads_fields.contains(&f.name)
+                                && self.last_run_of(&s.name).is_some()
+                        })
+                        .map(|s| s.name.clone()),
                 }
             })
             .collect()

@@ -597,7 +597,6 @@ session = "agents"
 evaluation = "workflows"
 fork = "workflows"
 harness = "workflows"
-loop_runner = "workflows"
 memory_scope = "workflows"
 
 [module_tiers.sven-bootstrap]

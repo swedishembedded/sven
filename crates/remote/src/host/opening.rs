@@ -148,6 +148,7 @@ impl SessionActor {
         runtime.background_jobs = Some(Arc::clone(&self.jobs));
         // Its sub-agents take the host's slots, shared by every session here.
         runtime.subagent_slots = Some(Arc::clone(&self.context.subagent_slots));
+        runtime.loop_block = Some(self.loops.block.clone());
         // Its documents keep to the host's budget, shared likewise.
         runtime.document_budget = Some(Arc::clone(&self.context.document_budget));
         // Its memory store is the host's, opened once for all of them.
@@ -161,11 +162,13 @@ impl SessionActor {
             runtime,
             self.events_tx.clone(),
         );
-        // A loop its agent starts is the conversation's loop (LOP-2).
-        options.loop_runner = Some(Arc::new(super::loop_starts::ConversationLoops {
+        // The loop its agent makes and starts is the conversation's loop.
+        options.conversation_loop = Some(Arc::new(super::loop_port::ConversationLoops {
             session_id: self.id,
-            starts: self.loops.starts.clone(),
+            calls: self.loops.calls.clone(),
             desk: Arc::clone(&self.loops.desk),
+            revisions: Arc::clone(&self.loops.revisions),
+            activity: Arc::clone(&self.activity),
         }));
         options.journal = self.journal().await;
         // Reports go to the server only when the person lets them

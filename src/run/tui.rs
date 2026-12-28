@@ -257,7 +257,7 @@ pub(crate) async fn run_tui(
         conversation: None,
         observe_journal: None,
         share_journal: None,
-        loop_runner: Some(std::sync::Arc::new(sven_sdk::EngineLoopRunner)),
+        conversation_loop: None,
     };
     // An interactive session of a signed-in person is recorded on the server
     // (SL-SPEC-004 D-10) unless `--local` or `tui.record: false` says not to;

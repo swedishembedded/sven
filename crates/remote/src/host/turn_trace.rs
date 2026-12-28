@@ -39,6 +39,7 @@ impl SessionActor {
     /// with that answer's input, a stage of that trace. A turn the previous one flows into (steering)
     /// ends it first.
     pub(super) async fn start_turn(&mut self, answer_id: Option<String>, ask_every_tool: bool) {
+        self.refresh_loop_block().await;
         let caller = answer_id.as_deref().and_then(|answer| {
             let at = self.answer_traces.iter().position(|(id, _)| id == answer)?;
             self.answer_traces.remove(at).map(|(_, context)| context)

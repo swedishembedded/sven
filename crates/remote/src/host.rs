@@ -57,8 +57,8 @@ mod journaling;
 pub(crate) mod journals;
 mod keeping;
 mod link;
+mod loop_port;
 mod loop_run;
-mod loop_starts;
 mod loop_turns;
 mod loops;
 mod mentions;
@@ -322,6 +322,9 @@ struct SessionActor {
     /// The turn the loop asked for, while the session takes it
     /// (`loop_turns.rs`).
     loop_turn: Option<loop_turns::InFlight>,
+    /// The turn the loop asked for, until its prompt is told: a prompt held
+    /// behind a person's turn is not yet the loop's turn.
+    loop_turn_next: Option<loop_turns::InFlight>,
     /// A turn or a compaction is running: the last state told to the server
     /// was `Running`.
     working: bool,
@@ -423,6 +426,7 @@ impl SessionActor {
             answers: Answers::default(),
             held_notices: std::collections::VecDeque::new(),
             loop_turn: None,
+            loop_turn_next: None,
             work_log: activity::Activity::default(),
             asking: None,
             expecting: false,
@@ -462,7 +466,7 @@ impl SessionActor {
                 Some(event) = self.events_rx.recv() => self.forward(event).await,
                 Some(ended) = self.job_ends.recv() => self.job_ended(ended).await,
                 Some(ended) = self.loops.superseded_rx.recv() => self.loop_superseded(ended).await,
-                Some(started) = self.loops.starts_rx.recv() => self.loop_command(started).await,
+                Some(call) = self.loops.calls_rx.recv() => self.loop_call(call).await,
                 Some(turn) = self.loops.turns_rx.recv() => self.loop_turn_requested(turn).await,
                 () = sleep_until(deadline), if deadline.is_some() => {
                     tracing::debug!("session {}: a stopped answer never ended", self.id);

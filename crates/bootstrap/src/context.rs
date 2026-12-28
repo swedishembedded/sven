@@ -71,6 +71,9 @@ pub struct RuntimeContext {
     /// `--run-timeout`, `agent.max_run_timeout_secs`). The model is told how
     /// much of it is left. `None` for a run without a deadline.
     pub time_budget: Option<sven_turn::TimeBudget>,
+    /// What the host says about the conversation's loop on each request
+    /// (SL-SPEC-014 AWR-2).
+    pub loop_block: Option<sven_turn::SharedLoopBlock>,
     /// Counts each model request's usage as it completes and closes the
     /// session to further requests once the host's budget is spent.
     pub usage_gate: Option<std::sync::Arc<dyn sven_executors::UsageGate>>,
@@ -210,6 +213,7 @@ impl RuntimeContext {
             keep_server_guidance: false,
             no_tools: false,
             time_budget: None,
+            loop_block: None,
             usage_gate: None,
             conversation_turns: None,
             skills,

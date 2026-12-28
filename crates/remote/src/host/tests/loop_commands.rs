@@ -21,6 +21,8 @@ mod continuation;
 mod conversation;
 mod package;
 mod records;
+mod tool;
+mod wire;
 
 use serde_json::json;
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};
@@ -119,8 +121,21 @@ pub(super) async fn journal_until(
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "the journal never got there: {:?}",
-            entries.iter().map(|e| e.body.kind()).collect::<Vec<_>>()
+            "the journal never got there: {:?}\nrefused: {:?}",
+            entries.iter().map(|e| e.body.kind()).collect::<Vec<_>>(),
+            entries
+                .iter()
+                .filter_map(|e| match &e.body {
+                    Body::CommandRefused { reason, .. } => Some(reason.clone()),
+                    Body::DiagnosticFlag { detail, .. } => Some(detail.clone()),
+                    Body::Message {
+                        content: sven_journal::Content::Inline { text },
+                        ..
+                    } => Some(format!("MSG {text}")),
+                    b @ Body::ToolResult { .. } => Some(format!("{b:?}")),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }

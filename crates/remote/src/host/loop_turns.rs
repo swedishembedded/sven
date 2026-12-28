@@ -107,13 +107,13 @@ impl SessionActor {
     /// told when it ends, after the person's queued messages.
     pub(super) async fn loop_turn_requested(&mut self, request: LoopTurnRequest) {
         let LoopTurnRequest { notice, reply } = request;
-        if self.loop_turn.is_some() {
+        if self.loop_turn.is_some() || self.loop_turn_next.is_some() {
             let _ = reply.send(Err(
                 "the loop asked for a turn while one was in flight".into()
             ));
             return;
         }
-        self.loop_turn = Some(InFlight {
+        self.loop_turn_next = Some(InFlight {
             reply,
             text: String::new(),
             acted: false,

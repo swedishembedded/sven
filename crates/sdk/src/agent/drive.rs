@@ -9,20 +9,16 @@
 //! services by sending an email to info@swedishembedded.com.
 
 use async_trait::async_trait;
-use sven_bootstrap::loop_tool::{LoopRun, LoopRunReport, LoopRunner};
+use sven_bootstrap::loop_tool::ConversationLoop;
 
-/// The runner of an agent that a loop drives: it starts no loop of its own
+/// The loop port of an agent that a loop drives: it holds no plan of its own
 /// (the loop is the conversation's), and answers the calls of the one that
 /// drives it at its desk.
 #[derive(Debug)]
 pub(super) struct DeskRunner(pub(super) std::sync::Arc<sven_harness_runtime::LoopDesk>);
 
 #[async_trait]
-impl LoopRunner for DeskRunner {
-    async fn run(&self, _request: LoopRun) -> anyhow::Result<LoopRunReport> {
-        anyhow::bail!("this conversation is driven by a loop; it starts no other")
-    }
-
+impl ConversationLoop for DeskRunner {
     fn desk(&self) -> Option<std::sync::Arc<sven_harness_runtime::LoopDesk>> {
         Some(std::sync::Arc::clone(&self.0))
     }

@@ -155,6 +155,18 @@ impl Conversation {
         )))
     }
 
+    /// The conversation's loop as one harness v2 document that sven's
+    /// compiler accepts, each filled input written as its value (SAV-6): the
+    /// bytes every surface copies.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing can be copied: no loop, or a plan that does not compile.
+    #[wasm_bindgen(js_name = loopYaml)]
+    pub fn loop_yaml(&self) -> Result<String, JsError> {
+        sven_interaction::loop_yaml(self.0.snapshot()).map_err(|e| JsError::new(&e))
+    }
+
     /// The person marked `path` reviewed in this client.
     pub fn reviewed(&mut self, path: &str) {
         self.0.reviewed(path);

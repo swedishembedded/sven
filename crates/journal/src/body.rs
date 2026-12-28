@@ -363,6 +363,10 @@ pub enum Body {
         /// The plan as a pane lists it, so a surface needs no compiler.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         outline: Option<LoopOutline>,
+        /// The saved loop or template the plan was written from; its steps
+        /// are protected (EDT-3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
     },
     /// A field of the loop got a value (FLD-13). `run` is absent for an
     /// input set before the start.

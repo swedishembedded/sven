@@ -5101,6 +5101,7 @@ dependencies = [
  "sven-harness-spec",
  "sven-hsm",
  "sven-http",
+ "sven-interaction",
  "sven-journal",
  "sven-kernel",
  "sven-machines",
@@ -5534,6 +5535,7 @@ version = "11.0.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sven-harness-spec",
  "sven-journal",
  "sven-vocab",
 ]
@@ -5918,6 +5920,7 @@ dependencies = [
  "sha2",
  "sven-bootstrap",
  "sven-chain",
+ "sven-content",
  "sven-harness-runtime",
  "sven-harness-spec",
  "sven-hsm",

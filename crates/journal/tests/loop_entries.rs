@@ -95,9 +95,11 @@ fn an_accepted_revision_of_before_reads_and_one_of_now_carries_who_and_what() {
             name: "Refactor".into(),
             ..LoopOutline::default()
         }),
+        source: Some("each-item".into()),
     };
     let wire = serde_json::to_value(&now).unwrap();
     assert_eq!(wire["by"], "model_in_loop_turn");
+    assert_eq!(wire["source"], "each-item");
     assert_eq!(read(wire), now);
     assert_eq!(now.payloads(), vec!["b".repeat(64)]);
 }

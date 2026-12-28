@@ -21,14 +21,14 @@ use sven_sdk::harness_plan::HarnessPlan;
 
 /// Where a task of the run stands, as an edit is refused for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Started {
+pub(in crate::host) enum Started {
     Running,
     Completed,
 }
 
 /// The tasks run `run` has started, from `entries`, with the tasks carried
 /// into it from earlier runs (completed there).
-pub(super) fn started_tasks(
+pub(in crate::host) fn started_tasks(
     plan: &HarnessPlan,
     entries: &[Entry],
     run: &str,
@@ -79,7 +79,7 @@ pub(super) fn refusals(
 
 /// The tasks a continuation carried into `run`, from its journal's
 /// `run_continued`.
-pub(super) fn carried_into(entries: &[Entry], run: &str) -> BTreeSet<String> {
+pub(in crate::host) fn carried_into(entries: &[Entry], run: &str) -> BTreeSet<String> {
     entries
         .iter()
         .filter_map(|entry| match &entry.body {

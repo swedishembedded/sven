@@ -1,0 +1,513 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// Swedish Embedded AB implements solutions for steering the plan an agent
+// follows from anywhere without ever doing the same thing twice, for its
+// clients. If your team needs expertise in idempotent, stale-safe control of
+// agent runs then you can procure our services by sending an email to
+// info@swedishembedded.com.
+
+//! Spec (SL-SPEC-014 PRO-2, PRO-3, RER-1 to RER-3, RER-6): the wire actions
+//! of `conversation-loops`: `open`, `start` of the held plan, `fill`,
+//! `rerun` and `close`. Each has one effect for one request id and is
+//! refused against a state that has passed; `rerun` keeps the earlier
+//! attempt, marks the steps that read its results stale, and asks for the
+//! person's confirmation when the step has an outside effect.
+
+use super::*;
+
+use serde_json::json;
+use sven_control::loops::{LoopAction, LoopState};
+use sven_interaction::{loop_pane, Capabilities, Model, Source};
+use sven_journal::{Body, Content, Role};
+
+const WIRE: &str = r#"api_version: "2"
+name: wire
+agent: { context: conversation }
+execution: { limits: { steps: 50, model_turns: 30 } }
+inputs:
+  topic: { type: string, description: "What to work on" }
+variables:
+  note: { type: string, description: "A note the first step leaves" }
+workflow:
+  - name: one
+    task: "Do the first thing about {{ inputs.topic }}."
+    vars: { note: required }
+  - name: two
+    task: "Do the second thing."
+    vars: { note: read }
+  - name: three
+    task: "Do the third thing."
+"#;
+
+const REPLIES: &str = r#"
+responses:
+  - match_type: contains
+    pattern: "Do the first thing"
+    tool_calls:
+      - id: f1
+        tool: loop
+        args: { action: fill, name: note, value: "n" }
+      - id: c1
+        tool: loop
+        args: { action: report, status: done, evidence: "one done" }
+    after_tool_reply: "one done"
+  - match_type: contains
+    pattern: "Do the second thing"
+    tool_calls:
+      - id: c2
+        tool: loop
+        args: { action: report, status: done, evidence: "two done" }
+    after_tool_reply: "two done"
+  - match_type: contains
+    pattern: "Do the third thing"
+    tool_calls:
+      - id: c3
+        tool: loop
+        args: { action: report, status: done, evidence: "three done" }
+    after_tool_reply: "three done"
+"#;
+
+fn digest(text: &str) -> String {
+    sven_sdk::harness_edit::revision_digest(&sven_sdk::parse_revision(text).unwrap())
+}
+
+fn cmd(session: Uuid, request: &str, against: LoopState, action: LoopAction) -> SessionCommand {
+    command(session, request, against, action)
+}
+
+fn on(digest: &str) -> LoopState {
+    LoopState {
+        revision_digest: Some(digest.into()),
+        ..LoopState::default()
+    }
+}
+
+fn open(session: Uuid, request: &str, text: &str) -> SessionCommand {
+    cmd(
+        session,
+        request,
+        LoopState::default(),
+        LoopAction::Open {
+            revision: text.into(),
+            digest: Some(digest(text)),
+            source: None,
+        },
+    )
+}
+
+fn fill_topic(session: Uuid, request: &str, d: &str) -> SessionCommand {
+    cmd(
+        session,
+        request,
+        on(d),
+        LoopAction::Fill {
+            field: "topic".into(),
+            value: json!("wire-topic"),
+            source: sven_vocab::loop_plan::ValueSource::Person,
+        },
+    )
+}
+
+fn start_held(session: Uuid, request: &str, d: &str) -> SessionCommand {
+    cmd(
+        session,
+        request,
+        on(d),
+        LoopAction::Start {
+            revision: String::new(),
+            digest: None,
+            inputs: json!({}),
+            thread: "main".into(),
+        },
+    )
+}
+
+fn count(entries: &[sven_journal::Entry], is: impl Fn(&Body) -> bool) -> usize {
+    entries.iter().filter(|e| is(&e.body)).count()
+}
+
+fn pane(entries: &[sven_journal::Entry]) -> Option<sven_interaction::LoopPane> {
+    let mut model = Model::main(Source::Record);
+    model.apply_entries(entries);
+    loop_pane(model.snapshot(), Capabilities::all())
+}
+
+fn outcome_of(entries: &[sven_journal::Entry], id: &str) -> Option<(bool, String)> {
+    entries.iter().find_map(|e| match &e.body {
+        Body::CommandAccepted { request_id, .. } if request_id == id => Some((true, String::new())),
+        Body::CommandRefused {
+            request_id, reason, ..
+        } if request_id == id => Some((false, reason.clone())),
+        _ => None,
+    })
+}
+
+async fn until_outcome(
+    root: &std::path::Path,
+    id: Uuid,
+    request: &str,
+) -> (bool, String, Vec<sven_journal::Entry>) {
+    let entries = journal_until(root, id, |e| outcome_of(e, request).is_some()).await;
+    let (ok, why) = outcome_of(&entries, request).unwrap();
+    (ok, why, entries)
+}
+
+#[tokio::test]
+async fn open_fill_and_start_of_the_held_plan_have_one_effect_for_one_request_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+    let d = digest(WIRE);
+
+    for _ in 0..2 {
+        commands.send(open(id, "r1", WIRE)).await.unwrap();
+    }
+    for _ in 0..2 {
+        commands.send(fill_topic(id, "r2", &d)).await.unwrap();
+    }
+    for _ in 0..2 {
+        commands.send(start_held(id, "r3", &d)).await.unwrap();
+    }
+    let entries = journal_until(&root, id, |e| !ended(e).is_empty()).await;
+    commands.send(SessionCommand::ReportGoal).await.unwrap();
+    task.abort();
+
+    assert_eq!(ended(&entries), [RunConclusion::Completed]);
+    assert_eq!(
+        count(&entries, |b| matches!(b, Body::LoopRevisionAccepted { .. })),
+        1
+    );
+    assert_eq!(
+        count(&entries, |b| matches!(
+            b,
+            Body::LoopFilled { run: None, .. }
+        )),
+        1
+    );
+    assert_eq!(count(&entries, |b| matches!(b, Body::RunStarted { .. })), 1);
+    for request in ["r1", "r2", "r3"] {
+        let seen = entries
+            .iter()
+            .filter(|e| matches!(&e.body, Body::CommandAccepted { request_id, .. } if request_id == request))
+            .count();
+        assert_eq!(seen, 1, "{request}");
+    }
+    // The value the person gave is the run's input, and its source is the person's.
+    assert!(entries.iter().any(|e| matches!(
+        &e.body,
+        Body::Message { role: Role::Host, content: Content::Inline { text }, .. } if text.contains("wire-topic")
+    )));
+    assert!(entries.iter().any(|e| matches!(
+        &e.body,
+        Body::LoopFilled {
+            source: sven_vocab::loop_plan::ValueSource::Person,
+            ..
+        }
+    )));
+}
+
+#[tokio::test]
+async fn each_action_is_refused_against_a_state_that_has_passed_and_the_refusal_is_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+    let d = digest(WIRE);
+
+    commands.send(open(id, "r1", WIRE)).await.unwrap();
+    // Made against a revision that is not the held one.
+    commands
+        .send(fill_topic(id, "r2", "not-the-digest"))
+        .await
+        .unwrap();
+    commands
+        .send(start_held(id, "r3", "not-the-digest"))
+        .await
+        .unwrap();
+    commands
+        .send(cmd(id, "r4", on("not-the-digest"), LoopAction::Close))
+        .await
+        .unwrap();
+    // A start with no revision and no digest does not say what it starts.
+    commands
+        .send(cmd(
+            id,
+            "r5",
+            LoopState::default(),
+            LoopAction::Start {
+                revision: String::new(),
+                digest: None,
+                inputs: json!({}),
+                thread: "main".into(),
+            },
+        ))
+        .await
+        .unwrap();
+    // A plan that does not compile is not held.
+    commands
+        .send(cmd(
+            id,
+            "r6",
+            LoopState::default(),
+            LoopAction::Open {
+                revision: "name: x\nworkflow: []\n".into(),
+                digest: None,
+                source: None,
+            },
+        ))
+        .await
+        .unwrap();
+    let (ok, _, entries) = until_outcome(&root, id, "r6").await;
+    assert!(!ok);
+    for request in ["r2", "r3", "r4", "r5"] {
+        let (ok, why) = outcome_of(&entries, request).unwrap();
+        assert!(!ok, "{request}: {why}");
+    }
+    // The plan is as it was, and a close against its digest is taken.
+    commands
+        .send(cmd(id, "r7", on(&d), LoopAction::Close))
+        .await
+        .unwrap();
+    let (ok, _, entries) = until_outcome(&root, id, "r7").await;
+    task.abort();
+    assert!(ok);
+    assert!(
+        pane(&entries).is_none(),
+        "a closed conversation has no loop"
+    );
+    assert_eq!(count(&entries, |b| matches!(b, Body::RunStarted { .. })), 0);
+}
+
+async fn completed_wire_run(
+    dir: &std::path::Path,
+) -> (
+    mpsc::Sender<SessionCommand>,
+    tokio::task::JoinHandle<()>,
+    std::path::PathBuf,
+    Uuid,
+    String,
+    Vec<sven_journal::Entry>,
+) {
+    let (actor, _sent, _asked) = scripted_session(dir, REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+    let d = digest(WIRE);
+    commands.send(open(id, "r1", WIRE)).await.unwrap();
+    commands.send(fill_topic(id, "r2", &d)).await.unwrap();
+    commands.send(start_held(id, "r3", &d)).await.unwrap();
+    let entries = journal_until(&root, id, |e| !ended(e).is_empty()).await;
+    let run = entries
+        .iter()
+        .rev()
+        .find_map(|e| match &e.body {
+            Body::RunStarted { run, .. } => Some(run.clone()),
+            _ => None,
+        })
+        .unwrap();
+    (commands, task, root, id, run, entries)
+}
+
+fn rerun(
+    session: Uuid,
+    request: &str,
+    run: &str,
+    step: &str,
+    with_stale: bool,
+    confirm: bool,
+) -> SessionCommand {
+    cmd(
+        session,
+        request,
+        LoopState {
+            run: Some(run.into()),
+            ..LoopState::default()
+        },
+        LoopAction::Rerun {
+            step: step.into(),
+            item: None,
+            with_stale,
+            confirm,
+        },
+    )
+}
+
+fn started(entries: &[sven_journal::Entry], step: &str) -> usize {
+    count(
+        entries,
+        |b| matches!(b, Body::StepStarted { step: s, .. } if s.starts_with(step)),
+    )
+}
+
+#[tokio::test]
+async fn rerun_keeps_the_earlier_attempt_and_marks_the_steps_that_read_its_results_stale() {
+    let dir = tempfile::tempdir().unwrap();
+    let (commands, task, root, id, run, before) = completed_wire_run(dir.path()).await;
+    let one_before = started(&before, "one");
+    assert!(one_before >= 1);
+
+    commands
+        .send(rerun(id, "r4", &run, "one", false, false))
+        .await
+        .unwrap();
+    let entries = journal_until(&root, id, |e| ended(e).len() == 2).await;
+    commands.send(SessionCommand::ReportGoal).await.unwrap();
+    task.abort();
+
+    let (ok, why) = outcome_of(&entries, "r4").unwrap();
+    assert!(ok, "{why}");
+    assert!(
+        started(&entries, "one") > one_before,
+        "the step ran again, a new attempt, and the first stays in the record"
+    );
+    assert_eq!(
+        started(&entries, "two"),
+        started(&before, "two"),
+        "the step that read its results was carried, not run again"
+    );
+    let pane = pane(&entries).unwrap();
+    let rows: Vec<(String, bool)> = pane
+        .rows
+        .iter()
+        .map(|r| (r.name.clone(), r.stale))
+        .collect();
+    assert_eq!(
+        rows[..2],
+        [("one".to_string(), false), ("two".to_string(), true)],
+        "{rows:?}"
+    );
+}
+
+#[tokio::test]
+async fn rerun_with_stale_runs_the_steps_that_read_its_results_again_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (commands, task, root, id, run, before) = completed_wire_run(dir.path()).await;
+    commands
+        .send(rerun(id, "r4", &run, "one", true, false))
+        .await
+        .unwrap();
+    let entries = journal_until(&root, id, |e| ended(e).len() == 2).await;
+    task.abort();
+    assert!(started(&entries, "two") > started(&before, "two"));
+    assert!(pane(&entries).unwrap().rows.iter().all(|r| !r.stale));
+}
+
+#[tokio::test]
+async fn rerun_is_refused_against_another_run_for_an_unknown_step_and_while_a_goal_is_active() {
+    let dir = tempfile::tempdir().unwrap();
+    let (commands, task, root, id, run, _) = completed_wire_run(dir.path()).await;
+    commands
+        .send(rerun(id, "r4", "not-the-run", "one", false, false))
+        .await
+        .unwrap();
+    commands
+        .send(rerun(id, "r5", &run, "nope", false, false))
+        .await
+        .unwrap();
+    let (_, _, entries) = until_outcome(&root, id, "r5").await;
+    let (ok, why) = outcome_of(&entries, "r4").unwrap();
+    assert!(!ok && why.contains("no longer the current"), "{why}");
+    let (ok, why) = outcome_of(&entries, "r5").unwrap();
+    assert!(!ok && why.contains("no step `nope`"), "{why}");
+    assert_eq!(ended(&entries).len(), 1, "nothing ran again");
+
+    // A goal that is active owns the conversation: no step runs again.
+    commands
+        .send(SessionCommand::Input(answers::Input {
+            text: "/goal make it better".into(),
+            answer_id: Some("g".into()),
+            attachments: Vec::new(),
+            steer: false,
+            ask_every_tool: false,
+            ocr_model: None,
+            mentioned_connectors: Vec::new(),
+            trace: None,
+            invoke: None,
+        }))
+        .await
+        .unwrap();
+    journal_until(&root, id, |e| {
+        count(e, |b| matches!(b, Body::GoalSet { .. })) > 0
+    })
+    .await;
+    commands
+        .send(rerun(id, "r6", &run, "one", false, false))
+        .await
+        .unwrap();
+    let (_, _, entries) = until_outcome(&root, id, "r6").await;
+    task.abort();
+    let (ok, why) = outcome_of(&entries, "r6").unwrap();
+    assert!(!ok && why.contains("goal"), "{why}");
+}
+
+const EFFECT: &str = r#"api_version: "2"
+name: effect
+agent: { context: conversation }
+execution: { limits: { steps: 50, model_turns: 30 } }
+workflow:
+  - name: one
+    task: "Do the first thing."
+  - name: push
+    description: Push to origin
+    command: "true"
+    effect: external
+"#;
+
+#[tokio::test]
+async fn rerun_of_a_step_with_an_outside_effect_needs_the_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+    let d = digest(EFFECT);
+    commands.send(open(id, "r1", EFFECT)).await.unwrap();
+    commands.send(start_held(id, "r2", &d)).await.unwrap();
+    let entries = journal_until(&root, id, |e| !ended(e).is_empty()).await;
+    let run = entries
+        .iter()
+        .find_map(|e| match &e.body {
+            Body::RunStarted { run, .. } => Some(run.clone()),
+            _ => None,
+        })
+        .unwrap();
+    commands
+        .send(rerun(id, "r3", &run, "push", false, false))
+        .await
+        .unwrap();
+    let (_, _, entries) = until_outcome(&root, id, "r3").await;
+    let (ok, why) = outcome_of(&entries, "r3").unwrap();
+    assert!(
+        !ok && why.contains("outside the conversation") && why.contains("confirm"),
+        "{why}"
+    );
+    assert_eq!(ended(&entries).len(), 1);
+    commands
+        .send(rerun(id, "r4", &run, "push", false, true))
+        .await
+        .unwrap();
+    let entries = journal_until(&root, id, |e| ended(e).len() == 2).await;
+    task.abort();
+    assert!(outcome_of(&entries, "r4").unwrap().0);
+}
+
+#[tokio::test]
+async fn an_action_this_host_does_not_know_is_refused_and_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+    // What an older host reads of an action a later release adds.
+    commands
+        .send(cmd(id, "r1", LoopState::default(), LoopAction::Unknown))
+        .await
+        .unwrap();
+    let (ok, why, _) = until_outcome(&root, id, "r1").await;
+    task.abort();
+    assert!(!ok && why.contains("does not know"), "{why}");
+}

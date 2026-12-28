@@ -36,6 +36,13 @@ pub use sven_journal::CommandState as LoopState;
 /// [`LoopAction`]) adds to its capabilities.
 pub const LOOPS_CAPABILITY: &str = "loops";
 
+/// What a host that holds a loop in the conversation adds (SL-SPEC-014
+/// PRO-2): it takes [`LoopAction::Open`], [`LoopAction::Fill`],
+/// [`LoopAction::Rerun`], [`LoopAction::Close`] and a [`LoopAction::Start`]
+/// with no revision. A host without it refuses them as unknown and records
+/// the refusal; a surface shows the plan read-only for it (PRO-3).
+pub const CONVERSATION_LOOPS_CAPABILITY: &str = "conversation-loops";
+
 /// One loop command.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoopCommand {
@@ -64,6 +71,8 @@ pub enum LoopAction {
     /// `state`, and later commands name that one. The run's entries go to `thread` of the
     /// conversation's journal.
     Start {
+        /// Empty: start the plan that is held (needs `against.revision_digest`).
+        #[serde(default)]
         revision: String,
         #[serde(default)]
         digest: Option<String>,
@@ -128,6 +137,44 @@ pub enum LoopAction {
         #[serde(default)]
         by: Option<String>,
     },
+    /// Hold `revision` (its text) as the conversation's loop, Ready, and
+    /// file it as an accepted revision. Refused while a run has not ended.
+    /// `source` names the saved loop or template it came from: its steps are
+    /// protected (EDT-3). Only for a host that says
+    /// [`CONVERSATION_LOOPS_CAPABILITY`].
+    Open {
+        revision: String,
+        #[serde(default)]
+        digest: Option<String>,
+        #[serde(default)]
+        source: Option<String>,
+    },
+    /// A person gives a field of the plan its value (FLD-7): an input before
+    /// the start, or a variable while a run is active.
+    Fill {
+        field: String,
+        value: Value,
+        /// Who: a person unless the sender says otherwise.
+        #[serde(default = "person")]
+        source: sven_vocab::loop_plan::ValueSource,
+    },
+    /// Run a step again as a new attempt (RER-1); the earlier attempts stay
+    /// in the record. `with_stale` runs the steps that read its results
+    /// again too; without it they are carried and marked stale (RER-2). A
+    /// step with an outside effect is run again only with `confirm` (RER-3).
+    /// Refused while a session goal is active.
+    Rerun {
+        step: String,
+        #[serde(default)]
+        item: Option<String>,
+        #[serde(default)]
+        with_stale: bool,
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// Remove the loop from the conversation. Refused while a run has not
+    /// ended.
+    Close,
     /// An action a later release adds: refused, recorded as refused.
     #[serde(other)]
     Unknown,
@@ -163,6 +210,10 @@ impl GoalChange {
     }
 }
 
+fn person() -> sven_vocab::loop_plan::ValueSource {
+    sven_vocab::loop_plan::ValueSource::Person
+}
+
 fn main_thread() -> String {
     sven_journal::MAIN_THREAD.to_string()
 }
@@ -181,6 +232,10 @@ impl LoopAction {
             Self::AnswerGate { .. } => "loop.answer_gate",
             Self::Goal { .. } => "loop.goal",
             Self::Resolve { .. } => "loop.resolve",
+            Self::Open { .. } => "loop.open",
+            Self::Fill { .. } => "loop.fill",
+            Self::Rerun { .. } => "loop.rerun",
+            Self::Close => "loop.close",
             Self::Unknown => "loop.unknown",
         }
     }
@@ -192,7 +247,13 @@ impl LoopAction {
     #[must_use]
     pub fn needs(&self) -> &'static [&'static str] {
         match self {
-            Self::Start { .. } | Self::Unknown => &[],
+            // A start with no revision starts the plan the host holds, and
+            // names the digest of the plan it saw.
+            Self::Start { revision, .. } if revision.is_empty() => &["revision_digest"],
+            Self::Start { .. } | Self::Open { .. } | Self::Unknown => &[],
+            Self::Fill { .. } | Self::Close => &["revision_digest"],
+            // Against the run, or the last one when it ended.
+            Self::Rerun { .. } => &["run"],
             Self::Pause | Self::Resume | Self::Cancel | Self::AnswerGate { .. } => &["run"],
             // A decision on an interrupted task names the step the run waits
             // at (and its item), so it never lands on another one; the attempt
@@ -324,6 +385,61 @@ mod tests {
             GoalChange::Change.to_control(None).is_err(),
             "a change names its objective"
         );
+    }
+
+    /// Spec PRO-2: the actions of `conversation-loops`, as a server sends
+    /// them, each against what it needs.
+    #[test]
+    fn the_conversation_loop_actions_parse_and_name_what_they_are_made_against() {
+        let open = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"o1","action":"open",
+            "revision":"name: x","source":"each-item"}}"#
+        ));
+        assert!(
+            matches!(&open.action, LoopAction::Open { source: Some(s), .. } if s == "each-item")
+        );
+        assert_eq!(open.action.needs(), [] as [&str; 0]);
+        let start = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"o2",
+            "against":{{"revision_digest":"d"}},"action":"start"}}"#
+        ));
+        assert_eq!(
+            start.action.needs(),
+            ["revision_digest"],
+            "the held plan, by its digest"
+        );
+        let fill = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"o3",
+            "against":{{"revision_digest":"d"}},"action":"fill","field":"files","value":["a"]}}"#
+        ));
+        assert!(matches!(
+            &fill.action,
+            LoopAction::Fill {
+                source: sven_vocab::loop_plan::ValueSource::Person,
+                ..
+            }
+        ));
+        assert_eq!(fill.action.needs(), ["revision_digest"]);
+        let rerun = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"o4",
+            "against":{{"run":"r"}},"action":"rerun","step":"test","with_stale":true}}"#
+        ));
+        assert!(matches!(
+            &rerun.action,
+            LoopAction::Rerun {
+                with_stale: true,
+                confirm: false,
+                item: None,
+                ..
+            }
+        ));
+        assert_eq!(rerun.action.needs(), ["run"]);
+        let close = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"o5",
+            "against":{{"revision_digest":"d"}},"action":"close"}}"#
+        ));
+        assert_eq!(close.action.command(), "loop.close");
+        assert_eq!(close.action.needs(), ["revision_digest"]);
     }
 
     /// An action of a later release still parses, so the host can record it

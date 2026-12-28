@@ -28,7 +28,7 @@
 //! supersedes that run, and a run of the new revision continues it (RUN-3,
 //! `revise.rs`). A host that restarts resumes the runs it kept (RUN-8).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};
@@ -46,24 +46,33 @@ use super::SessionActor;
 use crate::sessions::{KeptLoop, KeptRun};
 
 mod package;
-mod revise;
+pub(super) mod revise;
+mod wire;
 
 /// A conversation's loop on this host.
 pub(super) struct LoopHost {
     /// The conversation.
     id: Uuid,
     /// Where its revision is held, shared with the host's fronts.
-    revisions: Arc<LoopRevisions>,
-    run: Option<LoopRun>,
+    pub(super) revisions: Arc<LoopRevisions>,
+    pub(super) run: Option<LoopRun>,
     /// What the loop keeps of itself for a restart.
     keeper: Option<Keeper>,
     /// Told by a run that ended superseded; taken by the session.
     superseded: mpsc::UnboundedSender<Superseded>,
     pub(super) superseded_rx: mpsc::UnboundedReceiver<Superseded>,
-    /// Loops the session's own agent starts (`loop_starts.rs`), carried out
-    /// as the person's loop commands are.
-    pub(super) starts: mpsc::UnboundedSender<LoopCommand>,
-    pub(super) starts_rx: mpsc::UnboundedReceiver<LoopCommand>,
+    /// What the session's own agent asks of its loop through the `loop` tool
+    /// (`loop_port.rs`), answered by this actor, the loop's one writer.
+    pub(super) calls: mpsc::UnboundedSender<super::loop_port::HostCall>,
+    pub(super) calls_rx: mpsc::UnboundedReceiver<super::loop_port::HostCall>,
+    /// What the model's requests say about the loop in a person's turn
+    /// (AWR-2).
+    pub(super) block: sven_turn::SharedLoopBlock,
+    /// The values given to the plan's inputs before a start (FLD-3), read
+    /// from the journal on first use.
+    prefills: Option<BTreeMap<String, serde_json::Value>>,
+    /// Steps to run again in the continuation the host starts next (RER-6).
+    pub(super) pending_redo: Option<sven_harness_runtime::Redo>,
     /// Told when the keeper has written the loop's record.
     pub(super) kept_written: Arc<tokio::sync::Notify>,
     /// The request ids the journal holds an outcome for, read from it on
@@ -84,10 +93,15 @@ pub(super) struct LoopHost {
     revision_count: Option<u64>,
 }
 
-/// A revision of a loop as the host holds it: its bundle and digest.
+/// A revision of a loop as the host holds it: its bundle and digest, the
+/// steps protected by who wrote them (EDT-3) and the saved loop or template
+/// it was written from.
+#[derive(Clone, Debug)]
 pub(super) struct Revision {
     pub(super) bundle: HarnessBundle,
     pub(super) digest: String,
+    pub(super) protected: BTreeSet<String>,
+    pub(super) source: Option<String>,
 }
 
 impl Revision {
@@ -96,6 +110,8 @@ impl Revision {
         Self {
             digest: revision_digest(&bundle),
             bundle,
+            protected: BTreeSet::new(),
+            source: None,
         }
     }
 
@@ -113,7 +129,7 @@ impl Revision {
 /// host's fronts (the plan view an editor draws). It outlives a released
 /// session, so its next session edits and starts from it; a closed
 /// conversation's is dropped.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(super) struct LoopRevisions(Mutex<HashMap<Uuid, Arc<Revision>>>);
 
 impl LoopRevisions {
@@ -126,7 +142,7 @@ impl LoopRevisions {
         self.map().get(&id).cloned()
     }
 
-    fn set(&self, id: Uuid, revision: Revision) {
+    pub(super) fn set(&self, id: Uuid, revision: Revision) {
         self.map().insert(id, Arc::new(revision));
     }
 
@@ -138,7 +154,7 @@ impl LoopRevisions {
 impl LoopHost {
     pub(super) fn new(id: Uuid, revisions: Arc<LoopRevisions>) -> Self {
         let (superseded, superseded_rx) = mpsc::unbounded_channel();
-        let (starts, starts_rx) = mpsc::unbounded_channel();
+        let (calls, calls_rx) = mpsc::unbounded_channel();
         let (turns, turns_rx) = mpsc::unbounded_channel();
         Self {
             desk: Arc::default(),
@@ -146,8 +162,11 @@ impl LoopHost {
             turns_rx,
             wrote: Arc::default(),
             revision_count: None,
-            starts,
-            starts_rx,
+            calls,
+            calls_rx,
+            prefills: None,
+            pending_redo: None,
+            block: sven_turn::SharedLoopBlock::default(),
             id,
             revisions,
             run: None,
@@ -191,6 +210,21 @@ impl LoopHost {
     /// ended, whether it runs, is paused or rests Blocked.
     pub(super) fn drives(&self) -> bool {
         self.active()
+    }
+
+    /// The id of the conversation's last run, ended or not.
+    pub(super) fn last_run_id(&self) -> Option<String> {
+        self.run.as_ref().map(|run| run.id().to_string())
+    }
+
+    /// Where the conversation's run is, if it has one.
+    pub(super) fn run_status(&self) -> Option<Status> {
+        self.run.as_ref().map(LoopRun::status)
+    }
+
+    /// The values given to the plan's inputs before a start.
+    pub(super) fn set_prefills(&mut self, values: BTreeMap<String, serde_json::Value>) {
+        self.prefills = Some(values);
     }
 
     /// Whether its run has not ended.
@@ -247,7 +281,12 @@ impl LoopHost {
                 ));
             }
         }
-        let current = self.state();
+        let mut current = self.state();
+        // A step is run again against the run, or against the last one when
+        // it ended (RER-6).
+        if matches!(command.action, LoopAction::Rerun { .. }) {
+            current.run = self.run.as_ref().map(|run| run.id().to_string());
+        }
         let stale = |named: bool, same: bool| named && !same;
         if stale(against.run.is_some(), against.run == current.run)
             || stale(
@@ -285,12 +324,18 @@ fn handled_in(journal: &Journal) -> HashSet<String> {
 impl SessionActor {
     /// Carries out one loop command, once, and records its outcome.
     pub(super) async fn loop_command(&mut self, command: LoopCommand) {
+        self.run_command(command).await;
+    }
+
+    /// [`Self::loop_command`], answering how it went: `None` when it was not
+    /// taken (no journal) or was handled before.
+    pub(super) async fn run_command(&mut self, command: LoopCommand) -> Option<Result<(), String>> {
         let Some(journal) = self.journal().await else {
             tracing::warn!(
                 "session {}: a loop command without a journal is not taken",
                 self.id
             );
-            return;
+            return None;
         };
         if self.loops.handled.is_none() {
             let reading = journal.clone();
@@ -310,7 +355,7 @@ impl SessionActor {
                 "session {}: loop request {request_id} was handled already",
                 self.id
             );
-            return;
+            return None;
         }
         // A command that follows a run's end it read finds the run ended.
         if let Some(run) = &self.loops.run {
@@ -331,6 +376,7 @@ impl SessionActor {
                 "refused"
             }
         );
+        let answer = outcome.clone();
         let body = match outcome {
             Ok(()) => Body::CommandAccepted {
                 request_id: request_id.clone(),
@@ -355,6 +401,7 @@ impl SessionActor {
             handled.insert(request_id);
         }
         self.journal_due().await;
+        Some(answer)
     }
 
     async fn carry_out(&mut self, action: LoopAction, journal: &Journal) -> Result<(), String> {
@@ -376,7 +423,34 @@ impl SessionActor {
                 {
                     return Err("a goal drives this conversation; pause or clear it first".into());
                 }
-                let revision = compiled(&revision, digest.as_deref())?;
+                let revision = if revision.is_empty() {
+                    // A start with no revision starts the plan that is held
+                    // (PRO-2); it names the digest it was made against.
+                    self.loops
+                        .revision()
+                        .map(|held| (*held).clone())
+                        .ok_or("this conversation holds no plan to start")?
+                } else {
+                    compiled(&revision, digest.as_deref())?
+                };
+                // The plan as held keeps who wrote it and where it came from.
+                let revision = match self.loops.revision() {
+                    Some(held) if held.digest == revision.digest => (*held).clone(),
+                    _ => Revision {
+                        // A plan a person starts from text is the person's.
+                        protected: sven_harness_spec::plan_author::protected_after(
+                            "",
+                            &BTreeSet::new(),
+                            sven_harness_spec::plan_author::RevisionFact {
+                                document: &revision.bundle.document,
+                                by_person: true,
+                                from_source: false,
+                            },
+                        ),
+                        ..revision
+                    },
+                };
+                let inputs = self.start_inputs(inputs).await;
                 let harness = self.harness_of(&revision).map_err(|e| format!("{e:#}"))?;
                 let journal = journal.on_thread(thread.clone());
                 let keeper = Keeper::new(
@@ -410,12 +484,15 @@ impl SessionActor {
                     .map_err(|e| format!("{e:#}"))?;
                 // The plan is in the journal before the run that follows it.
                 let previous = self.loops.revision().map(|held| held.digest.clone());
-                let accepted = Revision {
-                    bundle: revision.bundle.clone(),
-                    digest: revision.digest.clone(),
-                };
-                self.record_revision(&journal, &accepted, previous, Vec::new())
-                    .await;
+                let accepted = revision.clone();
+                self.record_revision(
+                    &journal,
+                    &accepted,
+                    previous,
+                    Vec::new(),
+                    sven_vocab::loop_plan::ChangedBy::Person,
+                )
+                .await;
                 let run = LoopRun::launch(harness, revision.bundle.clone(), run, kept, context)
                     .map_err(|e| format!("{e:#}"))?;
                 self.loops.run = Some(run);
@@ -423,6 +500,48 @@ impl SessionActor {
                 self.loops.keeper = Some(keeper);
                 Ok(())
             }
+            LoopAction::Open {
+                revision,
+                digest,
+                source,
+            } => {
+                if self.loops.active() {
+                    return Err("a run of this loop has not ended; cancel it first".into());
+                }
+                let opened = compiled(&revision, digest.as_deref())?;
+                let change = revise::Adopted {
+                    by: sven_vocab::loop_plan::ChangedBy::Person,
+                    from_source: source.is_some(),
+                    source,
+                    operations: vec!["open".to_string()],
+                };
+                self.adopt(opened.bundle, change, active, journal).await
+            }
+            LoopAction::Close => {
+                if self.loops.active() {
+                    return Err("a run of this loop has not ended; cancel it first".into());
+                }
+                if self.loops.revision().is_none() {
+                    return Err("this conversation holds no loop".into());
+                }
+                self.loops.revisions.forget(self.id);
+                self.loops.run = None;
+                self.loops.keeper = None;
+                self.loops.desk.close();
+                self.loops.block.set(None);
+                Ok(())
+            }
+            LoopAction::Fill {
+                field,
+                value,
+                source,
+            } => self.fill_field(field, value, source, journal).await,
+            LoopAction::Rerun {
+                step,
+                item,
+                with_stale,
+                confirm,
+            } => self.rerun(&step, item, with_stale, confirm).await,
             LoopAction::Pause => match (&self.loops.run, active) {
                 (Some(run), Some(Status::Running)) => {
                     run.pause();
@@ -575,5 +694,7 @@ fn compiled(text: &str, digest: Option<&str>) -> Result<Revision, String> {
     Ok(Revision {
         bundle,
         digest: computed,
+        protected: BTreeSet::new(),
+        source: None,
     })
 }

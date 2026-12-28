@@ -25,6 +25,7 @@ pub mod instruction_index;
 pub mod instructions;
 pub mod ledger;
 mod ledger_recorder;
+mod loop_block;
 mod oneshot;
 mod repetition;
 mod request_images;
@@ -49,6 +50,7 @@ pub use compact::{emergency_compact, todo_block};
 pub use fork::{
     apply_summary, estimate_tokens, plan_fork, ForkPlan, COMPACTION_PROMPT, FORK_MARGIN_TOKENS,
 };
+pub use loop_block::SharedLoopBlock;
 pub use oneshot::complete_text;
 pub use prompts::system_prompt;
 pub use recall_index::{recall_index, KEPT_FAILURES, KEPT_RECENT, RECALL_INDEX_MARKER};

@@ -77,9 +77,10 @@ pub struct SessionOptions {
     /// Test seam: the provider to run on instead of the one the model
     /// configuration names. See `ProviderFactory`.
     pub(crate) provider_factory: Option<ProviderFactory>,
-    /// Runs the loops the session's `loop` tool starts (SL-SPEC-011 LOP-2);
-    /// the session has no `loop` tool without one.
-    pub loop_runner: Option<Arc<dyn sven_bootstrap::loop_tool::LoopRunner>>,
+    /// The conversation's loop that the session's `loop` tool works on
+    /// (SL-SPEC-014 PRO-6); the tool answers a plan call with why when there
+    /// is none.
+    pub conversation_loop: Option<Arc<dyn sven_bootstrap::loop_tool::ConversationLoop>>,
 }
 
 /// Test seam: maps a session's model and permissions to a concrete provider.
@@ -119,7 +120,7 @@ impl SessionOptions {
             decoding: sven_turn::Decoding::default(),
             journal: None,
             diagnostics_submitter: None,
-            loop_runner: None,
+            conversation_loop: None,
             provider_factory: None,
         }
     }

@@ -665,8 +665,8 @@ async fn assemble(
     if let Some(mcp) = mcp {
         builder = builder.with_mcp_manager(mcp);
     }
-    if let Some(runner) = &options.loop_runner {
-        builder = builder.with_loop_runner(Arc::clone(runner));
+    if let Some(runner) = &options.conversation_loop {
+        builder = builder.with_conversation_loop(Arc::clone(runner));
     }
     if let Some(provider) = options
         .provider_factory

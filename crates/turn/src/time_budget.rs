@@ -105,7 +105,7 @@ fn fingerprint(message: &Message) -> u64 {
 }
 
 /// Appends `notice` to the text of `message`; false when it has none (a tool call).
-fn attach(message: &mut Message, notice: &str) -> bool {
+pub(crate) fn attach(message: &mut Message, notice: &str) -> bool {
     match &mut message.content {
         MessageContent::Text(t) => {
             push_line(t, notice);

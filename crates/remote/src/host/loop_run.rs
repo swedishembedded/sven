@@ -60,6 +60,11 @@ struct Shared {
     /// The version of the subject the waiting gate reviews, when it names one.
     waiting_subject: Option<String>,
     checkpoint: Option<HarnessCheckpoint>,
+    /// The run rests Blocked: a step waits for a person's decision.
+    blocked: bool,
+    /// Where the run last rested, kept after it ended so that a step can be
+    /// run again from it (RER-6).
+    last_checkpoint: Option<HarnessCheckpoint>,
     /// The loop changed and the run has not taken the news yet: told as
     /// soon as it executes.
     supersede_wanted: bool,
@@ -210,6 +215,8 @@ impl LoopRun {
                 waiting: None,
                 waiting_subject: None,
                 checkpoint: None,
+                blocked: false,
+                last_checkpoint: None,
                 supersede_wanted: false,
             })),
             cancel: CancelToken::new(),
@@ -224,6 +231,7 @@ impl LoopRun {
     /// boundary, and asking the server about its step agents' calls.
     fn prepared(&self, run: HarnessRun) -> anyhow::Result<HarnessRun> {
         let (keeper, id) = (self.keeper.clone(), self.id.clone());
+        let shared = Arc::clone(&self.shared);
         let turns = self
             .forward
             .turns
@@ -236,7 +244,15 @@ impl LoopRun {
             .with_permission_requester(self.step_approvals())
             .with_artifact_publisher(self.forward.versions.clone())
             .with_artifact_resolver(self.forward.versions.clone())
-            .on_checkpoint(move |checkpoint| keeper.rested(&id, checkpoint)))
+            .on_checkpoint(move |checkpoint| {
+                // Kept after the run ends too, so that a step can be run
+                // again from where the run last rested (RER-6).
+                shared
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .last_checkpoint = Some(checkpoint.clone());
+                keeper.rested(&id, checkpoint);
+            }))
     }
 
     /// Who the run's step agents ask before a call whose tool asks first:
@@ -297,6 +313,16 @@ impl LoopRun {
 
     pub(super) fn id(&self) -> &str {
         &self.id
+    }
+
+    /// A step rests Blocked, waiting for a person's decision.
+    pub(super) fn blocked(&self) -> bool {
+        self.shared().blocked
+    }
+
+    /// Where the run last rested, also after it ended.
+    pub(super) fn last_checkpoint(&self) -> Option<HarnessCheckpoint> {
+        self.shared().last_checkpoint.clone()
     }
 
     pub(super) fn status(&self) -> Status {
@@ -429,6 +455,10 @@ impl LoopRun {
                 let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
                 shared.position = None;
                 shared.waiting = None;
+                shared.blocked = false;
+                if checkpoint.is_some() {
+                    shared.last_checkpoint = checkpoint.clone();
+                }
                 if paused {
                     shared.status = Status::Paused;
                     shared.checkpoint = checkpoint.clone();
@@ -611,6 +641,8 @@ async fn follow(
                     shared.waiting = None;
                     shared.waiting_subject = None;
                 }
+                HarnessEvent::Blocked { .. } => shared.blocked = true,
+                HarnessEvent::Unblocked { .. } => shared.blocked = false,
                 // The run waits at the step of an interrupted task, also when
                 // it resumed after a restart and started no step since.
                 HarnessEvent::Uncertain { step, .. }

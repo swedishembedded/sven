@@ -359,6 +359,10 @@ pub struct PlanView {
     /// The plan's outline; none when the host wrote no outline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outline: Option<LoopOutline>,
+    /// The revision's document, when the record holds its text: what a copy
+    /// as YAML is made from (SAV-6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle: Option<String>,
 }
 
 /// A value a field of the plan holds, and where it came from (FLD-13).
@@ -366,6 +370,9 @@ pub struct PlanView {
 pub struct FillView {
     /// The value as the journal holds it; long values are shown cut.
     pub value: String,
+    /// The record keeps the value elsewhere: `value` is a placeholder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
     pub source: ValueSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found_at: Option<String>,
@@ -472,33 +479,6 @@ impl Snapshot {
             .iter()
             .rev()
             .find(|r| r.lifecycle != Lifecycle::Ended)
-    }
-
-    /// The ids of the tool calls a selection stands for, oldest first: a
-    /// tool call itself, the calls made while a step execution ran, or
-    /// those of every step of a run (SL-SPEC-012 SEL-3). None for any
-    /// other selection.
-    #[must_use]
-    pub fn calls_of(&self, selection: &crate::actions::Selection) -> Vec<String> {
-        use crate::actions::Selection;
-        let of = |keep: &dyn Fn(&StepKey) -> bool| -> Vec<String> {
-            self.messages
-                .iter()
-                .flat_map(|m| m.parts.iter())
-                .filter_map(|p| match p {
-                    Part::Tool(call) if call.step.as_ref().is_some_and(&keep) => {
-                        Some(call.call_id.clone())
-                    }
-                    _ => None,
-                })
-                .collect()
-        };
-        match selection {
-            Selection::Tool { call_id } => vec![call_id.clone()],
-            Selection::Step { key } => of(&|k| k == key),
-            Selection::Run { run } => of(&|k| &k.run == run),
-            _ => Vec::new(),
-        }
     }
 
     /// The step execution that runs now in the conversation, if any.

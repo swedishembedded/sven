@@ -242,6 +242,15 @@ export class Conversation {
     return json(this.#model.loopPane(capabilities ? JSON.stringify(capabilities) : undefined));
   }
 
+  /**
+   * The conversation's loop as one harness v2 document that sven's compiler
+   * accepts, each filled input written as its value (SAV-6): the bytes every
+   * surface copies. Throws, with the reason, when nothing can be copied.
+   */
+  loopYaml() {
+    return this.#model.loopYaml();
+  }
+
   /** The person marked `path` reviewed in this client. */
   reviewed(path) {
     this.#model.reviewed(path);

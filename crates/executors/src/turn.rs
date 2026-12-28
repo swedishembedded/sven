@@ -182,6 +182,9 @@ pub struct TurnExecutor {
     instructions: Option<Arc<sven_turn::instructions::Activator>>,
     /// The run's deadline, announced on the newest message of every request.
     time_budget: Option<sven_turn::TimeBudget>,
+    /// The host's loop block for the conversation (SL-SPEC-014 AWR-2), put on
+    /// the newest message of every request and never stored.
+    loop_block: Option<sven_turn::SharedLoopBlock>,
     /// Per thread, the time notices its requests carried (kept append-only).
     time_notices: std::collections::HashMap<String, sven_turn::NoticeReplay>,
     /// What a request's `attachments` are relative to: the project root.
@@ -465,6 +468,9 @@ impl EffectExecutor for TurnExecutor {
         // Last, on the copy that goes out: the stored thread never holds the
         // notice; the requests carry every notice they ever sent, so each
         // begins with the whole previous one.
+        if let Some(block) = &self.loop_block {
+            block.apply(&mut messages);
+        }
         if let Some(budget) = &self.time_budget {
             self.time_notices
                 .entry(thread_id.to_string())

@@ -118,6 +118,7 @@ impl SessionActor {
         // The loop's turn begins here, not when the prompt was asked for: a
         // prompt held behind a person's turn is not yet the loop's turn.
         if start_turn && notice.from == sven_vocab::NoticeFrom::Loop {
+            self.loop_turn = self.loop_turn_next.take();
             self.loops.desk.begin_turn();
         }
         // No live session and no turn wanted: the conversation kept gains it,

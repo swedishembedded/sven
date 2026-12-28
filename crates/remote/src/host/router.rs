@@ -144,6 +144,11 @@ impl Activity {
         was != running
     }
 
+    /// Whether its loop's run has not ended.
+    pub(super) fn loop_active(&self) -> bool {
+        self.loop_active.load(Ordering::Acquire)
+    }
+
     /// Its loop's run has not ended (true) or has (false).
     pub(super) fn set_loop_active(&self, active: bool) {
         self.loop_active.store(active, Ordering::Release);
