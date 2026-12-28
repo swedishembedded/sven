@@ -5,6 +5,7 @@
 
 pub mod abort;
 pub mod architect;
+pub mod attach;
 pub mod clear;
 pub mod compact;
 pub mod goal;

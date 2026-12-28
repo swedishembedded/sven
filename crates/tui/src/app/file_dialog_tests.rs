@@ -262,3 +262,15 @@ async fn the_picker_attaches_a_file_of_this_computer() {
         "Browse… opens the dialog"
     );
 }
+
+/// ATT-1: `/attach` opens the picker as its key does.
+#[tokio::test]
+async fn slash_attach_opens_the_picker() {
+    let (mut app, _rx) = App::for_testing();
+    app.screen_text(120, 30);
+    app.ui.focus = crate::ui::FocusPane::Input;
+    write(&mut app, "/attach").await;
+    assert!(app.ui.completion.is_some(), "the command menu offers it");
+    key(&mut app, KeyCode::Enter).await;
+    assert!(app.ui.attach.is_some(), "Enter runs it: the picker is open");
+}

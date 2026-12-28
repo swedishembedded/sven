@@ -185,6 +185,7 @@ impl App {
                 ));
             }
             ImmediateAction::OpenSessionPicker => self.open_view("library").await,
+            ImmediateAction::OpenAttachPicker => self.open_attach_picker(),
             ImmediateAction::OpenModelPicker => self.open_model_picker(),
             ImmediateAction::Goal(command) => self.goal_command(command).await,
             ImmediateAction::ShowGoal => self.show_goal(),

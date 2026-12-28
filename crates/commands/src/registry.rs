@@ -55,6 +55,7 @@ impl CommandRegistry {
         reg.register(Arc::new(builtin::quit::QuitCommand));
         reg.register(Arc::new(builtin::refresh::RefreshCommand));
         reg.register(Arc::new(builtin::resume::ResumeCommand));
+        reg.register(Arc::new(builtin::attach::AttachCommand));
         reg.register(Arc::new(builtin::architect::ArchitectCommand));
         reg.register(Arc::new(builtin::inspect::SkillsCommand));
         reg.register(Arc::new(builtin::inspect::SubagentsCommand));

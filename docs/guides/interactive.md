@@ -251,8 +251,8 @@ inside tmux; one larger than 100 000 bytes (`tui.clipboard.osc52_max`) is not se
 To use your terminal's own selection instead, hold `Shift` while you drag
 (most terminals keep that for themselves).
 
-`Ctrl+O` in the input box (or `Space f` in the conversation, vim profile)
-opens the attachment picker: "This computer" lists the files of the folder
+`Ctrl+O` in the input box (or `Space f` in the conversation, vim profile,
+or `/attach`) opens the attachment picker: "This computer" lists the files of the folder
 sven started in that match what you type, and "Browse…" opens the file dialog.
 The dialog lists a folder, folders first; the arrows move, `Enter` or a click
 on the highlighted entry opens a folder or chooses a file, `Backspace` on an
@@ -593,6 +593,7 @@ names and arguments, and `Shift+Tab` cycles backwards.
 |---------|-------------|
 | `/new` | Start a new session. |
 | `/resume` | Browse saved sessions and load one. |
+| `/attach` | Open the attachment picker, as `Ctrl+O` does. |
 | `/clear` | Clear the current session's chat history. The session stays open. |
 | `/share` | Share this session with the server you signed in to (`sven auth login`), with its whole history, as `sven share` does for a saved one: it is recorded there from now on. A session recorded already is said to be. Signed out, it says to sign in first. |
 | `/compact` | Summarise the conversation so far to free context, now rather than when the context is nearly full. The summary the conversation continues from is shown in the chat. Not available while a turn is running (the status bar says so). |
