@@ -450,6 +450,42 @@ impl App {
     }
 
     /// Redraw after an item changed size, keeping its first line on screen.
+    /// The tool call the highlight is on, when it is on one (SL-SPEC-012
+    /// SEL-1): the selection the chat publishes.
+    pub(crate) fn highlighted_call(&self) -> Option<String> {
+        let ChatFocus::Segment(i) = self.chat.focus? else {
+            return None;
+        };
+        match self.chat.segments().get(i)? {
+            ChatSegment::Message(m) => match &m.content {
+                MessageContent::ToolCall { tool_call_id, .. }
+                | MessageContent::ToolResult { tool_call_id, .. } => Some(tool_call_id.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Puts the highlight on the tool call `call_id` and scrolls to it,
+    /// opening the run of tools it is folded into (SL-SPEC-012 SEL-3);
+    /// false when the chat does not show that call.
+    pub(crate) fn show_call(&mut self, call_id: &str) -> bool {
+        let Some(at) = self.chat.segments().iter().position(|s| {
+            matches!(s, ChatSegment::Message(m) if matches!(
+                &m.content,
+                MessageContent::ToolCall { tool_call_id, .. } if tool_call_id == call_id
+            ))
+        }) else {
+            return false;
+        };
+        if let Some(start) = self.run_containing(at) {
+            self.chat.set_run_expanded(start, true);
+        }
+        self.relayout_around(ChatFocus::Segment(at));
+        self.scroll_chat_to_show_focus();
+        true
+    }
+
     fn relayout_around(&mut self, focus: ChatFocus) {
         self.build_display_from_segments();
         self.ui.search.update_matches(&self.chat.lines);

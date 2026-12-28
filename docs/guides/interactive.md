@@ -146,10 +146,19 @@ the input box. The `Ctrl+W` chord moves between them and between panes, as in vi
 | `Ctrl+W` then `t` / `T` | A new tab with a second view like the one in focus / move the pane to a tab of its own |
 | `Ctrl+W` then `1` to `9` | Show that tab |
 | `Ctrl+W` then `g t` / `g T` | Show the next / the previous tab (`g t` and `g T` alone in the chat's transcript) |
+| `Ctrl+W` then `f` | Pin the pane: it keeps what it shows; again to unpin |
 
 When the input box has focus, printable characters go to the text field. Closing
 a chat pane stops nothing: the conversation goes on and is in the library. Every
 key here can be changed in `tui.keys` (`docs/reference/keys.md`).
+
+What you select in one pane, the others show. Select a step in the work view
+and the chat scrolls to its first tool call while the changes view shows only
+the files that step changed (its title says `of implement`); select a tool call
+in the chat and the work view moves to its step and the changes view to its
+file. Only your own moves select: new output does not, and a pane that follows
+does not move the others in turn. A pinned pane (`pinned` in its title) keeps
+what it shows; `tui.windows.follow: false` turns following off.
 
 With two tabs or more, the tab line under the status line names each by its
 number: the shown one in brackets (`[2 work]`), and a tab that waits for you

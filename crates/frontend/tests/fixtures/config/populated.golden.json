@@ -338,6 +338,7 @@
         "provider": "local"
       },
       "windows": {
+        "follow": true,
         "open": "beside"
       },
       "wrap_width": 80

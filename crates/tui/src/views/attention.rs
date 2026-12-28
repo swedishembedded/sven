@@ -143,6 +143,18 @@ impl View for AttentionView {
         }
     }
 
+    /// An item of the subject's conversation (SEL-1).
+    fn selection(&self, cx: &ViewContext) -> Option<sven_interaction::actions::Selection> {
+        let rows = rows(cx);
+        let row = rows.get(self.selected)?;
+        if Some(&row.session) != cx.subject {
+            return None;
+        }
+        row.item
+            .clone()
+            .map(|id| sven_interaction::actions::Selection::Attention { id })
+    }
+
     fn waits(&self, cx: &ViewContext) -> bool {
         !rows(cx).is_empty()
     }

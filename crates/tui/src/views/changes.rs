@@ -38,7 +38,13 @@ const HINTS: &[(Action, &str)] = &[
 /// The changes view: the files and the reader's place in them.
 #[derive(Debug, Default)]
 pub(crate) struct ChangesView {
+    /// What it shows: the files of `all` that `only` keeps.
     state: ChangesState,
+    /// Every file the conversation changed, with its diff.
+    all: Vec<crate::ui::changes_view::FileDiff>,
+    /// The files of the selection it follows, and the words for it: the
+    /// files a step changed (SEL-3). None shows every file.
+    only: Option<(String, std::collections::BTreeSet<String>)>,
     /// The diffs came: until then the view says it loads.
     loaded: bool,
 }
@@ -53,9 +59,31 @@ impl ChangesView {
     #[cfg(test)]
     pub(crate) fn showing(state: ChangesState) -> Box<dyn View> {
         Box::new(Self {
+            all: state.files.clone(),
             state,
+            only: None,
             loaded: true,
         })
+    }
+
+    /// Shows the files of `all` that `only` keeps, the selection held to
+    /// them.
+    fn show(&mut self) {
+        self.state.files = match &self.only {
+            Some((_, paths)) => self
+                .all
+                .iter()
+                .filter(|f| paths.contains(&f.path))
+                .cloned()
+                .collect(),
+            None => self.all.clone(),
+        };
+        self.state.selected = self
+            .state
+            .selected
+            .min(self.state.files.len().saturating_sub(1));
+        self.state.hunk = 0;
+        self.state.scroll = 0;
     }
 
     /// Comment: a message that names the file and the lines of the hunk,
@@ -87,6 +115,10 @@ impl View for ChangesView {
             (1, 0) => "1 file".into(),
             (n, 0) => format!("{n} files"),
             (n, r) => format!("{n} files, {r} reviewed"),
+        };
+        let state = match &self.only {
+            Some((words, _)) if !state.is_empty() => format!("{state} of {words}"),
+            _ => state,
         };
         Title {
             name: "changes".into(),
@@ -140,15 +172,42 @@ impl View for ChangesView {
         let Loaded::Changes(files) = answer else {
             return Vec::new();
         };
-        self.state.files = files;
+        self.all = files;
         self.loaded = true;
-        self.state.selected = self
-            .state
-            .selected
-            .min(self.state.files.len().saturating_sub(1));
-        self.state.hunk = 0;
-        self.state.scroll = 0;
+        self.show();
         Vec::new()
+    }
+
+    /// The files of the selected step, run or tool call, the first one
+    /// selected; a selection with no file it shows keeps what it shows
+    /// (SEL-3).
+    fn follow(&mut self, subject: &sven_interaction::actions::Selection, cx: &ViewContext) {
+        use sven_interaction::actions::Selection;
+        let Some(snapshot) = cx.snapshot else {
+            return;
+        };
+        let calls = snapshot.calls_of(subject);
+        let paths: std::collections::BTreeSet<String> = sven_interaction::changed_files(snapshot)
+            .into_iter()
+            .filter(|f| f.calls.iter().any(|c| calls.contains(c)))
+            .map(|f| f.path)
+            .collect();
+        if !self.all.iter().any(|f| paths.contains(&f.path)) {
+            return;
+        }
+        let words = match subject {
+            Selection::Step { key } => key.step.clone(),
+            Selection::Run { run } => format!("run {run}"),
+            _ => "the call".into(),
+        };
+        self.only = Some((words, paths));
+        self.state.selected = 0;
+        self.show();
+    }
+
+    #[cfg(test)]
+    fn probe(&self) -> Vec<String> {
+        self.state.files.iter().map(|f| f.path.clone()).collect()
     }
 
     fn draw(

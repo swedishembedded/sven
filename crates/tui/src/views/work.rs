@@ -116,6 +116,32 @@ impl View for WorkView {
         }
     }
 
+    fn selection(&self, cx: &ViewContext) -> Option<sven_interaction::actions::Selection> {
+        Self::rows(cx).get(self.selected)?.selection.clone()
+    }
+
+    /// The cursor goes to the selected run, step or item; for a tool call,
+    /// to the step it was made in (SEL-3).
+    fn follow(&mut self, subject: &sven_interaction::actions::Selection, cx: &ViewContext) {
+        use sven_interaction::actions::Selection;
+        let rows = Self::rows(cx);
+        let exact = rows
+            .iter()
+            .position(|r| r.selection.as_ref() == Some(subject));
+        let by_call = || {
+            let (Selection::Tool { call_id }, Some(snapshot)) = (subject, cx.snapshot) else {
+                return None;
+            };
+            rows.iter().position(|r| {
+                matches!(&r.selection, Some(step @ Selection::Step { .. })
+                    if snapshot.calls_of(step).contains(call_id))
+            })
+        };
+        if let Some(at) = exact.or_else(by_call) {
+            self.selected = at;
+        }
+    }
+
     fn waits(&self, cx: &ViewContext) -> bool {
         Self::rows(cx).iter().any(|r| r.state == "needs you")
     }

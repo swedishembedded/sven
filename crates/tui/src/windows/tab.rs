@@ -57,6 +57,9 @@ pub(crate) struct Tab {
     recency: Vec<PaneId>,
     zoomed: bool,
     next: u32,
+    /// The selection a person made last in a pane of the tab: what the
+    /// other panes show (SEL-1).
+    subject: Option<sven_interaction::actions::Selection>,
 }
 
 /// Why a command on the tab was refused.
@@ -88,7 +91,26 @@ impl Tab {
             recency: vec![id],
             zoomed: false,
             next: first + 1,
+            subject: None,
         }
+    }
+
+    /// The tab's subject: the selection a person made last (SEL-1).
+    pub(crate) fn subject(&self) -> Option<&sven_interaction::actions::Selection> {
+        self.subject.as_ref()
+    }
+
+    /// Sets the tab's subject.
+    pub(crate) fn set_subject(&mut self, subject: sven_interaction::actions::Selection) {
+        self.subject = Some(subject);
+    }
+
+    /// Pins pane `id`, or unpins it; whether it is pinned now (SEL-4).
+    pub(crate) fn toggle_pin(&mut self, id: PaneId) -> bool {
+        self.pane_mut(id).is_some_and(|p| {
+            p.pinned = !p.pinned;
+            p.pinned
+        })
     }
 
     pub(crate) fn focus(&self) -> PaneId {

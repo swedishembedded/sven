@@ -625,6 +625,8 @@ tui:
   # ("tab"), one screen at a time.
   windows:
     open: beside
+    # The other panes follow what you select in one.
+    follow: true
 
   # Show the model's thinking in the chat. When off, thinking is kept in the
   # session but not drawn; the status bar says "Thinking" while it streams.
@@ -1615,6 +1617,7 @@ URL.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `windows.open` | `"beside"` | Where a view opens: `beside`, in a pane beside the pane in focus, or `tab`, in a tab of its own, one screen at a time; closing the view returns to the tab before |
+| `windows.follow` | `true` | The other panes of a tab show what you select in one: a step selected in the work view moves the chat to its first tool call and shows the files it changed in the changes view. `false` keeps each pane where it is |
 
 `tui.voice` configures [voice dictation](../guides/interactive.md#voice-dictation):
 

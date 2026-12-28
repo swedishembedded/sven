@@ -101,6 +101,9 @@ pub enum Action {
     PrevTab,
     /// Show tab `n`, from 1 (Ctrl+w 1 to Ctrl+w 9).
     GoToTab(u8),
+    /// Pin the pane in focus, so it keeps what it shows, or unpin it
+    /// (Ctrl+w f).
+    PinPane,
 
     // Scrolling (in chat pane)
     ScrollUp,

@@ -125,6 +125,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   and `g T` in the chat's transcript). With two tabs or more a tab line under the status line names them, the shown one
   in brackets and a hidden one that waits for you with `!`; a click on a name shows it. Closing a tab's last pane
   closes the tab. `tui.windows.open: tab` (new) opens each view in a tab of its own.
+- What you select in one pane, the others show (SL-SPEC-012 W4): a step selected in the work view moves the chat to its
+  first tool call and filters the changes view to the files it changed; a tool call selected in the chat puts the work
+  view on its step and the changes view on its file. `C-w f` pins a pane so it keeps what it shows;
+  `tui.windows.follow: false` (new) turns following off. The interaction model's tool calls name the step execution
+  they were made in (`step`), and `Snapshot::calls_of` gives the calls of a selection, for every surface.
 
 ### Fixed
 

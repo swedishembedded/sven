@@ -37,7 +37,20 @@ use super::dispatch_input::prev_char_boundary;
 impl App {
     // ── Terminal event handler ────────────────────────────────────────────────
 
+    /// Takes one event of the terminal; whether to quit. A person's key or
+    /// click that moves the cursor of the view in focus publishes its
+    /// selection (SL-SPEC-012 SEL-1).
     pub(crate) async fn handle_term_event(&mut self, event: Event) -> bool {
+        if !matches!(event, Event::Key(_) | Event::Mouse(_)) {
+            return self.take_term_event(event).await;
+        }
+        let before = self.before_input();
+        let quit = self.take_term_event(event).await;
+        self.publish_selection(before);
+        quit
+    }
+
+    async fn take_term_event(&mut self, event: Event) -> bool {
         if matches!(event, Event::Key(_) | Event::Paste(_) | Event::Mouse(_)) {
             if let Some(used) = &self.presence_activity {
                 used.store(true, std::sync::atomic::Ordering::Release);

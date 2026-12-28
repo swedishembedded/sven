@@ -62,12 +62,24 @@ pub struct TuiConfig {
 }
 
 /// The `tui.windows:` section.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct WindowsConfig {
     /// Where a view opens: `beside` (the default: in a pane beside the pane
     /// in focus) or `tab` (in a tab of its own, one screen at a time).
     pub open: WindowOpen,
+    /// The other panes of a tab show what the person selects in one (the
+    /// default); `false` keeps each where it is.
+    pub follow: bool,
+}
+
+impl Default for WindowsConfig {
+    fn default() -> Self {
+        Self {
+            open: WindowOpen::default(),
+            follow: true,
+        }
+    }
 }
 
 /// Where a view opens (`tui.windows.open`).

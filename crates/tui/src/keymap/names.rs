@@ -191,6 +191,7 @@ named! {
     PaneToNewTab => "move_pane_to_new_tab",
     NextTab => "next_tab",
     PrevTab => "previous_tab",
+    PinPane => "pin_pane",
     NavLeft => "nav_left",
     NavRight => "nav_right",
     NavUp => "nav_up",

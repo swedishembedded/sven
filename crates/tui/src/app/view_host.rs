@@ -497,6 +497,15 @@ impl App {
                 (title, drawn)
             });
             self.tab.put(id, view);
+            // A pinned pane says so (SEL-4).
+            let mut title = title;
+            if self.tab.pane(id).is_some_and(|p| p.pinned) {
+                title.state = if title.state.is_empty() {
+                    "pinned".into()
+                } else {
+                    format!("{} · pinned", title.state)
+                };
+            }
             // The selection of this pane, over what the view drew (SLC-5).
             if let Some(selection) = self.ui.selection.filter(|s| s.pane == id) {
                 let areas = self
@@ -813,6 +822,7 @@ impl App {
             Action::MovePaneFarBottom => self.tab.move_to_edge(Side::Bottom),
             Action::MovePaneFarTop => self.tab.move_to_edge(Side::Top),
             Action::MovePaneFarRight => self.tab.move_to_edge(Side::Right),
+            Action::PinPane => self.toggle_pin(),
             _ => return self.tab_command(action).await,
         }
         true

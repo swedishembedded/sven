@@ -28,6 +28,9 @@ mod demo_shots;
 pub(crate) mod dispatch;
 pub(crate) mod dispatch_chat;
 pub(crate) mod dispatch_input;
+pub(crate) mod follow;
+#[cfg(test)]
+mod follow_tests;
 pub(crate) mod goal;
 pub(crate) mod hit_test;
 pub(crate) mod input_state;

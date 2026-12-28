@@ -60,6 +60,7 @@ pub const ROWS: &[Row] = rows! {
     Global "C-w T" PaneToNewTab Both "move the pane to a new tab of its own";
     Global "C-w g t" NextTab Both "show the next tab";
     Global "C-w g T" PrevTab Both "show the previous tab";
+    Global "C-w f" PinPane Both "pin the pane: it keeps what it shows; or unpin it";
     Global "C-w 1" GoToTab(1) Both "show tab 1";
     Global "C-w 2" GoToTab(2) Both "show tab 2";
     Global "C-w 3" GoToTab(3) Both "show tab 3";

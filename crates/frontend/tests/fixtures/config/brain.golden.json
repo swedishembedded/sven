@@ -224,6 +224,7 @@
         "provider": null
       },
       "windows": {
+        "follow": true,
         "open": "beside"
       },
       "wrap_width": 0

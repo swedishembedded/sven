@@ -348,6 +348,18 @@ pub(crate) trait View: Send {
     /// selection held at its edge (SLC-2).
     fn scroll_text(&mut self, _index: usize, _lines: i32) {}
 
+    /// The selection its cursor is on, published as the tab's subject
+    /// when the person moved that cursor (SEL-1). Default: none.
+    fn selection(&self, _cx: &ViewContext) -> Option<sven_interaction::actions::Selection> {
+        None
+    }
+
+    /// Shows the tab's subject, the selection a person made in another
+    /// pane (SEL-2, SEL-3). A view that cannot show it keeps what it shows.
+    /// It moves no focus and publishes nothing in return (SEL-5). Default:
+    /// nothing.
+    fn follow(&mut self, _subject: &sven_interaction::actions::Selection, _cx: &ViewContext) {}
+
     /// Whether the view holds something that waits for the person: a tab
     /// that does not show marks it (TAB-3). Default: nothing waits.
     fn waits(&self, _cx: &ViewContext) -> bool {
