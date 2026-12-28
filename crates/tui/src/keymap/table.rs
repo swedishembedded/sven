@@ -211,6 +211,23 @@ pub const ROWS: &[Row] = rows! {
     Pager "S-<Up>" SelectUp Cua "select to the line above";
     Pager "S-<Down>" SelectDown Cua "select to the line below";
 
+    // Selection by keys starts in the chat's transcript and in a result's
+    // box (VIS-1). Shift with Up and Down keeps scrolling the transcript.
+    Chat "v" SelectChars Vim "select text from the highlighted entry";
+    Chat "V" SelectLines Vim "select whole lines from the highlighted entry";
+    Chat "A-v" SelectChars Cua "select text from the highlighted entry";
+    Chat "A-V" SelectLines Cua "select whole lines from the highlighted entry";
+    Chat "S-<Left>" SelectLeft Cua "select a character to the left";
+    Chat "S-<Right>" SelectRight Cua "select a character to the right";
+    Result "v" SelectChars Vim "select text from the box's first shown line";
+    Result "V" SelectLines Vim "select whole lines from the box's first shown line";
+    Result "A-v" SelectChars Cua "select text from the box's first shown line";
+    Result "A-V" SelectLines Cua "select whole lines from the box's first shown line";
+    Result "S-<Left>" SelectLeft Cua "select a character to the left";
+    Result "S-<Right>" SelectRight Cua "select a character to the right";
+    Result "S-<Up>" SelectUp Cua "select to the line above";
+    Result "S-<Down>" SelectDown Cua "select to the line below";
+
     // A selection made by keys (SL-SPEC-012 VIS-1), before the view's scope.
     Select "h" SelectLeft Vim "move the end of the selection left";
     Select "l" SelectRight Vim "move the end of the selection right";

@@ -82,7 +82,7 @@ impl App {
     }
 
     /// The whole result of the tool call `call`, as the tool gave it.
-    fn result_text(&self, call: &str) -> String {
+    pub(crate) fn result_text(&self, call: &str) -> String {
         self.chat
             .segments()
             .iter()

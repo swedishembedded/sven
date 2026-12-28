@@ -263,6 +263,7 @@ impl View for ViewerView {
             first: self.pager.first_shown(),
             indent: 0,
             margins: Vec::new(),
+            holes: Vec::new(),
         }]
     }
 

@@ -135,13 +135,35 @@ impl App {
                 }
 
                 let context = self.key_context();
-                match self
-                    .keymap
-                    .press(&context, &mut self.ui.pending_keys, chord)
-                {
-                    Some(action) => self.dispatch(action).await,
-                    None => false,
+                // A selection made by keys in the transcript takes its keys
+                // first (VIS-1).
+                let chat = self.chat_in_use();
+                let selecting = chat.filter(|id| {
+                    self.ui
+                        .selection
+                        .is_some_and(|s| s.pane == *id && s.by_keys)
+                });
+                let action = if selecting.is_some() {
+                    let mut scopes = context.scopes().to_vec();
+                    scopes.insert(0, Scope::Select);
+                    self.keymap
+                        .press_in(&scopes, &mut self.ui.pending_keys, chord)
+                } else {
+                    self.keymap
+                        .press(&context, &mut self.ui.pending_keys, chord)
+                };
+                let Some(action) = action else {
+                    return false;
+                };
+                // The keys that start a selection and those that move it
+                // are the window system's, as in any pane; they apply
+                // where the transcript or a result's box has focus.
+                if let Some(id) = chat.filter(|_| self.ui.focus == FocusPane::Chat) {
+                    if self.select_key(id, &action).await {
+                        return false;
+                    }
                 }
+                self.dispatch(action).await
             }
 
             Event::Mouse(mouse) => {
@@ -369,62 +391,20 @@ impl App {
                 Some(Action::QueueClick { index })
             }
 
-            (
-                MouseEventKind::Down(MouseButton::Left),
-                HitArea::ChatContent {
-                    abs_line,
-                    inner_col,
-                },
-            ) if self.nvim.disabled => {
+            // A click is a press and a release at one place: a press may
+            // begin a selection, so the entry is expanded or collapsed on
+            // the release (SLC-3, MOU-1).
+            (MouseEventKind::Up(MouseButton::Left), HitArea::ChatContent { abs_line, .. })
+                if self.nvim.disabled =>
+            {
                 // Only handle plain clicks; modifier+click (e.g. Ctrl+Click to open
                 // a link in the parent terminal) must not collapse/expand the message.
                 use crossterm::event::KeyModifiers;
                 if mouse.modifiers != KeyModifiers::NONE {
                     None
                 } else {
-                    Some(Action::ChatContentClick {
-                        abs_line,
-                        inner_col,
-                    })
+                    Some(Action::ChatContentClick { abs_line })
                 }
-            }
-
-            // Clicks outside chat content clear any active selection.
-            (MouseEventKind::Down(MouseButton::Left), _) if self.nvim.disabled => {
-                Some(Action::SelectionClear)
-            }
-
-            // ── Selection drag ────────────────────────────────────────────────
-            // Drag always clamps to the chat content area regardless of where
-            // the pointer currently is, so we compute abs_line directly here
-            // instead of relying on hit_test's area.
-            (MouseEventKind::Drag(MouseButton::Left), _)
-                if self.nvim.disabled && self.chat.selection_anchor.is_some() =>
-            {
-                let cp = self.layout.chat_pane;
-                let content_top = cp.y + 1;
-                let content_bottom = content_top + cp.height.saturating_sub(2);
-                let clamped = mouse
-                    .row
-                    .clamp(content_top, content_bottom.saturating_sub(1));
-                let abs_line = (clamped - content_top) as usize + self.chat.scroll_offset;
-                let abs_line = abs_line.min(self.chat.lines.len().saturating_sub(1));
-                let inner_col = mouse
-                    .column
-                    .saturating_sub(cp.x)
-                    .min(cp.width.saturating_sub(1));
-                Some(Action::SelectionExtend {
-                    abs_line,
-                    inner_col,
-                    mouse_row: mouse.row,
-                })
-            }
-
-            // ── Selection release ─────────────────────────────────────────────
-            (MouseEventKind::Up(MouseButton::Left), _)
-                if self.nvim.disabled && self.chat.is_selecting =>
-            {
-                Some(Action::SelectionFinish)
             }
 
             _ => None,

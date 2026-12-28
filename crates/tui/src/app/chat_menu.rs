@@ -242,19 +242,6 @@ impl App {
         serde_json::to_string_pretty(&steps).unwrap_or_default()
     }
 
-    /// The text of the chat's own mouse selection, when it has one.
-    pub(crate) fn chat_selection_text(&self) -> Option<String> {
-        let (s_line, s_col, e_line, e_col) = self.chat.normalized_selection()?;
-        Some(crate::app::chat_ops::extract_selection_text(
-            &self.chat.lines,
-            &self.chat.result_boxes,
-            s_line,
-            s_col,
-            e_line,
-            e_col,
-        ))
-    }
-
     /// Puts the chat's highlight on the entry drawn at row `y`, when one is:
     /// a right click asks for the menu of what it is on (MNU-1).
     pub(crate) fn highlight_chat_row(&mut self, y: u16) {

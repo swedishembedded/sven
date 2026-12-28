@@ -32,6 +32,11 @@ pub(crate) struct TextArea {
     /// Columns more before each line's text, beyond `indent`: the indent of
     /// a row of a tree. Empty when every line starts at `indent`.
     pub margins: Vec<u16>,
+    /// Ranges of lines that belong to another text area drawn inside this
+    /// one, as a box of a tool result is inside the transcript (TXT-3): a
+    /// cell on such a line is not in this area, and its text is not this
+    /// area's text. Empty for most areas.
+    pub holes: Vec<std::ops::Range<usize>>,
 }
 
 /// A position in a text area's text: a line and a display column in it.
@@ -49,6 +54,21 @@ impl TextArea {
         let bottom = top + self.rect.height.saturating_sub(1);
         let row = y.clamp(top, bottom) - top;
         let line = (self.first + usize::from(row)).min(self.lines.len().saturating_sub(1));
+        if let Some(hole) = self.hole_of(line) {
+            // The pointer is over another area: the nearest position of
+            // this one is the end of the line before it, or the start of
+            // the line after it.
+            return match hole.start.checked_sub(1) {
+                Some(before) => At {
+                    line: before,
+                    column: self.lines.get(before).map_or(0, |l| display_width(l)),
+                },
+                None => At {
+                    line: hole.end.min(self.lines.len().saturating_sub(1)),
+                    column: 0,
+                },
+            };
+        }
         let left = self.rect.x + self.left(line);
         let column = usize::from(x.saturating_sub(left));
         let width = self.lines.get(line).map_or(0, |l| display_width(l));
@@ -63,9 +83,47 @@ impl TextArea {
         self.indent + self.margins.get(line).copied().unwrap_or(0)
     }
 
-    /// Whether the cell (`x`, `y`) is in the area.
+    /// Whether the cell (`x`, `y`) is in the area: in its rectangle and not
+    /// on a line of a hole.
     pub(crate) fn contains(&self, x: u16, y: u16) -> bool {
         self.rect.contains(ratatui::layout::Position::new(x, y))
+            && !self
+                .hole_of(self.first + usize::from(y - self.rect.y))
+                .is_some()
+    }
+
+    /// The hole that holds `line`, when one does.
+    pub(crate) fn hole_of(&self, line: usize) -> Option<&std::ops::Range<usize>> {
+        self.holes.iter().find(|h| h.contains(&line))
+    }
+
+    /// `line` moved out of a hole in the direction of `from` to `line`
+    /// (down when `line` is after it); the nearest line outside when the
+    /// hole reaches the end of the text.
+    pub(crate) fn outside_holes(&self, line: usize, from: usize) -> usize {
+        let last = self.lines.len().saturating_sub(1);
+        let mut line = line.min(last);
+        let down = line >= from;
+        while let Some(hole) = self.hole_of(line) {
+            line = if down {
+                if hole.end > last {
+                    return self.outside_holes(hole.start.saturating_sub(1), 0);
+                }
+                hole.end
+            } else {
+                match hole.start.checked_sub(1) {
+                    Some(before) => before,
+                    None => return self.outside_holes(hole.end, 0),
+                }
+            };
+        }
+        line
+    }
+
+    /// The text from `start` to `end`, as the lines of this area alone
+    /// (CPY-1): a hole's lines are left out.
+    pub(crate) fn text(&self, start: At, end: At) -> String {
+        text_without(&self.lines, start, end, |line| self.hole_of(line).is_some())
     }
 }
 
@@ -125,7 +183,7 @@ impl Selection {
         end.line < area.lines.len()
             && self
                 .words
-                .is_none_or(|w| w == digest(&text(&area.lines, start, end)))
+                .is_none_or(|w| w == digest(&area.text(start, end)))
     }
 
     /// Whether it selects nothing: a press and a release at one place.
@@ -277,9 +335,17 @@ fn columns(line: &str, from: usize, to: usize) -> String {
 /// feed, the first and the last cut at the ends, with no spaces the screen
 /// added at their ends (CPY-1).
 pub(crate) fn text(lines: &[String], start: At, end: At) -> String {
+    text_without(lines, start, end, |_| false)
+}
+
+/// [`text`] leaving out the lines `skipped` names.
+fn text_without(lines: &[String], start: At, end: At, skipped: impl Fn(usize) -> bool) -> String {
     let mut out = Vec::new();
     for line in start.line..=end.line.min(lines.len().saturating_sub(1)) {
         let Some(l) = lines.get(line) else { break };
+        if skipped(line) {
+            continue;
+        }
         let from = if line == start.line { start.column } else { 0 };
         let to = if line == end.line {
             end.column
@@ -296,7 +362,11 @@ pub(crate) fn text(lines: &[String], start: At, end: At) -> String {
 pub(crate) fn highlight(buf: &mut Buffer, area: &TextArea, start: At, end: At) {
     for row in 0..area.rect.height {
         let line = area.first + usize::from(row);
-        if line < start.line || line > end.line || line >= area.lines.len() {
+        if line < start.line
+            || line > end.line
+            || line >= area.lines.len()
+            || area.hole_of(line).is_some()
+        {
             continue;
         }
         let width = display_width(&area.lines[line]);
@@ -325,6 +395,7 @@ mod tests {
             first,
             indent: 2,
             margins: Vec::new(),
+            holes: Vec::new(),
         }
     }
 

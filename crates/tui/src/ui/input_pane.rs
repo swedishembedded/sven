@@ -16,7 +16,7 @@ use ratatui::{
     widgets::{Clear, Paragraph, ScrollbarState, Widget},
 };
 
-use crate::input_wrap::wrap_content;
+use crate::input_wrap::{wrap_content, WrapState};
 
 use super::sven_scrollbar;
 use crate::theme::{open_pane_block, open_pane_block_resizing, BAR_AGENT, BG, TEXT_DIM};
@@ -370,39 +370,25 @@ impl Widget for InputPane<'_> {
             );
         }
 
-        if text_height == 0 {
+        let Some(InputText {
+            rect: text_rect,
+            wrap,
+            scroll,
+            scrollbar: needs_scrollbar,
+        }) = input_text(
+            inner,
+            attach_rows,
+            self.content,
+            self.cursor_pos,
+            self.scroll_offset,
+        )
+        else {
             return;
-        }
-
-        // ── Text content with `>` prompt ──────────────────────────────────────
-        // Reserve PROMPT_WIDTH columns for the `> ` indicator.
-        let text_width_with_prompt = inner.width;
-        let text_width = text_width_with_prompt.saturating_sub(PROMPT_WIDTH);
-        if text_width == 0 {
-            return;
-        }
-
-        let visible_height = text_height as usize;
-
-        // Two-pass: first probe to decide if scrollbar is needed.
-        let probe = wrap_content(self.content, text_width as usize, self.cursor_pos);
-        let needs_scrollbar = probe.lines.len() > visible_height;
-        let effective_text_width = if needs_scrollbar && text_width > 1 {
-            text_width - 1
-        } else {
-            text_width
         };
-
-        let wrap = if needs_scrollbar && text_width > 1 {
-            wrap_content(self.content, effective_text_width as usize, self.cursor_pos)
-        } else {
-            probe
-        };
-
+        let effective_text_width = text_rect.width;
+        let visible_height = text_rect.height as usize;
         let total_lines = wrap.lines.len();
-        let scroll = self
-            .scroll_offset
-            .min(total_lines.saturating_sub(visible_height));
+        let text_width = inner.width.saturating_sub(PROMPT_WIDTH);
 
         // Prompt style - brand-colored `>` prompt.
         let prompt_focused = Style::default().fg(BAR_AGENT).add_modifier(Modifier::BOLD);
@@ -507,44 +493,68 @@ pub fn input_cursor_screen_pos(
     };
     let block = open_pane_block(title, focused, ascii);
     let inner = block.inner(area);
+    let text = input_text(inner, attachment_count, content, cursor_pos, scroll_offset)?;
+    let cursor_row = text.wrap.cursor_row;
+    if cursor_row < text.scroll || cursor_row >= text.scroll + usize::from(text.rect.height) {
+        return None;
+    }
+    let vis_row = (cursor_row - text.scroll) as u16;
+    let col = (text.wrap.cursor_col as u16).min(text.rect.width.saturating_sub(1));
+    Some((text.rect.x + col, text.rect.y + vis_row))
+}
 
+/// Where the input box shows its text (TXT-1, TXT-2): the cells right of
+/// the prompt and under the attachment rows, the text wrapped to them, and
+/// how far it is scrolled.
+pub(crate) struct InputText {
+    pub rect: Rect,
+    pub wrap: WrapState,
+    pub scroll: usize,
+    /// A scrollbar takes the last column of the box's text cells.
+    pub scrollbar: bool,
+}
+
+/// The text cells of an input box whose inside is `inner`, under
+/// `rows_above` rows of attachments and dictation; none when it has no room.
+pub(crate) fn input_text(
+    inner: Rect,
+    rows_above: usize,
+    content: &str,
+    cursor_pos: usize,
+    scroll_offset: usize,
+) -> Option<InputText> {
     if inner.width == 0 || inner.height == 0 {
         return None;
     }
-
-    let attach_rows = attachment_count.min(inner.height as usize / 2) as u16;
+    let attach_rows = rows_above.min(inner.height as usize / 2) as u16;
     let text_height = inner.height.saturating_sub(attach_rows);
-    let text_start_y = inner.y + attach_rows;
-
     let text_width = inner.width.saturating_sub(PROMPT_WIDTH);
     if text_width == 0 || text_height == 0 {
         return None;
     }
-
     let visible_height = text_height as usize;
     let probe = wrap_content(content, text_width as usize, cursor_pos);
-    let needs_scrollbar = probe.lines.len() > visible_height;
-    let effective_text_width = if needs_scrollbar && text_width > 1 {
-        text_width - 1
+    let scrollbar = probe.lines.len() > visible_height && text_width > 1;
+    let (wrap, width) = if scrollbar {
+        (
+            wrap_content(content, usize::from(text_width - 1), cursor_pos),
+            text_width - 1,
+        )
     } else {
-        text_width
+        (probe, text_width)
     };
-    let wrap = if needs_scrollbar && text_width > 1 {
-        wrap_content(content, effective_text_width as usize, cursor_pos)
-    } else {
-        probe
-    };
-
-    let total_lines = wrap.lines.len();
-    let scroll = scroll_offset.min(total_lines.saturating_sub(visible_height));
-
-    let cursor_row = wrap.cursor_row;
-    if cursor_row < scroll || cursor_row >= scroll + visible_height {
-        return None;
-    }
-    let vis_row = (cursor_row - scroll) as u16;
-    let col = (wrap.cursor_col as u16).min(effective_text_width.saturating_sub(1));
-    Some((inner.x + PROMPT_WIDTH + col, text_start_y + vis_row))
+    let scroll = scroll_offset.min(wrap.lines.len().saturating_sub(visible_height));
+    Some(InputText {
+        rect: Rect::new(
+            inner.x + PROMPT_WIDTH,
+            inner.y + attach_rows,
+            width,
+            text_height,
+        ),
+        wrap,
+        scroll,
+        scrollbar,
+    })
 }
 
 // ─── Unit tests ──────────────────────────────────────────────────────────────

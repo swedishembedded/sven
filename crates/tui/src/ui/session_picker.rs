@@ -351,6 +351,7 @@ pub fn rows_text(
         // The highlight symbol and the mark: "▶+ ".
         indent: 3,
         margins: Vec::new(),
+        holes: Vec::new(),
     })
 }
 

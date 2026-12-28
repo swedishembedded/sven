@@ -239,9 +239,16 @@ bottom row says how many lines are below (`↓ 23 lines below · G to follow`);
 `G`, or scrolling to the end, follows the output again.
 Dragging with the mouse selects text, which is copied when you release.
 
-In the other panes (the viewer, the work, attention and library views and the
-changes view's list and diff), dragging selects the text of the pane where the
-drag began and never crosses into another pane: past its edge the selection
+In every pane, the chat included (its transcript, each box of a long tool
+result and its input box), dragging selects the text of the area where the
+drag began and never crosses into another area or pane. A box of a long result
+is an area of its own: a selection in the transcript leaves out the box's rules
+and scrollbar and its lines, and a selection that begins in the box stays in it
+and scrolls it. In the chat, a double or triple click only selects; it does not
+also expand or collapse the entry under it. Past its edge the selection
+stops there, and held above or below it the pane scrolls on, faster farther
+out. In the other panes (the viewer, the work, attention and library views and the
+changes view's list and diff) the same holds: past its edge the selection
 stops there, and held above or below it the pane scrolls on, faster farther
 out. On release the text is copied, and a toast says how much. A double click
 selects and copies the word under the pointer, a triple click the line. The
@@ -277,8 +284,11 @@ that exists asks first.
 The keyboard selects too. In the vim profile `v` starts a selection at the
 view's cursor and `V` one of whole lines; `h` `j` `k` `l`, `w` `b`, `0` `$`,
 `g g` `G` and `Ctrl+D` `Ctrl+U` move its end, the pane scrolling with it; `y`
-copies it and `Esc` ends it. In the cua profile `Shift` with an arrow starts and
-extends one, `Shift+Home` / `Shift+End` go to the ends of the line, and
+copies it and `Esc` ends it. In the chat it starts at the highlighted entry, or
+at the first shown line of a result's box once `l` has entered it (the input box
+is selected with the mouse). In the cua profile `Shift` with an arrow starts and
+extends one (in the chat `Shift+Left` / `Shift+Right` start it, or `Alt+v`;
+`Shift+Up` / `Shift+Down` still scroll until it has started), `Shift+Home` / `Shift+End` go to the ends of the line, and
 `Ctrl+Shift+C` copies. A selection by keys gives the same text as the same
 range selected with the mouse.
 

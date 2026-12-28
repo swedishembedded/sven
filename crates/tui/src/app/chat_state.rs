@@ -112,14 +112,6 @@ pub(crate) struct ChatState {
     /// (tier 1/2) view to show live output from sub-agent processes.
     pub tool_streaming_content: HashMap<String, String>,
 
-    // ── Mouse text selection ──────────────────────────────────────────────────
-    /// Drag-selection anchor: `(abs_line, col_from_inner_x)` set on mouse-down.
-    pub selection_anchor: Option<(usize, u16)>,
-    /// Drag-selection current end: `(abs_line, col_from_inner_x)` updated on drag.
-    pub selection_end: Option<(usize, u16)>,
-    /// True while or after a drag selection is active (cleared on next mouse-down).
-    pub is_selecting: bool,
-
     // ── Boxes of long tool results (SL-SPEC-012 section 14.6) ────────────────
     /// `call_id → first row shown` of a result box the person scrolled; a
     /// box not here shows its top, or its end while its tool runs (TBX-4).
@@ -140,6 +132,10 @@ pub(crate) struct ResultBox {
     pub rows: usize,
     pub total: usize,
     pub offset: usize,
+    /// The column of the chat's lines where the box's text starts, and its
+    /// width in columns (TXT-2: the rules and scrollbar are outside it).
+    pub left: u16,
+    pub text_width: u16,
 }
 
 impl Default for ChatState {
@@ -169,9 +165,6 @@ impl ChatState {
             call_results: HashMap::new(),
             tool_started_at: HashMap::new(),
             tool_streaming_content: HashMap::new(),
-            selection_anchor: None,
-            selection_end: None,
-            is_selecting: false,
             result_offsets: HashMap::new(),
             result_boxes: Vec::new(),
             in_box: None,
@@ -211,18 +204,6 @@ impl ChatState {
     /// The box whose text is on line `line` of the chat's lines.
     pub fn result_box_at(&self, line: usize) -> Option<&ResultBox> {
         self.result_boxes.iter().find(|b| b.lines.contains(&line))
-    }
-
-    /// Return the selection as a normalized `(start_abs_line, start_col, end_abs_line, end_col)`
-    /// tuple where start ≤ end.  Returns `None` if no complete selection exists.
-    pub fn normalized_selection(&self) -> Option<(usize, u16, usize, u16)> {
-        let (a_line, a_col) = self.selection_anchor?;
-        let (e_line, e_col) = self.selection_end?;
-        if a_line < e_line || (a_line == e_line && a_col <= e_col) {
-            Some((a_line, a_col, e_line, e_col))
-        } else {
-            Some((e_line, e_col, a_line, a_col))
-        }
     }
 
     // ── Segments ──────────────────────────────────────────────────────────────

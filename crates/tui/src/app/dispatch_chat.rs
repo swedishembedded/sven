@@ -573,17 +573,7 @@ impl App {
             Action::OpenChatItem => self.open_chat_item(),
 
             // ── Mouse-originated actions ──────────────────────────────────────
-            Action::ChatContentClick {
-                abs_line,
-                inner_col,
-            } => {
-                // Set selection anchor for a potential drag.  Any previous
-                // completed selection is cleared so it doesn't stay highlighted
-                // while the user starts a new one.
-                self.chat.selection_anchor = Some((abs_line, inner_col));
-                self.chat.selection_end = None;
-                self.chat.is_selecting = false;
-
+            Action::ChatContentClick { abs_line } => {
                 // Clear any open confirm modal if the click is outside the
                 // icon area (the icon detection already happens in hit_test).
                 // Since this action only fires for non-icon clicks, always clear.
@@ -593,40 +583,8 @@ impl App {
                 if let Some(item) = self.item_at_line(abs_line) {
                     self.chat.focus = Some(item);
                     self.toggle_chat_item();
+                    self.ui.last_click_toggle = Some(item);
                 }
-            }
-
-            Action::SelectionExtend {
-                abs_line,
-                inner_col,
-                mouse_row,
-            } => {
-                let capped = abs_line.min(self.chat.lines.len().saturating_sub(1));
-                self.chat.selection_end = Some((capped, inner_col));
-                self.chat.is_selecting = true;
-
-                // Auto-scroll when the pointer is near the top / bottom edge.
-                let cp = self.layout.chat_pane;
-                let content_top = cp.y + 1;
-                let content_bottom = content_top + cp.height.saturating_sub(2);
-                const SCROLL_ZONE: u16 = 2;
-                if mouse_row < content_top + SCROLL_ZONE {
-                    self.scroll_up(1);
-                } else if mouse_row >= content_bottom.saturating_sub(SCROLL_ZONE) {
-                    self.scroll_down(1);
-                }
-            }
-
-            Action::SelectionFinish => {
-                self.copy_selection_to_clipboard();
-                // Keep anchor + end so the selection stays highlighted until
-                // the next mouse-down clears it.
-            }
-
-            Action::SelectionClear => {
-                self.chat.selection_anchor = None;
-                self.chat.selection_end = None;
-                self.chat.is_selecting = false;
             }
 
             Action::NvimScrollUp => {

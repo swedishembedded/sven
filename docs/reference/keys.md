@@ -163,6 +163,12 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `l` | ✓ |  | `expand_chat_item` | expand; into an expanded run or a result's box |
 | `h` | ✓ |  | `collapse_chat_item` | collapse; out of a run |
 | `<Right>` | ✓ | ✓ | `expand_chat_item` | expand; into an expanded run or a result's box |
+| `v` | ✓ |  | `select_chars` | select text from the highlighted entry |
+| `V` | ✓ |  | `select_lines` | select whole lines from the highlighted entry |
+| `A-v` |  | ✓ | `select_chars` | select text from the highlighted entry |
+| `A-V` |  | ✓ | `select_lines` | select whole lines from the highlighted entry |
+| `S-<Left>` |  | ✓ | `select_left` | select a character to the left |
+| `S-<Right>` |  | ✓ | `select_right` | select a character to the right |
 | `<Left>` | ✓ | ✓ | `collapse_chat_item` | collapse; out of a run |
 | `<Tab>` | ✓ |  | `toggle_chat_item` | expand or collapse the entry |
 | `<Space>` |  | ✓ | `toggle_chat_item` | expand or collapse the entry |
@@ -503,6 +509,14 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `v` | ✓ |  | `select_chars` | select text from the box's first shown line |
+| `V` | ✓ |  | `select_lines` | select whole lines from the box's first shown line |
+| `A-v` |  | ✓ | `select_chars` | select text from the box's first shown line |
+| `A-V` |  | ✓ | `select_lines` | select whole lines from the box's first shown line |
+| `S-<Left>` |  | ✓ | `select_left` | select a character to the left |
+| `S-<Right>` |  | ✓ | `select_right` | select a character to the right |
+| `S-<Up>` |  | ✓ | `select_up` | select to the line above |
+| `S-<Down>` |  | ✓ | `select_down` | select to the line below |
 | `j` | ✓ |  | `result_down` | scroll the result a line down |
 | `<Down>` | ✓ | ✓ | `result_down` | scroll the result a line down |
 | `k` | ✓ |  | `result_up` | scroll the result a line up |

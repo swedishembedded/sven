@@ -142,23 +142,6 @@ pub fn fit_to_width(s: &str, cols: usize) -> String {
     }
 }
 
-/// Given a string and a display-column position, return the byte offset of the
-/// character whose display column range contains `col`.
-///
-/// Used to convert mouse-reported column positions (display space) back to byte
-/// indices for text selection.  If `col` is past the end of the string the
-/// returned offset points one byte past the last character.
-pub fn col_to_byte_offset(s: &str, col: usize) -> usize {
-    let mut current_col = 0usize;
-    for (byte_idx, c) in s.char_indices() {
-        if current_col >= col {
-            return byte_idx;
-        }
-        current_col += char_width(c);
-    }
-    s.len()
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -242,13 +225,5 @@ mod tests {
     fn test_fit_to_width_truncate() {
         let result = fit_to_width("hello world", 5);
         assert_eq!(display_width(&result), 5);
-    }
-
-    #[test]
-    fn test_col_to_byte_offset() {
-        let s = "hello";
-        assert_eq!(col_to_byte_offset(s, 0), 0);
-        assert_eq!(col_to_byte_offset(s, 3), 3);
-        assert_eq!(col_to_byte_offset(s, 10), 5);
     }
 }

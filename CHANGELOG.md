@@ -11,16 +11,16 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- The chat's transcript, each box of a long tool result and its input box are text areas of the window system, as
+  every other view's text is, so selecting by dragging, by double and triple click, and by keys (`v`, `V` and the
+  motions in the vim profile, `Shift` with the arrows in the cua profile) works in the chat as it does in any pane. A
+  box is a hole in the transcript: a copy of the transcript never holds a box's rules, scrollbar or lines, and a
+  selection that begins in a box stays in it and scrolls it (SL-SPEC-012 TXT-1, TXT-3, SLC-1 to SLC-5, VIS-1, VIS-2).
+  In the chat a double or triple click now selects without also expanding or collapsing the entry.
 - **remote**: a conversation of the server is read from its journal (`sven_remote::journal_follow`): the person's
   journal stream of entries and live frames, stored texts read back, folded by the interaction model. `sven rc attach
   [--tui]`, `sven rc show`, the terminal's library and the host front's history (`_sven/history`) read it
   (SL-SPEC-004 DOC-1). `RemoteClient::person_journal_stream`; `Body::inline_stored` in the journal.
-
-### Removed
-
-- **BREAKING**: the shared conversation document: the crate `sven-session-sync`, sven-wasm's `ConversationDoc` and
-  `RemoteClient::sync_conversation` (SL-SPEC-004 REL-4). A server that keeps no document is read through its journal.
-
 - The terminal's attachment picker lists what the signed-in server offers for what is typed (knowledge, files,
   conversations: the server's `choices` at the `attach_url` its discovery document names), asked again for each
   character, the newest answer only shown; signed out, it says what a sign-in adds. A chosen item is a pill;
@@ -106,6 +106,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - A session keeps only the skills its tools can run: a hosted session no longer lists a skill that needs a shell.
 - Agents are found in the system directories too (`/usr/share/sven/agents`, `/usr/local/share/sven/agents`), and so are
   commands (`.../commands`); `sven catalog doctor` names every definition that discovery refused and why.
+
+### Removed
+
+- **BREAKING**: the shared conversation document: the crate `sven-session-sync`, sven-wasm's `ConversationDoc` and
+  `RemoteClient::sync_conversation` (SL-SPEC-004 REL-4). A server that keeps no document is read through its journal.
 
 ### Changed
 

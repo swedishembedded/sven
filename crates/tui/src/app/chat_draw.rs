@@ -89,6 +89,14 @@ impl ChatSurface for ChatColumn<'_> {
         self.app.key_context().scopes()
     }
 
+    fn text_areas(&self, area: Rect) -> Vec<crate::windows::selection::TextArea> {
+        self.app.chat_text_areas(area)
+    }
+
+    fn text_cursor(&self) -> (usize, crate::windows::selection::At) {
+        self.app.chat_text_cursor()
+    }
+
     fn draw_column(&self, area: Rect, buf: &mut Buffer, focused: bool) -> Option<Position> {
         let app = self.app;
         let ascii = app.ascii();
@@ -168,7 +176,6 @@ impl ChatSurface for ChatColumn<'_> {
                     editing_line_range: editing_range,
                     segment_count: app.chat.segments().len(),
                     auto_scroll_paused,
-                    selection: app.chat.normalized_selection(),
                     highlight_line_range,
                 },
                 layout.chat_pane,

@@ -94,6 +94,14 @@ impl View for ChatView {
         cx.chat.and_then(|c| c.draw_column(area, buf, focused))
     }
 
+    fn text_areas(&self, area: Rect, cx: &ViewContext) -> Vec<crate::windows::selection::TextArea> {
+        cx.chat.map_or_else(Vec::new, |c| c.text_areas(area))
+    }
+
+    fn text_cursor(&self, cx: &ViewContext) -> Option<(usize, crate::windows::selection::At)> {
+        cx.chat.map(|c| c.text_cursor())
+    }
+
     /// Every key of the chat is the application's until W6.
     fn act(&mut self, _action: &Action, _cx: &ViewContext) -> Reply {
         Reply::NotMine

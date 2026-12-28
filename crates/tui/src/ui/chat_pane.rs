@@ -41,15 +41,32 @@ pub struct ChatPane<'a> {
     pub segment_count: usize,
     /// True when the user has scrolled up and auto-scroll is paused.
     pub auto_scroll_paused: bool,
-    /// Active mouse drag selection: `(start_abs_line, start_col, end_abs_line, end_col)`.
-    /// Columns are relative to the inner area left edge.  `None` = no selection.
-    pub selection: Option<(usize, u16, usize, u16)>,
     /// Line range (start, end) of the keyboard-highlighted segment when chat has focus.
     /// Drawn as a subtle full-line highlight; actions (e/y/r/x) apply to this segment.
     pub highlight_line_range: Option<(usize, usize)>,
     /// Draw the top rule. In a pane the window system draws it as the
     /// pane's title row (SL-SPEC-012 CHR-1), and the pane leaves it out.
     pub top_rule: bool,
+}
+
+impl ChatPane<'_> {
+    /// The rows of `area` that show the transcript's lines: inside the
+    /// rules, and without the row of the paused banner.
+    pub(crate) fn transcript_area(
+        area: Rect,
+        line_count: usize,
+        scroll_offset: usize,
+        auto_scroll_paused: bool,
+    ) -> Rect {
+        let inner = open_pane_block("", false, false).inner(area);
+        let below_full_pane = line_count.saturating_sub(scroll_offset + usize::from(inner.height));
+        let banner_reserved =
+            u16::from(auto_scroll_paused && below_full_pane > 0 && inner.height > 2);
+        Rect {
+            height: inner.height - banner_reserved,
+            ..inner
+        }
+    }
 }
 
 impl Widget for ChatPane<'_> {
@@ -92,9 +109,14 @@ impl Widget for ChatPane<'_> {
             .lines
             .len()
             .saturating_sub(self.scroll_offset + usize::from(inner.height));
-        let banner_reserved =
-            u16::from(self.auto_scroll_paused && below_full_pane > 0 && inner.height > 2);
-        let content_height = inner.height.saturating_sub(banner_reserved);
+        let content = Self::transcript_area(
+            area,
+            self.lines.len(),
+            self.scroll_offset,
+            self.auto_scroll_paused,
+        );
+        let banner_reserved = inner.height - content.height;
+        let content_height = content.height;
         let content_width = inner.width;
 
         let visible: Vec<Line<'static>> = self
@@ -151,45 +173,6 @@ impl Widget for ChatPane<'_> {
                     let clipped = content_rect.intersection(row_rect);
                     if !clipped.is_empty() {
                         buf.set_style(clipped, edit_style);
-                    }
-                }
-            }
-        }
-
-        // ── Mouse drag selection highlight (clipped to content_rect) ────────
-        if let Some((s_line, s_col, e_line, e_col)) = self.selection {
-            let sel_bg = Color::Rgb(50, 80, 135);
-            let sel_fg = Color::Rgb(220, 220, 230);
-            for vis_row in 0..content_height as usize {
-                let abs_line = vis_row + self.scroll_offset;
-                if abs_line >= s_line && abs_line <= e_line {
-                    let y = inner.y + vis_row as u16;
-                    let from_x = if abs_line == s_line {
-                        (inner.x + s_col).min(inner.x + content_width)
-                    } else {
-                        inner.x
-                    };
-                    let to_x = if abs_line == e_line {
-                        (inner.x + e_col).min(inner.x + content_width)
-                    } else {
-                        inner.x + content_width
-                    };
-                    let w = to_x.saturating_sub(from_x);
-                    if w == 0 {
-                        continue;
-                    }
-                    let row_rect = Rect::new(from_x, y, w, 1);
-                    let clipped = content_rect.intersection(row_rect);
-                    if !clipped.is_empty() {
-                        buf.set_style(clipped, Style::default().bg(sel_bg));
-                        // Ensure text remains legible over the selection background.
-                        for col in clipped.x..clipped.x + clipped.width {
-                            if let Some(cell) = buf.cell_mut((col, y)) {
-                                if cell.fg == Color::Reset {
-                                    cell.set_fg(sel_fg);
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -273,7 +256,6 @@ mod tests {
             editing_line_range: None,
             segment_count: count,
             auto_scroll_paused: false,
-            selection: None,
             highlight_line_range: None,
         }
     }

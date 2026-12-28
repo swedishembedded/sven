@@ -375,6 +375,9 @@ impl App {
                             rows: at.rows,
                             total: at.total,
                             offset: at.offset,
+                            left: crate::chat::tool_lines::BOX_TEXT_LEFT
+                                + u16::try_from(indent.len()).unwrap_or(0),
+                            text_width: at.text_width,
                         });
                     }
                     if let Some(cards) = out.cards.get(tool.call_id) {

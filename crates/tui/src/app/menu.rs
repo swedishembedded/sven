@@ -73,16 +73,12 @@ impl App {
     /// The entries of a selection shown in pane `id`: the selected text, and
     /// as a markdown quote (MNU-4).
     fn selection_menu(&mut self, id: PaneId) -> Vec<MenuEntry> {
-        let text = if Some(id) == self.chat_pane() {
-            self.chat_selection_text()
-        } else {
-            self.ui.selection.filter(|s| s.pane == id).and_then(|s| {
-                let areas = self.text_areas_of(id);
-                let area = areas.get(s.area)?;
-                let (start, end) = s.span(area);
-                Some(crate::windows::selection::text(&area.lines, start, end))
-            })
-        };
+        let text = self.ui.selection.filter(|s| s.pane == id).and_then(|s| {
+            let areas = self.text_areas_of(id);
+            let area = areas.get(s.area)?;
+            let (start, end) = s.span(area);
+            Some(area.text(start, end))
+        });
         let Some(text) = text.filter(|t| !t.is_empty()) else {
             return Vec::new();
         };

@@ -134,9 +134,6 @@ impl App {
             | Action::OpenChatItem
             | Action::ActivateChatItem
             | Action::ChatContentClick { .. }
-            | Action::SelectionExtend { .. }
-            | Action::SelectionFinish
-            | Action::SelectionClear
             | Action::NvimScrollUp
             | Action::NvimScrollDown => return self.dispatch_chat(action).await,
 
@@ -317,23 +314,16 @@ impl App {
             | Action::LibraryDelete => return self.view_action(action).await,
 
             // ── Mouse-originated actions ──────────────────────────────────────
-            Action::QueueClick { index } => {
-                // Clear selection (click is outside chat content).
-                self.chat.selection_anchor = None;
-                self.chat.selection_end = None;
-                self.chat.is_selecting = false;
-
-                if index < self.queue.messages.len() {
-                    self.queue.selected = Some(index);
-                    self.ui.focus = FocusPane::Queue;
-                    if let Some(qm) = self.queue.messages.get(index) {
-                        let text = qm.content.clone();
-                        self.edit.queue_index = Some(index);
-                        self.edit.cursor = text.len();
-                        self.edit.original_text = Some(text.clone());
-                        self.edit.buffer = text;
-                        self.ui.focus = FocusPane::Input;
-                    }
+            Action::QueueClick { index } if index < self.queue.messages.len() => {
+                self.queue.selected = Some(index);
+                self.ui.focus = FocusPane::Queue;
+                if let Some(qm) = self.queue.messages.get(index) {
+                    let text = qm.content.clone();
+                    self.edit.queue_index = Some(index);
+                    self.edit.cursor = text.len();
+                    self.edit.original_text = Some(text.clone());
+                    self.edit.buffer = text;
+                    self.ui.focus = FocusPane::Input;
                 }
             }
 

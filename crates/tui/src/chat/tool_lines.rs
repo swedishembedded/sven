@@ -64,7 +64,18 @@ pub(crate) struct BoxAt {
     pub rows: usize,
     pub total: usize,
     pub offset: usize,
+    /// The columns of the box's text, which is cut at this width.
+    pub text_width: u16,
 }
+
+/// The columns of a result box's text in a chat `width` columns wide.
+fn box_text_width(width: u16) -> usize {
+    usize::from(width).saturating_sub(6).max(8)
+}
+
+/// The columns before a result box's text in its rows: the indent, the
+/// rule and a space.
+pub(crate) const BOX_TEXT_LEFT: u16 = 4;
 
 impl ToolLineCtx<'_> {
     fn display(&self, name: &str) -> Option<&dyn ToolDisplay> {
@@ -299,7 +310,7 @@ pub(crate) fn result_box(
 ) -> StyledLines {
     let dim = Style::default().fg(TEXT_DIM);
     let total = output.len();
-    let inner = usize::from(width).saturating_sub(6).max(8);
+    let inner = box_text_width(width);
     let (h, v, tl, tr, bl, br, thumb) = if ascii {
         ("-", "|", "+", "+", "+", "+", "#")
     } else {
@@ -393,6 +404,7 @@ pub(crate) fn tool_detail(
             rows: ctx.result_rows,
             total: whole.len(),
             offset,
+            text_width: u16::try_from(box_text_width(ctx.width)).unwrap_or(u16::MAX),
         };
         return (lines, Some(at));
     }

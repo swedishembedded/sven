@@ -25,8 +25,11 @@ pub(crate) mod chat_draw;
 pub(crate) mod chat_menu;
 pub(crate) mod chat_ops;
 pub(crate) mod chat_scroll;
+#[cfg(test)]
+mod chat_selection_tests;
 pub(crate) mod chat_state;
 pub(crate) mod chat_streaming;
+pub(crate) mod chat_text;
 pub(crate) mod chat_timeline;
 #[cfg(test)]
 mod chat_view_tests;

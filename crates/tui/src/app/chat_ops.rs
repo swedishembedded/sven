@@ -13,7 +13,6 @@ use crate::{
         markdown::{format_conversation, parse_markdown_to_messages},
         segment::ChatSegment,
     },
-    width_utils::{col_to_byte_offset, display_width},
 };
 
 impl App {
@@ -359,88 +358,4 @@ fn extract_segment_text(
         ChatSegment::Error(msg) => format!("Error: {msg}"),
         _ => String::new(),
     }
-}
-
-// ── Mouse selection clipboard copy ───────────────────────────────────────────
-
-impl App {
-    /// Copy the currently selected text (from a mouse drag selection) to the
-    /// terminal clipboard via OSC 52.  Shows a toast on success.
-    pub(crate) fn copy_selection_to_clipboard(&mut self) {
-        let Some((s_line, s_col, e_line, e_col)) = self.chat.normalized_selection() else {
-            return;
-        };
-        let text = extract_selection_text(
-            &self.chat.lines,
-            &self.chat.result_boxes,
-            s_line,
-            s_col,
-            e_line,
-            e_col,
-        );
-        if !text.is_empty() {
-            self.copy_text(&text, "the selection");
-        }
-    }
-}
-
-/// Extract visible text from a range of rendered chat lines, respecting column
-/// boundaries for the first and last line of the selection.
-///
-/// `start_col` and `end_col` are **display columns** (as reported by hit-testing),
-/// not character or byte indices.  This function converts them to byte offsets
-/// using cumulative unicode display width so that wide characters (emoji, CJK,
-/// special symbols) are handled correctly.
-pub(crate) fn extract_selection_text(
-    lines: &crate::markdown::StyledLines,
-    boxes: &[crate::app::chat_state::ResultBox],
-    start_line: usize,
-    start_col: u16,
-    end_line: usize,
-    end_col: u16,
-) -> String {
-    let line_count = lines.len();
-    if line_count == 0 {
-        return String::new();
-    }
-    let e_line = end_line.min(line_count - 1);
-    let mut result = String::new();
-    #[allow(clippy::needless_range_loop)]
-    for abs_line in start_line..=e_line {
-        let line = &lines[abs_line];
-        let line_text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        let line_width = display_width(&line_text);
-        let from_display_col = if abs_line == start_line {
-            start_col as usize
-        } else {
-            0
-        };
-        let to_display_col = if abs_line == end_line {
-            (end_col as usize).min(line_width)
-        } else {
-            line_width
-        };
-        // Convert display columns to byte offsets.
-        let from_byte = col_to_byte_offset(&line_text, from_display_col);
-        let to_byte = col_to_byte_offset(&line_text, to_display_col);
-        let extracted = &line_text[from_byte..to_byte];
-        if abs_line > start_line {
-            result.push('\n');
-        }
-        // A row of a result's box: its rule and its scrollbar are not part
-        // of the result's text (SL-SPEC-012 TBX-5).
-        if boxes.iter().any(|b| b.lines.contains(&abs_line)) {
-            let inner = extracted
-                .trim_start_matches(' ')
-                .trim_start_matches(['│', '|'])
-                .trim_start_matches(' ');
-            let inner = inner.strip_suffix(['│', '|', '█', '#']).unwrap_or(inner);
-            result.push_str(inner);
-            continue;
-        }
-        result.push_str(extracted);
-    }
-    // Trim trailing whitespace per line, then overall trailing newlines.
-    let trimmed: Vec<String> = result.lines().map(|l| l.trim_end().to_string()).collect();
-    trimmed.join("\n").trim_end().to_string()
 }

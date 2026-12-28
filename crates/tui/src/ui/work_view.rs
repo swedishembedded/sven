@@ -153,6 +153,7 @@ pub(crate) fn tree_text(
         // The selection mark: "> ".
         indent: 2,
         margins: rows.iter().map(|r| 2 * u16::from(r.depth)).collect(),
+        holes: Vec::new(),
     })
 }
 

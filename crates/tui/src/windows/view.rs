@@ -81,6 +81,10 @@ pub(crate) trait ChatSurface {
     /// The scopes in force for a key in the chat, highest first: the input
     /// box, the transcript, the queue, the search bar or an edit.
     fn chat_scopes(&self) -> &'static [Scope];
+    /// The text areas of the column drawn into `area` (TXT-1).
+    fn text_areas(&self, area: Rect) -> Vec<crate::windows::selection::TextArea>;
+    /// Where a selection by keys starts in the column (VIS-1).
+    fn text_cursor(&self) -> (usize, crate::windows::selection::At);
 }
 
 impl ViewContext<'_> {

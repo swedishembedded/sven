@@ -24,7 +24,7 @@ use crate::windows::PaneId;
 
 impl App {
     /// Whether pane `id` of the shown tab holds a chat.
-    fn is_chat(&self, id: PaneId) -> bool {
+    pub(crate) fn is_chat(&self, id: PaneId) -> bool {
         self.tab.pane(id).is_some_and(|p| p.view.name() == "chat")
     }
 

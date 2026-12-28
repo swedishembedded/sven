@@ -345,31 +345,11 @@ pub enum Action {
         index: usize,
     },
 
-    /// Click anywhere in the chat content area.
-    ///
-    /// Dispatching this action sets the selection anchor **and**, if the click
-    /// falls on a collapsible segment body, cycles its expand level.
+    /// Click anywhere in the chat content area: when it falls on a
+    /// collapsible segment body, it cycles its expand level.
     ChatContentClick {
         abs_line: usize,
-        inner_col: u16,
     },
-
-    /// Mouse drag extending an in-progress text selection.
-    ///
-    /// `abs_line` and `inner_col` are the clamped pointer position (already
-    /// bounded to the chat content area).  `mouse_row` is the **raw** terminal
-    /// row used to detect the auto-scroll zones near the top/bottom edge.
-    SelectionExtend {
-        abs_line: usize,
-        inner_col: u16,
-        mouse_row: u16,
-    },
-
-    /// Mouse button released - finalise and copy any active selection.
-    SelectionFinish,
-
-    /// Clear any in-progress or completed selection (e.g. click outside chat).
-    SelectionClear,
 
     /// Scroll-wheel up while the pointer is over the input pane (moves cursor).
     InputScrollUp,

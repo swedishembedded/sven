@@ -66,9 +66,13 @@ fn moved(area: &TextArea, at: At, action: &Action, inclusive: bool) -> At {
         }
     };
     let half = usize::from(area.rect.height / 2).max(1);
-    let on = |line: usize, column: usize| At {
-        line,
-        column: column.min(last_column(line)),
+    // A line of a hole belongs to another area: a move goes past it.
+    let on = |line: usize, column: usize| {
+        let line = area.outside_holes(line, at.line);
+        At {
+            line,
+            column: column.min(last_column(line)),
+        }
     };
     let text = |line: usize| area.lines.get(line).map_or("", String::as_str);
     match action {
@@ -124,7 +128,7 @@ impl App {
             if let Some(selection) = current {
                 if let Some(area) = areas.get(selection.area) {
                     let (start, end) = selection.span(area);
-                    let text = crate::windows::selection::text(&area.lines, start, end);
+                    let text = area.text(start, end);
                     self.copy_text(&text, "the selection");
                 }
             }
@@ -167,7 +171,7 @@ impl App {
             if scroll != 0 {
                 let index = selection.area;
                 let lines = i32::try_from(scroll).unwrap_or(0);
-                self.with_pane(id, |v, _| v.scroll_text(index, lines));
+                self.scroll_text_in(id, index, lines);
             }
         }
         self.ui.selection = Some(selection);

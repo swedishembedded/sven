@@ -45,7 +45,7 @@ async fn started(app: &mut App) {
 
 /// The tool `c1` with `lines` lines of output, expanded, focus on it in
 /// the transcript.
-async fn long_result(lines: usize) -> App {
+pub(super) async fn long_result(lines: usize) -> App {
     let (mut app, _rx) = App::for_testing();
     started(&mut app).await;
     event(
@@ -80,7 +80,7 @@ fn expand(app: &mut App) {
     app.build_display_from_segments();
 }
 
-fn rows(app: &mut App) -> Vec<String> {
+pub(super) fn rows(app: &mut App) -> Vec<String> {
     app.screen_text(100, 40)
         .lines()
         .map(str::to_string)
@@ -218,22 +218,4 @@ async fn a_running_box_follows_its_end_until_scrolled() {
         !screen.contains("line 59"),
         "it stays where it was put:\n{screen}"
     );
-}
-
-/// TBX-5: a copy of a selection over the box has no scrollbar in it.
-#[tokio::test]
-async fn the_scrollbar_is_not_in_a_copy() {
-    let mut app = long_result(1000).await;
-    rows(&mut app);
-    let first = app
-        .chat
-        .lines
-        .iter()
-        .position(|l| l.to_string().contains("line 0"))
-        .unwrap();
-    app.chat.selection_anchor = Some((first, 0));
-    app.chat.selection_end = Some((first + 2, 200));
-    let text = app.chat_selection_text().unwrap();
-    assert!(!text.contains('█') && !text.contains('│'), "{text:?}");
-    assert!(text.contains("line 2"), "{text:?}");
 }

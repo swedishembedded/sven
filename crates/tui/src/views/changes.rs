@@ -238,6 +238,7 @@ impl View for ChangesView {
                 // The selection and review marks: "> ✓ ".
                 indent: 4,
                 margins: Vec::new(),
+                holes: Vec::new(),
             },
             TextArea {
                 rect: diff,
@@ -246,6 +247,7 @@ impl View for ChangesView {
                 // The diff's column of `+`, `-` and spaces.
                 indent: 1,
                 margins: Vec::new(),
+                holes: Vec::new(),
             },
         ]
     }

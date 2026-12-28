@@ -38,6 +38,9 @@ pub(crate) struct UiState {
     /// The last press in a text area: a press soon after it at the same
     /// place selects a word, a third the line (SLC-3).
     pub last_press: Option<crate::windows::selection::Press>,
+    /// The chat entry the last click expanded or collapsed: a second click soon after is the start of a double click
+    /// and puts it back, so the text under the pointer stays where it was.
+    pub last_click_toggle: Option<crate::app::chat_state::ChatFocus>,
     /// The border between panes a press took, until the release (MOU-3).
     pub border_drag: Option<crate::app::borders::BorderDrag>,
     /// The open menu (SL-SPEC-012 section 14.5).
@@ -92,6 +95,7 @@ impl UiState {
             selection: None,
             selection_edge: None,
             last_press: None,
+            last_click_toggle: None,
             border_drag: None,
             menu: None,
             prompt: None,
