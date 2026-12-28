@@ -14,7 +14,7 @@
 // one node however many items it has (UI-4). A task's checks, repair and
 // publication are chips on its node, not nodes of their own.
 
-const TASK_KINDS = new Set(["agent", "model", "use", "for_each", "until"]);
+const TASK_KINDS = new Set(["agent", "model", "use", "command", "for_each", "until"]);
 const LOOP_KINDS = new Set(["for_each", "until"]);
 
 /** Sizes in CSS pixels; the visual specification (README) names them. */

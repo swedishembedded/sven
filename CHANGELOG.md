@@ -97,6 +97,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- `@swedishembedded/sven-loop`: the graph draws a step that runs a command. It was left out, so a loop of such steps showed
+  gaps. The types name the kinds `command` and `person`, which the plan view already sent.
 - `sven rc` uploads each entry of a conversation's journal as it is written. A tool call's result went only with the end of
   the turn or the next command of the server, so a server that shows a turn from its journal showed a finished call as
   running, and a stop of it did nothing. A stop of a call that has ended now sends what the server lacks.

@@ -8,6 +8,7 @@
 // told apart; the message input says where a message goes.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import * as esbuild from "esbuild";
@@ -42,6 +43,32 @@ test("the layout keeps a loop one node until it is opened", () => {
   assert.ok(tidy.y > sweep.y && tidy.y + tidy.height <= sweep.y + sweep.height, "the body is inside its loop");
   assert.ok(open.edges.some((e) => e.kind === "data" && e.from === "plan" && e.to === "lint"));
   assert.ok(open.edges.some((e) => e.kind === "execution"));
+});
+
+test("a step that runs a command is drawn in its place like any other", () => {
+  const document = `api_version: "2"
+name: commands
+execution:
+  limits: { model_turns: 5 }
+workflow:
+  - name: acquire
+    command: { run: fetch-it, timeout: 60 }
+  - name: read
+    task: Read it.
+`;
+  const drawn = loop.planView(bundle(document));
+  assert.ok(drawn.ok, JSON.stringify(drawn));
+  const { nodes, edges } = components.layoutPlan(drawn.view);
+  assert.equal(nodes.find((n) => n.id === "acquire")?.kind, "command");
+  assert.ok(edges.some((e) => e.kind === "execution" && e.from === "acquire" && e.to === "read"));
+});
+
+test("the published types name every kind of node the engine sends", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const kind = JSON.parse(read("../../../crates/harness-spec/schema/plan-view.schema.json")).$defs.NodeKind;
+  const sent = (kind.enum ?? kind.oneOf.flatMap((one) => one.enum ?? [one.const])).toSorted();
+  const typed = read("../types/plan-view.d.ts").match(/export type NodeKind =([^;]+);/)[1];
+  assert.deepEqual([...typed.matchAll(/"(\w+)"/g)].map((m) => m[1]).toSorted(), sent);
 });
 
 test("React renders the graph, the inspector, the diff and the destination", () => {
