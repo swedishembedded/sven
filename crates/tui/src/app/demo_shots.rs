@@ -41,7 +41,7 @@ use crate::app::App;
 use crate::keys::Action;
 
 /// The sizes of every shot: a roomy terminal and a laptop's half screen.
-const SIZES: [(u16, u16); 2] = [(120, 30), (100, 30)];
+const SIZES: [(u16, u16); 2] = [(160, 45), (120, 30)];
 
 /// The invented model the demo sessions show.
 fn demo_model() -> sven_model_drivers::ModelConfig {
@@ -289,6 +289,22 @@ async fn release_changes() -> App {
             ..Default::default()
         },
     ));
+    app
+}
+
+/// Reviewing the release in three panes: the conversation, the changed
+/// files and, under them, the run that changed them with its gate.
+async fn release_review() -> App {
+    let mut app = release_changes().await;
+    app.dispatch_action(Action::OpenWork).await;
+    let gate = app
+        .active_snapshot()
+        .map(sven_interaction::work_tree)
+        .unwrap_or_default()
+        .iter()
+        .position(|row| row.kind == sven_interaction::WorkKind::Gate)
+        .unwrap_or(0);
+    select_row(&mut app, gate);
     app
 }
 
@@ -842,4 +858,5 @@ async fn demo_shots() {
     write_shots(&dir, "05-hardening-agents", &mut hardening_agents().await);
     write_shots(&dir, "06-attention", &mut attention().await);
     write_shots(&dir, "07-library", &mut library().await);
+    write_shots(&dir, "08-release-review", &mut release_review().await);
 }
