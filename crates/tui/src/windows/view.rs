@@ -247,8 +247,12 @@ pub(crate) enum Effect {
         path: std::path::PathBuf,
         line: usize,
     },
-    /// Open a saved conversation in the source chat.
+    /// Open a saved conversation in a chat pane beside the pane in focus
+    /// (OPEN-7, `Enter` in the library).
     OpenSaved(Entry),
+    /// Show the saved conversation in the chat pane the person came from
+    /// (OPEN-7, `e` in the library).
+    ShowSaved(Entry),
     /// Change saved conversations in the store.
     Library(LibraryRequest),
     /// Copy `text` to the person's clipboard, and say that `what` was
@@ -359,6 +363,18 @@ pub(crate) trait View: Send {
     /// It moves no focus and publishes nothing in return (SEL-5). Default:
     /// nothing.
     fn follow(&mut self, _subject: &sven_interaction::actions::Selection, _cx: &ViewContext) {}
+
+    /// The conversation the view keeps as its own, when it keeps one: a
+    /// chat opened for a conversation, or bound to the one it showed when
+    /// another took the input (ARC-6, OPEN-6). Default: none, the view
+    /// shows the conversation in use.
+    fn conversation(&self) -> Option<&sven_session_store::SessionId> {
+        None
+    }
+
+    /// Makes `id` the conversation the view keeps as its own (ARC-6). A
+    /// view that shows no conversation of its own ignores it.
+    fn keep_conversation(&mut self, _id: sven_session_store::SessionId) {}
 
     /// Whether the view holds something that waits for the person: a tab
     /// that does not show marks it (TAB-3). Default: nothing waits.

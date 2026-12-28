@@ -38,6 +38,8 @@ pub(crate) struct UiState {
     /// The last press in a text area: a press soon after it at the same
     /// place selects a word, a third the line (SLC-3).
     pub last_press: Option<crate::windows::selection::Press>,
+    /// The border between panes a press took, until the release (MOU-3).
+    pub border_drag: Option<crate::app::borders::BorderDrag>,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
@@ -66,6 +68,7 @@ impl UiState {
             selection: None,
             selection_edge: None,
             last_press: None,
+            border_drag: None,
             toasts: Vec::new(),
             peers: Vec::new(),
             peers_selected: 0,

@@ -104,6 +104,9 @@ pub enum Action {
     /// Pin the pane in focus, so it keeps what it shows, or unpin it
     /// (Ctrl+w f).
     PinPane,
+    /// The library: show the chosen conversation in the chat pane one came
+    /// from, not beside it (`e`, OPEN-7).
+    LibraryShowHere,
     /// Apply the next named layout to the tab (Ctrl+w Space).
     NextLayout,
     /// Show the tab's arrangement as configuration, to save as a layout.

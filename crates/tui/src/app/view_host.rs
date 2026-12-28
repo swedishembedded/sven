@@ -166,7 +166,12 @@ impl App {
 
     /// Puts a new view where `tui.windows.open` says: in a pane of the tab
     /// at `placement`, or in a tab of its own (OPEN-5).
-    fn place(&mut self, view: Box<dyn View>, placement: Placement, share: u16) -> PaneId {
+    pub(crate) fn place(
+        &mut self,
+        view: Box<dyn View>,
+        placement: Placement,
+        share: u16,
+    ) -> PaneId {
         match self.tui_config.windows.open {
             sven_frontend::WindowOpen::Beside => {
                 let area = self.ui.tab_area;
@@ -476,26 +481,49 @@ impl App {
                 cursor: nvim.cursor,
             };
             let keymap = &self.keymap;
-            let (title, drawn) = self.with_view_drawing(view.as_mut(), frame_nvim, |v, cx| {
-                let mut title = v.title(cx);
-                let open = folded == Folded::Open && content.height > 0;
-                // A view with nothing to show says so through one widget
-                // (PH-1), and its title names its state (PH-4).
-                let drawn = match v.placeholder(cx) {
-                    Some(placeholder) => {
-                        if title.state.is_empty() {
-                            title.state = placeholder.stand.word().into();
+            // A chat pane that keeps a conversation not in use draws it
+            // from its session entry (ARC-6).
+            let other = view
+                .conversation()
+                .filter(|c| **c != self.sessions.active_id)
+                .cloned();
+            let (title, drawn) = if let Some(other) = other {
+                if folded == Folded::Open && content.height > 0 {
+                    ratatui::widgets::Widget::render(ratatui::widgets::Clear, content, buf);
+                    self.draw_other_chat(&other, content, buf);
+                }
+                (self.other_chat_title(&other), None)
+            } else {
+                self.with_view_drawing(view.as_mut(), frame_nvim, |v, cx| {
+                    let mut title = v.title(cx);
+                    let open = folded == Folded::Open && content.height > 0;
+                    // A view with nothing to show says so through one widget
+                    // (PH-1), and its title names its state (PH-4).
+                    let drawn = match v.placeholder(cx) {
+                        Some(placeholder) => {
+                            if title.state.is_empty() {
+                                title.state = placeholder.stand.word().into();
+                            }
+                            if open {
+                                ratatui::widgets::Widget::render(
+                                    ratatui::widgets::Clear,
+                                    content,
+                                    buf,
+                                );
+                                crate::windows::chrome::placeholder(
+                                    buf,
+                                    content,
+                                    &placeholder,
+                                    keymap,
+                                );
+                            }
+                            None
                         }
-                        if open {
-                            ratatui::widgets::Widget::render(ratatui::widgets::Clear, content, buf);
-                            crate::windows::chrome::placeholder(buf, content, &placeholder, keymap);
-                        }
-                        None
-                    }
-                    None => open.then(|| v.draw(content, buf, cx, focused)).flatten(),
-                };
-                (title, drawn)
-            });
+                        None => open.then(|| v.draw(content, buf, cx, focused)).flatten(),
+                    };
+                    (title, drawn)
+                })
+            };
             self.tab.put(id, view);
             // A pinned pane says so (SEL-4).
             let mut title = title;
@@ -573,6 +601,17 @@ impl App {
     ) -> Option<bool> {
         use crossterm::event::{MouseButton, MouseEventKind};
         let area = self.ui.tab_area;
+        // A border taken by a press follows the pointer until the release
+        // (MOU-2, MOU-3); a press on a border or a title rule takes it.
+        let taken = match mouse.kind {
+            MouseEventKind::Drag(MouseButton::Left) => self.border_drag_to(mouse.column, mouse.row),
+            MouseEventKind::Up(MouseButton::Left) => self.border_release(),
+            MouseEventKind::Down(MouseButton::Left) => self.border_press(mouse.column, mouse.row),
+            _ => false,
+        };
+        if taken {
+            return Some(false);
+        }
         // A drag that began in a pane keeps selecting there wherever the
         // pointer goes (SLC-1), and its release copies (SLC-3).
         if let Some(selection) = self.ui.selection.filter(|s| s.dragging) {
@@ -827,6 +866,7 @@ impl App {
             Action::SaveLayout => self.save_layout(),
             _ => return self.tab_command(action).await,
         }
+        self.follow_chat_focus().await;
         true
     }
 
@@ -878,9 +918,15 @@ impl App {
                     });
                 }
                 Effect::Edit { path, line } => self.pending_editor = Some((path, line)),
+                // `Enter` in the library: beside; `e`: in the pane one came
+                // from (OPEN-7).
                 Effect::OpenSaved(entry) => {
                     let id = self.sessions.ensure_registered(*entry.0);
-                    self.switch_session(id).await;
+                    self.open_conversation_beside(id).await;
+                }
+                Effect::ShowSaved(entry) => {
+                    let id = self.sessions.ensure_registered(*entry.0);
+                    self.show_conversation_here(id).await;
                 }
                 Effect::Library(request) => self.change_library(request),
                 Effect::Copy { text, what } => self.copy_text(&text, what),
@@ -904,11 +950,12 @@ impl App {
                 }
                 Effect::ShowConversation(id) => {
                     if id != self.sessions.active_id {
-                        self.switch_session(id).await;
+                        self.show_conversation_here(id).await;
                     }
                 }
             }
         }
+        self.follow_chat_focus().await;
         false
     }
 }

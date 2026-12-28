@@ -341,14 +341,19 @@ impl View for LibraryView {
             Action::SessionPickerClose | Action::ModalCancel => {
                 return Reply::effect(Effect::Close)
             }
-            Action::SessionPickerSelect => {
-                return match self.selected() {
-                    Some(entry) => Reply::Took(vec![
-                        Effect::Close,
-                        Effect::OpenSaved(Entry(Box::new(entry.clone()))),
-                    ]),
-                    None => Reply::took(),
+            Action::SessionPickerSelect | Action::LibraryShowHere => {
+                let Some(entry) = self.selected() else {
+                    return Reply::took();
                 };
+                let entry = Entry(Box::new(entry.clone()));
+                return Reply::Took(vec![
+                    Effect::Close,
+                    if *action == Action::SessionPickerSelect {
+                        Effect::OpenSaved(entry)
+                    } else {
+                        Effect::ShowSaved(entry)
+                    },
+                ]);
             }
             Action::LibraryFilter => {
                 state.filter = state.filter.next();

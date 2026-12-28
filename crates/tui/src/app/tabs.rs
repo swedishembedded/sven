@@ -73,6 +73,7 @@ impl App {
             Action::GoToTab(n) => self.show_tab(usize::from(n.saturating_sub(1))),
             _ => return false,
         }
+        self.follow_chat_focus().await;
         true
     }
 

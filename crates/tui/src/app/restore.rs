@@ -37,7 +37,7 @@ impl App {
     /// conversation of each chat pane and each pin, the shown tab and the
     /// pane in focus (RST-1). No content, draft or path.
     pub(crate) fn window_state(&self) -> WindowState {
-        let conversation = self.sessions.active_id.as_str().to_string();
+        let active = self.sessions.active_id.as_str().to_string();
         let of = |tab: &Tab| TabState {
             layout: tab.layout(),
             panes: tab
@@ -45,10 +45,14 @@ impl App {
                 .into_iter()
                 .map(|id| {
                     let pane = tab.pane(id);
+                    // Each chat pane's own conversation, or the one in use
+                    // (RST-13).
                     PaneState {
-                        conversation: pane
-                            .is_some_and(|p| p.view.name() == "chat")
-                            .then(|| conversation.clone()),
+                        conversation: pane.filter(|p| p.view.name() == "chat").map(|p| {
+                            p.view
+                                .conversation()
+                                .map_or_else(|| active.clone(), |c| c.as_str().to_string())
+                        }),
                         pinned: pane.is_some_and(|p| p.pinned),
                     }
                 })
@@ -79,6 +83,7 @@ impl App {
     /// names, else the one `tui.windows.start` names, else the window
     /// state, else the chat alone.
     pub(crate) async fn start_windows(&mut self, start: WindowsStart) {
+        let mut missing = start.missing;
         let named = start.layout.clone().or_else(|| {
             let configured = &self.tui_config.windows.start;
             (configured != "last").then(|| configured.clone())
@@ -91,7 +96,7 @@ impl App {
                 }
             }
             None => match &start.restored {
-                Ok(Some(state)) => self.arrange_from(state).await,
+                Ok(Some(state)) => missing += self.arrange_from(state).await,
                 Ok(None) => {}
                 Err(notice) => self.ui.push_toast(Toast::info(notice.clone())),
             },
@@ -104,7 +109,7 @@ impl App {
                 None => self.open_view("chat").await,
             }
         }
-        match start.missing {
+        match missing {
             0 => {}
             1 => self.ui.push_toast(Toast::info(
                 "1 conversation of the last layout is not here any more",
@@ -113,27 +118,32 @@ impl App {
                 "{n} conversations of the last layout are not here any more"
             ))),
         }
+        // The conversation of the chat pane in focus is the one in use.
+        self.follow_chat_focus().await;
         self.window_store = Some(start.store);
         self.window_written = Some(self.window_state());
     }
 
     /// Brings back the tabs of `state`, each arranged as it was, with its
-    /// pins and its pane in focus. A state that names a view sven does not
-    /// have is not used (RST-8).
-    async fn arrange_from(&mut self, state: &WindowState) {
+    /// pins, its pane in focus and each chat pane's conversation (RST-13);
+    /// returns how many of those conversations are not here any more. A
+    /// state that names a view sven does not have is not used (RST-8).
+    async fn arrange_from(&mut self, state: &WindowState) -> usize {
         for tab in &state.tabs {
             if let Err(message) =
                 crate::windows::layout::check("of the last start", &tab.layout, &self.views)
             {
                 self.ui
                     .push_toast(Toast::info(format!("{message}; starting with the chat")));
-                return;
+                return 0;
             }
         }
+        let mut saved_sessions: Option<Vec<sven_session_store::UnifiedSessionEntry>> = None;
+        let mut missing = 0;
         for (index, saved) in state.tabs.iter().enumerate() {
             if index > 0 {
                 let Some(view) = self.views.make("chat") else {
-                    return;
+                    return missing;
                 };
                 let tab = self.tabs.make(view);
                 self.show_made_tab(tab);
@@ -144,12 +154,51 @@ impl App {
                 if pane.pinned {
                     self.tab.toggle_pin(*id);
                 }
+                let Some(conversation) = pane.conversation.as_deref() else {
+                    continue;
+                };
+                if conversation == self.sessions.active_id.as_str() {
+                    continue;
+                }
+                let kept = match self.restore_conversation(conversation, &mut saved_sessions) {
+                    Some(id) => id,
+                    None => {
+                        missing += 1;
+                        self.sessions.create_session("New chat")
+                    }
+                };
+                if let Some(p) = self.tab.pane_mut(*id) {
+                    p.view.keep_conversation(kept);
+                }
             }
             if let Some(id) = order.get(saved.focus) {
                 self.tab.set_focus(*id);
             }
         }
         self.show_tab(state.shown.min(self.tabs.len().saturating_sub(1)));
+        missing
+    }
+
+    /// The conversation `id` of the window state, registered so its pane
+    /// can show it, with its transcript read for that pane: by reading the
+    /// session store and nothing more (RST-11). None when it is gone.
+    fn restore_conversation(
+        &mut self,
+        id: &str,
+        saved: &mut Option<Vec<sven_session_store::UnifiedSessionEntry>>,
+    ) -> Option<sven_session_store::SessionId> {
+        let known = sven_session_store::SessionId::from_string(id.to_string());
+        if !self.sessions.entries.contains_key(&known) {
+            let list = saved.get_or_insert_with(|| {
+                sven_session_store::list_all_sessions(None).unwrap_or_default()
+            });
+            let entry = list.iter().find(|e| e.session_id == id)?.clone();
+            self.sessions.ensure_registered(entry);
+        }
+        if let Some((chat, _)) = self.load_chat_and_history_from_disk(&known) {
+            self.chat_previews.insert(known.clone(), chat);
+        }
+        Some(known)
     }
 
     /// Sends the window state to the writer when a person changed it since

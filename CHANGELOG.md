@@ -142,6 +142,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `tui.windows.start` (new; default `last`) start with a layout. A state of another version, or one cut off, is not
   used, and sven says so; a conversation that is gone opens a new one with a notice. Restore sends nothing and starts
   no turn. An attached UI and headless runs keep no window state.
+- Chats side by side (SL-SPEC-012 W6): `Enter` in the library opens the session in a chat pane of its own beside the
+  pane you came from, and `e` (new) shows it in that pane, as `Enter` did. Each chat pane keeps its session, transcript,
+  draft and queue; the one in focus is in use, and keys, voice and a paste go to it, while the others show theirs as
+  they were. Start brings back the session of every chat pane. A drag on the column between panes, or on the title
+  row of a pane under another, moves that border; a click on a title row zooms the pane, a second click ends it.
 
 ### Fixed
 

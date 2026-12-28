@@ -21,13 +21,24 @@ use crate::keymap::Scope;
 use crate::keys::Action;
 use crate::windows::view::{Reply, Title, View, ViewContext};
 
-/// The chat view.
+/// The chat view: the conversation it keeps, once it keeps one (ARC-6).
+/// Until then it shows the conversation in use; the host binds it to that
+/// conversation before another chat pane takes the input.
 #[derive(Debug, Default)]
-pub(crate) struct ChatView;
+pub(crate) struct ChatView {
+    conversation: Option<sven_session_store::SessionId>,
+}
 
 impl ChatView {
     pub(crate) fn boxed() -> Box<dyn View> {
-        Box::new(Self)
+        Box::new(Self::default())
+    }
+
+    /// A chat of the conversation `id` (OPEN-7, RST-13).
+    pub(crate) fn of(id: sven_session_store::SessionId) -> Box<dyn View> {
+        Box::new(Self {
+            conversation: Some(id),
+        })
     }
 }
 
@@ -42,6 +53,14 @@ impl View for ChatView {
             state: String::new(),
             lit: false,
         })
+    }
+
+    fn conversation(&self) -> Option<&sven_session_store::SessionId> {
+        self.conversation.as_ref()
+    }
+
+    fn keep_conversation(&mut self, id: sven_session_store::SessionId) {
+        self.conversation = Some(id);
     }
 
     /// The conversation it shows waits for the person.

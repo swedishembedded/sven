@@ -270,7 +270,8 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `k` | ✓ |  | `session_picker_prev` | the previous session |
 | `<Down>` | ✓ | ✓ | `session_picker_next` | the next session |
 | `<Up>` | ✓ | ✓ | `session_picker_prev` | the previous session |
-| `<Enter>` | ✓ | ✓ | `session_picker_select` | open it |
+| `<Enter>` | ✓ | ✓ | `session_picker_select` | open it in a chat pane beside |
+| `e` | ✓ | ✓ | `library_show_here` | show it in the chat pane you came from |
 | `/` | ✓ | ✓ | `library_search` | search titles, labels and directories |
 | `f` | ✓ | ✓ | `library_filter` | the next state filter: all, needs you, active, completed |
 | `h` | ✓ | ✓ | `library_here` | only this directory's conversations, or all |

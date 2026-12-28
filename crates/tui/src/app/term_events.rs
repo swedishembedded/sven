@@ -46,6 +46,9 @@ impl App {
         }
         let before = self.before_input();
         let quit = self.take_term_event(event).await;
+        // A click or a key may have put focus on another chat pane: its
+        // conversation is put in use (ARC-6).
+        self.follow_chat_focus().await;
         self.publish_selection(before);
         self.save_windows();
         quit

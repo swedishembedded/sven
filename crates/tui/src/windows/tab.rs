@@ -375,7 +375,13 @@ impl Tab {
     /// Moves a border of the pane in focus by `delta` cells on `side`,
     /// within the minimum sizes (WIN-9). Returns the cells moved.
     pub(crate) fn resize(&mut self, side: Side, delta: i32, area: Rect) -> u16 {
-        let focus = self.focus();
+        self.resize_pane(self.focus(), side, delta, area)
+    }
+
+    /// Moves the border on `side` of pane `id` by `delta` cells, within the
+    /// minimum sizes: a border dragged with the mouse (MOU-3). Returns how
+    /// far it moved.
+    pub(crate) fn resize_pane(&mut self, id: PaneId, side: Side, delta: i32, area: Rect) -> u16 {
         let min: Vec<(PaneId, (u16, u16))> = self
             .panes
             .iter()
@@ -386,10 +392,9 @@ impl Tab {
                 .find(|(p, _)| *p == id)
                 .map_or((1, 1), |(_, m)| *m)
         };
-        resize(&mut self.tree, focus, side, delta, area, lookup).unwrap_or(0)
+        resize(&mut self.tree, id, side, delta, area, lookup).unwrap_or(0)
     }
 
-    /// The shape of the tree, for a layout or the window state.
     /// The tab's arrangement as a layout: its tree, each pane named by its
     /// view (LAY-1). It holds no conversation and no content (LAY-2).
     pub(crate) fn layout(&self) -> sven_frontend::Layout {
@@ -499,6 +504,7 @@ impl Tab {
         }
     }
 
+    /// The shape of the tree.
     pub(crate) fn shape(&self) -> &Node {
         self.tree.root()
     }

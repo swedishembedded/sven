@@ -450,6 +450,34 @@ impl App {
     }
 
     /// Redraw after an item changed size, keeping its first line on screen.
+    /// The transcript of a conversation not in use, as a chat pane that
+    /// keeps it draws it, `width` columns wide: each message in full and
+    /// each tool on its line (SL-SPEC-012 ARC-6, ARC-7: the built-in
+    /// transcript, never Neovim's).
+    pub(crate) fn transcript_of(
+        &self,
+        chat: &crate::app::chat_state::ChatState,
+        width: u16,
+    ) -> StyledLines {
+        let ascii = self.ascii();
+        let mut out = Vec::new();
+        for seg in chat.segments() {
+            if matches!(seg, ChatSegment::Thinking { .. }) && !self.tui_config.show_thinking {
+                continue;
+            }
+            let md = if crate::app::chat_state::default_expand_level(seg) == 0 {
+                collapsed_preview(seg, &chat.tool_args)
+            } else {
+                segment_to_markdown(seg, &chat.tool_args)
+            };
+            let lines = render_markdown(&strip_display_anchors(&md), width, ascii);
+            let (bar, dim) = segment_bar_style(seg);
+            out.extend(apply_role_style(lines, bar, dim));
+            out.push(Line::default());
+        }
+        out
+    }
+
     /// The tool call the highlight is on, when it is on one (SL-SPEC-012
     /// SEL-1): the selection the chat publishes.
     pub(crate) fn highlighted_call(&self) -> Option<String> {

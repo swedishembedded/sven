@@ -52,6 +52,7 @@ impl App {
 
         self.sessions.promote_to_top(&new_id);
         self.sessions.sync_list_selection_to_active();
+        self.source_chat_shows_active();
         self.rerender_chat().await;
         self.ui.focus = FocusPane::Input;
     }
@@ -252,6 +253,7 @@ impl App {
         self.queue = target_queue;
 
         self.sessions.sync_list_selection_to_active();
+        self.source_chat_shows_active();
         self.rerender_chat().await;
         self.scroll_to_bottom();
     }
@@ -265,7 +267,7 @@ impl App {
     /// Pulled out of [`Self::switch_session`] as its own method so the
     /// disk-load-and-refresh behaviour can be unit tested without driving a
     /// real agent spawn.
-    fn load_chat_and_history_from_disk(
+    pub(crate) fn load_chat_and_history_from_disk(
         &mut self,
         target_id: &sven_session_store::SessionId,
     ) -> Option<(ChatState, Vec<sven_model::Message>)> {
@@ -348,6 +350,9 @@ impl App {
     /// not lost.
     fn save_active_to_session_entry(&mut self) {
         let active_id = self.sessions.active_id.clone();
+        // A conversation a chat pane keeps stays in memory: it is drawn
+        // from here (SL-SPEC-012 ARC-6).
+        let shown = self.kept_by_a_pane(&active_id);
         if let Some(entry) = self.sessions.get_mut(&active_id) {
             entry.stored_chat = Some(self.chat.clone());
             entry.stored_input_buffer = Some(self.input.buffer.clone());
@@ -375,7 +380,7 @@ impl App {
                 .as_ref()
                 .map(|p| p.exists())
                 .unwrap_or(false);
-            if !entry.busy && has_disk_backing {
+            if !entry.busy && has_disk_backing && !shown {
                 entry.stored_chat = None;
             }
         }

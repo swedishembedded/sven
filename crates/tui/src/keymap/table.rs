@@ -258,7 +258,8 @@ pub const ROWS: &[Row] = rows! {
     Picker "k" SessionPickerPrev Vim "the previous session";
     Picker "<Down>" SessionPickerNext Both "the next session";
     Picker "<Up>" SessionPickerPrev Both "the previous session";
-    Picker "<Enter>" SessionPickerSelect Both "open it";
+    Picker "<Enter>" SessionPickerSelect Both "open it in a chat pane beside";
+    Picker "e" LibraryShowHere Both "show it in the chat pane you came from";
     Picker "/" LibrarySearch Both "search titles, labels and directories";
     Picker "f" LibraryFilter Both "the next state filter: all, needs you, active, completed";
     Picker "h" LibraryHere Both "only this directory's conversations, or all";

@@ -8,8 +8,9 @@ The terminal interface, sessions, slash commands and the keys that drive them.
 
 The TUI has a status bar and, below it, one or more panes. A pane holds a view:
 the chat (the conversation, its queue panel and its input box), the
-work view, the changes view, the attention view, the library, the viewer. At start
-the chat is the only pane and spans the whole terminal. A view's key (`F6`, `F7`,
+work view, the changes view, the attention view, the library, the viewer. The
+first time, the chat is the only pane and spans the whole terminal; after that
+sven starts as you left it in the project. A view's key (`F6`, `F7`,
 `F9`, `Ctrl+R`, `Ctrl+T`) opens it in a new pane beside the pane in focus: side by
 side when that pane is wide, stacked when it is tall. The same key again puts focus
 on the view, or closes it when it has focus. Each pane has one title row with the
@@ -126,7 +127,9 @@ word, so nothing is lost.
 ### Focus and pane switching
 
 One pane has focus; a click on a pane gives it focus, and the wheel scrolls the
-pane under the pointer. Inside the chat, the transcript, the queue panel (while it
+pane under the pointer. Drag the column between panes side by side, or the
+title row of a pane under another, to move that border; a click on a title row
+shows that pane alone, and a second click brings the others back. Inside the chat, the transcript, the queue panel (while it
 is shown) and the input box each take focus; focus starts on
 the input box. The `Ctrl+W` chord moves between them and between panes, as in vim:
 
@@ -152,6 +155,12 @@ the input box. The `Ctrl+W` chord moves between them and between panes, as in vi
 When the input box has focus, printable characters go to the text field. Closing
 a chat pane stops nothing: the conversation goes on and is in the library. Every
 key here can be changed in `tui.keys` (`docs/reference/keys.md`).
+
+Two chat panes can show two sessions side by side, each with its own
+transcript, draft and queue. The chat pane in focus is the one you write to and
+the one keys, voice and a paste go to; the other shows its session as it was,
+and a click or `Ctrl+W` on it puts it in use. Neovim, when on, draws only the
+chat pane in use.
 
 What you select in one pane, the others show. Select a step in the work view
 and the chat scrolls to its first tool call while the changes view shows only
@@ -401,8 +410,10 @@ saved sessions newest first. Each row shows the title, its state (`needs you`
 when something waits in an open session), when it was last active, the
 directory it worked in, where it was started (`terminal`, `headless`) and its
 labels; on a wide terminal a preview shows the selected session's goal, its
-latest words and what waits in it. `↑` / `↓` or `j` / `k` select, `Enter` loads
-one, `Esc` or `q` closes the library. `/` searches titles, labels and
+latest words and what waits in it. `↑` / `↓` or `j` / `k` select, `Enter` opens
+the session in a chat pane of its own beside the pane you came from (a session a
+chat pane shows already gets focus instead), `e` shows it in the chat pane you
+came from, and `Esc` or `q` closes the library. `/` searches titles, labels and
 directories, `f` steps the state filter (all, needs you, active, completed),
 `h` shows only this directory's sessions. `Space` marks a session; `l` labels
 the selected one (or adds labels to the marked ones), `r` renames, `y` forks it

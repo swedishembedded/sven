@@ -11,6 +11,9 @@ mod agents_tests;
 #[cfg(test)]
 mod attach_tests;
 #[cfg(test)]
+mod border_tests;
+pub(crate) mod borders;
+#[cfg(test)]
 mod cards_tests;
 pub(crate) mod catalog;
 pub(crate) mod changes;
@@ -22,6 +25,9 @@ pub(crate) mod chat_streaming;
 pub(crate) mod chat_timeline;
 #[cfg(test)]
 mod chat_view_tests;
+pub(crate) mod chats;
+#[cfg(test)]
+mod chats_tests;
 pub(crate) mod construct;
 #[cfg(test)]
 mod demo_shots;
@@ -181,6 +187,11 @@ pub struct App {
     pub(crate) tabs: crate::windows::tabs::Tabs,
     /// The layout applied last: where `C-w Space` goes on from (LAY-6).
     pub(crate) last_layout: Option<String>,
+    /// The transcripts of restored conversations not yet in use, read for
+    /// the chat panes that keep them (RST-13); the session's own state is
+    /// read again when it is put in use, so its agent has its history.
+    pub(crate) chat_previews:
+        std::collections::HashMap<sven_session_store::SessionId, crate::app::chat_state::ChatState>,
     /// What the terminal starts from, until `run` takes it (RST-9).
     pub(crate) windows_start: Option<crate::app::restore::WindowsStart>,
     /// Where the window state is kept; none keeps none (RST-15).

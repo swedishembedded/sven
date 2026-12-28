@@ -64,6 +64,16 @@ impl Tabs {
         self.slots.get(index).and_then(Option::as_ref)
     }
 
+    /// Calls `work` with every tab that does not show.
+    pub(crate) fn each_hidden(&mut self, mut work: impl FnMut(&mut Tab)) {
+        self.slots.iter_mut().flatten().for_each(&mut work);
+    }
+
+    /// Whether `test` holds for a tab that does not show.
+    pub(crate) fn any_hidden(&self, test: impl Fn(&Tab) -> bool) -> bool {
+        self.slots.iter().flatten().any(test)
+    }
+
     /// Shows tab `index`: `current`, the tab that showed, takes its slot
     /// and the tab at `index` takes its place. False when there is no such
     /// tab or it already shows.
