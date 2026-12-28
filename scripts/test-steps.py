@@ -225,12 +225,12 @@ def nextest_store(run: list[str]) -> Path:
             store = PROJECT / directory
     else:
         junit = "junit.xml"
-    if store is None:
+    if store is None:   # nextest's own default: the workspace's target/nextest, even when cargo builds elsewhere
         r = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=PROJECT,
                            capture_output=True, text=True)
         if r.returncode != 0:
             raise Refused(f"cargo metadata failed: {r.stderr.strip()}")
-        store = Path(json.loads(r.stdout)["target_directory"]) / "nextest"
+        store = Path(json.loads(r.stdout)["workspace_root"]) / "target" / "nextest"
     return store / profile / junit
 
 
