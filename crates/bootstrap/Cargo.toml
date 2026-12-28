@@ -51,6 +51,7 @@ sven-roots = { path = "../roots" }
 anyhow       = { workspace = true }
 async-trait  = { workspace = true }
 futures      = { workspace = true }
+regex        = { workspace = true }
 schemars      = { workspace = true }
 serde         = { workspace = true }
 serde_json   = { workspace = true }

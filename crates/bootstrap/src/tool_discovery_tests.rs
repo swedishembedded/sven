@@ -268,3 +268,76 @@ fn one_tool_more_shortens_the_index_and_never_hides_the_names() {
         "{counted}"
     );
 }
+
+#[tokio::test]
+async fn a_list_filtered_by_regex_shows_only_the_matches_and_says_it_is_filtered() {
+    let registry = session();
+    let out = discover(&registry, json!({"action": "list", "regex": "get_note"})).await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(
+        out.content.contains("connectors-notes_main__get_note"),
+        "{}",
+        out.content
+    );
+    assert!(
+        !out.content.contains("search_notes"),
+        "only the match is listed: {}",
+        out.content
+    );
+    assert!(
+        out.content.contains("matching \"get_note\"") && out.content.contains("1 of 2"),
+        "the page says it is filtered and how many of the tools match: {}",
+        out.content
+    );
+
+    let by_description = discover(
+        &registry,
+        json!({"action": "list", "regex": "^Searches notes"}),
+    )
+    .await;
+    assert!(
+        by_description.content.contains("search_notes")
+            && by_description.content.contains("get_note"),
+        "the pattern is also held to the description: {}",
+        by_description.content
+    );
+
+    let none = discover(&registry, json!({"action": "list", "regex": "zzz"})).await;
+    assert!(!none.is_error, "{}", none.content);
+    assert!(
+        none.content.contains("No tool matches") && none.content.contains("zzz"),
+        "{}",
+        none.content
+    );
+}
+
+#[tokio::test]
+async fn an_invalid_regex_is_refused_with_its_reason() {
+    let registry = session();
+    let out = discover(&registry, json!({"action": "list", "regex": "(notes"})).await;
+    assert!(out.is_error, "{}", out.content);
+    assert!(out.content.contains("invalid regex"), "{}", out.content);
+    assert!(out.content.contains("(notes"), "{}", out.content);
+}
+
+#[tokio::test]
+async fn an_argument_the_tool_does_not_have_is_refused_by_name() {
+    let registry = session();
+    for args in [
+        json!({"action": "list", "pattern": "notes"}),
+        json!({"action": "search", "query": "notes", "filter": "x"}),
+    ] {
+        let out = discover(&registry, args).await;
+        assert!(out.is_error, "{}", out.content);
+        let named = if out.content.contains("`pattern`") {
+            "pattern"
+        } else {
+            "filter"
+        };
+        assert!(
+            out.content.contains(&format!("`{named}`")) && out.content.contains("regex"),
+            "the refusal names the argument and lists the ones the tool takes: {}",
+            out.content
+        );
+    }
+}

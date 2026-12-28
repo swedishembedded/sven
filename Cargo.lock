@@ -5082,6 +5082,7 @@ dependencies = [
  "async-trait",
  "atif",
  "futures 0.3.34",
+ "regex",
  "rusqlite",
  "schemars",
  "serde",

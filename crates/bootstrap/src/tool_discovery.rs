@@ -18,7 +18,7 @@
 //! |--------|------|
 //! | `search` | ranks the unloaded tools against a query ([`ToolRanker`]) |
 //! | `load` | makes tools callable from the next step |
-//! | `list` | pages through every unloaded tool, so a missed search is never a dead end |
+//! | `list` | pages through every unloaded tool (or those whose name or description matches `regex`), so a missed search is never a dead end |
 //! | `help` | shows a tool's full definition without loading it |
 //!
 //! `load` activates; it does not call. The tool names it accepts are returned
@@ -29,6 +29,7 @@
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
+use regex::Regex;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
@@ -62,7 +63,7 @@ pub const NAMED_INDEX_LIMIT: usize = 120;
 
 /// What the discovery tool says about itself before its index is fixed.
 const DESCRIPTION: &str = "Find and load tools missing from your tool list. search: ranked by a \
-     query. load: callable from your next step. list: all of them, paged. help: a definition, \
+     query. load: callable from your next step. list: all of them, paged, or those matching a regex. help: a definition, \
      or a connected MCP server's whole guidance by the server's name, without loading.";
 
 /// The discovery tool's description once the session's registry is complete:
@@ -197,7 +198,27 @@ impl ToolDiscoveryTool {
     }
 
     async fn list(&self, call: &ToolCall) -> ToolOutput {
-        let pool = self.candidates(str_arg(call, "category")).await;
+        let mut pool = self.candidates(str_arg(call, "category")).await;
+        let unfiltered = pool.len();
+        let pattern = str_arg(call, "regex").filter(|p| !p.is_empty());
+        if let Some(pattern) = pattern {
+            let re = match Regex::new(pattern) {
+                Ok(re) => re,
+                Err(e) => {
+                    return ToolOutput::err(&call.id, format!("invalid regex '{pattern}': {e}"))
+                }
+            };
+            pool.retain(|t| re.is_match(&t.name) || re.is_match(&t.description));
+            if pool.is_empty() {
+                return ToolOutput::ok(
+                    &call.id,
+                    format!(
+                        "No tool matches \"{pattern}\" among {unfiltered} that are not loaded. Try \
+                         another pattern, or page through all of them with action=list."
+                    ),
+                );
+            }
+        }
         let start = uint_arg(call, "offset").unwrap_or(0);
         if pool.is_empty() {
             return ToolOutput::ok(&call.id, "No tools are waiting to be loaded.");
@@ -213,19 +234,46 @@ impl ToolDiscoveryTool {
         }
         let end = (start + LIST_PAGE).min(pool.len());
         let page: Vec<&ToolDescriptor> = pool[start..end].iter().collect();
-        let mut out = format!(
-            "Tools not loaded, {}-{} of {}:\n",
-            start + 1,
-            end,
-            pool.len()
-        );
+        let mut out = match pattern {
+            Some(pattern) => format!(
+                "Tools not loaded matching \"{pattern}\": {} of {unfiltered} match; showing {}-{}:\n",
+                pool.len(),
+                start + 1,
+                end
+            ),
+            None => format!(
+                "Tools not loaded, {}-{} of {}:\n",
+                start + 1,
+                end,
+                pool.len()
+            ),
+        };
         push_lines(&mut out, &page);
         if end < pool.len() {
-            out.push_str(&format!("More: action=list with offset={end}."));
+            let with = pattern.map_or(String::new(), |p| format!("regex={p:?} and "));
+            out.push_str(&format!("More: action=list with {with}offset={end}."));
         } else {
             out.push_str("That is all of them.");
         }
         ToolOutput::ok(&call.id, out)
+    }
+
+    /// The refusal for an argument the schema does not have: a model that
+    /// misspells or guesses one (`regex` on a tool without it) must be told,
+    /// not answered as if it had not given it.
+    fn unknown_argument(&self, call: &ToolCall) -> Option<String> {
+        let schema = self.parameters_schema();
+        let known = schema.get("properties")?.as_object()?;
+        let unknown = call
+            .args
+            .as_object()?
+            .keys()
+            .find(|k| !known.contains_key(*k))?;
+        let takes: Vec<&str> = known.keys().map(String::as_str).collect();
+        Some(format!(
+            "unknown argument `{unknown}`; this tool takes {}",
+            takes.join(", ")
+        ))
     }
 
     async fn load(&self, call: &ToolCall) -> ToolOutput {
@@ -361,6 +409,10 @@ impl Tool for ToolDiscoveryTool {
                     "type": "string",
                     "description": "[search|list] read, write, shell, network, agent, mcp, ..."
                 },
+                "regex": {
+                    "type": "string",
+                    "description": "[list] only tools whose name or description matches"
+                },
                 "offset": {
                     "type": "integer",
                     "description": "[list] first entry; default 0"
@@ -403,6 +455,9 @@ impl Tool for ToolDiscoveryTool {
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolOutput {
+        if let Some(refusal) = self.unknown_argument(call) {
+            return ToolOutput::err(&call.id, refusal);
+        }
         match str_arg(call, "action") {
             Some("search") => self.search(call).await,
             Some("load") => self.load(call).await,

@@ -165,6 +165,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- The tool `tools` takes `regex` in `action=list`, like `skill` does: only the tools whose name or description matches
+  are listed, the page says it is filtered and how many match, and an invalid pattern is refused with its reason. An
+  argument the tool does not have is refused by name; it was ignored, so a model that passed `regex` got page 1 of all
+  tools without a word.
 - `@swedishembedded/sven-loop`: the graph draws a step that runs a command. It was left out, so a loop of such steps showed
   gaps. The types name the kinds `command` and `person`, which the plan view already sent.
 - `sven rc` uploads each entry of a conversation's journal as it is written. A tool call's result went only with the end of
