@@ -212,7 +212,7 @@ impl DbusProvider {
         // Like `messages`, brain declares `tools` and `tool_choice` as strings
         // holding JSON text.
         if !req.tools.is_empty() {
-            let tools: Vec<Value> = req.tools.iter().map(function_tool).collect();
+            let tools: Vec<Value> = req.tools.iter().map(|t| function_tool(t, false)).collect();
             params.insert("tools".to_string(), json!(Value::Array(tools).to_string()));
             if req.tool_choice == ToolChoice::None {
                 params.insert("tool_choice".to_string(), json!("\"none\""));

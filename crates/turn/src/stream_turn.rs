@@ -46,6 +46,7 @@ pub fn to_model_schemas(schemas: Vec<sven_tool_registry::ToolSchema>) -> Vec<Too
             description: s.description,
             parameters: s.parameters,
             is_mcp: s.is_mcp,
+            strict: false,
         })
         .collect()
 }

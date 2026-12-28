@@ -150,6 +150,7 @@ mod tests {
             description: "Reads.".into(),
             parameters: serde_json::json!({"type": "object"}),
             is_mcp: false,
+            strict: false,
         };
         let mut reply = Message::assistant("ok");
         let base = vec![

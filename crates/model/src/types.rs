@@ -518,6 +518,14 @@ pub struct ToolSchema {
     /// Not serialized in the API request; stripped before sending.
     #[serde(skip, default)]
     pub is_mcp: bool,
+    /// The tool asks for a strict schema: the server holds a call's
+    /// arguments to `parameters`. Only a driver for a model whose fact says
+    /// so sends it, and only for a schema in the strict subset
+    /// ([`crate::ModelFacts::apply`] settles both), so a tool sets this
+    /// to ask, never to insist. Not part of the recorded tool; the request
+    /// the model layer built says what was sent.
+    #[serde(skip, default)]
+    pub strict: bool,
 }
 
 /// A single streamed event from the model.

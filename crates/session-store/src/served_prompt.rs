@@ -229,6 +229,7 @@ pub(crate) fn recorded_schema(definition: &Value) -> ToolSchema {
         description: field_text(definition, "description"),
         parameters: definition.get("parameters").cloned().unwrap_or(Value::Null),
         is_mcp: false,
+        strict: false,
     }
 }
 

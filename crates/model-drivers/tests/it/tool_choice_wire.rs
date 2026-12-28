@@ -26,6 +26,7 @@ fn request(tool_choice: ToolChoice) -> CompletionRequest {
             description: "Runs a command.".into(),
             parameters: serde_json::json!({"type": "object", "properties": {}}),
             is_mcp: false,
+            strict: false,
         }],
         stream: true,
         tool_choice,

@@ -91,7 +91,7 @@ async fn the_request_carries_a_schema_derived_from_the_return_type() {
         .clone()
         .expect("the provider saw a request");
     match seen.response_format {
-        Some(ResponseFormat::JsonSchema { name, schema }) => {
+        Some(ResponseFormat::JsonSchema { name, schema, .. }) => {
             assert_eq!(name, "assess", "the schema is named after the method");
             assert!(
                 schema["properties"]["risk"].is_object(),
@@ -128,7 +128,7 @@ async fn a_runtime_schema_is_the_response_format_of_a_json_method() {
         .clone()
         .expect("the provider saw a request");
     match seen.response_format {
-        Some(ResponseFormat::JsonSchema { name, schema }) => {
+        Some(ResponseFormat::JsonSchema { name, schema, .. }) => {
             assert_eq!(name, "judge");
             assert_eq!(
                 schema, wanted,

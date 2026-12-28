@@ -96,6 +96,21 @@ loop's prompts:
   prompt.
 - A thread has at most one driver at a time: a loop, or the session's goal.
 
+## The model layer's two facts
+
+A served model has two more facts beside "calls tools": **strict tool
+schemas** (yes, no, not reported) and **structured output** (`schema`, `json`,
+`none`, not reported). Not reported is kept apart from no in the data; a tool
+is sent without `strict` for both. They come, in this order, from the
+person's configuration (`strict_tools`, `structured_output`), from the server's
+model list, and from the driver's own documents (the driver registry). The
+list is read as follows: a `supported_parameters` or `capabilities` entry
+`strict_tools` is yes for strict tool schemas (no server is known to report it
+today; this is the name that a service which knows it states); `structured_outputs`
+is `schema`; `response_format` alone is `json`; a `supported_parameters` list
+that names neither is `none`. The model layer applies the facts in one place
+before a request is sent, and no driver names a service to do it.
+
 ## Consequences
 
 - The workflow schema gains `context`, and the plan view the stale mark and

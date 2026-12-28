@@ -519,6 +519,8 @@ impl EffectExecutor for TurnExecutor {
                     req.schema_name.clone()
                 },
                 schema: req.schema.clone(),
+                // The model layer sets it from the model's facts.
+                strict: false,
             })
         };
 

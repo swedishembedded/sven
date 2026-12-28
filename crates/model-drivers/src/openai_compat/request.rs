@@ -42,15 +42,22 @@ fn audio_part_json(audio_url: &str, format: Option<&str>) -> Value {
 
 /// One tool definition in the OpenAI function-calling wire format, the shape
 /// every OpenAI-compatible server (and brain's chat actions) accepts.
-pub(crate) fn function_tool(t: &sven_model::ToolSchema) -> Value {
-    json!({
+pub(crate) fn function_tool(t: &sven_model::ToolSchema, strict_allowed: bool) -> Value {
+    let mut tool = json!({
         "type": "function",
         "function": {
             "name": t.name,
             "description": t.description,
             "parameters": t.parameters,
         }
-    })
+    });
+    // The model layer left `strict` set only for a model whose fact says yes
+    // and a schema in the strict subset; a server that refused it once is
+    // not sent it again.
+    if t.strict && strict_allowed {
+        tool["function"]["strict"] = json!(true);
+    }
+    tool
 }
 
 pub(crate) fn role_str(r: &Role) -> &'static str {

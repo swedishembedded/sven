@@ -7,7 +7,7 @@
 //! and what their defaults are.  It does **not** contain construction logic -
 //! that lives in `from_config` (`sven-model-drivers`).
 
-use crate::{SamplingControl, SamplingControls};
+use crate::{ModelFacts, SamplingControl, SamplingControls, StructuredOutput};
 
 /// Metadata describing a registered model driver.
 #[derive(Debug, Clone)]
@@ -37,6 +37,10 @@ pub struct DriverMeta {
     /// `ModelProvider::sampling_controls`); a server may add to these by
     /// naming more in its model listing.
     pub sampling: SamplingControls,
+    /// What the provider's own documents say of strict tool schemas and
+    /// structured output, for every model it serves. [`ModelFacts::NOT_REPORTED`]
+    /// where they say nothing: a server's own model list can still say.
+    pub facts: ModelFacts,
 }
 
 /// How a provider is asked which models it serves.
@@ -116,6 +120,12 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts {
+            // The provider's function-calling and structured-output guides
+            // document both: `strict` on a function and on a JSON schema.
+            strict_tools: Some(true),
+            structured_output: Some(StructuredOutput::Schema),
+        },
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -127,6 +137,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::AnthropicKey,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: SamplingControls::of(&[
             SamplingControl::Temperature,
             SamplingControl::TopP,
@@ -142,6 +153,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: SamplingControls::ALL,
     },
     DriverMeta {
@@ -153,6 +165,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -164,6 +177,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -175,6 +189,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: SamplingControls::ALL,
     },
     // ── Gateways ──────────────────────────────────────────────────────────────
@@ -194,6 +209,7 @@ pub static DRIVERS: &[DriverMeta] = &[
             rewrite_options: Some(rewrite_openrouter_options),
             ..RequestExtras::NONE
         },
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -205,6 +221,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -219,6 +236,7 @@ pub static DRIVERS: &[DriverMeta] = &[
             headers_from_options: &[("portkey_virtual_key", "x-portkey-virtual-key")],
             ..RequestExtras::NONE
         },
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -230,6 +248,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -241,6 +260,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     // ── Fast inference platforms ───────────────────────────────────────────────
@@ -253,6 +273,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -264,6 +285,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     // ── Open model platforms ───────────────────────────────────────────────────
@@ -276,6 +298,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -287,6 +310,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -298,6 +322,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -309,6 +334,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -320,6 +346,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -331,6 +358,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -342,6 +370,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     // ── Specialized ───────────────────────────────────────────────────────────
@@ -354,6 +383,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -365,6 +395,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -376,6 +407,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     // ── Regional providers ────────────────────────────────────────────────────
@@ -388,6 +420,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -399,6 +432,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -410,6 +444,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -421,6 +456,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -432,6 +468,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -443,6 +480,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -454,6 +492,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     // ── Local / OSS ───────────────────────────────────────────────────────────
@@ -466,6 +505,11 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: true,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts {
+            // No constrained decoding: it answers 400 to a response format.
+            strict_tools: None,
+            structured_output: Some(StructuredOutput::None),
+        },
         sampling: SamplingControls::ALL,
     },
     DriverMeta {
@@ -477,6 +521,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: true,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -488,6 +533,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: true,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     DriverMeta {
@@ -499,6 +545,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: true,
         listing: ModelListing::OpenAi,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: OPENAI_SAMPLING,
     },
     // ── Local IPC ─────────────────────────────────────────────────────────────
@@ -515,6 +562,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: true,
         listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: SamplingControls::ALL,
     },
     // ── Testing ───────────────────────────────────────────────────────────────
@@ -527,6 +575,7 @@ pub static DRIVERS: &[DriverMeta] = &[
         local: false,
         listing: ModelListing::Unlisted,
         requests: RequestExtras::NONE,
+        facts: ModelFacts::NOT_REPORTED,
         sampling: SamplingControls::ALL,
     },
 ];

@@ -338,6 +338,7 @@ mod tests {
             description: description.into(),
             parameters: json!({"type": "object", "properties": {}}),
             is_mcp: false,
+            strict: false,
         }
     }
 

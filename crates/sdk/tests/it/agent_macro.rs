@@ -111,7 +111,7 @@ async fn the_schema_comes_from_the_declared_return_type() {
 
     let seen = provider.last_request.lock().unwrap().clone().unwrap();
     match seen.response_format {
-        Some(ResponseFormat::JsonSchema { name, schema }) => {
+        Some(ResponseFormat::JsonSchema { name, schema, .. }) => {
             assert_eq!(name, "assess", "named after the method");
             assert!(
                 schema["properties"]["summary"].is_object(),

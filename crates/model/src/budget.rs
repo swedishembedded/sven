@@ -244,6 +244,7 @@ mod tests {
             description: description.into(),
             parameters: params,
             is_mcp: false,
+            strict: false,
         }
     }
 

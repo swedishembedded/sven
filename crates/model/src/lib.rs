@@ -15,6 +15,7 @@
 //! here at [`catalog`]), and the `--model mock` test/dev providers
 //! (`sven-model-mock`).
 pub mod budget;
+mod constrained;
 /// Re-exported from the standalone [`sven_model_catalog`] crate at this path
 /// (`sven_model::catalog::*`), which call sites across the workspace use
 /// (`sven_model::catalog::served_models()`, ...). The catalog itself
@@ -37,6 +38,7 @@ mod turns;
 mod types;
 
 pub use catalog::{InputModality, ModelCatalogEntry};
+pub use constrained::{is_strict_subset, ModelFacts, StructuredOutput};
 pub use manifest::{PromptManifest, PromptSections, SectionSpan, ToolDigest};
 pub use provider::{
     AdapterRef, ModelChange, ModelProvider, ResponseStream, ServedModel, ServedModels,

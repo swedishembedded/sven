@@ -164,6 +164,7 @@ impl DriverTestHarness {
                 "required": [],
             }),
             is_mcp: false,
+            strict: false,
         };
 
         let req = CompletionRequest {

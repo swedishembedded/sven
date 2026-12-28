@@ -186,6 +186,9 @@ struct ConfigBoundedProvider {
     /// What the live server last reported; `None` when the provider was built
     /// without probing ([`from_config`]).
     live: Option<Arc<discovery::LiveState>>,
+    /// What the person configured of constrained answers (`cfg.strict_tools`,
+    /// `cfg.structured_output`): the first word on both facts.
+    configured_facts: sven_model::ModelFacts,
     /// `cfg.sampling_best_effort`: send sampling controls the provider does
     /// not declare it honours instead of refusing the request.
     sampling_best_effort: bool,
@@ -225,6 +228,25 @@ fn parse_input_modalities(values: &[String]) -> Option<Vec<sven_model::catalog::
         None
     } else {
         Some(out)
+    }
+}
+
+/// The facts about constrained answers that `cfg` states. A word that is not
+/// a level is dropped with a warning, so a typo does not stop a session.
+fn configured_facts(cfg: &ModelConfig) -> sven_model::ModelFacts {
+    let structured_output = cfg.structured_output.as_deref().and_then(|word| {
+        let level = sven_model::StructuredOutput::from_word(word);
+        if level.is_none() {
+            tracing::warn!(
+                value = word,
+                "unknown value in `structured_output`; expected one of schema, json, none"
+            );
+        }
+        level
+    });
+    sven_model::ModelFacts {
+        strict_tools: cfg.strict_tools,
+        structured_output,
     }
 }
 
@@ -272,8 +294,9 @@ impl ModelProvider for ConfigBoundedProvider {
     /// re-probes before the error is returned, so the retry sees the new one.
     async fn complete(
         &self,
-        req: sven_model::CompletionRequest,
+        mut req: sven_model::CompletionRequest,
     ) -> anyhow::Result<sven_model::ResponseStream> {
+        self.model_facts().apply(&mut req);
         let Some(live) = self.live.as_ref().filter(|l| l.is_refreshable()) else {
             return self.inner.complete(req).await;
         };
@@ -313,6 +336,18 @@ impl ModelProvider for ConfigBoundedProvider {
 
     fn tool_support(&self) -> Option<bool> {
         self.live.as_ref().and_then(|l| l.tool_support())
+    }
+
+    /// What the person configured, else what the server's model list says,
+    /// else what the driver's own documents say.
+    fn model_facts(&self) -> sven_model::ModelFacts {
+        let listed = self
+            .live
+            .as_ref()
+            .map_or(sven_model::ModelFacts::NOT_REPORTED, |l| l.facts());
+        self.configured_facts
+            .or(listed)
+            .or(self.inner.model_facts())
     }
 
     fn supports_tool_choice_none(&self) -> bool {
@@ -589,6 +624,7 @@ pub fn from_config(cfg: &ModelConfig) -> anyhow::Result<Box<dyn ModelProvider>> 
                 .as_deref()
                 .and_then(parse_input_modalities),
             live: None,
+            configured_facts: configured_facts(cfg),
             sampling_best_effort: cfg.sampling_best_effort,
         },
     ))))
@@ -647,6 +683,7 @@ pub async fn from_config_probed(cfg: &ModelConfig) -> anyhow::Result<Box<dyn Mod
                 .as_deref()
                 .and_then(parse_input_modalities),
             live: Some(live),
+            configured_facts: configured_facts(cfg),
             sampling_best_effort: cfg.sampling_best_effort,
         },
     ))))
@@ -716,6 +753,7 @@ mod tests {
             max_output_tokens: None,
             input_modalities: None,
             live: Some(discovery::LiveState::new("m", true)),
+            configured_facts: sven_model::ModelFacts::NOT_REPORTED,
             sampling_best_effort: false,
         };
         assert!(bounded.is_local());

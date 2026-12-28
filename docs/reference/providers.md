@@ -126,9 +126,24 @@ modalities included) is used for the session.
 | context window | `context_length`, else `max_model_len`, else `context_window`; Google `inputTokenLimit`; Cohere `context_length` |
 | output cap | `top_provider.max_completion_tokens`, else `max_output_tokens`; Google `outputTokenLimit` |
 | input modalities | `architecture.input_modalities`, else `capabilities`; otherwise text only |
+| strict tool schemas | `supported_parameters` or `capabilities` naming `strict_tools`: yes; otherwise not reported (never no) |
+| structured output | `structured_outputs` is `schema`, `response_format` alone is `json`; a `supported_parameters` list that names neither is `none`; a model with no such list, and a `capabilities` list that does not name them, say nothing (not reported) |
 | image limits | `max_images_per_request` (an integer) and `max_image_pixels_per_request` (an integer, pixels summed over the images of one request), read from a local server's start-up probe; each is unknown when absent |
 | price | `pricing` (below) |
 | keeps no data | `zero_data_retention` (a boolean; the sven service serves it) |
+
+A request's schema and tools follow what is known of these two facts: first the
+person's `strict_tools` and `structured_output` for the model, then the list
+above, then what the driver's own documents say (the OpenAI driver states both;
+the `brain` driver states that it has no constrained decoding). A tool that asks
+for a strict schema is sent with `strict: true` only for a model whose
+`strict_tools` is yes and only when its schema is in the strict subset (every
+object closed, every property required); not reported counts as no. A
+constrained answer is sent as `json_schema` with `strict: true` for `schema`, as
+a JSON object for `json`, with no format for `none`, and as `json_schema` with
+`strict: false` when nothing says. A 400 that names `response_format`, or
+`strict` on a tool, is asked again once without it and remembered. sven checks
+every constrained answer itself, at every level.
 
 When the images of a conversation exceed a stated image limit, the request
 sent to the model carries the newest images that fit and each older one is

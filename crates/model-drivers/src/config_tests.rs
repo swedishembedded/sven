@@ -566,6 +566,8 @@ fn the_model_section_patch_carries_every_field_of_the_model_section() {
         mock_responses_file: Some("m".into()),
         session: None,
         input_modalities: Some(vec!["text".into()]),
+        strict_tools: Some(true),
+        structured_output: Some("schema".into()),
         sampling_best_effort: true,
         detection_fallback: None,
     };

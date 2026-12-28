@@ -88,6 +88,7 @@ fn parse_served_model(entry: &Value) -> Option<ServedModel> {
         .filter_map(sven_model::SamplingControl::from_name)
         .collect();
     let sampling_listed = entry.get("supported_parameters").is_some();
+    let (strict_tools, structured_output) = constrained_facts(entry, capabilities.as_deref());
     let adapter = entry.get("adapter").and_then(|a| {
         Some(AdapterRef {
             id: a.get("id")?.as_str()?.to_string(),
@@ -111,7 +112,40 @@ fn parse_served_model(entry: &Value) -> Option<ServedModel> {
         adapter,
         sampling,
         sampling_listed,
+        strict_tools,
+        structured_output,
     })
+}
+
+/// The two facts about constrained answers that `entry` states. A parameter
+/// or a capability named `structured_outputs` is a server that holds the
+/// answer to a schema; `response_format` alone, to valid JSON. A list of
+/// parameters that names neither is a server that does neither; a list of
+/// capabilities that does not name them says nothing, because a capability
+/// list is not a list of everything the server does. `strict_tools` is yes
+/// when named and otherwise not reported: no server is known to say no.
+fn constrained_facts(
+    entry: &Value,
+    capabilities: Option<&[String]>,
+) -> (Option<bool>, Option<sven_model::StructuredOutput>) {
+    use sven_model::StructuredOutput;
+    let parameters: Option<Vec<&str>> = entry
+        .get("supported_parameters")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect());
+    let listed = parameters.is_some();
+    let named = |word: &str| {
+        parameters.iter().flatten().any(|p| *p == word)
+            || capabilities.is_some_and(|c| c.iter().any(|c| c == word))
+    };
+    let structured_output = if named("structured_outputs") {
+        Some(StructuredOutput::Schema)
+    } else if named("response_format") {
+        Some(StructuredOutput::Json)
+    } else {
+        listed.then_some(StructuredOutput::None)
+    };
+    (named("strict_tools").then_some(true), structured_output)
 }
 
 /// Parse an OpenAI-shaped `GET /models` body. Every field beyond `id` is
@@ -226,6 +260,8 @@ pub(crate) struct LiveState {
     sampling: Mutex<sven_model::SamplingControls>,
     /// Whether the server listed them (see `ServedModel::sampling_listed`).
     sampling_listed: AtomicBool,
+    /// What the server reported of strict tool schemas and structured output.
+    facts: Mutex<sven_model::ModelFacts>,
     /// The adapter seen on the last answering probe; the outer `None` until
     /// there is one, so the first answer is a baseline and not a change.
     adapter: Mutex<Option<Option<AdapterRef>>>,
@@ -247,6 +283,7 @@ impl LiveState {
             image_limits: Mutex::new(sven_model::catalog::ImageLimits::default()),
             sampling: Mutex::new(sven_model::SamplingControls::NONE),
             sampling_listed: AtomicBool::new(false),
+            facts: Mutex::new(sven_model::ModelFacts::NOT_REPORTED),
             adapter: Mutex::new(None),
             pending_change: Mutex::new(None),
             last_probe: Mutex::new(None),
@@ -282,6 +319,11 @@ impl LiveState {
         self.sampling_listed
             .load(Ordering::Relaxed)
             .then(|| self.sampling())
+    }
+
+    /// What the server reported of constrained answers for the model.
+    pub(crate) fn facts(&self) -> sven_model::ModelFacts {
+        *self.facts.lock().expect("facts poisoned")
     }
 
     pub(crate) fn tool_support(&self) -> Option<bool> {
@@ -355,6 +397,10 @@ impl LiveState {
             *self.sampling.lock().expect("sampling poisoned") = m.sampling;
             self.sampling_listed
                 .store(m.sampling_listed, Ordering::Relaxed);
+            *self.facts.lock().expect("facts poisoned") = sven_model::ModelFacts {
+                strict_tools: m.strict_tools,
+                structured_output: m.structured_output,
+            };
         }
         if served.is_some() {
             self.note_adapter(entry.and_then(|m| m.adapter.clone()));

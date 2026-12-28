@@ -103,6 +103,9 @@ pub struct OpenAICompatProvider {
     /// leave the field out. The caller post-parses a structured answer
     /// either way, so the constraint is an optimisation, not the contract.
     response_format_refused: std::sync::atomic::AtomicBool,
+    /// Set once the server answered 400 naming `strict` to a request whose
+    /// tools carried it: later requests send the tools plain.
+    strict_tools_refused: std::sync::atomic::AtomicBool,
     /// Whether this server may be sent compressed bodies at all: only the
     /// sven service, until it refuses one (415).
     compression_offered: std::sync::atomic::AtomicBool,
@@ -157,6 +160,7 @@ impl OpenAICompatProvider {
             extra_body,
             server_root: Some(derive_server_root(base)),
             response_format_refused: std::sync::atomic::AtomicBool::new(false),
+            strict_tools_refused: std::sync::atomic::AtomicBool::new(false),
             compression_offered: std::sync::atomic::AtomicBool::new(false),
             compress_requests: std::sync::atomic::AtomicBool::new(false),
             local_endpoint: crate::discovery::is_local_endpoint(base),
@@ -268,6 +272,7 @@ impl OpenAICompatProvider {
             extra_body,
             server_root: None,
             response_format_refused: std::sync::atomic::AtomicBool::new(false),
+            strict_tools_refused: std::sync::atomic::AtomicBool::new(false),
             compression_offered: std::sync::atomic::AtomicBool::new(false),
             compress_requests: std::sync::atomic::AtomicBool::new(false),
             local_endpoint: false,
@@ -313,6 +318,13 @@ impl sven_model::ModelProvider for OpenAICompatProvider {
 
     fn sampling_controls(&self) -> sven_model::SamplingControls {
         crate::registry_sampling(self.driver_name)
+    }
+
+    /// What the driver's own documents say of strict tool schemas and
+    /// structured output (the registry), for every model it serves.
+    fn model_facts(&self) -> sven_model::ModelFacts {
+        sven_model::registry::get_driver(self.driver_name)
+            .map_or(sven_model::ModelFacts::NOT_REPORTED, |meta| meta.facts)
     }
 
     fn endpoint_host(&self) -> Option<String> {
@@ -406,7 +418,14 @@ impl sven_model::ModelProvider for OpenAICompatProvider {
         let wire = build_openai_messages_with(&req.messages);
         let (messages, sampled) = (wire.values, wire.sampled);
 
-        let mut tools: Vec<Value> = req.tools.iter().map(function_tool).collect();
+        let strict_allowed = !self
+            .strict_tools_refused
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let mut tools: Vec<Value> = req
+            .tools
+            .iter()
+            .map(|t| function_tool(t, strict_allowed))
+            .collect();
         if use_block_cache {
             // Mark the last tool definition with cache_control so the full
             // tools array is cached as a stable prefix.
@@ -520,13 +539,13 @@ impl sven_model::ModelProvider for OpenAICompatProvider {
         // for `json_schema`, to a specific schema).  Callers still post-parse,
         // so this is a best-effort optimisation.  Placed before the extra_body
         // merge so users can still override it via driver_options.
-        // The `brain` server answers 400 to any `response_format` that is
-        // not plain text (it has no constrained decoding), so it is not sent
-        // there: the caller's post-parse and retry carry the contract.
-        let server_refuses_response_format = self.driver_name == "brain"
-            || self
-                .response_format_refused
-                .load(std::sync::atomic::Ordering::Relaxed);
+        // A server that has no constrained decoding is stated to have none
+        // (`ModelFacts`), and the model layer then sends no format; one that
+        // refused the field once is not sent it again. The caller's
+        // post-parse and retry carry the contract either way.
+        let server_refuses_response_format = self
+            .response_format_refused
+            .load(std::sync::atomic::Ordering::Relaxed);
         if let Some(rf) = req
             .response_format
             .as_ref()
@@ -534,12 +553,16 @@ impl sven_model::ModelProvider for OpenAICompatProvider {
         {
             body["response_format"] = match rf {
                 sven_model::ResponseFormat::JsonObject => json!({ "type": "json_object" }),
-                sven_model::ResponseFormat::JsonSchema { name, schema } => json!({
+                sven_model::ResponseFormat::JsonSchema {
+                    name,
+                    schema,
+                    strict,
+                } => json!({
                     "type": "json_schema",
                     "json_schema": {
                         "name": name,
                         "schema": schema,
-                        "strict": false,
+                        "strict": strict,
                     }
                 }),
             };
@@ -690,22 +713,41 @@ impl sven_model::ModelProvider for OpenAICompatProvider {
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            // A server without constrained decoding refuses the optional
-            // `response_format`; ask once more without it and remember.
-            let refused_format = status == reqwest::StatusCode::BAD_REQUEST
+            // A server that does not take an optional constraint refuses it
+            // with a 400 that names it: ask once more without it, and
+            // remember. `response_format` goes first; `strict` on the tools
+            // is what is left out when only that is named.
+            let bad_request = status == reqwest::StatusCode::BAD_REQUEST;
+            let refused_format = bad_request
                 && text.contains("response_format")
                 && body.get("response_format").is_some();
-            if !refused_format {
+            let refused_strict = bad_request
+                && !refused_format
+                && text.contains("strict")
+                && body["tools"].as_array().is_some_and(|tools| {
+                    tools.iter().any(|t| t["function"].get("strict").is_some())
+                });
+            if !refused_format && !refused_strict {
                 bail!(
                     "{} error {status}: {}",
                     self.driver_name,
                     crate::server_text::printable(&text)
                 );
             }
-            self.response_format_refused
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-            if let Some(fields) = body.as_object_mut() {
-                fields.remove("response_format");
+            if refused_format {
+                self.response_format_refused
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                if let Some(fields) = body.as_object_mut() {
+                    fields.remove("response_format");
+                }
+            } else {
+                self.strict_tools_refused
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                for tool in body["tools"].as_array_mut().into_iter().flatten() {
+                    if let Some(function) = tool["function"].as_object_mut() {
+                        function.remove("strict");
+                    }
+                }
             }
             resp = request(&body)?
                 .send()

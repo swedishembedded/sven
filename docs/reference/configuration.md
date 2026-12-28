@@ -667,6 +667,8 @@ Controls which language model sven talks to and how.
 | `driver_options` | - | Provider-specific options forwarded to the driver |
 | `enable_thinking` | unset | `brain` only: sent as `chat_template_kwargs.enable_thinking`; unset sends nothing and the served template decides |
 | `input_modalities` | the driver's answer | Any of `text`, `image`, `audio`; declares what a self-hosted endpoint accepts |
+| `strict_tools` | the server's list, then the driver's documents, else no | `true` if the server holds a call's arguments to a tool's schema (a tool that asks is then sent with `strict: true`) |
+| `structured_output` | the server's list, then the driver's documents, else the schema without `strict` | `schema`, `json` or `none`: what the server holds an answer to |
 | `sampling_best_effort` | `false` | Send sampling controls (`top_k`, `seed`, ...) the provider does not declare it honours instead of refusing the request; the run warns once and the trajectory records them as `sampling_unhonoured` |
 | `azure_resource`, `azure_deployment`, `azure_api_version` | - | Azure OpenAI endpoint; the deployment defaults to `name` |
 | `aws_region` | - | AWS Bedrock region (also `AWS_DEFAULT_REGION`) |
@@ -778,7 +780,7 @@ endpoint.
 | `base_url`, `api_key_file`, `api_key` | As for `model` |
 | `max_tokens`, `max_output_tokens`, `max_input_tokens`, `temperature`, `driver_options`, `input_modalities` | Defaults for every model on the endpoint |
 | `azure_resource`, `azure_deployment`, `azure_api_version`, `aws_region`, `mock_responses_file` | As for `model` |
-| `models.<name>` | Per-model overrides: `max_tokens`, `max_output_tokens`, `max_input_tokens`, `temperature`, `driver_options`, `input_modalities`, `mock_responses_file` and the `cache_*` flags with `extended_cache_time` |
+| `models.<name>` | Per-model overrides: `max_tokens`, `max_output_tokens`, `max_input_tokens`, `temperature`, `driver_options`, `input_modalities`, `strict_tools`, `structured_output`, `mock_responses_file` and the `cache_*` flags with `extended_cache_time` |
 
 ```yaml
 model:

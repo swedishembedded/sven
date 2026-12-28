@@ -25,6 +25,11 @@ pub enum ResponseFormat {
         name: String,
         /// The JSON Schema the response must conform to.
         schema: serde_json::Value,
+        /// The server holds the answer to the schema. Set by the model
+        /// layer from the model's facts ([`crate::ModelFacts::apply`]); a
+        /// caller leaves it `false`.
+        #[serde(default)]
+        strict: bool,
     },
 }
 

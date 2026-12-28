@@ -67,6 +67,17 @@ pub struct ServedModel {
     /// [`Self::sampling`] then means a model that applies none, not one the
     /// server said nothing about.
     pub sampling_listed: bool,
+    /// Whether the server holds a call's arguments to a tool's schema, when
+    /// it says so (`supported_parameters` or `capabilities` naming
+    /// `strict_tools`). `None` is "not reported"; no server says "no".
+    pub strict_tools: Option<bool>,
+    /// What the server holds an answer to, when it says: `structured_outputs`
+    /// is [`crate::StructuredOutput::Schema`], `response_format` alone is
+    /// [`crate::StructuredOutput::Json`]. A model list that names its
+    /// parameters (`supported_parameters`) and names neither is
+    /// [`crate::StructuredOutput::None`]; with no such list the fact is `None`
+    /// ("not reported"), never "none".
+    pub structured_output: Option<crate::StructuredOutput>,
 }
 
 /// What a server reports it is serving, in the order it reported it.
@@ -118,6 +129,14 @@ pub trait ModelProvider: sven_rt::MaybeSend + sven_rt::MaybeSync {
     /// not a change. The default is `None`.
     fn take_model_change(&self) -> Option<ModelChange> {
         None
+    }
+
+    /// The two facts of the bound model about constrained answers, as far as
+    /// anything says: a person's configuration, the server's model list, the
+    /// driver's own documents, in that order. Each is "not reported" where
+    /// none does.
+    fn model_facts(&self) -> crate::ModelFacts {
+        crate::ModelFacts::NOT_REPORTED
     }
 
     /// Whether the served model supports tool calling, when the server said:

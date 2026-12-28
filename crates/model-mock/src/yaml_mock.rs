@@ -657,6 +657,7 @@ responses:
                 description: String::new(),
                 parameters: serde_json::json!({"type": "object"}),
                 is_mcp: false,
+                strict: false,
             })
             .collect();
         req

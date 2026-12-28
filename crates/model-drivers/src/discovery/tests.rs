@@ -104,6 +104,51 @@ fn tool_support_is_unknown_without_a_capability_list_and_false_with_one_lacking_
     assert_eq!(models[1].tools, Some(false));
 }
 
+/// Spec CON-2: structured output is read from the model list where the
+/// server gives it; "not reported" stays apart from "none".
+#[test]
+fn structured_output_is_read_from_the_list_and_not_reported_is_not_none() {
+    use sven_model::StructuredOutput::{Json, Schema};
+    let models = parse_served_models(&json!({"data": [
+        {"id": "schema", "supported_parameters": ["tools", "structured_outputs", "response_format"]},
+        {"id": "json", "supported_parameters": ["tools", "response_format"]},
+        {"id": "none", "supported_parameters": ["tools", "temperature"]},
+        {"id": "capability", "capabilities": ["completion", "structured_outputs"]},
+        {"id": "silent"},
+        {"id": "other-capabilities", "capabilities": ["completion", "tools"]},
+    ]}))
+    .unwrap();
+    let got: Vec<_> = models.iter().map(|m| m.structured_output).collect();
+    assert_eq!(
+        got,
+        vec![
+            Some(Schema),
+            Some(Json),
+            Some(sven_model::StructuredOutput::None),
+            Some(Schema),
+            None,
+            None,
+        ],
+        "a list of parameters that names neither is none; a list of capabilities that does not name it is silent"
+    );
+}
+
+/// Spec CON-2, CON-2a: no server is known to report strict tool schemas, so
+/// the fact is yes where a list names `strict_tools` and not reported
+/// otherwise; it is never no.
+#[test]
+fn strict_tool_schemas_are_yes_when_named_and_otherwise_not_reported() {
+    let models = parse_served_models(&json!({"data": [
+        {"id": "yes", "supported_parameters": ["tools", "strict_tools"]},
+        {"id": "listed", "supported_parameters": ["tools"]},
+        {"id": "capability", "capabilities": ["tools", "strict_tools"]},
+        {"id": "silent"},
+    ]}))
+    .unwrap();
+    let got: Vec<_> = models.iter().map(|m| m.strict_tools).collect();
+    assert_eq!(got, vec![Some(true), None, Some(true), None]);
+}
+
 #[test]
 fn vllm_context_field_is_understood() {
     let models = parse_served_models(&json!({"data": [{"id": "v", "max_model_len": 32768}]}));
@@ -402,6 +447,25 @@ async fn swaps_before_the_session_looks_coalesce_and_a_swap_back_cancels_out() {
 }
 
 #[tokio::test]
+async fn the_facts_about_constrained_answers_are_remembered_when_the_server_reports_them() {
+    let server = Swappable::serving(ServedModel {
+        strict_tools: Some(true),
+        structured_output: Some(sven_model::StructuredOutput::Schema),
+        ..model("m", Some(4096))
+    });
+    let live = LiveState::new("m", true);
+    assert_eq!(live.facts(), sven_model::ModelFacts::NOT_REPORTED);
+    live.refresh(&server).await;
+    assert_eq!(
+        live.facts(),
+        sven_model::ModelFacts {
+            strict_tools: Some(true),
+            structured_output: Some(sven_model::StructuredOutput::Schema),
+        }
+    );
+}
+
+#[tokio::test]
 async fn the_servers_output_cap_and_tool_support_are_remembered_when_it_reports_them() {
     let server = Swappable::serving(ServedModel {
         max_output_tokens: Some(2048),
@@ -488,6 +552,7 @@ fn bounded(
         max_output_tokens: configured_cap,
         input_modalities: None,
         live: Some(live),
+        configured_facts: sven_model::ModelFacts::NOT_REPORTED,
         sampling_best_effort: false,
     }
 }

@@ -35,6 +35,7 @@ async fn body_sent_by(provider: &str) -> Value {
             response_format: Some(ResponseFormat::JsonSchema {
                 name: "route".into(),
                 schema: json!({"type": "object"}),
+                strict: false,
             }),
             ..Default::default()
         })
@@ -95,6 +96,7 @@ async fn a_server_that_refuses_response_format_is_asked_again_without_it() {
                 response_format: Some(ResponseFormat::JsonSchema {
                     name: "route".into(),
                     schema: json!({"type": "object"}),
+                    strict: false,
                 }),
                 ..Default::default()
             })

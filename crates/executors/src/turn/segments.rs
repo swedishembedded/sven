@@ -144,6 +144,7 @@ mod tests {
             description: "d".into(),
             parameters: serde_json::json!({"type": "object"}),
             is_mcp: false,
+            strict: false,
         }
     }
 

@@ -85,6 +85,12 @@ pub struct ModelParams {
     /// Any of `text`, `image`, `audio`.  See [`ModelConfig::input_modalities`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_modalities: Option<Vec<String>>,
+    /// Override [`ModelConfig::strict_tools`] for this model only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict_tools: Option<bool>,
+    /// Override [`ModelConfig::structured_output`] for this model only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_output: Option<String>,
 }
 
 /// A named provider entry in the `providers` config section.
@@ -252,6 +258,12 @@ impl ProviderEntry {
             }
             if let Some(ref m) = params.input_modalities {
                 cfg.input_modalities = Some(m.clone());
+            }
+            if let Some(v) = params.strict_tools {
+                cfg.strict_tools = Some(v);
+            }
+            if let Some(ref v) = params.structured_output {
+                cfg.structured_output = Some(v.clone());
             }
         }
 
@@ -442,6 +454,22 @@ pub struct ModelConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_modalities: Option<Vec<String>>,
 
+    /// Whether the server holds a call's arguments to a tool's schema
+    /// (`strict` on the tool). Set it for a model whose server does; absent,
+    /// the server's model list and the driver's own documents are asked, and a
+    /// model that none of them says anything of gets its tools without `strict`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict_tools: Option<bool>,
+
+    /// What the server holds an answer to: `schema` (a JSON schema, sent with
+    /// `strict`), `json` (valid JSON; the schema stays in the prompt) or `none`
+    /// (free text). Absent, the server's model list and the driver's own
+    /// documents are asked; a model none of them says anything of is sent the
+    /// schema without `strict`, as before. sven validates every answer whatever
+    /// the level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_output: Option<String>,
+
     /// Send sampling controls the provider does not declare it honours (the run warns once and
     /// records them as unhonoured) instead of refusing the request, as by default.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -492,6 +520,8 @@ impl Default for ModelConfig {
             mock_responses_file: None,
             session: None,
             input_modalities: None,
+            strict_tools: None,
+            structured_output: None,
             sampling_best_effort: false,
             detection_fallback: None,
         }
@@ -579,6 +609,12 @@ pub struct ModelSection {
     /// [`ModelConfig::input_modalities`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_modalities: Option<Vec<String>>,
+    /// [`ModelConfig::strict_tools`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strict_tools: Option<bool>,
+    /// [`ModelConfig::structured_output`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structured_output: Option<String>,
     /// [`ModelConfig::sampling_best_effort`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sampling_best_effort: Option<bool>,
@@ -621,6 +657,8 @@ impl ModelSection {
             enable_thinking,
             mock_responses_file,
             input_modalities,
+            strict_tools,
+            structured_output,
             sampling_best_effort,
         );
         if let Some(requested) = &self.driver_options {

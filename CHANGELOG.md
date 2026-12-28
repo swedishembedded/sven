@@ -11,6 +11,18 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- A served model has two more facts, read from the server's model list where it gives them and stated by a driver:
+  strict tool schemas and structured output (`schema`, `json`, `none`), each kept apart from "not reported". A tool that
+  asks (`ToolSchema::strict`) is sent with `strict: true` only for a model whose fact is yes and a schema in the strict
+  subset; a schema request is sent as `json_schema` with `strict: true`, a JSON object, no format, or `json_schema`
+  without `strict` as before, by the fact. A 400 that names `strict` on a tool is asked again once without it and
+  remembered, as for `response_format`. `model.strict_tools` and `model.structured_output` (also per model) state
+  either fact; the `brain` driver no longer special-cases the response format in its request code.
+- A prompt of a loop that drives a conversation is a host message with an `origin`, and the turn it starts refuses
+  the person-only tools and the calls of the loop tool that start, resume, cancel, close, unblock, run again or save a
+  loop. Journal entries `loop_filled` and `loop_verdict`, the outcome `skipped`, the added fields of
+  `loop_revision_accepted`, and the interaction model's `loop_pane`.
+
 - `context` action=recall takes `offset`: an output longer than 64 KB, which could not be read at all above 1 MiB and
   gave only its first part for a background command, comes in parts that say "bytes a-b of N" and the exact call for the
   next, to the end. A part never splits a character.
