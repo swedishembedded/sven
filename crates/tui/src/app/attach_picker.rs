@@ -37,6 +37,9 @@ pub(crate) struct AttachPicker {
     pub selected: usize,
     /// The generation of the listing it waits for.
     pub waiting: u64,
+    /// Opened by `@` at this byte of the input box: what is typed after it
+    /// is the filter, and the choice's name takes the `@`'s place.
+    pub at: Option<usize>,
 }
 
 /// One row of the picker.
@@ -104,6 +107,7 @@ impl App {
             local: Listing::Loading,
             selected: 1,
             waiting: generation,
+            at: None,
         });
         let dir = self.workdir.clone();
         self.background.spawn(move || {
@@ -134,7 +138,15 @@ impl App {
             return false;
         };
         match action {
-            Action::ModalCancel => self.ui.attach = None,
+            // Closed: what was typed after an `@` stays in the input box.
+            Action::ModalCancel => {
+                if let Some((at, typed)) = picker.at.map(|at| (at, picker.typed.clone())) {
+                    let end = at + 1;
+                    self.input.buffer.insert_str(end, &typed);
+                    self.input.cursor = end + typed.len();
+                }
+                self.ui.attach = None;
+            }
             Action::ModalUp | Action::ModalDown => picker.step(action == Action::ModalDown),
             Action::InputBackspace => {
                 picker.typed.pop();
@@ -157,12 +169,20 @@ impl App {
                     Some(PickRow::File(name)) => size(name),
                     _ => 0,
                 };
+                let at = picker.at;
                 self.ui.attach = None;
                 match row {
                     Some(PickRow::Browse) => {
                         self.open_file_dialog(DialogFor::Attach, "Attach a file", String::new());
                     }
                     Some(PickRow::File(name)) => {
+                        // After an `@`, the sentence names what it means.
+                        if let Some(at) = at {
+                            self.input
+                                .buffer
+                                .replace_range(at..=at, &format!("{name} "));
+                            self.input.cursor = at + name.len() + 1;
+                        }
                         let path = self.workdir.join(name);
                         self.attach_path(path, bytes);
                     }

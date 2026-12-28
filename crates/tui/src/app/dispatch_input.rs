@@ -20,6 +20,23 @@ impl App {
     pub(crate) async fn dispatch_input(&mut self, action: Action) -> bool {
         match action {
             Action::InputChar(c) => {
+                // `@` at the start of a word opens the attachment picker,
+                // which what follows filters (SL-SPEC-012 ATT-1).
+                let word_start = self.input.buffer[..self.input.cursor]
+                    .chars()
+                    .next_back()
+                    .is_none_or(char::is_whitespace);
+                if c == '@' && word_start && !self.input.buffer.starts_with('/') {
+                    self.input.buffer.insert(self.input.cursor, c);
+                    let at = self.input.cursor;
+                    self.input.cursor += 1;
+                    self.ui.completion = None;
+                    self.open_attach_picker();
+                    if let Some(picker) = self.ui.attach.as_mut() {
+                        picker.at = Some(at);
+                    }
+                    return false;
+                }
                 self.input.buffer.insert(self.input.cursor, c);
                 self.input.cursor += c.len_utf8();
                 if self.should_show_completion() {

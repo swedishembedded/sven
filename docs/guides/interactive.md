@@ -252,8 +252,10 @@ To use your terminal's own selection instead, hold `Shift` while you drag
 (most terminals keep that for themselves).
 
 `Ctrl+O` in the input box (or `Space f` in the conversation, vim profile,
-or `/attach`) opens the attachment picker: "This computer" lists the files of the folder
+or `/attach`, or `@` at the start of a word) opens the attachment picker: "This computer" lists the files of the folder
 sven started in that match what you type, and "Browse…" opens the file dialog.
+After `@`, the name of what you choose takes the `@`'s place in your sentence;
+`Esc` leaves what you typed.
 The dialog lists a folder, folders first; the arrows move, `Enter` or a click
 on the highlighted entry opens a folder or chooses a file, `Backspace` on an
 empty name line goes up, `~` goes home, `Tab` completes, `Alt+.` shows hidden

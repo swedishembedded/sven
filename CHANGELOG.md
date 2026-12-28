@@ -210,7 +210,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `select` scope is new in `tui.keys.bind`. Changed key: the viewer's half page in the cua profile moves from
   `Shift+↑` / `Shift+↓` to `Alt+↑` / `Alt+↓`, which select now.
 - A file dialog and an attachment picker (SL-SPEC-012 W8, first part): `Ctrl+O` in the input box (`Space f` in the
-  conversation, vim profile, or `/attach`) opens the picker, whose "This computer" lists the start folder's files and "Browse…" opens
+  conversation, vim profile, `/attach`, or `@` at the start of a word, whose choice's name then takes its place) opens the picker, whose "This computer" lists the start folder's files and "Browse…" opens
   the dialog: a folder's entries, folders first, with keys and the mouse, completion, hidden entries on `Alt+.`, a
   question before a file is replaced, folders read off the drawing task. The library's menu has "Export as ATIF", which
   writes the same trajectory as `sven export` to the file named; a copy larger than the clipboard takes offers the

@@ -274,3 +274,33 @@ async fn slash_attach_opens_the_picker() {
     key(&mut app, KeyCode::Enter).await;
     assert!(app.ui.attach.is_some(), "Enter runs it: the picker is open");
 }
+
+/// ATT-1: `@` at the start of a word opens the picker; what follows filters
+/// it; the choice's name takes the `@`'s place in the sentence and the file
+/// is attached; Esc leaves what was typed.
+#[tokio::test]
+async fn at_opens_the_picker_and_names_the_choice_in_the_sentence() {
+    let root = tree();
+    let (mut app, _rx) = App::for_testing();
+    app.workdir = root.path().to_path_buf();
+    app.screen_text(120, 30);
+    app.ui.focus = crate::ui::FocusPane::Input;
+    write(&mut app, "see @").await;
+    app.settle_background().await;
+    assert!(app.ui.attach.is_some(), "the picker is open");
+    write(&mut app, "rep").await;
+    key(&mut app, KeyCode::Down).await;
+    key(&mut app, KeyCode::Enter).await;
+    assert_eq!(app.input.buffer, "see report.txt ");
+    assert!(app.input.attachments[0].path.ends_with("report.txt"));
+
+    write(&mut app, "and @").await;
+    write(&mut app, "zz").await;
+    key(&mut app, KeyCode::Esc).await;
+    assert_eq!(
+        app.input.buffer, "see report.txt and @zz",
+        "Esc keeps the typing"
+    );
+    write(&mut app, " mail@host").await;
+    assert!(app.ui.attach.is_none(), "an @ inside a word is a character");
+}
