@@ -732,6 +732,9 @@ impl RuntimeBuilder {
             &runtime.skills,
             self.conversation_loop.as_ref(),
             (&self.config, self.runtime_ctx.project_root.as_deref()),
+            profile != crate::RunProfile::Compact
+                && !runtime.no_tools
+                && self.builtin_tools != BuiltinTools::None,
         );
 
         let ask_question_available = tool_registry.get("ask_question").is_some();

@@ -42,13 +42,15 @@ pub use port::{Change, ChangeKind, Control, ConversationLoop, Held, PreFill};
 
 /// A session's `loop` tool, once its tools are known: only the skills it can
 /// run (SL-SPEC-011 G-10), and the `loop` tool unless the configuration
-/// turns it off. The tool is in every session (TOL-1, AWR-4): a session with
+/// turns it off or the profile keeps a fixed tool set (`offered` is false:
+/// the compact profile). The tool is in every session (TOL-1, AWR-4): a session with
 /// no loop host of its own answers a plan call with why.
 pub fn finish_session(
     registry: &mut sven_tool_registry::ToolRegistry,
     skills: &sven_workspace::SharedSkills,
     port: Option<&Arc<dyn ConversationLoop>>,
     (config, root): (&Arc<Config>, Option<&std::path::Path>),
+    offered: bool,
 ) {
     crate::catalog::retain_runnable_skills(skills, registry);
     let allowed = config
@@ -64,7 +66,7 @@ pub fn finish_session(
             port: Arc::clone(port),
         });
     }
-    if allowed {
+    if allowed && offered {
         let root = root.map(std::path::Path::to_path_buf);
         let home = sven_roots::home_dir();
         registry.register(

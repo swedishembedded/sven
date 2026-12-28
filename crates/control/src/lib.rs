@@ -1245,7 +1245,7 @@ mod tests {
         };
         assert_eq!(
             host_capabilities(all),
-            "artifact-versions,ask-every-tool,cancel-tool,catalog,diagnostics,goal-unlimited,inbox,invoke,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,stream-identity,terminal,usage-report,workspace-read"
+            "artifact-versions,ask-every-tool,cancel-tool,catalog,conversation-loops,diagnostics,goal-unlimited,inbox,invoke,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,stream-identity,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,
