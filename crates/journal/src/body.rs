@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sven_vocab::goal::Goal;
 use sven_vocab::harness::HarnessEvent;
+use sven_vocab::loop_plan::{ChangedBy, LoopOutline, MessageOrigin, ValueSource, VerdictStatus};
 use sven_vocab::{CompactionStrategyUsed, ContextRewrite, FailureOrigin, FileVersion, OutputCut};
 
 use crate::id::EntryId;
@@ -122,6 +123,8 @@ pub enum AttemptOutcome {
     Failed,
     /// The attempt is asked again.
     Retried,
+    /// A person skipped the step.
+    Skipped,
     #[serde(other)]
     Unknown,
 }
@@ -233,6 +236,10 @@ pub enum Body {
         /// message can be attachments alone, with empty `content`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Content>,
+        /// Where the message came from when it is not a person's words: a
+        /// prompt that a loop wrote (JRN-2). Absent in older entries.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<MessageOrigin>,
     },
     /// What a command wrote whose call has no result that holds it: it ran
     /// in the background, or was cut off. Written when the command ended.
@@ -341,6 +348,53 @@ pub enum Body {
         loop_id: String,
         revision: u64,
         digest: String,
+        /// The digest of the revision this one replaces, when there was one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        previous_digest: Option<String>,
+        /// Who made the change.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<ChangedBy>,
+        /// The edit operations that made it, in words, in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        operations: Vec<String>,
+        /// The revision's bundle, kept by content (JNL-4).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bundle: Option<Content>,
+        /// The plan as a pane lists it, so a surface needs no compiler.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outline: Option<LoopOutline>,
+    },
+    /// A field of the loop got a value (FLD-13). `run` is absent for an
+    /// input set before the start.
+    LoopFilled {
+        field: String,
+        /// The value, or where it is kept when it is large.
+        value: Content,
+        source: ValueSource,
+        /// The model's one line of where it found the value.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        found_at: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
+        /// The step that set it, when a step did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<String>,
+    },
+    /// The verdict of a step's attempt (VRD-1): the model's `done` with its
+    /// evidence, or `blocked` with the obstacle and what it needs.
+    LoopVerdict {
+        run: String,
+        step: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<String>,
+        attempt: u64,
+        status: VerdictStatus,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        evidence: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        obstacle: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        needs: String,
     },
     /// A run of a loop revision started (or resumed).
     RunStarted {
@@ -539,6 +593,7 @@ impl Body {
             content: Content::text(text),
             reasoning: None,
             attachments: Vec::new(),
+            origin: None,
         }
     }
 
@@ -561,6 +616,8 @@ impl Body {
             Self::GoalMet { .. } => "goal_met",
             Self::GoalGivenUp { .. } => "goal_given_up",
             Self::LoopRevisionAccepted { .. } => "loop_revision_accepted",
+            Self::LoopFilled { .. } => "loop_filled",
+            Self::LoopVerdict { .. } => "loop_verdict",
             Self::RunStarted { .. } => "run_started",
             Self::RunContinued { .. } => "run_continued",
             Self::StepStarted { .. } => "step_started",
@@ -602,6 +659,8 @@ impl Body {
                 ..
             } => std::iter::once(output).chain(shown).chain(images).collect(),
             Self::QuestionAnswered { answer, .. } => vec![answer],
+            Self::LoopFilled { value, .. } => vec![value],
+            Self::LoopRevisionAccepted { bundle, .. } => bundle.iter().collect(),
             Self::RequestContext { system, tools, .. } => {
                 system.iter().chain(std::iter::once(tools)).collect()
             }
@@ -646,6 +705,8 @@ impl Body {
                 std::iter::once(output).chain(shown).collect()
             }
             Self::QuestionAnswered { answer, .. } => vec![answer],
+            Self::LoopFilled { value, .. } => vec![value],
+            Self::LoopRevisionAccepted { bundle, .. } => bundle.iter_mut().collect(),
             Self::RequestContext { system, tools, .. } => {
                 system.iter_mut().chain(std::iter::once(tools)).collect()
             }

@@ -446,6 +446,7 @@ impl SessionController {
             content: sven_journal::Content::text(words),
             reasoning: None,
             attachments,
+            origin: None,
         };
         crate::journal::record_body(journal, body).await;
     }

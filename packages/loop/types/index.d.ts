@@ -211,12 +211,14 @@ export interface Capabilities {
   resolve: boolean;
   goals: boolean;
   fork: boolean;
+  /** The host holds a loop in the conversation and takes its plan actions. */
+  conversation_loops?: boolean;
 }
 
 export type Action =
   | "discuss" | "steer" | "change_goal" | "clear_goal" | "mark_goal_met" | "change_plan" | "pause" | "resume"
   | "approve" | "reject" | "block" | "answer" | "resolve_done" | "resolve_redo" | "resolve_skip" | "retry"
-  | "cancel" | "fork" | "open";
+  | "start" | "rerun" | "keep_stale" | "fill" | "close" | "save" | "cancel" | "fork" | "open";
 
 export interface Availability {
   action: Action;
@@ -272,6 +274,46 @@ export interface ChangedFile {
   reviewed: boolean;
 }
 
+export type LoopState = "ready" | "running" | "paused" | "blocked" | "completed" | "cancelled";
+export type RowState = "pending" | "waiting_for_values" | "running" | "blocked" | "completed" | "failed" | "skipped";
+
+export interface PaneRow {
+  number: number;
+  name: string;
+  title: string;
+  kind: "message" | "command" | "for_each" | "unknown";
+  line: string;
+  state: RowState;
+  attempt: number;
+  stale: boolean;
+  protected: boolean;
+  verdict?: { status: "done" | "blocked"; text: string; needs?: string };
+  body?: PaneRow[];
+  items?: { id: string; state: RowState }[];
+  counts?: { total: number; done: number; running: number; blocked: number; failed: number };
+  actions: Availability[];
+}
+
+export type PaneField = { name: string; description: string; required: boolean; can_change: boolean } & (
+  | { state: "filled"; value: string; source: "person" | "model" | "command" | "default" | "unknown"; found_at?: string }
+  | { state: "waiting"; who: string }
+);
+
+/** The loop pane of a conversation (SL-SPEC-014 section 17): one description every surface draws. */
+export interface LoopPane {
+  header: {
+    name: string;
+    state: LoopState;
+    steps: number;
+    current?: number;
+    caption: string;
+    main: { action: Action; label: string; available: boolean; reason?: string };
+  };
+  rows: PaneRow[];
+  fields: PaneField[];
+  menu: Availability[];
+}
+
 /** The snapshot of one conversation; its full shape is sven's `Snapshot`. */
 export interface Snapshot {
   thread: string;
@@ -295,6 +337,8 @@ export class Conversation {
   summary(): Summary;
   entities(): Entity[];
   workTree(): WorkRow[];
+  /** The loop pane, or null when the conversation holds no plan. */
+  loopPane(capabilities?: Capabilities): LoopPane | null;
   changedFiles(): ChangedFile[];
   reviewed(path: string): this;
   availableActions(selection?: Selection, capabilities?: Capabilities): Availability[];

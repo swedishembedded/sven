@@ -1,0 +1,265 @@
+{
+  "description": "SL-SPEC-014 PAN-2, PAN-17: a plan built by three edits shows as Ready, with its steps in order and the values still to find.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 1,
+            "digest": "d1",
+            "by": "model_in_person_turn",
+            "operations": [
+              "add find-files"
+            ],
+            "outline": {
+              "name": "Refactor files",
+              "steps": [
+                {
+                  "name": "find-files",
+                  "title": "Find the files",
+                  "kind": "message",
+                  "line": "List every file that matches the criterion.",
+                  "sets_fields": [
+                    "files"
+                  ]
+                }
+              ],
+              "fields": [
+                {
+                  "name": "instruction",
+                  "description": "The refactoring to apply, as the person said it.",
+                  "required": true
+                },
+                {
+                  "name": "files",
+                  "description": "Every file that matches the criterion, as a JSON list.",
+                  "required": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 2,
+            "digest": "d2",
+            "by": "model_in_person_turn",
+            "operations": [
+              "add refactor-each"
+            ],
+            "outline": {
+              "name": "Refactor files",
+              "steps": [
+                {
+                  "name": "find-files",
+                  "title": "Find the files",
+                  "kind": "message",
+                  "line": "List every file that matches the criterion.",
+                  "sets_fields": [
+                    "files"
+                  ]
+                },
+                {
+                  "name": "refactor-each",
+                  "title": "Refactor each file",
+                  "kind": "for_each",
+                  "line": "files",
+                  "reads_fields": [
+                    "files"
+                  ],
+                  "body": [
+                    {
+                      "name": "refactor",
+                      "title": "Refactor",
+                      "kind": "message",
+                      "line": "Apply the refactoring to the file."
+                    },
+                    {
+                      "name": "test",
+                      "title": "Run the tests",
+                      "kind": "command",
+                      "line": "make test"
+                    },
+                    {
+                      "name": "commit",
+                      "title": "Commit",
+                      "kind": "command",
+                      "line": "git commit -am refactor"
+                    }
+                  ]
+                }
+              ],
+              "fields": [
+                {
+                  "name": "instruction",
+                  "description": "The refactoring to apply, as the person said it.",
+                  "required": true
+                },
+                {
+                  "name": "files",
+                  "description": "Every file that matches the criterion, as a JSON list.",
+                  "required": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 3,
+            "digest": "d3",
+            "by": "model_in_person_turn",
+            "operations": [
+              "add check-missed after find-files",
+              "add validate"
+            ],
+            "outline": {
+              "name": "Refactor files",
+              "steps": [
+                {
+                  "name": "find-files",
+                  "title": "Find the files",
+                  "kind": "message",
+                  "line": "List every file that matches the criterion.",
+                  "sets_fields": [
+                    "files"
+                  ]
+                },
+                {
+                  "name": "check-missed",
+                  "title": "Check for missed files",
+                  "kind": "message",
+                  "line": "Look for files the first listing missed.",
+                  "reads_fields": [
+                    "files"
+                  ],
+                  "sets_fields": [
+                    "files"
+                  ]
+                },
+                {
+                  "name": "refactor-each",
+                  "title": "Refactor each file",
+                  "kind": "for_each",
+                  "line": "files",
+                  "reads_fields": [
+                    "files"
+                  ],
+                  "body": [
+                    {
+                      "name": "refactor",
+                      "title": "Refactor",
+                      "kind": "message",
+                      "line": "Apply the refactoring to the file."
+                    },
+                    {
+                      "name": "test",
+                      "title": "Run the tests",
+                      "kind": "command",
+                      "line": "make test"
+                    },
+                    {
+                      "name": "commit",
+                      "title": "Commit",
+                      "kind": "command",
+                      "line": "git commit -am refactor"
+                    }
+                  ]
+                },
+                {
+                  "name": "validate",
+                  "title": "Validate the system",
+                  "kind": "command",
+                  "line": "make integration",
+                  "reads_steps": [
+                    "refactor-each"
+                  ]
+                }
+              ],
+              "fields": [
+                {
+                  "name": "instruction",
+                  "description": "The refactoring to apply, as the person said it.",
+                  "required": true
+                },
+                {
+                  "name": "files",
+                  "description": "Every file that matches the criterion, as a JSON list.",
+                  "required": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "pane": {
+      "state": "ready",
+      "caption": "4 steps \u00b7 2 values to find",
+      "main": [
+        "start",
+        "Play",
+        true
+      ],
+      "rows": [
+        [
+          1,
+          "find-files",
+          "pending",
+          false
+        ],
+        [
+          2,
+          "check-missed",
+          "waiting_for_values",
+          false
+        ],
+        [
+          3,
+          "refactor-each",
+          "waiting_for_values",
+          false
+        ],
+        [
+          4,
+          "validate",
+          "pending",
+          false
+        ]
+      ],
+      "fields": [
+        [
+          "instruction",
+          "waiting",
+          "sven finds this when the loop starts"
+        ],
+        [
+          "files",
+          "waiting",
+          "sven finds this in step 1"
+        ]
+      ],
+      "counts": {
+        "refactor-each": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

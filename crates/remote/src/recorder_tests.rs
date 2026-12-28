@@ -82,6 +82,7 @@ fn said(text: &str) -> Body {
         content: Content::Inline { text: text.into() },
         reasoning: None,
         attachments: Vec::new(),
+        origin: None,
     }
 }
 

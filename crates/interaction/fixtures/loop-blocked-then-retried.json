@@ -1,0 +1,228 @@
+{
+  "description": "SL-SPEC-014 UNB-1: after the person's try again the step has a second attempt and the loop runs.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 1,
+            "digest": "d1",
+            "by": "person",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Refactor files",
+              "steps": [
+                {
+                  "name": "find-files",
+                  "title": "Find the files",
+                  "kind": "message",
+                  "line": "List every file that matches the criterion.",
+                  "sets_fields": [
+                    "files"
+                  ]
+                },
+                {
+                  "name": "check-missed",
+                  "title": "Check for missed files",
+                  "kind": "message",
+                  "line": "Look for files the first listing missed.",
+                  "reads_fields": [
+                    "files"
+                  ],
+                  "sets_fields": [
+                    "files"
+                  ]
+                },
+                {
+                  "name": "refactor-each",
+                  "title": "Refactor each file",
+                  "kind": "for_each",
+                  "line": "files",
+                  "reads_fields": [
+                    "files"
+                  ],
+                  "body": [
+                    {
+                      "name": "refactor",
+                      "title": "Refactor",
+                      "kind": "message",
+                      "line": "Apply the refactoring to the file."
+                    },
+                    {
+                      "name": "test",
+                      "title": "Run the tests",
+                      "kind": "command",
+                      "line": "make test"
+                    },
+                    {
+                      "name": "commit",
+                      "title": "Commit",
+                      "kind": "command",
+                      "line": "git commit -am refactor"
+                    }
+                  ]
+                },
+                {
+                  "name": "validate",
+                  "title": "Validate the system",
+                  "kind": "command",
+                  "line": "make integration",
+                  "reads_steps": [
+                    "refactor-each"
+                  ]
+                }
+              ],
+              "fields": [
+                {
+                  "name": "instruction",
+                  "description": "The refactoring to apply, as the person said it.",
+                  "required": true
+                },
+                {
+                  "name": "files",
+                  "description": "Every file that matches the criterion, as a JSON list.",
+                  "required": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "loop_filled",
+            "field": "instruction",
+            "value": {
+              "form": "inline",
+              "text": "Move it."
+            },
+            "source": "person"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "loop_filled",
+            "field": "files",
+            "value": {
+              "form": "inline",
+              "text": "[\"a.rs\"]"
+            },
+            "source": "command"
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "d1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 5,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "find-files",
+            "primitive": "agent",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 6,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "find-files",
+            "outcome": "completed"
+          }
+        },
+        {
+          "seq": 7,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "check-missed",
+            "primitive": "agent",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 8,
+          "body": {
+            "kind": "loop_verdict",
+            "run": "r1",
+            "step": "check-missed",
+            "attempt": 1,
+            "status": "blocked",
+            "obstacle": "src/ is not readable",
+            "needs": "Read access to src/"
+          }
+        },
+        {
+          "seq": 9,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "check-missed",
+            "outcome": "retried"
+          }
+        },
+        {
+          "seq": 10,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "check-missed",
+            "primitive": "agent",
+            "attempt": 2
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "pane": {
+      "state": "running",
+      "main": [
+        "pause",
+        "Pause",
+        true
+      ],
+      "rows": [
+        [
+          1,
+          "find-files",
+          "completed",
+          false
+        ],
+        [
+          2,
+          "check-missed",
+          "running",
+          false
+        ],
+        [
+          3,
+          "refactor-each",
+          "pending",
+          false
+        ],
+        [
+          4,
+          "validate",
+          "pending",
+          false
+        ]
+      ]
+    }
+  }
+}

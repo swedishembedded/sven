@@ -66,6 +66,8 @@ fn status_word(status: StepStatus) -> &'static str {
         StepStatus::Completed => "completed",
         StepStatus::Failed => "failed",
         StepStatus::Retried => "retried",
+        StepStatus::Blocked => "blocked",
+        StepStatus::Skipped => "skipped",
     }
 }
 

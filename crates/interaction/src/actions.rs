@@ -32,6 +32,10 @@ pub struct Capabilities {
     pub goals: bool,
     /// A thread can be forked from a message.
     pub fork: bool,
+    /// The host holds a loop in the conversation and takes its plan actions
+    /// (`conversation-loops`): open, start the held plan, fill, rerun, close.
+    #[serde(default)]
+    pub conversation_loops: bool,
 }
 
 impl Capabilities {
@@ -44,6 +48,7 @@ impl Capabilities {
             resolve: true,
             goals: true,
             fork: true,
+            conversation_loops: true,
         }
     }
 }
@@ -92,6 +97,18 @@ pub enum Action {
     ResolveRedo,
     ResolveSkip,
     Retry,
+    /// Start the plan the conversation holds (or a new run of it).
+    Start,
+    /// Run a completed or skipped step again (RER-1).
+    Rerun,
+    /// Leave a stale step as it is (RER-2).
+    KeepStale,
+    /// Give a field its value (FLD-7).
+    Fill,
+    /// Remove the loop from the conversation.
+    Close,
+    /// Save the plan as a loop.
+    Save,
     Cancel,
     Fork,
     Open,

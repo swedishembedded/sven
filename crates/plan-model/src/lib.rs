@@ -156,7 +156,9 @@ fn apply(state: &mut RunState, node_of: &BTreeMap<&str, &str>, shown: &str, body
         } if run == shown => {
             if let Some(node) = node_mut(&mut state.nodes, node_of, step) {
                 let (status, counted) = match outcome {
-                    AttemptOutcome::Completed => (NodeStatus::Passed, &mut node.items_completed),
+                    AttemptOutcome::Completed | AttemptOutcome::Skipped => {
+                        (NodeStatus::Passed, &mut node.items_completed)
+                    }
                     AttemptOutcome::Failed => (NodeStatus::Failed, &mut node.items_failed),
                     AttemptOutcome::Retried | AttemptOutcome::Unknown => {
                         node.status = NodeStatus::Retrying;

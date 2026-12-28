@@ -40,6 +40,7 @@ pub(crate) const TERMINAL_CAPABILITIES: Capabilities = Capabilities {
     // A running conversation is not forked from the terminal yet; the
     // session library forks a saved one.
     fork: false,
+    conversation_loops: false,
 };
 
 /// Every view of the terminal, by its registered name. Adding a view is one

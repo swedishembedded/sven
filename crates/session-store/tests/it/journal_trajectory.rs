@@ -374,6 +374,7 @@ fn what_is_not_there_is_said_where_it_is_missing() {
             content: Content::text("see"),
             reasoning: None,
             attachments: vec![Content::text("data:image/png;base64,iVBORw0KGgo=")],
+            origin: None,
         })
         .unwrap();
     recorded.events([

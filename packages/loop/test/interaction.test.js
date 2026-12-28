@@ -71,6 +71,30 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
     if (want.changes) {
       assert.deepEqual(model.changedFiles().map((f) => [f.path, f.reviewed]), want.changes, "changes");
     }
+    if (want.pane) {
+      const pane = model.loopPane(fixture.capabilities);
+      assert.ok(pane, "the conversation has a plan but no pane");
+      const facts = {
+        state: pane.header.state,
+        caption: pane.header.caption,
+        main: [pane.header.main.action, pane.header.main.label, pane.header.main.available],
+        rows: pane.rows.map((r) => [r.number, r.name, r.state, r.stale]),
+        fields: pane.fields.map((f) => [f.name, f.state, f.state === "filled" ? f.source : f.who]),
+        counts: Object.fromEntries(pane.rows.filter((r) => r.counts).map((r) => [r.name, [r.counts.total, r.counts.done, r.counts.running, r.counts.blocked, r.counts.failed]])),
+        items: Object.fromEntries(pane.rows.filter((r) => r.items?.length).map((r) => [r.name, r.items.map((i) => [i.id, i.state])])),
+        actions: Object.fromEntries(pane.rows.map((r) => [r.name, r.actions.filter((a) => a.available).map((a) => a.action)])),
+      };
+      for (const [key, value] of Object.entries(want.pane)) {
+        // A map (counts, items, actions) pins only the rows it names.
+        if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+          for (const [row, rowWant] of Object.entries(value)) assert.deepEqual(facts[key][row], rowWant, `pane ${key} of ${row}`);
+        } else {
+          assert.deepEqual(facts[key], value, `pane ${key}`);
+        }
+      }
+    } else {
+      assert.equal(model.loopPane(fixture.capabilities), null, "a conversation with no plan has no pane");
+    }
     for (const a of want.actions ?? []) {
       const got = model.availableActions(a.selection, fixture.capabilities);
       for (const action of a.available ?? []) {

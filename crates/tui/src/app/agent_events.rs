@@ -108,7 +108,7 @@ impl App {
             AgentEvent::Notice(notice) => {
                 self.agent.notice = Some(match notice.from {
                     sven_vocab::NoticeFrom::System => format!("{}: {}", notice.kind, notice.text),
-                    sven_vocab::NoticeFrom::Peer => {
+                    sven_vocab::NoticeFrom::Peer | sven_vocab::NoticeFrom::Loop => {
                         format!("{} {}: {}", notice.label(), notice.kind, notice.text)
                     }
                 });

@@ -99,6 +99,7 @@ pub fn chat(entries: &[Entry], thread: &str) -> Vec<ChatItem> {
                 content,
                 reasoning,
                 attachments,
+                ..
             } => items.push(ChatItem::Message {
                 id: entry.id(),
                 role: *role,

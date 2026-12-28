@@ -81,6 +81,10 @@ struct Expect {
     actions: Vec<ActionsExpect>,
     #[serde(default)]
     destination: Option<(Selection, Destination)>,
+    /// The facts of the loop pane that the fixture pins, by name; see
+    /// `pane_facts`.
+    #[serde(default)]
+    pane: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Deserialize)]
@@ -149,6 +153,73 @@ fn label(v: impl serde::Serialize) -> String {
         .to_string()
 }
 
+/// The loop pane as the facts a fixture pins, the same in every runner:
+/// state, caption, main control, rows (number, name, state, stale), the
+/// fields (name, filled or waiting, source or who), each for-each's counts
+/// and listed items, and each row's actions.
+fn pane_facts(pane: &sven_interaction::LoopPane) -> serde_json::Value {
+    use serde_json::json;
+    let fields: Vec<_> = pane
+        .fields
+        .iter()
+        .map(|f| match &f.state {
+            sven_interaction::pane::FieldState::Filled { source, .. } => {
+                json!([f.name, "filled", label(source)])
+            }
+            sven_interaction::pane::FieldState::Waiting { who } => {
+                json!([f.name, "waiting", who])
+            }
+        })
+        .collect();
+    let counts: serde_json::Map<_, _> = pane
+        .rows
+        .iter()
+        .filter_map(|r| r.counts.as_ref().map(|c| (r, c)))
+        .map(|(r, c)| {
+            (
+                r.name.clone(),
+                json!([c.total, c.done, c.running, c.blocked, c.failed]),
+            )
+        })
+        .collect();
+    let items: serde_json::Map<_, _> = pane
+        .rows
+        .iter()
+        .filter(|r| !r.items.is_empty())
+        .map(|r| {
+            let list: Vec<_> = r
+                .items
+                .iter()
+                .map(|i| json!([i.id, label(i.state)]))
+                .collect();
+            (r.name.clone(), json!(list))
+        })
+        .collect();
+    let actions: serde_json::Map<_, _> = pane
+        .rows
+        .iter()
+        .map(|r| {
+            let list: Vec<_> = r
+                .actions
+                .iter()
+                .filter(|a| a.available)
+                .map(|a| json!(label(a.action)))
+                .collect();
+            (r.name.clone(), json!(list))
+        })
+        .collect();
+    json!({
+        "state": label(pane.header.state),
+        "caption": pane.header.caption,
+        "main": [label(pane.header.main.action), pane.header.main.label, pane.header.main.available],
+        "rows": pane.rows.iter().map(|r| json!([r.number, r.name, label(r.state), r.stale])).collect::<Vec<_>>(),
+        "fields": fields,
+        "counts": counts,
+        "items": items,
+        "actions": actions,
+    })
+}
+
 fn check(path: &Path) {
     let name = path.file_name().unwrap().to_string_lossy().to_string();
     let fixture: Fixture = serde_json::from_str(&std::fs::read_to_string(path).unwrap())
@@ -214,6 +285,28 @@ fn check(path: &Path) {
             .map(|f| (f.path, f.reviewed))
             .collect();
         assert_eq!(&got, want, "{name}: changes");
+    }
+    if let Some(want) = &e.pane {
+        let pane = sven_interaction::loop_pane(&snap, caps)
+            .unwrap_or_else(|| panic!("{name}: the conversation has a plan but no pane"));
+        let got = pane_facts(&pane);
+        for (key, want) in want {
+            let got = got.get(key).expect("a fact of the pane");
+            // A map (counts, items, actions) pins only the rows it names.
+            match want.as_object() {
+                Some(rows) => {
+                    for (row, want) in rows {
+                        assert_eq!(got.get(row), Some(want), "{name}: pane {key} of {row}");
+                    }
+                }
+                None => assert_eq!(got, want, "{name}: pane {key}"),
+            }
+        }
+    } else {
+        assert!(
+            sven_interaction::loop_pane(&snap, caps).is_none(),
+            "{name}: a conversation with no plan has no pane"
+        );
     }
     for a in &e.actions {
         let got = available_actions(&snap, &a.selection, caps);

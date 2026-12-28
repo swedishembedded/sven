@@ -71,6 +71,7 @@ delivery each time.
 | `entities` | the typed objects to show as cards (what waits for the person, the goal, the agent's task list, runs, agents, artifacts), each with a title, a summary, a state word and at most three primary actions |
 | `available_actions` | for a selection (the conversation, a message, a tool call, a run, a step execution, an item that waits), every action with whether it is available and, when not, why |
 | `work_tree` | the runs with their steps (one row per step and item), the attempts when there were more than one, the gates and uncertain tasks waiting at a step, then the agents; each row with its kind, depth, label, state in words (`needs you` where the person is waited on), progress for a run (`2 of 5 steps done`), detail lines and the selection `available_actions` takes |
+| `loop_pane` | the pane of the conversation's loop, none when it holds no plan: the header (name, state `ready`, `running`, `paused`, `blocked`, `completed` or `cancelled`, the step it stands at, one caption, the main control with whether it works), one row for each step (kind, grey line, state, attempt, `stale`, the step's verdict, a for-each's body once, its counts and its listed items, the row's actions), the values (each filled, with its source and the model's "where", or waiting, with who is expected to give it and whether it can still be changed) and the menu. The plan is the last `loop_revision_accepted`'s outline; a step's state comes from its executions and verdict; `stale` marks a completed step that reads from a step that ran again since, and the steps after it |
 | `attention_detail` | what an item that waits for the person is, in a line (`approve shell`, `gate approve-plan`), and what the person needs to decide it (ATT-2): the call's capability, the questions, a gate's instructions, subject, deciding role and evidence, or an interrupted task's choices |
 | `changed_files` | the files the conversation changed (the `path` of each `edit_file` and `write_file` call that succeeded), first changed first, with the calls that changed each and whether the person marked it reviewed (`reviewed` entry, or `Model::reviewed` from a surface fed events) since its last change; the lines added and removed are the workspace's to say |
 | `resolve_destination` | where the composer's text goes: discussion, steering one step execution and attempt, a change of the plan, or, when the selected step ended, the reason and the valid choices |
@@ -83,6 +84,13 @@ anchored to its message (`anchor`), with Open going to its link. A kind the
 model knows (`loop`, `loop_run`, `artifact`, `result`, `repository`,
 `code_changes`, `plan`) keeps its kind; any other is a `reference` card with
 the label its service gave it, never dropped.
+
+A loop's prompt is a `host` message with an `origin`; the snapshot keeps it
+on the message so a surface draws it as a step line, not a bubble of the
+person. `Capabilities::conversation_loops` says whether the host takes the
+actions of a plan held in the conversation; without it the pane's controls
+are offered as unavailable with "Update sven on this computer to run loops
+here."
 
 `Capabilities` says what the host and the service carry out; an action they
 cannot carry out is offered as unavailable with its reason, for example

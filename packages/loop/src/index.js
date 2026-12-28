@@ -237,6 +237,11 @@ export class Conversation {
     return json(this.#model.changedFiles());
   }
 
+  /** The loop pane (header, rows, values, menu), or null when the conversation holds no plan. */
+  loopPane(capabilities) {
+    return json(this.#model.loopPane(capabilities ? JSON.stringify(capabilities) : undefined));
+  }
+
   /** The person marked `path` reviewed in this client. */
   reviewed(path) {
     this.#model.reviewed(path);

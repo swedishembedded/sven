@@ -384,6 +384,7 @@ fn stored_content_is_read_back_by_its_digest() {
             content: sven_journal::Content::Inline { text: long.clone() },
             reasoning: None,
             attachments: Vec::new(),
+            origin: None,
         })
         .unwrap();
     let Body::Message {

@@ -471,6 +471,7 @@ async fn stored_content_goes_before_the_entry_that_names_it() {
             content: sven_journal::Content::Inline { text: long.clone() },
             reasoning: None,
             attachments: Vec::new(),
+            origin: None,
         })
         .unwrap();
     let journals = super::journals::Journals::new(root, client, run);

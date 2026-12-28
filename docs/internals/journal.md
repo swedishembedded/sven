@@ -43,18 +43,20 @@ Recall builds on these ids.
 
 | Kind | Key fields |
 |---|---|
-| `message` | `role` (`user`, `assistant`, `note`, `host`, `peer`), `content`, `reasoning`, `attachments` (images and sounds) |
+| `message` | `role` (`user`, `assistant`, `note`, `host`, `peer`), `content`, `reasoning`, `attachments` (images and sounds), `origin` (where it came from when it is not a person's words: a loop's prompt names its `run`, `step`, `item`, `attempt`, `turn` and `prompt` kind, and is a `host` message with no authority of the person) |
 | `tool_call` | `call_id`, `tool`, `arguments` (the argument text as the model wrote it) |
 | `tool_result` | `call_id`, `tool`, `is_error`, `output` (the tool's own), `shown` (what the model was shown, where it differs), `images` (those it returned, as a message's attachments), `artifacts` (file handles), `cut` (the tool cut its output before sven got it: `total_bytes`, `kept_bytes`, and where the `rest` was), `file` (the version of the file it read: `path`, `sha256`, `bytes`, `modified_ms`); `entities`, the typed objects the result names (`sven_vocab::entity`, bounded), written only when there are some |
 | `command_output` | `call_id`, `tool`, `output`, `cut`: what a command wrote whose call has no result that holds it (it ran in the background, or was cut off); written when the command ended ([below](#the-whole-output-of-a-command)) |
 | `approval_asked`, `approval_answered` | `call_id`, `tool`, `capability`; `approved`, `by` |
 | `question_asked`, `question_answered` | `id`, `questions`, `link`; `answer` |
 | `goal_set`, `goal_changed`, `goal_met`, `goal_given_up`, `goal_cleared` | the whole `goal` as it stands; `note`; `reason` (given up); `goal_id` (cleared). The goal of a loop step's agent is journaled with the same kinds (from the run's `goal` harness events); its `goal_met` also names the `run` and `step`, and `by`, the person, when a person marked it met (absent when its check or the agent's report did) |
-| `loop_revision_accepted` | `loop_id`, `revision`, `digest` |
+| `loop_revision_accepted` | `loop_id`, `revision`, `digest`; `previous_digest`, `by` (`person`, `model_in_person_turn`, `model_in_loop_turn`), `operations` (in words), `bundle` (a content: the revision's bundle, kept by digest) and `outline` (the plan as a pane lists it: each step's kind, title, grey line, the fields it reads and sets, the steps it reads from; and the fields), so a surface needs no compiler |
+| `loop_filled` | `field`, `value` (a content), `source` (`person`, `model`, `command`, `default`), `found_at` (the model's one line of where it found it), `run`, `step` |
+| `loop_verdict` | `run`, `step`, `item`, `attempt`, `status` (`done`, `blocked`), `evidence`, `obstacle`, `needs` |
 | `run_started` | `run`, `plan_digest`, `bundle_digest`, `input_digest` |
 | `run_continued` | `run`, `from_run`, `carried` (`task`, `digest` of each task carried over): the run continues a superseded run of an earlier revision; written after its `run_started` |
 | `step_started` | `run`, `step`, `primitive`, `item`, `attempt`, `environment` (`id`, `working_dir`), `repositories`, `artifacts_used` |
-| `attempt_ended` | `run`, `step`, `outcome` (`completed`, `failed`, `retried`), `item`, `call_id`, `duration_ms`, `reason`, `repositories`, `artifacts_used` |
+| `attempt_ended` | `run`, `step`, `outcome` (`completed`, `failed`, `retried`, `skipped`), `item`, `call_id`, `duration_ms`, `reason`, `repositories`, `artifacts_used` |
 | `gate_verdict` | `run`, `step`, `passed`, `gate`, `exit_code` |
 | `run_progress` | `run`, `event`: any other harness event, as `HarnessEvent` spells it; an event of a later release reads as `HarnessEvent::Unknown`, so the entry stays readable |
 | `request_context` | what the thread's requests are sent with beside its messages, whole: `model` (the one asked for), `system` (the system messages, a list of contents) and `tools` (a content: the JSON array of `{name, description, parameters}` offered, in order). It is about the request of the reply before it and every later one until the next such entry: written after the first reply, and again after a reply whose request was sent with something else; a delegated agent's thread has none |

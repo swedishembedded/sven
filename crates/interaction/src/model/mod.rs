@@ -33,11 +33,12 @@ use sven_vocab::harness::HarnessEvent;
 
 use crate::frame::{Frame, PartTracker};
 use crate::snapshot::{
-    ArtifactView, Attention, CommandStatus, CommandView, Conclusion, Connection, Lifecycle,
-    Message, MessageState, Part, Role, RunView, Snapshot, StepKey, StepStatus, StepView, ToolCall,
-    ToolStatus,
+    ArtifactView, Attention, CommandStatus, CommandView, Conclusion, Connection, FillView,
+    Lifecycle, Message, MessageState, Part, PlanView, Role, RunView, Snapshot, StepKey, StepStatus,
+    StepView, ToolCall, ToolStatus, VerdictView,
 };
 use parts::{goal_view, message_key, of_result, set_words, shown, tool_part};
+use sven_vocab::loop_plan::VerdictStatus;
 
 /// Where the model's entries come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -259,7 +260,12 @@ impl Model {
                 }
                 set_words(message, reply, false, &shown(content));
             }
-            Body::Message { role, content, .. } => {
+            Body::Message {
+                role,
+                content,
+                origin,
+                ..
+            } => {
                 self.snapshot.messages.push(Message {
                     key: format!("entry:{seq}"),
                     role: *role,
@@ -272,6 +278,7 @@ impl Model {
                         complete: true,
                     }],
                     attachments: 0,
+                    origin: origin.clone(),
                 });
             }
             Body::ToolCall {
@@ -411,6 +418,7 @@ impl Model {
                         status: StepStatus::Running,
                         reason: None,
                         goal: None,
+                        verdict: None,
                     });
                 }
             }
@@ -426,16 +434,76 @@ impl Model {
                     if let Some(s) = r.steps.iter_mut().rev().find(|s| {
                         &s.key.step == step
                             && &s.key.item == item
-                            && s.status == StepStatus::Running
+                            && matches!(s.status, StepStatus::Running | StepStatus::Blocked)
                     }) {
                         s.status = match outcome {
                             AttemptOutcome::Completed => StepStatus::Completed,
+                            AttemptOutcome::Skipped => StepStatus::Skipped,
                             AttemptOutcome::Failed => StepStatus::Failed,
                             AttemptOutcome::Retried | AttemptOutcome::Unknown => {
                                 StepStatus::Retried
                             }
                         };
                         s.reason.clone_from(reason);
+                    }
+                }
+            }
+            Body::LoopRevisionAccepted {
+                loop_id,
+                revision,
+                digest,
+                by,
+                outline,
+                ..
+            } => {
+                self.snapshot.plan = Some(PlanView {
+                    loop_id: loop_id.clone(),
+                    revision: *revision,
+                    digest: digest.clone(),
+                    by: *by,
+                    runs_at_accept: self.snapshot.runs.len(),
+                    outline: outline.clone(),
+                });
+            }
+            Body::LoopFilled {
+                field,
+                value,
+                source,
+                found_at,
+                ..
+            } => {
+                self.snapshot.fills.insert(
+                    field.clone(),
+                    FillView {
+                        value: shown(value),
+                        source: *source,
+                        found_at: found_at.clone(),
+                    },
+                );
+            }
+            Body::LoopVerdict {
+                run,
+                step,
+                item,
+                attempt,
+                status,
+                evidence,
+                obstacle,
+                needs,
+            } => {
+                let blocked = *status == VerdictStatus::Blocked;
+                if let Some(s) = self.run(run).and_then(|r| {
+                    r.steps.iter_mut().rev().find(|s| {
+                        &s.key.step == step && &s.key.item == item && s.key.attempt == *attempt
+                    })
+                }) {
+                    s.verdict = Some(VerdictView {
+                        status: *status,
+                        text: if blocked { obstacle } else { evidence }.clone(),
+                        needs: needs.clone(),
+                    });
+                    if blocked && s.status == StepStatus::Running {
+                        s.status = StepStatus::Blocked;
                     }
                 }
             }
@@ -516,6 +584,10 @@ impl Model {
                 command,
                 ..
             } => {
+                if command == "loop.close" {
+                    self.snapshot.plan = None;
+                    self.snapshot.fills.clear();
+                }
                 self.command(request_id, command, CommandStatus::Accepted, None);
             }
             Body::CommandRefused {
@@ -687,6 +759,7 @@ impl Model {
                         state,
                         parts: Vec::new(),
                         attachments: 0,
+                        origin: None,
                     },
                 );
                 at

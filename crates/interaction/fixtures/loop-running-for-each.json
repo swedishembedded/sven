@@ -1,0 +1,336 @@
+{
+  "description": "SL-SPEC-014 PAN-11: a running for-each counts its items and lists the shape of one.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 1,
+            "digest": "d1",
+            "by": "person",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Refactor files",
+              "steps": [
+                {
+                  "name": "find-files",
+                  "title": "Find the files",
+                  "kind": "message",
+                  "line": "List every file that matches the criterion.",
+                  "sets_fields": [
+                    "files"
+                  ]
+                },
+                {
+                  "name": "check-missed",
+                  "title": "Check for missed files",
+                  "kind": "message",
+                  "line": "Look for files the first listing missed.",
+                  "reads_fields": [
+                    "files"
+                  ],
+                  "sets_fields": [
+                    "files"
+                  ]
+                },
+                {
+                  "name": "refactor-each",
+                  "title": "Refactor each file",
+                  "kind": "for_each",
+                  "line": "files",
+                  "reads_fields": [
+                    "files"
+                  ],
+                  "body": [
+                    {
+                      "name": "refactor",
+                      "title": "Refactor",
+                      "kind": "message",
+                      "line": "Apply the refactoring to the file."
+                    },
+                    {
+                      "name": "test",
+                      "title": "Run the tests",
+                      "kind": "command",
+                      "line": "make test"
+                    },
+                    {
+                      "name": "commit",
+                      "title": "Commit",
+                      "kind": "command",
+                      "line": "git commit -am refactor"
+                    }
+                  ]
+                },
+                {
+                  "name": "validate",
+                  "title": "Validate the system",
+                  "kind": "command",
+                  "line": "make integration",
+                  "reads_steps": [
+                    "refactor-each"
+                  ]
+                }
+              ],
+              "fields": [
+                {
+                  "name": "instruction",
+                  "description": "The refactoring to apply, as the person said it.",
+                  "required": true
+                },
+                {
+                  "name": "files",
+                  "description": "Every file that matches the criterion, as a JSON list.",
+                  "required": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "loop_filled",
+            "field": "instruction",
+            "value": {
+              "form": "inline",
+              "text": "Move the parser state into ParseCtx."
+            },
+            "source": "person"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "loop_filled",
+            "field": "files",
+            "value": {
+              "form": "inline",
+              "text": "[\"a.rs\",\"b.rs\",\"c.rs\"]"
+            },
+            "source": "model",
+            "found_at": "found by listing src/"
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "d1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 5,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "find-files",
+            "primitive": "agent",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 6,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "find-files",
+            "outcome": "completed"
+          }
+        },
+        {
+          "seq": 7,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "check-missed",
+            "primitive": "agent",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 8,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "check-missed",
+            "outcome": "completed"
+          }
+        },
+        {
+          "seq": 9,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "refactor",
+            "primitive": "agent",
+            "attempt": 1,
+            "item": "a.rs"
+          }
+        },
+        {
+          "seq": 10,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "refactor",
+            "outcome": "completed",
+            "item": "a.rs"
+          }
+        },
+        {
+          "seq": 11,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "test",
+            "primitive": "command",
+            "attempt": 1,
+            "item": "a.rs"
+          }
+        },
+        {
+          "seq": 12,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "test",
+            "outcome": "completed",
+            "item": "a.rs"
+          }
+        },
+        {
+          "seq": 13,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "commit",
+            "primitive": "command",
+            "attempt": 1,
+            "item": "a.rs"
+          }
+        },
+        {
+          "seq": 14,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "commit",
+            "outcome": "completed",
+            "item": "a.rs"
+          }
+        },
+        {
+          "seq": 15,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "refactor",
+            "primitive": "agent",
+            "attempt": 1,
+            "item": "b.rs"
+          }
+        },
+        {
+          "seq": 16,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "refactor",
+            "outcome": "completed",
+            "item": "b.rs"
+          }
+        },
+        {
+          "seq": 17,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "test",
+            "primitive": "command",
+            "attempt": 1,
+            "item": "b.rs"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "pane": {
+      "state": "running",
+      "caption": "Refactor each file",
+      "main": [
+        "pause",
+        "Pause",
+        true
+      ],
+      "rows": [
+        [
+          1,
+          "find-files",
+          "completed",
+          false
+        ],
+        [
+          2,
+          "check-missed",
+          "completed",
+          false
+        ],
+        [
+          3,
+          "refactor-each",
+          "running",
+          false
+        ],
+        [
+          4,
+          "validate",
+          "pending",
+          false
+        ]
+      ],
+      "counts": {
+        "refactor-each": [
+          3,
+          1,
+          1,
+          0,
+          0
+        ]
+      },
+      "items": {
+        "refactor-each": [
+          [
+            "a.rs",
+            "completed"
+          ],
+          [
+            "b.rs",
+            "running"
+          ]
+        ]
+      },
+      "fields": [
+        [
+          "instruction",
+          "filled",
+          "person"
+        ],
+        [
+          "files",
+          "filled",
+          "model"
+        ]
+      ]
+    }
+  }
+}

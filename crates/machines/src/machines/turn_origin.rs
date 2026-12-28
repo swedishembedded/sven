@@ -30,6 +30,23 @@ const ORIGIN_FACT: &str = "turn.origin";
 /// Tools a turn may run only when the person started it.
 pub const PERSON_ONLY_TOOLS: &[&str] = &[SET_GOAL_TOOL, SET_SUBAGENT_POLICY_TOOL];
 
+/// The tool that reads, edits, fills and controls the conversation's loop.
+pub const LOOP_TOOL: &str = "loop";
+
+/// What a refused call is answered with in a turn that a loop prompt started.
+pub const LOOP_REFUSAL: &str = "not applied: this turn was started by the loop's own prompt, \
+                                which carries no authority of the person; only the person can \
+                                do this, so report what you need and the person decides";
+
+/// Actions of the `loop` tool that start, resume, cancel, close, unblock,
+/// run again or save a loop: the person's (SL-SPEC-014 11.4). `run` is the
+/// action of the tool that starts a saved loop.
+const LOOP_PERSON_ACTIONS: &[&str] = &[
+    "run", "start", "resume", "cancel", "close", "unblock", "resolve", "rerun", "save",
+];
+/// What `control` may be asked to do by the model itself: stop itself.
+const LOOP_CONTROL_OWN: &[&str] = &["pause"];
+
 /// What a refused person-only call is answered with.
 pub const REFUSAL: &str = "not applied: only the person can change this, and this turn was \
                            started by a notice, not by the person";
@@ -45,6 +62,11 @@ pub enum TurnOrigin {
     Person,
     /// A host notice asked for the answer.
     Notice,
+    /// A prompt of the loop that drives the conversation started it. The
+    /// turn has no authority of the person: it is refused what a notice's
+    /// turn is, and the loop calls only a person may cause (SL-SPEC-014
+    /// AUT-1).
+    Loop,
 }
 
 /// Records who started the turn that is starting.
@@ -60,12 +82,40 @@ pub fn current(ctx: &Context) -> TurnOrigin {
         .unwrap_or_default()
 }
 
-/// Removes from `effects` every person-only call a turn not started by the
-/// person proposed, answering each with [`REFUSAL`] in the next request.
-/// Returns the effects left to run and whether every pending call is now
-/// settled (the caller then issues the next request itself).
+/// Why a call proposed in a turn of `origin` is not applied, or `None` when
+/// the turn may make it. The one place that decides, so the guarantee does
+/// not depend on a tool, a prompt or the model (SL-SPEC-014 AUT-2).
+#[must_use]
+pub fn refusal(origin: TurnOrigin, tool: &str, args: &serde_json::Value) -> Option<&'static str> {
+    match origin {
+        TurnOrigin::Person => None,
+        TurnOrigin::Notice => PERSON_ONLY_TOOLS.contains(&tool).then_some(REFUSAL),
+        TurnOrigin::Loop => {
+            let person_only = PERSON_ONLY_TOOLS.contains(&tool)
+                || (tool == LOOP_TOOL && loop_call_is_the_persons(args));
+            person_only.then_some(LOOP_REFUSAL)
+        }
+    }
+}
+
+/// Whether a call of the `loop` tool is one only a person may cause. A call
+/// that names no action, or a control it does not know, counts: fail closed.
+fn loop_call_is_the_persons(args: &serde_json::Value) -> bool {
+    let word = |key: &str| args.get(key).and_then(serde_json::Value::as_str);
+    match word("action") {
+        Some("control") => !word("do").is_some_and(|d| LOOP_CONTROL_OWN.contains(&d)),
+        Some(action) => LOOP_PERSON_ACTIONS.contains(&action),
+        None => true,
+    }
+}
+
+/// Removes from `effects` every call the turn's origin may not make,
+/// answering each with its refusal in the next request. Returns the effects
+/// left to run and whether every pending call is now settled (the caller then
+/// issues the next request itself).
 pub fn withhold(ctx: &mut Context, effects: Vec<Effect>) -> (Vec<Effect>, bool) {
-    if current(ctx) == TurnOrigin::Person {
+    let origin = current(ctx);
+    if origin == TurnOrigin::Person {
         return (effects, false);
     }
     let mut ls = LoopState::load(ctx);
@@ -73,12 +123,16 @@ pub fn withhold(ctx: &mut Context, effects: Vec<Effect>) -> (Vec<Effect>, bool) 
     let mut withheld = false;
     for effect in effects {
         match &effect {
-            Effect::CallTool { call_id, name, .. }
-                if PERSON_ONLY_TOOLS.contains(&name.as_str()) =>
-            {
+            Effect::CallTool {
+                call_id,
+                name,
+                args,
+                ..
+            } if refusal(origin, name, args).is_some() => {
+                let why = refusal(origin, name, args).unwrap_or(REFUSAL);
                 ls.pending.remove(call_id);
                 ls.refusals
-                    .insert(call_id.as_uuid().to_string(), REFUSAL.to_string());
+                    .insert(call_id.as_uuid().to_string(), why.to_string());
                 withheld = true;
             }
             _ => kept.push(effect),
@@ -87,4 +141,92 @@ pub fn withhold(ctx: &mut Context, effects: Vec<Effect>) -> (Vec<Effect>, bool) 
     let settled = withheld && ls.is_idle();
     ls.store(ctx);
     (kept, settled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Spec (SL-SPEC-014 11.4, AUT-1): a turn that a loop prompt started is
+    /// refused the person-only tools, and every call of the `loop` tool that
+    /// starts, resumes, cancels, closes, unblocks, reruns or saves. It may
+    /// read, edit unprotected steps, fill, report and pause.
+    #[test]
+    fn a_loop_turn_is_refused_what_only_a_person_may_do() {
+        for tool in PERSON_ONLY_TOOLS {
+            assert!(
+                refusal(TurnOrigin::Loop, tool, &json!({})).is_some(),
+                "{tool}"
+            );
+        }
+        let refused = [
+            json!({"action": "run", "name": "x"}),
+            json!({"action": "start"}),
+            json!({"action": "resume"}),
+            json!({"action": "cancel"}),
+            json!({"action": "close"}),
+            json!({"action": "unblock"}),
+            json!({"action": "resolve"}),
+            json!({"action": "rerun"}),
+            json!({"action": "save", "name": "x"}),
+            json!({"action": "control", "do": "start"}),
+            json!({"action": "control", "do": "resume"}),
+            json!({"action": "control", "do": "rerun", "step": "a"}),
+            json!({"action": "control", "do": "cancel"}),
+            // Fail closed: a control call that names nothing known.
+            json!({"action": "control"}),
+            json!({"action": "control", "do": "something-new"}),
+            json!({}),
+        ];
+        for args in &refused {
+            assert!(
+                refusal(TurnOrigin::Loop, LOOP_TOOL, args).is_some(),
+                "{args} should be refused in a loop's turn"
+            );
+        }
+        let allowed = [
+            json!({"action": "find", "query": "x"}),
+            json!({"action": "read"}),
+            json!({"action": "search", "query": "x"}),
+            json!({"action": "inspect", "name": "x"}),
+            json!({"action": "write", "from": "x"}),
+            json!({"action": "edit", "ops": []}),
+            json!({"action": "fill", "name": "files", "value": []}),
+            json!({"action": "report", "status": "done"}),
+            json!({"action": "control", "do": "pause"}),
+        ];
+        for args in &allowed {
+            assert_eq!(
+                refusal(TurnOrigin::Loop, LOOP_TOOL, args),
+                None,
+                "{args} is the model's own in a loop's turn"
+            );
+        }
+        assert_eq!(refusal(TurnOrigin::Loop, "read_file", &json!({})), None);
+    }
+
+    /// The person's own turn, and a notice's turn, keep what they had: the
+    /// loop calls are the person's in the first, and a notice is refused only
+    /// the setters.
+    #[test]
+    fn the_other_origins_keep_their_rules() {
+        let start = json!({"action": "control", "do": "start"});
+        assert_eq!(refusal(TurnOrigin::Person, LOOP_TOOL, &start), None);
+        assert_eq!(refusal(TurnOrigin::Person, SET_GOAL_TOOL, &json!({})), None);
+        assert_eq!(refusal(TurnOrigin::Notice, LOOP_TOOL, &start), None);
+        assert_eq!(
+            refusal(TurnOrigin::Notice, SET_GOAL_TOOL, &json!({})),
+            Some(REFUSAL)
+        );
+    }
+
+    #[test]
+    fn the_origin_reads_and_writes_as_before_with_loop_added() {
+        assert_eq!(
+            serde_json::to_value(TurnOrigin::Loop).unwrap(),
+            json!("loop")
+        );
+        assert_eq!(TurnOrigin::default(), TurnOrigin::Person);
+    }
 }

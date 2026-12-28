@@ -473,7 +473,14 @@ impl Machine for ReactiveAgentMachine {
                         return Reaction::effects(vec![record]);
                     }
                     goal_flow::begin_person_turn(ctx);
-                    turn_origin::begin(ctx, TurnOrigin::Notice);
+                    turn_origin::begin(
+                        ctx,
+                        if notice.from == sven_vocab::NoticeFrom::Loop {
+                            TurnOrigin::Loop
+                        } else {
+                            TurnOrigin::Notice
+                        },
+                    );
                     let ls = start_loop(ctx);
                     Reaction::transition(
                         Generating,
@@ -880,6 +887,47 @@ mod tests {
         let out = hsm.dispatch(&quiet, &mut ctx);
         assert_eq!(hsm.state(), ReactiveState::Generating);
         assert!(out.effects.is_empty(), "{:?}", out.effects);
+    }
+
+    /// Spec (SL-SPEC-014 AUT-1, AUT-2): a turn that a loop prompt started has
+    /// the origin `Loop`, and a call of the loop tool that starts the loop is
+    /// refused by the machine when the model proposes it, while a call that
+    /// reads the plan goes on.
+    #[test]
+    fn a_loop_prompt_starts_a_turn_that_cannot_start_the_loop() {
+        let (mut hsm, mut ctx) = make_hsm();
+        let origin = sven_vocab::loop_plan::MessageOrigin::Loop {
+            run: "r1".into(),
+            step: "s1".into(),
+            item: None,
+            attempt: 1,
+            turn: 1,
+            prompt: sven_vocab::loop_plan::PromptKind::Step,
+        };
+        let prompt = sven_vocab::Notice::loop_prompt("Do step one.", origin).unwrap();
+        hsm.dispatch(
+            &Event::Notice {
+                notice: prompt,
+                start_turn: true,
+            },
+            &mut ctx,
+        );
+        assert_eq!(hsm.state(), ReactiveState::Generating);
+        assert_eq!(turn_origin::current(&ctx), TurnOrigin::Loop);
+
+        let call = |name: &str, args: serde_json::Value| Effect::CallTool {
+            call_id: ToolCallId::new(),
+            name: name.into(),
+            capability: ToolCapability::ReadFile,
+            args,
+        };
+        let start = call(
+            "loop",
+            serde_json::json!({"action": "control", "do": "start"}),
+        );
+        let read = call("loop", serde_json::json!({"action": "read"}));
+        let (kept, _) = turn_origin::withhold(&mut ctx, vec![start, read.clone()]);
+        assert_eq!(kept, vec![read], "only the read goes on");
     }
 
     fn compaction_effect(effects: &[Effect]) -> (&str, Option<&str>) {

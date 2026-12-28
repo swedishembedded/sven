@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 pub use sven_journal::Role;
+use sven_vocab::loop_plan::{ChangedBy, LoopOutline, MessageOrigin, ValueSource, VerdictStatus};
 
 /// How far a message has arrived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +47,10 @@ pub struct Message {
     /// How many images or sounds came with it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub attachments: usize,
+    /// Where it came from when it is not a person's words: a loop's prompt,
+    /// which a surface draws as a step line (JRN-4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<MessageOrigin>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -192,6 +197,21 @@ pub enum StepStatus {
     Completed,
     Failed,
     Retried,
+    /// The step's own verdict says it cannot go on without a person.
+    Blocked,
+    /// A person skipped it.
+    Skipped,
+}
+
+/// The verdict of a step's attempt (VRD-1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerdictView {
+    pub status: VerdictStatus,
+    /// The evidence of `done`, or the obstacle of `blocked`.
+    pub text: String,
+    /// What a blocked step needs from a person.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub needs: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,6 +224,9 @@ pub struct StepView {
     /// The goal of the step's agent, as it last stood.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<GoalView>,
+    /// The verdict the attempt ended with, once it gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<VerdictView>,
 }
 
 /// How a run stands: its lifecycle and, once ended, its conclusion
@@ -320,6 +343,34 @@ pub struct ArtifactView {
     pub step: Option<String>,
 }
 
+/// The plan the conversation holds, as the last accepted revision left it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanView {
+    pub loop_id: String,
+    pub revision: u64,
+    pub digest: String,
+    /// Who made the last change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<ChangedBy>,
+    /// How many runs the conversation had when the revision was accepted: a
+    /// run that ended before it belongs to an earlier plan.
+    #[serde(default)]
+    pub runs_at_accept: usize,
+    /// The plan's outline; none when the host wrote no outline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<LoopOutline>,
+}
+
+/// A value a field of the plan holds, and where it came from (FLD-13).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FillView {
+    /// The value as the journal holds it; long values are shown cut.
+    pub value: String,
+    pub source: ValueSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_at: Option<String>,
+}
+
 /// The conversation's settings, as they last stood.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -388,6 +439,12 @@ pub struct Snapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<GoalView>,
     pub runs: Vec<RunView>,
+    /// The plan the conversation holds, when it holds one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<PlanView>,
+    /// The value of each field that has one, by the field's name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fills: BTreeMap<String, FillView>,
     pub attention: Vec<Attention>,
     pub artifacts: Vec<ArtifactView>,
     pub settings: Settings,

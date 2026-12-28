@@ -1,0 +1,173 @@
+{
+  "description": "SL-SPEC-014 FLD-13, PAN-17: each value shows its source, and a value no step has read can still be changed.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 1,
+            "digest": "d1",
+            "by": "person",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Refactor files",
+              "steps": [
+                {
+                  "name": "find-files",
+                  "title": "Find the files",
+                  "kind": "message",
+                  "line": "List every file that matches the criterion.",
+                  "sets_fields": [
+                    "files"
+                  ]
+                },
+                {
+                  "name": "check-missed",
+                  "title": "Check for missed files",
+                  "kind": "message",
+                  "line": "Look for files the first listing missed.",
+                  "reads_fields": [
+                    "files"
+                  ],
+                  "sets_fields": [
+                    "files"
+                  ]
+                },
+                {
+                  "name": "refactor-each",
+                  "title": "Refactor each file",
+                  "kind": "for_each",
+                  "line": "files",
+                  "reads_fields": [
+                    "files"
+                  ],
+                  "body": [
+                    {
+                      "name": "refactor",
+                      "title": "Refactor",
+                      "kind": "message",
+                      "line": "Apply the refactoring to the file."
+                    },
+                    {
+                      "name": "test",
+                      "title": "Run the tests",
+                      "kind": "command",
+                      "line": "make test"
+                    },
+                    {
+                      "name": "commit",
+                      "title": "Commit",
+                      "kind": "command",
+                      "line": "git commit -am refactor"
+                    }
+                  ]
+                },
+                {
+                  "name": "validate",
+                  "title": "Validate the system",
+                  "kind": "command",
+                  "line": "make integration",
+                  "reads_steps": [
+                    "refactor-each"
+                  ]
+                }
+              ],
+              "fields": [
+                {
+                  "name": "instruction",
+                  "description": "The refactoring to apply, as the person said it.",
+                  "required": true
+                },
+                {
+                  "name": "files",
+                  "description": "Every file that matches the criterion, as a JSON list.",
+                  "required": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "loop_filled",
+            "field": "instruction",
+            "value": {
+              "form": "inline",
+              "text": "Move it."
+            },
+            "source": "person"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "loop_filled",
+            "field": "files",
+            "value": {
+              "form": "inline",
+              "text": "[\"a.rs\"]"
+            },
+            "source": "model",
+            "found_at": "found by listing src/"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "pane": {
+      "state": "ready",
+      "caption": "4 steps \u00b7 0 values to find",
+      "main": [
+        "start",
+        "Play",
+        true
+      ],
+      "fields": [
+        [
+          "instruction",
+          "filled",
+          "person"
+        ],
+        [
+          "files",
+          "filled",
+          "model"
+        ]
+      ],
+      "rows": [
+        [
+          1,
+          "find-files",
+          "pending",
+          false
+        ],
+        [
+          2,
+          "check-missed",
+          "pending",
+          false
+        ],
+        [
+          3,
+          "refactor-each",
+          "pending",
+          false
+        ],
+        [
+          4,
+          "validate",
+          "pending",
+          false
+        ]
+      ]
+    }
+  }
+}

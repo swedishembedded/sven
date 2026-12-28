@@ -217,6 +217,7 @@ impl EventFold {
                 content: Content::text(text),
                 reasoning: (!reasoning.is_empty()).then(|| Content::text(reasoning)),
                 attachments: Vec::new(),
+                origin: None,
             })
         };
         match update {
@@ -308,9 +309,13 @@ impl EventFold {
             SessionEvent::Notice(notice) => {
                 let role = match notice.from {
                     NoticeFrom::Peer => Role::Peer,
-                    NoticeFrom::System => Role::Host,
+                    NoticeFrom::System | NoticeFrom::Loop => Role::Host,
                 };
-                vec![Body::message(role, notice.text.clone())]
+                let mut body = Body::message(role, notice.text.clone());
+                if let Body::Message { origin, .. } = &mut body {
+                    origin.clone_from(&notice.origin);
+                }
+                vec![body]
             }
             SessionEvent::ReplyFiled(reply) => {
                 let mut bodies = Vec::with_capacity(reply.calls.len() + 1);
@@ -321,6 +326,7 @@ impl EventFold {
                         reasoning: (!reply.reasoning.is_empty())
                             .then(|| Content::text(reply.reasoning.clone())),
                         attachments: Vec::new(),
+                        origin: None,
                     });
                 }
                 bodies.extend(reply.calls.iter().map(|call| Body::ToolCall {

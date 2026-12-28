@@ -93,7 +93,9 @@ pub fn run_steps(entries: &[Entry], run: Option<&str>) -> Option<RunSteps> {
             Body::AttemptEnded {
                 run, step, outcome, ..
             } if *run == wanted => match outcome {
-                AttemptOutcome::Completed => set(step, StepState::Completed),
+                AttemptOutcome::Completed | AttemptOutcome::Skipped => {
+                    set(step, StepState::Completed);
+                }
                 AttemptOutcome::Failed => set(step, StepState::Failed),
                 AttemptOutcome::Retried | AttemptOutcome::Unknown => {
                     set(step, StepState::Running);

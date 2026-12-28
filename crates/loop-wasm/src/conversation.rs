@@ -136,6 +136,25 @@ impl Conversation {
         text(&sven_interaction::changed_files(self.0.snapshot()))
     }
 
+    /// The loop pane (header, rows, values, menu) as JSON, or `null` when
+    /// the conversation holds no plan. `capabilities` is JSON, as for
+    /// `availableActions`.
+    ///
+    /// # Errors
+    ///
+    /// `capabilities` is not JSON of its kind.
+    #[wasm_bindgen(js_name = loopPane)]
+    pub fn loop_pane(&self, capabilities: Option<String>) -> Result<String, JsError> {
+        let capabilities: Capabilities = match capabilities {
+            Some(c) => parse("capabilities", &c)?,
+            None => Capabilities::all(),
+        };
+        Ok(text(&sven_interaction::loop_pane(
+            self.0.snapshot(),
+            capabilities,
+        )))
+    }
+
     /// The person marked `path` reviewed in this client.
     pub fn reviewed(&mut self, path: &str) {
         self.0.reviewed(path);

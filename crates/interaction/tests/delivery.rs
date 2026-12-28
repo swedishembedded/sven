@@ -101,6 +101,7 @@ fn conversation() -> Vec<(Vec<Entry>, Vec<Frame>)> {
                         content: Content::text("Let me look."),
                         reasoning: Some(Content::text("plan")),
                         attachments: Vec::new(),
+                        origin: None,
                     },
                 ),
                 entry(

@@ -227,6 +227,7 @@ mod tests {
                     },
                     reasoning: None,
                     attachments: Vec::new(),
+                    origin: None,
                 },
             ),
         ];

@@ -79,6 +79,7 @@ pub fn notice_line(event: &sven_vocab::SessionEvent) -> Option<String> {
                 format!("[sven:notice] {}: {}", notice.kind, notice.text)
             }
             sven_vocab::NoticeFrom::Peer => format!("[sven:peer] {}: {}", notice.kind, notice.text),
+            sven_vocab::NoticeFrom::Loop => format!("[sven:loop] {}", notice.text),
         }),
         SessionEvent::ContextBudget(budget) => Some(format!(
             "[sven:info] {}",

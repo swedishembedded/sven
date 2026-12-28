@@ -330,6 +330,7 @@ impl Facts {
                 content,
                 reasoning,
                 attachments,
+                ..
             } => {
                 let text = self
                     .text(entry, GapPart::Message, content, kept)?
@@ -359,6 +360,7 @@ impl Facts {
                             } else {
                                 NoticeFrom::System
                             },
+                            origin: None,
                         }
                         .frame(),
                     ),

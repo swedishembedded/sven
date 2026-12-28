@@ -111,6 +111,7 @@ fn recorded(root: &std::path::Path, long: usize) -> (Uuid, Vec<String>) {
             content: Content::text("w".repeat(20_000)),
             reasoning: None,
             attachments: vec![Content::text(image)],
+            origin: None,
         })
         .unwrap();
     // No two parts alike, so parts out of place change the digest.

@@ -791,6 +791,7 @@ fn notice_message(kind: &str, text: &str, from: sven_vocab::NoticeFrom) -> Messa
             kind: kind.to_string(),
             text: text.to_string(),
             from,
+            origin: None,
         }
         .frame(),
     )
