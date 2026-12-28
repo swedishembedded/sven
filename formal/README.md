@@ -236,6 +236,25 @@ machine ends a stopped turn itself, once, whatever was in flight:
 `GoalStopRace.cfg` (stop at any moment) passes, and `GoalNoAnswerIds.cfg`
 keeps the unnamed protocol as the rejected design.
 
+### `LoopDriver.tla` -- a loop that drives a conversation's agent (ADR 0012)
+
+Models one thread with a loop of four steps (a message step, a command step
+and a for-each of two message items), a person who sends messages and
+commands (each with a request id that can arrive twice), a session goal, a
+host that restarts, and a model that reports or stays silent. The goal policy
+is abstracted to its parameter; `lean/Sven/Goal.lean` proves it for every
+value from 1.
+
+Invariants: `OneDriverInFlight`, `NoPromptWhenNotDue` (no loop prompt unless
+Running and no message of the person waits), `CommandStepNeedsExit`,
+`CompletedStepsStay`, `ItemsInOrder`, `LoopTurnsHaveNoAuthority` (a turn of
+origin `Loop` never starts, resumes, cancels or unblocks a loop, or changes a
+protected step), `OneEffectPerRequest` (across a restart), `BlockedAtOnce`
+(the first `blocked` verdict blocks a step), `MessageStepNeedsAVerdict`. The
+liveness `LoopSettles` (`LoopDriverLive.cfg`) holds when the person never
+pauses or cancels. Each rule has a configuration that switches its mechanism
+off and fails on that rule alone (`LoopDriver*.cfg`).
+
 ### `ChildLifetime.tla` -- nothing an agent starts outlives the session that started it
 
 Models `crates/tools-exec/src/lineage.rs` on one tree: a root run's keeper
