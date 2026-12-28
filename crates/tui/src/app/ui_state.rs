@@ -56,6 +56,12 @@ pub(crate) struct UiState {
     /// The generation of the reading of a message's items of the service,
     /// while it runs; the message is sent when it ends (ATT-5).
     pub reading_references: Option<u64>,
+    /// The chat pane whose cursor and scroll the chat's own state holds:
+    /// the one in use of those that show the conversation in use (WIN-6).
+    pub chat_owner: Option<crate::windows::PaneId>,
+    /// Where every other chat pane of that conversation was left (WIN-6).
+    pub chat_positions:
+        std::collections::HashMap<crate::windows::PaneId, crate::app::chats::ChatPosition>,
     /// The open attachment picker (ATT-1).
     pub attach: Option<crate::app::attach_picker::AttachPicker>,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
@@ -93,6 +99,8 @@ impl UiState {
             file_folders: std::collections::HashMap::new(),
             file_requests: 0,
             reading_references: None,
+            chat_owner: None,
+            chat_positions: std::collections::HashMap::new(),
             attach: None,
             toasts: Vec::new(),
             peers: Vec::new(),

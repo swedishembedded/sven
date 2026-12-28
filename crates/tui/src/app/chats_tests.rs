@@ -183,3 +183,82 @@ async fn the_asked_conversation_takes_the_pane_its_state_named_another_for() {
     assert!(app.chat_has_focus());
     let _ = alpha;
 }
+
+/// WIN-6: a split of the chat is a second view of the same conversation,
+/// with its own scroll position, as vim shows one buffer in two windows:
+/// scrolling one pane leaves the other where it was, and focus back on a
+/// pane finds it where it was left.
+#[tokio::test]
+async fn a_split_chat_keeps_its_own_scroll_position() {
+    let (mut app, _rx) = App::for_testing();
+    let id = app.sessions.active_id.clone();
+    for n in 0..60 {
+        say(&mut app, &id, &format!("line number {n:02}")).await;
+    }
+    app.screen_text(160, 40);
+    app.dispatch_action(Action::SplitStacked).await;
+    assert_eq!(app.tab.len(), 2, "a second chat pane");
+    app.ui.focus = crate::ui::FocusPane::Chat;
+    app.dispatch_action(Action::ScrollTop).await;
+    let screen = app.screen_text(160, 40);
+    assert!(
+        screen.contains("line number 00"),
+        "the pane in focus is at the top\n{screen}"
+    );
+    assert!(
+        screen.contains("line number 59"),
+        "the other pane stays at the end\n{screen}"
+    );
+
+    app.dispatch_action(Action::FocusNextPane).await;
+    assert!(
+        app.chat.auto_scroll,
+        "the other pane, now in focus, is where it was: at the end"
+    );
+    let screen = app.screen_text(160, 40);
+    assert!(
+        screen.contains("line number 00"),
+        "the first pane keeps the top\n{screen}"
+    );
+
+    app.dispatch_action(Action::FocusNextPane).await;
+    assert_eq!(
+        app.chat.scroll_offset, 0,
+        "back on the first pane: the top again"
+    );
+    assert!(!app.chat.auto_scroll);
+
+    // The wheel over the pane not in focus scrolls it alone.
+    let other = app
+        .tab
+        .order()
+        .into_iter()
+        .find(|p| *p != app.focused_pane())
+        .unwrap();
+    let rect = app
+        .tab
+        .arrange(app.ui.tab_area)
+        .panes
+        .into_iter()
+        .find(|(p, _, _)| *p == other)
+        .unwrap()
+        .1;
+    let wheel = |kind| {
+        crossterm::event::Event::Mouse(crossterm::event::MouseEvent {
+            kind,
+            column: rect.x + 2,
+            row: rect.y + 3,
+            modifiers: crossterm::event::KeyModifiers::NONE,
+        })
+    };
+    for _ in 0..5 {
+        app.handle_term_event(wheel(crossterm::event::MouseEventKind::ScrollUp))
+            .await;
+    }
+    assert_eq!(app.chat.scroll_offset, 0, "the pane in focus did not move");
+    let left = app.ui.chat_positions[&other];
+    assert!(
+        !left.auto_scroll && left.scroll_offset > 0,
+        "the other pane scrolled up from the end: {left:?}"
+    );
+}

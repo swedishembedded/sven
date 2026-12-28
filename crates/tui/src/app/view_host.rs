@@ -507,6 +507,8 @@ impl App {
         let focus = self.focused_pane();
         let ascii = self.ascii();
         let mut cursor = None;
+        // Decided before the loop takes each view out of the tab to draw it.
+        let in_use = self.chat_in_use();
         for (id, rect, folded) in arranged.panes {
             if rect.height == 0 || rect.width == 0 {
                 continue;
@@ -532,7 +534,19 @@ impl App {
                 .conversation()
                 .filter(|c| **c != self.sessions.active_id)
                 .cloned();
-            let (title, drawn) = if let Some(other) = other {
+            // A second chat pane of the conversation in use draws it where
+            // it was left (WIN-6).
+            let copy = other.is_none() && view.name() == "chat" && in_use != Some(id);
+            let (title, drawn) = if copy {
+                if folded == Folded::Open && content.height > 0 {
+                    ratatui::widgets::Widget::render(ratatui::widgets::Clear, content, buf);
+                    self.draw_chat_copy(id, content, buf);
+                }
+                (
+                    self.other_chat_title(&self.sessions.active_id.clone()),
+                    None,
+                )
+            } else if let Some(other) = other {
                 if folded == Folded::Open && content.height > 0 {
                     ratatui::widgets::Widget::render(ratatui::widgets::Clear, content, buf);
                     self.draw_other_chat(&other, content, buf);
@@ -696,6 +710,25 @@ impl App {
         if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
             self.tab.set_focus(id);
             self.ui.selection = None;
+        }
+        // The wheel over a second chat pane of the conversation in use
+        // scrolls that pane alone (WIN-6).
+        let copy = self.tab.pane(id).is_some_and(|p| {
+            p.view.name() == "chat"
+                && p.view
+                    .conversation()
+                    .is_none_or(|c| *c == self.sessions.active_id)
+        });
+        if wheel && copy && self.chat_in_use() != Some(id) {
+            self.scroll_chat_copy(
+                id,
+                if mouse.kind == MouseEventKind::ScrollUp {
+                    -3
+                } else {
+                    3
+                },
+            );
+            return Some(false);
         }
         if Some(id) == self.chat_pane() {
             return None;

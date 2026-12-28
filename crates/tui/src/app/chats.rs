@@ -87,15 +87,112 @@ impl App {
             return;
         }
         let conversation = self.chat_conversation(id);
-        if conversation == self.sessions.active_id
-            || !self.sessions.entries.contains_key(&conversation)
-        {
+        if conversation == self.sessions.active_id {
+            self.hand_chat_to(id);
+            return;
+        }
+        if !self.sessions.entries.contains_key(&conversation) {
             return;
         }
         self.bind_followers();
         // In use, it is drawn from its own state from now on.
         self.chat_previews.remove(&conversation);
         self.switch_session(conversation).await;
+        // Its scroll is the conversation's own, as the session kept it.
+        self.ui.chat_positions.clear();
+        self.ui.chat_owner = Some(id);
+    }
+
+    /// Gives the chat's cursor and scroll to chat pane `pane` of the
+    /// conversation in use (WIN-6): the pane that had them keeps where it
+    /// was, and `pane` gets back where it was left, or the end the first
+    /// time.
+    fn hand_chat_to(&mut self, pane: PaneId) {
+        let owner = self.chat_in_use();
+        if owner == Some(pane) {
+            self.ui.chat_owner = Some(pane);
+            return;
+        }
+        if let Some(owner) = owner {
+            let left = ChatPosition {
+                scroll_offset: self.chat.scroll_offset,
+                auto_scroll: self.chat.auto_scroll,
+                focus: self.chat.focus,
+            };
+            self.ui.chat_positions.insert(owner, left);
+        }
+        let back = self.ui.chat_positions.remove(&pane).unwrap_or_default();
+        self.chat.scroll_offset = back.scroll_offset;
+        self.chat.auto_scroll = back.auto_scroll;
+        self.chat.focus = back.focus;
+        self.ui.chat_owner = Some(pane);
+    }
+
+    /// The chat pane of the conversation in use whose cursor and scroll the
+    /// chat holds: the one in focus, else the one that had them last, else
+    /// the first.
+    pub(crate) fn chat_in_use(&self) -> Option<PaneId> {
+        let shows =
+            |id: PaneId| self.is_chat(id) && self.chat_conversation(id) == self.sessions.active_id;
+        let focus = self.focused_pane();
+        if shows(focus) && self.ui.chat_owner.is_none_or(|o| o == focus || !shows(o)) {
+            return Some(focus);
+        }
+        self.ui
+            .chat_owner
+            .filter(|o| shows(*o))
+            .or_else(|| self.tab.order().into_iter().find(|id| shows(*id)))
+    }
+
+    /// Draws chat pane `pane` of the conversation in use that does not hold
+    /// the chat's cursor (WIN-6): the transcript where the pane was left, or
+    /// its end, and under a rule that focus puts it in use.
+    pub(crate) fn draw_chat_copy(&self, pane: PaneId, area: Rect, buf: &mut Buffer) {
+        let dim = Style::default().fg(crate::theme::TEXT_DIM);
+        let at = self
+            .ui
+            .chat_positions
+            .get(&pane)
+            .copied()
+            .unwrap_or_default();
+        let input_rows = area.height.min(2);
+        let height = usize::from(area.height - input_rows);
+        let lines = &self.chat.lines;
+        let last = lines.len().saturating_sub(height);
+        let first = if at.auto_scroll {
+            last
+        } else {
+            at.scroll_offset.min(last)
+        };
+        ratatui::widgets::Paragraph::new(lines[first..(first + height).min(lines.len())].to_vec())
+            .render(
+                Rect {
+                    height: area.height - input_rows,
+                    ..area
+                },
+                buf,
+            );
+        if input_rows == 2 {
+            let y = area.bottom() - 2;
+            let rule_char = if self.ascii() { "-" } else { "─" };
+            buf.set_string(area.x, y, rule_char.repeat(usize::from(area.width)), dim);
+            buf.set_string(area.x, y + 1, "› focus this pane to write", dim);
+        }
+    }
+
+    /// Scrolls chat pane `pane` that is not in use by `lines` (up when
+    /// negative), from where it was left (WIN-6).
+    pub(crate) fn scroll_chat_copy(&mut self, pane: PaneId, lines: isize) {
+        let total = self.chat.lines.len();
+        let at = self.ui.chat_positions.entry(pane).or_default();
+        let from = if at.auto_scroll {
+            total
+        } else {
+            at.scroll_offset
+        };
+        let to = from.saturating_add_signed(lines).min(total);
+        at.auto_scroll = to >= total;
+        at.scroll_offset = to;
     }
 
     /// `Enter` in the library (OPEN-7): the conversation in a new chat pane
@@ -193,6 +290,25 @@ impl App {
                 self.ascii(),
             );
             buf.set_string(area.x, rule.y + 1, format!("› {cut}"), dim);
+        }
+    }
+}
+
+/// Where a chat pane was left: its scroll, whether it follows the end, and
+/// its highlight (WIN-6). A pane never in use follows the end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ChatPosition {
+    pub scroll_offset: usize,
+    pub auto_scroll: bool,
+    pub focus: Option<crate::app::chat_state::ChatFocus>,
+}
+
+impl Default for ChatPosition {
+    fn default() -> Self {
+        Self {
+            scroll_offset: 0,
+            auto_scroll: true,
+            focus: None,
         }
     }
 }
