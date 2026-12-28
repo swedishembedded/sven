@@ -97,11 +97,29 @@ async fn execute(run: &mut HarnessRun, options: RunOptions) -> sven_sdk::Harness
         .expect("an outcome")
 }
 
-/// Calls `then` once the run says its task is uncertain.
-fn on_uncertain(run: &HarnessRun, then: impl FnOnce() + Send + 'static) {
+/// The run's next event; `None` once it publishes no more. A listener that
+/// fell behind a busy run skips what it missed (`Lagged`) and goes on, so the
+/// event it waits for is never lost to the machine's speed.
+async fn next_event(
+    events: &mut tokio::sync::broadcast::Receiver<SessionEvent>,
+) -> Option<SessionEvent> {
+    loop {
+        match events.recv().await {
+            Ok(event) => return Some(event),
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+        }
+    }
+}
+
+/// Calls `then` once the run says its task is uncertain, again until it
+/// reports that the run took it: a steering signal is refused while the run
+/// is not yet taking signals, and a refused one asserted in this task would
+/// only end this task, leaving the run to wait for ever.
+fn on_uncertain(run: &HarnessRun, mut then: impl FnMut() -> bool + Send + 'static) {
     let mut events = run.events();
     tokio::spawn(async move {
-        while let Ok(event) = events.recv().await {
+        while let Some(event) = next_event(&mut events).await {
             if matches!(
                 event,
                 SessionEvent::Harness {
@@ -109,7 +127,9 @@ fn on_uncertain(run: &HarnessRun, then: impl FnOnce() + Send + 'static) {
                     ..
                 }
             ) {
-                then();
+                while !then() {
+                    tokio::task::yield_now().await;
+                }
                 return;
             }
         }
@@ -130,7 +150,7 @@ async fn an_interrupted_external_task_waits_for_a_person_and_is_not_repeated() {
             2,
             "nothing asked again"
         );
-        assert!(steering.resolve("deploy", Resolution::Skip, Some("ana")));
+        steering.resolve("deploy", Resolution::Skip, Some("ana"))
     });
     let outcome = execute(&mut run, RunOptions::new()).await;
     assert!(
@@ -152,7 +172,10 @@ async fn an_uncertain_run_checkpointed_while_it_waits_resumes_waiting_and_redo_r
     let mut run = harness.resume(checkpoint).unwrap();
     let stop = CancelToken::new();
     let stopping = stop.clone();
-    on_uncertain(&run, move || stopping.cancel());
+    on_uncertain(&run, move || {
+        stopping.cancel();
+        true
+    });
     execute(&mut run, RunOptions::new().suspend_on(stop)).await;
     let waiting = run.checkpoint().expect("a checkpoint while it waits");
     assert_eq!(waiting.state(), "WaitingForPerson");
@@ -164,7 +187,7 @@ async fn an_uncertain_run_checkpointed_while_it_waits_resumes_waiting_and_redo_r
     tokio::spawn(async move {
         // Nothing is asked of the model before the decision; the run's start
         // is its first event, so the decision follows it.
-        while let Ok(event) = events.recv().await {
+        while let Some(event) = next_event(&mut events).await {
             if matches!(
                 event,
                 SessionEvent::Harness {
@@ -175,7 +198,9 @@ async fn an_uncertain_run_checkpointed_while_it_waits_resumes_waiting_and_redo_r
                 break;
             }
         }
-        assert!(steering.resolve("deploy", Resolution::Redo, None));
+        while !steering.resolve("deploy", Resolution::Redo, None) {
+            tokio::task::yield_now().await;
+        }
     });
     let outcome = execute(&mut run, RunOptions::new()).await;
     assert!(
@@ -213,7 +238,7 @@ async fn a_change_of_the_loop_keeps_an_uncertain_task_uncertain_in_the_continuat
     let (harness, checkpoint, requests) = interrupted_in_deploy(DEPLOY).await;
     let mut run = harness.resume(checkpoint).unwrap();
     let steering = run.steering();
-    on_uncertain(&run, move || assert!(steering.supersede()));
+    on_uncertain(&run, move || steering.supersede());
     let outcome = execute(&mut run, RunOptions::new()).await;
     assert!(
         outcome.superseded(),
@@ -236,7 +261,7 @@ async fn a_change_of_the_loop_keeps_an_uncertain_task_uncertain_in_the_continuat
     let mut run = new.start_continuation(continuation).unwrap();
     let steering = run.steering();
     on_uncertain(&run, move || {
-        assert!(steering.resolve("deploy", Resolution::Done, Some("ana")));
+        steering.resolve("deploy", Resolution::Done, Some("ana"))
     });
     let outcome = execute(&mut run, RunOptions::new()).await;
     assert!(
