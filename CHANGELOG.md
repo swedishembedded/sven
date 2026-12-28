@@ -61,6 +61,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- A connected server's tool description reaches the model whole, where it was cut at 500 characters (half a sentence, and
+  the server's own guidance on when to use the tool and how to read on lost). `tools` action=help shows it whole too; the
+  one-line summary in the index of tools not loaded is unchanged. A server is not trusted, so one bound stays, at 10,000
+  characters, and a longer description ends with a note of how many characters are missing. A session that offers its
+  servers' tools without deferring them carries each description in every request: up to some 2,500 tokens a tool in the
+  worst case, and the whole text of every description instead of its first 500 characters. With deferred disclosure (the
+  default) the model pays for it only for the tools it loads. The tool footprint test counts the built-in tools only.
 - `shell` says in its description and in the footer of a shortened result that the whole output is kept under the buffer
   handle, how to read or search it, and that long commands should be piped through `grep`, `head` or `tail`, or
   redirected to a file.

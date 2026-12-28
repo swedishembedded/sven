@@ -30,7 +30,8 @@ pub struct McpTool {
     server_name: String,
     /// The original tool name as returned by `tools/list`.
     original_name: String,
-    /// Description (truncated to 500 chars for prompt budget management).
+    /// The server's description, whole up to [`MAX_DESCRIPTION_CHARS`]; a
+    /// longer one ends with a note of how much is missing.
     description: String,
     /// The description's first sentence, for the index of tools not loaded.
     summary: String,
@@ -41,6 +42,27 @@ pub struct McpTool {
     /// Runs without asking ([`crate::McpServerConfig::policy_of`]);
     /// otherwise asks.
     allowed: bool,
+}
+
+/// The most characters of a server's description the model is given. A server
+/// is not trusted, so one bound stays; it is generous, because the
+/// description is where the server says when to use the tool and how to read
+/// on, and half a sentence misleads.
+const MAX_DESCRIPTION_CHARS: usize = 10_000;
+
+/// `description` as the model is given it: whole, or cut at
+/// [`MAX_DESCRIPTION_CHARS`] with a note of how many characters are missing.
+fn offered_description(description: String) -> String {
+    let total = description.chars().count();
+    if total <= MAX_DESCRIPTION_CHARS {
+        return description;
+    }
+    let mut kept: String = description.chars().take(MAX_DESCRIPTION_CHARS).collect();
+    kept.push_str(&format!(
+        "\n[description cut: {} of {total} characters are missing]",
+        total - MAX_DESCRIPTION_CHARS
+    ));
+    kept
 }
 
 impl McpTool {
@@ -60,14 +82,7 @@ impl McpTool {
         let safe_original = sanitize_tool_name_part(&original);
         let qualified = format!("{safe_server}-{safe_original}");
 
-        // Truncate description to keep the tools prompt compact.
-        let desc = description.unwrap_or_default();
-        let desc = if desc.chars().count() > 500 {
-            let head: String = desc.chars().take(497).collect();
-            format!("{head}...")
-        } else {
-            desc
-        };
+        let desc = offered_description(description.unwrap_or_default());
         let summary = sven_tool_api::one_line_summary(&desc, sven_tool_api::SUMMARY_MAX_CHARS);
 
         Self {
@@ -425,6 +440,24 @@ fn unportable_pattern(pattern: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_description_over_500_characters_reaches_the_model_whole() {
+        let long = format!("{} Read on with page=2.", "word ".repeat(300));
+        assert_eq!(offered_description(long.clone()), long);
+    }
+
+    #[test]
+    fn a_description_past_the_bound_says_it_was_cut_and_how_much_is_missing() {
+        let huge = "é".repeat(MAX_DESCRIPTION_CHARS + 25);
+        let shown = offered_description(huge);
+        assert!(shown.starts_with(&"é".repeat(MAX_DESCRIPTION_CHARS)));
+        assert!(
+            shown.ends_with("[description cut: 25 of 10025 characters are missing]"),
+            "{}",
+            &shown[shown.len() - 80..]
+        );
+    }
 
     /// A connected server's schema reaches the model without what the
     /// grammar engines hosted models constrain tool calls with cannot
