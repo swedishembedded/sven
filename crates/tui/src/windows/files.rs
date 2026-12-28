@@ -462,8 +462,8 @@ mod tests {
         assert_eq!(d.complete(), Chosen::Open(PathBuf::from("/work/repo/src")));
         let mut d = dialog(false);
         assert_eq!(
-            d.typed('~', Some(Path::new("/home/me"))),
-            Chosen::Open(PathBuf::from("/home/me"))
+            d.typed('~', Some(Path::new("/people/me"))),
+            Chosen::Open(PathBuf::from("/people/me"))
         );
     }
 
