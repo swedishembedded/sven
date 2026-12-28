@@ -50,8 +50,9 @@ use sven_turn::ledger::schema_tokens;
 /// when `task` learned to define a session role (`define`, ~36,
 /// SL-SPEC-011 SUB-2), and from 5 860 when no tool cut an answer unsaid
 /// (`shell` says where the whole output is kept and to pipe long commands,
-/// `web_fetch` took `offset`, ~68 together).
-const CODING_CEILING: u32 = 5_930;
+/// `web_fetch` took `offset`, ~68 together), and from 5 930 when `tools` list
+/// took a `regex` (~10).
+const CODING_CEILING: u32 = 5_940;
 /// Estimated tokens of every definition `Toolset::research()` offers. Raised
 /// from 2 390 for the same two goal tools, from 2 680 for the same growth of
 /// `task`, from 2 850 for the same intent, from 3 070 for the same
