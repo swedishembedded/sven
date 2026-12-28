@@ -12,7 +12,8 @@ an email to info@swedishembedded.com.
 
 ## Status
 
-Accepted. Amends [ADR 0006](0006-v2-is-the-only-harness-language.md). Each
+Accepted. Amends [ADR 0006](0006-v2-is-the-only-harness-language.md). Amended by
+[ADR 0012](0012-loops-in-a-conversation.md). Each
 construct is described in [Harnesses](../reference/harnesses.md), and task
 goals also in [Goals](../guides/goals.md), from the commit that implements it.
 

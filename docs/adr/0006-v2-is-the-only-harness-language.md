@@ -16,7 +16,8 @@ Accepted. Implemented by `crates/harness-spec` (the workflow modules are the
 crate's main path; the `v2` directory is gone), `crates/harness-runtime`,
 `crates/sdk`, `crates/harness-testkit` and the `sven harness` commands. It
 removes the document language of [ADR 0004](0004-programmable-harnesses.md)
-and keeps the language of [ADR 0005](0005-declarative-harness-v2.md).
+and keeps the language of [ADR 0005](0005-declarative-harness-v2.md). Amended by
+[ADR 0012](0012-loops-in-a-conversation.md).
 
 ## Context
 
