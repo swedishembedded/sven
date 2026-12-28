@@ -19,6 +19,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- One skill of the signed-in server that cannot be read, or that goes past the limits, no longer costs a session all the
+  others. The skill is left out whole and the log says which and why.
 - `run_model` saves the copy that `output` asks for in a conversation of the sven service too, and answers its path. It was
   left out without a word there, so an agent that named the file in the next call's `inputs` was told it did not exist.
   A path outside the working directory is refused before the model runs.

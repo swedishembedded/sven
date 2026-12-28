@@ -389,7 +389,7 @@ async fn add_served_skills(
             tracing::info!(count, "skill files offered by the signed-in server");
             sven_workspace::add_served_skills(skills, served.dir(), "served");
         }
-        Err(e) => tracing::debug!("no skills from the signed-in server: {e:#}"),
+        Err(e) => tracing::warn!("no skills from the signed-in server: {e:#}"),
     }
 }
 
