@@ -669,7 +669,9 @@ markdown = "views"
 pager = "views"
 theme = "views"
 ui = "views"
+views = "views"
 width_utils = "views"
+windows = "views" # the window system and its view contract (SL-SPEC-012); it draws with ui and markdown
 mcp_add = "flows"
 submit = "flows"
 
@@ -696,6 +698,9 @@ lines = 939
 [[allow.large_file]]
 path = "tests/context_pipeline_test.rs"
 lines = 850
+[[allow.large_file]]
+path = "crates/tui/src/app/demo_shots.rs"
+lines = 846
 [[allow.large_file]]
 path = "crates/mcp-client/tests/conformance.rs"
 lines = 1022
