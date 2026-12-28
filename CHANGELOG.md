@@ -19,6 +19,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- `run_model` saves the copy that `output` asks for in a conversation of the sven service too, and answers its path. It was
+  left out without a word there, so an agent that named the file in the next call's `inputs` was told it did not exist.
+  A path outside the working directory is refused before the model runs.
+- `run_model` says an image's width and height when the service does. `model_schema` marks the parameters a model cannot
+  run without, and says when a model reads no prompt.
 - The keys overlay (`F1`) uses the whole screen and wraps each description under itself instead of cutting it at the column's edge; it shows two columns only where both fit, and a screen too small for every key says how many it leaves out and where they all are.
 - A signed-in start that names no model shows `sven (account default)` in the status bar instead of `sven/`, and the model the server answers with once it has answered; a model you chose keeps its own name.
 

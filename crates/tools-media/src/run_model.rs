@@ -23,7 +23,7 @@ use std::sync::Arc;
 use sven_model_drivers::invoke::DATA_SHARING_NOT_ALLOWED;
 
 use super::consent::{SharingAnswer, SharingConsent};
-use super::{direct, generate, invocation, invoker, MediaConfig, MediaEndpoint};
+use super::{direct, file_to_write, generate, invocation, invoker, MediaConfig, MediaEndpoint};
 
 /// The operations `run_model` runs, through the sven service or a provider
 /// of its own.
@@ -179,7 +179,7 @@ impl Tool for RunModelTool {
         "run_model"
     }
     fn summary(&self) -> &str {
-        "Run one model once (chat, vision, image, speech, audio, video); files in and out by handle"
+        "Run one model once: chat, vision, speech, audio, video, or make, edit, restore, colorize, enhance or upscale an image or photo; files in and out by handle"
     }
     fn description(&self) -> &str {
         "Runs one model once and answers its text and the files it made. Give `model` (an id from the model list), `operation` (chat, image, speech or video, as the model's parameters say; to read a recording, give it in `inputs` to a chat model that reads audio), `prompt` (what to make, ask or say), `inputs` (files it reads: handles like mcp-file://files/<id> from the conversation or an earlier run, or paths in the working directory; e.g. the image to edit, the picture to describe; for a chat model whose input includes them, a PDF, a sound or a video to read) and `params` (the model's own parameters by name, e.g. aspect_ratio, resolution, voice, format, duration; for a video that offers them, `first_frame` and `last_frame`, each an image handle or path, to start and end on, and `previous_job_id`, the job an earlier video's answer named, to continue that clip; for a chat, `response_format`, e.g. {\"type\": \"json_schema\", \"json_schema\": {\"name\": \"fields\", \"strict\": true, \"schema\": {...}}}, to have the answer as that JSON, which the service checks and says when it is not, and `pdf_engine: \"pdf-text\"` to give a PDF as its text to a model that reads no files; for speech, `turns` ([{text, voice, instructions}]) to voice several speakers, and a sound in `inputs` (with `reference_transcript`) to speak in that voice, for a model that clones one). What it makes is shown to the person and answered by handle; pass a handle in `inputs` to the next run to edit or reuse it, without reading it yourself. Give `name`, a short name for what it makes (e.g. `sven-slap-1`), so the person finds it among the conversation's files; `output` also saves the first file at that path in the working directory, and names it so when no `name` is given. Run once for each thing the person asked for: one image asked for is one run, of one model. Every run is charged and a video takes minutes, so before running several (to compare models, or variants nobody asked for) ask the person first, saying how many; when they asked for several, run them in their own calls. What a run was charged is shown to the person beside the conversation: do not work it out or report it."
@@ -297,6 +297,10 @@ impl RunModelTool {
             };
         }
         let output = args.get("output").and_then(Value::as_str);
+        // Refused before the model runs and is charged, not once it is done.
+        if let Some(Err(error)) = output.map(|path| file_to_write(&self.workdir, path, "output")) {
+            return ToolOutput::err(&call.id, error);
+        }
         let body = match invocation::request(&self.workdir, args, operation) {
             Ok(body) => body,
             Err(error) => return ToolOutput::err(&call.id, error),

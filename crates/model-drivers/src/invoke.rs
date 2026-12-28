@@ -104,6 +104,8 @@ pub struct MadeFile {
     pub name: String,
     pub mime_type: String,
     pub size: u64,
+    /// An image's width and height in pixels, when the service says them.
+    pub dimensions: Option<(u64, u64)>,
 }
 
 /// What one invocation answered.
@@ -198,17 +200,45 @@ fn listed(entry: &Value) -> Option<ListedModel> {
 /// provider of one's own lists: its parameters, its provider options (given
 /// in `params` too), and its reference limit as the `input_references` range
 /// where only `max_references` states it. How it streams is not a parameter.
+/// A parameter every run must give (`required`) says so; `prompt` is listed
+/// where it is not a plain prompt (one the model does not read, or something
+/// named), and what each image it needs is for (`references`) beside their
+/// range.
 fn image_parameters(listed: &Value) -> Value {
     let mut flat = listed["parameters"]
         .as_object()
         .cloned()
         .unwrap_or_default();
+    for name in strings(&listed["required"]) {
+        if let Some(spec) = flat.get_mut(&name).and_then(Value::as_object_mut) {
+            spec.insert("required".into(), Value::Bool(true));
+        }
+    }
+    if listed["prompt"]["used"].as_bool() == Some(false) {
+        flat.insert(
+            "prompt".into(),
+            json!({ "type": "unused", "description": "this model reads no prompt: what it does is fixed, and only its inputs and parameters change it" }),
+        );
+    } else if let Some(means) = text(&listed["prompt"]["means"], 200) {
+        flat.insert(
+            "prompt".into(),
+            json!({ "type": "text", "description": means }),
+        );
+    }
     if let Some(options) = listed.get("provider_options").filter(|o| o.is_object()) {
         flat.insert("provider_options".into(), options.clone());
     }
     if let Some(max) = listed["max_references"].as_u64().filter(|max| *max > 0) {
         flat.entry("input_references")
             .or_insert_with(|| json!({ "type": "range", "min": 0, "max": max }));
+    }
+    let order = strings(&listed["references"]);
+    if let Some(range) = flat
+        .get_mut("input_references")
+        .and_then(Value::as_object_mut)
+        .filter(|_| !order.is_empty())
+    {
+        range.insert("order".into(), json!(order));
     }
     Value::Object(flat)
 }
@@ -290,6 +320,7 @@ fn handle(value: &Value) -> anyhow::Result<MadeFile> {
         },
         mime_type: mime_type.to_owned(),
         size: value["size"].as_u64().unwrap_or(0),
+        dimensions: value["width"].as_u64().zip(value["height"].as_u64()),
     })
 }
 
@@ -543,6 +574,18 @@ mod tests {
                 "provider_options": { "google-vertex": {} }
             })
         );
+        // What every run must give is marked, and a prompt nobody reads is said to be unused.
+        let fixed = listed(&json!({ "id": "i", "image_parameters": {
+            "parameters": { "color": { "type": "enum", "values": ["vivid"] } },
+            "max_references": 2, "required": ["color"], "prompt": { "used": false }, "references": ["image_url", "mask_url"]
+        } }))
+        .unwrap();
+        assert_eq!(
+            fixed.parameters["input_references"]["order"],
+            json!(["image_url", "mask_url"])
+        );
+        assert_eq!(fixed.parameters["color"]["required"], true);
+        assert_eq!(fixed.parameters["prompt"]["type"], "unused");
         // A limit stated only as `max_references` is a range of references all the same.
         let bare = listed(
             &json!({ "id": "i", "image_parameters": { "parameters": {}, "max_references": 3 } }),

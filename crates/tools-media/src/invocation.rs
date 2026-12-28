@@ -233,8 +233,29 @@ pub(crate) fn ending_note(finish_reason: Option<&str>, warnings: &[String]) -> S
     note
 }
 
-/// A file made, put where the agent can find it: by handle in a
-/// conversation, else fetched under the media directory (or at `output`).
+/// A file made, as the agent is told of it.
+struct Placed {
+    artifact: ArtifactRef,
+    /// The image shown to the session's model.
+    shown: Option<Vec<u8>>,
+    /// Where `output` had a copy of a conversation's file saved, or why it
+    /// could not be: the file itself is made and charged either way.
+    copy: Option<Result<String, String>>,
+}
+
+/// `bytes` of `made` written at `output` in `workdir`, under the extension
+/// of what was made ([`saved_as`]); the path as the agent reads it.
+fn save(workdir: &Path, made: &MadeFile, output: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let extension = Path::new(&made.name).extension().and_then(|e| e.to_str());
+    let named = saved_as(output, &made.mime_type, extension);
+    let target = file_to_write(workdir, &named, "output")?;
+    std::fs::write(&target, bytes).map_err(|e| format!("writing {}: {e}", target.display()))?;
+    Ok(target)
+}
+
+/// A file made, put where the agent can find it: by handle in a conversation
+/// (and at `output`, when it names a path), else fetched under the media
+/// directory (or at `output`).
 async fn place(
     client: &InvocationClient,
     config: &MediaConfig,
@@ -242,7 +263,7 @@ async fn place(
     invoked: &Invoked,
     made: &MadeFile,
     output: Option<&str>,
-) -> Result<(ArtifactRef, Option<Vec<u8>>), String> {
+) -> Result<Placed, String> {
     let raster = RASTER.contains(&made.mime_type.as_str()) && made.size <= MAX_SHOWN_IMAGE_BYTES;
     if client.in_conversation() {
         let artifact = ArtifactRef {
@@ -251,48 +272,55 @@ async fn place(
             mime_type: made.mime_type.clone(),
             size: made.size,
         };
-        // Fetched only to show the session's model, and only an image.
-        let bytes = if raster {
-            client
-                .download(&made.uri, MAX_SHOWN_IMAGE_BYTES)
-                .await
-                .ok()
-                .map(|(b, _)| b)
+        // Fetched only for the copy asked for, or to show the session's model
+        // an image.
+        let most = match output {
+            Some(_) => MAX_FETCHED_BYTES,
+            None => MAX_SHOWN_IMAGE_BYTES,
+        };
+        let fetched = if raster || output.is_some() {
+            Some(client.download(&made.uri, most).await)
         } else {
             None
         };
-        return Ok((artifact, bytes));
+        let copy = output.zip(fetched.as_ref()).map(|(output, fetched)| {
+            let (bytes, _) = fetched.as_ref().map_err(|e| format!("{e:#}"))?;
+            save(workdir, made, output, bytes).map(|target| shown(workdir, &target))
+        });
+        let bytes = fetched.and_then(Result::ok).map(|(bytes, _)| bytes);
+        return Ok(Placed {
+            artifact,
+            shown: bytes.filter(|_| raster),
+            copy,
+        });
     }
     let (bytes, _) = client
         .download(&made.uri, MAX_FETCHED_BYTES)
         .await
         .map_err(|e| format!("fetching {}: {e:#}", made.name))?;
-    let relative: PathBuf = match output {
-        Some(output) => PathBuf::from(saved_as(
-            output,
-            &made.mime_type,
-            Path::new(&made.name).extension().and_then(|e| e.to_str()),
-        )),
-        None => config.dir.join(format!(
-            "{}-{}",
-            invoked
+    let target = match output {
+        Some(output) => save(workdir, made, output, &bytes)?,
+        None => {
+            let run: String = invoked
                 .id
                 .chars()
                 .filter(char::is_ascii_alphanumeric)
                 .take(12)
-                .collect::<String>(),
-            made.name
-        )),
+                .collect();
+            let relative = config.dir.join(format!("{run}-{}", made.name));
+            save(workdir, made, &relative.to_string_lossy(), &bytes)?
+        }
     };
-    let target = file_to_write(workdir, &relative.to_string_lossy(), "output")?;
-    std::fs::write(&target, &bytes).map_err(|e| format!("writing {}: {e}", target.display()))?;
-    let artifact = ArtifactRef {
-        uri: shown(workdir, &target),
-        name: made.name.clone(),
-        mime_type: made.mime_type.clone(),
-        size: bytes.len() as u64,
-    };
-    Ok((artifact, raster.then_some(bytes)))
+    Ok(Placed {
+        artifact: ArtifactRef {
+            uri: shown(workdir, &target),
+            name: made.name.clone(),
+            mime_type: made.mime_type.clone(),
+            size: bytes.len() as u64,
+        },
+        shown: raster.then_some(bytes),
+        copy: None,
+    })
 }
 
 /// Run the invocation `body` for call `call_id` and answer what it made.
@@ -320,18 +348,33 @@ pub(crate) async fn run(
         // `output` names where the first file goes; the rest keep their names.
         let wanted = if index == 0 { output } else { None };
         match place(client, config, workdir, &invoked, made, wanted).await {
-            Ok((artifact, bytes)) => {
-                if let Some(bytes) = bytes {
+            Ok(Placed {
+                artifact,
+                shown,
+                copy,
+            }) => {
+                if let Some(bytes) = shown {
                     images.push(format!(
                         "data:{};base64,{}",
                         artifact.mime_type,
                         base64::engine::general_purpose::STANDARD.encode(bytes)
                     ));
                 }
+                let dimensions = made
+                    .dimensions
+                    .map(|(width, height)| format!("{width}x{height} pixels, "))
+                    .unwrap_or_default();
                 text.push_str(&format!(
-                    "Made `{}` ({}, {} bytes): {}\n",
+                    "Made `{}` ({}, {dimensions}{} bytes): {}\n",
                     artifact.name, artifact.mime_type, artifact.size, artifact.uri
                 ));
+                match copy {
+                    Some(Ok(path)) => text.push_str(&format!("Saved a copy at `{path}`.\n")),
+                    Some(Err(error)) => text.push_str(&format!(
+                        "It is in the conversation, but no copy was saved at `output`: {error}\n"
+                    )),
+                    None => {}
+                }
                 artifacts.push(artifact);
             }
             Err(error) => text.push_str(&format!(

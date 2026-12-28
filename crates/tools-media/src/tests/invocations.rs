@@ -209,6 +209,42 @@ async fn in_a_conversation_an_image_is_answered_by_handle_shown_to_the_model_and
     assert_eq!(ran[0].body["params"], json!({"aspect_ratio": "16:9"}));
 }
 
+/// `output` is a path in the working directory in a conversation too: what is
+/// saved there is what `inputs` then reads by that path.
+#[tokio::test]
+async fn in_a_conversation_output_saves_a_copy_the_next_run_reads_by_its_path() {
+    let fake = serve(0).await;
+    let dir = tempfile::tempdir().unwrap();
+    let tool = invoking(&fake, dir.path(), Some("conv-1"));
+    let image = |extra: Value| {
+        let mut args = json!({"model": "google/gemini-nano-banana-2.1", "operation": "image", "prompt": "a car"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        args
+    };
+    let made = call(&tool, "a", image(json!({"output": "shots/car.jpg"}))).await;
+    assert!(!made.is_error, "{}", made.content);
+    assert_eq!(made.artifacts[0].uri, handle_of(0));
+    // Under the extension of what was made, and said, so the path given next is one there is.
+    assert!(
+        made.content.contains("Saved a copy at `shots/car.png`"),
+        "{}",
+        made.content
+    );
+    assert!(made.content.contains("1x1 pixels"), "{}", made.content);
+    assert_eq!(
+        std::fs::read(dir.path().join("shots/car.png")).unwrap(),
+        crate::fake::ONE_PIXEL_PNG
+    );
+    let next = call(&tool, "b", image(json!({"inputs": ["shots/car.png"]}))).await;
+    assert!(!next.is_error, "{}", next.content);
+    // A path outside is refused before anything runs or is charged.
+    let outside = call(&tool, "c", image(json!({"output": "../car.png"}))).await;
+    assert!(outside.is_error, "{}", outside.content);
+    assert_eq!(fake.invoked.lock().unwrap().len(), 2);
+}
+
 #[tokio::test]
 async fn the_same_call_asked_again_runs_once() {
     let fake = serve(0).await;

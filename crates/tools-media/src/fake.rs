@@ -100,7 +100,7 @@ fn invoked_answer(index: usize, body: &Value) -> Value {
         Some("speech") => json!({"id": format!("inv{index}"), "status": "completed", "text": null,
             "outputs": [{"uri": handle_of(index), "name": "audio-1.wav", "mimeType": "audio/wav", "size": 48}], "usage": {"cost_micro_usd": "250"}}),
         _ => json!({"id": format!("inv{index}"), "status": "completed", "text": null,
-            "outputs": [{"uri": handle_of(index), "name": "image-1.png", "mimeType": "image/png", "size": ONE_PIXEL_PNG.len()}], "usage": {"cost_micro_usd": "41000"}}),
+            "outputs": [{"uri": handle_of(index), "name": "image-1.png", "mimeType": "image/png", "size": ONE_PIXEL_PNG.len(), "width": 1, "height": 1}], "usage": {"cost_micro_usd": "41000"}}),
     }
 }
 

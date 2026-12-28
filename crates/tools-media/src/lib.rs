@@ -581,7 +581,16 @@ impl Tool for ModelSchemaTool {
         let inputs = references.map(|range| {
             let (min, max) = (range["min"].as_u64().unwrap_or(0), range["max"].as_u64().unwrap_or(0));
             let needed = if min > 0 { "required" } else { "optional" };
-            format!("{min} to {max} images it starts from ({needed}; e.g. the picture to edit), each a handle or path in `inputs`")
+            let order: Vec<&str> = range["order"]
+                .as_array()
+                .map(|names| names.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            let order = if order.is_empty() {
+                String::new()
+            } else {
+                format!("; the first are, in this order: {}", order.join(", "))
+            };
+            format!("{min} to {max} images it starts from ({needed}; e.g. the picture to edit), each a handle or path in `inputs`{order}")
         });
         let schema = json!({
             "model": model.id,
