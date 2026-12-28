@@ -65,8 +65,9 @@ impl Model {
                 let key = self.answer_key(answer);
                 let reply = frame.part.unwrap_or(0);
                 self.working(answer, &call.name);
+                let step = self.snapshot.running_step().cloned();
                 let message = self.message(&key, Role::Assistant, answer, MessageState::Streaming);
-                let part = tool_part(message, &call.id, &call.name, reply);
+                let part = tool_part(message, &call.id, &call.name, reply, step);
                 if part.arguments.is_empty() {
                     part.arguments = call.args.to_string();
                 }

@@ -261,6 +261,8 @@ export interface WorkRow {
   progress?: string;
   detail?: string[];
   selection?: Selection;
+  /** For an agent, its handle: a surface opens the agent's own session by it. */
+  agent?: string;
 }
 
 /** A file the conversation changed: the calls that changed it, and whether the person reviewed it since. */

@@ -284,9 +284,10 @@ impl Model {
                     replies.committed += 1;
                 }
                 let reply = replies.committed - 1;
+                let step = self.snapshot.running_step().cloned();
                 let message = self.message(&key, Role::Assistant, answer, MessageState::Streaming);
                 message.entry.get_or_insert(seq);
-                let call = tool_part(message, call_id, tool, reply);
+                let call = tool_part(message, call_id, tool, reply, step);
                 call.arguments = shown(arguments);
             }
             Body::ToolResult {

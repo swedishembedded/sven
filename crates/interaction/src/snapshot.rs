@@ -128,6 +128,11 @@ pub struct ToolCall {
     /// Typed objects the result names (ENT-1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entities: Vec<sven_vocab::EntityRef>,
+    /// The step execution that ran in the conversation when the call
+    /// started: what a surface joins a step's changed files by
+    /// (SL-SPEC-012 SEL-3). None outside a run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<StepKey>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -410,6 +415,39 @@ impl Snapshot {
             .iter()
             .rev()
             .find(|r| r.lifecycle != Lifecycle::Ended)
+    }
+
+    /// The ids of the tool calls a selection stands for, oldest first: a
+    /// tool call itself, the calls made while a step execution ran, or
+    /// those of every step of a run (SL-SPEC-012 SEL-3). None for any
+    /// other selection.
+    #[must_use]
+    pub fn calls_of(&self, selection: &crate::actions::Selection) -> Vec<String> {
+        use crate::actions::Selection;
+        let of = |keep: &dyn Fn(&StepKey) -> bool| -> Vec<String> {
+            self.messages
+                .iter()
+                .flat_map(|m| m.parts.iter())
+                .filter_map(|p| match p {
+                    Part::Tool(call) if call.step.as_ref().is_some_and(&keep) => {
+                        Some(call.call_id.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        match selection {
+            Selection::Tool { call_id } => vec![call_id.clone()],
+            Selection::Step { key } => of(&|k| k == key),
+            Selection::Run { run } => of(&|k| &k.run == run),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The step execution that runs now in the conversation, if any.
+    #[must_use]
+    pub fn running_step(&self) -> Option<&StepKey> {
+        self.active_run().and_then(RunView::current).map(|s| &s.key)
     }
 
     /// The step execution named by `key`.

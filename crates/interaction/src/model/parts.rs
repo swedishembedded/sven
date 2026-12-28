@@ -13,7 +13,7 @@ use sven_journal::Content;
 use sven_vocab::goal::Goal;
 
 use crate::frame::chars;
-use crate::snapshot::{GoalView, Message, Part, Role, ToolCall, ToolStatus};
+use crate::snapshot::{GoalView, Message, Part, Role, StepKey, ToolCall, ToolStatus};
 
 pub(super) fn message_key(answer: &str, role: Role) -> String {
     let role = match role {
@@ -154,6 +154,7 @@ pub(super) fn tool_part<'m>(
     call_id: &str,
     tool: &str,
     reply: u32,
+    step: Option<StepKey>,
 ) -> &'m mut ToolCall {
     let at = message
         .parts
@@ -169,6 +170,7 @@ pub(super) fn tool_part<'m>(
             output: None,
             progress: None,
             entities: Vec::new(),
+            step,
         }));
         message.parts.len() - 1
     });
