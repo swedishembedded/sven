@@ -41,19 +41,28 @@ impl Widget for CompletionMenu<'_> {
         // +1 description row + 2 borders = 3 overhead rows
         let popup_height = (list_h + 3).min(area.height.saturating_sub(2));
         // Wide enough for the longest label (a model row carries provider,
-        // name, maker, context and price), never wider than the screen.
+        // name, maker, context and price) and the longest description (why a
+        // command cannot run here, SL-SPEC-011 D-17), never wider than the
+        // screen: a wide terminal shows the whole reason.
+        let light = if self.overlay.items.iter().any(|i| i.light.is_some()) {
+            2
+        } else {
+            0
+        };
         let widest = self
             .overlay
             .items
             .iter()
-            .map(|i| UnicodeWidthStr::width(i.display.as_str()))
+            .map(|i| {
+                let label = UnicodeWidthStr::width(i.display.as_str()) + light;
+                let description = i
+                    .description
+                    .as_deref()
+                    .map_or(0, |d| UnicodeWidthStr::width(d) + 1);
+                label.max(description)
+            })
             .max()
-            .unwrap_or(0)
-            + if self.overlay.items.iter().any(|i| i.light.is_some()) {
-                2
-            } else {
-                0
-            };
+            .unwrap_or(0);
         let popup_width = u16::try_from(widest + 3)
             .unwrap_or(u16::MAX)
             .max(52)

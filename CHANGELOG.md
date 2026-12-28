@@ -88,6 +88,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- The command menu is as wide as its longest description, up to the screen: a wide terminal shows the whole reason a
+  command cannot run here, which a 52-column menu cut off.
 - One skill of the signed-in server that cannot be read, or that goes past the limits, no longer costs a session all the
   others. The skill is left out whole and the log says which and why.
 - `run_model` saves the copy that `output` asks for in a conversation of the sven service too, and answers its path. It was

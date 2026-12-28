@@ -34,6 +34,12 @@ struct Screen {
 
 impl Screen {
     fn start(dir: &Path, rows: u16, cols: u16) -> Self {
+        Self::start_with(dir, rows, cols, None)
+    }
+
+    /// As `start`, with `path` as the only directory programs are found in
+    /// when it is given, so what is installed on this machine decides nothing.
+    fn start_with(dir: &Path, rows: u16, cols: u16, path: Option<&Path>) -> Self {
         let pair = native_pty_system()
             .openpty(PtySize {
                 rows,
@@ -47,6 +53,9 @@ impl Screen {
         command.env("HOME", dir);
         command.env("XDG_RUNTIME_DIR", dir);
         command.env("TERM", "xterm-256color");
+        if let Some(path) = path {
+            command.env("PATH", path);
+        }
         command.env(
             "SVEN_MOCK_RESPONSES",
             concat!(
@@ -149,6 +158,17 @@ impl Screen {
     }
 }
 
+/// A test that ends without `/quit`, or fails, stops its sven: nothing it
+/// started outlives it.
+impl Drop for Screen {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
 const ESC: &[u8] = b"\x1b";
 const F6: &[u8] = b"\x1b[17~";
 const F7: &[u8] = b"\x1b[18~";
@@ -208,4 +228,29 @@ fn a_person_works_in_the_terminal_from_start_to_quit() {
             s.parser.process(&bytes);
         }
     }
+}
+
+/// SL-SPEC-011 VER-7: the command menu in a narrow and in a wide terminal. A
+/// built-in command is offered by its path in 50 columns; in 200 columns a
+/// command whose program is missing here is offered with why it cannot run.
+#[test]
+fn the_command_menu_is_offered_in_a_narrow_and_a_wide_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let no_programs = tempfile::tempdir().unwrap();
+    let mut s = Screen::start_with(dir.path(), 24, 50, Some(no_programs.path()));
+    s.wait_for("mock");
+
+    s.send(b"/rev");
+    s.wait_for("/review");
+
+    // The menu closes, and the line is emptied before the next command.
+    s.send(ESC);
+    s.wait_until_gone("/review");
+    s.send(&[0x7f; 12]);
+    s.resize(40, 200);
+    s.send(b"/zephyr/b");
+    s.wait_for("/zephyr/build");
+    // The whole reason, which a narrow popup used to cut short.
+    s.wait_for("not here:");
+    s.wait_for("west");
 }
