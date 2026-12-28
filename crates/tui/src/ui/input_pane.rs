@@ -24,21 +24,31 @@ use crate::theme::{open_pane_block, open_pane_block_resizing, BAR_AGENT, BG, TEX
 // ── InputAttachment ───────────────────────────────────────────────────────────
 
 /// What an attachment is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttachmentKind {
     /// An image file the person pasted the path of.
     Image,
     /// Text too long to send as the message's own ([`MAX_MESSAGE_BYTES`](sven_vocab::message::MAX_MESSAGE_BYTES)),
     /// kept in a file of its own: its size in bytes.
     Text { bytes: usize },
+    /// An item of the service the person is signed in to (SL-SPEC-012
+    /// ATT-4): its reference (`entity:<id>`, `conversation:<id>`, ...). Its
+    /// content is read when the message is sent (ATT-5).
+    Reference { reference: String },
+    /// A reference whose content was read for the message, kept at the path:
+    /// the message names the reference and the file, never the content.
+    Fetched { reference: String, bytes: usize },
 }
 
-/// A file attached to the current message: an image pasted by path, or text
-/// too long for the message itself. The agent receives the path.
+/// What goes with the current message: an image pasted by path, text too
+/// long for the message itself, or an item of the service. The agent
+/// receives the path, or the reference and the path its content was read to.
 #[derive(Debug, Clone)]
 pub struct InputAttachment {
     pub path: PathBuf,
     pub kind: AttachmentKind,
+    /// What the pill shows for an item of the service: its title.
+    pub title: Option<String>,
 }
 
 impl InputAttachment {
@@ -47,6 +57,7 @@ impl InputAttachment {
         Self {
             path,
             kind: AttachmentKind::Image,
+            title: None,
         }
     }
 
@@ -55,42 +66,93 @@ impl InputAttachment {
         Self {
             path,
             kind: AttachmentKind::Text { bytes },
+            title: None,
         }
     }
 
-    /// Short display name (just the file name, not the full path).
+    /// An item of the service, titled `title`, by its reference.
+    pub fn reference(title: impl Into<String>, reference: impl Into<String>) -> Self {
+        Self {
+            path: PathBuf::new(),
+            kind: AttachmentKind::Reference {
+                reference: reference.into(),
+            },
+            title: Some(title.into()),
+        }
+    }
+
+    /// The reference of an item of the service, read or not.
+    pub fn service_reference(&self) -> Option<&str> {
+        match &self.kind {
+            AttachmentKind::Reference { reference } | AttachmentKind::Fetched { reference, .. } => {
+                Some(reference)
+            }
+            _ => None,
+        }
+    }
+
+    /// This item of the service, its content of `bytes` bytes kept at `path`.
+    #[must_use]
+    pub fn fetched(self, path: PathBuf, bytes: usize) -> Self {
+        let reference = self.service_reference().unwrap_or_default().to_string();
+        Self {
+            path,
+            kind: AttachmentKind::Fetched { reference, bytes },
+            title: self.title,
+        }
+    }
+
+    /// Short display name: the item's title, or the file name.
     pub fn display_name(&self) -> &str {
-        self.path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("(file)")
+        self.title.as_deref().unwrap_or_else(|| {
+            self.path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("(file)")
+        })
     }
 
     /// Icon/prefix character for display.
     pub fn icon(&self, ascii: bool) -> &'static str {
-        match (self.kind, ascii) {
+        match (&self.kind, ascii) {
             (AttachmentKind::Image, true) => "[img] ",
             (AttachmentKind::Image, false) => "🖼  ",
             (AttachmentKind::Text { .. }, true) => "[txt] ",
             (AttachmentKind::Text { .. }, false) => "📄 ",
+            (AttachmentKind::Reference { .. } | AttachmentKind::Fetched { .. }, true) => "[ref] ",
+            (AttachmentKind::Reference { .. } | AttachmentKind::Fetched { .. }, false) => "🔗 ",
         }
     }
 
     /// Text injected into the submitted message (the agent receives the path).
     pub fn to_message_text(&self) -> String {
-        match self.kind {
+        match &self.kind {
             AttachmentKind::Image => format!("[Image: {}]", self.path.display()),
             AttachmentKind::Text { bytes } => format!(
                 "[Pasted text, {} KB, in {}: read it in full before acting on it]",
                 bytes.div_ceil(1024),
                 self.path.display()
             ),
+            AttachmentKind::Reference { reference } => {
+                format!("[Attached: {} ({reference})]", self.display_name())
+            }
+            AttachmentKind::Fetched { reference, bytes } => format!(
+                "[Attached: {} ({reference}), {} KB, in {}: read it in full before acting on it]",
+                self.display_name(),
+                bytes.div_ceil(1024),
+                self.path.display()
+            ),
         }
     }
 
-    /// Full path as a string for display in a compact form.
+    /// What the pill shows in full: the path, or an item's reference.
     pub fn full_path(&self) -> String {
-        self.path.display().to_string()
+        match &self.kind {
+            AttachmentKind::Reference { reference } => {
+                format!("{} ({reference})", self.display_name())
+            }
+            _ => self.path.display().to_string(),
+        }
     }
 }
 

@@ -256,6 +256,16 @@ or `/attach`, or `@` at the start of a word) opens the attachment picker: "This 
 sven started in that match what you type, and "Browse…" opens the file dialog.
 After `@`, the name of what you choose takes the `@`'s place in your sentence;
 `Esc` leaves what you typed.
+Signed in (`sven auth login`), the picker also lists what the server you
+signed in to offers for what you type, each kind under its heading (your
+knowledge, your files, your conversations: what its own web input box
+offers); it asks again as you type. Without a sign-in it says what a sign-in
+adds. A chosen item shows above the input box with its title; `Backspace` at
+the start of the input takes off the last one. When you send, sven reads each
+item's content from the server into a file under `sven/pastes/attached/` and
+the message names the item and that file, so a local model can read it too;
+an item that cannot be read stops the send, says why, and keeps your text and
+the items.
 The dialog lists a folder, folders first; the arrows move, `Enter` or a click
 on the highlighted entry opens a folder or chooses a file, `Backspace` on an
 empty name line goes up, `~` goes home, `Tab` completes, `Alt+.` shows hidden

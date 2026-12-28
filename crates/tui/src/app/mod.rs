@@ -9,6 +9,9 @@ pub(crate) mod agent_events;
 #[cfg(test)]
 mod agents_tests;
 pub(crate) mod attach_picker;
+pub mod attach_service;
+#[cfg(test)]
+mod attach_service_tests;
 #[cfg(test)]
 mod attach_tests;
 #[cfg(test)]
@@ -171,6 +174,9 @@ pub struct AppOptions {
     /// What the status bar says of the record: `recorded` (on the server
     /// signed in to) or `local`; none says nothing (SL-SPEC-004 SEC-3).
     pub record: Option<String>,
+    /// The service sven is signed in to, as the attachment picker asks it;
+    /// none when it is not signed in (SL-SPEC-012 ATT-2).
+    pub attach_service: Option<crate::app::attach_service::SharedAttachService>,
 }
 
 /// A block of text for the pager, with an address the person can copy with
@@ -240,6 +246,8 @@ pub struct App {
     pub(crate) record: Option<String>,
     /// See [`AppOptions::presence_activity`].
     pub(crate) presence_activity: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// See [`AppOptions::attach_service`].
+    pub(crate) attach_service: Option<crate::app::attach_service::SharedAttachService>,
     pub(crate) session: crate::state::SessionState,
     pub(crate) command_registry: Arc<CommandRegistry>,
     pub(crate) completion_manager: CompletionManager,

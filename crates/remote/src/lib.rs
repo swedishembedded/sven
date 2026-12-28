@@ -30,6 +30,7 @@
 
 pub mod approvals;
 pub mod attach;
+pub mod attach_items;
 pub mod client;
 pub mod console;
 pub mod container;

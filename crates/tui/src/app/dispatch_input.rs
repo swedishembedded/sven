@@ -55,6 +55,9 @@ impl App {
                     let prev = prev_char_boundary(&self.input.buffer, self.input.cursor);
                     self.input.buffer.remove(prev);
                     self.input.cursor = prev;
+                } else {
+                    // At the start of the input it takes off the last pill (ATT-4).
+                    self.input.attachments.pop();
                 }
                 if self.should_show_completion() {
                     self.update_completion_overlay();

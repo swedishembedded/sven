@@ -28,7 +28,7 @@ mod versions;
 
 pub use diagnostics::ConversationReports;
 pub use discovery::{discover, normalize_server};
-pub(crate) use discovery::{discover_once, ensure_on_server, http, Discovery};
+pub(crate) use discovery::{discover_once, ensure_on_server, http, same_origin, Discovery};
 pub use errors::{
     admission_refusal, AdmissionRefusal, Busy, ConversationNotFound, ConversationsUnavailable,
     Disconnected, EnvironmentTaken, ServerRefused, TokenRefused, UnreadableCommand,

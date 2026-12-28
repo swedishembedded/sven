@@ -178,7 +178,11 @@ impl Screen {
                 assert!(status.success(), "sven quits cleanly: {status:?}");
                 break;
             }
-            assert!(Instant::now() < deadline, "sven did not quit:\n{}", self.text());
+            assert!(
+                Instant::now() < deadline,
+                "sven did not quit:\n{}",
+                self.text()
+            );
             if let Ok(bytes) = self.output.recv_timeout(Duration::from_millis(200)) {
                 self.parser.process(&bytes);
             }
@@ -349,7 +353,8 @@ fn the_window_commands_work_and_the_next_start_restores_them() {
     let mut s = Screen::start_args(dir.path(), 40, 120, &["hello"]);
     s.wait_for("hello from sven mock agent");
     assert!(
-        !s.text().contains("Directory listing completed successfully."),
+        !s.text()
+            .contains("Directory listing completed successfully."),
         "the earlier conversation is not the one shown:\n{}",
         s.text()
     );
@@ -380,4 +385,3 @@ fn the_command_menu_is_offered_in_a_narrow_and_a_wide_terminal() {
     s.wait_for("not here:");
     s.wait_for("west");
 }
-

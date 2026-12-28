@@ -200,6 +200,11 @@ pub struct RemoteDiscovery {
     /// endpoint. Absent on a server whose MCP endpoint takes the host's own.
     #[serde(default)]
     pub mcp_token_url: Option<String>,
+    /// The base of `choices` and `content`: what a person can attach to a
+    /// message from the server, and the content of a chosen item, reached
+    /// with the same token. Absent on a server that offers none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach_url: Option<String>,
     /// The oldest sven the server accepts (SL-SPEC-011 UPD-1). A host
     /// older than it refuses to connect and says how to update.
     #[serde(default, skip_serializing_if = "Option::is_none")]

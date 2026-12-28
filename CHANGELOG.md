@@ -11,6 +11,14 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- The terminal's attachment picker lists what the signed-in server offers for what is typed (knowledge, files,
+  conversations: the server's `choices` at the `attach_url` its discovery document names), asked again for each
+  character, the newest answer only shown; signed out, it says what a sign-in adds. A chosen item is a pill;
+  `Backspace` at the start of the input takes it off. When the message is sent, each item's content is read into
+  `sven/pastes/attached/` and the message names the item and the file, never the content; an item that cannot be read
+  stops the send with the reason and keeps the draft and the pills (SL-SPEC-012 ATT-2 to ATT-5). The key is never sent
+  past the server's own origin.
+
 - A served model has two more facts, read from the server's model list where it gives them and stated by a driver:
   strict tool schemas and structured output (`schema`, `json`, `none`), each kept apart from "not reported". A tool that
   asks (`ToolSchema::strict`) is sent with `strict: true` only for a model whose fact is yes and a schema in the strict

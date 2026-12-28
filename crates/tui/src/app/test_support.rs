@@ -32,6 +32,7 @@ impl App {
             agent_task: None,
             launch: Default::default(),
             presence_activity: None,
+            attach_service: None,
             no_color: false,
             in_tmux: false,
             windows: None,

@@ -53,6 +53,9 @@ pub(crate) struct UiState {
     pub file_folders: std::collections::HashMap<&'static str, std::path::PathBuf>,
     /// The listings the file dialog asked for so far.
     pub file_requests: u64,
+    /// The generation of the reading of a message's items of the service,
+    /// while it runs; the message is sent when it ends (ATT-5).
+    pub reading_references: Option<u64>,
     /// The open attachment picker (ATT-1).
     pub attach: Option<crate::app::attach_picker::AttachPicker>,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
@@ -89,6 +92,7 @@ impl UiState {
             files: None,
             file_folders: std::collections::HashMap::new(),
             file_requests: 0,
+            reading_references: None,
             attach: None,
             toasts: Vec::new(),
             peers: Vec::new(),

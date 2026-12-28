@@ -9,6 +9,8 @@ pub(crate) mod agent;
 pub(crate) mod agent_dispatch;
 #[cfg(unix)]
 pub(crate) mod attach;
+#[cfg(feature = "network")]
+pub(crate) mod attach_items;
 pub(crate) mod auth;
 #[cfg(feature = "network")]
 pub(crate) mod auth_json;

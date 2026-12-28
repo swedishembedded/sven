@@ -9,8 +9,12 @@
 //! The attachment picker (SL-SPEC-012 ATT-1 to ATT-4): what can go with the
 //! message, under headings. "This computer" lists the files of the folder
 //! sven started in that match what is typed, after "Browse…", which opens the
-//! file dialog. A worker reads the folder; the picker takes every key while
-//! it is open, through the key map's `files` scope.
+//! file dialog. Signed in, the service's choices follow, each kind under its
+//! heading, asked again for each character typed with the newest answer
+//! only shown (ATT-3); a chosen one is attached as a reference, whose content
+//! is read when the message is sent (`attach_service.rs`). A worker reads the
+//! folder; the picker takes every key while it is open, through the key
+//! map's `files` scope.
 
 use ratatui::{
     buffer::Buffer,
@@ -29,6 +33,10 @@ use crate::windows::files::Listing;
 /// How many files of this computer the picker lists.
 const LOCAL_ROWS: usize = 8;
 
+/// What the picker says in place of the service's choices without a sign-in.
+pub(crate) const SIGN_IN_ADDS: &str =
+    "Sign in (sven auth login) to attach your knowledge, files and conversations";
+
 /// An open picker: what is typed, the start folder's files, the highlight.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AttachPicker {
@@ -40,21 +48,32 @@ pub(crate) struct AttachPicker {
     /// Opened by `@` at this byte of the input box: what is typed after it
     /// is the filter, and the choice's name takes the `@`'s place.
     pub at: Option<usize>,
+    /// Whether sven is signed in to a service whose choices the picker asks.
+    pub signed_in: bool,
+    /// The service's newest answer: its choices, or what went wrong.
+    pub service: Option<Result<crate::app::attach_service::ServiceChoices, String>>,
+    /// The generation of the service's answer it waits for.
+    pub service_waiting: u64,
 }
 
 /// One row of the picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PickRow {
-    Heading(&'static str),
+    Heading(String),
     Browse,
     /// A file of this computer, by its name in the start folder.
     File(String),
+    /// The service's choice of this index in its newest answer.
+    Service(usize),
+    /// A line to read, not to choose: what a sign-in adds, or the service's
+    /// error.
+    Notice(String),
 }
 
 impl AttachPicker {
     /// The rows: each heading, then its choices that match what is typed.
     pub(crate) fn rows(&self) -> Vec<PickRow> {
-        let mut rows = vec![PickRow::Heading("This computer"), PickRow::Browse];
+        let mut rows = vec![PickRow::Heading("This computer".into()), PickRow::Browse];
         if let Listing::Read(entries) = &self.local {
             let typed = self.typed.to_lowercase();
             let mut files: Vec<&str> = entries
@@ -71,7 +90,38 @@ impl AttachPicker {
                     .map(|n| PickRow::File(n.to_string())),
             );
         }
+        match (&self.service, self.signed_in) {
+            (_, false) => rows.push(PickRow::Notice(SIGN_IN_ADDS.into())),
+            (Some(Err(said)), true) => rows.push(PickRow::Notice(said.clone())),
+            (Some(Ok(found)), true) => {
+                let mut heading: Option<&str> = None;
+                for (index, choice) in found.choices.iter().enumerate() {
+                    if heading != Some(choice.group.as_str()) {
+                        heading = Some(choice.group.as_str());
+                        rows.push(PickRow::Heading(choice.group.clone()));
+                    }
+                    rows.push(PickRow::Service(index));
+                }
+                if found.knowledge_away {
+                    rows.push(PickRow::Notice(
+                        "Knowledge does not answer at the moment".into(),
+                    ));
+                }
+            }
+            (None, true) => {}
+        }
         rows
+    }
+
+    /// The service's choice of `index` in its newest answer.
+    pub(crate) fn service_choice(
+        &self,
+        index: usize,
+    ) -> Option<&crate::app::attach_service::ServiceChoice> {
+        match &self.service {
+            Some(Ok(found)) => found.choices.get(index),
+            _ => None,
+        }
     }
 
     /// Moves the highlight to the next choice down, or up, past headings.
@@ -80,7 +130,7 @@ impl AttachPicker {
         let choices: Vec<usize> = rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| !matches!(r, PickRow::Heading(_)))
+            .filter(|(_, r)| !matches!(r, PickRow::Heading(_) | PickRow::Notice(_)))
             .map(|(i, _)| i)
             .collect();
         let at = choices
@@ -108,7 +158,11 @@ impl App {
             selected: 1,
             waiting: generation,
             at: None,
+            signed_in: self.attach_service.is_some(),
+            service: None,
+            service_waiting: 0,
         });
+        self.ask_service_choices();
         let dir = self.workdir.clone();
         self.background.spawn(move || {
             let listing = crate::app::file_dialog::read_folder(&dir);
@@ -118,6 +172,40 @@ impl App {
                 listing,
             }
         });
+    }
+
+    /// Asks the service for the choices of the picker's text, off the
+    /// drawing task; only the newest answer is shown (ATT-3, RSP-3).
+    fn ask_service_choices(&mut self) {
+        let Some(service) = self.attach_service.clone() else {
+            return;
+        };
+        self.ui.file_requests += 1;
+        let generation = self.ui.file_requests;
+        let Some(picker) = self.ui.attach.as_mut() else {
+            return;
+        };
+        picker.service_waiting = generation;
+        let typed = picker.typed.clone();
+        self.background.spawn_async(async move {
+            Answer::ServiceChoices {
+                generation,
+                answer: service.choices(typed).await,
+            }
+        });
+    }
+
+    /// The service's choices came for the picker.
+    pub(crate) fn picker_service_listed(
+        &mut self,
+        generation: u64,
+        answer: Result<crate::app::attach_service::ServiceChoices, String>,
+    ) {
+        if let Some(picker) = self.ui.attach.as_mut() {
+            if picker.service_waiting == generation {
+                picker.service = Some(answer);
+            }
+        }
     }
 
     /// The start folder's files came for the picker.
@@ -151,10 +239,12 @@ impl App {
             Action::InputBackspace => {
                 picker.typed.pop();
                 picker.selected = 1;
+                self.ask_service_choices();
             }
             Action::InputChar(c) => {
                 picker.typed.push(c);
                 picker.selected = 1;
+                self.ask_service_choices();
             }
             Action::ModalConfirm => {
                 let row = picker.rows().get(picker.selected).cloned();
@@ -170,6 +260,10 @@ impl App {
                     _ => 0,
                 };
                 let at = picker.at;
+                let service = match &row {
+                    Some(PickRow::Service(index)) => picker.service_choice(*index).cloned(),
+                    _ => None,
+                };
                 self.ui.attach = None;
                 match row {
                     Some(PickRow::Browse) => {
@@ -185,6 +279,27 @@ impl App {
                         }
                         let path = self.workdir.join(name);
                         self.attach_path(path, bytes);
+                    }
+                    Some(PickRow::Service(_)) => {
+                        if let Some(choice) = service {
+                            if let Some(at) = at {
+                                let said = choice
+                                    .title
+                                    .split_whitespace()
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                self.input
+                                    .buffer
+                                    .replace_range(at..=at, &format!("{said} "));
+                                self.input.cursor = at + said.len() + 1;
+                            }
+                            self.input.attachments.push(
+                                crate::ui::input_pane::InputAttachment::reference(
+                                    choice.title,
+                                    choice.reference,
+                                ),
+                            );
+                        }
                     }
                     _ => {}
                 }
@@ -232,12 +347,23 @@ impl App {
                 break;
             }
             let (words, style) = match row {
-                PickRow::Heading(h) => (
-                    (*h).to_string(),
-                    Style::default().add_modifier(Modifier::DIM),
-                ),
+                PickRow::Heading(h) => (h.clone(), Style::default().add_modifier(Modifier::DIM)),
                 PickRow::Browse => ("  Browse…".to_string(), Style::default()),
                 PickRow::File(n) => (format!("  {n}"), Style::default()),
+                PickRow::Service(index) => (
+                    picker.service_choice(*index).map_or_else(String::new, |c| {
+                        if c.detail.is_empty() {
+                            format!("  {}", c.title)
+                        } else {
+                            format!("  {} · {}", c.title, c.detail)
+                        }
+                    }),
+                    Style::default(),
+                ),
+                PickRow::Notice(said) => (
+                    format!("  {said}"),
+                    Style::default().add_modifier(Modifier::DIM),
+                ),
             };
             let style = if i == picker.selected {
                 style.add_modifier(Modifier::REVERSED)

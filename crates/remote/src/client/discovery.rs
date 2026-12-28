@@ -73,6 +73,7 @@ pub(crate) fn ensure_on_server(
             .as_deref()
             .map(|url| ("mcp_token_url", url)),
     )
+    .chain(found.attach_url.as_deref().map(|url| ("attach_url", url)))
     .chain(also.iter().copied());
     for (what, url) in named {
         anyhow::ensure!(

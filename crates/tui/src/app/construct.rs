@@ -182,6 +182,7 @@ impl App {
             launch: opts.launch,
             record: opts.record,
             presence_activity: opts.presence_activity,
+            attach_service: opts.attach_service,
             no_color: opts.no_color,
             in_tmux: opts.in_tmux,
             #[cfg(test)]

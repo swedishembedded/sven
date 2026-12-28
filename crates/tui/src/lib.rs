@@ -31,6 +31,9 @@ mod width_utils;
 #[allow(dead_code)]
 mod windows;
 
+pub use app::attach_service::{
+    AttachService, ServiceChoice, ServiceChoices, ServiceContent, SharedAttachService,
+};
 pub use app::restore::WindowsStart;
 pub use app::window_state::{WindowState, WindowStore};
 pub use app::{AgentTask, App, AppOptions, ModelDirective, QueuedMessage};

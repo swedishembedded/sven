@@ -318,6 +318,7 @@ pub(crate) async fn run_tui(
         agent_task,
         launch,
         presence_activity: None,
+        attach_service: None,
         // no-color.org: present and not empty turns colour off.
         no_color: std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
         // A copy passes through tmux to the terminal only in tmux's form.
@@ -342,6 +343,12 @@ pub(crate) async fn run_tui(
     let presence = sven_remote::presence::start_signed_in(sven_control::presence::ClientKind::of(
         sven_control::presence::Surface::Tui,
     ));
+    // The picker offers the signed-in server's items (SL-SPEC-012 ATT-2).
+    #[cfg(feature = "network")]
+    let opts = AppOptions {
+        attach_service: super::attach_items::signed_in(),
+        ..opts
+    };
     #[cfg(feature = "network")]
     let opts = AppOptions {
         presence_activity: presence

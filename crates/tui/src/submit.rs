@@ -109,6 +109,10 @@ impl App {
     /// Sends what the input box holds (Enter, or a completed slash command):
     /// its attachments' lines and the typed text, which goes into history.
     pub(crate) async fn submit_the_box(&mut self) -> bool {
+        // Items of the service are read first; the message goes when they are (ATT-5).
+        if self.read_references_first() {
+            return false;
+        }
         let pastes = crate::app::input_state::pastes_dir();
         match self.input.take_message(&pastes) {
             Ok(Some((full, typed))) => {

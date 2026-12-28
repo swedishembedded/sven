@@ -52,6 +52,18 @@ pub(crate) enum Answer {
         path: String,
         sha256: Option<String>,
     },
+    /// The service's choices for the picker's text (ATT-3).
+    ServiceChoices {
+        generation: u64,
+        answer: Result<crate::app::attach_service::ServiceChoices, String>,
+    },
+    /// The items of a message read for it, each as the file it was kept in
+    /// with its size, in the order of the message's pills; or why one could
+    /// not be read (ATT-5).
+    Read {
+        generation: u64,
+        answer: Result<Vec<(std::path::PathBuf, usize)>, String>,
+    },
 }
 
 /// The channel the workers answer on, and what the drawing task expects.
@@ -106,6 +118,19 @@ impl Background {
     #[cfg(test)]
     pub(crate) fn load_with(&mut self, loader: Loader) {
         self.loader = loader;
+    }
+
+    /// Runs `work`, a request to a service, on the runtime and sends its
+    /// answer back, as [`Self::spawn`] does for blocking work.
+    pub(crate) fn spawn_async(
+        &mut self,
+        work: impl std::future::Future<Output = Answer> + Send + 'static,
+    ) {
+        self.outstanding += 1;
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let _ = tx.send(work.await);
+        });
     }
 
     /// Runs `work` on a blocking worker and sends its answer back.
@@ -346,6 +371,12 @@ impl App {
                 listing,
             } => self.folder_listed(generation, &dir, listing),
             Answer::Written(said) => self.written(said),
+            Answer::ServiceChoices { generation, answer } => {
+                self.picker_service_listed(generation, answer)
+            }
+            Answer::Read { generation, answer } => {
+                Box::pin(self.references_read(generation, answer)).await
+            }
             Answer::Library(outcome) => {
                 self.ui
                     .push_toast(crate::ui::toast::Toast::info(match outcome {

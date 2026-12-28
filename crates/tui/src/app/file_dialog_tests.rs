@@ -237,9 +237,10 @@ async fn the_picker_attaches_a_file_of_this_computer() {
     assert_eq!(
         rows(&app),
         [
-            PickRow::Heading("This computer"),
+            PickRow::Heading("This computer".into()),
             PickRow::Browse,
-            PickRow::File("report.txt".into())
+            PickRow::File("report.txt".into()),
+            PickRow::Notice(crate::app::attach_picker::SIGN_IN_ADDS.into()),
         ]
     );
     write(&mut app, "rep").await;
