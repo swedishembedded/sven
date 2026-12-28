@@ -372,8 +372,8 @@ it reaches only the allowed hosts; a refusal names the host.
 | Parameter | Description |
 |-----------|-------------|
 | `url` (required) | http or https URL |
-| `max_chars` | Characters of one part (default `tools.web.fetch_max_chars`, 20000; at most 100000) |
-| `offset` | First character to give, to read a long page part by part (default 0). A part that is not the last ends with `web_fetch(url=..., offset=N)`, the call that gives the next part |
+| `max_chars` | Size of one part, in bytes of the text (default `tools.web.fetch_max_chars`, 20000; at most 100000) |
+| `offset` | Byte to start at, to read a long page part by part (default 0; a part never splits a character). A part that is not the last ends with `web_fetch(url=..., offset=N)`, the call that gives the next part |
 
 ### `http_request`
 

@@ -702,6 +702,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_search_that_matched_more_skills_than_it_shows_says_so_and_how_to_see_them() {
+        let skills: Vec<SkillInfo> = (0..12)
+            .map(|n| make_skill(&format!("deploy-{n}"), "Deploy the service to staging", "body"))
+            .collect();
+        let out = make_tool(skills)
+            .execute(&ToolCall {
+                id: "s".into(),
+                name: "skill".into(),
+                args: json!({ "action": "search", "query": "deploy staging" }),
+            })
+            .await;
+        assert!(!out.is_error, "{}", out.content);
+        assert!(out.content.contains("count=\"8\" of=\"12\""), "{}", out.content);
+        assert!(
+            out.content.contains("4 more skills matched and are not shown")
+                && out.content.contains("skill(action=\"list\")"),
+            "{}",
+            out.content
+        );
+    }
+
+    #[tokio::test]
     async fn load_says_how_many_bundled_files_it_does_not_list() {
         let tmp = tempfile::tempdir().unwrap();
         let skill = skill_with_reference(&tmp);

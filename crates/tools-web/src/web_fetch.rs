@@ -73,11 +73,11 @@ impl Tool for WebFetchTool {
                 },
                 "max_chars": {
                     "type": "integer",
-                    "description": "Characters of one part (default 20000, tools.web.fetch_max_chars; at most 100000)"
+                    "description": "Size of one part (default 20000, tools.web.fetch_max_chars; at most 100000)"
                 },
                 "offset": {
                     "type": "integer",
-                    "description": "First character to give, to read a long page part by part; default 0"
+                    "description": "Where to start, as the previous part said, to read a long page part by part; default 0"
                 }
             },
             "required": ["url"],
@@ -187,15 +187,19 @@ async fn fetch_url(
 
     // The model picks both the URL and the window, so the offsets are
     // model-influenced and land mid-character on any non-ASCII page: round
-    // them down to a character boundary. Offsets count characters of the text
-    // as converted, in bytes of its UTF-8.
+    // them down to a character boundary. Offsets are bytes of the text as
+    // converted.
     let start = content.floor_char_boundary(offset.min(content.len()));
-    let end = content.floor_char_boundary(start.saturating_add(max_chars).min(content.len()));
+    let mut end = content.floor_char_boundary(start.saturating_add(max_chars).min(content.len()));
+    // A part is never empty while there is text left, whatever `max_chars`.
+    if end == start && start < content.len() {
+        end = start + content[start..].chars().next().map_or(0, char::len_utf8);
+    }
     let mut page = content[start..end].to_string();
     if end < content.len() {
         let of = if body_cut { "at least " } else { "" };
         page.push_str(&format!(
-            "\n[part of a page of {of}{} characters: {start}-{end} are shown; \
+            "\n[part of a page of {of}{} bytes: {start}-{end} are shown; \
              call web_fetch(url={url:?}, offset={end}) for the next part]",
             content.len()
         ));
@@ -308,7 +312,7 @@ mod tests {
         let first = fetch_url(&url, 0, 1000, false).await.unwrap();
         assert!(first.starts_with(&page[..1000]), "{first}");
         assert!(
-            first.contains("part of a page of 2700 characters"),
+            first.contains("part of a page of 2700 bytes"),
             "{first}"
         );
         assert!(
@@ -322,6 +326,45 @@ mod tests {
             &page[2000..],
             "the last part is the rest, with no notice"
         );
+    }
+
+    /// Offsets are in bytes and parts never split a character: on a page of
+    /// two-byte characters, parts of an odd size still walk the page to its
+    /// end, and together they are the page.
+    #[tokio::test]
+    async fn parts_of_a_page_of_multi_byte_characters_together_are_the_page() {
+        let page = "é".repeat(1500); // 3000 bytes
+        let server = Server::reply(
+            Response::new(200)
+                .header("content-type", "text/plain")
+                .body(page.clone()),
+        );
+        let url = format!("http://{}/", server.addr());
+        let mut joined = String::new();
+        let mut offset = 0;
+        let mut parts = 0;
+        loop {
+            let got = fetch_url(&url, offset, 1001, false).await.unwrap();
+            parts += 1;
+            match got.split_once("\n[part of a page") {
+                Some((text, notice)) => {
+                    joined.push_str(text);
+                    let next: usize = notice
+                        .split_once("offset=")
+                        .and_then(|(_, rest)| rest.split_once(')'))
+                        .map(|(n, _)| n.parse().unwrap())
+                        .expect("the next call");
+                    assert_eq!(next, joined.len(), "the next part starts where this ended");
+                    offset = next;
+                }
+                None => {
+                    joined.push_str(&got);
+                    break;
+                }
+            }
+        }
+        assert!(parts >= 3, "{parts}");
+        assert_eq!(joined, page);
     }
 
     /// The model chooses `max_chars`; an absurd value is clamped.

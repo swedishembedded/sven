@@ -77,7 +77,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - No tool shortens an answer without saying so and how to get the rest. A page is bigger when the model asks for it:
   `read_file` gives up to 64 KB (and a line longer than a page whole, where it gave an empty page), `find_file` a reply of
   up to 64 KB (default 100 results, where it gave 4000 characters), and each says the exact call that gives more.
-  `web_fetch` takes `offset` and ends a part with the call for the next; `http_request`, `grep`, `buf_grep`,
+  `web_fetch` takes `offset` (a byte; a part never splits a character) and ends a part with the call for the next; `http_request`, `grep`, `buf_grep`,
   `context_grep` and `search_knowledge` say how many matches or documents they left out and how to see them; a
   delegated agent's report reaches the parent whole; a sub-query input over `sub_query_max_chars` is refused with an
   error, where it was cut silently; a skill lists up to 200 bundled files and says how many more there are.
