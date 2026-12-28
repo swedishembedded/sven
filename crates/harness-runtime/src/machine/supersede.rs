@@ -32,9 +32,18 @@ use crate::state::HarnessState;
 
 impl HarnessMachine {
     /// The loop changed: end at the next step between tasks.
-    pub(super) fn on_supersede(&mut self, ctx: &mut Context) -> Reaction<HarnessState> {
+    pub(super) fn on_supersede(
+        &mut self,
+        state: HarnessState,
+        ctx: &mut Context,
+    ) -> Reaction<HarnessState> {
         let mut run = self.run_state(ctx);
         run.superseding = true;
+        // A loop at rest, Blocked or Paused, stands between tasks already
+        // and nothing is in flight (SL-SPEC-014 RER-6).
+        if matches!(state, HarnessState::Blocked | HarnessState::Paused) {
+            return self.supersede_now(&mut run, ctx);
+        }
         let waits_on_uncertain = run.awaiting == Some(Waiting::Person)
             && self.uncertain_task(&run, &run.current).is_some();
         if waits_on_uncertain {

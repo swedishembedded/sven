@@ -30,7 +30,7 @@
 
 use serde_json::Value;
 use sven_harness_spec::vars::VarAccess;
-use sven_harness_spec::{PlanPrimitive, PlanStep, StepContext};
+use sven_harness_spec::{PlanPrimitive, PlanStep, StepContext, TaskLine};
 use sven_hsm::{Context, Effect, Reaction};
 use sven_machines::machines::goal::{after_turn, Next, TurnRecord};
 use sven_vocab::goal::{
@@ -104,6 +104,13 @@ impl HarnessMachine {
         };
         let task = self.plan().task_of(&step.id).map(str::to_string);
         let item = self.item_of(run, task.as_deref());
+        if kind == PromptKind::Step {
+            if let Some(asked) =
+                self.ask_for_fields_to_read(run, step, vars, task.as_deref(), item.as_deref(), ctx)
+            {
+                return asked;
+            }
+        }
         let key = attempt_key(task.as_deref(), item.as_deref());
         if origin.as_deref().unwrap_or("task") == "task" {
             *run.attempts.entry(key.clone()).or_insert(0) += 1;
@@ -124,6 +131,7 @@ impl HarnessMachine {
             text: String::new(),
             acted: false,
             stop: String::new(),
+            before_step: false,
             fields: Vec::new(),
         };
         let mut schema = None;
@@ -194,6 +202,73 @@ impl HarnessMachine {
         };
         let role = role.clone();
         self.send_turn(run, turn, body, schema, (decoding, role), step, ctx)
+    }
+
+    /// A step about to read a field that has no value asks for it first, in
+    /// one constrained fill turn, once for each time the step begins (FLD-6);
+    /// a field still without a value then blocks the step ("needs a value for
+    /// <field>"). `None` when every field the step reads has its value.
+    fn ask_for_fields_to_read(
+        &mut self,
+        run: &mut HarnessRunState,
+        step: &PlanStep,
+        vars: &std::collections::BTreeMap<String, VarAccess>,
+        task: Option<&str>,
+        item: Option<&str>,
+        ctx: &mut Context,
+    ) -> Option<Reaction<HarnessState>> {
+        let missing: Vec<String> = vars
+            .iter()
+            .filter(|(name, access)| **access == VarAccess::Read && !field_is_set(run, name))
+            .map(|(name, _)| name.clone())
+            .collect();
+        let asked = format!("fld6:{}:{}", step.id, item.unwrap_or(""));
+        if missing.is_empty() || run.facts.contains_key(&asked) {
+            return None;
+        }
+        run.facts.insert(asked, Value::Bool(true));
+        let described = missing
+            .iter()
+            .map(|name| {
+                let description = self
+                    .plan()
+                    .variables
+                    .get(name)
+                    .and_then(|v| v.description.clone())
+                    .unwrap_or_default();
+                format!("- `{name}`: {description}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let key = attempt_key(task, item);
+        let turn = ConversationTurn {
+            step: step.id.clone(),
+            kind: PromptKind::Fill,
+            attempt: run.attempts.get(&key).copied().unwrap_or(0) + 1,
+            turn: 0,
+            policy: None,
+            asks: 0,
+            text: String::new(),
+            acted: false,
+            stop: String::new(),
+            before_step: true,
+            fields: missing.clone(),
+        };
+        let schema = self.fill_schema(&missing);
+        Some(self.send_turn(
+            run,
+            turn,
+            format!(
+                "The next step reads fields that have no value yet:\n{described}\nFind each \
+                 value in the conversation, the files or the services. If you cannot find a \
+                 value, say so and name the field.\n\nAnswer with one JSON object that fits \
+                 this schema: {schema}"
+            ),
+            Some((schema, "fill")),
+            (sven_vocab::TurnDecoding::default(), None),
+            step,
+            ctx,
+        ))
     }
 
     /// The step's turn budget: the goal policy's default.
@@ -279,24 +354,62 @@ impl HarnessMachine {
         }
     }
 
-    /// The header of every loop prompt: where the loop is (AWR-1 is richer;
-    /// the loop tool's work package adds the rest).
+    /// The header of every loop prompt (AWR-1), at most 12 lines: the loop's
+    /// name, "step n of m", the step's title, for an item "item k of j" and
+    /// its id, the `done` text, and the titles of the step before and the two
+    /// after. It is part of the prompt entry, so it is in the record once.
     fn header(&self, run: &HarnessRunState, task: Option<&str>, item: Option<&str>) -> String {
-        let mut line = format!("[Loop `{}`", self.plan().name);
-        if let Some(task) = task {
-            line.push_str(&format!(": step `{task}`"));
+        let plan = self.plan();
+        let lines = &plan.task_lines;
+        let own = task.and_then(|t| lines.iter().find(|l| l.name == t));
+        let top: Vec<&TaskLine> = lines.iter().filter(|l| l.parent.is_none()).collect();
+        let at = own.and_then(|own| {
+            let owner = own.parent.as_deref().unwrap_or(&own.name);
+            top.iter().position(|l| l.name == owner)
+        });
+        let mut head = format!("[Loop `{}`]", plan.name);
+        if let Some(at) = at {
+            head.push_str(&format!(" step {} of {}", at + 1, top.len()));
+            head.push_str(&format!(": {}", top[at].title));
+        } else if let Some(task) = task {
+            head.push_str(&format!(" step `{task}`"));
         }
-        if let Some(item) = item {
-            let at = run
-                .facts
-                .get("item_index")
-                .and_then(Value::as_u64)
-                .map(|i| format!(", item {}", i + 1))
-                .unwrap_or_default();
-            line.push_str(&format!("{at}: `{item}`"));
+        let mut out = vec![head];
+        if let (Some(item), Some(index)) =
+            (item, run.facts.get("item_index").and_then(Value::as_u64))
+        {
+            let total = run
+                .iterations
+                .values()
+                .find(|state| state.active.is_some())
+                .map(|state| state.items.len());
+            out.push(match total {
+                Some(total) => format!("item {} of {total}: `{item}`", index + 1),
+                None => format!("item {}: `{item}`", index + 1),
+            });
         }
-        line.push(']');
-        line
+        if let Some(own) = own.filter(|own| own.parent.is_some()) {
+            out.push(format!("part: {}", own.title));
+        }
+        if let Some(done) = own.and_then(|own| own.done.as_deref()) {
+            out.push(format!("done: {}", done.trim().replace('\n', " ")));
+        }
+        if let Some(at) = at {
+            if at > 0 {
+                out.push(format!("before: {}", top[at - 1].title));
+            }
+            let next: Vec<&str> = top
+                .iter()
+                .skip(at + 1)
+                .take(2)
+                .map(|l| l.title.as_str())
+                .collect();
+            if !next.is_empty() {
+                out.push(format!("next: {}", next.join("; ")));
+            }
+        }
+        out.truncate(12);
+        out.join("\n")
     }
 
     // ── the end of a turn ───────────────────────────────────────────────

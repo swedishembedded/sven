@@ -45,6 +45,10 @@ pub struct ConversationTurn {
     /// How the working turn stopped.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub stop: String,
+    /// The fill turn comes before the step's own prompt (a step about to read
+    /// a field that has no value, FLD-6): the step begins when it ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub before_step: bool,
     /// The fields a fill turn asked for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<String>,

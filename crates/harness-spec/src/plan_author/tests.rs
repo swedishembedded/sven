@@ -2,11 +2,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 
 use super::*;
+use crate::plan_template::{loop_yaml, template_of};
 
 const PLAN: &str = r#"
 name: refactor
@@ -283,4 +284,99 @@ fn protection_follows_who_wrote_each_step_last() {
         sets(&["test"]),
         "a command step is protected whoever wrote it"
     );
+}
+
+const SPECIFIC: &str = r#"
+name: specific
+inputs:
+  instruction: { type: string, description: "What to do to each file" }
+  count: { type: number, description: "How many" }
+workflow:
+  - name: work
+    task: "Move the parser state into ParseCtx for every file."
+  - name: test
+    command: "cargo test"
+"#;
+
+fn filled() -> BTreeMap<String, serde_json::Value> {
+    BTreeMap::from([(
+        "instruction".to_string(),
+        json!("Move the parser state into ParseCtx"),
+    )])
+}
+
+/// Spec SAV-6: a filled plan copies to one document that compiles, with each
+/// value written as its input's value and the others declared as before.
+#[test]
+fn a_filled_plan_copies_as_a_document_that_compiles_with_the_values_as_its_inputs() {
+    let bundle = compose(SPECIFIC).unwrap_or_else(|p| panic!("{}", describe(&p)));
+    let fills = BTreeMap::from([
+        ("instruction".to_string(), json!("use ParseCtx")),
+        ("count".to_string(), json!(3)),
+    ]);
+    let text = loop_yaml(&bundle, &fills).unwrap_or_else(|p| panic!("{}", describe(&p)));
+    let copy = HarnessBundle {
+        document: text.clone(),
+        ..HarnessBundle::default()
+    };
+    let plan = copy.compile().expect("the copy compiles").plan;
+    let inputs = plan.inputs.expect("inputs");
+    assert_eq!(inputs["instruction"].default, Some(json!("use ParseCtx")));
+    assert_eq!(inputs["count"].default, Some(json!(3)));
+    // An unfilled field stays a declared input.
+    let half = loop_yaml(&bundle, &BTreeMap::from([("count".to_string(), json!(3))])).unwrap();
+    let plan = HarnessBundle {
+        document: half,
+        ..HarnessBundle::default()
+    }
+    .compile()
+    .unwrap()
+    .plan;
+    assert_eq!(plan.inputs.unwrap()["instruction"].default, None);
+    // A value its input refuses is a problem, not a copy.
+    let bad = loop_yaml(
+        &bundle,
+        &BTreeMap::from([("count".to_string(), json!("many"))]),
+    );
+    assert!(bad.is_err());
+}
+
+/// Spec SAV-7: a leftover literal is refused, named with its step; with
+/// nothing left the template keeps no value; the person can keep a literal.
+#[test]
+fn a_template_refuses_a_leftover_literal_names_it_and_drops_every_filled_value() {
+    let bundle = compose(SPECIFIC).unwrap();
+    let problems = template_of(&bundle, &filled(), false).unwrap_err();
+    let text = describe(&problems);
+    assert!(
+        text.contains("step `work`") && text.contains("Move the parser state into ParseCtx"),
+        "{text}"
+    );
+    assert!(text.contains("instruction"), "names the field: {text}");
+    // Kept on purpose.
+    assert!(template_of(&bundle, &filled(), true).is_ok());
+    // Generic: the prompt names the input, so the template saves with no value.
+    let generic = edited(
+        &bundle,
+        &[json!({"op": "change", "step": "work",
+                 "with": "task: \"Do this for every file: {{ inputs.instruction }}\""})],
+    );
+    let mut fills = filled();
+    fills.insert("count".into(), json!(7));
+    let template =
+        template_of(&generic, &fills, false).unwrap_or_else(|p| panic!("{}", describe(&p)));
+    assert!(
+        !template.document.contains("ParseCtx"),
+        "{}",
+        template.document
+    );
+    assert!(template.compile().is_ok());
+    // A default that came from a fill goes; a declared one stays.
+    let with_defaults = loop_yaml(&generic, &fills).unwrap();
+    let reopened = HarnessBundle {
+        document: with_defaults,
+        ..HarnessBundle::default()
+    };
+    let again = template_of(&reopened, &fills, false).unwrap();
+    assert!(!again.document.contains("ParseCtx") && !again.document.contains("default: 7"));
 }

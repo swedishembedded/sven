@@ -29,7 +29,7 @@ use sven_vocab::Resolution;
 
 /// The plan of SL-SPEC-014 section 8.2: list the files, check for missed
 /// ones, then for each file refactor, test, commit; last, the integration.
-const PLAN: &str = r#"
+pub(crate) const PLAN: &str = r#"
 api_version: "2"
 name: refactor-each-file
 agent: { context: conversation }
@@ -68,7 +68,7 @@ workflow:
 
 /// One thing the machine asked the world for.
 #[derive(Debug, Clone, PartialEq)]
-enum Ask {
+pub(crate) enum Ask {
     /// A turn of the conversation's agent: the prompt kind and the step.
     Turn {
         kind: String,
@@ -80,7 +80,7 @@ enum Ask {
 }
 
 /// The inputs a host gives a run: the document's defaults applied.
-fn inputs() -> Value {
+pub(crate) fn inputs() -> Value {
     json!({
         "instruction": "use the new logger",
         "test_command": "cargo test",
@@ -88,19 +88,19 @@ fn inputs() -> Value {
     })
 }
 
-struct Run {
-    m: HarnessMachine,
-    ctx: Context,
-    state: HarnessState,
-    effects: Vec<Effect>,
+pub(crate) struct Run {
+    pub(crate) m: HarnessMachine,
+    pub(crate) ctx: Context,
+    pub(crate) state: HarnessState,
+    pub(crate) effects: Vec<Effect>,
 }
 
 impl Run {
-    fn begin() -> Self {
+    pub(crate) fn begin() -> Self {
         Self::begin_with(PLAN, inputs())
     }
 
-    fn begin_with(yaml: &str, inputs: Value) -> Self {
+    pub(crate) fn begin_with(yaml: &str, inputs: Value) -> Self {
         let mut m = HarnessMachine::new(common::data(yaml, inputs).expect("valid plan"));
         let mut ctx = Context::new();
         let mut state = m.initial();
@@ -113,12 +113,12 @@ impl Run {
         }
     }
 
-    fn send(&mut self, event: Event) -> &Self {
+    pub(crate) fn send(&mut self, event: Event) -> &Self {
         self.effects = common::drive(&mut self.m, &mut self.ctx, &mut self.state, event);
         self
     }
 
-    fn asks(&self) -> Vec<Ask> {
+    pub(crate) fn asks(&self) -> Vec<Ask> {
         self.effects
             .iter()
             .filter_map(|fx| match fx {
@@ -148,13 +148,13 @@ impl Run {
             .collect()
     }
 
-    fn only_ask(&self) -> Ask {
+    pub(crate) fn only_ask(&self) -> Ask {
         let asks = self.asks();
         assert_eq!(asks.len(), 1, "one ask expected: {:?}", self.effects);
         asks.into_iter().next().unwrap()
     }
 
-    fn request(&self) -> Value {
+    pub(crate) fn request(&self) -> Value {
         self.effects
             .iter()
             .find_map(|fx| match fx {
@@ -164,12 +164,12 @@ impl Run {
             .unwrap_or_else(|| panic!("a turn request in {:?}", self.effects))
     }
 
-    fn run_state(&self) -> Value {
+    pub(crate) fn run_state(&self) -> Value {
         self.ctx.fact(RUN_STATE_FACT).cloned().expect("run state")
     }
 }
 
-fn done(evidence: &str) -> LoopCall {
+pub(crate) fn done(evidence: &str) -> LoopCall {
     LoopCall::Report {
         verdict: Verdict {
             status: AnswerStatus::Done,
@@ -180,7 +180,7 @@ fn done(evidence: &str) -> LoopCall {
     }
 }
 
-fn blocked(obstacle: &str) -> LoopCall {
+pub(crate) fn blocked(obstacle: &str) -> LoopCall {
     LoopCall::Report {
         verdict: Verdict {
             status: AnswerStatus::Blocked,
@@ -191,7 +191,7 @@ fn blocked(obstacle: &str) -> LoopCall {
     }
 }
 
-fn fill(name: &str, value: Value) -> LoopCall {
+pub(crate) fn fill(name: &str, value: Value) -> LoopCall {
     LoopCall::Fill {
         fill: Fill {
             name: name.into(),
@@ -202,7 +202,7 @@ fn fill(name: &str, value: Value) -> LoopCall {
     }
 }
 
-fn ended(text: &str, acted: bool, calls: Vec<LoopCall>) -> Event {
+pub(crate) fn ended(text: &str, acted: bool, calls: Vec<LoopCall>) -> Event {
     Event::Internal(sven_hsm::event::InternalEvent::Custom {
         name: LOOP_TURN_SIGNAL.into(),
         payload: serde_json::to_value(TurnEnd {
@@ -215,7 +215,7 @@ fn ended(text: &str, acted: bool, calls: Vec<LoopCall>) -> Event {
     })
 }
 
-fn command_result(call: ToolCallId, exit_code: i64) -> Event {
+pub(crate) fn command_result(call: ToolCallId, exit_code: i64) -> Event {
     Event::ToolSucceeded {
         call_id: call,
         observation: json!({
@@ -228,14 +228,14 @@ fn command_result(call: ToolCallId, exit_code: i64) -> Event {
     }
 }
 
-fn signal(name: &str, payload: Value) -> Event {
+pub(crate) fn signal(name: &str, payload: Value) -> Event {
     Event::Internal(sven_hsm::event::InternalEvent::Custom {
         name: name.into(),
         payload,
     })
 }
 
-fn turn(kind: &str, step: &str, item: Option<&str>) -> Ask {
+pub(crate) fn turn(kind: &str, step: &str, item: Option<&str>) -> Ask {
     Ask::Turn {
         kind: kind.into(),
         step: step.into(),
@@ -243,14 +243,14 @@ fn turn(kind: &str, step: &str, item: Option<&str>) -> Ask {
     }
 }
 
-fn command_line(ask: &Ask) -> &str {
+pub(crate) fn command_line(ask: &Ask) -> &str {
     match ask {
         Ask::Command { line, .. } => line,
         other => panic!("a command, not {other:?}"),
     }
 }
 
-fn call_of(ask: &Ask) -> ToolCallId {
+pub(crate) fn call_of(ask: &Ask) -> ToolCallId {
     match ask {
         Ask::Command { call, .. } => *call,
         other => panic!("a command, not {other:?}"),
@@ -259,7 +259,7 @@ fn call_of(ask: &Ask) -> ToolCallId {
 
 /// Runs the plan to its end on three files, answering each ask; returns what
 /// it asked, in order.
-fn walk_three_files(run: &mut Run) -> Vec<String> {
+pub(crate) fn walk_three_files(run: &mut Run) -> Vec<String> {
     let mut seen = Vec::new();
     // list: the model fills the field and reports done in one turn.
     assert_eq!(run.only_ask(), turn("step", "list", None));
@@ -387,7 +387,7 @@ fn a_failing_test_command_earns_a_repair_turn_and_then_blocks_after_the_repairs(
     );
 }
 
-fn walk_to_first_test(run: &mut Run) -> Ask {
+pub(crate) fn walk_to_first_test(run: &mut Run) -> Ask {
     assert_eq!(run.only_ask(), turn("step", "list", None));
     run.send(ended(
         "listed",
@@ -401,7 +401,7 @@ fn walk_to_first_test(run: &mut Run) -> Ask {
     test
 }
 
-fn blocked_at_the_test() -> Run {
+pub(crate) fn blocked_at_the_test() -> Run {
     let mut run = Run::begin();
     let mut test = walk_to_first_test(&mut run);
     for _ in 0..2 {
@@ -412,6 +412,16 @@ fn blocked_at_the_test() -> Run {
     run.send(command_result(call_of(&test), 1));
     assert_eq!(run.state, HarnessState::Blocked);
     run
+}
+
+/// Spec RER-6: a run that rests Blocked stands between tasks, so a change of
+/// its loop (a step to run again) ends it superseded at once.
+#[test]
+fn a_blocked_run_ends_superseded_at_once_when_it_is_told_its_loop_changed() {
+    let mut run = blocked_at_the_test();
+    assert_eq!(run.state, HarnessState::Blocked);
+    run.send(signal(sven_vocab::SUPERSEDE_SIGNAL, json!({})));
+    assert_eq!(run.state, HarnessState::Superseded);
 }
 
 #[test]

@@ -717,7 +717,27 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
                 .map(|t| t.name.clone())
                 .collect(),
             task_digests: std::collections::BTreeMap::new(),
+            task_lines: task_lines(&w.workflow, None),
             conversation: w.takes_conversation_turns(),
         }),
     })
+}
+
+/// The tasks of `list` in order, each followed by its body.
+fn task_lines(list: &[TaskSpec], parent: Option<&str>) -> Vec<crate::source_map::TaskLine> {
+    let mut lines = Vec::new();
+    for task in list {
+        lines.push(crate::source_map::TaskLine {
+            name: task.name.clone(),
+            title: task
+                .description
+                .clone()
+                .filter(|d| !d.trim().is_empty())
+                .unwrap_or_else(|| task.name.clone()),
+            done: task.done.clone(),
+            parent: parent.map(str::to_string),
+        });
+        lines.extend(task_lines(&task.body, Some(&task.name)));
+    }
+    lines
 }

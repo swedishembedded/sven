@@ -351,7 +351,7 @@ impl Machine for HarnessMachine {
                 return self.on_steer(payload, ctx);
             }
             if name == sven_vocab::SUPERSEDE_SIGNAL && !state.is_terminal() {
-                return self.on_supersede(ctx);
+                return self.on_supersede(state, ctx);
             }
             if name == sven_vocab::UNCERTAIN_SIGNAL && !state.is_terminal() {
                 return self.on_uncertain(payload, ctx);

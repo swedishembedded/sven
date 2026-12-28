@@ -62,7 +62,7 @@ pub struct Problem {
 }
 
 impl Problem {
-    fn new(argument: impl Into<String>, message: impl Into<String>) -> Self {
+    pub(crate) fn new(argument: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             argument: argument.into(),
             message: message.into(),
@@ -86,7 +86,7 @@ pub fn describe(problems: &[Problem]) -> String {
         .join("\n")
 }
 
-fn parse(text: &str, argument: &str) -> Result<Value, Problem> {
+pub(crate) fn parse(text: &str, argument: &str) -> Result<Value, Problem> {
     serde_yaml::from_str::<serde_yaml::Value>(text)
         .map_err(|e| e.to_string())
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
@@ -100,7 +100,7 @@ fn parse(text: &str, argument: &str) -> Result<Value, Problem> {
 
 /// The tasks of a document in order, a for-each's body after it, with the
 /// name of the for-each they belong to.
-fn tasks(document: &Value) -> Vec<(&str, &Value, Option<&str>)> {
+pub(crate) fn tasks(document: &Value) -> Vec<(&str, &Value, Option<&str>)> {
     fn walk<'a>(
         list: &'a [Value],
         parent: Option<&'a str>,
@@ -124,7 +124,7 @@ fn tasks(document: &Value) -> Vec<(&str, &Value, Option<&str>)> {
 }
 
 /// A task without its body: what a for-each is by itself.
-fn own(task: &Value) -> Value {
+pub(crate) fn own(task: &Value) -> Value {
     let mut task = task.clone();
     if let Some(map) = task.as_object_mut() {
         map.remove("do");
@@ -255,6 +255,17 @@ pub fn step_names(bundle: &HarnessBundle) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The definition of step `name` as YAML text, a for-each with its body.
+#[must_use]
+pub fn step_definition(bundle: &HarnessBundle, name: &str) -> Option<String> {
+    let document = parse(&bundle.document, "document").ok()?;
+    let task = tasks(&document)
+        .into_iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, t, _)| t.clone())?;
+    serde_yaml::to_string(&task).ok()
 }
 
 /// How many steps `bundle`'s document has, as written.
@@ -567,27 +578,47 @@ pub fn protected_by_history<'a>(
     history: impl IntoIterator<Item = RevisionFact<'a>>,
 ) -> BTreeSet<String> {
     let mut protected = BTreeSet::new();
-    let mut before: BTreeMap<String, Value> = BTreeMap::new();
+    let mut before = String::new();
     for revision in history {
-        let Ok(document) = parse(revision.document, "document") else {
+        protected = protected_after(&before, &protected, revision);
+        before = revision.document.to_string();
+    }
+    protected
+}
+
+/// The protected steps after `revision` replaced the document `before`
+/// (empty for the first), given the steps protected until then.
+#[must_use]
+pub fn protected_after(
+    before: &str,
+    protected: &BTreeSet<String>,
+    revision: RevisionFact<'_>,
+) -> BTreeSet<String> {
+    let steps = |text: &str| -> BTreeMap<String, Value> {
+        parse(text, "document")
+            .map(|d| {
+                tasks(&d)
+                    .into_iter()
+                    .map(|(n, t, _)| (n.to_string(), own(t)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (was, now) = (steps(before), steps(revision.document));
+    let mut protected: BTreeSet<String> = protected
+        .iter()
+        .filter(|name| now.contains_key(*name))
+        .cloned()
+        .collect();
+    for (name, task) in &now {
+        if was.get(name) == Some(task) {
             continue;
-        };
-        let now: BTreeMap<String, Value> = tasks(&document)
-            .into_iter()
-            .map(|(n, t, _)| (n.to_string(), own(t)))
-            .collect();
-        protected.retain(|name| now.contains_key(name));
-        for (name, task) in &now {
-            if before.get(name) == Some(task) {
-                continue;
-            }
-            if revision.by_person || revision.from_source {
-                protected.insert(name.clone());
-            } else {
-                protected.remove(name);
-            }
         }
-        before = now;
+        if revision.by_person || revision.from_source {
+            protected.insert(name.clone());
+        } else {
+            protected.remove(name);
+        }
     }
     protected
 }

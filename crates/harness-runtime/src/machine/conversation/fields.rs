@@ -67,6 +67,10 @@ impl HarnessMachine {
             let reason = format!("needs a value for {first}");
             return self.block_step(run, &turn.step, &reason, &end.text, &missing, ctx);
         }
+        if turn.before_step {
+            // The fields have their values: the step begins.
+            return self.begin_conversation_step(run, step, ctx);
+        }
         if turn.step == INPUTS {
             run.current = self.plan().entry.clone();
             run.store(ctx);
@@ -211,6 +215,7 @@ impl HarnessMachine {
             text: String::new(),
             acted: false,
             stop: String::new(),
+            before_step: false,
             fields: missing.clone(),
         };
         let schema = self.fill_schema(&missing);

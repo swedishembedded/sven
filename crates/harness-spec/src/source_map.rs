@@ -38,6 +38,20 @@ pub struct SourceRef {
     pub attempt: Option<u32>,
 }
 
+/// An authored task as a loop prompt's header names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskLine {
+    pub name: String,
+    /// The task's `description`, or its name.
+    pub title: String,
+    /// What is true when the step is done, as written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<String>,
+    /// The for-each this task is the body of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+}
+
 /// What lowering a workflow adds to the step spec it produces.
 ///
 /// Never read from a document: only the lowering sets it.
@@ -53,6 +67,8 @@ pub struct Lowering {
     pub no_retry: std::collections::BTreeSet<String>,
     /// The digest of each authored task's definition, by task name.
     pub task_digests: BTreeMap<String, String>,
+    /// The authored tasks in order, for a loop prompt's header.
+    pub task_lines: Vec<TaskLine>,
     /// Some message turn of the workflow is taken in the conversation: the
     /// workflow is driven from a thread (SL-SPEC-014 BLK-1).
     pub conversation: bool,

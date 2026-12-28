@@ -155,6 +155,13 @@ impl LoopDesk {
         Ok(format!("ok: reported {word}"))
     }
 
+    /// Whether a turn that a loop prompt started is in flight: a call now is
+    /// made in a turn with no authority of a person (SL-SPEC-014 AUT-1).
+    #[must_use]
+    pub fn in_loop_turn(&self) -> bool {
+        self.lock().as_ref().is_some_and(|open| open.in_turn)
+    }
+
     /// The model's `fill` call: a value for a field, checked against the
     /// field's declaration (FLD-3).
     ///
@@ -164,37 +171,55 @@ impl LoopDesk {
     pub fn fill(&self, args: &Value) -> Result<String, String> {
         let mut guard = self.lock();
         let open = guard.as_mut().ok_or_else(no_loop)?;
-        let name = args
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or("give the field's `name` and its `value`")?;
-        let Some(decl) = open.fields.0.get(name) else {
-            let known: Vec<&str> = open.fields.0.keys().map(String::as_str).collect();
-            return Err(format!(
-                "`{name}` is not a field of this plan (its fields: {})",
-                known.join(", ")
-            ));
-        };
-        let value = args
-            .get("value")
-            .cloned()
-            .ok_or_else(|| format!("give the `value` of `{name}`"))?;
-        let value = admit(decl, value).map_err(|why| format!("`{name}` was not filled: {why}"))?;
-        let found_at = args
-            .get("found_at")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        open.calls.push(LoopCall::Fill {
-            fill: Fill {
-                name: name.to_string(),
-                value,
-                source: ValueSource::Model,
-                found_at,
-            },
-        });
+        let fill = check_fill(&open.fields, args)?;
+        let name = fill.name.clone();
+        open.calls.push(LoopCall::Fill { fill });
         Ok(format!("ok: `{name}` is filled"))
     }
+}
+
+/// The fill `args` ask for, checked against the fields of `plan`: for a plan
+/// that no run has started, where the value is kept with the plan (FLD-3).
+///
+/// # Errors
+///
+/// Why the value is not accepted.
+pub fn fill_for_plan(plan: &HarnessPlan, args: &Value) -> Result<Fill, String> {
+    check_fill(&Fields::of(plan), args)
+}
+
+fn check_fill(fields: &Fields, args: &Value) -> Result<Fill, String> {
+    let name = args
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or("give the field's `name` and its `value`")?;
+    let Some(decl) = fields.0.get(name) else {
+        let known: Vec<&str> = fields.0.keys().map(String::as_str).collect();
+        return Err(format!(
+            "`{name}` is not a field of this plan (its fields: {})",
+            known.join(", ")
+        ));
+    };
+    let value = args
+        .get("value")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .ok_or_else(|| format!("give the `value` of `{name}`"))?;
+    let value = admit(decl, value).map_err(|why| format!("`{name}` was not filled: {why}"))?;
+    let found_at = args
+        .get("found_at")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    Ok(Fill {
+        name: name.to_string(),
+        value,
+        source: match args.get("source").and_then(Value::as_str) {
+            Some("command") => ValueSource::Command,
+            _ => ValueSource::Model,
+        },
+        found_at,
+    })
 }
 
 fn no_loop() -> String {
@@ -279,6 +304,26 @@ workflow:
         desk.fill(&json!({"name": "topic", "value": "logging"}))
             .unwrap();
         assert_eq!(desk.end_turn().len(), 2);
+    }
+
+    #[test]
+    fn the_desk_knows_whether_a_loop_prompt_started_the_turn() {
+        let desk = LoopDesk::new();
+        assert!(!desk.in_loop_turn());
+        desk.open(&plan());
+        assert!(!desk.in_loop_turn());
+        desk.begin_turn();
+        assert!(desk.in_loop_turn());
+        let _ = desk.end_turn();
+        assert!(!desk.in_loop_turn());
+    }
+
+    #[test]
+    fn a_fill_for_a_plan_that_has_not_started_is_checked_the_same_way() {
+        let plan = plan();
+        let fill = fill_for_plan(&plan, &json!({"name": "files", "value": ["a"]})).unwrap();
+        assert_eq!(fill.name, "files");
+        assert!(fill_for_plan(&plan, &json!({"name": "topic", "value": 3})).is_err());
     }
 
     #[test]

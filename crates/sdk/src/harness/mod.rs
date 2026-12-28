@@ -313,6 +313,27 @@ impl Harness {
         left: &HarnessCheckpoint,
         earlier_runs: &[String],
     ) -> Result<sven_harness_runtime::Continuation, CallError> {
+        self.continuation_redoing(
+            previous,
+            left,
+            earlier_runs,
+            &sven_harness_runtime::Redo::default(),
+        )
+    }
+
+    /// [`Self::continuation`] that runs the tasks of `redo` again although
+    /// the old run completed them (SL-SPEC-014 RER-1, RER-2).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::continuation`].
+    pub fn continuation_redoing(
+        &self,
+        previous: &Harness,
+        left: &HarnessCheckpoint,
+        earlier_runs: &[String],
+        redo: &sven_harness_runtime::Redo,
+    ) -> Result<sven_harness_runtime::Continuation, CallError> {
         if left.plan_digest != previous.plan.digest {
             return Err(CallError::Precondition(format!(
                 "the run's state was taken under plan digest {}, not {}",
@@ -337,10 +358,11 @@ impl Harness {
             state: &state,
             spent_microusd: left.spent_microusd,
         };
-        Ok(sven_harness_runtime::Continuation::build(
+        Ok(sven_harness_runtime::Continuation::build_redoing(
             &old,
             &self.plan,
             &view.bindings,
+            redo,
         ))
     }
 

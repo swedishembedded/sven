@@ -52,6 +52,7 @@ mod plan;
 pub mod plan_author;
 mod plan_parts;
 mod plan_tasks;
+pub mod plan_template;
 pub mod plan_view;
 pub mod resources;
 mod rewrite;
@@ -84,7 +85,7 @@ pub use plan::{
     HarnessPlan, PlanEdge, PlanGateStep, PlanIteration, PlanLimits, PlanPrimitive, PlanStep,
     PlanSubject, PLAN_FORMAT_VERSION,
 };
-pub use source_map::{Lowering, SourceRef};
+pub use source_map::{Lowering, SourceRef, TaskLine};
 pub use steps::{
     AgentStepSpec, AssignStepSpec, BranchStepSpec, CapabilityName, DelegateStepSpec, FailStepSpec,
     ForEachSpec, GateStepSpec, HarnessSpec, IOType, InputValue, IterateSource, IterateStepSpec,

@@ -82,6 +82,17 @@ pub struct Continuation {
     pub published: Vec<PublishedFile>,
 }
 
+/// Tasks a continuation runs again although the old run completed them
+/// (SL-SPEC-014 RER-1, RER-2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Redo {
+    /// The tasks to run again.
+    pub tasks: BTreeSet<String>,
+    /// Also run again the tasks that read what they make. When false they
+    /// are carried as they were, and the pane marks them stale.
+    pub with_stale: bool,
+}
+
 /// What a continuation is built from: the superseded run and the new plan.
 pub struct SupersededRun<'a> {
     /// The superseded run's id.
@@ -101,7 +112,18 @@ impl Continuation {
     /// bindings are `bindings`.
     #[must_use]
     pub fn build(old: &SupersededRun<'_>, new: &HarnessPlan, bindings: &[Binding]) -> Self {
-        let carried = carried_tasks(old, new, bindings);
+        Self::build_redoing(old, new, bindings, &Redo::default())
+    }
+
+    /// [`Self::build`], running the tasks of `redo` again.
+    #[must_use]
+    pub fn build_redoing(
+        old: &SupersededRun<'_>,
+        new: &HarnessPlan,
+        bindings: &[Binding],
+        redo: &Redo,
+    ) -> Self {
+        let carried = carried_tasks(old, new, bindings, redo);
         let ours = |step: &str| old.plan.task_of(step).is_some_and(|t| carried.contains(t));
         let steps: BTreeMap<String, StepRecord> = old
             .state
@@ -271,7 +293,14 @@ fn carried_tasks(
     old: &SupersededRun<'_>,
     new: &HarnessPlan,
     bindings: &[Binding],
+    redo: &Redo,
 ) -> BTreeSet<String> {
+    // Tasks run again whose readers are carried anyway (left stale).
+    let leave: BTreeSet<&str> = if redo.with_stale {
+        BTreeSet::new()
+    } else {
+        redo.tasks.iter().map(String::as_str).collect()
+    };
     let loops: BTreeSet<&str> = old
         .plan
         .loop_tasks()
@@ -284,6 +313,7 @@ fn carried_tasks(
         .iter()
         .filter(|(task, digest)| {
             new.task_digests.get(*task) == Some(*digest)
+                && !redo.tasks.contains(task.as_str())
                 && !loops.contains(task.as_str())
                 && !old.state.uncertain.contains_key(*task)
                 && new.task_entry(task).is_some()
@@ -306,7 +336,7 @@ fn carried_tasks(
                 bindings
                     .iter()
                     .filter(|b| b.to == **task)
-                    .all(|b| source_unchanged(new, bindings, &b.from, &carried))
+                    .all(|b| source_unchanged(new, bindings, &b.from, &carried, &leave))
             })
             .cloned()
             .collect();
@@ -323,15 +353,15 @@ fn source_unchanged(
     bindings: &[Binding],
     from: &str,
     carried: &BTreeSet<String>,
+    leave: &BTreeSet<&str>,
 ) -> bool {
     if from.starts_with("$input/") {
         return true;
     }
+    let same = |task: &str| carried.contains(task) || leave.contains(task);
     match from.strip_prefix("$variable/") {
-        Some(variable) => writers_of(new, bindings, variable)
-            .iter()
-            .all(|w| carried.contains(w)),
-        None => carried.contains(from),
+        Some(variable) => writers_of(new, bindings, variable).iter().all(|w| same(w)),
+        None => same(from),
     }
 }
 

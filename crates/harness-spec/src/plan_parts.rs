@@ -74,3 +74,10 @@ pub enum PlanIteration {
         max_iterations_input: Option<String>,
     },
 }
+
+/// What a person gate reviews, with the template that names which one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanSubject {
+    pub kind: crate::person_gate::SubjectKind,
+    pub of: Template,
+}

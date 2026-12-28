@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::expr::Template;
-use crate::source_map::SourceRef;
+use crate::source_map::{SourceRef, TaskLine};
 use crate::steps::{HarnessSpec, StepDecoding, StepSpec};
 
 /// The compiled-plan format version, stamped into the digest input so plans
@@ -73,6 +73,10 @@ pub struct HarnessPlan {
     /// left out of [`Self::digest`], which keeps the value it always had.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub task_digests: std::collections::BTreeMap<String, String>,
+    /// The authored tasks in order, for a loop prompt's header (SL-SPEC-014
+    /// AWR-1). Left out of [`Self::digest`] like the task digests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub task_lines: Vec<TaskLine>,
     /// `conversation` when some message turn is taken in the thread the run
     /// was started on: the run is driven from a conversation, so what cannot
     /// go on is Blocked, not failed. Absent for every plan that never said.
@@ -89,7 +93,7 @@ fn parsed(text: &str) -> Template {
     Template::parse(text).unwrap_or_else(|_| Template::empty())
 }
 
-pub use crate::plan_parts::{PlanGateStep, PlanIteration, PlanLimits};
+pub use crate::plan_parts::{PlanGateStep, PlanIteration, PlanLimits, PlanSubject};
 
 /// A compiled step: the primitive plus its resolved successor edges.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -105,12 +109,6 @@ pub struct PlanStep {
 /// templates. Same variants as [`StepSpec`](crate::StepSpec); this is the
 /// plan-side twin, so the compiler's output is explicit about what was
 /// validated and resolved rather than re-borrowing the spec.
-/// What a person gate reviews, with the template that names which one.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PlanSubject {
-    pub kind: crate::person_gate::SubjectKind,
-    pub of: Template,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
@@ -605,6 +603,11 @@ pub fn compile(spec: &HarnessSpec) -> HarnessPlan {
             .as_ref()
             .map(|l| l.task_digests.clone())
             .unwrap_or_default(),
+        task_lines: spec
+            .lowering
+            .as_ref()
+            .map(|l| l.task_lines.clone())
+            .unwrap_or_default(),
         context: spec
             .lowering
             .as_ref()
@@ -627,6 +630,7 @@ pub fn canonical_digest_of_plan(plan: &HarnessPlan) -> String {
     if let serde_json::Value::Object(map) = &mut value {
         map.remove("digest");
         map.remove("task_digests");
+        map.remove("task_lines");
     }
     HarnessPlan::digest_of_value(&value)
 }
