@@ -523,6 +523,11 @@ impl SessionActor {
                     self.short(),
                     crate::printable::call_id(&call_id)
                 );
+                if !cancelled {
+                    // The server shows it as running: it lacks the entry
+                    // that says how the call ended.
+                    self.journal_due().await;
+                }
             }
             SessionCommand::ReportGoal => {
                 let goal = self.current_goal();

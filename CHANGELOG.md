@@ -97,6 +97,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- `sven rc` uploads each entry of a conversation's journal as it is written. A tool call's result went only with the end of
+  the turn or the next command of the server, so a server that shows a turn from its journal showed a finished call as
+  running, and a stop of it did nothing. A stop of a call that has ended now sends what the server lacks.
 - The command menu is as wide as its longest description, up to the screen: a wide terminal shows the whole reason a
   command cannot run here, which a 52-column menu cut off.
 - One skill of the signed-in server that cannot be read, or that goes past the limits, no longer costs a session all the

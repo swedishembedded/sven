@@ -287,6 +287,63 @@ async fn a_turns_entries_reach_the_server_before_its_end_and_a_relayed_message_i
     );
 }
 
+/// A server shows a turn from its journal, so an entry must not wait for the
+/// turn's end: a finished call beside a long one would show as running.
+#[tokio::test]
+async fn an_entry_reaches_the_server_as_it_is_written_with_no_event_to_send_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, stored) = serving(Stored::default());
+    let client = crate::client::RemoteClient::new(&format!("{}/api", server.url()), "key").unwrap();
+    let journals = Arc::new(super::journals::Journals::new(
+        dir.path().to_path_buf(),
+        client.clone(),
+        Uuid::new_v4(),
+    ));
+    let (uploads, upload_rx) = mpsc::channel(UPLOAD_QUEUE);
+    let telemetry = upload::Telemetry {
+        client: sven_control::presence::ClientKind::Machine,
+        process: None,
+    };
+    let uploader = tokio::spawn(upload::upload_loop(
+        client,
+        upload_rx,
+        Uuid::new_v4(),
+        telemetry,
+        Some(Arc::clone(&journals)),
+    ));
+    let conversation = Uuid::new_v4();
+    let journal = journals.open(conversation).await.unwrap();
+    super::journaling::announce_appends(&journal, uploads.clone(), conversation);
+
+    // Only the entry: the turn goes on, and says nothing.
+    let finished = sven_vocab::SessionEvent::ToolCallFinished {
+        call_id: "c1".into(),
+        tool_name: "shell".into(),
+        output: "done".into(),
+        is_error: false,
+        artifacts: Vec::new(),
+        images: Vec::new(),
+    };
+    tokio::task::spawn_blocking(move || journal.record_event(&finished).map(drop))
+        .await
+        .unwrap()
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Some(entry) = stored.lock().unwrap().entries.first() {
+            assert_eq!(entry.body["kind"], "tool_result");
+            assert_eq!(entry.body["call_id"], "c1");
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the result never reached the server"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    uploader.abort();
+}
+
 #[tokio::test]
 async fn each_refusal_is_handled_until_the_server_holds_what_the_host_holds() {
     let dir = tempfile::tempdir().unwrap();

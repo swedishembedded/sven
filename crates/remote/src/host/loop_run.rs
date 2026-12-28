@@ -35,6 +35,7 @@ pub(super) mod keep;
 mod records;
 
 use self::keep::Keeper;
+use super::journaling::announce_appends;
 use super::upload::Upload;
 use crate::sessions::KeptRun;
 
@@ -151,7 +152,11 @@ impl LoopRun {
         kept: KeptRun,
         context: RunContext,
     ) -> anyhow::Result<Self> {
-        announce_appends(&context.journal, &context.forward);
+        announce_appends(
+            &context.journal,
+            context.forward.uploads.clone(),
+            context.forward.session_id,
+        );
         let mut this = Self::unstarted(harness, revision, &kept, context, Status::Running);
         let run = this.prepared(run)?;
         this.keeper.began(kept);
@@ -168,7 +173,11 @@ impl LoopRun {
         checkpoint: HarnessCheckpoint,
         context: RunContext,
     ) -> Self {
-        announce_appends(&context.journal, &context.forward);
+        announce_appends(
+            &context.journal,
+            context.forward.uploads.clone(),
+            context.forward.session_id,
+        );
         let this = Self::unstarted(harness, revision, kept, context, Status::Paused);
         this.shared().checkpoint = Some(checkpoint);
         this.forward.activity.set_loop_active(true);
@@ -562,27 +571,6 @@ async fn end_with_records(journal: &Journal, mut end: Body, kept: &records::Kept
     if !matches!(written, Ok(Ok(()))) {
         tracing::warn!("a loop run's end was not journaled");
     }
-}
-
-/// Has the uploader told of every append to `journal`, the run's own too:
-/// the run journals its trace on its own task, possibly after the event that
-/// told of it, so the event's notice alone can precede the entry. The task
-/// ends when the journal, which holds the sending side, is dropped.
-fn announce_appends(journal: &Journal, forward: &Forward) {
-    let (appended, mut told) = mpsc::unbounded_channel::<()>();
-    journal.on_appended(move || {
-        let _ = appended.send(());
-    });
-    let (uploads, session_id) = (forward.uploads.clone(), forward.session_id);
-    tokio::spawn(async move {
-        while told.recv().await.is_some() {
-            // One notice covers the appends made meanwhile.
-            while told.try_recv().is_ok() {}
-            if uploads.send(Upload::Journal(session_id)).await.is_err() {
-                return;
-            }
-        }
-    });
 }
 
 /// Follows a run's events: keeps the step execution it is at (as the

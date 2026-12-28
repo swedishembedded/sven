@@ -9,10 +9,39 @@
 //! What a session does with its conversation's journal: opens it (after the
 //! handshake with the server, [`super::journals`]), records what the host
 //! did with each command, appends the server's facts, and has the uploader
-//! send its entries before it reports a turn's end.
+//! send its entries as they are written, and before it reports a turn's end.
+//!
+//! A server that keeps journals shows a turn from its entries, not from the
+//! events that tell of the same facts. So each entry goes at once: a result
+//! that waited for the end of the turn would show its call as running, and
+//! offer to stop it, for as long as another call of the turn runs.
+
+use sven_journal::Journal;
+use tokio::sync::mpsc;
+use uuid::Uuid;
 
 use super::upload::Upload;
 use super::SessionActor;
+
+/// Has the uploader told of every append to `journal`, whoever makes it (a
+/// turn's events, a gate, a loop run's own trace): what tells of a fact on
+/// another way can precede its entry. The task ends when the journal, which
+/// holds the sending side, is dropped.
+pub(super) fn announce_appends(journal: &Journal, uploads: mpsc::Sender<Upload>, session_id: Uuid) {
+    let (appended, mut told) = mpsc::unbounded_channel::<()>();
+    journal.on_appended(move || {
+        let _ = appended.send(());
+    });
+    tokio::spawn(async move {
+        while told.recv().await.is_some() {
+            // One notice covers the appends made meanwhile.
+            while told.try_recv().is_ok() {}
+            if uploads.send(Upload::Journal(session_id)).await.is_err() {
+                return;
+            }
+        }
+    });
+}
 
 impl SessionActor {
     /// The conversation's journal, opened on first use, written as this
@@ -21,6 +50,9 @@ impl SessionActor {
     pub(super) async fn journal(&mut self) -> Option<sven_journal::Journal> {
         if self.journal.is_none() {
             self.journal = self.context.journals.open(self.id).await;
+            if let Some(journal) = &self.journal {
+                announce_appends(journal, self.context.uploads.clone(), self.id);
+            }
         }
         self.journal.clone()
     }
