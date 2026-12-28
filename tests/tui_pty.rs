@@ -37,9 +37,18 @@ impl Screen {
         Self::start_with(dir, rows, cols, None)
     }
 
+    /// As `start`, with `args` after the model's.
+    fn start_args(dir: &Path, rows: u16, cols: u16, args: &[&str]) -> Self {
+        Self::start_full(dir, rows, cols, None, args)
+    }
+
     /// As `start`, with `path` as the only directory programs are found in
     /// when it is given, so what is installed on this machine decides nothing.
     fn start_with(dir: &Path, rows: u16, cols: u16, path: Option<&Path>) -> Self {
+        Self::start_full(dir, rows, cols, path, &[])
+    }
+
+    fn start_full(dir: &Path, rows: u16, cols: u16, path: Option<&Path>, args: &[&str]) -> Self {
         let pair = native_pty_system()
             .openpty(PtySize {
                 rows,
@@ -64,6 +73,7 @@ impl Screen {
             ),
         );
         command.args(["--model", "mock", "--approval", "manual"]);
+        command.args(args);
         let child = pair.slave.spawn_command(command).expect("sven starts");
         drop(pair.slave);
         let mut reader = pair.master.try_clone_reader().expect("a reader");
@@ -128,11 +138,51 @@ impl Screen {
         }
     }
 
-    /// Closes the view titled `title` with Esc and waits until it is gone:
-    /// a key sent right after a lone Esc would read as an Alt chord.
-    fn close(&mut self, title: &str) {
+    /// Closes the view in focus, which shows `shown`, with Esc and waits
+    /// until it is gone: a key sent right after a lone Esc would read as an
+    /// Alt chord.
+    fn close(&mut self, shown: &str) {
         self.send(ESC);
-        self.wait_until_gone(title);
+        self.wait_until_gone(shown);
+    }
+
+    /// `Ctrl+W` and then `keys`, a window command.
+    fn window(&mut self, keys: &[u8]) {
+        self.send(CTRL_W);
+        self.send(keys);
+    }
+
+    /// How often `text` shows on the screen.
+    fn count(&self, text: &str) -> usize {
+        self.text().matches(text).count()
+    }
+
+    /// Puts focus on the chat's empty input box from any pane: the pane to
+    /// the left is the chat, `i` goes to its input box (vim profile), and
+    /// `Ctrl+U` empties the line, also of an `i` typed into a box that had
+    /// focus already.
+    fn focus_input(&mut self) {
+        self.window(b"h");
+        self.send(b"i");
+        self.send(b"\x15");
+    }
+
+    /// Types `/quit` in the chat's input box and waits until sven ends,
+    /// cleanly.
+    fn quit(&mut self) {
+        self.focus_input();
+        self.type_line("/quit");
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                assert!(status.success(), "sven quits cleanly: {status:?}");
+                break;
+            }
+            assert!(Instant::now() < deadline, "sven did not quit:\n{}", self.text());
+            if let Ok(bytes) = self.output.recv_timeout(Duration::from_millis(200)) {
+                self.parser.process(&bytes);
+            }
+        }
     }
 
     fn send(&mut self, bytes: &[u8]) {
@@ -173,6 +223,10 @@ const ESC: &[u8] = b"\x1b";
 const F6: &[u8] = b"\x1b[17~";
 const F7: &[u8] = b"\x1b[18~";
 const CTRL_R: &[u8] = b"\x12";
+const CTRL_W: &[u8] = b"\x17";
+
+/// What the empty work view says, in its pane (SL-SPEC-012 PH-1).
+const WORK: &str = "Runs, loops and agents";
 
 #[test]
 fn a_person_works_in_the_terminal_from_start_to_quit() {
@@ -197,37 +251,109 @@ fn a_person_works_in_the_terminal_from_start_to_quit() {
     s.wait_for("Correction taken.");
     s.wait_for("The waiting command finished.");
 
-    // The views open and close.
+    // The views open in panes beside the chat and close (SL-SPEC-012).
     s.send(CTRL_R);
-    s.wait_for("LIBRARY");
-    s.close("LIBRARY");
+    s.wait_for("library ·");
+    s.close("library ·");
     s.send(F7);
-    s.wait_for("WORK");
-    s.close("WORK");
+    s.wait_for(WORK);
+    s.close(WORK);
     s.send(F6);
-    s.wait_for("CHANGES");
-    s.close("CHANGES");
+    s.wait_for("changes");
+    s.close("changes ·");
 
     // A smaller terminal is drawn again.
     s.resize(24, 80);
     s.wait_for("Correction taken.");
 
-    s.type_line("/quit");
+    s.quit();
+}
+
+/// SL-SPEC-012 VER-W4: the window commands in the binary. A view opens
+/// beside the chat; focus moves; a message is sent with the view open; a
+/// split, the resize mode, zoom, a small and a large terminal, a second tab
+/// and back, closing down to one pane; and in the same folder the next start
+/// brings the layout and the conversation back, unless the command line
+/// gives a prompt, whose conversation is then the one in focus.
+#[test]
+fn the_window_commands_work_and_the_next_start_restores_them() {
+    let dir = tempfile::tempdir().unwrap();
+    // A project folder, where the window state is kept (RST-2).
+    std::fs::create_dir(dir.path().join(".sven")).unwrap();
+    let mut s = Screen::start(dir.path(), 30, 110);
+    s.wait_for("mock");
+
+    s.send(F7);
+    s.wait_for(WORK);
+    s.window(b"h");
+    s.type_line("run ls");
+    s.wait_for("Directory listing completed successfully.");
+
+    // A split of the work view: two of them.
+    s.window(b"l");
+    s.window(b"s");
     let deadline = Instant::now() + DEADLINE;
-    loop {
-        if let Some(status) = s.child.try_wait().unwrap() {
-            assert!(status.success(), "sven quits cleanly: {status:?}");
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "sven did not quit:\n{}",
-            s.text()
-        );
+    while s.count(WORK) < 2 {
+        assert!(Instant::now() < deadline, "no split:\n{}", s.text());
         if let Ok(bytes) = s.output.recv_timeout(Duration::from_millis(200)) {
             s.parser.process(&bytes);
         }
     }
+
+    // The resize mode moves a border, and Esc ends it: the next window
+    // command is one again.
+    s.window(b"e");
+    s.wait_for("resize: h j k l");
+    s.send(b"j");
+    s.close("resize: h j k l");
+
+    // Zoom and its end.
+    s.window(b"z");
+    s.wait_for("[Z]");
+    s.window(b"z");
+    s.wait_until_gone("[Z]");
+
+    // A small terminal folds the panes; a large one shows them again.
+    s.resize(20, 60);
+    s.wait_for("work");
+    s.resize(40, 120);
+    s.wait_for(WORK);
+
+    // A second tab, and back to the first.
+    s.window(b"t");
+    s.wait_for("[2 ");
+    s.window(b"1");
+    s.wait_for("[1 ");
+
+    // Close the second work pane: one work view beside the chat.
+    s.window(b"c");
+    let deadline = Instant::now() + DEADLINE;
+    while s.count(WORK) > 1 {
+        assert!(Instant::now() < deadline, "not closed:\n{}", s.text());
+        if let Ok(bytes) = s.output.recv_timeout(Duration::from_millis(200)) {
+            s.parser.process(&bytes);
+        }
+    }
+    s.quit();
+    drop(s);
+
+    // The next start in this folder: the layout and the conversation.
+    let mut s = Screen::start(dir.path(), 40, 120);
+    s.wait_for(WORK);
+    s.wait_for("Directory listing completed successfully.");
+    s.wait_for("2 work");
+    s.quit();
+    drop(s);
+
+    // A prompt on the command line: its conversation is the one in focus.
+    let mut s = Screen::start_args(dir.path(), 40, 120, &["hello"]);
+    s.wait_for("hello from sven mock agent");
+    assert!(
+        !s.text().contains("Directory listing completed successfully."),
+        "the earlier conversation is not the one shown:\n{}",
+        s.text()
+    );
+    s.quit();
 }
 
 /// SL-SPEC-011 VER-7: the command menu in a narrow and in a wide terminal. A
@@ -254,3 +380,4 @@ fn the_command_menu_is_offered_in_a_narrow_and_a_wide_terminal() {
     s.wait_for("not here:");
     s.wait_for("west");
 }
+

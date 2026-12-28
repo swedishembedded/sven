@@ -37,7 +37,7 @@ impl App {
     /// conversation of each chat pane and each pin, the shown tab and the
     /// pane in focus (RST-1). No content, draft or path.
     pub(crate) fn window_state(&self) -> WindowState {
-        let active = self.sessions.active_id.as_str().to_string();
+        let active = self.conversation_key(&self.sessions.active_id);
         let of = |tab: &Tab| TabState {
             layout: tab.layout(),
             panes: tab
@@ -51,7 +51,7 @@ impl App {
                         conversation: pane.filter(|p| p.view.name() == "chat").map(|p| {
                             p.view
                                 .conversation()
-                                .map_or_else(|| active.clone(), |c| c.as_str().to_string())
+                                .map_or_else(|| active.clone(), |c| self.conversation_key(c))
                         }),
                         pinned: pane.is_some_and(|p| p.pinned),
                     }
@@ -105,7 +105,15 @@ impl App {
         // focus; with no chat pane, one opens (RST-10).
         if start.conversation_asked {
             match self.chat_pane() {
-                Some(id) => self.tab.set_focus(id),
+                Some(id) => {
+                    // It takes this pane; the one the pane held is not
+                    // opened, and stays in the library (RST-10).
+                    let asked = self.sessions.active_id.clone();
+                    if let Some(pane) = self.tab.pane_mut(id) {
+                        pane.view.keep_conversation(asked);
+                    }
+                    self.tab.set_focus(id);
+                }
                 None => self.open_view("chat").await,
             }
         }
@@ -122,6 +130,20 @@ impl App {
         self.follow_chat_focus().await;
         self.window_store = Some(start.store);
         self.window_written = Some(self.window_state());
+    }
+
+    /// The id conversation `id` is saved and resumed by: the name of its
+    /// session file (what `--resume` and `sven chats` take), which can
+    /// differ from the id the terminal holds it by; its own id until it is
+    /// saved.
+    pub(crate) fn conversation_key(&self, id: &sven_session_store::SessionId) -> String {
+        let path = if *id == self.sessions.active_id {
+            self.session_path.clone()
+        } else {
+            self.sessions.get(id).and_then(|e| e.session_path.clone())
+        };
+        path.and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| id.as_str().to_string())
     }
 
     /// Brings back the tabs of `state`, each arranged as it was, with its
@@ -157,7 +179,7 @@ impl App {
                 let Some(conversation) = pane.conversation.as_deref() else {
                     continue;
                 };
-                if conversation == self.sessions.active_id.as_str() {
+                if conversation == self.conversation_key(&self.sessions.active_id) {
                     continue;
                 }
                 let kept = match self.restore_conversation(conversation, &mut saved_sessions) {
@@ -187,14 +209,27 @@ impl App {
         id: &str,
         saved: &mut Option<Vec<sven_session_store::UnifiedSessionEntry>>,
     ) -> Option<sven_session_store::SessionId> {
-        let known = sven_session_store::SessionId::from_string(id.to_string());
-        if !self.sessions.entries.contains_key(&known) {
-            let list = saved.get_or_insert_with(|| {
-                sven_session_store::list_all_sessions(None).unwrap_or_default()
-            });
-            let entry = list.iter().find(|e| e.session_id == id)?.clone();
-            self.sessions.ensure_registered(entry);
-        }
+        // An open conversation saved under that name, else a saved one.
+        let open = self
+            .sessions
+            .entries
+            .keys()
+            .find(|k| self.conversation_key(k) == id)
+            .cloned();
+        let known = match open {
+            Some(known) => known,
+            None => {
+                let list = saved.get_or_insert_with(|| {
+                    sven_session_store::list_all_sessions(None).unwrap_or_default()
+                });
+                let stem = |p: &std::path::Path| p.file_stem().is_some_and(|s| s == id);
+                let entry = list
+                    .iter()
+                    .find(|e| stem(&e.path) || e.session_id == id)?
+                    .clone();
+                self.sessions.ensure_registered(entry)
+            }
+        };
         if let Some((chat, _)) = self.load_chat_and_history_from_disk(&known) {
             self.chat_previews.insert(known.clone(), chat);
         }

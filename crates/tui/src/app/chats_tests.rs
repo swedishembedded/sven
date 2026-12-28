@@ -153,3 +153,33 @@ async fn start_brings_back_every_chat_pane_s_conversation() {
         .message
         .contains("1 conversation of the last layout is not here any more")));
 }
+
+/// RST-10: a conversation the command line asks for takes the chat pane in
+/// focus; the conversation that pane held is not put in use.
+#[tokio::test]
+async fn the_asked_conversation_takes_the_pane_its_state_named_another_for() {
+    use crate::app::restore::WindowsStart;
+    use crate::app::window_state::WindowStore;
+    let (mut app, alpha, beta) = two().await;
+    app.open_conversation_beside(beta.clone()).await;
+    let state = app.window_state();
+    app.dispatch_action(Action::OnlyPane).await;
+    app.new_session().await;
+    let asked = app.sessions.active_id.clone();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".sven")).unwrap();
+    app.start_windows(WindowsStart {
+        store: WindowStore::locate(dir.path(), None, None).unwrap(),
+        restored: Ok(Some(state)),
+        layout: None,
+        conversation_asked: true,
+        missing: 0,
+    })
+    .await;
+    assert_eq!(
+        app.sessions.active_id, asked,
+        "the asked conversation is in use"
+    );
+    assert!(app.chat_has_focus());
+    let _ = alpha;
+}

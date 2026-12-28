@@ -105,7 +105,10 @@ async fn a_title_rule_is_a_border_to_drag_and_a_click_zooms() {
     )
     .await;
     assert!(app.tab.zoomed() && app.chat_has_focus(), "a click zooms");
-    assert!(app.screen_text(160, 40).contains("[Z]"), "the rule says so (WIN-8)");
+    assert!(
+        app.screen_text(160, 40).contains("[Z]"),
+        "the rule says so (WIN-8)"
+    );
     let title = rect_of(&app, chat);
     mouse(
         &mut app,
