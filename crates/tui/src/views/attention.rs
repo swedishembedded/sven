@@ -163,6 +163,13 @@ impl View for AttentionView {
         })
     }
 
+    fn text_areas(&self, area: Rect, cx: &ViewContext) -> Vec<crate::windows::selection::TextArea> {
+        let rows: Vec<ViewRow> = rows(cx).into_iter().map(|r| r.row).collect();
+        crate::ui::work_view::tree_text(area, &rows, self.selected, cx.ascii)
+            .into_iter()
+            .collect()
+    }
+
     fn draw(
         &mut self,
         area: Rect,

@@ -262,6 +262,7 @@ impl View for ViewerView {
                 .collect(),
             first: self.pager.first_shown(),
             indent: 0,
+            margins: Vec::new(),
         }]
     }
 

@@ -314,6 +314,12 @@ impl View for LibraryView {
         None
     }
 
+    fn text_areas(&self, area: Rect, cx: &ViewContext) -> Vec<crate::windows::selection::TextArea> {
+        crate::ui::session_picker::rows_text(&self.state, &self.entries, area, cx.ascii)
+            .into_iter()
+            .collect()
+    }
+
     #[cfg(test)]
     fn probe(&self) -> Vec<String> {
         self.state

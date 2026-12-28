@@ -70,8 +70,8 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// The screen drawn at `w` x `h`, as text, one line per row.
-    pub fn screen_text(&mut self, w: u16, h: u16) -> String {
+    /// The screen drawn at `w` x `h`, cell by cell.
+    pub fn screen_buffer(&mut self, w: u16, h: u16) -> ratatui::buffer::Buffer {
         use ratatui::{backend::TestBackend, layout::Rect, Terminal};
         let layout = self.layout_for(Rect::new(0, 0, w, h));
         self.cache_layout(&layout);
@@ -80,7 +80,12 @@ impl App {
         terminal
             .draw(|f| self.view(f, &Vec::new(), 0, None))
             .expect("a frame");
-        let buf = terminal.backend().buffer();
+        terminal.backend().buffer().clone()
+    }
+
+    /// The screen drawn at `w` x `h`, as text, one line per row.
+    pub fn screen_text(&mut self, w: u16, h: u16) -> String {
+        let buf = self.screen_buffer(w, h);
         (0..buf.area.height)
             .map(|y| {
                 let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();

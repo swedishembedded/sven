@@ -92,21 +92,77 @@ fn state_style(state: &str) -> Style {
     })
 }
 
+/// The tree's part of the view's area, and the details' part beside it.
+fn parts(body: Rect) -> (Rect, Rect) {
+    let tree_w = (body.width / 2).clamp(20, 60).min(body.width);
+    let tree = Rect::new(body.x, body.y, tree_w, body.height);
+    let side = Rect::new(
+        body.x + tree_w + 1,
+        body.y,
+        body.width.saturating_sub(tree_w + 1),
+        body.height,
+    );
+    (tree, side)
+}
+
+/// The width of the state column: the widest state word (VQ-1).
+fn state_width() -> usize {
+    STATE_WORDS.iter().map(|w| w.len()).max().unwrap_or(0)
+}
+
+/// A row as a tree `tree_w` wide shows it after its indent: its label, cut
+/// so the item that tells it apart stays (VQ-2), padded to the state
+/// column, then the state.
+fn row_parts(r: &ViewRow, tree_w: u16, ascii: bool) -> (String, String) {
+    let indent = 2 * usize::from(r.depth);
+    let room = (tree_w as usize).saturating_sub(indent + state_width() + 3);
+    let label = cut_label(&r.label, room, ascii);
+    let pad = " ".repeat(room.saturating_sub(display_width(&label)) + 1);
+    (label + &pad, r.state.clone())
+}
+
+/// The first row the tree shows in `height` rows: the selected one stays
+/// in view.
+fn first_row(selected: usize, height: u16) -> usize {
+    selected.saturating_sub(height.saturating_sub(1) as usize)
+}
+
+/// The tree's rows as a text area of the view drawn in `area` (TXT-1,
+/// TXT-2): each row's label and state, without the selection mark and the
+/// indent of the tree.
+pub(crate) fn tree_text(
+    area: Rect,
+    rows: &[ViewRow],
+    selected: usize,
+    ascii: bool,
+) -> Option<crate::windows::selection::TextArea> {
+    if rows.is_empty() || area.height < 1 || area.width < 20 {
+        return None;
+    }
+    let (tree, _) = parts(area);
+    Some(crate::windows::selection::TextArea {
+        rect: tree,
+        lines: rows
+            .iter()
+            .map(|r| {
+                let (label, state) = row_parts(r, tree.width, ascii);
+                label + &state
+            })
+            .collect(),
+        first: first_row(selected, tree.height),
+        // The selection mark: "> ".
+        indent: 2,
+        margins: rows.iter().map(|r| 2 * u16::from(r.depth)).collect(),
+    })
+}
+
 impl Widget for WorkView<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         Clear.render(area, buf);
         if area.height < 1 || area.width < 20 {
             return;
         }
-        let body = area;
-        let tree_w = (body.width / 2).clamp(20, 60);
-        let tree = Rect::new(body.x, body.y, tree_w, body.height);
-        let side = Rect::new(
-            body.x + tree_w + 1,
-            body.y,
-            body.width.saturating_sub(tree_w + 1),
-            body.height,
-        );
+        let (tree, side) = parts(area);
 
         // A view with no row shows its placeholder instead (PH-1). The state
         // is a column of its own, as wide as the widest state word, so the
@@ -114,28 +170,22 @@ impl Widget for WorkView<'_> {
         // keeping the item that tells it apart (VQ-2); the progress is in
         // the details.
         let mut lines: Vec<Line> = Vec::new();
-        let state_w = STATE_WORDS.iter().map(|w| w.len()).max().unwrap_or(0);
         for (i, r) in self.rows.iter().enumerate() {
             let indent = "  ".repeat(usize::from(r.depth));
-            let room = (tree_w as usize).saturating_sub(indent.len() + state_w + 3);
             let style = if i == self.selected {
                 Style::default().fg(BAR_AGENT).add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(TEXT)
             };
-            let label = cut_label(&r.label, room, self.ascii);
-            let pad = " ".repeat(room.saturating_sub(display_width(&label)) + 1);
+            let (label, state) = row_parts(r, tree.width, self.ascii);
             lines.push(Line::from(vec![
                 Span::styled(if i == self.selected { "> " } else { "  " }, style),
                 Span::raw(indent),
                 Span::styled(label, style),
-                Span::raw(pad),
-                Span::styled(r.state.clone(), state_style(&r.state)),
+                Span::styled(state, state_style(&r.state)),
             ]));
         }
-        let first = self
-            .selected
-            .saturating_sub(tree.height.saturating_sub(1) as usize);
+        let first = first_row(self.selected, tree.height);
         Paragraph::new(lines)
             .scroll((first as u16, 0))
             .render(tree, buf);

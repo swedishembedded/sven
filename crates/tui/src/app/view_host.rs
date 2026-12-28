@@ -611,7 +611,7 @@ impl App {
     }
 
     /// The text areas of pane `id` as it is drawn now.
-    fn text_areas_of(&mut self, id: PaneId) -> Vec<crate::windows::selection::TextArea> {
+    pub(crate) fn text_areas_of(&mut self, id: PaneId) -> Vec<crate::windows::selection::TextArea> {
         let Some(content) = self.pane_content(id) else {
             return Vec::new();
         };

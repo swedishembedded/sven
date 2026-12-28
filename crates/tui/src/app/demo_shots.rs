@@ -294,7 +294,7 @@ async fn release_changes() -> App {
 
 /// Reviewing the release in three panes: the conversation, the changed
 /// files and, under them, the run that changed them with its gate.
-async fn release_review() -> App {
+pub(super) async fn release_review() -> App {
     let mut app = release_changes().await;
     app.dispatch_action(Action::OpenWork).await;
     let gate = app
@@ -467,7 +467,7 @@ async fn hardening_work() -> App {
 /// What waits for you across three open conversations: the release gate,
 /// a question of the nightly audit, and a field task whose effect is not
 /// known, to resolve.
-async fn attention() -> App {
+pub(super) async fn attention() -> App {
     let mut app = release().await;
     let audit = app.sessions.create_session("Nightly dependency audit");
     app.handle_agent_event(
@@ -507,7 +507,7 @@ async fn attention() -> App {
 
 /// Every session, from the terminal and from unattended nightly runs, with
 /// its state, directory and labels; one nightly run needs you.
-async fn library() -> App {
+pub(super) async fn library() -> App {
     let mut app = release().await;
     let at = |s: &str| {
         chrono::DateTime::parse_from_rfc3339(s)

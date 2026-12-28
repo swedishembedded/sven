@@ -239,3 +239,93 @@ async fn a_copy_passes_through_tmux_and_a_large_one_is_not_sent() {
         "the toast says so"
     );
 }
+
+/// TXT-1, TXT-2, TXT-3, TXT-4, VER-W16: every registered view but the chat
+/// gives its text as text areas that do not overlap; each row drawn shows
+/// its line from the area's map onwards, so the marks before it are not in
+/// the text, and a drag along a row copies that row's text.
+#[tokio::test]
+async fn every_view_gives_its_text_and_a_drag_copies_a_row_of_it() {
+    use std::collections::BTreeSet;
+    let mut covered = BTreeSet::new();
+    let mut apps = vec![
+        crate::app::demo_shots::release_review().await,
+        crate::app::demo_shots::attention().await,
+        crate::app::demo_shots::library().await,
+        with_document(&["first line of the document", "second line"]).await,
+    ];
+    for app in &mut apps {
+        let buf = app.screen_buffer(160, 45);
+        let chat = app.chat_pane();
+        let panes: Vec<_> = app
+            .tab
+            .arrange(app.ui.tab_area)
+            .panes
+            .into_iter()
+            .map(|(p, _, _)| p)
+            .filter(|p| Some(*p) != chat)
+            .collect();
+        for pane in panes {
+            let name = app
+                .tab
+                .pane(pane)
+                .map_or(String::new(), |p| p.view.name().to_string());
+            let areas = app.text_areas_of(pane);
+            assert!(!areas.is_empty(), "{name} gives no text area");
+            for (i, a) in areas.iter().enumerate() {
+                for b in &areas[i + 1..] {
+                    assert!(
+                        a.rect.intersection(b.rect).is_empty(),
+                        "{name}: areas overlap"
+                    );
+                }
+                let line = a.first;
+                let Some(text) = a.lines.get(line) else {
+                    continue;
+                };
+                let x = a.rect.x + a.left(line);
+                let shown: String = (x..a.rect.right())
+                    .map(|c| buf[(c, a.rect.y)].symbol().to_string())
+                    .collect();
+                let start: String = text.chars().take(4).collect();
+                assert!(
+                    shown.starts_with(&start),
+                    "{name}: row shows {shown:?}, its text is {text:?}"
+                );
+            }
+            // A drag along the first row of the first area copies its text.
+            let a = &areas[0];
+            let line = a.first;
+            let text = a.lines[line].trim_end().to_string();
+            let x = a.rect.x + a.left(line);
+            mouse(app, MouseEventKind::Down(MouseButton::Left), x, a.rect.y).await;
+            mouse(
+                app,
+                MouseEventKind::Drag(MouseButton::Left),
+                a.rect.right() + 5,
+                a.rect.y,
+            )
+            .await;
+            mouse(
+                app,
+                MouseEventKind::Up(MouseButton::Left),
+                a.rect.right() + 5,
+                a.rect.y,
+            )
+            .await;
+            assert_eq!(
+                app.clipboard_log.last(),
+                Some(&osc52_sequence(&text, false)),
+                "{name}: the drag copies {text:?}"
+            );
+            covered.insert(name);
+        }
+    }
+    let registered: BTreeSet<String> = crate::views::registry()
+        .specs()
+        .iter()
+        .map(|s| s.name.to_string())
+        .filter(|n| n != "chat")
+        .collect();
+    assert_eq!(covered, registered, "every registered view is covered");
+}

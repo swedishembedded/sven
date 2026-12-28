@@ -176,8 +176,9 @@ bottom row says how many lines are below (`↓ 23 lines below · G to follow`);
 `G`, or scrolling to the end, follows the output again.
 Dragging with the mouse selects text, which is copied when you release.
 
-In the viewer's pane, dragging selects the text of the pane where the drag
-began and never crosses into another pane: past its edge the selection stops
+In the other panes (the viewer, the work, attention and library views and
+the changes view's list and diff), dragging selects the text of the pane
+where the drag began and never crosses into another pane: past its edge the selection stops
 there, and held above or below it the pane scrolls on, faster farther out.
 On release the text is copied, and a toast says how much. A copy goes to the
 terminal's clipboard (OSC 52), in tmux's own form inside tmux; one larger

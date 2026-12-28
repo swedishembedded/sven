@@ -22,6 +22,7 @@ use ratatui::{
 use crate::keymap::Scope;
 use crate::keys::Action;
 use crate::ui::changes_view::{ChangesState, ChangesView as Diffs};
+use crate::windows::selection::TextArea;
 use crate::windows::view::{
     Effect, Load, Loaded, Next, Placeholder, Reply, Stand, Title, View, ViewContext,
 };
@@ -165,6 +166,43 @@ impl View for ChangesView {
         None
     }
 
+    fn text_areas(&self, area: Rect, cx: &ViewContext) -> Vec<TextArea> {
+        if !self.loaded || self.state.files.is_empty() {
+            return Vec::new();
+        }
+        let (list, diff) = crate::ui::changes_view::parts(area);
+        vec![
+            TextArea {
+                rect: list,
+                lines: self.state.row_texts(list.width, cx.ascii),
+                first: self.state.first_row(list.height),
+                // The selection and review marks: "> ✓ ".
+                indent: 4,
+                margins: Vec::new(),
+            },
+            TextArea {
+                rect: diff,
+                lines: self.state.diff_texts(),
+                first: self.state.scroll,
+                // The diff's column of `+`, `-` and spaces.
+                indent: 1,
+                margins: Vec::new(),
+            },
+        ]
+    }
+
+    fn scroll_text(&mut self, index: usize, lines: i32) {
+        // The list follows its selection; only the diff scrolls.
+        if index == 1 {
+            let last = self.state.diff_texts().len().saturating_sub(1);
+            self.state.scroll = self
+                .state
+                .scroll
+                .saturating_add_signed(lines as isize)
+                .min(last);
+        }
+    }
+
     fn act(&mut self, action: &Action, _cx: &ViewContext) -> Reply {
         let state = &mut self.state;
         let hunks = state.file().map_or(0, |f| f.hunks.len());
@@ -215,5 +253,70 @@ impl View for ChangesView {
             _ => {}
         }
         Reply::took()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::changes_view::{FileDiff, Hunk};
+    use crate::views::testing::Context;
+    use crate::windows::selection::{text, At};
+
+    fn state() -> ChangesState {
+        ChangesState {
+            files: vec![FileDiff {
+                path: "src/lib.rs".into(),
+                added: 1,
+                removed: 1,
+                reviewed: true,
+                hunks: vec![Hunk {
+                    start: 3,
+                    len: 2,
+                    lines: vec![
+                        "@@ -3,2 +3,2 @@".into(),
+                        " fn run() {".into(),
+                        "-    old();".into(),
+                        "+    new();".into(),
+                    ],
+                }],
+                note: None,
+            }],
+            ..ChangesState::default()
+        }
+    }
+
+    /// TXT-1, TXT-2: the rows and the diff are text areas; the marks of the
+    /// list and the diff's `+` and `-` column are not in their text.
+    #[test]
+    fn the_rows_and_the_diff_are_text_without_their_marks() {
+        let view = ChangesView::showing(state());
+        let cx = Context::of(sven_interaction::Model::main(
+            sven_interaction::Source::Events,
+        ));
+        let areas = cx.with(|cx| view.text_areas(Rect::new(0, 0, 100, 10), cx));
+        assert_eq!(areas.len(), 2);
+        assert_eq!(areas[0].lines, vec!["src/lib.rs +1 -1"]);
+        assert_eq!(
+            areas[0].at(4, 0),
+            At { line: 0, column: 0 },
+            "past the marks"
+        );
+        let diff = &areas[1];
+        assert!(
+            diff.rect.x > areas[0].rect.right(),
+            "the areas do not overlap"
+        );
+        assert_eq!(
+            text(
+                &diff.lines,
+                At { line: 2, column: 0 },
+                At {
+                    line: 3,
+                    column: 20
+                }
+            ),
+            "    old();\n    new();"
+        );
     }
 }

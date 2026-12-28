@@ -235,6 +235,125 @@ pub struct SessionPickerOverlay<'a> {
     pub ascii: bool,
 }
 
+/// The list's part of the library's body, and the preview's beside it on a
+/// wide one.
+fn parts(body: Rect) -> (Rect, Option<Rect>) {
+    if body.width >= 140 {
+        let w = body.width * 3 / 5;
+        (
+            Rect::new(body.x, body.y, w, body.height),
+            Some(Rect::new(
+                body.x + w + 1,
+                body.y,
+                body.width - w - 1,
+                body.height,
+            )),
+        )
+    } else {
+        (body, None)
+    }
+}
+
+/// The widths of a list's columns, from its width and the rows it shows.
+struct Columns {
+    title: usize,
+    meta: usize,
+    time_format: &'static str,
+}
+
+impl Columns {
+    fn of(shown: &[&UnifiedSessionEntry], width: u16) -> Self {
+        // The highlight, mark, state and time take 34 columns; the title gets
+        // at least 20 of the rest, the details what they need of the others.
+        // A narrow list shows the time without its year, never cut (VQ-2).
+        const TITLE_MIN: usize = 20;
+        let short_time = usize::from(width) < 34 + TITLE_MIN;
+        let (fixed, time_format) = if short_time {
+            (29, "%m-%d %H:%M")
+        } else {
+            (34, "%Y-%m-%d %H:%M")
+        };
+        let room = (width as usize).saturating_sub(fixed);
+        // The details give way first, all of them when fewer than a few
+        // columns are left for them (SL-SPEC-012 VQ-2).
+        const META_MIN: usize = 8;
+        let meta = shown
+            .iter()
+            .map(|e| display_width(&meta_of(e)))
+            .max()
+            .unwrap_or(0)
+            .min(room.saturating_sub(TITLE_MIN));
+        let meta = if meta < META_MIN { 0 } else { meta };
+        Self {
+            title: room.saturating_sub(meta).max(10),
+            meta,
+            time_format,
+        }
+    }
+
+    /// A row's columns as drawn: the title padded to its column, the state,
+    /// the time and the details.
+    fn row(&self, entry: &UnifiedSessionEntry, word: &str, ascii: bool) -> [String; 4] {
+        let title = cut_end(&entry.title, self.title, ascii);
+        let pad = " ".repeat(self.title.saturating_sub(display_width(&title)));
+        [
+            format!("{title}{pad}"),
+            format!("  {word:<9}"),
+            format!("  {}  ", entry.updated_at.format(self.time_format)),
+            cut_end(&meta_of(entry), self.meta, ascii),
+        ]
+    }
+}
+
+/// A conversation's details: where it ran, where it came from, its labels.
+fn meta_of(entry: &UnifiedSessionEntry) -> String {
+    let mut meta = vec![place(entry.working_directory.as_deref())];
+    meta.extend(entry.origin.clone());
+    meta.extend(entry.labels.iter().map(|l| format!("#{l}")));
+    meta.into_iter()
+        .filter(|m| !m.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The rows of the library drawn in `area` as a text area (TXT-1, TXT-2):
+/// each row as it shows, without the highlight and the mark before it.
+pub fn rows_text(
+    state: &SessionPickerState,
+    entries: &[UnifiedSessionEntry],
+    area: Rect,
+    ascii: bool,
+) -> Option<crate::windows::selection::TextArea> {
+    let shown = state.shown(entries);
+    if shown.is_empty() || area.height < 1 {
+        return None;
+    }
+    let body = if state.prompt.is_some() {
+        Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1))
+    } else {
+        area
+    };
+    let (list, _) = parts(body);
+    let columns = Columns::of(&shown, list.width);
+    Some(crate::windows::selection::TextArea {
+        rect: list,
+        lines: shown
+            .iter()
+            .map(|e| {
+                columns
+                    .row(e, state_word(e, &state.needs_you), ascii)
+                    .concat()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect(),
+        first: state.list_state.offset(),
+        // The highlight symbol and the mark: "▶+ ".
+        indent: 3,
+        margins: Vec::new(),
+    })
+}
+
 impl Widget for SessionPickerOverlay<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         Clear.render(area, buf);
@@ -263,20 +382,7 @@ impl Widget for SessionPickerOverlay<'_> {
             }
             None => area,
         };
-        let (list, side) = if body.width >= 140 {
-            let w = body.width * 3 / 5;
-            (
-                Rect::new(body.x, body.y, w, body.height),
-                Some(Rect::new(
-                    body.x + w + 1,
-                    body.y,
-                    body.width - w - 1,
-                    body.height,
-                )),
-            )
-        } else {
-            (body, None)
-        };
+        let (list, side) = parts(body);
 
         // An empty library shows its placeholder instead (PH-1); a search
         // or a filter that keeps nothing says so in the list.
@@ -289,61 +395,28 @@ impl Widget for SessionPickerOverlay<'_> {
             return;
         }
 
-        let meta_of = |entry: &UnifiedSessionEntry| -> String {
-            let mut meta = vec![place(entry.working_directory.as_deref())];
-            meta.extend(entry.origin.clone());
-            meta.extend(entry.labels.iter().map(|l| format!("#{l}")));
-            meta.into_iter()
-                .filter(|m| !m.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
-        // The highlight, mark, state and time take 34 columns; the title gets
-        // at least 20 of the rest, the details what they need of the others.
-        // A narrow list shows the time without its year, never cut (VQ-2).
-        const TITLE_MIN: usize = 20;
-        let short_time = usize::from(list.width) < 34 + TITLE_MIN;
-        let (fixed, time_format) = if short_time {
-            (29, "%m-%d %H:%M")
-        } else {
-            (34, "%Y-%m-%d %H:%M")
-        };
-        let room = (list.width as usize).saturating_sub(fixed);
-        // The details give way first, all of them when fewer than a few
-        // columns are left for them (SL-SPEC-012 VQ-2).
-        const META_MIN: usize = 8;
-        let meta_width = shown
-            .iter()
-            .map(|e| display_width(&meta_of(e)))
-            .max()
-            .unwrap_or(0)
-            .min(room.saturating_sub(TITLE_MIN));
-        let meta_width = if meta_width < META_MIN { 0 } else { meta_width };
-        let title_width = room.saturating_sub(meta_width).max(10);
+        let columns = Columns::of(&shown, list.width);
         let items: Vec<ListItem> = shown
             .iter()
             .map(|entry| {
                 let marked = state.marked.contains(&entry.session_id);
                 let word = state_word(entry, &state.needs_you);
-                let title = cut_end(&entry.title, title_width, self.ascii);
-                let pad = " ".repeat(title_width.saturating_sub(display_width(&title)));
-                let when = entry.updated_at.format(time_format).to_string();
-                let meta = cut_end(&meta_of(entry), meta_width, self.ascii);
+                let [title, state_col, when, meta] = columns.row(entry, word, self.ascii);
                 ListItem::new(Line::from(vec![
                     Span::styled(
                         if marked { "+ " } else { "  " },
                         Style::default().fg(BAR_AGENT),
                     ),
-                    Span::styled(format!("{title}{pad}"), Style::default().fg(TEXT)),
+                    Span::styled(title, Style::default().fg(TEXT)),
                     Span::styled(
-                        format!("  {word:<9}"),
+                        state_col,
                         Style::default().fg(if word == "needs you" {
                             SE_YELLOW
                         } else {
                             TEXT_DIM
                         }),
                     ),
-                    Span::styled(format!("  {when}  "), Style::default().fg(TEXT_DIM)),
+                    Span::styled(when, Style::default().fg(TEXT_DIM)),
                     Span::styled(meta, Style::default().fg(TEXT_DIM)),
                 ]))
             })

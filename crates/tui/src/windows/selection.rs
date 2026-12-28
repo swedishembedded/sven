@@ -29,6 +29,9 @@ pub(crate) struct TextArea {
     /// The column of the rectangle where the text starts: the marks a view
     /// draws before its text are not part of it (TXT-2).
     pub indent: u16,
+    /// Columns more before each line's text, beyond `indent`: the indent of
+    /// a row of a tree. Empty when every line starts at `indent`.
+    pub margins: Vec<u16>,
 }
 
 /// A position in a text area's text: a line and a display column in it.
@@ -46,13 +49,18 @@ impl TextArea {
         let bottom = top + self.rect.height.saturating_sub(1);
         let row = y.clamp(top, bottom) - top;
         let line = (self.first + usize::from(row)).min(self.lines.len().saturating_sub(1));
-        let left = self.rect.x + self.indent;
+        let left = self.rect.x + self.left(line);
         let column = usize::from(x.saturating_sub(left));
         let width = self.lines.get(line).map_or(0, |l| display_width(l));
         At {
             line,
             column: column.min(width),
         }
+    }
+
+    /// The column of the rectangle where `line`'s text starts.
+    pub(crate) fn left(&self, line: usize) -> u16 {
+        self.indent + self.margins.get(line).copied().unwrap_or(0)
     }
 
     /// Whether the cell (`x`, `y`) is in the area.
@@ -133,7 +141,7 @@ pub(crate) fn highlight(buf: &mut Buffer, area: &TextArea, start: At, end: At) {
         let from = if line == start.line { start.column } else { 0 };
         let to = if line == end.line { end.column } else { width };
         for col in from..to.min(width) {
-            let x = area.rect.x + area.indent + u16::try_from(col).unwrap_or(u16::MAX);
+            let x = area.rect.x + area.left(line) + u16::try_from(col).unwrap_or(u16::MAX);
             if x >= area.rect.x + area.rect.width {
                 break;
             }
@@ -154,6 +162,7 @@ mod tests {
             lines: lines.iter().map(|l| (*l).to_string()).collect(),
             first,
             indent: 2,
+            margins: Vec::new(),
         }
     }
 
@@ -175,6 +184,20 @@ mod tests {
             At { line: 1, column: 0 },
             "above and left of it"
         );
+    }
+
+    /// TXT-2: a row of a tree starts its text after its own indent.
+    #[test]
+    fn a_row_s_text_starts_after_its_margin() {
+        let mut a = area(&["root", "child"], 0);
+        a.margins = vec![0, 2];
+        assert_eq!(a.at(12, 5), At { line: 0, column: 0 });
+        assert_eq!(
+            a.at(14, 6),
+            At { line: 1, column: 0 },
+            "on the child's indent"
+        );
+        assert_eq!(a.at(16, 6), At { line: 1, column: 2 });
     }
 
     /// CPY-1: the text of a selection is its lines joined, cut at its ends,
