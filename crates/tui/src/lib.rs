@@ -20,6 +20,10 @@ mod theme;
 mod ui;
 mod voice;
 mod width_utils;
+// The pure core of the window system (SL-SPEC-012 W1); the view registry
+// and the panes of W2 use it.
+#[allow(dead_code)]
+mod windows;
 
 pub use app::{AgentTask, App, AppOptions, ModelDirective, QueuedMessage};
 
