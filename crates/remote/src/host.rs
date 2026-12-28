@@ -821,34 +821,6 @@ impl SessionActor {
         }
     }
 
-    async fn send(&self, event: ControlEvent) {
-        self.send_upload(Upload::Event(Box::new(event))).await;
-    }
-
-    async fn send_upload(&self, upload: Upload) {
-        let _ = self.context.uploads.send(upload).await;
-    }
-
-    async fn upload(&self, event: AgentEvent, answer_id: Option<String>) {
-        // The turn's journal entries reach the server before its end does.
-        if matches!(event, AgentEvent::TurnComplete | AgentEvent::Aborted { .. }) {
-            self.journal_due().await;
-        }
-        let (part, offset) = self
-            .parts
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .place(answer_id.as_deref(), &event);
-        self.send(ControlEvent::Session {
-            session_id: self.id,
-            event,
-            answer_id,
-            part,
-            offset,
-        })
-        .await;
-    }
-
     async fn state(&mut self, state: SessionState) {
         if state != SessionState::Running {
             self.journal_due().await;

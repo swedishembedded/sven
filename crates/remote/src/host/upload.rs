@@ -27,7 +27,9 @@ use sven_vocab::TraceContext;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use super::MAX_BACKOFF;
+use sven_machines::AgentEvent;
+
+use super::{SessionActor, MAX_BACKOFF};
 use crate::client::{EnvironmentTaken, RemoteClient};
 
 /// The most events one upload carries.
@@ -343,6 +345,36 @@ pub(super) async fn upload_loop(
             backoff = (backoff * 2).min(MAX_BACKOFF);
         }
         last_upload = Instant::now();
+    }
+}
+
+impl SessionActor {
+    pub(super) async fn send(&self, event: ControlEvent) {
+        self.send_upload(Upload::Event(Box::new(event))).await;
+    }
+
+    pub(super) async fn send_upload(&self, upload: Upload) {
+        let _ = self.context.uploads.send(upload).await;
+    }
+
+    pub(super) async fn upload(&self, event: AgentEvent, answer_id: Option<String>) {
+        // The turn's journal entries reach the server before its end does.
+        if matches!(event, AgentEvent::TurnComplete | AgentEvent::Aborted { .. }) {
+            self.journal_due().await;
+        }
+        let (part, offset) = self
+            .parts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .place(answer_id.as_deref(), &event);
+        self.send(ControlEvent::Session {
+            session_id: self.id,
+            event,
+            answer_id,
+            part,
+            offset,
+        })
+        .await;
     }
 }
 
