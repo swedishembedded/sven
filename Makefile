@@ -295,6 +295,14 @@ perf/interaction:
 	mkdir -p $(dir $(or $(OUT),target/perf/interaction-native.json))
 	$(CARGO) run $(LOCKED) --release -q -p sven-interaction --example apply_batch -- $(abspath $(or $(OUT),target/perf/interaction-native.json))
 
+## perf/footprint - the release binary's size, and the wall time and peak
+##   memory of `sven --version` and of one headless turn on the mock model, each
+##   in an empty home (scripts/perf-footprint.py, `sven.footprint/1`; SL-SPEC-011
+##   BLT-5); BIN defaults to target/release/sven, OUT to
+##   target/perf/footprint.json, RUNS to 15. Builds the binary first.
+perf/footprint: build/release
+	python3 scripts/perf-footprint.py --binary $(or $(BIN),target/release/sven) --out $(abspath $(or $(OUT),target/perf/footprint.json)) --runs $(or $(RUNS),15)
+
 ## perf/interaction/wasm - perf/interaction through the WebAssembly build in
 ##   Node (packages/loop/bench/apply-batch.mjs); OUT defaults to
 ##   target/perf/interaction-wasm.json. Builds the package first (build/loop).
