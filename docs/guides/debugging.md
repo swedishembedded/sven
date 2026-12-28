@@ -9,21 +9,6 @@ sven can drive a GDB session against embedded hardware. Give it a plain-English
 task and the agent starts a debug server, loads your firmware, sets breakpoints,
 inspects registers and memory, and cleans up, calling one tool: `gdb`.
 
-The screenshots below show a session where the user asks sven to find the
-parameters passed to an nRF UART TX function.
-
-**Task start and target discovery** (ratatui TUI):
-
-![sven GDB session - task start](../images/sven-gdb-1.png)
-
-**Inspecting parameters and final summary** (ratatui TUI):
-
-![sven GDB session - result](../images/sven-gdb-2.png)
-
-**Same session in the embedded Neovim view**:
-
-![sven GDB session - Neovim](../images/sven-gdb-nvim.png)
-
 ## Requirements
 
 - A Unix system and a sven build with the `gdb` feature (on in the default

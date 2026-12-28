@@ -10,11 +10,46 @@ surface.
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-informational)](CHANGELOG.md)
 
-![sven TUI showing a live chat session with streamed markdown response and vim-style navigation](docs/images/sven-landing.png)
+![sven reviewing a firmware release in three panes: the conversation, the changed files with their diff, and the run waiting at its release gate](docs/images/sven-review.webp)
 
 Give sven a task in plain English. It reads your code, runs commands, writes
 files, searches the web, and delegates subtasks to sub-agents - all
 autonomously, all in your terminal - or headless in CI.
+
+## See it work
+
+The screenshots are drawn by sven itself from scripted sessions
+(`make docs/shots/readme`); no model is called to make them.
+
+**A release that waits for the person who approves it.** A release loop
+builds, tests and reviews a firmware change, then stops at a gate for the
+release manager. The work view shows the run, the gate and the evidence it
+waits on; the changes view shows each file the agent changed, hunk by hunk,
+and which ones you reviewed.
+
+![the release run in the work view beside the chat, the release gate selected with its evidence](docs/images/sven-release-gate.webp)
+
+![the changed files beside the chat, two of four reviewed, the selected hunk's diff](docs/images/sven-changes.webp)
+
+**Twenty modules hardened overnight.** One loop brings every driver module to
+90 % line coverage with no new warnings, one item after another, retrying what
+fails; agents work in parallel. In the morning the tree says what was done,
+what needed a second attempt and what still runs.
+
+![a hardening run: modules completed, retried and running, with the agents that work on them](docs/images/sven-hardening.webp)
+
+**Many agents, one list of what needs you.** Questions, reviews and gates of
+every open conversation are in one view, and the library keeps every
+conversation, from the terminal and from unattended runs, with its state,
+directory and labels.
+
+![the attention view: what waits for you in every open conversation](docs/images/sven-attention.webp)
+
+![the library of saved conversations beside the chat](docs/images/sven-library.webp)
+
+Every view opens in a pane beside the one in focus and moves, splits, resizes
+and zooms with vim's `Ctrl+W` keys, all of which you can rebind; see
+[interactive use](docs/guides/interactive.md).
 
 ## Three projects, one stack
 

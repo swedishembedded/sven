@@ -15,6 +15,8 @@ side when that pane is wide, stacked when it is tall. The same key again puts fo
 on the view, or closes it when it has focus. Each pane has one title row with the
 view's name and state (`work · 1 needs you`); the pane in focus has a heavy rule.
 
+![the chat beside the changes view over the work view, the work pane in focus](../images/sven-review.webp)
+
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │ ⬡ sven │ ⠿ gpt-4o │ agent │ ctx ██░░░ 18%  in: 32k out: 1k  │  status bar
