@@ -245,13 +245,13 @@ export function RevisionDiffView({ diff, onSelect }) {
 
 const DESTINATIONS = [
   ["running_step", "The running step"],
-  ["change_loop", "Change the loop"],
   ["discussion", "Discussion only"],
 ];
 
 /**
  * Where a message goes (UI-5): to the running step (only while a run is
- * running), as a change of the loop, or as discussion only.
+ * running), or as discussion only. A change of the plan is an edit, not a
+ * destination.
  * `onChange(destination)` reports a choice.
  */
 export function MessageDestination({ value, running = false, onChange, name = "sven-loop-destination", labels = {} }) {

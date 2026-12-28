@@ -86,7 +86,7 @@ export const catalogMenu = (generation, query) => json(wasm.catalogMenu(JSON.str
 export const parseSkill = (text) => json(wasm.parseSkill(text));
 
 /** Where a message typed beside a loop goes (UI-5). */
-export const MESSAGE_DESTINATIONS = Object.freeze(["running_step", "change_loop", "discussion"]);
+export const MESSAGE_DESTINATIONS = Object.freeze(["running_step", "discussion"]);
 
 /**
  * The live loop document held in a yjs `Y.Doc`. The binding keeps a replica

@@ -93,7 +93,7 @@ export interface JournalEntry {
   body: { kind: string; [key: string]: unknown };
 }
 
-export type MessageDestinationValue = "running_step" | "change_loop" | "discussion";
+export type MessageDestinationValue = "running_step" | "discussion";
 
 export function init(source?: BufferSource | Response | URL | string | WebAssembly.Module): Promise<void>;
 export function initSync(bytes: BufferSource | WebAssembly.Module): void;

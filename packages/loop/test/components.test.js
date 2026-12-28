@@ -98,7 +98,9 @@ test("React renders the graph, the inspector, the diff and the destination", () 
     createElement(components.MessageDestination, { value: "discussion", running: false, onChange() {} }),
   );
   assert.match(destination, /<input(?=[^>]*value="running_step")(?=[^>]*disabled)[^>]*>/);
-  assert.doesNotMatch(destination, /<input(?=[^>]*value="change_loop")(?=[^>]*disabled)[^>]*>/);
+  // A change of the plan is an edit, never a destination of a message.
+  assert.doesNotMatch(destination, /change_loop|Change the loop/);
+  assert.match(destination, /<input(?=[^>]*value="discussion")/);
 });
 
 /** The components built for Preact, as a Preact application builds them. */
@@ -150,7 +152,8 @@ test("Preact renders the same components, and they report what a person does", a
     preact.h(preact.MessageDestination, { value: "discussion", running: true, onChange: (v) => chosen.push(v) }),
     root,
   );
-  root.querySelector('input[value="change_loop"]').dispatchEvent(new window.Event("change", { bubbles: true }));
-  assert.deepEqual(chosen, ["change_loop"]);
+  assert.equal(root.querySelector('input[value="change_loop"]'), null);
+  root.querySelector('input[value="running_step"]').dispatchEvent(new window.Event("change", { bubbles: true }));
+  assert.deepEqual(chosen, ["running_step"]);
   await window.happyDOM.close();
 });

@@ -89,7 +89,7 @@ React and Preact: a Preact application resolves `react` to `preact/compat`
 | `NodeInspector` | `node`, `state?`, `change?` |
 | `StatusBadge` | `status` |
 | `RevisionDiffView` | `diff`, `onSelect(id)` |
-| `MessageDestination` | `value` (`running_step`, `change_loop`, `discussion`), `running`, `onChange(value)`, `name?`, `labels?` |
+| `MessageDestination` | `value` (`running_step`, `discussion`), `running`, `onChange(value)`, `name?`, `labels?` |
 
 `layoutPlan(view, {expanded})` is the graph's layout as data, for a client
 that draws it itself.

@@ -64,6 +64,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- The loop package's message destinations are the running step and the discussion. `change_loop` and its label are gone from
+  `MESSAGE_DESTINATIONS`, `MessageDestinationValue` and the `MessageDestination` component: a change of the plan is an
+  edit, never a destination of a message.
 - A connected server's tool description reaches the model whole, where it was cut at 500 characters (half a sentence, and
   the server's own guidance on when to use the tool and how to read on lost). `tools` action=help shows it whole too; the
   one-line summary in the index of tools not loaded is unchanged. A server is not trusted, so one bound stays, at 10,000
