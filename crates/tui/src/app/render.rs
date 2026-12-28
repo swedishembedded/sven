@@ -101,11 +101,9 @@ impl App {
 
         // ── The panes of the tab, each with its title row ──────────────────
         let area = frame.area();
-        let tab_area = ratatui::layout::Rect {
-            y: area.y + area.height.min(1),
-            height: area.height.saturating_sub(1),
-            ..area
-        };
+        self.ui.screen_area = area;
+        self.draw_tab_line(area, frame.buffer_mut(), ascii);
+        let tab_area = self.tab_area_of(area);
         let nvim = crate::app::chat_draw::NvimFrame {
             lines: nvim_lines,
             scroll: nvim_draw_scroll,

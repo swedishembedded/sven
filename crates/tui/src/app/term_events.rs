@@ -112,6 +112,14 @@ impl App {
             }
 
             Event::Mouse(mouse) => {
+                // A click on a tab's name shows that tab (MOU-2).
+                if matches!(
+                    mouse.kind,
+                    crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left)
+                ) && self.tab_line_click(mouse.column, mouse.row)
+                {
+                    return false;
+                }
                 // ── A click focuses the pane under the pointer and the
                 // wheel scrolls it (MOU-1, MOU-4); a pane that is not the
                 // chat takes the event itself.

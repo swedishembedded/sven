@@ -145,7 +145,8 @@ fn a_person_overrides_or_removes_one_binding() {
 fn a_conflicting_or_unknown_override_is_refused_naming_it() {
     let prefix = Keymap::new(Profile::Vim, &overrides("chat", "g", "scroll_top")).unwrap_err();
     assert!(
-        prefix.contains("chat `g`") && prefix.contains("chat `g g`"),
+        // It names the key and a sequence the key would cut short.
+        prefix.contains("chat `g`") && prefix.contains("chat `g "),
         "{prefix}"
     );
     let global = Keymap::new(Profile::Vim, &overrides("chat", "C-w", "help")).unwrap_err();

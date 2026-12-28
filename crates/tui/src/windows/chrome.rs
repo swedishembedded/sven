@@ -105,6 +105,72 @@ pub(crate) fn title_row(
     block.render(row, buf);
 }
 
+/// A tab as the tab line shows it (TAB-1, TAB-3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TabEntry {
+    /// Its number, from 1: the key `C-w` and the number shows it.
+    pub number: usize,
+    pub name: String,
+    pub shown: bool,
+    /// It does not show and something in it waits for the person.
+    pub waits: bool,
+}
+
+/// The longest name of a tab in the tab line, in columns.
+const TAB_NAME_MAX: usize = 24;
+
+/// Each tab's words on the tab line in `line` and the columns they take,
+/// as far as they fit: `[2 review]` for the shown tab, `3 build!` for a
+/// hidden one that waits.
+fn tab_words(line: Rect, entries: &[TabEntry], ascii: bool) -> Vec<(u16, String, usize)> {
+    let mut out = Vec::new();
+    let mut x = line.x + 1;
+    for (index, e) in entries.iter().enumerate() {
+        let name = crate::width_utils::cut_end(&e.name, TAB_NAME_MAX, ascii);
+        let words = if e.shown {
+            format!("[{} {name}]", e.number)
+        } else {
+            format!("{} {name}{}", e.number, if e.waits { "!" } else { "" })
+        };
+        let width = crate::width_utils::display_width(&words) as u16;
+        if x + width > line.right() {
+            break;
+        }
+        out.push((x, words, index));
+        x += width + 2;
+    }
+    out
+}
+
+/// Draws the tab line: one row of the tabs' numbers and names, the shown
+/// one bold in brackets (TAB-1), a hidden one that waits marked `!`
+/// (TAB-3).
+pub(crate) fn tab_line(buf: &mut Buffer, line: Rect, entries: &[TabEntry], ascii: bool) {
+    ratatui::widgets::Clear.render(line, buf);
+    for (x, words, index) in tab_words(line, entries, ascii) {
+        let style = if entries[index].shown {
+            Style::default()
+                .fg(BORDER_FOCUS)
+                .add_modifier(Modifier::BOLD)
+        } else if entries[index].waits {
+            Style::default().fg(crate::theme::SE_YELLOW)
+        } else {
+            Style::default().fg(TEXT_DIM)
+        };
+        buf.set_string(x, line.y, words, style);
+    }
+}
+
+/// The index of the tab whose words are at `column` of the tab line.
+pub(crate) fn tab_at(line: Rect, entries: &[TabEntry], column: u16) -> Option<usize> {
+    tab_words(line, entries, false)
+        .into_iter()
+        .find(|(x, words, _)| {
+            column >= *x && column < x + crate::width_utils::display_width(words) as u16
+        })
+        .map(|(_, _, index)| index)
+}
+
 /// Draws one separator column between panes side by side (CHR-5).
 pub(crate) fn separator(buf: &mut Buffer, column: Rect, ascii: bool) {
     let symbol = if ascii { "|" } else { "│" };

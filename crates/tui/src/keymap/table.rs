@@ -56,6 +56,19 @@ pub const ROWS: &[Row] = rows! {
     Global "C-w J" MovePaneFarBottom Both "move the pane to the bottom";
     Global "C-w K" MovePaneFarTop Both "move the pane to the top";
     Global "C-w L" MovePaneFarRight Both "move the pane to the far right";
+    Global "C-w t" NewTab Both "a new tab with a second view like the one in focus";
+    Global "C-w T" PaneToNewTab Both "move the pane to a new tab of its own";
+    Global "C-w g t" NextTab Both "show the next tab";
+    Global "C-w g T" PrevTab Both "show the previous tab";
+    Global "C-w 1" GoToTab(1) Both "show tab 1";
+    Global "C-w 2" GoToTab(2) Both "show tab 2";
+    Global "C-w 3" GoToTab(3) Both "show tab 3";
+    Global "C-w 4" GoToTab(4) Both "show tab 4";
+    Global "C-w 5" GoToTab(5) Both "show tab 5";
+    Global "C-w 6" GoToTab(6) Both "show tab 6";
+    Global "C-w 7" GoToTab(7) Both "show tab 7";
+    Global "C-w 8" GoToTab(8) Both "show tab 8";
+    Global "C-w 9" GoToTab(9) Both "show tab 9";
     Global "C-w a" OpenWork Both "the work view: the agents among the runs (where the agents panel was)";
     Global "<F1>" Help Both "show every key";
     Global "<F4>" CycleMode Both "switch the agent mode";
@@ -162,6 +175,8 @@ pub const ROWS: &[Row] = rows! {
     Chat "S-<Up>" ScrollPageUp Cua "scroll half a page up";
     Chat "S-<Down>" ScrollPageDown Cua "scroll half a page down";
     Chat "g g" ScrollTop Vim "the very top";
+    Chat "g t" NextTab Vim "show the next tab";
+    Chat "g T" PrevTab Vim "show the previous tab";
     Chat "G" ScrollBottom Vim "the very bottom; follow the output";
     Chat "<Home>" ScrollTop Cua "the very top";
     Chat "<End>" ScrollBottom Cua "the very bottom; follow the output";

@@ -113,11 +113,7 @@ impl App {
             height: area.height.min(1),
             ..area
         };
-        let tab_area = Rect {
-            y: area.y + status_bar.height,
-            height: area.height - status_bar.height,
-            ..area
-        };
+        let tab_area = self.tab_area_of(area);
         let chat = self.chat_pane().and_then(|id| {
             self.tab
                 .arrange(tab_area)

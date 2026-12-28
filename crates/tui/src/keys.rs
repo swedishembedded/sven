@@ -92,6 +92,15 @@ pub enum Action {
     MovePaneFarBottom,
     MovePaneFarTop,
     MovePaneFarRight,
+    /// A new tab with a second view like the one in focus (Ctrl+w t).
+    NewTab,
+    /// Move the pane in focus out of its tab into a new tab (Ctrl+w T).
+    PaneToNewTab,
+    /// Show the next tab, or the previous, around the end (Ctrl+w g t, g T).
+    NextTab,
+    PrevTab,
+    /// Show tab `n`, from 1 (Ctrl+w 1 to Ctrl+w 9).
+    GoToTab(u8),
 
     // Scrolling (in chat pane)
     ScrollUp,

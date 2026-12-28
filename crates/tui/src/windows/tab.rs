@@ -67,9 +67,17 @@ pub(crate) enum Refused {
 }
 
 impl Tab {
-    /// A tab of one pane holding `view`.
+    /// A tab of one pane holding `view`, the first tab.
     pub(crate) fn new(view: Box<dyn View>) -> Self {
-        let id = PaneId(0);
+        Self::numbered(view, 0)
+    }
+
+    /// The tab `number` of one pane holding `view`: its panes have ids no
+    /// other tab's panes have, so work sent off for a pane comes back to
+    /// that pane whichever tab shows (RSP-3).
+    pub(crate) fn numbered(view: Box<dyn View>, number: u16) -> Self {
+        let first = u32::from(number) << 16;
+        let id = PaneId(first);
         Self {
             tree: Tree::new(id),
             panes: vec![Pane {
@@ -79,7 +87,7 @@ impl Tab {
             }],
             recency: vec![id],
             zoomed: false,
-            next: 1,
+            next: first + 1,
         }
     }
 
@@ -545,7 +553,7 @@ impl View for Taken {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// A view of a name and a minimum size, for the tab's tests.
@@ -582,7 +590,8 @@ mod tests {
         }
     }
 
-    fn view(name: &'static str) -> Box<dyn View> {
+    /// A view named `name`, for the tests of the window system.
+    pub(in crate::windows) fn view(name: &'static str) -> Box<dyn View> {
         Box::new(Plain(name, (20, 3)))
     }
 

@@ -143,6 +143,10 @@ impl View for AttentionView {
         }
     }
 
+    fn waits(&self, cx: &ViewContext) -> bool {
+        !rows(cx).is_empty()
+    }
+
     fn min_size(&self) -> (u16, u16) {
         (28, 3)
     }

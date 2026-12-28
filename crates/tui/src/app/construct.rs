@@ -208,6 +208,7 @@ impl App {
             ui: UiState::new(),
             views: crate::views::registry(),
             tab: crate::windows::tab::Tab::new(crate::views::chat::ChatView::boxed()),
+            tabs: crate::windows::tabs::Tabs::new(),
             background: crate::app::view_host::Background::new(),
             workdir: std::env::current_dir().unwrap_or_default(),
             open_on_start: None,

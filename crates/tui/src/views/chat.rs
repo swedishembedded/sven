@@ -44,6 +44,11 @@ impl View for ChatView {
         })
     }
 
+    /// The conversation it shows waits for the person.
+    fn waits(&self, cx: &ViewContext) -> bool {
+        cx.snapshot.is_some_and(|s| !s.attention.is_empty())
+    }
+
     /// Three rows of transcript and three of input (FOLD-6).
     fn min_size(&self) -> (u16, u16) {
         (30, 6)

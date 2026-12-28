@@ -116,6 +116,10 @@ impl View for WorkView {
         }
     }
 
+    fn waits(&self, cx: &ViewContext) -> bool {
+        Self::rows(cx).iter().any(|r| r.state == "needs you")
+    }
+
     fn min_size(&self) -> (u16, u16) {
         (28, 4)
     }

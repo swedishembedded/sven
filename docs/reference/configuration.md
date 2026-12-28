@@ -621,6 +621,11 @@ tui:
   record: true
   labels: []
 
+  # Where a view opens: beside the pane in focus, or in a tab of its own
+  # ("tab"), one screen at a time.
+  windows:
+    open: beside
+
   # Show the model's thinking in the chat. When off, thinking is kept in the
   # session but not drawn; the status bar says "Thinking" while it streams.
   show_thinking: false
@@ -1603,7 +1608,13 @@ URL.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `keys.profile` | `"vim"` | `vim` (normal mode in the panes, insert mode in the input box) or `cua` (the common desktop keys) |
-| `keys.bind` | empty | Single bindings: scope (`global`, `input`, `completion`, `chat`, `queue`, `activity`, `search`, `edit`, `picker`), then a key sequence, to an action's name or `none`. sven refuses to start with bindings that conflict and names both |
+| `keys.bind` | empty | Single bindings: scope (`global`, `input`, `completion`, `chat`, `queue`, `search`, `edit`, `picker`, `picker_text`, `pager`, `question`, `question_text`, `confirm`, `palette`, `changes`, `work`, `attention`, `resize`), then a key sequence, to an action's name or `none`. sven refuses to start with bindings that conflict and names both |
+
+`tui.windows` sets how the terminal arranges its views:
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `windows.open` | `"beside"` | Where a view opens: `beside`, in a pane beside the pane in focus, or `tab`, in a tab of its own, one screen at a time; closing the view returns to the tab before |
 
 `tui.voice` configures [voice dictation](../guides/interactive.md#voice-dictation):
 

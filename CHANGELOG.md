@@ -116,9 +116,15 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - Text in the viewer, the work, attention and library views and the changes view's list and diff can be selected with
   the mouse (SL-SPEC-012 TXT, SLC and CPY): a drag selects in the pane where it began, scrolls it when held beyond its
   edge, and copies the text on release, without the marks the view draws before it. A double click selects a word, a
-  triple click the line; `Esc` clears the selection, and so does a change of the text under it. Every copy (`y`, `Y`, a selection)
-  goes through one path: in tmux's form inside tmux, with a toast that says how much, and a copy larger than 100 000
-  bytes is not sent.
+  triple click the line; `Esc` clears the selection, and so does a change of the text under it. Every copy (`y`, `Y`, a
+  selection) goes through one path: in tmux's form inside tmux, with a toast that says how much, and a copy larger than
+  100 000 bytes is not sent.
+
+- Tabs (SL-SPEC-012 W3): `C-w t` opens a new tab with a second view like the one in focus, `C-w T` moves the pane in
+  focus to a tab of its own, `C-w 1` to `C-w 9` show a tab, `C-w g t` and `C-w g T` the next and the previous (`g t`
+  and `g T` in the chat's transcript). With two tabs or more a tab line under the status line names them, the shown one
+  in brackets and a hidden one that waits for you with `!`; a click on a name shows it. Closing a tab's last pane
+  closes the tab. `tui.windows.open: tab` (new) opens each view in a tab of its own.
 
 ### Fixed
 

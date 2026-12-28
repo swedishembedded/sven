@@ -231,3 +231,25 @@ async fn the_library() {
     app.open_with(crate::views::library::LibraryView::listing(entries));
     check(&mut app, "library");
 }
+
+/// Two tabs (SL-SPEC-012 TAB-1, TAB-3, VER-W3): the tab line under the
+/// status line, the shown tab in brackets, the hidden attention tab marked
+/// because something waits.
+#[tokio::test]
+async fn two_tabs() {
+    let mut app = conversation().await;
+    event(
+        &mut app,
+        AgentEvent::Question {
+            id: "q1".into(),
+            questions: vec!["Which port?".into()],
+            link: None,
+        },
+    )
+    .await;
+    app.ui.question_modal = None;
+    app.dispatch_action(Action::OpenAttention).await;
+    app.dispatch_action(Action::PaneToNewTab).await;
+    app.dispatch_action(Action::GoToTab(1)).await;
+    check(&mut app, "two-tabs");
+}

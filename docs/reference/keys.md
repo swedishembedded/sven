@@ -63,6 +63,19 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `C-w J` | ✓ | ✓ | `move_pane_far_bottom` | move the pane to the bottom |
 | `C-w K` | ✓ | ✓ | `move_pane_far_top` | move the pane to the top |
 | `C-w L` | ✓ | ✓ | `move_pane_far_right` | move the pane to the far right |
+| `C-w t` | ✓ | ✓ | `new_tab` | a new tab with a second view like the one in focus |
+| `C-w T` | ✓ | ✓ | `move_pane_to_new_tab` | move the pane to a new tab of its own |
+| `C-w g t` | ✓ | ✓ | `next_tab` | show the next tab |
+| `C-w g T` | ✓ | ✓ | `previous_tab` | show the previous tab |
+| `C-w 1` | ✓ | ✓ | `go_to_tab_1` | show tab 1 |
+| `C-w 2` | ✓ | ✓ | `go_to_tab_2` | show tab 2 |
+| `C-w 3` | ✓ | ✓ | `go_to_tab_3` | show tab 3 |
+| `C-w 4` | ✓ | ✓ | `go_to_tab_4` | show tab 4 |
+| `C-w 5` | ✓ | ✓ | `go_to_tab_5` | show tab 5 |
+| `C-w 6` | ✓ | ✓ | `go_to_tab_6` | show tab 6 |
+| `C-w 7` | ✓ | ✓ | `go_to_tab_7` | show tab 7 |
+| `C-w 8` | ✓ | ✓ | `go_to_tab_8` | show tab 8 |
+| `C-w 9` | ✓ | ✓ | `go_to_tab_9` | show tab 9 |
 | `C-w a` | ✓ | ✓ | `open_work` | the work view: the agents among the runs (where the agents panel was) |
 | `<F1>` | ✓ | ✓ | `help` | show every key |
 | `<F4>` | ✓ | ✓ | `cycle_mode` | switch the agent mode |
@@ -158,6 +171,8 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `S-<Up>` |  | ✓ | `scroll_page_up` | scroll half a page up |
 | `S-<Down>` |  | ✓ | `scroll_page_down` | scroll half a page down |
 | `g g` | ✓ |  | `scroll_top` | the very top |
+| `g t` | ✓ |  | `next_tab` | show the next tab |
+| `g T` | ✓ |  | `previous_tab` | show the previous tab |
 | `G` | ✓ |  | `scroll_bottom` | the very bottom; follow the output |
 | `<Home>` |  | ✓ | `scroll_top` | the very top |
 | `<End>` |  | ✓ | `scroll_bottom` | the very bottom; follow the output |

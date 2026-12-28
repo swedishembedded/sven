@@ -26,6 +26,8 @@ pub(crate) struct UiState {
     /// Where the tab's panes were last drawn: where a new pane is placed
     /// and a border moves.
     pub tab_area: ratatui::layout::Rect,
+    /// The whole screen as last drawn: where the tab line is.
+    pub screen_area: ratatui::layout::Rect,
     /// The resize mode of the pane in focus is on (SL-SPEC-012 WIN-9a).
     pub resizing: bool,
     /// The selection in a pane that is not the chat (SL-SPEC-012 14.3).
@@ -59,6 +61,7 @@ impl UiState {
             pending_keys: Vec::new(),
             palette: None,
             tab_area: ratatui::layout::Rect::new(0, 1, 80, 23),
+            screen_area: ratatui::layout::Rect::new(0, 0, 80, 24),
             resizing: false,
             selection: None,
             selection_edge: None,

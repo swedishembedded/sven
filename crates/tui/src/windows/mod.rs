@@ -25,6 +25,7 @@ pub(crate) mod chrome;
 pub(crate) mod registry;
 pub(crate) mod selection;
 pub(crate) mod tab;
+pub(crate) mod tabs;
 pub(crate) mod view;
 
 mod focus;

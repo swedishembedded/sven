@@ -19,6 +19,29 @@ const CHOOSE: &[&str] = &[
     "choose_option_9",
 ];
 
+/// The names of `GoToTab(n)`, by `n` (0 names nothing).
+const GO_TO_TAB: &[&str] = &[
+    "",
+    "go_to_tab_1",
+    "go_to_tab_2",
+    "go_to_tab_3",
+    "go_to_tab_4",
+    "go_to_tab_5",
+    "go_to_tab_6",
+    "go_to_tab_7",
+    "go_to_tab_8",
+    "go_to_tab_9",
+];
+
+/// The number of an action named in `names`, from 1.
+fn numbered(names: &[&str], name: &str) -> Option<u8> {
+    names
+        .iter()
+        .position(|n| *n == name)
+        .filter(|n| *n > 0)
+        .and_then(|n| u8::try_from(n).ok())
+}
+
 macro_rules! named {
     ($($action:ident => $name:literal,)*) => {
         /// The name of a bindable action; `None` for an action no key binds
@@ -28,6 +51,7 @@ macro_rules! named {
             match action {
                 $(Action::$action => Some($name),)*
                 Action::ChooseOption(n) => CHOOSE.get(usize::from(*n)).copied(),
+                Action::GoToTab(n) => GO_TO_TAB.get(usize::from(*n)).copied(),
                 _ => None,
             }
         }
@@ -41,12 +65,9 @@ macro_rules! named {
                 // KEYW-2): in the input box a taller pane is a taller input.
                 "resize_input_grow" => Some(Action::PaneTaller),
                 "resize_input_shrink" => Some(Action::PaneShorter),
-                other => CHOOSE
-                    .iter()
-                    .position(|n| *n == other)
-                    .filter(|n| *n > 0)
-                    .and_then(|n| u8::try_from(n).ok())
-                    .map(Action::ChooseOption),
+                other => numbered(CHOOSE, other)
+                    .map(Action::ChooseOption)
+                    .or_else(|| numbered(GO_TO_TAB, other).map(Action::GoToTab)),
             }
         }
 
@@ -57,6 +78,9 @@ macro_rules! named {
             Action::ChooseOption(1), Action::ChooseOption(2), Action::ChooseOption(3),
             Action::ChooseOption(4), Action::ChooseOption(5), Action::ChooseOption(6),
             Action::ChooseOption(7), Action::ChooseOption(8), Action::ChooseOption(9),
+            Action::GoToTab(1), Action::GoToTab(2), Action::GoToTab(3),
+            Action::GoToTab(4), Action::GoToTab(5), Action::GoToTab(6),
+            Action::GoToTab(7), Action::GoToTab(8), Action::GoToTab(9),
         ];
     };
 }
@@ -163,6 +187,10 @@ named! {
     MovePaneFarBottom => "move_pane_far_bottom",
     MovePaneFarTop => "move_pane_far_top",
     MovePaneFarRight => "move_pane_far_right",
+    NewTab => "new_tab",
+    PaneToNewTab => "move_pane_to_new_tab",
+    NextTab => "next_tab",
+    PrevTab => "previous_tab",
     NavLeft => "nav_left",
     NavRight => "nav_right",
     NavUp => "nav_up",

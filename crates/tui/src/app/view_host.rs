@@ -138,7 +138,8 @@ impl App {
 
     /// A view-opening key (OPEN-1): the view in focus closes; a view the tab
     /// shows gets focus; any other opens in a new pane beside the pane in
-    /// focus, where the registry places it (OPEN-2 to OPEN-4).
+    /// focus, where the registry places it (OPEN-2 to OPEN-4), or in a tab
+    /// of its own with `tui.windows.open: tab` (OPEN-5).
     pub(crate) async fn open_view(&mut self, name: &str) {
         if self.focused_view_name() == name {
             self.close_pane(self.focused_pane());
@@ -159,9 +160,24 @@ impl App {
         let Some(view) = self.views.make(name) else {
             return;
         };
-        let area = self.ui.tab_area;
-        let id = self.tab.open(view, placement, share, area);
+        let id = self.place(view, placement, share);
         self.view_opened(id).await;
+    }
+
+    /// Puts a new view where `tui.windows.open` says: in a pane of the tab
+    /// at `placement`, or in a tab of its own (OPEN-5).
+    fn place(&mut self, view: Box<dyn View>, placement: Placement, share: u16) -> PaneId {
+        match self.tui_config.windows.open {
+            sven_frontend::WindowOpen::Beside => {
+                let area = self.ui.tab_area;
+                self.tab.open(view, placement, share, area)
+            }
+            sven_frontend::WindowOpen::Tab => {
+                let tab = self.tabs.make(view);
+                self.show_made_tab(tab);
+                self.focused_pane()
+            }
+        }
     }
 
     /// Opens `view`, made by the application rather than by its name (a
@@ -183,8 +199,7 @@ impl App {
             Some(spec) => (Placement::Auto, spec.share),
             None => (Placement::Auto, 50),
         };
-        let area = self.ui.tab_area;
-        self.tab.open(view, placement, share, area)
+        self.place(view, placement, share)
     }
 
     /// The view of pane `name`, when the tab shows one (the tests).
@@ -213,10 +228,11 @@ impl App {
     }
 
     /// Closes pane `id` (WIN-7). A chat pane that closes stops nothing: its
-    /// conversation goes on and is in the library. The last pane is not
-    /// closed: the toast says how to quit.
+    /// conversation goes on and is in the library. The last pane of a tab
+    /// closes the tab; the last pane of the last tab is not closed: the
+    /// toast says how to quit.
     pub(crate) fn close_pane(&mut self, id: PaneId) {
-        if self.tab.close(id).is_err() {
+        if self.tab.close(id).is_err() && !self.close_shown_tab() {
             self.ui.push_toast(crate::ui::toast::Toast::info(
                 "the last pane stays; /quit to leave sven",
             ));
@@ -342,9 +358,14 @@ impl App {
         view: &mut dyn View,
         work: impl FnOnce(&mut dyn View, &ViewContext) -> R,
     ) -> R {
+        self.with_context(|cx| work(view, cx))
+    }
+
+    /// Lends a context built from the application, for one call, with no
+    /// Neovim screen.
+    pub(crate) fn with_context<R>(&self, work: impl FnOnce(&ViewContext) -> R) -> R {
         let no_lines = Vec::new();
-        self.with_view_drawing(
-            view,
+        self.with_context_drawing(
             crate::app::chat_draw::NvimFrame {
                 lines: &no_lines,
                 scroll: 0,
@@ -361,6 +382,15 @@ impl App {
         view: &mut dyn View,
         nvim: crate::app::chat_draw::NvimFrame<'_>,
         work: impl FnOnce(&mut dyn View, &ViewContext) -> R,
+    ) -> R {
+        self.with_context_drawing(nvim, |cx| work(view, cx))
+    }
+
+    /// Lends a context with the embedded Neovim's screen of this frame.
+    fn with_context_drawing<R>(
+        &self,
+        nvim: crate::app::chat_draw::NvimFrame<'_>,
+        work: impl FnOnce(&ViewContext) -> R,
     ) -> R {
         let titled: Vec<(_, String)> = self
             .sessions
@@ -396,7 +426,7 @@ impl App {
             transcript: &self.chat.lines,
             chat: Some(&column),
         };
-        work(view, &cx)
+        work(&cx)
     }
 
     /// Lends the view of pane `id` a context, for one call; `None` when the
@@ -783,7 +813,7 @@ impl App {
             Action::MovePaneFarBottom => self.tab.move_to_edge(Side::Bottom),
             Action::MovePaneFarTop => self.tab.move_to_edge(Side::Top),
             Action::MovePaneFarRight => self.tab.move_to_edge(Side::Right),
-            _ => return false,
+            _ => return self.tab_command(action).await,
         }
         true
     }

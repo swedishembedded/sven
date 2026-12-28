@@ -57,6 +57,28 @@ pub struct TuiConfig {
     /// Labels every recorded interactive session is given, besides those of
     /// `--label`.
     pub labels: Vec<String>,
+    /// How the terminal arranges its views in panes and tabs.
+    pub windows: WindowsConfig,
+}
+
+/// The `tui.windows:` section.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct WindowsConfig {
+    /// Where a view opens: `beside` (the default: in a pane beside the pane
+    /// in focus) or `tab` (in a tab of its own, one screen at a time).
+    pub open: WindowOpen,
+}
+
+/// Where a view opens (`tui.windows.open`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowOpen {
+    /// In a pane beside the pane in focus.
+    #[default]
+    Beside,
+    /// In a tab of its own; closing the view returns to the tab before.
+    Tab,
 }
 
 /// The `tui.keys:` section: which bindings the terminal uses
@@ -120,6 +142,7 @@ impl Default for TuiConfig {
             keys: KeysConfig::default(),
             record: true,
             labels: Vec::new(),
+            windows: WindowsConfig::default(),
         }
     }
 }

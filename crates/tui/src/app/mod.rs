@@ -48,6 +48,9 @@ pub(crate) mod session_subagents;
 pub(crate) mod session_trajectory;
 #[cfg(test)]
 mod snapshot_tests;
+pub(crate) mod tabs;
+#[cfg(test)]
+mod tabs_tests;
 pub(crate) mod term_events;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -161,6 +164,8 @@ pub struct App {
     /// The panes of the screen and the view in each (SL-SPEC-012); the
     /// chat is the first.
     pub(crate) tab: crate::windows::tab::Tab,
+    /// The tabs that do not show, and which one does (SL-SPEC-012 W3).
+    pub(crate) tabs: crate::windows::tabs::Tabs,
     /// Work sent off the drawing task and its answers (SL-SPEC-012 RSP-3).
     pub(crate) background: crate::app::view_host::Background,
     /// The directory sven works in: where a changed file's path is read.

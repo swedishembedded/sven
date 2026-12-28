@@ -223,6 +223,9 @@
         "model": "qwen/qwen3-asr-0.6b",
         "provider": null
       },
+      "windows": {
+        "open": "beside"
+      },
       "wrap_width": 0
     }
   },

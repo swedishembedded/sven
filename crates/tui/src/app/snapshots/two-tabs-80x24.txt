@@ -1,0 +1,24 @@
+   openrouter/openrouter/auto│ agent │ 0%  Waiting for your answer <Enter> send
+ [1 New chat]  2 attention!
+ Chat  [4 msgs] ────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────────────────────────
+
+which files are here?
+
+▸ ▶ list_dir  .  ✓  420ms
+
+A README and a source directory.
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ ⚑ Waiting for your answer
+ Input ─────────────────────────────────────────────────────────────────────────
+> Ask anything... (Enter to send, / for commands)
+
+
+───────────────────────────Enter:send  Alt+Enter:newline  ^↑↓:history  ^w k:chat

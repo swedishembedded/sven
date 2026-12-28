@@ -348,6 +348,12 @@ pub(crate) trait View: Send {
     /// selection held at its edge (SLC-2).
     fn scroll_text(&mut self, _index: usize, _lines: i32) {}
 
+    /// Whether the view holds something that waits for the person: a tab
+    /// that does not show marks it (TAB-3). Default: nothing waits.
+    fn waits(&self, _cx: &ViewContext) -> bool {
+        false
+    }
+
     /// A click, a drag or the wheel inside the view's area.
     fn mouse(
         &mut self,

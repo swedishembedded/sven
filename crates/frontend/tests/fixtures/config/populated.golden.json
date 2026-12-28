@@ -337,6 +337,9 @@
         "model": "asr",
         "provider": "local"
       },
+      "windows": {
+        "open": "beside"
+      },
       "wrap_width": 80
     }
   },

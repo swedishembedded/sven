@@ -142,11 +142,21 @@ the input box. The `Ctrl+W` chord moves between them and between panes, as in vi
 | `Ctrl+W` then `=` | Give every pane the same room |
 | `Ctrl+W` then `x` / `r` / `R` | Exchange with the next pane / move the panes on / back |
 | `Ctrl+W` then `H` `J` `K` `L` | Move the pane to the far left, bottom, top, right |
-| `Ctrl+W` then `A` | Open the work view, where the agents are |
+| `Ctrl+W` then `a` | Open the work view, where the agents are |
+| `Ctrl+W` then `t` / `T` | A new tab with a second view like the one in focus / move the pane to a tab of its own |
+| `Ctrl+W` then `1` to `9` | Show that tab |
+| `Ctrl+W` then `g t` / `g T` | Show the next / the previous tab (`g t` and `g T` alone in the chat's transcript) |
 
 When the input box has focus, printable characters go to the text field. Closing
 a chat pane stops nothing: the conversation goes on and is in the library. Every
 key here can be changed in `tui.keys` (`docs/reference/keys.md`).
+
+With two tabs or more, the tab line under the status line names each by its
+number: the shown one in brackets (`[2 work]`), and a tab that waits for you
+with `!` after its name. A click on a name shows that tab. Closing the last
+pane of a tab closes the tab and shows the one you were in before. With
+`tui.windows.open: tab` each view opens in a tab of its own, one screen at a
+time, and its key again goes back.
 
 ---
 
