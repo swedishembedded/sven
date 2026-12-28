@@ -234,7 +234,7 @@ fn a_character_no_binding_takes_is_typed_where_text_is_written() {
 #[test]
 fn page_keys_scroll_the_conversation_from_every_pane_but_an_edit_box() {
     let map = Keymap::of(Profile::Vim);
-    for focus in [Scope::Input, Scope::Chat, Scope::Queue, Scope::Activity] {
+    for focus in [Scope::Input, Scope::Chat, Scope::Queue] {
         assert_eq!(
             typed(&map, &context(focus), "<PgUp>"),
             Some(Action::ScrollFullPageUp),

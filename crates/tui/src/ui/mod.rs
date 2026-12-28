@@ -12,7 +12,6 @@ use ratatui::{
     widgets::{Scrollbar, ScrollbarOrientation},
 };
 
-pub(crate) mod activity_panel;
 pub(crate) mod attention_bar;
 pub(crate) mod changes_view;
 pub(crate) mod chat_pane;
@@ -43,8 +42,6 @@ pub enum FocusPane {
     Input,
     /// The compact queue panel shown above the input when there are pending messages.
     Queue,
-    /// The activity panel listing the session's subagents (`Ctrl+w a`).
-    Activity,
 }
 
 // ── Re-exports ────────────────────────────────────────────────────────────────

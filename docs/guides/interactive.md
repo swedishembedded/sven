@@ -7,7 +7,7 @@ The terminal interface, sessions, slash commands and the keys that drive them.
 ### Layout
 
 The TUI has a status bar and, below it, one or more panes. A pane holds a view:
-the chat (the conversation, its agents and queue panels and its input box), the
+the chat (the conversation, its queue panel and its input box), the
 work view, the changes view, the attention view, the library, the viewer. At start
 the chat is the only pane and spans the whole terminal. A view's key (`F6`, `F7`,
 `F9`, `Ctrl+R`, `Ctrl+T`) opens it in a new pane beside the pane in focus: side by
@@ -69,9 +69,8 @@ attached instead: it is kept as a file in sven's data directory
 (`sven/pastes/`), the box shows it as an attachment, and the message asks the
 agent to read it in full. The pasted path of an image is attached the same way.
 
-**Agents panel** - one line summing up the session's subagents, `▸ Agents · 2
-running · 1 done · 1m 14s · 12.3k tok`; open it for a row per agent. See [the
-agents panel](#the-agents-panel).
+**Subagents** - the chat's title says how many run (`Chat · 2 agents`); the work
+view lists them and opens each one's session. See [subagents](#subagents).
 
 **Queue panel** - messages sent while the agent is working are queued and sent
 together, as one message, when the turn ends. See [the queue panel](#the-queue-panel).
@@ -127,8 +126,8 @@ word, so nothing is lost.
 ### Focus and pane switching
 
 One pane has focus; a click on a pane gives it focus, and the wheel scrolls the
-pane under the pointer. Inside the chat, the transcript, the agents and queue
-panels (while they are shown) and the input box each take focus; focus starts on
+pane under the pointer. Inside the chat, the transcript, the queue panel (while it
+is shown) and the input box each take focus; focus starts on
 the input box. The `Ctrl+W` chord moves between them and between panes, as in vim:
 
 | Sequence | Effect |
@@ -143,7 +142,7 @@ the input box. The `Ctrl+W` chord moves between them and between panes, as in vi
 | `Ctrl+W` then `=` | Give every pane the same room |
 | `Ctrl+W` then `x` / `r` / `R` | Exchange with the next pane / move the panes on / back |
 | `Ctrl+W` then `H` `J` `K` `L` | Move the pane to the far left, bottom, top, right |
-| `Ctrl+W` then `A` | Focus the agents panel |
+| `Ctrl+W` then `A` | Open the work view, where the agents are |
 
 When the input box has focus, printable characters go to the text field. Closing
 a chat pane stops nothing: the conversation goes on and is in the library. Every
@@ -260,30 +259,14 @@ in the chat pane to focus the panel.
 
 ---
 
-### The agents panel
+### Subagents
 
-While the session has subagents (started by the `task` tool), a line under the
-chat sums them up: how many are running, done and failed, how long they have
-taken from the first start to the last end, and the tokens they used. Press
-`Ctrl+W A` to focus it.
-
-| Key | Action |
-|-----|--------|
-| `Enter` or `Space` | Open the panel: a row per agent |
-| `↑` / `↓` or `k` / `j` | Select an agent |
-| `Enter` | Show the selected agent's session - its transcript, live |
-| `Esc` or `q` | Fold the panel and return to the input box |
-
-A row shows the agent's task, the tool it is running (or `done`, or why it
-failed), how many tools it ran, how long it has been running and its tokens.
-Tokens add up from each request's reported usage while the agent runs and are
-replaced by its own totals when it finishes. The open panel takes at most two
-fifths of the screen; with more agents than rows it scrolls, with a scrollbar on
-the right. Clicking the summary line opens or folds the panel, and clicking an
-agent's row shows its session. The panel lists the subagents of the session
-being viewed, or - while one of them is viewed - of its parent, so you can move
-between siblings. Subagents restored from a saved session are reachable through
-`/resume`, not the panel.
+While the session has subagents (started by the `task` tool), the chat's title
+says how many run (`Chat · 2 agents`). Press `Ctrl+W A` (or `F7`) to open the
+work view beside the chat: the agents are rows of it, with their task and
+state, after the runs. Select one with `↑` / `↓` or `k` / `j` and press `Enter`
+to show that agent's own session, its transcript, live, in the chat. A task's
+row in the chat shows how many tokens its agent used.
 
 ---
 

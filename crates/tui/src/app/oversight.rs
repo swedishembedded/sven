@@ -116,12 +116,6 @@ impl App {
                 key(Scope::Queue, Action::FocusInput),
                 "close",
             ),
-            FocusPane::Activity => pair(
-                key(Scope::Activity, Action::ActivateActivity),
-                "open",
-                key(Scope::Activity, Action::LeaveActivity),
-                "close",
-            ),
         }
     }
 }

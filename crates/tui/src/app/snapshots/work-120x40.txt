@@ -1,4 +1,4 @@
-   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%      C-w w next pane · s steer · x stop · g goal · <Esc> close
+   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%   C-w w next pane · s steer · <Enter> agent's session · x stop
  Chat  [4 msgs] ────────────────────────────────────────────│ work · empty ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ────────────────────────────────────────────────────────────│ Runs, loops and agents of this conversation show here.
                                                             │ Ask the agent to start one, or start a loop: C-p.

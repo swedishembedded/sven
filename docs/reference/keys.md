@@ -63,7 +63,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `C-w J` | ✓ | ✓ | `move_pane_far_bottom` | move the pane to the bottom |
 | `C-w K` | ✓ | ✓ | `move_pane_far_top` | move the pane to the top |
 | `C-w L` | ✓ | ✓ | `move_pane_far_right` | move the pane to the far right |
-| `C-w a` | ✓ | ✓ | `focus_activity` | focus the agents panel |
+| `C-w a` | ✓ | ✓ | `open_work` | the work view: the agents among the runs (where the agents panel was) |
 | `<F1>` | ✓ | ✓ | `help` | show every key |
 | `<F4>` | ✓ | ✓ | `cycle_mode` | switch the agent mode |
 | `C-t` | ✓ | ✓ | `open_pager` | open the conversation in the viewer |
@@ -203,21 +203,6 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Del>` | ✓ | ✓ | `delete_queued_message` | delete it |
 | `<Esc>` | ✓ | ✓ | `focus_input` | back to the input box |
 | `q` | ✓ |  | `focus_input` | back to the input box |
-
-## activity
-
-| Keys | vim | cua | Action | Does |
-|---|---|---|---|---|
-| `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
-| `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
-| `k` | ✓ |  | `activity_nav_up` | the previous agent |
-| `j` | ✓ |  | `activity_nav_down` | the next agent |
-| `<Up>` | ✓ | ✓ | `activity_nav_up` | the previous agent |
-| `<Down>` | ✓ | ✓ | `activity_nav_down` | the next agent |
-| `<Enter>` | ✓ | ✓ | `activate_activity` | open the panel; show the agent's session |
-| `<Space>` | ✓ | ✓ | `toggle_activity` | open or fold the panel |
-| `<Esc>` | ✓ | ✓ | `leave_activity` | fold the panel, back to the input box |
-| `q` | ✓ |  | `leave_activity` | fold the panel, back to the input box |
 
 ## search
 
@@ -402,6 +387,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `s` | ✓ | ✓ | `work_steer` | steer the selected work |
 | `x` | ✓ | ✓ | `work_cancel` | stop the selected work |
 | `g` | ✓ | ✓ | `work_goal` | change the goal |
+| `<Enter>` | ✓ | ✓ | `work_open_agent` | show the selected agent's session |
 
 ## attention
 

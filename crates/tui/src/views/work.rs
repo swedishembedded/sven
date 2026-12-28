@@ -50,6 +50,7 @@ fn key_action(action: Do) -> Option<Action> {
 
 const HINTS: &[(Action, &str)] = &[
     (Action::WorkSteer, "steer"),
+    (Action::WorkOpenAgent, "agent's session"),
     (Action::WorkCancel, "stop"),
     (Action::WorkGoal, "goal"),
     (Action::ModalCancel, "close"),
@@ -179,6 +180,15 @@ impl View for WorkView {
                 let count = Self::rows(cx).len();
                 self.selected = (self.selected + 1).min(count.saturating_sub(1));
                 return Reply::took();
+            }
+            Action::WorkOpenAgent => {
+                return match Self::rows(cx)
+                    .get(self.selected)
+                    .and_then(|r| r.agent.clone())
+                {
+                    Some(handle) => Reply::effect(Effect::ShowAgent(handle)),
+                    None => Reply::took(),
+                };
             }
             Action::WorkSteer => Do::Steer,
             Action::WorkCancel => Do::Cancel,

@@ -148,13 +148,6 @@ impl App {
             Action::OpenWork => self.open_view("work").await,
             Action::OpenAttention => self.open_view("attention").await,
             Action::OpenRecord => self.open_record(),
-            Action::FocusActivity => self.focus_activity(),
-            Action::ActivityNavUp => self.step_activity(false),
-            Action::ActivityNavDown => self.step_activity(true),
-            Action::ToggleActivity => self.toggle_activity(),
-            Action::ActivateActivity => self.activate_activity().await,
-            Action::LeaveActivity => self.leave_activity(),
-            Action::ActivityClick { row } => self.click_activity(row).await,
             Action::FocusQueue => {
                 if !self.queue.messages.is_empty() {
                     if self.queue.selected.is_none() {

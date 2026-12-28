@@ -4,10 +4,10 @@
 //! Top-level TUI application state and event loop.
 
 pub(crate) mod activity;
-#[cfg(test)]
-mod activity_tests;
 pub(crate) mod agent_conn;
 pub(crate) mod agent_events;
+#[cfg(test)]
+mod agents_tests;
 #[cfg(test)]
 mod attach_tests;
 #[cfg(test)]

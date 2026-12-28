@@ -80,7 +80,6 @@ pub enum Scope {
     Completion,
     Chat,
     Queue,
-    Activity,
     Search,
     Edit,
     Picker,
@@ -107,13 +106,12 @@ pub enum Scope {
 }
 
 impl Scope {
-    pub const ALL: [Scope; 19] = [
+    pub const ALL: [Scope; 18] = [
         Scope::Global,
         Scope::Input,
         Scope::Completion,
         Scope::Chat,
         Scope::Queue,
-        Scope::Activity,
         Scope::Search,
         Scope::Edit,
         Scope::Picker,
@@ -138,7 +136,6 @@ impl Scope {
             Self::Completion => "completion",
             Self::Chat => "chat",
             Self::Queue => "queue",
-            Self::Activity => "activity",
             Self::Search => "search",
             Self::Edit => "edit",
             Self::Picker => "picker",
@@ -158,7 +155,7 @@ impl Scope {
     /// This scope in force alone, as a float's or a full-screen view's is.
     #[must_use]
     pub fn alone(self) -> &'static [Scope] {
-        static EVERY: [Scope; 19] = Scope::ALL;
+        static EVERY: [Scope; 18] = Scope::ALL;
         let at = EVERY
             .iter()
             .position(|s| *s == self)
@@ -197,8 +194,7 @@ pub const PANE_SCOPES: &[Scope] = &[
 /// What the key press lands on.
 #[derive(Debug, Clone, Copy)]
 pub struct KeyContext {
-    /// The scope of the pane in focus: `Input`, `Chat`, `Queue` or
-    /// `Activity`.
+    /// The scope of the chat's part in focus: `Input`, `Chat` or `Queue`.
     pub pane: Scope,
     pub searching: bool,
     pub editing: bool,
@@ -260,7 +256,6 @@ impl KeyContext {
             Scope::Input if self.completing => &[Scope::Completion, Scope::Input, Scope::Global],
             Scope::Input => &[Scope::Input, Scope::Global],
             Scope::Queue => &[Scope::Queue, Scope::Global],
-            Scope::Activity => &[Scope::Activity, Scope::Global],
             _ => &[Scope::Chat, Scope::Global],
         }
     }

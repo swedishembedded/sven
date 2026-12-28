@@ -36,6 +36,8 @@ pub enum Action {
     WorkCancel,
     /// The work view: change the goal.
     WorkGoal,
+    /// The work view: show the selected agent's own session.
+    WorkOpenAgent,
     /// Open the attention view: what waits for the person in every open
     /// conversation.
     OpenAttention,
@@ -51,8 +53,6 @@ pub enum Action {
     NavLeft,
     /// Navigate to the pane to the right of the current one (Ctrl+w l).
     NavRight,
-    /// Focus the activity panel listing the session's subagents (Ctrl+w a).
-    FocusActivity,
 
     // The window commands (SL-SPEC-012 section 8).
     /// Focus the next pane in reading order, around the end (Ctrl+w w).
@@ -92,17 +92,6 @@ pub enum Action {
     MovePaneFarBottom,
     MovePaneFarTop,
     MovePaneFarRight,
-
-    // Activity panel
-    /// Highlight the previous / next agent in the open panel.
-    ActivityNavUp,
-    ActivityNavDown,
-    /// Open the panel to a row per agent, or fold it (Space).
-    ToggleActivity,
-    /// Open a folded panel; show the highlighted agent's session (Enter).
-    ActivateActivity,
-    /// Fold the panel and return to the input (Esc, q).
-    LeaveActivity,
 
     // Scrolling (in chat pane)
     ScrollUp,
@@ -295,11 +284,6 @@ pub enum Action {
     /// Click on a row in the queue panel.
     QueueClick {
         index: usize,
-    },
-
-    /// Click on the activity panel, `row` rows below its top.
-    ActivityClick {
-        row: u16,
     },
 
     /// Click anywhere in the chat content area.

@@ -3,8 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The conversation's column as the chat view draws it in its pane
 //! (SL-SPEC-012 D-02, ARC-6): the attention line, the transcript or the
-//! welcome screen, the agents panel, the queue, the input box and the search
-//! bar, below the pane's title row. The title row is the chrome's
+//! welcome screen, the queue, the input box and the search bar, below the pane's title row. The title row is the chrome's
 //! (`render.rs`), drawn as the column's top rule always was.
 
 use ratatui::{
@@ -70,7 +69,18 @@ impl ChatSurface for ChatColumn<'_> {
             } else {
                 "Chat".to_string()
             },
-            state: String::new(),
+            // The agents panel is gone; the title says when agents run, so
+            // the person knows there is something to open (AGT-3).
+            state: match self.app.active_snapshot().map_or(0, |s| {
+                s.agents
+                    .values()
+                    .filter(|a| a.state == sven_interaction::snapshot::AgentState::Running)
+                    .count()
+            }) {
+                0 => String::new(),
+                1 => "1 agent".into(),
+                n => format!("{n} agents"),
+            },
             lit: self.app.ui.focus == FocusPane::Chat,
         }
     }
@@ -245,25 +255,6 @@ impl ChatSurface for ChatColumn<'_> {
             ) {
                 screen_cursor = Some(Position::from(pos));
             }
-        }
-
-        // ── Activity panel ────────────────────────────────────────────────────
-        let agents: Vec<_> = app.activity_agents().into_iter().map(|(_, a)| a).collect();
-        if !agents.is_empty() {
-            put(
-                buf,
-                crate::ui::activity_panel::ActivityPanel {
-                    agents: &agents,
-                    expanded: app.ui.activity.expanded,
-                    selected: app.ui.activity.selected,
-                    scroll: app.ui.activity.scroll,
-                    focused: app.ui.focus == FocusPane::Activity,
-                    ascii,
-                    now: std::time::Instant::now(),
-                    anim_frame: app.agent.anim_frame,
-                },
-                layout.activity_pane,
-            );
         }
 
         // ── Queue panel ───────────────────────────────────────────────────────

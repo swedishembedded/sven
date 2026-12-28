@@ -13,8 +13,8 @@ use crate::keys::Action;
 
 use Only::{Both, Cua, Vim};
 use Scope::{
-    Activity, Attention, Changes, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette,
-    Picker, PickerText, Question, QuestionText, Queue, Resize, Search, Work,
+    Attention, Changes, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette, Picker,
+    PickerText, Question, QuestionText, Queue, Resize, Search, Work,
 };
 
 macro_rules! rows {
@@ -56,7 +56,7 @@ pub const ROWS: &[Row] = rows! {
     Global "C-w J" MovePaneFarBottom Both "move the pane to the bottom";
     Global "C-w K" MovePaneFarTop Both "move the pane to the top";
     Global "C-w L" MovePaneFarRight Both "move the pane to the far right";
-    Global "C-w a" FocusActivity Both "focus the agents panel";
+    Global "C-w a" OpenWork Both "the work view: the agents among the runs (where the agents panel was)";
     Global "<F1>" Help Both "show every key";
     Global "<F4>" CycleMode Both "switch the agent mode";
     Global "C-t" OpenPager Both "open the conversation in the viewer";
@@ -88,8 +88,6 @@ pub const ROWS: &[Row] = rows! {
     Input "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
     Queue "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
     Queue "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
-    Activity "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
-    Activity "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
     Search "<PgUp>" ScrollFullPageUp Both "scroll the conversation a page up";
     Search "<PgDn>" ScrollFullPageDown Both "scroll the conversation a page down";
 
@@ -204,16 +202,6 @@ pub const ROWS: &[Row] = rows! {
     Queue "<Del>" DeleteQueuedMessage Both "delete it";
     Queue "<Esc>" FocusInput Both "back to the input box";
     Queue "q" FocusInput Vim "back to the input box";
-
-    // The agents panel.
-    Activity "k" ActivityNavUp Vim "the previous agent";
-    Activity "j" ActivityNavDown Vim "the next agent";
-    Activity "<Up>" ActivityNavUp Both "the previous agent";
-    Activity "<Down>" ActivityNavDown Both "the next agent";
-    Activity "<Enter>" ActivateActivity Both "open the panel; show the agent's session";
-    Activity "<Space>" ToggleActivity Both "open or fold the panel";
-    Activity "<Esc>" LeaveActivity Both "fold the panel, back to the input box";
-    Activity "q" LeaveActivity Vim "fold the panel, back to the input box";
 
     // The search bar.
     Search "<Esc>" SearchClose Both "close, staying on the match";
@@ -371,6 +359,7 @@ pub const ROWS: &[Row] = rows! {
     Work "s" WorkSteer Both "steer the selected work";
     Work "x" WorkCancel Both "stop the selected work";
     Work "g" WorkGoal Both "change the goal";
+    Work "<Enter>" WorkOpenAgent Both "show the selected agent's session";
 
     // The attention view.
     Attention "<Esc>" ModalCancel Both "close";

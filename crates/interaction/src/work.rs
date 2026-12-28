@@ -52,6 +52,10 @@ pub struct WorkRow {
     /// person cannot act on one by one yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<Selection>,
+    /// For an agent, its handle: a surface opens the agent's own session by
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 const NEEDS_YOU: &str = "needs you";
@@ -148,6 +152,7 @@ fn run_rows(snapshot: &Snapshot, run: &RunView, out: &mut Vec<WorkRow>) {
         selection: Some(Selection::Run {
             run: run.run.clone(),
         }),
+        agent: None,
     });
     for group in groups {
         let Some(latest) = group.last() else {
@@ -172,6 +177,7 @@ fn run_rows(snapshot: &Snapshot, run: &RunView, out: &mut Vec<WorkRow>) {
             selection: Some(Selection::Step {
                 key: latest.key.clone(),
             }),
+            agent: None,
         });
         if group.len() > 1 {
             for s in &group {
@@ -183,6 +189,7 @@ fn run_rows(snapshot: &Snapshot, run: &RunView, out: &mut Vec<WorkRow>) {
                     progress: None,
                     detail: step_detail(s),
                     selection: Some(Selection::Step { key: s.key.clone() }),
+                    agent: None,
                 });
             }
         }
@@ -201,6 +208,7 @@ fn run_rows(snapshot: &Snapshot, run: &RunView, out: &mut Vec<WorkRow>) {
                 progress: None,
                 detail,
                 selection: Some(Selection::Attention { id: a.id() }),
+                agent: None,
             });
         }
     }
@@ -264,6 +272,7 @@ pub fn work_tree(snapshot: &Snapshot) -> Vec<WorkRow> {
             progress: None,
             detail: vec![format!("id {}", agent.id)],
             selection: None,
+            agent: Some(agent.id.clone()),
         });
     }
     out

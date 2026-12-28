@@ -672,6 +672,24 @@ impl App {
                         "Copied {what} to the clipboard"
                     )));
                 }
+                Effect::ShowAgent(handle) => {
+                    let session = self
+                        .sessions
+                        .find_by_buffer_handle(&handle)
+                        .map(|e| e.id.clone());
+                    match session {
+                        Some(id) => {
+                            if let Some(chat) = self.chat_pane() {
+                                self.tab.set_focus(chat);
+                            }
+                            self.ui.focus = FocusPane::Chat;
+                            self.switch_session(id).await;
+                        }
+                        None => self.ui.push_toast(crate::ui::toast::Toast::info(
+                            "that agent's session is not open here",
+                        )),
+                    }
+                }
                 Effect::ShowConversation(id) => {
                     if id != self.sessions.active_id {
                         self.switch_session(id).await;

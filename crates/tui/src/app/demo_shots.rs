@@ -464,13 +464,6 @@ async fn hardening_work() -> App {
     app
 }
 
-/// The hardening chat with the agents panel open: a row per agent.
-async fn hardening_agents() -> App {
-    let mut app = hardening().await;
-    app.ui.activity.expanded = true;
-    app
-}
-
 /// What waits for you across three open conversations: the release gate,
 /// a question of the nightly audit, and a field task whose effect is not
 /// known, to resolve.
@@ -855,7 +848,6 @@ async fn demo_shots() {
     write_shots(&dir, "02-release-chat", &mut release().await);
     write_shots(&dir, "03-release-changes", &mut release_changes().await);
     write_shots(&dir, "04-hardening-work", &mut hardening_work().await);
-    write_shots(&dir, "05-hardening-agents", &mut hardening_agents().await);
     write_shots(&dir, "06-attention", &mut attention().await);
     write_shots(&dir, "07-library", &mut library().await);
     write_shots(&dir, "08-release-review", &mut release_review().await);

@@ -284,10 +284,6 @@ impl App {
                 Some(Action::QueueClick { index })
             }
 
-            (MouseEventKind::Down(MouseButton::Left), HitArea::ActivityRow { row }) => {
-                Some(Action::ActivityClick { row })
-            }
-
             (
                 MouseEventKind::Down(MouseButton::Left),
                 HitArea::ChatContent {
@@ -560,7 +556,6 @@ impl App {
             pane: match self.ui.focus {
                 FocusPane::Input => Scope::Input,
                 FocusPane::Queue => Scope::Queue,
-                FocusPane::Activity => Scope::Activity,
                 _ => Scope::Chat,
             },
             searching: self.ui.search.active,

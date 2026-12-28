@@ -231,6 +231,9 @@ pub(crate) enum Effect {
     Do(Action),
     /// Show this conversation in the source chat.
     ShowConversation(SessionId),
+    /// Show the session of the subagent with this handle in the source
+    /// chat.
+    ShowAgent(String),
     /// Get slow data; the answer comes back by `View::loaded`.
     Load(Load),
     /// Record that the person reviewed the changed file at `path` under

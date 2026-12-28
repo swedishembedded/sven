@@ -103,6 +103,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   (SL-SPEC-012 PH-1 to PH-6); the changes view and the library say they load until their data comes, and the pane's title
   names the state (`work · empty`, `changes · loading`).
 
+- The agents panel under the chat is removed (SL-SPEC-012 AGT-1 to AGT-4): the chat's title says how many agents run
+  (`Chat · 2 agents`), and the work view beside the chat lists them; `Enter` on an agent shows its session. `Ctrl+W a`
+  opens the work view; the panel's keys and the `activity` scope in `tui.keys` are gone. The interaction model's work
+  rows name an agent's handle, so any surface can open its session.
+
 ### Fixed
 
 - `@swedishembedded/sven-loop`: the graph draws a step that runs a command. It was left out, so a loop of such steps showed

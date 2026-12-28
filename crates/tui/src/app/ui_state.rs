@@ -32,8 +32,6 @@ pub(crate) struct UiState {
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
     pub toasts: Vec<Toast>,
-    /// The activity panel between the chat and the input.
-    pub activity: crate::app::activity::ActivityPanelState,
     /// List of connected peers (populated when in P2P mode with delegation).
     pub peers: Vec<PeerInfo>,
     /// Selected index in the peers list.
@@ -55,7 +53,6 @@ impl UiState {
             tab_area: ratatui::layout::Rect::new(0, 1, 80, 23),
             resizing: false,
             toasts: Vec::new(),
-            activity: Default::default(),
             peers: Vec::new(),
             peers_selected: 0,
         }
