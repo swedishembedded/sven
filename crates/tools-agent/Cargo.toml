@@ -6,6 +6,7 @@ description = "Agent self-management tools: the compound system tool (mode/model
 license     = "Apache-2.0"
 
 [dependencies]
+sven-catalog = { path = "../catalog" }
 sven-tool-api  = { path = "../tool-api" }
 atif           = { path = "../atif" }
 sven-harness-spec = { path = "../harness-spec" }

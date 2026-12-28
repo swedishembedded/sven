@@ -92,6 +92,13 @@ impl HostFront {
     async fn announce_commands(&self) {
         if let Ok(host) = self.host() {
             let _ = host.send(ControlCommand::ListSlashCommands).await;
+            let _ = host
+                .send(ControlCommand::ListCatalog {
+                    request_id: format!("acp-front-{}", uuid::Uuid::new_v4()),
+                    query: String::new(),
+                    cursor: None,
+                })
+                .await;
         }
     }
 

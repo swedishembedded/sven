@@ -116,6 +116,9 @@ pub struct RuntimeBuilder {
     /// machine runs - and seeds the tool registry's mode lock. `None`
     /// preserves the historical full-agent behaviour.
     agent_mode: Option<AgentMode>,
+    /// Runs the loops the session's `loop` tool starts
+    /// ([`Self::with_loop_runner`]).
+    loop_runner: Option<Arc<dyn crate::loop_tool::LoopRunner>>,
     /// A pre-built, already-connected [`McpManager`] to reuse instead of
     /// creating a fresh one (see [`Self::with_mcp_manager`]). Interactive
     /// frontends share one manager across session rebuilds so the TUI's manager
@@ -173,6 +176,7 @@ impl RuntimeBuilder {
             extra_tools: Vec::new(),
             mode_registry: None,
             agent_mode: None,
+            loop_runner: None,
             shared_mcp_manager: None,
             harnesses: Arc::new(sven_harness_runtime::HarnessRegistry::new()),
             machine_override: None,
@@ -366,6 +370,14 @@ impl RuntimeBuilder {
     /// The slot is the same `Arc` held in `App::agent.cancel`. Before each
     /// LLM submission the executor stores its cancel sender there; the TUI's
     /// `send_abort_signal()` drops it to interrupt the in-flight call.
+    /// Gives the session a `loop` tool that runs loops with `runner`
+    /// (SL-SPEC-011 LOP-2).
+    #[must_use]
+    pub fn with_loop_runner(mut self, runner: Arc<dyn crate::loop_tool::LoopRunner>) -> Self {
+        self.loop_runner = Some(runner);
+        self
+    }
+
     pub fn with_cancel_handle(
         mut self,
         handle: Arc<tokio::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,
@@ -712,6 +724,17 @@ impl RuntimeBuilder {
             tool_registry.set_permission_requester(requester);
         }
         registry_span.finish(Outcome::Ok);
+        crate::loop_tool::finish_session(
+            &mut tool_registry,
+            &runtime.skills,
+            self.loop_runner.as_ref(),
+            (
+                &self.config,
+                &model,
+                self.runtime_ctx.project_root.as_deref(),
+            ),
+            self.agent_mode,
+        );
 
         let ask_question_available = tool_registry.get("ask_question").is_some();
         let tool_registry = Arc::new(tool_registry);

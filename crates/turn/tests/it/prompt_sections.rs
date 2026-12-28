@@ -30,6 +30,7 @@ fn skill() -> SkillInfo {
         content: "body".into(),
         sven_meta: None,
         origin: sven_workspace::SkillOrigin::Project,
+        held: None,
     }
 }
 

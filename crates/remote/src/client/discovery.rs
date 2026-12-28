@@ -169,5 +169,8 @@ async fn discovered(
         "{server} speaks remote-control protocol {}, this sven speaks {REMOTE_PROTOCOL_VERSION}; update sven",
         found.protocol_version
     );
+    if let Some(reason) = sven_control::remote::version_refusal(&found, env!("CARGO_PKG_VERSION")) {
+        anyhow::bail!("{server}: {reason}");
+    }
     Ok(found)
 }

@@ -160,10 +160,9 @@ result is BM25's.
 - A skill that is active (see [Activation](#activation)) is announced with every
   request in the `## Active Instructions` block, whatever the mode.
 - Every skill loads by its exact command in either mode, activated or not,
-  listed or not: `load` never consults the index or the active set. A skill
-  marked `sven.user_invocable_only` is left out of the model's index, `list` and
-  `search`, as it is from the full listing, and loads when its exact command is
-  named.
+  listed or not: `load` never consults the index or the active set. Every
+  skill of the session is usable by agents; the retired
+  `sven.user_invocable_only` key is ignored.
 - The project instructions file and explicitly requested skills, as under
   [Pinned instructions](#pinned-instructions).
 

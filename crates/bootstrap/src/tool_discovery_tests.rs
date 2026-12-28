@@ -64,6 +64,7 @@ fn skill(command: &str, description: &str) -> SkillInfo {
         content: String::new(),
         sven_meta: None,
         origin: sven_workspace::SkillOrigin::Project,
+        held: None,
     }
 }
 

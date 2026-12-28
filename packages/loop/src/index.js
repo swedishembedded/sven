@@ -64,6 +64,27 @@ export const diffRevisions = (before, after) => json(wasm.diffRevisions(JSON.str
 export const journalToAtif = (entries, { thread, payloads } = {}) =>
   json(wasm.journalToAtif(JSON.stringify(entries), thread ?? undefined, payloads ? JSON.stringify(payloads) : undefined));
 
+/**
+ * A host's catalog lines (its commands) in the order the terminal shows
+ * them for `query`, most recent first by `recent` (entry ids). One ranking
+ * for the terminal, the browser and the editor.
+ */
+export const rankCommands = (lines, query, recent) =>
+  json(wasm.rankCommands(JSON.stringify(lines), query ?? "", recent ? JSON.stringify(recent) : undefined));
+
+/** The catalog generation of `candidates` resolved against `facts`. */
+export const resolveCatalog = (candidates, facts, number = 0) =>
+  json(wasm.resolveCatalog(JSON.stringify(candidates), JSON.stringify(facts), number));
+
+/** The command menu of a generation for `query`. */
+export const catalogMenu = (generation, query) => json(wasm.catalogMenu(JSON.stringify(generation), query ?? ""));
+
+/**
+ * Whether sven accepts a skill or command file: `{ok: true, name,
+ * description, version, sven}` or `{ok: false, error}`.
+ */
+export const parseSkill = (text) => json(wasm.parseSkill(text));
+
 /** Where a message typed beside a loop goes (UI-5). */
 export const MESSAGE_DESTINATIONS = Object.freeze(["running_step", "change_loop", "discussion"]);
 

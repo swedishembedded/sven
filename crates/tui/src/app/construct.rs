@@ -23,7 +23,7 @@ use crate::{
         App, AppOptions,
     },
     chat::segment::ChatSegment,
-    commands::{CommandRegistry, CompletionManager},
+    commands::CompletionManager,
 };
 
 impl App {
@@ -93,17 +93,14 @@ impl App {
         };
 
         let project_root = sven_workspace::find_project_root().ok();
-        let shared_skills = sven_workspace::SharedSkills::new(sven_workspace::discover_skills(
+        let (registry, found) = super::catalog::build(
             project_root.as_deref(),
-        ));
-        let shared_agents = sven_workspace::SharedAgents::new(sven_workspace::discover_agents(
-            project_root.as_deref(),
-        ));
-
-        let mut registry = CommandRegistry::with_builtins();
-        let startup_commands = sven_workspace::discover_commands(project_root.as_deref());
-        registry.register_commands(&startup_commands);
-        registry.register_agents(&shared_agents.get());
+            &super::catalog::PromptCommands::default(),
+            false,
+            1,
+        );
+        let shared_skills = sven_workspace::SharedSkills::new(found.skills);
+        let shared_agents = sven_workspace::SharedAgents::new(found.agents);
         let registry = Arc::new(registry);
         let completion_manager = CompletionManager::new(registry.clone());
 
@@ -194,7 +191,9 @@ impl App {
             shared_tools,
             shared_tool_displays,
             mcp_manager: None,
-            mcp_prompt_commands: crate::commands::CommandRegistry::empty(),
+            prompt_commands: super::catalog::PromptCommands::default(),
+            catalog_number: 1,
+            project_root: project_root.clone(),
             needs_terminal_recover: false,
             pending_editor: None,
             recent_frames: Default::default(),

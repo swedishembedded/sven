@@ -170,6 +170,7 @@ async fn a_turns_entries_reach_the_server_before_its_end_and_a_relayed_message_i
     ));
     let (asks, _asked) = mpsc::channel(8);
     let context = Arc::new(SessionContext {
+        catalog: Default::default(),
         config: Arc::new(mock_config()),
         working_dir: dir.path().to_path_buf(),
         hosted: false,

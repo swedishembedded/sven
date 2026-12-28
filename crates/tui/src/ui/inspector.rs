@@ -173,8 +173,8 @@ fn format_peers_markdown(
             if agent.readonly {
                 flags.push("readonly".to_string());
             }
-            if agent.is_background {
-                flags.push("background".to_string());
+            if agent.origin != sven_workspace::SkillOrigin::Project {
+                flags.push(agent.origin.as_str().to_string());
             }
             if !flags.is_empty() {
                 out.push_str(&format!(" `{}`", flags.join(" ")));

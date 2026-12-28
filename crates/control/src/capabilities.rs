@@ -42,11 +42,13 @@
 /// `artifact-versions`, the files its loop runs publish are declared with
 /// their `path` and producing step and kept as versions the server numbers
 /// after verifying them, and its runs' artifact inputs are fetched by
-/// version id ([`remote::conversation_artifact_endpoint`](crate::remote::conversation_artifact_endpoint)).
+/// version id ([`remote::conversation_artifact_endpoint`](crate::remote::conversation_artifact_endpoint)); `catalog`, `invoke`
+/// and `inbox`, the catalog, typed invocations and the inbox of
+/// [`crate::catalog`] (SL-SPEC-011).
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
-    "artifact-versions,ask-every-tool,cancel-tool,goal-unlimited,journal,limits,loops,peer-notice,replace-history,steer,stream-identity,workspace-read";
+    "artifact-versions,ask-every-tool,cancel-tool,catalog,goal-unlimited,inbox,invoke,journal,limits,loops,peer-notice,replace-history,steer,stream-identity,workspace-read";
 /// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
 pub const TERMINAL_CAPABILITY: &str = "terminal";
 /// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].

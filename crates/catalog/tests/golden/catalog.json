@@ -1,0 +1,389 @@
+{
+  "admissions": [
+    {
+      "kind": "command",
+      "name": "review",
+      "requester": "person",
+      "revision": "r-project-review"
+    },
+    {
+      "kind": "command",
+      "name": "review",
+      "requester": "person",
+      "revision": "r-old"
+    },
+    {
+      "kind": "command",
+      "name": "review",
+      "requester": "agent"
+    },
+    {
+      "kind": "command",
+      "name": "sven:zephyr/build",
+      "requester": "person"
+    },
+    {
+      "kind": "skill",
+      "name": "review",
+      "requester": "subagent"
+    }
+  ],
+  "candidates": [
+    {
+      "description": "Review a change",
+      "kind": "command",
+      "name": "review",
+      "origin": "builtin",
+      "path": "review",
+      "references": {
+        "skills": [
+          "review"
+        ]
+      },
+      "revision": "r-review"
+    },
+    {
+      "description": "How to review a change",
+      "kind": "skill",
+      "name": "review",
+      "origin": "builtin",
+      "path": "review",
+      "revision": "r-review-skill"
+    },
+    {
+      "description": "Review a change our way",
+      "kind": "command",
+      "name": "review",
+      "origin": "project",
+      "path": "review",
+      "revision": "r-project-review"
+    },
+    {
+      "description": "Build a Zephyr application",
+      "kind": "command",
+      "name": "build",
+      "origin": "builtin",
+      "path": "zephyr/build",
+      "references": {
+        "skills": [
+          "zephyr/build"
+        ]
+      },
+      "revision": "r-zbuild"
+    },
+    {
+      "description": "Build with west",
+      "kind": "skill",
+      "name": "build",
+      "needs": {
+        "bins": [
+          "west"
+        ],
+        "effects": [
+          "execute_shell"
+        ]
+      },
+      "origin": "builtin",
+      "path": "zephyr/build",
+      "revision": "r-zbuild-skill"
+    },
+    {
+      "description": "Collect CRA evidence",
+      "kind": "command",
+      "name": "evidence",
+      "namespace": "cra",
+      "needs": {
+        "connector_tools": [
+          "notes.search"
+        ]
+      },
+      "origin": "served",
+      "path": "evidence",
+      "revision": "r-cra"
+    },
+    {
+      "description": "Deploy with Acme",
+      "kind": "command",
+      "name": "deploy",
+      "namespace": "acme",
+      "needs": {
+        "connector_tools": [
+          "acme.deploy"
+        ]
+      },
+      "origin": "served",
+      "path": "deploy",
+      "revision": "r-acme"
+    },
+    {
+      "description": "概要を書く",
+      "kind": "command",
+      "name": "översikt",
+      "origin": "home",
+      "path": "café/översikt",
+      "revision": "r-unicode"
+    },
+    {
+      "arguments": [
+        {
+          "kind": "path",
+          "name": "file",
+          "required": true
+        }
+      ],
+      "description": "Explain a file",
+      "kind": "command",
+      "name": "explain",
+      "origin": "builtin",
+      "path": "explain",
+      "revision": "r-explain"
+    },
+    {
+      "description": "Needs a terminal",
+      "kind": "command",
+      "name": "terminal-only",
+      "origin": "builtin",
+      "path": "terminal-only",
+      "revision": "r-term",
+      "runs_remotely": false
+    }
+  ],
+  "comment": "SL-SPEC-011 VER-1: one input, one answer, checked natively (crates/catalog/tests/golden.rs) and through WebAssembly (packages/loop/test/catalog.test.js). `expected` is written by `cargo test -p sven-catalog --test golden -- --bless` and reviewed like code.",
+  "expected": {
+    "admissions": [
+      {
+        "admitted": "command:project:review"
+      },
+      {
+        "refused": {
+          "refusal": "stale",
+          "revision": "r-project-review"
+        }
+      },
+      {
+        "refused": {
+          "refusal": "not_for_requester"
+        }
+      },
+      {
+        "refused": {
+          "move": {
+            "kind": "move_to_cloud_environment"
+          },
+          "reason": "its skill sven:zephyr/build needs execute_shell, which a hosted conversation does not allow",
+          "refusal": "unavailable"
+        }
+      },
+      {
+        "admitted": "skill:builtin:review"
+      }
+    ],
+    "menus": {
+      "": [
+        {
+          "bare": true,
+          "id": "command:home:café/översikt",
+          "qualified": "home:café/översikt",
+          "readiness": {
+            "state": "ready"
+          }
+        },
+        {
+          "bare": true,
+          "id": "command:served:cra:evidence",
+          "qualified": "cra:evidence",
+          "readiness": {
+            "state": "ready"
+          }
+        },
+        {
+          "bare": true,
+          "id": "command:builtin:explain",
+          "qualified": "sven:explain",
+          "readiness": {
+            "state": "needs_input"
+          }
+        },
+        {
+          "bare": true,
+          "id": "command:project:review",
+          "qualified": "project:review",
+          "readiness": {
+            "state": "ready"
+          }
+        },
+        {
+          "bare": false,
+          "id": "command:builtin:review",
+          "qualified": "sven:review",
+          "readiness": {
+            "state": "ready"
+          }
+        },
+        {
+          "bare": true,
+          "id": "command:served:acme:deploy",
+          "qualified": "acme:deploy",
+          "readiness": {
+            "move": {
+              "connector": "acme.deploy",
+              "kind": "connect"
+            },
+            "reason": "needs the connector tool acme.deploy",
+            "state": "unavailable"
+          }
+        },
+        {
+          "bare": true,
+          "id": "command:builtin:terminal-only",
+          "qualified": "sven:terminal-only",
+          "readiness": {
+            "move": {
+              "kind": "continue_on_your_computer"
+            },
+            "reason": "needs the terminal it was started in",
+            "state": "unavailable"
+          }
+        },
+        {
+          "bare": true,
+          "id": "command:builtin:zephyr/build",
+          "qualified": "sven:zephyr/build",
+          "readiness": {
+            "move": {
+              "kind": "move_to_cloud_environment"
+            },
+            "reason": "its skill sven:zephyr/build needs execute_shell, which a hosted conversation does not allow",
+            "state": "unavailable"
+          }
+        }
+      ],
+      "cra:": [
+        {
+          "bare": true,
+          "id": "command:served:cra:evidence",
+          "qualified": "cra:evidence",
+          "readiness": {
+            "state": "ready"
+          }
+        }
+      ],
+      "re": [
+        {
+          "bare": true,
+          "id": "command:project:review",
+          "qualified": "project:review",
+          "readiness": {
+            "state": "ready"
+          }
+        },
+        {
+          "bare": false,
+          "id": "command:builtin:review",
+          "qualified": "sven:review",
+          "readiness": {
+            "state": "ready"
+          }
+        },
+        {
+          "bare": true,
+          "id": "command:served:cra:evidence",
+          "qualified": "cra:evidence",
+          "readiness": {
+            "state": "ready"
+          }
+        }
+      ],
+      "sven:": [
+        {
+          "bare": true,
+          "id": "command:builtin:explain",
+          "qualified": "sven:explain",
+          "readiness": {
+            "state": "needs_input"
+          }
+        },
+        {
+          "bare": false,
+          "id": "command:builtin:review",
+          "qualified": "sven:review",
+          "readiness": {
+            "state": "ready"
+          }
+        },
+        {
+          "bare": true,
+          "id": "command:builtin:terminal-only",
+          "qualified": "sven:terminal-only",
+          "readiness": {
+            "move": {
+              "kind": "continue_on_your_computer"
+            },
+            "reason": "needs the terminal it was started in",
+            "state": "unavailable"
+          }
+        },
+        {
+          "bare": true,
+          "id": "command:builtin:zephyr/build",
+          "qualified": "sven:zephyr/build",
+          "readiness": {
+            "move": {
+              "kind": "move_to_cloud_environment"
+            },
+            "reason": "its skill sven:zephyr/build needs execute_shell, which a hosted conversation does not allow",
+            "state": "unavailable"
+          }
+        }
+      ],
+      "zephyr": [
+        {
+          "bare": true,
+          "id": "command:builtin:zephyr/build",
+          "qualified": "sven:zephyr/build",
+          "readiness": {
+            "move": {
+              "kind": "move_to_cloud_environment"
+            },
+            "reason": "its skill sven:zephyr/build needs execute_shell, which a hosted conversation does not allow",
+            "state": "unavailable"
+          }
+        }
+      ],
+      "över": [
+        {
+          "bare": true,
+          "id": "command:home:café/översikt",
+          "qualified": "home:café/översikt",
+          "readiness": {
+            "state": "ready"
+          }
+        }
+      ]
+    }
+  },
+  "facts": {
+    "connector_tools": [
+      "notes.search"
+    ],
+    "effects": [
+      "read_file",
+      "network_access"
+    ],
+    "hosted": true,
+    "remote": true,
+    "signed_in": true,
+    "tools": [
+      "read_file"
+    ]
+  },
+  "number": 7,
+  "queries": [
+    "",
+    "re",
+    "sven:",
+    "zephyr",
+    "cra:",
+    "över"
+  ]
+}

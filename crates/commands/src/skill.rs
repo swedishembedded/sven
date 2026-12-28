@@ -1,14 +1,12 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! Slash commands loaded from command `.md` files and subagent files.
-
-use std::fs;
-use std::path::PathBuf;
+//! Slash commands loaded from command `.md` files. Agents are not slash
+//! commands: the conversation agent starts them (SL-SPEC-011 D-02).
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use sven_workspace::{AgentInfo, SkillInfo};
+use sven_workspace::SkillInfo;
 
 use crate::{CommandContext, CommandResult, CompletionItem, SlashCommand};
 
@@ -46,13 +44,28 @@ fn truncate_description(s: &str, max: usize) -> String {
 
 // ── SkillCommand ──────────────────────────────────────────────────────────────
 
-/// A slash command backed by a command `.md` file.
+/// A slash command backed by a command `.md` file, on disk or held in the
+/// binary.
 pub struct SkillCommand {
-    pub name: String,
-    pub description: String,
-    pub source_path: PathBuf,
-    #[allow(dead_code)]
-    pub skill_dir: PathBuf,
+    name: String,
+    description: String,
+    info: SkillInfo,
+    /// What the command's references found (SL-SPEC-011 T-10).
+    note: String,
+}
+
+impl SkillCommand {
+    /// The command `name` (its qualified name) of the file `info`, with the
+    /// note of what its references found.
+    #[must_use]
+    pub fn new(name: String, info: SkillInfo, note: String) -> Self {
+        Self {
+            name,
+            description: truncate_description(&info.description, MAX_DESCRIPTION_LEN),
+            info,
+            note,
+        }
+    }
 }
 
 impl SlashCommand for SkillCommand {
@@ -69,21 +82,18 @@ impl SlashCommand for SkillCommand {
     }
 
     fn execute(&self, args: Vec<String>) -> CommandResult {
-        let content = match fs::read_to_string(&self.source_path) {
-            Ok(s) => s,
-            Err(e) => {
-                return CommandResult {
-                    message_to_send: Some(format!(
-                        "Error: Failed to read command file {}: {e}",
-                        self.source_path.display()
-                    )),
-                    ..Default::default()
-                };
-            }
+        // Read again, so an edit since discovery is what runs; the
+        // instructions, not the frontmatter.
+        let Some(loaded) = self.info.load() else {
+            return CommandResult {
+                message_to_send: Some(format!(
+                    "Error: the command file of /{} cannot be read",
+                    self.name
+                )),
+                ..Default::default()
+            };
         };
-        // The instructions, not the frontmatter: its description and
-        // metadata are for listing the command, not for the model.
-        let body = sven_workspace::parse_skill_file(&content).map_or(content, |parsed| parsed.body);
+        let body = format!("{}{}", loaded.body.trim_end(), self.note);
         CommandResult {
             message_to_send: Some(build_content_message(&body, &args)),
             ..Default::default()
@@ -101,112 +111,6 @@ fn build_content_message(content: &str, args: &[String]) -> String {
     }
 }
 
-// ── Discovery ─────────────────────────────────────────────────────────────────
-
-#[must_use]
-pub fn make_command_slash_commands(commands: &[SkillInfo]) -> Vec<SkillCommand> {
-    let mut used_names: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut result = Vec::with_capacity(commands.len());
-
-    for cmd in commands {
-        let normalised = cmd
-            .command
-            .split('/')
-            .map(|seg| seg.to_lowercase())
-            .collect::<Vec<_>>()
-            .join("/");
-
-        let unique_name = resolve_unique_command_name(normalised, &mut used_names);
-
-        result.push(SkillCommand {
-            name: unique_name,
-            description: truncate_description(&cmd.description, MAX_DESCRIPTION_LEN),
-            source_path: cmd.skill_md_path.clone(),
-            skill_dir: cmd.skill_dir.clone(),
-        });
-    }
-
-    result
-}
-
-fn resolve_unique_name_sep(
-    base: String,
-    sep: char,
-    used: &mut std::collections::HashSet<String>,
-) -> String {
-    if used.insert(base.clone()) {
-        return base;
-    }
-    for i in 2..1000usize {
-        let candidate = format!("{base}{sep}{i}");
-        if used.insert(candidate.clone()) {
-            return candidate;
-        }
-    }
-    let fallback = format!("{base}{sep}x");
-    used.insert(fallback.clone());
-    fallback
-}
-
-fn resolve_unique_command_name(
-    base: String,
-    used: &mut std::collections::HashSet<String>,
-) -> String {
-    resolve_unique_name_sep(base, '-', used)
-}
-
-// ── AgentCommand ──────────────────────────────────────────────────────────────
-
-/// A slash command backed by a subagent markdown file.
-pub struct AgentCommand {
-    pub name: String,
-    pub description: String,
-    pub content: String,
-    pub model_override: Option<String>,
-}
-
-impl SlashCommand for AgentCommand {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn description(&self) -> &str {
-        &self.description
-    }
-
-    fn complete(&self, _: usize, _: &str, _: &CommandContext) -> Vec<CompletionItem> {
-        vec![]
-    }
-
-    fn execute(&self, args: Vec<String>) -> CommandResult {
-        CommandResult {
-            message_to_send: Some(build_content_message(&self.content, &args)),
-            model_override: self.model_override.clone(),
-            ..Default::default()
-        }
-    }
-}
-
-#[must_use]
-pub fn make_agent_slash_commands(agents: &[AgentInfo]) -> Vec<AgentCommand> {
-    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut result = Vec::with_capacity(agents.len());
-
-    for agent in agents {
-        let base = agent.name.to_lowercase();
-        let unique_name = resolve_unique_command_name(base, &mut used);
-
-        result.push(AgentCommand {
-            name: unique_name,
-            description: truncate_description(&agent.description, MAX_DESCRIPTION_LEN),
-            content: agent.content.clone(),
-            model_override: agent.model.clone(),
-        });
-    }
-
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,19 +118,27 @@ mod tests {
     use std::path::PathBuf;
     use sven_mcp_client::McpServers;
     use sven_model_drivers::Providers;
-    use sven_workspace::AgentInfo;
 
     fn make_cmd(name: &str, description: &str, content: &str) -> (SkillCommand, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cmd.md");
         std::fs::write(&path, content).unwrap();
-        let cmd = SkillCommand {
+        let info = SkillInfo {
+            command: name.to_string(),
             name: name.to_string(),
-            description: truncate_description(description, MAX_DESCRIPTION_LEN),
-            source_path: path.to_path_buf(),
+            description: description.to_string(),
+            version: None,
+            skill_md_path: path,
             skill_dir: dir.path().to_path_buf(),
+            content: String::new(),
+            sven_meta: None,
+            origin: sven_workspace::SkillOrigin::Project,
+            held: None,
         };
-        (cmd, dir)
+        (
+            SkillCommand::new(name.to_string(), info, String::new()),
+            dir,
+        )
     }
 
     fn ctx() -> CommandContext<'static> {
@@ -239,20 +151,6 @@ mod tests {
             mcp_servers: &MCP_SERVERS,
             current_model_provider: String::new(),
             current_model_name: String::new(),
-        }
-    }
-
-    fn make_agent(name: &str, description: &str, content: &str, model: Option<&str>) -> AgentInfo {
-        AgentInfo {
-            name: name.to_string(),
-            description: description.to_string(),
-            model: model.map(|s| s.to_string()),
-            readonly: false,
-            is_background: false,
-            content: content.to_string(),
-            agent_md_path: PathBuf::from(format!("agents/{name}.md")),
-            knowledge: vec![],
-            activation: None,
         }
     }
 
@@ -289,42 +187,17 @@ mod tests {
     }
 
     #[test]
+    fn the_note_of_its_references_follows_the_instructions() {
+        let (cmd, _guard) = make_cmd("review", "Review.", "Review it.");
+        let cmd = SkillCommand::new("review".into(), cmd.info, "\n\nRefers to x".into());
+        let msg = cmd.execute(vec![]).message_to_send.unwrap();
+        assert_eq!(msg, "Review it.\n\nRefers to x");
+    }
+
+    #[test]
     fn complete_returns_empty() {
         let (cmd, _guard) = make_cmd("test", "Test.", "body");
         assert!(cmd.complete(0, "partial", &ctx()).is_empty());
-    }
-
-    #[test]
-    fn command_hyphens_preserved() {
-        let info = SkillInfo {
-            command: "review-code".to_string(),
-            name: "review-code".to_string(),
-            description: "Review code.".to_string(),
-            version: None,
-            skill_md_path: PathBuf::from("skills/review-code.md"),
-            skill_dir: PathBuf::from("skills"),
-            content: "body".to_string(),
-            sven_meta: None,
-            origin: sven_workspace::SkillOrigin::Project,
-        };
-        let cmds = make_command_slash_commands(&[info]);
-        assert_eq!(cmds[0].name, "review-code");
-    }
-
-    #[test]
-    fn agent_command_injects_prompt() {
-        let agent = make_agent("verifier", "Validates work.", "You verify.", None);
-        let cmds = make_agent_slash_commands(&[agent]);
-        let result = cmds[0].execute(vec!["check auth".to_string()]);
-        let msg = result.message_to_send.unwrap();
-        assert!(msg.contains("You verify."));
-        assert!(msg.contains("Task: check auth"));
-    }
-
-    #[test]
-    fn agent_name_lowercased() {
-        let agent = make_agent("Security-Auditor", "Security.", "body", None);
-        let cmds = make_agent_slash_commands(&[agent]);
-        assert_eq!(cmds[0].name, "security-auditor");
+        let _ = PathBuf::new();
     }
 }

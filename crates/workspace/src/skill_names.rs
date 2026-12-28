@@ -64,6 +64,7 @@ mod tests {
             content: String::new(),
             sven_meta: None,
             origin: crate::SkillOrigin::Project,
+            held: None,
         }
     }
 

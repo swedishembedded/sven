@@ -48,6 +48,20 @@ pub struct ToolDescriptor {
 }
 
 impl ToolDescriptor {
+    /// A searchable entry that is not a tool (a skill, a served skill): its
+    /// name and what it is for, ranked like a tool (SL-SPEC-011 R-07).
+    #[must_use]
+    pub fn text(name: impl Into<String>, summary: &str) -> Self {
+        Self {
+            name: name.into(),
+            summary: summary.split_whitespace().collect::<Vec<_>>().join(" "),
+            capability: ToolCapability::ReadFile,
+            mcp: false,
+            description: String::new(),
+            parameter_descriptions: Vec::new(),
+        }
+    }
+
     /// Describes `tool`. A tool that states no summary is summarised by the
     /// first sentence of its description.
     #[must_use]

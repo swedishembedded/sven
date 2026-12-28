@@ -13,7 +13,6 @@
 //! A skill is described to the ranker by its command and its whole description,
 //! which is where the trigger phrases that say when to use it live.
 
-use sven_hsm::ToolCapability;
 use sven_tool_registry::{ToolDescriptor, ToolRanker};
 use sven_workspace::SkillInfo;
 
@@ -23,28 +22,14 @@ pub(crate) const MAX_RESULTS: usize = 8;
 /// The longest summary of a result, in characters.
 const SUMMARY_CHARS: usize = 160;
 
-/// The skills the model may discover: those the user does not reserve for
-/// explicit invocation.
+/// The skills the model may discover: every skill of the session
+/// (SL-SPEC-011 D-06).
 pub(crate) fn discoverable(skills: &[SkillInfo]) -> Vec<&SkillInfo> {
-    skills
-        .iter()
-        .filter(|s| !s.sven_meta.as_ref().is_some_and(|m| m.user_invocable_only))
-        .collect()
+    skills.iter().collect()
 }
 
 fn descriptor(skill: &SkillInfo) -> ToolDescriptor {
-    ToolDescriptor {
-        name: skill.command.clone(),
-        summary: skill
-            .description
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" "),
-        capability: ToolCapability::ReadFile,
-        mcp: false,
-        description: String::new(),
-        parameter_descriptions: Vec::new(),
-    }
+    ToolDescriptor::text(skill.command.clone(), &skill.description)
 }
 
 fn shorten(text: &str) -> String {

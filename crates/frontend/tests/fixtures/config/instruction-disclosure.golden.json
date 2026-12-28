@@ -119,6 +119,7 @@
     },
     "providers": {},
     "skills": {
+      "builtin": true,
       "disclosure": "full",
       "served_reuse_secs": 300
     },

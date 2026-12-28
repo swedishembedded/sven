@@ -66,51 +66,8 @@ impl CompletionItem {
 
 // ── Fuzzy match ───────────────────────────────────────────────────────────────
 
-/// Fuzzy-match `pattern` against `candidate` (case-insensitive).
-///
-/// Returns `Some(score)` if all pattern chars appear in order in the
-/// candidate, or `None` if the pattern does not match.
-pub fn fuzzy_score(pattern: &str, candidate: &str) -> Option<usize> {
-    if pattern.is_empty() {
-        return Some(0);
-    }
-
-    let pattern_lc: Vec<char> = pattern.to_lowercase().chars().collect();
-    let candidate_lc: Vec<char> = candidate.to_lowercase().chars().collect();
-
-    let mut score = 0usize;
-    let mut cand_idx = 0usize;
-    let mut prev_matched = false;
-    let mut first_match_idx: Option<usize> = None;
-
-    for pat_ch in &pattern_lc {
-        let found = candidate_lc[cand_idx..].iter().position(|c| c == pat_ch);
-        {
-            let offset = found?;
-            let actual_idx = cand_idx + offset;
-            score += 1;
-            if first_match_idx.is_none() {
-                first_match_idx = Some(actual_idx);
-            }
-            if prev_matched && offset == 0 {
-                score += 3;
-            }
-            if actual_idx == 0 {
-                score += 5;
-            }
-            if actual_idx > 0 {
-                let prev = candidate_lc[actual_idx - 1];
-                if matches!(prev, '/' | '-' | '_' | ' ') {
-                    score += 2;
-                }
-            }
-            cand_idx = actual_idx + 1;
-            prev_matched = offset == 0;
-        }
-    }
-
-    Some(score)
-}
+/// The one fuzzy ranking of the catalog (SL-SPEC-011 R-06).
+pub use sven_catalog::fuzzy_score;
 
 /// Filter and rank `items` against `filter`, returning only those that match.
 pub fn filter_and_rank(items: Vec<CompletionItem>, filter: &str) -> Vec<CompletionItem> {

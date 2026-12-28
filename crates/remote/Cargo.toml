@@ -15,6 +15,7 @@ sven-bootstrap     = { path = "../bootstrap", default-features = false }
 sven-control       = { path = "../control" }
 sven-executors     = { path = "../executors" }
 sven-frontend      = { path = "../frontend" }
+sven-catalog       = { path = "../catalog" }
 sven-hsm           = { path = "../hsm" }
 sven-machines      = { path = "../machines" }
 sven-mcp-client    = { path = "../mcp-client" }

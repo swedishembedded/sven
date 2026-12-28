@@ -257,6 +257,7 @@ impl Shared {
                 follow: Some(None),
             },
             ControlCommand::SendInput {
+                invoke: _,
                 session_id,
                 text,
                 answer_id: _,

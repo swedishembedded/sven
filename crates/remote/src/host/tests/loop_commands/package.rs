@@ -78,10 +78,11 @@ async fn a_run_finds_its_packages_scripts_and_skills_and_is_told_where_the_packa
         "bin/ is first on the gate's PATH"
     );
     assert_eq!(read("copied"), SKILL, "package_dir is where the package is");
-    assert_eq!(
-        read(".agents/skills/demo/SKILL.md"),
-        SKILL,
-        "skills are where agents find them"
+    // The run's agents hold the package's skills in memory; nothing of the
+    // package reaches the workspace's skill roots (SL-SPEC-011 LSK-1).
+    assert!(
+        !dir.path().join(".agents").exists(),
+        "the package's skills stay out of the workspace"
     );
 }
 

@@ -192,6 +192,7 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
     // message and the answer.
     web.open(id);
     web.send(ControlCommand::SendInput {
+        invoke: None,
         session_id: id,
         text: "and from the phone".into(),
         answer_id: Some("web-answer".into()),

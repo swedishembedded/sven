@@ -228,6 +228,7 @@ impl Server {
                 // As the service asks a host to answer a message.
                 self.open(session);
                 self.send(ControlCommand::SendInput {
+                    invoke: None,
                     session_id: session,
                     text: body["text"].as_str().unwrap_or_default().into(),
                     answer_id: Some(answer.to_string()),

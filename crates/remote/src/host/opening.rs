@@ -161,6 +161,11 @@ impl SessionActor {
             runtime,
             self.events_tx.clone(),
         );
+        // A loop its agent starts is the conversation's loop (LOP-2).
+        options.loop_runner = Some(Arc::new(super::loop_starts::ConversationLoops {
+            session_id: self.id,
+            starts: self.loops.starts.clone(),
+        }));
         options.journal = self.journal().await;
         // Reports go to the server only when the person lets them
         // (`automatic`); the server's own setting still decides each one.

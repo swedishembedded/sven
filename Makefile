@@ -210,12 +210,18 @@ package/loop: build/loop
 	cd target/loop-pkg/stage && npm pack --pack-destination .. --ignore-scripts
 	@ls target/loop-pkg/*.tgz
 
+## package/check/builtin-index - the given ARTIFACTS (.deb, .tar.gz or binaries) carry the same built-in content (SL-SPEC-011 BLT-3)
+package/check/builtin-index:
+	@[ -n "$(ARTIFACTS)" ] || { echo "error: name the artifacts: ARTIFACTS=\"a.deb b.tar.gz\"" >&2; exit 2; }
+	bash scripts/check-builtin-index.sh $(ARTIFACTS)
+
 ## package/deb/publish - sign the release package and attach it to the GitHub release of v<version> (created if missing; an earlier upload is replaced); needs gh, a GnuPG key and the tag on GitHub (RELEASE_REMOTE, default the remote of RELEASE_REPO)
 package/deb/publish:
 	@[ -z "$(SUBDIRECTORY)" ] || { echo "error: publish from sven's own repository, not from one that contains it" >&2; exit 1; }
 	@bash scripts/publish-deb.sh --check --version $(VERSION) --remote $(RELEASE_REMOTE)
 	rm -f $(DEB_OUT)/sven_$(VERSION)[-_]*
 	$(MAKE) package/deb/release
+	bash scripts/check-builtin-index.sh target/release/sven $(DEB_OUT)/sven_$(VERSION)*_$$(dpkg --print-architecture).deb
 	bash scripts/publish-deb.sh --version $(VERSION) --remote $(RELEASE_REMOTE) \
 		$(DEB_OUT)/sven_$(VERSION)*_$$(dpkg --print-architecture).deb
 

@@ -82,6 +82,33 @@ pub enum Commands {
         command: DecisionsCommands,
     },
 
+    /// The commands this project offers here (SL-SPEC-011 D-26).
+    ///
+    ///   sven commands list
+    #[command(name = "commands")]
+    CommandList {
+        #[command(subcommand)]
+        command: super::CommandsCommands,
+    },
+
+    /// The skills agents can load here.
+    ///
+    ///   sven skills list
+    Skills {
+        #[command(subcommand)]
+        command: super::SkillsCommands,
+    },
+
+    /// Every command, skill, agent and loop, and why one cannot run here.
+    ///
+    ///   sven catalog list
+    ///   sven catalog inspect sven:review
+    ///   sven catalog doctor
+    Catalog {
+        #[command(subcommand)]
+        command: super::CatalogCommands,
+    },
+
     /// Run an agent one step at a time, keeping its state in a file.
     ///
     /// The shell-level form of the sven SDK: each invocation loads the agent,

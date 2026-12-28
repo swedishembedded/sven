@@ -166,7 +166,8 @@ you do not need to declare them in the frontmatter.  Just create the directory.
 | `sven.always` | bool | no | Always include this skill's metadata in the system prompt, regardless of the token budget. Useful for a project-wide coding-style skill. Default: `false`. |
 | `sven.requires_bins` | list | no | Skip this skill if any of the listed binaries are absent from `PATH` (e.g. `[docker, kubectl]`). |
 | `sven.requires_env` | list | no | Skip this skill if any of the listed environment variables is unset or empty (e.g. `[AWS_PROFILE]`). |
-| `sven.user_invocable_only` | bool | no | Hide the skill from the model's skill listings, so it is loaded only when you name it. Use for skills you always want to invoke deliberately. Default: `false`. |
+| `sven.needs` | map | no | What the skill needs to run: `effects` (`read_file`, `write_file`, `execute_shell`, `network_access`, ...), `tools`, `bins`, `env`, `connector_tools`, `model`. A session that cannot meet them does not offer the skill, and a command that refers to it is greyed. An unknown key refuses the file. `requires_bins` and `requires_env` mean the same as `needs.bins` and `needs.env`; set one form only. |
+| `sven.outcome` | string | no | The result the skill produces, in a person's words. |
 | `sven.activation` | map | no | List the skill to the model only once it applies: `paths` (globs of files touched or named), `modes`, `states`, or `always`. Absent means always. See [instruction disclosure](../internals/instruction-disclosure.md). |
 
 The `sven.*` keys are fields of a `sven:` block:
@@ -221,6 +222,35 @@ after which sessions find it like any other skill there, or discards it with
 `retire_proposed_skill(dir, name)`. Proposing the same skill twice changes
 nothing; a different proposal under a taken name is refused.
 
+### Habits an agent proposes (instincts)
+
+An agent that noticed a narrow habit worth keeping proposes it with the
+memory tool's `propose_instinct`: its trigger, what to do, its exceptions,
+scope, sources and counterexamples. It is kept in your memory as a
+candidate, and its own words never count as evidence that it helped; it
+changes no permission, mode, tool policy or confinement.
+
+```bash
+sven catalog inbox                              # what agents proposed
+sven catalog inbox --reject <id>                # remove one from your memory
+sven catalog inbox --share <id>                 # keep it in your knowledge on the signed-in service
+sven catalog inbox --share <id> --organisation  # and propose it to your organisation
+sven catalog inbox --revoke <id>                # the service forgets the shared one
+```
+
+Sharing it again is its next revision. A remote host shows the same inbox to
+the server it serves (`ListInbox`, `RejectInstinct`), so the browser and the
+editor show what the terminal shows.
+
+### Publishing your own skill
+
+`sven skills pull <path>` copies a skill the signed-in server serves into
+`~/.agents/skills/<path>`, where it wins on this computer. `sven skills
+publish <path>` writes a skill of your home or project to your knowledge on
+that server, found again by its path, so publishing it again edits its files
+(a file you removed is removed there too). A file may have at most 100,000
+characters and a skill at most 64 files.
+
 ### Tips
 
 **Write descriptions as trigger phrases.**  The model matches the description
@@ -235,10 +265,14 @@ in the sub-skills.
 system prompt.  Reserve this for genuinely project-wide rules (e.g. a coding
 style guide) rather than task-specific workflows.
 
-**Use `sven.user_invocable_only` for personal workflows.**  If a skill
-contains steps you always want to review before running (e.g. a production
-deployment), mark it `user_invocable_only` so the model never triggers it
-automatically.
+**Put a deliberate workflow behind a command.**  Every skill is usable by
+the agent. A workflow you want to start yourself (e.g. a production
+deployment) is a command in `commands/` that refers to the skill; the old
+`user_invocable_only` key is ignored.
+
+**sven comes with built-in skills** (`review`, `plan`, `explore`, `zephyr`
+and its parts, `cra`), carried in the binary. A skill of yours with the same
+command replaces one; `skills.builtin: false` leaves them all out.
 
 **Override globals with project skills.**  A project-level skill at
 `.sven/skills/deploy/` replaces any global skill with the same command.
@@ -270,7 +304,7 @@ or agent first.
 | crates/hsm/**        | `/hsm-specialist`                 |
 | crates/model/**      | `/model-integrator`               |
 | .sven/knowledge/**        | update `updated:` date when done  |
-| src/auth/**               | `/security-auditor` (readonly)    |
+| src/auth/**               | the `security-auditor` agent (readonly) |
 ```
 
 ### Why it works

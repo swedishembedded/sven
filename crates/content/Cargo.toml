@@ -1,0 +1,19 @@
+[package]
+name        = "sven-content"
+version.workspace = true
+edition     = "2021"
+description = "The built-in commands, skills and agents carried in the sven binary, embedded from content/ with a digest index."
+license     = "Apache-2.0"
+
+[dependencies]
+sha2 = { workspace = true }
+
+[dev-dependencies]
+sven-catalog   = { path = "../catalog" }
+sven-workspace = { path = "../workspace" }
+tempfile       = { workspace = true }
+
+# A plain binary: it takes `-- --bless` to write `src/files.rs` again.
+[[test]]
+name    = "files"
+harness = false

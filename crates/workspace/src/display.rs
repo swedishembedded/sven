@@ -110,9 +110,6 @@ pub fn format_skills_tree(skills: &[SkillInfo]) -> String {
                 if sm.always {
                     meta.push("[always]".to_string());
                 }
-                if sm.user_invocable_only {
-                    meta.push("[user-only]".to_string());
-                }
                 if !sm.requires_bins.is_empty() {
                     meta.push(format!("[requires: {}]", sm.requires_bins.join(", ")));
                 }
@@ -169,8 +166,8 @@ pub fn format_agents_list(agents: &[AgentInfo]) -> String {
             if agent.readonly {
                 meta.push("[readonly]".to_string());
             }
-            if agent.is_background {
-                meta.push("[background]".to_string());
+            if agent.origin != crate::SkillOrigin::Project {
+                meta.push(format!("[{}]", agent.origin.as_str()));
             }
             if !meta.is_empty() {
                 entry.push_str(&format!("{}  \n", meta.join("  ")));
@@ -210,6 +207,7 @@ mod tests {
             content: String::new(),
             sven_meta: None,
             origin: crate::SkillOrigin::Project,
+            held: None,
         }
     }
 
@@ -219,7 +217,10 @@ mod tests {
             description: description.to_string(),
             model: None,
             readonly: false,
-            is_background: false,
+            origin: crate::SkillOrigin::Project,
+            needs: Default::default(),
+            skills: Vec::new(),
+            outcome: None,
             content: String::new(),
             agent_md_path: PathBuf::from(path),
             knowledge: vec![],
@@ -270,10 +271,7 @@ mod tests {
         skill.version = Some("1.2.3".to_string());
         skill.sven_meta = Some(crate::SvenSkillMeta {
             always: true,
-            user_invocable_only: false,
-            requires_bins: vec![],
-            requires_env: vec![],
-            activation: None,
+            ..crate::SvenSkillMeta::default()
         });
         let out = format_skills_tree(&[skill]);
         assert!(out.contains("`1.2.3`"));
@@ -319,12 +317,12 @@ mod tests {
         );
         agent.model = Some("fast".to_string());
         agent.readonly = true;
-        agent.is_background = true;
+        agent.origin = crate::SkillOrigin::Builtin;
         agent.knowledge = vec!["api-docs.md".to_string()];
         let out = format_agents_list(&[agent]);
         assert!(out.contains("Model: fast"));
         assert!(out.contains("[readonly]"));
-        assert!(out.contains("[background]"));
+        assert!(out.contains("[builtin]"));
         assert!(out.contains("Knowledge: api-docs.md"));
     }
 }

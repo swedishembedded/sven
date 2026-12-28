@@ -78,6 +78,7 @@ impl HostedTurns for ScriptedTurns {
         self.server.send(
             &token,
             ControlCommand::SendInput {
+                invoke: None,
                 session_id: session,
                 text: "Add optional greeting support".into(),
                 answer_id: Some(turn_id.to_string()),

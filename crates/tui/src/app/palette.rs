@@ -90,6 +90,37 @@ impl App {
                 }
             }
         }
+        // The catalog's commands (SL-SPEC-011 TRM-1): each with its
+        // namespace; one that cannot run here shows its reason (D-17).
+        if let Some(generation) = self.command_registry.generation() {
+            for line in sven_catalog::menu(generation, "", &[]) {
+                let name = if line.bare {
+                    line.path.clone()
+                } else {
+                    line.qualified.clone()
+                };
+                let entry = match &line.readiness {
+                    sven_catalog::Readiness::Unavailable { reason, r#move } => PaletteEntry {
+                        label: line.description.clone(),
+                        detail: match r#move {
+                            Some(mv) => format!(
+                                "/{name} - {reason}. {}",
+                                crate::commands::catalog::move_hint(mv)
+                            ),
+                            None => format!("/{name} - {reason}"),
+                        },
+                        run: PaletteRun::Unavailable,
+                    },
+                    _ => PaletteEntry {
+                        label: format!("{}  [{}]", line.description, line.namespace),
+                        detail: format!("/{name}"),
+                        run: PaletteRun::Command(format!("/{name} ")),
+                    },
+                };
+                out.push(entry);
+            }
+            return out;
+        }
         let mut commands: Vec<(String, String)> = self
             .command_registry
             .iter()

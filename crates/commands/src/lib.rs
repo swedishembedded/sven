@@ -13,6 +13,7 @@
 //! command's effects — see [`CommandResult`] / [`ImmediateAction`].
 
 pub mod builtin;
+pub mod catalog;
 pub mod completion;
 pub mod mcp;
 pub mod parser;

@@ -4956,9 +4956,11 @@ dependencies = [
  "sha2",
  "sven-acp",
  "sven-bootstrap",
+ "sven-catalog",
  "sven-chain",
  "sven-ci",
  "sven-config",
+ "sven-content",
  "sven-control",
  "sven-decision",
  "sven-document",
@@ -4988,6 +4990,7 @@ dependencies = [
  "sven-tools-media",
  "sven-tui",
  "sven-vocab",
+ "sven-workspace",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -5084,14 +5087,17 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "sven-catalog",
  "sven-chunks",
  "sven-config",
+ "sven-content",
  "sven-cost",
  "sven-decision",
  "sven-diagnostics",
  "sven-document",
  "sven-executors",
  "sven-harness-runtime",
+ "sven-harness-spec",
  "sven-hsm",
  "sven-http",
  "sven-journal",
@@ -5151,6 +5157,14 @@ dependencies = [
  "tokio",
  "toml",
  "uuid",
+]
+
+[[package]]
+name = "sven-catalog"
+version = "11.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5216,6 +5230,8 @@ dependencies = [
 name = "sven-commands"
 version = "11.0.0"
 dependencies = [
+ "sven-catalog",
+ "sven-content",
  "sven-mcp-client",
  "sven-model",
  "sven-model-drivers",
@@ -5243,11 +5259,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sven-content"
+version = "11.0.0"
+dependencies = [
+ "sha2",
+ "sven-catalog",
+ "sven-workspace",
+ "tempfile",
+]
+
+[[package]]
 name = "sven-control"
 version = "11.0.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sven-catalog",
  "sven-hsm",
  "sven-journal",
  "sven-vocab",
@@ -5555,12 +5582,14 @@ version = "11.0.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sven-catalog",
  "sven-harness-spec",
  "sven-interaction",
  "sven-journal",
  "sven-loop-doc",
  "sven-plan-model",
  "sven-trajectory",
+ "sven-workspace",
  "wasm-bindgen",
 ]
 
@@ -5813,6 +5842,7 @@ dependencies = [
  "serde_yaml",
  "sha2",
  "sven-bootstrap",
+ "sven-catalog",
  "sven-config",
  "sven-control",
  "sven-diagnostics",
@@ -6033,6 +6063,7 @@ dependencies = [
  "regex",
  "serde_json",
  "serde_yaml",
+ "sven-catalog",
  "sven-harness-spec",
  "sven-hsm",
  "sven-mcp-client",
@@ -6265,6 +6296,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sven-bootstrap",
+ "sven-catalog",
  "sven-config",
  "sven-frontend",
  "sven-interaction",
@@ -6396,6 +6428,7 @@ dependencies = [
  "serde",
  "serde_yaml",
  "sha2",
+ "sven-catalog",
  "sven-roots",
  "tempfile",
  "thiserror 1.0.69",

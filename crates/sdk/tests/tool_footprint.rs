@@ -46,14 +46,16 @@ use sven_turn::ledger::schema_tokens;
 /// that defers pays only their summaries), and from 5 460 when a session
 /// gained changing harness workflows by key path (`harness_edit` ~300,
 /// `harness_read` ~95; both deferred), and from 5 790 when `harness_read`
-/// learned to show where a run stands from its journal (~30).
-const CODING_CEILING: u32 = 5_820;
+/// learned to show where a run stands from its journal (~30), and from 5 820
+/// when `task` learned to define a session role (`define`, ~36,
+/// SL-SPEC-011 SUB-2).
+const CODING_CEILING: u32 = 5_860;
 /// Estimated tokens of every definition `Toolset::research()` offers. Raised
 /// from 2 390 for the same two goal tools, from 2 680 for the same growth of
 /// `task`, from 2 850 for the same intent, from 3 070 for the same
 /// advice moved out of the system prompt, and from 3 095 for the same
-/// sub-agent policy.
-const RESEARCH_CEILING: u32 = 3_250;
+/// sub-agent policy, and from 3 250 for the same session role.
+const RESEARCH_CEILING: u32 = 3_285;
 
 /// The definitions the model was offered on its first request.
 async fn offered(toolset: Toolset, home: &std::path::Path) -> Vec<ToolSchema> {

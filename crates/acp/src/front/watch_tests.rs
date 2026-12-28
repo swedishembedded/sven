@@ -7,6 +7,7 @@ use super::*;
 
 fn input(session: Uuid, text: &str, answer: &str) -> Observed {
     Observed::Command(ControlCommand::SendInput {
+        invoke: None,
         session_id: session,
         text: text.into(),
         answer_id: Some(answer.into()),

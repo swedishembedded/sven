@@ -45,6 +45,7 @@ mod conversations;
 mod handoff;
 pub(crate) mod live_trajectory;
 mod outcome;
+mod package_skills;
 mod record;
 mod requester;
 mod run;

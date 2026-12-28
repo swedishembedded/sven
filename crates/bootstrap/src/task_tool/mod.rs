@@ -113,6 +113,7 @@ mod permission_client;
 mod policy;
 mod report;
 mod resolve;
+mod roles;
 mod runner;
 mod serve;
 mod session;
@@ -310,6 +311,10 @@ impl Tool for TaskTool {
                     "type": "string",
                     "description": "[spawn] Working directory (default: cwd)"
                 },
+                "define": {
+                    "type": "object",
+                    "description": "[spawn] New role, later started by name as mode: {name, instructions, description?, readonly?, model?, skills?}"
+                },
                 "model": {
                     "type": "string",
                     "description": "[spawn] Model override"
@@ -423,12 +428,22 @@ impl Tool for TaskTool {
         let original_prompt = prompt;
         let prompt = brief.prompt;
 
+        // A role the agent defines here is started by its name, unless the
+        // call names another mode (SL-SPEC-011 SUB-2).
+        let defined = match call.args.get("define") {
+            Some(definition) => match roles::define(&self.agents, definition) {
+                Ok(name) => Some(name),
+                Err(e) => return ToolOutput::err(&call.id, e),
+            },
+            None => None,
+        };
         let requested_mode = call
             .args
             .get("mode")
             .and_then(|v| v.as_str())
-            .unwrap_or("agent")
-            .to_string();
+            .map(str::to_string)
+            .or(defined)
+            .unwrap_or_else(|| "agent".to_string());
 
         // The session's own root when it has one; otherwise the working
         // directory, which a child is held inside all the same.
@@ -905,7 +920,10 @@ mod tests {
             description: format!("{name} persona"),
             model: None,
             readonly,
-            is_background: false,
+            origin: sven_workspace::SkillOrigin::Project,
+            needs: Default::default(),
+            skills: Vec::new(),
+            outcome: None,
             content: content.to_string(),
             agent_md_path: std::path::PathBuf::from(format!("agents/{name}.md")),
             knowledge: vec![],

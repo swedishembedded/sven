@@ -426,6 +426,7 @@ mod tests {
                 content: String::new(),
                 sven_meta: None,
                 origin: sven_workspace::SkillOrigin::Project,
+                held: None,
             }]);
         let with = system_prompt(
             AgentMode::Agent,

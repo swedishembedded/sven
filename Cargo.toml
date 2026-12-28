@@ -12,6 +12,8 @@ members = [
     # The pure model a client draws a loop with
     "crates/plan-model",
     "crates/interaction",
+    "crates/catalog",
+    "crates/content",
     # The loop logic for JavaScript (packages/loop)
     "crates/loop-wasm",
     "crates/harness-runtime",
@@ -177,6 +179,9 @@ path = "src/main.rs"
 [dependencies]
 sven-decision    = { path = "crates/decision" }
 sven-roots       = { path = "crates/roots" }
+sven-catalog     = { path = "crates/catalog" }
+sven-content     = { path = "crates/content" }
+sven-workspace   = { path = "crates/workspace" }
 sven-frontend    = { path = "crates/frontend" }
 sven-config      = { path = "crates/config" }
 sven-model       = { path = "crates/model" }

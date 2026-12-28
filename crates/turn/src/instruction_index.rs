@@ -35,7 +35,9 @@ const BOILERPLATE: &[&str] = &[
     "use when ",
 ];
 
-fn entry(skill: &SkillInfo) -> String {
+/// One skill as the prompt lists it, in the full listing and the index
+/// alike (SL-SPEC-011 R-08).
+pub(crate) fn entry(skill: &SkillInfo) -> String {
     format!(
         "  <skill>\n    <command>{}</command>\n    <name>{}</name>\n    <description>{}</description>\n  </skill>",
         skill.command,
@@ -65,11 +67,7 @@ pub fn build_skills_index(skills: &[SkillInfo]) -> String {
         .collect();
     let indexed: Vec<&SkillInfo> = skills
         .iter()
-        .filter(|s| {
-            s.sven_meta
-                .as_ref()
-                .is_none_or(|m| !m.always && !m.user_invocable_only)
-        })
+        .filter(|s| s.sven_meta.as_ref().is_none_or(|m| !m.always))
         .collect();
     if pinned.is_empty() && indexed.is_empty() {
         return String::new();

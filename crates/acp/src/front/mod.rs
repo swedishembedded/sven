@@ -249,6 +249,9 @@ pub(crate) fn watch_host(
         let _ = link
             .send(sven_control::ControlCommand::ListSlashCommands)
             .await;
+        // And its catalog, which a full client draws (SL-SPEC-011 SUR-2):
+        // the host is this binary's own, so it takes the request.
+        let _ = link.send(catalog_request(None)).await;
         loop {
             let item = match observed.recv().await {
                 Ok(item) => item,
@@ -266,6 +269,18 @@ pub(crate) fn watch_host(
                 let _ = follow.send(loops::Follow::Due(session_id));
                 continue;
             }
+            // The rest of a catalog, a page at a time; a changed one again.
+            match &item {
+                Observed::Event(ControlEvent::Catalog(page)) => {
+                    if let Some(cursor) = &page.next_cursor {
+                        let _ = link.send(catalog_request(Some(cursor.clone()))).await;
+                    }
+                }
+                Observed::Event(ControlEvent::CatalogChanged { .. }) => {
+                    let _ = link.send(catalog_request(None)).await;
+                }
+                _ => {}
+            }
             let ended = ending_of(&item);
             let outs = shared.borrow_mut().watch.observe(item);
             for out in outs {
@@ -282,6 +297,15 @@ pub(crate) fn watch_host(
             &serde_json::json!({ "state": "stopped" }),
         )));
     });
+}
+
+/// A request for a page of the host's catalog, from `cursor`.
+fn catalog_request(cursor: Option<String>) -> sven_control::ControlCommand {
+    sven_control::ControlCommand::ListCatalog {
+        request_id: format!("acp-front-{}", Uuid::new_v4()),
+        query: String::new(),
+        cursor,
+    }
 }
 
 pub(crate) fn ext(method: &str, params: &serde_json::Value) -> ExtNotification {

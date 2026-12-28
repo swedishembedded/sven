@@ -12,6 +12,7 @@ pub(crate) mod agent_events;
 mod attach_tests;
 #[cfg(test)]
 mod cards_tests;
+pub(crate) mod catalog;
 pub(crate) mod changes;
 pub(crate) mod chat_ops;
 pub(crate) mod chat_scroll;
@@ -185,11 +186,13 @@ pub struct App {
     /// MCP manager - populated after the agent is built; `None` until then.
     /// Used by `/mcp` to display server status.
     pub(crate) mcp_manager: Option<Arc<McpManager>>,
-    /// MCP prompt slash commands, keyed by command name.
-    ///
-    /// Populated after the McpManager connects and prompts are discovered.
-    /// Checked after `command_registry` when a slash command is read.
-    pub(crate) mcp_prompt_commands: crate::commands::CommandRegistry,
+    /// The MCP prompts, commands of the catalog once the McpManager connects
+    /// and lists them (SL-SPEC-011 D-04).
+    pub(crate) prompt_commands: catalog::PromptCommands,
+    /// The number of the catalog generation `command_registry` holds.
+    pub(crate) catalog_number: u64,
+    /// The project the session's definitions are discovered in.
+    pub(crate) project_root: Option<std::path::PathBuf>,
     /// Tool display registry - set by the runtime builder after the registry is built.
     /// Used for chat view (collapsed summary, display name) when present.
     pub(crate) shared_tool_displays: sven_tool_registry::SharedToolDisplays,

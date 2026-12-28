@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::activation::Activation;
 
 /// Sven-specific metadata block parsed from the `sven:` key in frontmatter.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SvenSkillMeta {
     /// Always include this skill's metadata in the system prompt, regardless
     /// of token budget or availability checks.
@@ -25,16 +25,63 @@ pub struct SvenSkillMeta {
     #[serde(default)]
     pub requires_env: Vec<String>,
 
-    /// When `true` the skill is excluded from the model's `<available_skills>`
-    /// list and the `skill` tool's listings (still loadable by exact command),
-    /// for skills that should only be invoked explicitly by the user.
-    #[serde(default)]
-    pub user_invocable_only: bool,
-
     /// When the skill applies to a session. Absent means always. Unknown keys
     /// and an empty block are rejected: the skill is not loaded.
     #[serde(default)]
     pub activation: Option<Activation>,
+
+    /// What the definition needs to run (SL-SPEC-011 SKL-2). Unknown keys
+    /// refuse the file: an older sven must not run what it cannot check.
+    #[serde(default)]
+    pub needs: Option<sven_catalog::Needs>,
+
+    /// What a command or an agent refers to: skills, agents and loops by id
+    /// or by description (SL-SPEC-011 CMD-2).
+    #[serde(default)]
+    pub references: Option<sven_catalog::References>,
+
+    /// The typed arguments of a command (SL-SPEC-011 CMD-1).
+    #[serde(default)]
+    pub arguments: Vec<sven_catalog::Argument>,
+
+    /// The result the definition produces, in a person's words.
+    #[serde(default)]
+    pub outcome: Option<String>,
+
+    /// A loop package offers this skill beyond its own runs: a service may
+    /// serve it to the people who have the package (SL-SPEC-011 D-20).
+    /// Without it a package's skill is the loop's own.
+    #[serde(default)]
+    pub shared: bool,
+}
+
+impl SvenSkillMeta {
+    /// The needs of the definition: `needs`, plus the older
+    /// `requires_bins` and `requires_env`, which mean the same as
+    /// `needs.bins` and `needs.env`.
+    #[must_use]
+    pub fn all_needs(&self) -> sven_catalog::Needs {
+        let mut needs = self.needs.clone().unwrap_or_default();
+        needs.extend(&sven_catalog::Needs {
+            bins: self.requires_bins.clone(),
+            env: self.requires_env.clone(),
+            ..sven_catalog::Needs::default()
+        });
+        needs
+    }
+
+    /// Why the block is refused, when it sets both forms of one need.
+    #[must_use]
+    pub fn conflict(&self) -> Option<String> {
+        let needs = self.needs.as_ref()?;
+        if !self.requires_bins.is_empty() && !needs.bins.is_empty() {
+            return Some("sets both requires_bins and needs.bins".to_string());
+        }
+        if !self.requires_env.is_empty() && !needs.env.is_empty() {
+            return Some("sets both requires_env and needs.env".to_string());
+        }
+        None
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -100,6 +147,9 @@ pub fn parse_skill_frontmatter(raw: &str) -> Result<ParsedSkill, String> {
         }
         if let Some(activation) = fm.sven.as_ref().and_then(|m| m.activation.as_ref()) {
             activation.validate()?;
+        }
+        if let Some(conflict) = fm.sven.as_ref().and_then(SvenSkillMeta::conflict) {
+            return Err(conflict);
         }
 
         return Ok(ParsedSkill {

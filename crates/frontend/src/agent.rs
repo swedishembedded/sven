@@ -123,6 +123,9 @@ pub struct SessionLaunch {
     /// Shares a conversation with the server the person is signed in to
     /// (`/share`); `None` where there is none to share with.
     pub share_journal: Option<JournalSharer>,
+    /// Runs the loops the session's `loop` tool starts; the surface that
+    /// has a harness engine gives one (SL-SPEC-011 LOP-2).
+    pub loop_runner: Option<std::sync::Arc<dyn sven_bootstrap::loop_tool::LoopRunner>>,
 }
 
 /// Shares a conversation, named by its id, with the server the person is
@@ -293,6 +296,7 @@ pub(crate) async fn run_kernel_session_task(
     let title_limits = config.agent.turn_limits();
     let mut options = SessionOptions::new(config, runtime, tx.clone());
     options.decoding = launch.decoding;
+    options.loop_runner = launch.loop_runner;
     options.journal = launch
         .journal_root
         .as_deref()

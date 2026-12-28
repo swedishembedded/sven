@@ -20,6 +20,7 @@
 //! `sven-sdk`) depend on this crate instead of inlining their own
 //! registry-building loops.
 
+pub mod catalog;
 pub mod child_records;
 pub mod child_spawner;
 pub mod compact_profile;
@@ -37,8 +38,10 @@ mod document_models;
 #[cfg(feature = "document")]
 pub mod document_worker;
 mod evidence_share;
+pub mod inbox;
 mod instruction_wiring;
 pub mod kernel_bridge;
+pub mod loop_tool;
 mod mcp_setup;
 pub mod memory_stores;
 mod mode_policy;

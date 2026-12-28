@@ -211,8 +211,6 @@ pub const MAX_SKILLS_PROMPT_CHARS: usize = 30_000;
 
 /// Format the available-skills block for injection into the system prompt.
 ///
-/// Skills with `user_invocable_only: true` are omitted (the `skill` tool
-/// still loads one when asked for its exact command).
 /// Skills with `always: true` bypass the char-budget check and are always
 /// included.
 ///
@@ -229,22 +227,13 @@ pub fn build_skills_section(skills: &[SkillInfo]) -> String {
 
     let candidate_skills: Vec<&SkillInfo> = skills
         .iter()
-        .filter(|s| {
-            let is_always = s.sven_meta.as_ref().is_some_and(|m| m.always);
-            let user_only = s.sven_meta.as_ref().is_some_and(|m| m.user_invocable_only);
-            !user_only && !is_always
-        })
+        .filter(|s| !s.sven_meta.as_ref().is_some_and(|m| m.always))
         .collect();
 
     // Build XML entries for always-included skills.
     let always_entries: Vec<String> = always_skills
         .iter()
-        .map(|s| format!(
-            "  <skill>\n    <command>{}</command>\n    <name>{}</name>\n    <description>{}</description>\n  </skill>",
-            s.command,
-            s.name,
-            s.description.trim()
-        ))
+        .map(|s| crate::instruction_index::entry(s))
         .collect();
 
     let remaining_budget = MAX_SKILLS_PROMPT_CHARS
@@ -252,12 +241,7 @@ pub fn build_skills_section(skills: &[SkillInfo]) -> String {
 
     let candidate_entries: Vec<String> = candidate_skills
         .iter()
-        .map(|s| format!(
-            "  <skill>\n    <command>{}</command>\n    <name>{}</name>\n    <description>{}</description>\n  </skill>",
-            s.command,
-            s.name,
-            s.description.trim()
-        ))
+        .map(|s| crate::instruction_index::entry(s))
         .collect();
 
     // Walk forward through candidate entries, accumulating size, and stop once the
@@ -323,9 +307,6 @@ pub fn build_agents_section(agents: &[AgentInfo]) -> String {
                 Some(m) => format!("\n    <model>{m}</model>"),
                 None => String::new(),
             };
-            // `is_background` is deliberately not advertised: the task tool
-            // always runs a sub-agent to completion, so a <background> hint
-            // would promise the model an option it does not have.
             let ro_hint = if a.readonly {
                 "\n    <readonly>true</readonly>"
             } else {
@@ -953,6 +934,7 @@ mod tests {
             content: format!("## {command} content"),
             sven_meta: None,
             origin: sven_workspace::SkillOrigin::Project,
+            held: None,
         }
     }
 
@@ -1004,27 +986,6 @@ mod tests {
         assert!(
             !pr.contains("<available_skills>"),
             "prompt should not include available_skills block"
-        );
-    }
-
-    #[test]
-    fn skills_section_omits_user_invocable_only() {
-        use sven_workspace::SvenSkillMeta;
-        let mut private = make_test_skill("private-skill", "Private tool.");
-        private.sven_meta = Some(SvenSkillMeta {
-            user_invocable_only: true,
-            ..Default::default()
-        });
-        let public = make_test_skill("public-skill", "Public tool.");
-        let skills = vec![private, public];
-        let section = build_skills_section(&skills);
-        assert!(
-            section.contains("public-skill"),
-            "public skill should be listed"
-        );
-        assert!(
-            !section.contains("private-skill"),
-            "user_invocable_only skill should be omitted"
         );
     }
 

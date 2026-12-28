@@ -52,11 +52,13 @@ mod describe;
 mod environment;
 mod hosted;
 mod inbox;
+mod instincts;
 mod journaling;
 pub(crate) mod journals;
 mod keeping;
 mod link;
 mod loop_run;
+mod loop_starts;
 mod loops;
 mod mentions;
 mod offers;
@@ -226,6 +228,7 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
     use_server_services(&mut config, &options.login);
     let served_reuse = Duration::from_secs(config.skills.served_reuse_secs);
     let context = Arc::new(SessionContext {
+        catalog: Default::default(),
         config: Arc::new(config),
         working_dir: options.working_dir,
         hosted: options.hosted,
@@ -454,6 +457,7 @@ impl SessionActor {
                 Some(event) = self.events_rx.recv() => self.forward(event).await,
                 Some(ended) = self.job_ends.recv() => self.job_ended(ended).await,
                 Some(ended) = self.loops.superseded_rx.recv() => self.loop_superseded(ended).await,
+                Some(started) = self.loops.starts_rx.recv() => self.loop_command(started).await,
                 () = sleep_until(deadline), if deadline.is_some() => {
                     tracing::debug!("session {}: a stopped answer never ended", self.id);
                     self.answers.give_up();
@@ -572,7 +576,7 @@ impl SessionActor {
                 ..attachments::Attached::default()
             }
         } else {
-            match slash::interpret(&text, &self.context.working_dir) {
+            match slash::interpret(&text, &self.context.working_dir, self.context.hosted) {
                 slash::Typed::Message(text) | slash::Typed::Expanded(text) => {
                     match self.with_attachments(text, attached).await {
                         Ok(input) => input,
@@ -647,7 +651,36 @@ impl SessionActor {
         self.asking_every_tool = input.ask_every_tool;
         self.expecting = false;
         self.steering_input = input.steer;
-        self.answer(input.text, &input.attachments).await;
+        let text = match &input.invoke {
+            None => input.text,
+            Some(invocation) => {
+                let typed = slash::invocation_line(
+                    invocation,
+                    &input.text,
+                    &self.context.working_dir,
+                    self.context.hosted,
+                );
+                let accepted = typed.is_ok();
+                let outcome = match &typed {
+                    Ok(_) => sven_control::catalog::InvokeOutcome::Accepted,
+                    Err(outcome) => outcome.clone(),
+                };
+                self.send(ControlEvent::Invoked {
+                    answer_id: self.asking.clone(),
+                    outcome: outcome.clone(),
+                })
+                .await;
+                if !accepted {
+                    self.reply(&slash::outcome_text(&outcome)).await;
+                    self.steering_input = false;
+                    self.asking = None;
+                    self.asking_every_tool = false;
+                    return;
+                }
+                typed.unwrap_or_default()
+            }
+        };
+        self.answer(text, &input.attachments).await;
         self.steering_input = false;
         self.asking = None;
         self.asking_every_tool = false;
@@ -1156,6 +1189,7 @@ mod tests {
         let (asks, _asks_open) = mpsc::channel(8);
         std::mem::forget(_asks_open);
         let context = Arc::new(SessionContext {
+            catalog: Default::default(),
             config: Arc::new(config),
             working_dir: dir.to_path_buf(),
             hosted: false,
@@ -1412,6 +1446,7 @@ mod tests {
                     tool_prefix: "notes_main__".into(),
                 }],
                 trace: None,
+                invoke: None,
             })
             .await;
         let controller = actor.controller.as_ref().expect("the session opened");
@@ -1659,6 +1694,7 @@ mod tests {
             ocr_model: None,
             mentioned_connectors: Vec::new(),
             trace,
+            invoke: None,
         };
         async fn finish(actor: &mut SessionActor) {
             let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
@@ -1783,6 +1819,7 @@ mod tests {
         let (uploads, _sent) = mpsc::channel(64);
         let (asks, _asks_open) = mpsc::channel(8);
         let context = Arc::new(SessionContext {
+            catalog: Default::default(),
             config: Arc::new(mock_config()),
             working_dir: dir.path().to_path_buf(),
             hosted: false,
@@ -1842,6 +1879,7 @@ mod tests {
         let (uploads, mut sent) = mpsc::channel(64);
         let (asks, _asks_open) = mpsc::channel(8);
         let context = Arc::new(SessionContext {
+            catalog: Default::default(),
             config: Arc::new(mock_config()),
             working_dir: dir.path().to_path_buf(),
             hosted: false,
@@ -1901,6 +1939,7 @@ mod tests {
         let (uploads, mut sent) = mpsc::channel(64);
         let (asks, _asks_open) = mpsc::channel(8);
         let context = Arc::new(SessionContext {
+            catalog: Default::default(),
             config: Arc::new(mock_config()),
             working_dir: dir.path().to_path_buf(),
             hosted: false,
@@ -1955,6 +1994,7 @@ mod tests {
         let (uploads, mut sent) = mpsc::channel(UPLOAD_QUEUE);
         let (asks, _asks_open) = mpsc::channel(8);
         let context = Arc::new(SessionContext {
+            catalog: Default::default(),
             config: Arc::new(mock_config()),
             working_dir: dir.path().to_path_buf(),
             hosted: false,
@@ -1997,6 +2037,7 @@ mod tests {
                 ocr_model: None,
                 mentioned_connectors: Vec::new(),
                 trace: None,
+                invoke: None,
             })
         };
         commands
@@ -2067,6 +2108,7 @@ mod tests {
         openai_base_url: String,
     ) -> Arc<SessionContext> {
         Arc::new(SessionContext {
+            catalog: Default::default(),
             config: Arc::new(mock_config()),
             working_dir: dir.to_path_buf(),
             hosted: false,
@@ -2130,6 +2172,7 @@ mod tests {
             ocr_model: None,
             mentioned_connectors: Vec::new(),
             trace: None,
+            invoke: None,
         })
     }
 
@@ -2261,6 +2304,7 @@ mod tests {
             ocr_model: None,
             mentioned_connectors: Vec::new(),
             trace: None,
+            invoke: None,
         })
     }
 

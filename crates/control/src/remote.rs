@@ -200,6 +200,50 @@ pub struct RemoteDiscovery {
     /// endpoint. Absent on a server whose MCP endpoint takes the host's own.
     #[serde(default)]
     pub mcp_token_url: Option<String>,
+    /// The oldest sven the server accepts (SL-SPEC-011 UPD-1). A host
+    /// older than it refuses to connect and says how to update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_sven: Option<String>,
+    /// The sven the server's platform release was tested with: the version
+    /// a host is asked to update to, never a newer one (D-35).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform_sven: Option<String>,
+}
+
+/// Whether version `have` (`11.2.0`, a leading `v` allowed) is at least
+/// `need`. A part that is not a number counts as 0; a pre-release suffix is
+/// ignored.
+#[must_use]
+pub fn version_at_least(have: &str, need: &str) -> bool {
+    fn parts(v: &str) -> [u64; 3] {
+        let core = v.trim().trim_start_matches('v');
+        let core = core.split(['-', '+']).next().unwrap_or(core);
+        let mut out = [0u64; 3];
+        for (slot, part) in out.iter_mut().zip(core.split('.')) {
+            *slot = part.parse().unwrap_or(0);
+        }
+        out
+    }
+    parts(have) >= parts(need)
+}
+
+/// Why a host of version `have` may not connect to the server `found`
+/// describes, or `None` when it may.
+#[must_use]
+pub fn version_refusal(found: &RemoteDiscovery, have: &str) -> Option<String> {
+    let need = found.min_sven.as_deref()?;
+    if version_at_least(have, need) {
+        return None;
+    }
+    let target = found
+        .platform_sven
+        .as_deref()
+        .filter(|p| version_at_least(p, need))
+        .unwrap_or(need);
+    Some(format!(
+        "this server needs sven {need} or newer, and this is sven {have}: install sven {target} \
+         (the release page, or your package manager) and connect again"
+    ))
 }
 
 /// Who a token belongs to.
@@ -630,6 +674,37 @@ pub fn conversation_diagnostic_report_endpoint(id: Uuid) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_host_older_than_the_servers_minimum_is_told_which_sven_to_install() {
+        assert!(version_at_least("11.2.0", "11.0.0"));
+        assert!(version_at_least("v12.0.0-rc.1", "12.0.0"));
+        assert!(!version_at_least("10.9.9", "11.0.0"));
+        let found = |min: Option<&str>, platform: Option<&str>| {
+            let mut d: RemoteDiscovery = serde_json::from_value(serde_json::json!({
+                "protocol_version": 1,
+                "authorize_url": "https://s/a",
+                "control_url": "https://s/c",
+                "openai_base_url": "https://s/v1",
+            }))
+            .expect("an older server's document still parses");
+            d.min_sven = min.map(String::from);
+            d.platform_sven = platform.map(String::from);
+            d
+        };
+        assert_eq!(version_refusal(&found(None, None), "1.0.0"), None);
+        assert_eq!(
+            version_refusal(&found(Some("11.0.0"), None), "11.0.0"),
+            None
+        );
+        let refusal = version_refusal(&found(Some("11.0.0"), Some("11.4.0")), "10.2.0").unwrap();
+        assert!(refusal.contains("install sven 11.4.0"), "{refusal}");
+        // A sven newer than the platform's connects: it is never asked to move down.
+        assert_eq!(
+            version_refusal(&found(Some("11.0.0"), Some("11.4.0")), "13.0.0"),
+            None
+        );
+    }
     use super::*;
     use crate::{HistoryEntry, HistoryRole, SlashCommandInfo};
     use sven_vocab::{SessionEvent, ToolCall};

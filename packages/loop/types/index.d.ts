@@ -113,6 +113,59 @@ export function journalToAtif(
 ): { schema_version: string; session_id?: string; agent: { name: string; version: string }; steps: unknown[] } & Record<string, unknown>;
 export const MESSAGE_DESTINATIONS: readonly MessageDestinationValue[];
 
+/** What would make an unavailable command run. */
+export type CatalogMove =
+  | { kind: "move_to_cloud_environment" }
+  | { kind: "continue_on_your_computer" }
+  | { kind: "sign_in" }
+  | { kind: "connect"; connector: string }
+  | { kind: "install"; program: string }
+  | { kind: "set_variable"; name: string }
+  | { kind: "update_sven" }
+  | { kind: "choose_another_model" };
+/** Whether a command can run here. */
+export type CatalogReadiness =
+  | { state: "ready" }
+  | { state: "needs_input" }
+  | { state: "review" }
+  | { state: "unavailable"; reason: string; move?: CatalogMove }
+  | { state: "hidden" };
+/** One typed argument of a command. */
+export interface CatalogArgument {
+  name: string;
+  kind: "text" | "path" | "attachment" | "choice";
+  required: boolean;
+  description?: string;
+  choices: string[];
+}
+/** One command of a host's catalog, as its menu lists it. */
+export interface CatalogLine {
+  id: string;
+  qualified: string;
+  namespace: string;
+  path: string;
+  bare: boolean;
+  description: string;
+  outcome?: string;
+  origin: string;
+  revision: string;
+  arguments: CatalogArgument[];
+  relevant: boolean;
+  readiness: CatalogReadiness;
+  /** For an unavailable command: its reason and the move, as sven words them. */
+  hint?: string;
+}
+/** `lines` in the order the terminal shows them for `query`. */
+export function rankCommands(lines: CatalogLine[], query: string, recent?: string[]): CatalogLine[];
+/** The catalog generation of `candidates` resolved against `facts`. */
+export function resolveCatalog(candidates: unknown[], facts: Record<string, unknown>, number?: number): { number: number; entries: unknown[] };
+/** The command menu of a generation for `query`. */
+export function catalogMenu(generation: { number: number; entries: unknown[] }, query: string): CatalogLine[];
+/** Whether sven accepts a skill or command file. */
+export function parseSkill(
+  text: string,
+): { ok: true; name: string | null; description: string; version: string | null; sven: Record<string, unknown> | null } | { ok: false; error: string };
+
 /** The live loop document held in a yjs `Y.Doc`. */
 export class LoopDocument {
   constructor(ydoc: Y.Doc, options?: { clientId?: number });

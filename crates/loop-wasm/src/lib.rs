@@ -29,9 +29,11 @@ use sven_journal::Entry;
 use wasm_bindgen::prelude::*;
 
 mod atif;
+mod catalog;
 mod conversation;
 
 pub use atif::journal_to_atif;
+pub use catalog::{catalog_menu, parse_skill, rank_commands, resolve_catalog};
 pub use conversation::Conversation;
 
 pub(crate) fn parse<T: serde::de::DeserializeOwned>(what: &str, text: &str) -> Result<T, JsError> {

@@ -35,7 +35,6 @@
 //! description: Security specialist. Use when implementing auth or handling sensitive data.
 //! model: fast
 //! readonly: false
-//! is_background: false
 //! ---
 //!
 //! You are a security expert auditing code for vulnerabilities.
@@ -46,9 +45,13 @@
 //! | `name`          | No       | Unique identifier. Defaults to filename stem.             |
 //! | `description`   | No       | When to use this subagent. Defaults to first body line.   |
 //! | `model`         | No       | `fast`, `inherit`, or a specific model ID.                |
-//! | `readonly`      | No       | If `true`, restricted write permissions.                  |
-//! | `is_background` | No       | Parsed and shown in the UI; the task tool does not yet    |
-//! |                 |          | honour it - every sub-agent runs to completion.           |
+//! | `readonly`      | No       | If `true`, the most permissive mode is `research`.        |
+//! | `skills`        | No       | Skills the agent loads at start, by id or description.    |
+//! | `sven.needs`    | No       | What the agent needs to run (SL-SPEC-011 AGT-1).          |
+//! | `sven.outcome`  | No       | The result the agent produces, in a person's words.       |
+//!
+//! Every agent runs as a background process (SL-SPEC-011 D-27); the old
+//! `is_background` key is ignored.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -57,7 +60,10 @@ use serde::Deserialize;
 use tracing::warn;
 
 use crate::shared::Shared;
-use crate::skills::{build_sorted_search_dirs, enumerate_md_files_recursive, MAX_SKILL_FILE_BYTES};
+use crate::skill_origin::{origin_of_dir, walk_base, SkillOrigin, CONFIG_DIRS};
+use crate::skills::{
+    build_sorted_search_dirs, enumerate_md_files_recursive, system_roots, MAX_SKILL_FILE_BYTES,
+};
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -74,11 +80,14 @@ pub struct AgentInfo {
     pub model: Option<String>,
     /// When `true`, the subagent runs with restricted write permissions.
     pub readonly: bool,
-    /// Marks the subagent as one the author wants run in the background.
-    ///
-    /// Parsed and surfaced in the UI, but the `task` tool always waits for a
-    /// sub-agent to finish, so this currently changes no behaviour.
-    pub is_background: bool,
+    /// The kind of place the agent was found in.
+    pub origin: SkillOrigin,
+    /// What the agent needs to run.
+    pub needs: sven_catalog::Needs,
+    /// Skills the agent loads at start, by entry id, name or description.
+    pub skills: Vec<String>,
+    /// The result the agent produces, in a person's words.
+    pub outcome: Option<String>,
     /// System prompt body (everything after the closing `---` fence).
     pub content: String,
     /// Absolute path to the agent markdown file.
@@ -131,14 +140,27 @@ struct AgentFrontmatter {
     model: Option<String>,
     #[serde(default)]
     readonly: bool,
+    /// Skills the agent loads at start.
     #[serde(default)]
-    is_background: bool,
+    skills: Vec<String>,
     /// Knowledge doc filenames this agent cross-references.
     #[serde(default)]
     knowledge: Vec<String>,
-    /// Sven-specific block; only `activation` is read.
+    /// Sven-specific block.
     #[serde(default)]
-    sven: Option<crate::activation::SvenInstructionBlock>,
+    sven: Option<AgentSvenBlock>,
+}
+
+/// Other keys are the file's own business, as for knowledge documents;
+/// `needs` refuses keys it does not know.
+#[derive(Debug, Default, Deserialize)]
+struct AgentSvenBlock {
+    #[serde(default)]
+    activation: Option<crate::Activation>,
+    #[serde(default)]
+    needs: Option<sven_catalog::Needs>,
+    #[serde(default)]
+    outcome: Option<String>,
 }
 
 // ── Parsing ───────────────────────────────────────────────────────────────────
@@ -162,7 +184,12 @@ fn parse_agent_file(raw: &str, stem: &str, path: &std::path::Path) -> Option<Age
                 return None;
             }
         };
-        if let Err(reason) = fm.sven.as_ref().map_or(Ok(()), |b| b.validate()) {
+        if let Err(reason) = fm
+            .sven
+            .as_ref()
+            .and_then(|b| b.activation.as_ref())
+            .map_or(Ok(()), crate::Activation::validate)
+        {
             warn!(path = %path.display(), %reason, "invalid agent activation - skipping");
             return None;
         }
@@ -175,7 +202,7 @@ fn parse_agent_file(raw: &str, stem: &str, path: &std::path::Path) -> Option<Age
                 description: None,
                 model: None,
                 readonly: false,
-                is_background: false,
+                skills: vec![],
                 knowledge: vec![],
                 sven: None,
             },
@@ -229,16 +256,20 @@ fn parse_agent_file(raw: &str, stem: &str, path: &std::path::Path) -> Option<Age
         )
     };
 
+    let sven = fm.sven.unwrap_or_default();
     Some(AgentInfo {
         name,
         description,
         model,
         readonly: fm.readonly,
-        is_background: fm.is_background,
+        origin: SkillOrigin::Project,
+        needs: sven.needs.unwrap_or_default(),
+        skills: fm.skills,
+        outcome: sven.outcome,
         content,
         agent_md_path: path.to_path_buf(),
         knowledge: fm.knowledge,
-        activation: fm.sven.and_then(|b| b.activation),
+        activation: sven.activation,
     })
 }
 
@@ -280,6 +311,40 @@ fn scan_agents_dir(dir: &std::path::Path, source: &str) -> Vec<(String, AgentInf
         .collect()
 }
 
+/// The agents in `files`, agent files by path under one root
+/// (`reviewer.md`, `zephyr/engineer.md`), held in memory as built-ins.
+#[must_use]
+pub fn held_agents(
+    files: &std::collections::BTreeMap<String, std::sync::Arc<[u8]>>,
+    root: &Path,
+) -> (Vec<AgentInfo>, Vec<crate::refused::Refused>) {
+    let mut agents = Vec::new();
+    let mut refused = Vec::new();
+    for (path, bytes) in files {
+        let Some(key) = path.strip_suffix(".md") else {
+            continue;
+        };
+        let stem = key.rsplit('/').next().unwrap_or(key);
+        let parsed = std::str::from_utf8(bytes)
+            .ok()
+            .filter(|_| bytes.len() as u64 <= MAX_SKILL_FILE_BYTES)
+            .and_then(|text| parse_agent_file(text, stem, &root.join(path)));
+        match parsed {
+            Some(mut agent) => {
+                agent.origin = SkillOrigin::Builtin;
+                agents.push(agent);
+            }
+            None => refused.push(crate::refused::Refused {
+                kind: sven_catalog::Kind::Agent,
+                origin: SkillOrigin::Builtin,
+                path: key.to_string(),
+                reason: "the agent file cannot be parsed".to_string(),
+            }),
+        }
+    }
+    (agents, refused)
+}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /// Discover subagents from the standard `agents/` directories.
@@ -300,33 +365,42 @@ fn scan_agents_dir(dir: &std::path::Path, source: &str) -> Vec<(String, AgentInf
 /// When `project_root` is `None`, the current working directory is used.
 #[must_use]
 pub fn discover_agents(project_root: Option<&Path>) -> Vec<AgentInfo> {
-    let mut map: HashMap<String, AgentInfo> = HashMap::new();
+    discover_agents_anchored(project_root, sven_roots::home_dir().as_deref(), true)
+}
 
-    let mut load = |dir: std::path::PathBuf, source: &str| {
-        for (key, agent) in scan_agents_dir(&dir, source) {
+/// [`discover_agents`] with the home directory given and the system roots
+/// (`/usr/share/sven/agents`, `/usr/local/share/sven/agents`) optional, so a
+/// caller decides every root it reads (SL-SPEC-011 DSC-1, DSC-4).
+#[must_use]
+pub fn discover_agents_anchored(
+    project_root: Option<&Path>,
+    home: Option<&Path>,
+    include_system: bool,
+) -> Vec<AgentInfo> {
+    let mut map: HashMap<String, AgentInfo> = HashMap::new();
+    let mut load = |dir: std::path::PathBuf, source: &str, origin: SkillOrigin| {
+        for (key, mut agent) in scan_agents_dir(&dir, source) {
+            agent.origin = origin;
             map.insert(key, agent);
         }
     };
-
-    for dir in &build_sorted_search_dirs(project_root, sven_roots::home_dir().as_deref()) {
+    if include_system {
+        for root in system_roots("agents") {
+            let label = root.to_string_lossy().into_owned();
+            load(root, &label, SkillOrigin::System);
+        }
+    }
+    let base = walk_base(project_root);
+    for dir in &build_sorted_search_dirs(project_root, home) {
+        let origin = origin_of_dir(dir, &base, home);
         let label = dir.to_string_lossy();
-        load(
-            dir.join(".agents").join("agents"),
-            &format!("{label}/.agents"),
-        );
-        load(
-            dir.join(".claude").join("agents"),
-            &format!("{label}/.claude"),
-        );
-        load(
-            dir.join(".codex").join("agents"),
-            &format!("{label}/.codex"),
-        );
-        load(
-            dir.join(".cursor").join("agents"),
-            &format!("{label}/.cursor"),
-        );
-        load(dir.join(".sven").join("agents"), &format!("{label}/.sven"));
+        for config in CONFIG_DIRS {
+            load(
+                dir.join(config).join("agents"),
+                &format!("{label}/{config}"),
+                origin,
+            );
+        }
     }
 
     let mut result: Vec<AgentInfo> = map.into_values().collect();
@@ -386,7 +460,6 @@ mod tests {
         assert_eq!(info.content.trim(), "You are a test assistant.");
         assert!(info.model.is_none());
         assert!(!info.readonly);
-        assert!(!info.is_background);
     }
 
     #[test]

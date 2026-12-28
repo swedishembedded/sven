@@ -66,6 +66,7 @@ impl RuntimeBuilder {
             .flatten();
         let skills = (&self.runtime_ctx.skills, &self.config.skills);
         crate::connectors::settle_skills(&manager, skills, served.as_ref()).await;
+        crate::connectors::settle_agents(&self.runtime_ctx.agents, &self.config.skills);
         span.finish(Outcome::Ok);
         Ok((manager, events))
     }

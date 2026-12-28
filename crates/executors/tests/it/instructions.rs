@@ -50,6 +50,7 @@ fn auth_skill() -> SkillInfo {
             ..SvenSkillMeta::default()
         }),
         origin: sven_workspace::SkillOrigin::Project,
+        held: None,
     }
 }
 

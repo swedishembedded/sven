@@ -242,6 +242,7 @@
       }
     },
     "skills": {
+      "builtin": true,
       "disclosure": "full",
       "origins": [
         "project"

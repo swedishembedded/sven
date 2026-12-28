@@ -46,6 +46,9 @@ pub struct SkillsConfig {
     /// listed to the sessions that open within this time (the server still
     /// refuses to serve it); `0` reads for every session.
     pub served_reuse_secs: u64,
+    /// Offer the skills and agents carried in the sven binary (SL-SPEC-011
+    /// BLT-4). `false` leaves them out at every scope that sets it.
+    pub builtin: bool,
 }
 
 impl Default for SkillsConfig {
@@ -54,6 +57,7 @@ impl Default for SkillsConfig {
             disclosure: ListingDisclosure::default(),
             origins: None,
             served_reuse_secs: SERVED_REUSE_SECS,
+            builtin: true,
         }
     }
 }

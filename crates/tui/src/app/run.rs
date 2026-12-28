@@ -117,11 +117,10 @@ impl App {
             });
             // Receive the McpManager and event receiver from the agent task.
             if let Ok((mgr, mcp_event_rx)) = mcp_rx.await {
-                let prompt_commands = crate::commands::mcp::discover_mcp_prompts(&mgr).await;
-                for cmd in prompt_commands {
-                    self.mcp_prompt_commands.register(Arc::new(cmd));
-                }
+                let prompts = crate::commands::mcp::discover_mcp_prompt_infos(&mgr).await;
+                self.prompt_commands.set(prompts);
                 self.mcp_manager = Some(Arc::clone(&mgr));
+                self.rebuild_commands();
                 // Spawn a background task to forward MCP events as TUI toasts.
                 if let (Some(toast_tx), Some(notice_tx)) = (&self.toast_tx, &self.notice_tx) {
                     let (toast_tx, notice_tx) = (toast_tx.clone(), notice_tx.clone());

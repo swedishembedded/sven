@@ -129,18 +129,9 @@ impl ToolDiscoveryTool {
     fn matching_skills(&self, query: &str) -> Option<String> {
         self.catalog.get("skill")?;
         let skills = self.skills.as_ref()?.get();
-        // A skill the user reserves for explicit invocation is not offered.
         let descriptors: Vec<ToolDescriptor> = skills
             .iter()
-            .filter(|s| !s.sven_meta.as_ref().is_some_and(|m| m.user_invocable_only))
-            .map(|s| ToolDescriptor {
-                name: s.command.clone(),
-                summary: s.description.clone(),
-                capability: sven_hsm::ToolCapability::ReadFile,
-                mcp: false,
-                description: String::new(),
-                parameter_descriptions: Vec::new(),
-            })
+            .map(|s| ToolDescriptor::text(s.command.clone(), &s.description))
             .collect();
         let ranked = Bm25Ranker.rank_now(query, &descriptors);
         let names: Vec<&str> = ranked.iter().take(3).map(|r| r.name.as_str()).collect();

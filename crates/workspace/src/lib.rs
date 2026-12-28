@@ -19,9 +19,26 @@ pub mod shared;
 pub use shared::Shared;
 
 pub mod agents;
-pub use agents::{discover_agents, AgentInfo, SharedAgents};
+pub use agents::{discover_agents, discover_agents_anchored, held_agents, AgentInfo, SharedAgents};
 
+pub mod definitions;
+pub use definitions::{
+    agent_candidate, command_candidate, discover_definitions, skill_candidate, BuiltinContent,
+    Definitions, Refused, Roots,
+};
+
+mod commands;
+pub use commands::{discover_commands, discover_commands_anchored};
+mod held_files;
+pub mod loops;
+pub use loops::{
+    discover_loops_anchored, held_loops, loop_candidate, session_loop, LoopInfo, LoopSource,
+};
+mod refused;
 mod skill_frontmatter;
+mod skill_held;
+pub use held_files::HeldFiles;
+pub use skill_held::{held_commands, held_skills};
 mod skill_load;
 mod skill_names;
 mod skill_origin;
@@ -35,9 +52,9 @@ pub use skill_proposals::{
 };
 pub mod skills;
 pub use skills::{
-    add_served_skills, discover_commands, discover_skills, discover_skills_anchored,
-    parse_skill_file, parse_skill_frontmatter, retain_skill_origins, ParsedSkill, SharedSkills,
-    SkillInfo, SvenSkillMeta,
+    add_served_skills, discover_skills, discover_skills_anchored, parse_skill_file,
+    parse_skill_frontmatter, retain_skill_origins, ParsedSkill, SharedSkills, SkillInfo,
+    SvenSkillMeta,
 };
 
 pub mod knowledge;
@@ -62,3 +79,10 @@ pub use git::{
 
 pub mod ci;
 pub use ci::{detect_ci_context, CiContext};
+
+/// The person's home directory, as discovery reads it: the process's state
+/// root when it has one (`sven_roots`).
+#[must_use]
+pub fn home_for_discovery() -> Option<std::path::PathBuf> {
+    sven_roots::home_dir()
+}

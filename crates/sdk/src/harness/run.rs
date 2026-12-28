@@ -268,6 +268,9 @@ impl HarnessRun {
             .unwrap_or_else(|| self.engine.paths());
         let root = paths.root().map(std::path::Path::to_path_buf);
         let mut runtime_ctx = project_context(&self.engine, paths);
+        if let Some(bundle) = &self.bundle {
+            super::package_skills::add(&runtime_ctx.skills, bundle, self.engine.skill_origins());
+        }
         // The run's agent steps recall any earlier output of the run's
         // conversation by id, read only (CTX-3): the conversation is the
         // unit a run may read.

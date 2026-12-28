@@ -9,6 +9,52 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Added
+
+- sven comes with built-in commands, skills and agents, carried in the binary: `/sven:review`, `/sven:plan`,
+  `/sven:explore`, `/sven:explain-build-log`, `/sven:zephyr/build`, `/sven:zephyr/test` and `/sven:cra-evidence`, the
+  skills `review`, `plan`, `explore`, `zephyr` (with its parts) and `cra`, and the agents `reviewer`, `explorer`,
+  `planner`, `implementer`, `test-engineer`, `build-specialist`, `researcher`, `evaluator`, `zephyr-engineer` and
+  `cra-analyst`. A fresh installation with no home directory and no network offers them. `skills.builtin: false` (new)
+  leaves them out.
+- Every command has a namespace, shown as you type: `project:`, `home:`, `sven:`, or the server of an MCP prompt. A
+  project command overrides one of the same name from a wider scope; the others stay reachable by their full name.
+- A command that cannot run in a session is listed greyed with the reason and what would make it run ("Move this
+  conversation to a cloud environment", "Install west"), and says so when it is run.
+- MCP prompts are in the command menu and the palette (`Ctrl+P`); they were only dispatched before.
+- `sven commands list`, `sven skills list` and `sven catalog list|inspect|doctor`, with `--json` and
+  `--target local|hosted`: what is active, and everything with the reason for each entry that cannot run.
+- A command file can refer to the skills, agents and loops it needs (`sven.references`, by name or by description),
+  declare typed `arguments` and an `outcome`; sven finds the references before the turn and tells the agent.
+- A skill, an agent or a command can declare `sven.needs`: kinds of effect, tools, programs, environment variables,
+  connector tools and model features. A session that cannot meet them does not offer the entry.
+- The `loop` tool: the agent finds a loop by what it is for, reads its inputs and tasks, writes one of its own (refused
+  unless it compiles) and runs one through the harness engine, read-only when the session cannot write; the result names
+  how it ended and its trail of steps. Loops are found in `loops/<name>/harness.yaml` of every configuration directory.
+- The `task` tool's `define`: the agent defines a role for the session (instructions, read-only, model, skills) and
+  starts it by name; a role's skills are named for the child to load first.
+- A loop package's own skills are held in memory for its run: its agents load them, a chat session in the same workspace
+  does not see them, and a package skill wins over a workspace skill of the same name inside the run. Before, a remote host
+  copied them into the workspace's `.agents/skills`, and a local `sven harness run` did not offer them at all.
+- `sven skills pull <path>` copies a skill the signed-in service serves into `~/.agents/skills`, where it wins on this
+  computer; `sven skills publish <path>` makes a skill of yours your own skill on the service. `sven catalog menu` prints
+  the command menu as the clients draw it.
+- The remote host's catalog: `ListCatalog` pages its commands with namespace, readiness, reason and move;
+  `CatalogChanged` says a newer one exists; `SendInput.invoke` starts a selected command at the revision the person saw,
+  answered with `Invoked` (host capabilities `catalog`, `invoke`).
+- A connected sven older than the service's `min_sven` refuses to connect and says which sven to install (the platform's
+  `platform_sven`, never a newer one).
+- `propose_instinct` of the memory tool: a narrow habit with its trigger, scope, sources and counterexamples, kept as a
+  candidate until verified evidence shows it helped.
+- The inbox of proposed instincts: `sven catalog inbox` lists them and `--reject <id>` removes one; the remote host answers
+  `ListInbox` and `RejectInstinct` with `Inbox` (host capability `inbox`), so a server can show the same inbox.
+- `sven catalog inbox --share <id>` keeps an instinct in your knowledge on the signed-in service (again: its next revision),
+  `--organisation` proposes it to your organisation, and `--revoke <id>` has the service forget it.
+- `@swedishembedded/sven-loop`: `rankCommands`, `resolveCatalog`, `catalogMenu` and `parseSkill`.
+- A session keeps only the skills its tools can run: a hosted session no longer lists a skill that needs a shell.
+- Agents are found in the system directories too (`/usr/share/sven/agents`, `/usr/local/share/sven/agents`), and so are
+  commands (`.../commands`); `sven catalog doctor` names every definition that discovery refused and why.
+
 ### Changed
 
 - The system prompt says that the tool `t` of the connected server `s` is `s-t`, and a call by the server's own name is
@@ -24,6 +70,18 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   up to 256, before one frame, and while an answer streams the screen is drawn at the animation tick. The embedded
   Neovim publishes its screen when it flushes, so a frame never waits for its lock. The window system and the views
   may not read a file, run a program or block (`crates/tui/clippy.toml`, SL-SPEC-012 RSP-1 to RSP-8).
+- **BREAKING**: a subagent is no longer a slash command (`/<agent>`). A command, or your own words, ask the agent to
+  start one; the agent chooses the mode it runs in, never wider than its own.
+- **BREAKING**: every skill is usable by agents. `sven.user_invocable_only` is ignored; put a workflow you want to start
+  yourself behind a command.
+- The agent field `is_background` is ignored: every agent runs as a background process.
+- A skill whose `requires_bins` or `requires_env` is not met is recorded with the reason instead of being dropped
+  silently, and a program counts only when the file on the path is executable.
+- `/refresh` finds commands, skills and agents again.
+- In a remote session a command that needs the terminal (`/quit`, `/model`, `/mode`, `/new`) is answered with the
+  reason; it was sent to the agent as text.
+- Trajectories record a skill's origin `builtin`, `package` or `session`; a reader keeps an origin it does not know
+  (`other`) instead of refusing the trajectory.
 
 ### Fixed
 

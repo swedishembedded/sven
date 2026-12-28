@@ -12,10 +12,13 @@
 //! `mcp.yaml` of its toolkits, written out when a run's harness is loaded, so
 //! one digest names everything the run executes.
 //!
-//! The files go to the conversation's package directory
-//! (`<conversation>/.sven/package`), made read-only and replaced as a whole
-//! each time. The package's `skills/` are copied to where the run's agents
-//! find skills in the workspace, its `bin/` goes first on the `PATH` of the
+//! The files go to a directory of the revision's own
+//! (`<conversation>/.sven/package/<digest>`), made read-only and replaced as
+//! a whole each time, so two conversations on one computer that run two
+//! revisions never overwrite each other; only the most recent revisions are
+//! kept. The package's `skills/` are not written anywhere a session finds
+//! skills: the run holds them in memory (SL-SPEC-011 section 13.4). Its
+//! `bin/` goes first on the `PATH` of the
 //! commands the run's tools start, a loop that declares the input
 //! `package_dir` is given the package directory, and an input value that is
 //! exactly `{"package": "<path>"}` is replaced by that file's place in it.
@@ -33,6 +36,9 @@ use sven_mcp_client::{McpServerConfig, SpawnRestriction};
 use sven_sdk::harness_plan::{HarnessBundle, HarnessPlan};
 use sven_tools_exec::confine::CommandConfinement;
 
+/// How many revisions' package directories a workspace keeps.
+const KEPT_REVISIONS: usize = 8;
+
 /// The input a loop declares to be given the package directory.
 const PACKAGE_DIR_INPUT: &str = "package_dir";
 
@@ -47,13 +53,17 @@ impl Package {
     /// `None` when the bundle carries no resources.
     pub(super) fn of(bundle: &HarnessBundle, workspace: &Path) -> Option<Self> {
         (!bundle.resources.is_empty()).then(|| Self {
-            dir: workspace.join(".sven").join("package"),
+            dir: workspace
+                .join(".sven")
+                .join("package")
+                .join(&bundle.digest()[..16]),
             workspace: workspace.to_path_buf(),
         })
     }
 
-    /// Writes the resources of `bundle` out, read-only, its skills where the
-    /// agents in `workspace` find skills. `None` when the bundle carries none.
+    /// Writes the resources of `bundle` out, read-only, in the revision's own
+    /// directory, and removes the oldest revisions beyond the kept number.
+    /// `None` when the bundle carries none.
     ///
     /// # Errors
     ///
@@ -70,11 +80,8 @@ impl Package {
             Err(e) => return Err(e).with_context(|| dir.display().to_string()),
         }
         sven_harness_spec::resources::materialize(&bundle.resources, dir)?;
-        let skills = dir.join("skills");
-        if skills.is_dir() {
-            copy_tree(&skills, &workspace.join(".agents").join("skills"))?;
-        }
         seal(dir)?;
+        prune(dir);
         Ok(Some(package))
     }
 
@@ -223,27 +230,33 @@ fn resolve_inputs(inputs: &mut Value, root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Copies what is in directory `from` into `to` (created): files and
-/// directories only, the copies writable.
-fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else if kind.is_file() {
-            std::fs::copy(entry.path(), &target)?;
-            let mut permissions = std::fs::metadata(&target)?.permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
-            permissions.set_readonly(false);
-            std::fs::set_permissions(&target, permissions)?;
-        } else {
-            bail!("{} is not a file or directory", entry.path().display());
-        }
+/// Removes the package directories beside `current` beyond the
+/// [`KEPT_REVISIONS`] most recently written; `current` always stays. Best
+/// effort: a directory that cannot be removed stays.
+fn prune(current: &Path) {
+    let Some(parent) = current.parent() else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    let mut others: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p != current && p.is_dir())
+        .map(|p| {
+            let at = std::fs::metadata(&p)
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            (at, p)
+        })
+        .collect();
+    others.sort();
+    let surplus = others.len().saturating_sub(KEPT_REVISIONS - 1);
+    for (_, dir) in others.into_iter().take(surplus) {
+        restore_write(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
     }
-    Ok(())
 }
 
 /// Removes write permission from `path` and everything below it, children
@@ -303,7 +316,7 @@ mod tests {
     }
 
     #[test]
-    fn the_package_is_written_read_only_and_replaced_as_a_whole() {
+    fn each_revision_is_written_read_only_in_a_directory_of_its_own() {
         let workspace = tempfile::tempdir().unwrap();
         let first = bundle(&[("gates/check.py", "1"), ("data/a.json", "{}")]);
         let package = Package::lay_out(&first, workspace.path()).unwrap().unwrap();
@@ -315,14 +328,61 @@ mod tests {
             .permissions()
             .readonly());
 
+        // Another revision, as another conversation on this computer runs
+        // it: its own directory, and the first one's files stay as they are
+        // (SL-SPEC-011 LSK-10).
         let second = bundle(&[("gates/check.py", "2")]);
-        Package::lay_out(&second, workspace.path()).unwrap();
-        assert_eq!(std::fs::read_to_string(&gate).unwrap(), "2");
-        assert!(
-            !package.dir.join("data/a.json").exists(),
-            "nothing stale stays"
+        let other = Package::lay_out(&second, workspace.path())
+            .unwrap()
+            .unwrap();
+        assert_ne!(other.dir, package.dir);
+        assert_eq!(std::fs::read_to_string(&gate).unwrap(), "1");
+        assert_eq!(
+            std::fs::read_to_string(other.dir.join("gates/check.py")).unwrap(),
+            "2"
         );
-        restore_write(&package.dir);
+        // The same revision again is laid out in the same place, whole.
+        let again = Package::lay_out(&first, workspace.path()).unwrap().unwrap();
+        assert_eq!(again.dir, package.dir);
+        assert!(package.dir.join("data/a.json").exists());
+        restore_write(&workspace.path().join(".sven"));
+    }
+
+    #[test]
+    fn a_packages_skills_stay_out_of_the_workspaces_skill_roots() {
+        let workspace = tempfile::tempdir().unwrap();
+        let own = workspace.path().join(".agents/skills/triage/SKILL.md");
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, "mine").unwrap();
+        let packaged = bundle(&[("skills/triage/SKILL.md", "the loop's"), ("bin/run", "x")]);
+        let package = Package::lay_out(&packaged, workspace.path())
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), "mine");
+        let roots: Vec<_> = std::fs::read_dir(workspace.path().join(".agents/skills"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(roots, ["triage"], "nothing of the package was added");
+        assert!(package.bin().is_some(), "its scripts are still laid out");
+        restore_write(&workspace.path().join(".sven"));
+    }
+
+    #[test]
+    fn only_the_most_recent_revisions_are_kept() {
+        let workspace = tempfile::tempdir().unwrap();
+        let mut dirs = Vec::new();
+        for i in 0..(KEPT_REVISIONS + 2) {
+            let b = bundle(&[("data/n.txt", &i.to_string())]);
+            dirs.push(Package::lay_out(&b, workspace.path()).unwrap().unwrap().dir);
+        }
+        let kept = std::fs::read_dir(workspace.path().join(".sven/package"))
+            .unwrap()
+            .count();
+        assert_eq!(kept, KEPT_REVISIONS);
+        assert!(dirs.last().unwrap().exists(), "the newest is kept");
+        assert!(!dirs[0].exists(), "the oldest went");
+        restore_write(&workspace.path().join(".sven"));
     }
 
     #[test]

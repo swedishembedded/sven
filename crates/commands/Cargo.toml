@@ -7,6 +7,8 @@ license = "Apache-2.0"
 
 [dependencies]
 sven-workspace  = { path = "../workspace" }
+sven-catalog    = { path = "../catalog" }
+sven-content    = { path = "../content" }
 sven-mcp-client = { path = "../mcp-client" }
 sven-model      = { path = "../model" }
 sven-model-drivers = { path = "../model-drivers" }

@@ -13,6 +13,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 sven-harness-spec = { path = "../harness-spec" }
+sven-catalog      = { path = "../catalog" }
+sven-workspace    = { path = "../workspace" }
 sven-journal      = { path = "../journal" }
 sven-interaction  = { path = "../interaction" }
 sven-loop-doc     = { path = "../loop-doc" }

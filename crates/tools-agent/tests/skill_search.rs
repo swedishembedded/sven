@@ -18,7 +18,7 @@ use serde_json::json;
 use sven_tool_api::tool::{Tool, ToolCall};
 use sven_tool_registry::{RankedTool, ToolDescriptor, ToolRanker};
 use sven_tools_agent::SkillTool;
-use sven_workspace::{SharedSkills, SkillInfo, SvenSkillMeta};
+use sven_workspace::{SharedSkills, SkillInfo};
 
 fn skill(command: &str, description: &str) -> SkillInfo {
     SkillInfo {
@@ -31,6 +31,7 @@ fn skill(command: &str, description: &str) -> SkillInfo {
         content: "body".to_string(),
         sven_meta: None,
         origin: sven_workspace::SkillOrigin::Project,
+        held: None,
     }
 }
 
@@ -80,12 +81,15 @@ async fn search_ranks_skills_by_their_description() {
 }
 
 #[tokio::test]
-async fn search_never_returns_a_skill_the_user_alone_may_invoke() {
-    let mut hidden = skill("secret", "Deploy invoices to production.");
-    hidden.sven_meta = Some(SvenSkillMeta {
-        user_invocable_only: true,
-        ..SvenSkillMeta::default()
-    });
+async fn search_finds_a_skill_whose_file_still_names_the_retired_user_only_key() {
+    // Every skill is usable by agents (SL-SPEC-011 D-06): the old key is
+    // ignored when the file is parsed, and nothing hides the skill.
+    let parsed = sven_workspace::parse_skill_file(
+        "---\ndescription: Deploy invoices to production.\nsven:\n  user_invocable_only: true\n---\nbody",
+    )
+    .expect("the retired key is ignored");
+    let mut hidden = skill("secret", &parsed.description);
+    hidden.sven_meta = parsed.sven_meta;
     let mut skills = catalog();
     skills.push(hidden);
     let out = tool(skills)
@@ -93,7 +97,7 @@ async fn search_never_returns_a_skill_the_user_alone_may_invoke() {
             json!({"action": "search", "query": "deploy invoices"}),
         ))
         .await;
-    assert!(!out.content.contains("secret"), "{}", out.content);
+    assert!(out.content.contains("secret"), "{}", out.content);
 }
 
 #[tokio::test]

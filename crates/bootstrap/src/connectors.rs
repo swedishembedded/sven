@@ -305,17 +305,9 @@ pub fn mentioned_tool_prefixes(offered: &[String]) -> Vec<String> {
 pub fn order_by_request(entries: &[(String, String)], request: &str) -> Vec<usize> {
     let descriptors: Vec<sven_tool_registry::ToolDescriptor> = entries
         .iter()
-        .map(|(name, description)| sven_tool_registry::ToolDescriptor {
-            name: name
-                .rsplit("__")
-                .next()
-                .unwrap_or(name)
-                .replace(['-', '_'], " "),
-            summary: description.clone(),
-            capability: sven_hsm::ToolCapability::ReadFile,
-            mcp: false,
-            description: String::new(),
-            parameter_descriptions: Vec::new(),
+        .map(|(name, description)| {
+            let own = name.rsplit("__").next().unwrap_or(name);
+            sven_tool_registry::ToolDescriptor::text(own.replace(['-', '_'], " "), description)
         })
         .collect();
     let mut order: Vec<usize> = Vec::with_capacity(entries.len());
@@ -407,6 +399,29 @@ pub async fn settle_skills(
     }
     if let Some(allowed) = &config.origins {
         sven_workspace::retain_skill_origins(skills, allowed);
+    }
+    if !config.builtin {
+        let kept: Vec<_> = skills
+            .get()
+            .iter()
+            .filter(|s| s.origin != sven_workspace::SkillOrigin::Builtin)
+            .cloned()
+            .collect();
+        skills.set(kept);
+    }
+}
+
+/// The agents a session ends up with: the built-ins left out when the
+/// configuration turns them off (SL-SPEC-011 BLT-4).
+pub fn settle_agents(agents: &sven_workspace::SharedAgents, config: &crate::config::SkillsConfig) {
+    if !config.builtin {
+        let kept: Vec<_> = agents
+            .get()
+            .iter()
+            .filter(|a| a.origin != sven_workspace::SkillOrigin::Builtin)
+            .cloned()
+            .collect();
+        agents.set(kept);
     }
 }
 

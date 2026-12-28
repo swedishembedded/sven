@@ -120,7 +120,7 @@ sven:                        # optional sven-specific block
   always: false              # always include in system prompt
   requires_bins: [docker]    # skip if these binaries are absent
   requires_env: [DOCKER_TOKEN] # skip if these env vars are unset
-  user_invocable_only: false # hide from the model's skill listings
+  needs: { effects: [read_file] } # what the skill needs to run
   activation:                # optional: list only once it applies
     paths: ["src/auth/**"]   # see instruction-disclosure.md
 ---
@@ -174,7 +174,7 @@ failed is not kept. The `skills_load` stage of a turn is the time a session
 spent here ([telemetry](../reference/telemetry.md#stages-of-a-turn)).
 
 `SvenSkillMeta` carries availability guards (`requires_bins`, `requires_env`),
-the `always` and `user_invocable_only` flags, and the optional `activation`
+the `always` flag, the optional `needs`, and the optional `activation`
 block described in [instruction-disclosure.md](instruction-disclosure.md).
 
 ---
@@ -221,11 +221,13 @@ bypass the cap; the remaining candidates are packed in discovery order until the
 budget would be exceeded.  A truncation notice is appended when any skills are
 left out.
 
-**`user_invocable_only: true`** hides a skill from the model's
-`<available_skills>` list and from the `skill` tool's description and
-`list` results, so the model does not discover it on its own. The `skill`
-tool still loads it when asked for its exact command (e.g. because the user
-named it).
+Every skill is listed to the model and usable by agents. The retired
+`user_invocable_only` key is ignored when a file still has it.
+
+Skills held in memory - the built-ins carried in the binary and a loop
+package's own skills - are read through the same accessors as skills on disk
+(`SkillInfo::load`, `read_held`); a bundled file of a held skill is found by
+a map lookup, so no path can leave the skill.
 
 ---
 

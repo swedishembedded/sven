@@ -34,6 +34,8 @@ pub const PERSONAL_SPACE: &str = "personal";
 /// which reads no embedding index.
 const LEXICAL_GENERATION: &str = "lexical";
 
+mod instinct;
+
 /// Semantic memory tool backed by a [`MemoryStore`].
 ///
 /// # Actions
@@ -165,7 +167,7 @@ impl Tool for SemanticMemoryTool {
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["remember", "recall", "forget", "list", "get", "annotate", "annotations"],
+                    "enum": ["remember", "recall", "forget", "list", "get", "annotate", "annotations", "propose_instinct"],
                     "description": "Memory operation to perform"
                 },
                 "content": {
@@ -188,6 +190,10 @@ impl Tool for SemanticMemoryTool {
                 "query": {
                     "type": "string",
                     "description": "(recall) Words to search memories for"
+                },
+                "instinct": {
+                    "type": "object",
+                    "description": "(propose_instinct) A habit learned from verified outcomes: {trigger, recommendation, exception, scope, sources: [ids], counterexamples, owner, expires: YYYY-MM-DD}. A candidate until evidence shows it helped."
                 },
                 "limit": {
                     "type": "integer",
@@ -241,6 +247,7 @@ impl Tool for SemanticMemoryTool {
                 ("get", ToolCapability::ReadFile),
                 ("annotate", ToolCapability::WriteFile),
                 ("annotations", ToolCapability::ReadFile),
+                ("propose_instinct", ToolCapability::WriteFile),
             ],
             ToolCapability::WriteFile,
         )
@@ -260,6 +267,7 @@ impl Tool for SemanticMemoryTool {
             "get" => self.get(call).await,
             "annotate" => self.annotate(call).await,
             "annotations" => self.annotations(call).await,
+            "propose_instinct" => self.propose_instinct(call).await,
             other => ToolOutput::err(
                 &call.id,
                 format!(

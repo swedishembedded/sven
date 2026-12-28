@@ -26,6 +26,9 @@
 
 pub mod activity;
 mod capabilities;
+pub mod catalog;
+mod workspace_read;
+pub use workspace_read::{WorkspaceAnswer, WorkspaceEntry, WorkspaceRead, MAX_UNTRACKED_LISTED};
 pub mod export;
 pub mod limits;
 pub mod loops;
@@ -145,6 +148,12 @@ pub enum ControlCommand {
         /// bytes (longer is dropped).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tracestate: Option<String>,
+        /// The command the person selected for this input, typed: the host
+        /// admits it and runs it with `text` (SL-SPEC-011 INV-1). Only to a
+        /// host that announces [`catalog::INVOKE_CAPABILITY`]; an older host
+        /// ignores the field.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        invoke: Option<catalog::Invocation>,
     },
 
     /// Tell a session something the system hosting it says: a job finished,
@@ -251,6 +260,27 @@ pub enum ControlCommand {
     /// Request the slash commands a session on this host can run, custom
     /// ones included. The host answers with [`ControlEvent::SlashCommands`].
     ListSlashCommands,
+
+    /// Request a page of the host's catalog of commands, ranked for
+    /// `query` (empty: in menu order), from `cursor`. Only to a host that
+    /// announces [`catalog::CATALOG_CAPABILITY`]. The host answers with
+    /// [`ControlEvent::Catalog`] carrying the same `request_id`.
+    ListCatalog {
+        request_id: String,
+        #[serde(default)]
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+
+    /// Request the inbox: the instincts agents proposed into the memory of
+    /// the person this host runs for. Only to a host that announces
+    /// [`catalog::INBOX_CAPABILITY`]; it answers with [`ControlEvent::Inbox`].
+    ListInbox { request_id: String },
+
+    /// Remove the instinct `id` from that memory: the person rejected it.
+    /// The host answers with [`ControlEvent::Inbox`], the rest of the inbox.
+    RejectInstinct { request_id: String, id: String },
 
     /// Read the folder this host serves: a directory listing, one file or
     /// the working tree's diff. Read-only. The host answers with
@@ -428,6 +458,31 @@ pub enum ControlEvent {
     /// [`ControlCommand::ListSlashCommands`], and once when the host attaches.
     SlashCommands { commands: Vec<SlashCommandInfo> },
 
+    /// A page of the host's catalog ([`ControlCommand::ListCatalog`]), or
+    /// its first page when the host attaches.
+    Catalog(catalog::CatalogPage),
+
+    /// The host's catalog is now `generation`: a client asks again for what
+    /// it shows (SL-SPEC-011 RES-9).
+    CatalogChanged { generation: u64 },
+
+    /// The inbox, in answer to [`ControlCommand::ListInbox`] or
+    /// [`ControlCommand::RejectInstinct`]; `refused` says why a rejection
+    /// was not done.
+    Inbox {
+        request_id: String,
+        items: Vec<catalog::InboxItem>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refused: Option<String>,
+    },
+
+    /// What became of the [`catalog::Invocation`] of the input `answer_id`.
+    Invoked {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answer_id: Option<String>,
+        outcome: catalog::InvokeOutcome,
+    },
+
     /// The answer to a [`ControlCommand::ReadWorkspace`].
     WorkspaceRead {
         request_id: String,
@@ -588,68 +643,6 @@ pub enum HttpOutcome {
     Failed {
         error: String,
     },
-}
-
-/// What a server asks to read of the folder a host serves. Paths are
-/// relative to that folder and `/`-separated.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum WorkspaceRead {
-    /// The entries of a directory (`""` is the folder itself).
-    List { path: String },
-    /// The text of one file.
-    File { path: String },
-    /// The working tree's changes against `base` (`None`: `HEAD`). Files git
-    /// does not track yet are not part of it.
-    Diff {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        base: Option<String>,
-    },
-}
-
-/// What a host answers to a [`WorkspaceRead`].
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum WorkspaceAnswer {
-    /// Directories first, then by name; `truncated` when more existed.
-    Listing {
-        path: String,
-        entries: Vec<WorkspaceEntry>,
-        truncated: bool,
-    },
-    /// `size` is the real size; `text` is `None` for a binary file (not UTF-8,
-    /// or holding a NUL) and holds only what was read when `truncated`.
-    File {
-        path: String,
-        size: u64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        text: Option<String>,
-        truncated: bool,
-    },
-    Diff {
-        base: String,
-        text: String,
-        truncated: bool,
-        /// Files the working tree has that git does not track and does not
-        /// ignore (new files not yet committed), which the diff leaves out;
-        /// at most [`MAX_UNTRACKED_LISTED`]. Absent when there are none, and
-        /// from an older host.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        untracked: Vec<String>,
-    },
-    /// The host did not read it, and says why in plain words.
-    Refused { message: String },
-}
-
-/// The most untracked files a [`WorkspaceAnswer::Diff`] lists.
-pub const MAX_UNTRACKED_LISTED: usize = 1000;
-
-/// One entry of a [`WorkspaceAnswer::Listing`]; `size` is 0 for a directory.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct WorkspaceEntry {
-    pub name: String,
-    pub dir: bool,
-    pub size: u64,
 }
 
 /// One slash command as [`ControlEvent::SlashCommands`] lists it.
@@ -890,6 +883,7 @@ mod tests {
     #[test]
     fn send_input_maps_to_user_message() {
         let cmd = ControlCommand::SendInput {
+            invoke: None,
             session_id: Uuid::new_v4(),
             text: "do the thing".into(),
             answer_id: None,
@@ -923,6 +917,7 @@ mod tests {
         };
         assert_eq!(ocr_model.as_deref(), Some("qwen/qwen3-vl-30b-a3b-instruct"));
         let plain = serde_json::to_value(ControlCommand::SendInput {
+            invoke: None,
             session_id: Uuid::nil(),
             text: "x".into(),
             answer_id: None,
@@ -967,6 +962,7 @@ mod tests {
             }]
         );
         let plain = serde_json::to_value(ControlCommand::SendInput {
+            invoke: None,
             session_id: Uuid::nil(),
             text: "x".into(),
             answer_id: None,
@@ -1019,6 +1015,7 @@ mod tests {
         assert_eq!(attachments[0].name, "q.xlsx");
         assert_eq!(attachments[0].mime_type, "application/vnd.ms-excel");
         let plain = serde_json::to_value(ControlCommand::SendInput {
+            invoke: None,
             session_id: Uuid::nil(),
             text: "x".into(),
             answer_id: None,
@@ -1101,7 +1098,10 @@ mod tests {
                 "artifact-versions",
                 "ask-every-tool",
                 "cancel-tool",
+                "catalog",
                 "goal-unlimited",
+                "inbox",
+                "invoke",
                 "journal",
                 "limits",
                 "loops",
@@ -1132,6 +1132,61 @@ mod tests {
             let written = serde_json::to_value(&command).unwrap();
             assert!(written.get("mode").is_none(), "{written}");
         }
+    }
+
+    /// SL-SPEC-011 section 14: an input of the previous release (v11.0.0)
+    /// carries no `invoke` and parses as before; the catalog's commands and
+    /// events are spelled as a server reads them, and an older host's event
+    /// reader keeps a catalog event it does not know as `Unknown`.
+    #[test]
+    fn the_catalog_on_the_wire_is_only_added() {
+        let id = Uuid::nil();
+        let v11 =
+            format!(r#"{{"type":"send_input","session_id":"{id}","text":"/review the parser"}}"#);
+        let command: ControlCommand = serde_json::from_str(&v11).unwrap();
+        assert!(serde_json::to_value(&command)
+            .unwrap()
+            .get("invoke")
+            .is_none());
+        let invoked = format!(
+            r#"{{"type":"send_input","session_id":"{id}","text":"the parser","invoke":{{"entry_id":"command:builtin:review","revision":"r1"}}}}"#
+        );
+        let ControlCommand::SendInput { invoke, .. } = serde_json::from_str(&invoked).unwrap()
+        else {
+            panic!("an input");
+        };
+        assert_eq!(invoke.unwrap().entry_id, "command:builtin:review");
+        let list: ControlCommand =
+            serde_json::from_str(r#"{"type":"list_catalog","request_id":"q1"}"#).unwrap();
+        assert!(
+            matches!(list, ControlCommand::ListCatalog { query, cursor: None, .. } if query.is_empty())
+        );
+        let page =
+            r#"{"type":"catalog","request_id":"q1","generation":3,"commands":[],"complete":true}"#;
+        let event: ControlEvent = serde_json::from_str(page).unwrap();
+        assert!(matches!(event, ControlEvent::Catalog(ref p) if p.generation == 3));
+        let changed: ControlEvent =
+            serde_json::from_str(r#"{"type":"catalog_changed","generation":4}"#).unwrap();
+        assert!(matches!(
+            changed,
+            ControlEvent::CatalogChanged { generation: 4 }
+        ));
+    }
+
+    /// SL-SPEC-011 LRN-5: the inbox's commands and its answer are spelled as
+    /// a server writes and reads them.
+    #[test]
+    fn the_inbox_on_the_wire() {
+        for json in [
+            r#"{"type":"list_inbox","request_id":"i1"}"#,
+            r#"{"type":"reject_instinct","request_id":"i2","id":"instinct-1"}"#,
+        ] {
+            let command: ControlCommand = serde_json::from_str(json).unwrap();
+            assert_eq!(serde_json::to_string(&command).unwrap(), json);
+        }
+        let answer = r#"{"type":"inbox","request_id":"i2","items":[{"id":"instinct-2","label":"Run west twice","text":"trigger: a pristine build"}],"refused":"no instinct instinct-1 in your memory"}"#;
+        let event: ControlEvent = serde_json::from_str(answer).unwrap();
+        assert_eq!(serde_json::to_string(&event).unwrap(), answer);
     }
 
     #[test]
@@ -1189,7 +1244,7 @@ mod tests {
         };
         assert_eq!(
             host_capabilities(all),
-            "artifact-versions,ask-every-tool,cancel-tool,diagnostics,goal-unlimited,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,stream-identity,terminal,usage-report,workspace-read"
+            "artifact-versions,ask-every-tool,cancel-tool,catalog,diagnostics,goal-unlimited,inbox,invoke,journal,limits,loops,peer-notice,presence,preview,replace-history,steer,stream-identity,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,
@@ -1524,6 +1579,7 @@ mod tests {
         let sid = Uuid::new_v4();
         assert_eq!(
             control_command_session_id(&ControlCommand::SendInput {
+                invoke: None,
                 session_id: sid,
                 text: "x".into(),
                 answer_id: None,

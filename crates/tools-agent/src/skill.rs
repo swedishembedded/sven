@@ -33,7 +33,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 use sven_tool_registry::{Bm25Ranker, ToolRanker};
-use sven_workspace::{load_skill_from_disk, SharedSkills, SkillInfo, SkillOrigin};
+use sven_workspace::{SharedSkills, SkillInfo, SkillOrigin};
 
 use sven_hsm::ToolCapability;
 
@@ -77,6 +77,9 @@ fn trajectory_origin(origin: SkillOrigin) -> atif::SkillOrigin {
         SkillOrigin::Ancestor => atif::SkillOrigin::Ancestor,
         SkillOrigin::Served => atif::SkillOrigin::Served,
         SkillOrigin::Proposed => atif::SkillOrigin::Proposed,
+        SkillOrigin::Builtin => atif::SkillOrigin::Builtin,
+        SkillOrigin::Package => atif::SkillOrigin::Package,
+        SkillOrigin::Session => atif::SkillOrigin::Session,
     }
 }
 
@@ -260,7 +263,7 @@ impl SkillTool {
             )
         };
 
-        let location = if self.hide_locations {
+        let location = if self.hide_locations || skill.is_held() {
             String::new()
         } else {
             format!(
@@ -269,13 +272,13 @@ impl SkillTool {
                 skill.skill_dir.display()
             )
         };
-        let loaded = match load_skill_from_disk(&skill.skill_md_path) {
+        let loaded = match skill.load() {
             Some(loaded) => loaded,
             None => {
                 return ToolOutput::err(
                     &call.id,
                     format!(
-                        "failed to load skill \"{command}\" from disk (file may be missing, \
+                        "failed to load skill \"{command}\" (file may be missing, \
                          unreadable, oversized, or have invalid frontmatter)"
                     ),
                 );
@@ -331,6 +334,22 @@ impl SkillTool {
                 &call.id,
                 format!("\"{wanted}\" is not one of the files of skill \"{command}\"; load it to see them"),
             );
+        }
+        if let Some(bytes) = skill.read_held(wanted) {
+            return if bytes.len() as u64 > MAX_READ_BYTES {
+                ToolOutput::err(
+                    &call.id,
+                    format!("\"{wanted}\" is larger than {} KiB", MAX_READ_BYTES / 1024),
+                )
+            } else {
+                match std::str::from_utf8(bytes) {
+                    Ok(text) => ToolOutput::ok(&call.id, text.to_string()),
+                    Err(_) => ToolOutput::err(&call.id, format!("\"{wanted}\" is not text")),
+                }
+            };
+        }
+        if skill.is_held() {
+            return ToolOutput::err(&call.id, format!("\"{wanted}\" cannot be read"));
         }
         let path = skill.skill_dir.join(wanted);
         let inside = match (path.canonicalize(), skill.skill_dir.canonicalize()) {
@@ -397,18 +416,10 @@ impl SkillTool {
         let current_skills = self.skills.get();
         let matches: Vec<&SkillInfo> = current_skills
             .iter()
-            .filter(|s| {
-                // Hide user-invocable-only skills from listing
-                if s.sven_meta.as_ref().is_some_and(|m| m.user_invocable_only) {
-                    return false;
-                }
-                match &compiled_re {
-                    None => true,
-                    Some(re) => {
-                        re.is_match(&s.command)
-                            || re.is_match(&s.name)
-                            || re.is_match(&s.description)
-                    }
+            .filter(|s| match &compiled_re {
+                None => true,
+                Some(re) => {
+                    re.is_match(&s.command) || re.is_match(&s.name) || re.is_match(&s.description)
                 }
             })
             .collect();
@@ -449,6 +460,9 @@ impl SkillTool {
 /// A skill's bundled files, sorted, each by its path relative to the skill
 /// (`/`-separated), leaving out SKILL.md and the sub-skills' own directories.
 fn bundled_files_of(skill: &SkillInfo) -> Vec<String> {
+    if let Some(held) = &skill.held {
+        return held.bundled();
+    }
     let mut found = Vec::new();
     collect_files_recursive(&skill.skill_dir, &mut found, &skill.skill_md_path, true);
     let mut relative: Vec<String> = found
@@ -521,7 +535,7 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use sven_tool_api::tool::ToolCall;
-    use sven_workspace::{SharedSkills, SkillInfo, SvenSkillMeta};
+    use sven_workspace::{SharedSkills, SkillInfo};
 
     fn make_skill(command: &str, description: &str, content: &str) -> SkillInfo {
         let name = command.rsplit('/').next().unwrap_or(command).to_string();
@@ -536,6 +550,7 @@ mod tests {
             content: content.to_string(),
             sven_meta: None,
             origin: sven_workspace::SkillOrigin::Project,
+            held: None,
         }
     }
 
@@ -564,6 +579,7 @@ mod tests {
             content: body.to_string(),
             sven_meta: None,
             origin: sven_workspace::SkillOrigin::Project,
+            held: None,
         }
     }
 
@@ -589,6 +605,44 @@ mod tests {
             name: "skill".into(),
             args,
         }
+    }
+
+    /// A skill held in memory (a built-in, a loop's own) loads and reads from
+    /// its bytes, names no directory, and no path leaves it (SL-SPEC-011
+    /// LSK-9).
+    #[tokio::test]
+    async fn a_held_skill_loads_and_reads_from_its_bytes_only() {
+        use std::collections::BTreeMap;
+        use std::sync::Arc;
+        let files: BTreeMap<String, Arc<[u8]>> = [
+            (
+                "zephyr/SKILL.md",
+                "---\ndescription: Zephyr\n---\nZephyr body",
+            ),
+            ("zephyr/references/west.md", "west notes"),
+        ]
+        .into_iter()
+        .map(|(p, c)| (p.to_string(), Arc::from(c.as_bytes())))
+        .collect();
+        let (skills, _) = sven_workspace::held_skills(
+            &files,
+            SkillOrigin::Builtin,
+            std::path::Path::new("builtin:"),
+        );
+        let tool = make_tool(skills);
+        let out = tool.execute(&load_call("zephyr")).await;
+        assert!(!out.is_error, "{}", out.content);
+        assert!(out.content.contains("Zephyr body"));
+        assert!(out.content.contains("references/west.md"));
+        assert!(!out.content.contains("Base directory"));
+        let read = tool
+            .execute(&read_call("zephyr", "references/west.md"))
+            .await;
+        assert_eq!(read.content, "west notes");
+        let escape = tool
+            .execute(&read_call("zephyr", "../zephyr/SKILL.md"))
+            .await;
+        assert!(escape.is_error);
     }
 
     // ── load action ──────────────────────────────────────────────────────────
@@ -826,17 +880,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_omits_user_invocable_only_skills() {
-        let mut private = make_skill("private", "Private skill.", "body");
-        private.sven_meta = Some(SvenSkillMeta {
-            user_invocable_only: true,
-            ..Default::default()
-        });
-        let tool = make_tool(vec![make_skill("public", "Public skill.", "body"), private]);
+    async fn list_shows_every_skill() {
+        let tool = make_tool(vec![
+            make_skill("public", "Public skill.", "body"),
+            make_skill("private", "Private skill.", "body"),
+        ]);
         let out = tool.execute(&list_call(None)).await;
         assert!(!out.is_error);
         assert!(out.content.contains("public"));
-        assert!(!out.content.contains("private"));
+        assert!(out.content.contains("private"));
     }
 
     #[tokio::test]

@@ -214,6 +214,68 @@ async fn run_cli(cli: Cli, rc_start: RcStart) -> anyhow::Result<()> {
                 let config = load_settings(&cli)?.runtime;
                 return run_decisions_models(&config, *json).await;
             }
+            Commands::CommandList { command } => {
+                let cli::CommandsCommands::List { json, target } = command;
+                return run::catalog::commands_list(*json, *target);
+            }
+            Commands::Skills { command } => {
+                return match command {
+                    cli::SkillsCommands::List { json, target } => {
+                        run::catalog::skills_list(*json, *target)
+                    }
+                    cli::SkillsCommands::Pull { path, force } => {
+                        let settings = load_settings(&cli)?;
+                        run::catalog::skills_pull(settings.runtime, path, *force).await
+                    }
+                    cli::SkillsCommands::Publish { path } => {
+                        let settings = load_settings(&cli)?;
+                        run::catalog::skills_publish(settings.runtime, path).await
+                    }
+                };
+            }
+            Commands::Catalog { command } => {
+                return match command {
+                    cli::CatalogCommands::List { json, target, kind } => {
+                        run::catalog::catalog_list(*json, *target, kind.as_deref())
+                    }
+                    cli::CatalogCommands::Inspect { name, json, target } => {
+                        run::catalog::catalog_inspect(name, *json, *target)
+                    }
+                    cli::CatalogCommands::Menu {
+                        json,
+                        target,
+                        builtin_only,
+                    } => run::catalog::catalog_menu(*json, *target, *builtin_only),
+                    cli::CatalogCommands::Inbox {
+                        json,
+                        reject,
+                        share,
+                        organisation,
+                        revoke,
+                    } => {
+                        let change = match (reject, share, revoke) {
+                            (Some(id), _, _) => Some(run::catalog::InboxChange::Reject(id.clone())),
+                            (_, Some(id), _) => Some(run::catalog::InboxChange::Share {
+                                id: id.clone(),
+                                organisation: *organisation,
+                            }),
+                            (_, _, Some(id)) => Some(run::catalog::InboxChange::Revoke(id.clone())),
+                            _ => None,
+                        };
+                        let runtime = match change {
+                            Some(
+                                run::catalog::InboxChange::Share { .. }
+                                | run::catalog::InboxChange::Revoke(_),
+                            ) => Some(load_settings(&cli)?.runtime),
+                            _ => None,
+                        };
+                        run::catalog::catalog_inbox(*json, change, runtime).await
+                    }
+                    cli::CatalogCommands::Doctor { json, target } => {
+                        run::catalog::catalog_doctor(*json, *target)
+                    }
+                };
+            }
             Commands::Agent { command } => {
                 let mut config = load_settings(&cli)?.runtime;
                 if let Some(m) = &cli.model {

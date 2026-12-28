@@ -41,6 +41,7 @@ fn input(answer: &str) -> answers::Input {
         ocr_model: None,
         mentioned_connectors: Vec::new(),
         trace: None,
+        invoke: None,
     }
 }
 

@@ -13,18 +13,18 @@
 //! ```text
 //! .sven/skills/
 //! ├── sven/
-//! │   ├── SKILL.md          → slash command: /sven
+//! │   ├── SKILL.md          → skill: sven
 //! │   ├── scripts/          → bundled scripts (not a sub-skill - no SKILL.md)
 //! │   ├── plan/
-//! │   │   └── SKILL.md      → slash command: /sven/plan
+//! │   │   └── SKILL.md      → skill: sven/plan
 //! │   ├── implement/
-//! │   │   ├── SKILL.md      → slash command: /sven/implement
+//! │   │   ├── SKILL.md      → skill: sven/implement
 //! │   │   └── research/
-//! │   │       └── SKILL.md  → slash command: /sven/implement/research
+//! │   │       └── SKILL.md  → skill: sven/implement/research
 //! │   └── review/
-//! │       └── SKILL.md      → slash command: /sven/review
+//! │       └── SKILL.md      → skill: sven/review
 //! └── git-workflow/
-//!     └── SKILL.md          → slash command: /git-workflow
+//!     └── SKILL.md          → skill: git-workflow
 //! ```
 //!
 //! Each skill in the tree has a unique **command** string derived from its path
@@ -78,7 +78,7 @@
 //!   always: false
 //!   requires_bins: [ffmpeg]
 //!   requires_env: [API_KEY]
-//!   user_invocable_only: false
+//!   needs: { effects: [execute_shell] }   # SL-SPEC-011 SKL-2
 //! ---
 //!
 //! # Skill body here...
@@ -90,6 +90,7 @@ use std::path::{Component, Path, PathBuf};
 use tracing::warn;
 
 use crate::activation::Activation;
+use crate::refused::Refused;
 use crate::shared::Shared;
 pub use crate::skill_frontmatter::{
     parse_skill_file, parse_skill_frontmatter, ParsedSkill, SvenSkillMeta,
@@ -123,6 +124,9 @@ pub struct SkillInfo {
     pub sven_meta: Option<SvenSkillMeta>,
     /// The kind of place the skill was found in.
     pub origin: SkillOrigin,
+    /// The skill's files, when it is held in memory (a built-in or a loop
+    /// package's own skill); `None` for a skill on disk.
+    pub held: Option<std::sync::Arc<crate::held_files::HeldFiles>>,
 }
 
 impl SkillInfo {
@@ -177,20 +181,34 @@ fn bins_available(bins: &[String]) -> bool {
     bins.iter().all(|bin| which_available(bin))
 }
 
-/// Whether an executable called `name` is in a directory of `PATH`.
+/// Whether an executable called `name` is in a directory of `PATH`: a
+/// file that is executable, not only a name (SL-SPEC-011 RES-6).
 pub fn which_available(name: &str) -> bool {
-    if let Ok(path_var) = std::env::var("PATH") {
-        for dir in path_var.split(':') {
-            if PathBuf::from(dir).join(name).exists() {
-                return true;
-            }
-        }
+    let Ok(path_var) = std::env::var("PATH") else {
+        return false;
+    };
+    path_var
+        .split(':')
+        .any(|dir| is_executable(&PathBuf::from(dir).join(name)))
+}
+
+fn is_executable(path: &Path) -> bool {
+    let Ok(meta) = path.metadata() else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
     }
-    false
+    #[cfg(not(unix))]
+    {
+        meta.is_file()
+    }
 }
 
 /// Return `true` when all `requires_env` entries are set (non-empty).
-fn env_vars_set(vars: &[String]) -> bool {
+pub(crate) fn env_vars_set(vars: &[String]) -> bool {
     vars.iter()
         .all(|v| std::env::var(v).map(|s| !s.is_empty()).unwrap_or(false))
 }
@@ -199,7 +217,7 @@ fn env_vars_set(vars: &[String]) -> bool {
 
 pub(crate) const MAX_SKILL_FILE_BYTES: u64 = 256 * 1024; // 256 KB
 
-/// Compute the slash-command key for `skill_dir` relative to the skills `root`.
+/// Compute the command key for `skill_dir` relative to the skills `root`.
 ///
 /// Path separators are normalised to `/` and each component is kept as-is
 /// (caller is responsible for sanitising component names if needed).
@@ -224,9 +242,17 @@ fn try_load_skill(
     skill_dir: &Path,
     skill_md: &Path,
     command: &str,
-    source: &str,
-    origin: SkillOrigin,
+    (source, origin): (&str, SkillOrigin),
+    refused: &mut Vec<Refused>,
 ) -> Option<SkillInfo> {
+    let mut refuse = |reason: String| {
+        refused.push(Refused {
+            kind: sven_catalog::Kind::Skill,
+            origin,
+            path: command.to_string(),
+            reason,
+        });
+    };
     let size = skill_md.metadata().map(|m| m.len()).unwrap_or(0);
     if size > MAX_SKILL_FILE_BYTES {
         warn!(
@@ -236,6 +262,9 @@ fn try_load_skill(
             max = MAX_SKILL_FILE_BYTES,
             "skipping oversized SKILL.md"
         );
+        refuse(format!(
+            "SKILL.md is larger than {MAX_SKILL_FILE_BYTES} bytes"
+        ));
         return None;
     }
 
@@ -243,6 +272,7 @@ fn try_load_skill(
         Ok(s) => s,
         Err(e) => {
             warn!(source, path = %skill_md.display(), error = %e, "failed to read SKILL.md");
+            refuse(format!("SKILL.md cannot be read: {e}"));
             return None;
         }
     };
@@ -251,16 +281,29 @@ fn try_load_skill(
         Ok(p) => p,
         Err(reason) => {
             warn!(source, path = %skill_md.display(), %reason, "failed to parse SKILL.md frontmatter - skipping");
+            refuse(reason);
             return None;
         }
     };
 
-    // Check runtime requirements before accepting the skill.
+    // Check runtime requirements before accepting the skill. A skill whose
+    // programs or variables are missing is left out of the session's set
+    // and recorded with the reason, never dropped silently (G-02).
     if let Some(ref meta) = parsed.sven_meta {
-        if !bins_available(&meta.requires_bins) {
+        if let Some(bin) = meta
+            .requires_bins
+            .iter()
+            .find(|b| !bins_available(std::slice::from_ref(b)))
+        {
+            refuse(format!("needs the program {bin}"));
             return None;
         }
-        if !env_vars_set(&meta.requires_env) {
+        if let Some(var) = meta
+            .requires_env
+            .iter()
+            .find(|v| !env_vars_set(std::slice::from_ref(v)))
+        {
+            refuse(format!("needs the environment variable {var}"));
             return None;
         }
     }
@@ -281,6 +324,7 @@ fn try_load_skill(
         content: parsed.body,
         sven_meta: parsed.sven_meta,
         origin,
+        held: None,
     })
 }
 
@@ -320,6 +364,7 @@ fn scan_recursive(
     dir: &Path,
     (source, origin): (&str, SkillOrigin),
     out: &mut Vec<SkillInfo>,
+    refused: &mut Vec<Refused>,
 ) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -333,14 +378,16 @@ fn scan_recursive(
 
         if let Some(skill_md) = find_skill_md(&child) {
             let command = command_from_path(root, &child);
-            if let Some(skill) = try_load_skill(&child, &skill_md, &command, source, origin) {
+            if let Some(skill) =
+                try_load_skill(&child, &skill_md, &command, (source, origin), refused)
+            {
                 out.push(skill);
             }
         }
 
         // Recurse unconditionally - a skill directory may have sub-skill
         // subdirectories even if no SKILL.md exists at this level.
-        scan_recursive(root, &child, (source, origin), out);
+        scan_recursive(root, &child, (source, origin), out, refused);
     }
 }
 
@@ -361,9 +408,39 @@ pub fn add_served_skills(skills: &SharedSkills, dir: &Path, source: &str) {
 /// Scan one skills root directory and return all valid skills found within it
 /// (including those nested at any depth).
 pub(crate) fn scan_skills_dir(dir: &Path, source: &str, origin: SkillOrigin) -> Vec<SkillInfo> {
+    scan_skills_dir_refusing(dir, source, origin, &mut Vec::new())
+}
+
+/// [`scan_skills_dir`], recording each refused skill with its reason.
+pub(crate) fn scan_skills_dir_refusing(
+    dir: &Path,
+    source: &str,
+    origin: SkillOrigin,
+    refused: &mut Vec<Refused>,
+) -> Vec<SkillInfo> {
     let mut skills = Vec::new();
-    scan_recursive(dir, dir, (source, origin), &mut skills);
+    scan_recursive(dir, dir, (source, origin), &mut skills, refused);
     skills
+}
+
+/// The system directories of `kind` (`skills`, `agents`, `commands`), lowest
+/// precedence first: on Unix `/usr/share/sven/<kind>` then
+/// `/usr/local/share/sven/<kind>`; elsewhere the platform data directory.
+#[must_use]
+pub(crate) fn system_roots(kind: &str) -> Vec<PathBuf> {
+    #[cfg(unix)]
+    {
+        vec![
+            PathBuf::from("/usr/share/sven").join(kind),
+            PathBuf::from("/usr/local/share/sven").join(kind),
+        ]
+    }
+    #[cfg(not(unix))]
+    {
+        sven_roots::data_dir()
+            .map(|d| vec![d.join("sven").join(kind)])
+            .unwrap_or_default()
+    }
 }
 
 // ── Public discovery API ──────────────────────────────────────────────────────
@@ -575,6 +652,17 @@ pub(crate) fn discover_skills_within(
     include_system: bool,
     ceiling: Option<&Path>,
 ) -> Vec<SkillInfo> {
+    discover_skills_refusing(project_root, home, include_system, ceiling, &mut Vec::new())
+}
+
+/// [`discover_skills_within`], recording each refused skill with its reason.
+pub(crate) fn discover_skills_refusing(
+    project_root: Option<&Path>,
+    home: Option<&Path>,
+    include_system: bool,
+    ceiling: Option<&Path>,
+    refused: &mut Vec<Refused>,
+) -> Vec<SkillInfo> {
     // Keyed by command; later insertions (higher-precedence sources) win.
     let mut map: HashMap<String, SkillInfo> = HashMap::new();
     // Track canonical paths already scanned so symlinks (e.g. .cursor → .claude)
@@ -586,7 +674,7 @@ pub(crate) fn discover_skills_within(
         if !scanned.insert(canonical) {
             return;
         }
-        for skill in scan_skills_dir(&dir, source, origin) {
+        for skill in scan_skills_dir_refusing(&dir, source, origin, refused) {
             map.insert(skill.command.clone(), skill);
         }
     };
@@ -594,29 +682,9 @@ pub(crate) fn discover_skills_within(
     // System paths first (lowest precedence).  Distro packages, then locally
     // installed.  Project and home skills override these on command collision.
     if include_system {
-        // /usr/share and /usr/local/share are Unix filesystem conventions.
-        #[cfg(unix)]
-        {
-            load(
-                PathBuf::from("/usr/share/sven/skills"),
-                "/usr/share/sven",
-                SkillOrigin::System,
-            );
-            load(
-                PathBuf::from("/usr/local/share/sven/skills"),
-                "/usr/local/share/sven",
-                SkillOrigin::System,
-            );
-        }
-        // On non-Unix platforms, use the platform data directory (e.g.
-        // %ProgramData%\sven on Windows, /Library/Application Support on macOS).
-        #[cfg(not(unix))]
-        if let Some(data_dir) = sven_roots::data_dir() {
-            load(
-                data_dir.join("sven").join("skills"),
-                "system-data",
-                SkillOrigin::System,
-            );
+        for root in system_roots("skills") {
+            let label = root.to_string_lossy().into_owned();
+            load(root, &label, SkillOrigin::System);
         }
     }
 
@@ -643,122 +711,6 @@ pub(crate) fn discover_skills_within(
 }
 
 // ── Command discovery (`.cursor/commands/` etc.) ──────────────────────────────
-
-/// Try to load one command markdown file.
-///
-/// Returns `None` when the file is oversized, unreadable, or produces no
-/// usable content.
-fn try_load_command(
-    md_path: &Path,
-    command: &str,
-    (source, origin): (&str, SkillOrigin),
-) -> Option<SkillInfo> {
-    let size = md_path.metadata().map(|m| m.len()).unwrap_or(0);
-    if size > MAX_SKILL_FILE_BYTES {
-        warn!(
-            source,
-            path = %md_path.display(),
-            size,
-            max = MAX_SKILL_FILE_BYTES,
-            "skipping oversized command file"
-        );
-        return None;
-    }
-
-    let raw = match std::fs::read_to_string(md_path) {
-        Ok(s) => s,
-        Err(e) => {
-            warn!(source, path = %md_path.display(), error = %e, "failed to read command file");
-            return None;
-        }
-    };
-
-    let parsed = match parse_skill_file(&raw) {
-        Some(p) => p,
-        None => {
-            warn!(source, path = %md_path.display(), "could not extract content from command file - skipping");
-            return None;
-        }
-    };
-
-    let name = parsed
-        .name
-        .unwrap_or_else(|| command.rsplit('/').next().unwrap_or(command).to_string());
-
-    Some(SkillInfo {
-        command: command.to_string(),
-        name,
-        description: parsed.description,
-        version: parsed.version,
-        skill_md_path: md_path.to_path_buf(),
-        skill_dir: md_path.parent().unwrap_or(md_path).to_path_buf(),
-        content: parsed.body,
-        sven_meta: parsed.sven_meta,
-        origin,
-    })
-}
-
-/// Scan one commands root directory and return all valid commands found within
-/// it (including those nested at any depth).
-fn scan_commands_dir(dir: &Path, source: &str, origin: SkillOrigin) -> Vec<SkillInfo> {
-    enumerate_md_files_recursive(dir, dir)
-        .into_iter()
-        .filter_map(|(key, path)| try_load_command(&path, &key, (source, origin)))
-        .collect()
-}
-
-/// Discover user-invocable commands from the standard `commands/` directories.
-///
-/// Uses the same ancestor-walk strategy as [`discover_skills`] but scans
-/// `commands/` subdirectories instead of `skills/`.  Each `.md` file found
-/// inside a `commands/` directory becomes one slash command whose name is the
-/// file path relative to the commands root with the `.md` extension removed.
-/// Hyphens in filenames are preserved (`review-code.md` → `/review-code`),
-/// matching the Cursor commands convention.
-///
-/// Scanned config directories (lowest to highest precedence within a level):
-///
-/// ```text
-/// <dir>/.agents/commands/
-/// <dir>/.claude/commands/
-/// <dir>/.codex/commands/
-/// <dir>/.cursor/commands/   ← primary Cursor location
-/// <dir>/.sven/commands/     ← highest precedence
-/// ```
-///
-/// Example layout:
-/// ```text
-/// .cursor/commands/
-/// ├── implement.md           → slash command `/implement`
-/// ├── review-code.md         → slash command `/review-code`
-/// └── sven/
-///     ├── plan.md            → slash command `/sven/plan`
-///     └── task-makefile.md   → slash command `/sven/task-makefile`
-/// ```
-///
-/// Discovery priority mirrors skill discovery: entries closer to the project
-/// root override those from parent directories.
-#[must_use]
-pub fn discover_commands(project_root: Option<&Path>) -> Vec<SkillInfo> {
-    let mut map: HashMap<String, SkillInfo> = HashMap::new();
-
-    let home = sven_roots::home_dir();
-    let base = walk_base(project_root);
-    for dir in &build_sorted_search_dirs(project_root, home.as_deref()) {
-        let origin = origin_of_dir(dir, &base, home.as_deref());
-        let label = dir.to_string_lossy();
-        for config in CONFIG_DIRS {
-            let source = format!("{label}/{config}");
-            for cmd in scan_commands_dir(&dir.join(config).join("commands"), &source, origin) {
-                map.insert(cmd.command.clone(), cmd);
-            }
-        }
-    }
-
-    let mut result: Vec<SkillInfo> = map.into_values().collect();
-    result.sort_by(|a, b| a.command.cmp(&b.command));
-    result
-}
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -831,7 +783,6 @@ mod tests {
         let meta = parsed.sven_meta.unwrap();
         assert!(meta.always);
         assert_eq!(meta.requires_bins, vec!["git"]);
-        assert!(!meta.user_invocable_only);
     }
 
     #[test]

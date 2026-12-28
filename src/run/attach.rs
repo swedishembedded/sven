@@ -28,6 +28,7 @@ use uuid::Uuid;
 /// runs, to be the next message).
 fn message(session_id: Uuid, text: &str) -> ControlCommand {
     ControlCommand::SendInput {
+        invoke: None,
         session_id,
         text: text.to_string(),
         answer_id: None,

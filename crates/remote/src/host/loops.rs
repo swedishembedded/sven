@@ -60,6 +60,10 @@ pub(super) struct LoopHost {
     /// Told by a run that ended superseded; taken by the session.
     superseded: mpsc::UnboundedSender<Superseded>,
     pub(super) superseded_rx: mpsc::UnboundedReceiver<Superseded>,
+    /// Loops the session's own agent starts (`loop_starts.rs`), carried out
+    /// as the person's loop commands are.
+    pub(super) starts: mpsc::UnboundedSender<LoopCommand>,
+    pub(super) starts_rx: mpsc::UnboundedReceiver<LoopCommand>,
     /// Told when the keeper has written the loop's record.
     pub(super) kept_written: Arc<tokio::sync::Notify>,
     /// The request ids the journal holds an outcome for, read from it on
@@ -121,7 +125,10 @@ impl LoopRevisions {
 impl LoopHost {
     pub(super) fn new(id: Uuid, revisions: Arc<LoopRevisions>) -> Self {
         let (superseded, superseded_rx) = mpsc::unbounded_channel();
+        let (starts, starts_rx) = mpsc::unbounded_channel();
         Self {
+            starts,
+            starts_rx,
             id,
             revisions,
             run: None,

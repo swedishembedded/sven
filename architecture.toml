@@ -59,6 +59,8 @@ sven-session-sync = "foundation"
 sven-image       = "foundation"
 sven-tui-nvim    = "foundation"
 sven-workspace   = "foundation"
+sven-catalog     = "foundation"
+sven-content     = "foundation"
 sven-vocab       = "foundation"
 sven-http        = "foundation"
 sven-roots       = "foundation"
@@ -314,6 +316,14 @@ are (the platform's, or the one state root a process is given); locating the
 configuration files is sven-config's job and must follow it. sven-roots has
 zero sven dependencies and exists as its own crate only so that every other
 foundation crate that reads a per-user directory can ask it without a cycle.
+"""
+[[same_layer]]
+from = "sven-workspace"
+to   = "sven-catalog"
+why  = """
+Both are "foundation" tier. Discovery turns what it finds into the catalog's
+candidates (SL-SPEC-011 DSC-1), so the candidate type has one definition.
+sven-catalog is pure and depends on no sven crate, so there is no cycle.
 """
 
 [[same_layer]]
@@ -586,6 +596,7 @@ session = "agents"
 evaluation = "workflows"
 fork = "workflows"
 harness = "workflows"
+loop_runner = "workflows"
 memory_scope = "workflows"
 
 [module_tiers.sven-bootstrap]
@@ -597,6 +608,9 @@ order = [
     "surfaces",      # what drives a built runtime
 ]
 [module_tiers.sven-bootstrap.modules]
+inbox = "parts"
+loop_tool = "configuration"
+catalog = "parts"
 child_records = "parts"
 context_query = "parts"
 context_tool = "parts"
@@ -678,7 +692,7 @@ path = "crates/executors/tests/it/pipeline_integration.rs"
 lines = 1066
 [[allow.large_file]]
 path = "crates/bootstrap/src/runtime_builder.rs"
-lines = 917
+lines = 939
 [[allow.large_file]]
 path = "tests/context_pipeline_test.rs"
 lines = 850

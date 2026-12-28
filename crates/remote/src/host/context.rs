@@ -18,6 +18,9 @@ use crate::sessions::SessionStore;
 
 /// What every session shares.
 pub(super) struct SessionContext {
+    /// The number and digest of the catalog last sent to the server
+    /// (SL-SPEC-011 RES-9): the number grows only when the catalog changes.
+    pub(super) catalog: super::slash::CatalogState,
     pub(super) config: Arc<Config>,
     pub(super) working_dir: PathBuf,
     /// Run by a site for its own web conversations (`sven rc --hosted`).

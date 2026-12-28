@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Slash command system - re-exported from `sven-frontend`.
 
+pub use sven_frontend::commands::catalog;
 pub use sven_frontend::commands::completion;
 pub use sven_frontend::commands::mcp;
 pub use sven_frontend::commands::{
     parse, CommandContext, CommandRegistry, CompletionItem, CompletionManager, ImmediateAction,
-    Light, McpAction, ParsedCommand,
+    Light, McpAction, ParsedCommand, SlashCommand,
 };

@@ -522,9 +522,45 @@ file's content as your message; any text after the command is appended as
 /sven/plan analyse the authentication module
 ```
 
-Each subagent definition is also a command named after the agent (lowercased).
-It sends the agent's instructions with your text appended as `Task: <text>`, and
-switches to the agent's model when it names one. Prompts exposed by connected MCP
-servers appear as commands too.
+Every command has a namespace, shown as you type: `project:` for the project's
+own, `home:` for yours, `sven:` for the commands built into sven, and the server's
+name for a prompt a connected MCP server offers (`notes:summarize`). A project
+command overrides one of the same name from a wider scope; the others stay
+reachable by their full name (`/sven:review`). A command that cannot run here is
+listed greyed, with the reason and what would make it run - for example "Move
+this conversation to a cloud environment". `/refresh` finds commands, skills and
+agents again.
 
-Skills are not slash commands - see the [Skills](skills.md) section.
+A command file can refer to the skills, agents and loops it needs, by name or
+by description, and can declare typed arguments:
+
+```markdown
+---
+description: Review a change for defects
+sven:
+  references:
+    skills: [review]
+    agents: [reviewer]
+  arguments:
+    - name: scope
+      kind: text
+  needs:
+    effects: [read_file]
+---
+Start the reviewer agent on the scope below.
+```
+
+sven finds what the references name before the turn and tells the agent; the
+agent decides what to load and start. A command that refers to something that
+cannot run here is greyed.
+
+You select only commands. Skills are not slash commands - see the
+[Skills](skills.md) section - and neither are subagents: a command, or your own
+words, ask the agent to start one, and the agent chooses the mode it runs in
+(never wider than its own).
+
+sven comes with built-in commands, skills and agents: `/sven:review`,
+`/sven:plan`, `/sven:explore`, `/sven:explain-build-log`, `/sven:zephyr/build`,
+`/sven:zephyr/test` and `/sven:cra-evidence`, with the roles and skills they use.
+`skills.builtin: false` in the configuration leaves them out. `sven catalog
+list` shows everything with the reason for each entry that cannot run.

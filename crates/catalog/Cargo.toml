@@ -1,0 +1,17 @@
+[package]
+name        = "sven-catalog"
+version.workspace = true
+edition     = "2021"
+description = "The one catalog of a session: commands, skills, agents and loops as candidates, resolved against what the session can run into a numbered generation, with names, ranking, the admission gate and the command menu every surface draws."
+license     = "Apache-2.0"
+
+[dependencies]
+serde      = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+# A plain binary: it takes `-- --bless` to write the fixture's answer again.
+[[test]]
+name    = "golden"
+harness = false

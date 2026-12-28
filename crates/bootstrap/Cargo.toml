@@ -26,6 +26,10 @@ sven-tools-android = { path = "../tools-android", optional = true }
 sven-machines          = { path = "../machines" }
 sven-turn              = { path = "../turn" }
 sven-workspace       = { path = "../workspace" }
+sven-catalog         = { path = "../catalog" }
+sven-harness-spec    = { path = "../harness-spec" }
+serde_yaml           = { workspace = true }
+sven-content         = { path = "../content" }
 sven-mcp-client    = { path = "../mcp-client" }
 sven-hsm           = { path = "../hsm" }
 atif               = { path = "../atif" }
@@ -98,7 +102,6 @@ gdb = ["sven-tools-gdb/mi"]
 # Paused time: the scheduler tests order and bound their scripted children
 # on tokio's clock, never on the machine's speed.
 tokio = { workspace = true, features = ["test-util"] }
-serde_yaml = { workspace = true }
 # The sven service's model list and invocations, faked, for OCR models a
 # session of the service reaches.
 sven-tools-media = { path = "../tools-media", features = ["fake-server"] }

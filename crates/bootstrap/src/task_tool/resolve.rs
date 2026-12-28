@@ -116,9 +116,22 @@ pub(super) fn resolve_mode_and_prompt(
         } else {
             "agent"
         };
+        // The skills the role works with are named first, for the child to
+        // load (SL-SPEC-011 AGT-1).
+        let skills = if persona.skills.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\n\nLoad these skills before you start: {}.",
+                persona.skills.join(", ")
+            )
+        };
         return Ok(Resolved {
             acp_mode: acp_mode.to_string(),
-            prompt: format!("{}\n\n---\n\n## Task\n\n{prompt}", persona.content.trim()),
+            prompt: format!(
+                "{}{skills}\n\n---\n\n## Task\n\n{prompt}",
+                persona.content.trim()
+            ),
             model: persona.model.clone(),
         });
     }

@@ -166,6 +166,7 @@
     },
     "providers": {},
     "skills": {
+      "builtin": true,
       "disclosure": "deferred",
       "served_reuse_secs": 300
     },

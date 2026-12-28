@@ -59,6 +59,7 @@ pub mod queue;
 mod recall_tests;
 mod reporting;
 pub mod segment;
+mod session_options;
 pub mod settings;
 pub mod slash;
 pub mod tool_view;

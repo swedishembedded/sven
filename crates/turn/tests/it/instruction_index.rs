@@ -28,6 +28,7 @@ fn skill(command: &str, description: &str, meta: Option<SvenSkillMeta>) -> Skill
         content: "body".to_string(),
         sven_meta: meta,
         origin: sven_workspace::SkillOrigin::Project,
+        held: None,
     }
 }
 
@@ -136,15 +137,7 @@ fn a_pinned_skill_keeps_its_full_entry_in_the_index() {
 }
 
 #[test]
-fn a_user_invocable_only_skill_is_not_indexed_and_a_conditional_one_is_left_to_its_announcement() {
-    let hidden = skill(
-        "secret",
-        LONG,
-        Some(SvenSkillMeta {
-            user_invocable_only: true,
-            ..SvenSkillMeta::default()
-        }),
-    );
+fn a_conditional_skill_is_left_to_its_announcement() {
     let conditional = skill(
         "scoped",
         LONG,
@@ -157,14 +150,11 @@ fn a_user_invocable_only_skill_is_not_indexed_and_a_conditional_one_is_left_to_i
         }),
     );
     let p = prompt(
-        vec![hidden, conditional, skill("open", LONG, None)],
+        vec![conditional, skill("open", LONG, None)],
         ListingDisclosure::Deferred,
     );
     let section = skills_section(&p);
-    assert!(
-        !section.contains("secret") && !section.contains("scoped"),
-        "{section}"
-    );
+    assert!(!section.contains("scoped"), "{section}");
     assert!(
         section.contains("- open: ") && section.contains("1 more skill"),
         "{section}"
@@ -193,7 +183,10 @@ fn agent(name: &str, readonly: bool, activation: Option<Activation>) -> AgentInf
         ),
         model: Some("fast".to_string()),
         readonly,
-        is_background: false,
+        origin: sven_workspace::SkillOrigin::Project,
+        needs: Default::default(),
+        skills: Vec::new(),
+        outcome: None,
         content: String::new(),
         agent_md_path: PathBuf::from(format!("agents/{name}.md")),
         knowledge: vec![],

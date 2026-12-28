@@ -31,6 +31,7 @@ sven-bootstrap = { path = "../bootstrap" }
 sven-mcp-client = { path = "../mcp-client" }
 sven-config     = { path = "../config" }
 sven-workspace   = { path = "../workspace" }
+sven-catalog     = { path = "../catalog" }
 sven-frontend  = { path = "../frontend" }
 sven-tui-nvim  = { path = "../tui-nvim" }
 atif           = { path = "../atif" }

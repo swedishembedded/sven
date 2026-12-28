@@ -132,8 +132,7 @@ impl App {
         if !text.starts_with('/') {
             return self.enqueue_or_send_text(text).await;
         }
-        let registries = [&self.command_registry, &self.mcp_prompt_commands];
-        let Some(slash) = interpret(text, &registries) else {
+        let Some(slash) = interpret(text, &[&self.command_registry]) else {
             return false;
         };
         match slash.action {
@@ -177,9 +176,13 @@ impl App {
                         mgr.update_config(new_mcp_cfg).await;
                     });
                 }
-                // Skills are rescanned lazily; a simple toast acknowledgement is sufficient.
-                self.ui
-                    .push_toast(crate::ui::toast::Toast::info("Skills refreshed"));
+                // A new generation: the definitions found again, the skills
+                // and agents of the session and the commands (SL-SPEC-011
+                // RES-10).
+                self.rebuild_commands();
+                self.ui.push_toast(crate::ui::toast::Toast::info(
+                    "Commands, skills and agents refreshed",
+                ));
             }
             ImmediateAction::OpenSessionPicker => self.open_view("library").await,
             ImmediateAction::OpenModelPicker => self.open_model_picker(),
@@ -1470,7 +1473,10 @@ mod submit_integration_tests {
         ("/clear", "chat []"),
         ("/compact", r#"request Compact; chat ["earlier"]"#),
         ("/new", "new session; chat []"),
-        ("/refresh", r#"toast "Skills refreshed"; chat ["earlier"]"#),
+        (
+            "/refresh",
+            r#"toast "Commands, skills and agents refreshed"; chat ["earlier"]"#,
+        ),
         ("/resume", r#"session picker; chat ["earlier"]"#),
         (
             "/goal ship it",

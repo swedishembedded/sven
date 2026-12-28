@@ -28,7 +28,9 @@ use uuid::Uuid;
 use super::answers::Input;
 use super::commands::NoticeTurn;
 use super::upload::Upload;
-use super::{slash, workspace_read, SessionActor, SessionCommand, SessionContext, SESSION_QUEUE};
+use super::{
+    instincts, slash, workspace_read, SessionActor, SessionCommand, SessionContext, SESSION_QUEUE,
+};
 
 /// Owns the sessions: starts each one's actor on first sight and hands it its
 /// commands. The host takes no input of its own: a person writes to a
@@ -246,6 +248,7 @@ async fn route(
             (session_id, SessionCommand::Model(model))
         }
         ControlCommand::SendInput {
+            invoke,
             session_id,
             text,
             answer_id,
@@ -270,6 +273,7 @@ async fn route(
                 // turn starts a trace of its own.
                 trace: traceparent
                     .and_then(|parent| TraceContext::parse(&parent, tracestate.as_deref()).ok()),
+                invoke,
             }),
         ),
         ControlCommand::Notify {
@@ -334,6 +338,22 @@ async fn route(
         }
         ControlCommand::ListSlashCommands => {
             list_slash_commands(context);
+            return;
+        }
+        ControlCommand::ListCatalog {
+            request_id,
+            query,
+            cursor,
+        } => {
+            list_catalog(context, Some(request_id), &query, cursor.as_deref());
+            return;
+        }
+        ControlCommand::ListInbox { request_id } => {
+            instincts::spawn(context, request_id, None);
+            return;
+        }
+        ControlCommand::RejectInstinct { request_id, id } => {
+            instincts::spawn(context, request_id, Some(id));
             return;
         }
         ControlCommand::ReadWorkspace { request_id, read } => {
@@ -556,10 +576,37 @@ impl Mailbox {
     }
 }
 
+/// Sends the server a page of the catalog of a session here
+/// (SL-SPEC-011 section 14.1), and [`ControlEvent::CatalogChanged`] first
+/// when the catalog is not the one last sent. Read again each time.
+pub(super) fn list_catalog(
+    context: &SessionContext,
+    request_id: Option<String>,
+    query: &str,
+    cursor: Option<&str>,
+) {
+    let (page, changed) = slash::catalog_page(context, request_id, query, cursor);
+    let mut events = Vec::new();
+    if let Some(generation) = changed {
+        events.push(ControlEvent::CatalogChanged { generation });
+    }
+    events.push(ControlEvent::Catalog(page));
+    for event in events {
+        // Never waited on: the router calls this, and must not stall on uploads.
+        if context
+            .uploads
+            .try_send(Upload::Event(Box::new(event)))
+            .is_err()
+        {
+            tracing::warn!("the uploader is full or stopped; a catalog page is dropped");
+        }
+    }
+}
+
 /// Tells the server which slash commands a session here can run. The list
 /// is read again each time: a command file added since shows up.
 pub(super) fn list_slash_commands(context: &SessionContext) {
-    let commands = slash::available(&context.working_dir);
+    let commands = slash::available(&context.working_dir, context.hosted);
     let event = ControlEvent::SlashCommands { commands };
     // Never waited on: the router calls this, and must not stall on uploads.
     if context
@@ -585,6 +632,7 @@ mod tests {
         let (asks, asks_open) = mpsc::channel(8);
         std::mem::forget(asks_open);
         let context = Arc::new(SessionContext {
+            catalog: Default::default(),
             config: Arc::new({
                 let mut config = sven_bootstrap::Config::default();
                 config.model.provider = "mock".into();
@@ -761,6 +809,7 @@ mod tests {
         let session_id = Uuid::new_v4();
         let mut sessions = HashMap::from([(session_id, mailbox)]);
         let input = ControlCommand::SendInput {
+            invoke: None,
             session_id,
             text: "hello".into(),
             answer_id: Some("a1".into()),

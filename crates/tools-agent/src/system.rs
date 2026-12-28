@@ -21,6 +21,7 @@ use tracing::debug;
 use sven_mcp_client::{McpOAuthConfig, McpServerConfig, McpTransport};
 use sven_vocab::AgentMode;
 
+use sven_catalog::fuzzy_score;
 use sven_hsm::ToolCapability;
 
 use sven_tool_api::events::ToolEvent;
@@ -513,54 +514,6 @@ fn remove_mcp_server_from_config(name: &str) -> anyhow::Result<PathBuf> {
     Ok(path)
 }
 
-/// Fuzzy subsequence scorer - mirrors `sven-commands`'
-/// `completion::fuzzy_score`.  Inlined here because `sven-tools-agent`
-/// (domain tier) may not depend on `sven-commands` (assembly tier).
-///
-/// Returns `None` when `pattern` is not a subsequence of `candidate`.
-/// A higher score indicates a better match.  Bonuses:
-/// - +1 per matched character
-/// - +5 if the first character of `candidate` matches
-/// - +3 for each consecutive character match
-/// - +2 for a word-boundary match (preceded by `/`, `-`, `_`, or space)
-fn fuzzy_score(pattern: &str, candidate: &str) -> Option<usize> {
-    if pattern.is_empty() {
-        return Some(0);
-    }
-
-    let pattern_lc: Vec<char> = pattern.to_lowercase().chars().collect();
-    let candidate_lc: Vec<char> = candidate.to_lowercase().chars().collect();
-
-    let mut score = 0usize;
-    let mut cand_idx = 0usize;
-    let mut prev_matched = false;
-
-    for pat_ch in &pattern_lc {
-        let found = candidate_lc[cand_idx..].iter().position(|c| c == pat_ch);
-        {
-            let offset = found?;
-            let actual_idx = cand_idx + offset;
-            score += 1;
-            if prev_matched && offset == 0 {
-                score += 3;
-            }
-            if actual_idx == 0 {
-                score += 5;
-            }
-            if actual_idx > 0 {
-                let prev = candidate_lc[actual_idx - 1];
-                if matches!(prev, '/' | '-' | '_' | ' ') {
-                    score += 2;
-                }
-            }
-            cand_idx = actual_idx + 1;
-            prev_matched = offset == 0;
-        }
-    }
-
-    Some(score)
-}
-
 // ─── Unit tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -823,42 +776,5 @@ mod tests {
         // Should resolve to an anthropic claude-opus variant.
         assert!(out.content.contains("anthropic"));
         assert!(out.content.contains("claude-opus") || out.content.contains("claude"));
-    }
-
-    // ── fuzzy_score unit tests ────────────────────────────────────────────────
-
-    #[test]
-    fn fuzzy_score_exact_match() {
-        assert!(fuzzy_score("gpt", "gpt-4o").is_some());
-    }
-
-    #[test]
-    fn fuzzy_score_subsequence_match() {
-        assert!(fuzzy_score("claude", "anthropic/claude-opus-4-6").is_some());
-    }
-
-    #[test]
-    fn fuzzy_score_no_match() {
-        assert!(fuzzy_score("zzz", "anthropic/claude-opus").is_none());
-    }
-
-    #[test]
-    fn fuzzy_score_empty_pattern_always_matches() {
-        assert_eq!(fuzzy_score("", "anything"), Some(0));
-    }
-
-    #[test]
-    fn fuzzy_score_consecutive_bonus() {
-        let consecutive = fuzzy_score("gpt", "gpt-4o").unwrap();
-        let scattered = fuzzy_score("gpt", "g-p-t-4o").unwrap();
-        assert!(consecutive > scattered);
-    }
-
-    #[test]
-    fn fuzzy_score_start_bonus_beats_word_boundary() {
-        // "claude" at start of string scores higher than after "anthropic/".
-        let start = fuzzy_score("claude", "claude-opus").unwrap();
-        let after_slash = fuzzy_score("claude", "anthropic/claude-opus").unwrap();
-        assert!(start > after_slash);
     }
 }

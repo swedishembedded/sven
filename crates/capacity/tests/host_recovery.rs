@@ -156,6 +156,7 @@ fn new_session(id: Uuid) -> ControlCommand {
 
 fn input(session: Uuid, text: &str) -> ControlCommand {
     ControlCommand::SendInput {
+        invoke: None,
         session_id: session,
         text: text.to_string(),
         answer_id: Some("answer-1".to_string()),

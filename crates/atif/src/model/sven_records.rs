@@ -278,6 +278,8 @@ impl MemoryRecord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillOrigin {
+    /// Carried in the sven binary.
+    Builtin,
     /// A system directory shared by every user of the machine.
     System,
     /// The home directory of the user the session runs as.
@@ -291,6 +293,15 @@ pub enum SkillOrigin {
     /// Proposed by an agent; recorded for completeness, as a host may load
     /// one in a session of its own to evaluate it.
     Proposed,
+    /// A loop package's own skill, held for that run only; its sha is the
+    /// bundle's pin of the file.
+    Package,
+    /// Defined by the conversation agent in its session.
+    Session,
+    /// An origin a later release records. A reader keeps the record and
+    /// does not refuse the trajectory.
+    #[serde(other)]
+    Other,
 }
 
 /// One skill a call loaded into the model's context.

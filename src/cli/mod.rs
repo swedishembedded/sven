@@ -14,6 +14,8 @@
 mod agent;
 mod assembly;
 mod auth;
+mod catalog;
+pub use catalog::{CatalogCommands, CatalogTarget, CommandsCommands, SkillsCommands};
 mod commands;
 mod config;
 mod decisions;

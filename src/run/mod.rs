@@ -12,6 +12,7 @@ pub(crate) mod attach;
 pub(crate) mod auth;
 #[cfg(feature = "network")]
 pub(crate) mod auth_json;
+pub(crate) mod catalog;
 pub(crate) mod chats;
 pub(crate) mod ci;
 pub(crate) mod config;
@@ -28,6 +29,7 @@ pub(crate) mod models;
 pub(crate) mod oauth;
 pub(crate) mod pipeline;
 pub(crate) mod provider_doctor;
+mod published;
 pub(crate) mod questions;
 #[cfg(feature = "network")]
 pub(crate) mod recording;

@@ -156,10 +156,11 @@ impl RuntimeContext {
     /// hand-written copy previously dropped the knowledge-drift check by
     /// hardcoding `knowledge_drift_note: None`.
     pub fn auto_detect_at(project_root: Option<PathBuf>) -> Self {
+        let found = crate::catalog::discover(project_root.as_deref(), false);
         Self::auto_detect_with(
             project_root.clone(),
-            SharedSkills::new(sven_workspace::discover_skills(project_root.as_deref())),
-            SharedAgents::new(sven_workspace::discover_agents(project_root.as_deref())),
+            SharedSkills::new(found.skills),
+            SharedAgents::new(found.agents),
         )
     }
 
@@ -595,6 +596,7 @@ mod tests {
             content: String::new(),
             sven_meta: None,
             origin: sven_workspace::SkillOrigin::Project,
+            held: None,
         }
     }
 

@@ -50,6 +50,7 @@ mod harness_io_contract;
 mod harness_item_checkpoints;
 mod harness_item_conversations;
 mod harness_journal;
+mod harness_package_skills;
 mod harness_person_gate;
 mod harness_project_instructions;
 mod harness_publish;

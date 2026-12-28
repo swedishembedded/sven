@@ -5,22 +5,27 @@
 //! the completion of what is typed against it.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Arc;
-
-use sven_workspace::{AgentInfo, SkillInfo};
-
-use crate::completion::{filter_and_rank, CompletionItem};
-use crate::{CommandContext, ParsedCommand, SlashCommand};
 
 /// The built-in commands a session driven from elsewhere (`sven rc`) can
 /// carry out whole: none needs a terminal, and none changes what the
 /// controlling side owns (the model is chosen there).
 pub const REMOTE_BUILTINS: &[&str] = &["clear", "compact", "goal", "report"];
 
+/// Names registered only as bare aliases, so iteration lists each command
+/// once.
+type Aliases = std::collections::HashSet<String>;
+use crate::completion::{filter_and_rank, CompletionItem};
+use crate::{CommandContext, ParsedCommand, SlashCommand};
+
 /// Central registry of all available slash commands.
 pub struct CommandRegistry {
     commands: HashMap<String, Arc<dyn SlashCommand>>,
+    /// Names that are only a bare alias of a qualified one.
+    aliases: Aliases,
+    /// The catalog generation the registry was built from, when it was:
+    /// completion then draws the catalog's menu.
+    pub(crate) generation: Option<Arc<sven_catalog::Generation>>,
 }
 
 impl CommandRegistry {
@@ -28,6 +33,8 @@ impl CommandRegistry {
     pub fn empty() -> Self {
         Self {
             commands: HashMap::new(),
+            aliases: Aliases::new(),
+            generation: None,
         }
     }
 
@@ -59,22 +66,6 @@ impl CommandRegistry {
         reg
     }
 
-    /// The commands a session driven from elsewhere offers in
-    /// `project_root`: [`REMOTE_BUILTINS`], the project's and the user's own
-    /// commands, and one per subagent.
-    pub fn for_remote(project_root: Option<&Path>) -> Self {
-        let builtins = Self::with_builtins();
-        let mut reg = Self::empty();
-        for name in REMOTE_BUILTINS {
-            if let Some(command) = builtins.get(name) {
-                reg.register(command);
-            }
-        }
-        reg.register_commands(&sven_workspace::discover_commands(project_root));
-        reg.register_agents(&sven_workspace::discover_agents(project_root));
-        reg
-    }
-
     /// Register a command.  Replaces any existing command with the same name.
     pub fn register(&mut self, cmd: Arc<dyn SlashCommand>) {
         self.commands.insert(cmd.name().to_string(), cmd);
@@ -85,9 +76,24 @@ impl CommandRegistry {
         self.commands.get(name).cloned()
     }
 
-    /// Iterate over all registered commands in unspecified order.
+    /// Register `cmd` under `name`; an `alias` is a bare name of a command
+    /// also registered under its qualified name, left out of iteration.
+    pub fn register_as(&mut self, name: &str, cmd: Arc<dyn SlashCommand>, alias: bool) {
+        if alias {
+            self.aliases.insert(name.to_string());
+        } else {
+            self.aliases.remove(name);
+        }
+        self.commands.insert(name.to_string(), cmd);
+    }
+
+    /// Iterate over all registered commands in unspecified order, each
+    /// once.
     pub fn iter(&self) -> impl Iterator<Item = Arc<dyn SlashCommand>> + '_ {
-        self.commands.values().cloned()
+        self.commands
+            .iter()
+            .filter(|(name, _)| !self.aliases.contains(*name))
+            .map(|(_, cmd)| Arc::clone(cmd))
     }
 
     /// Return sorted list of command names.
@@ -95,20 +101,6 @@ impl CommandRegistry {
         let mut names: Vec<&str> = self.commands.keys().map(|s| s.as_str()).collect();
         names.sort_unstable();
         names
-    }
-
-    /// Register slash commands for all discovered user commands.
-    pub fn register_commands(&mut self, commands: &[SkillInfo]) {
-        for cmd in super::skill::make_command_slash_commands(commands) {
-            self.register(Arc::new(cmd));
-        }
-    }
-
-    /// Register slash commands for all discovered subagents.
-    pub fn register_agents(&mut self, agents: &[AgentInfo]) {
-        for cmd in super::skill::make_agent_slash_commands(agents) {
-            self.register(Arc::new(cmd));
-        }
     }
 }
 
@@ -134,6 +126,9 @@ impl CompletionManager {
             ParsedCommand::NotCommand | ParsedCommand::Complete { .. } => vec![],
 
             ParsedCommand::PartialCommand { partial } => {
+                if let Some(generation) = self.registry.generation() {
+                    return menu_items(generation, partial);
+                }
                 let items: Vec<CompletionItem> = self
                     .registry
                     .iter()
@@ -158,6 +153,29 @@ impl CompletionManager {
             },
         }
     }
+}
+
+/// The catalog's menu for `partial` as completion items: the bare path
+/// when the command holds it, else the qualified name; an unavailable
+/// command says why in its description (SL-SPEC-011 D-17).
+fn menu_items(generation: &sven_catalog::Generation, partial: &str) -> Vec<CompletionItem> {
+    sven_catalog::menu(generation, partial, &[])
+        .into_iter()
+        .map(|line| {
+            let value = if line.bare {
+                line.path.clone()
+            } else {
+                line.qualified.clone()
+            };
+            let description = match &line.readiness {
+                sven_catalog::Readiness::Unavailable { reason, .. } => {
+                    format!("[{}] not here: {reason}", line.namespace)
+                }
+                _ => format!("[{}] {}", line.namespace, line.description),
+            };
+            CompletionItem::with_desc(&value, format!("/{value}"), description)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -197,18 +215,30 @@ mod tests {
         )
         .unwrap();
 
-        let reg = CommandRegistry::for_remote(Some(project.path()));
-        assert!(reg.get("mode").is_none(), "no mode is chosen remotely");
-        assert!(reg.get("clear").is_some());
-        assert!(reg.get("compact").is_some());
-        assert!(reg.get("goal").is_some(), "a goal is steered from anywhere");
+        let reg = CommandRegistry::for_remote(Some(project.path()), false);
+        let generation = reg.generation().expect("built from the catalog");
+        let can_run = |name: &str| {
+            generation
+                .find(sven_catalog::Kind::Command, name)
+                .is_some_and(|e| e.readiness.can_run())
+        };
+        assert!(can_run("clear") && can_run("compact") && can_run("report"));
+        assert!(can_run("goal"), "a goal is steered from anywhere");
         let custom = reg.get("review-pr").expect("the project's own command");
         assert_eq!(custom.description(), "Review a pull request");
+        assert!(reg.get("project:review-pr").is_some());
+        // The built-in content is there with no file on disk.
+        assert!(can_run("sven:review"));
         // Nothing that needs a terminal, nor the model, which the
-        // controlling server chooses.
-        for name in ["quit", "abort", "model", "context", "resume"] {
-            assert!(reg.get(name).is_none(), "{name} is offered remotely");
+        // controlling server chooses: listed, greyed, and refused when run.
+        for name in ["quit", "abort", "model", "context", "resume", "mode"] {
+            assert!(!can_run(name), "{name} runs remotely");
         }
+        let refusal = reg.get("mode").unwrap().execute(vec![]);
+        assert!(matches!(
+            refusal.immediate_action,
+            Some(crate::ImmediateAction::Notice { .. })
+        ));
     }
 
     #[test]

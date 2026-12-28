@@ -42,6 +42,7 @@ fn skill(command: &str, description: &str, activation: Option<Activation>) -> Sk
             ..SvenSkillMeta::default()
         }),
         origin: sven_workspace::SkillOrigin::Project,
+        held: None,
     }
 }
 
@@ -51,7 +52,10 @@ fn agent(name: &str, activation: Option<Activation>) -> AgentInfo {
         description: format!("{name} agent"),
         model: None,
         readonly: false,
-        is_background: false,
+        origin: sven_workspace::SkillOrigin::Project,
+        needs: Default::default(),
+        skills: Vec::new(),
+        outcome: None,
         content: String::new(),
         agent_md_path: PathBuf::from(format!("agents/{name}.md")),
         knowledge: vec![],

@@ -47,6 +47,8 @@ pub(super) struct Input {
     pub mentioned_connectors: Vec<sven_control::MentionedConnector>,
     /// The trace context the server sent with it; its turn runs under it.
     pub trace: Option<sven_vocab::TraceContext>,
+    /// The command the person selected for it, typed (SL-SPEC-011 INV-1).
+    pub invoke: Option<sven_control::catalog::Invocation>,
 }
 
 #[derive(Debug)]
@@ -195,6 +197,7 @@ mod tests {
             ocr_model: None,
             mentioned_connectors: Vec::new(),
             trace: None,
+            invoke: None,
         }
     }
 
