@@ -1,10 +1,10 @@
    auto│ agent   Waiting for your answer     C-w w next pane · <Enter> go to it
  Chat  [4 msgs] ────────────────────────│ attention · 1 needs you ━━━━━━━━━━━━━━
-────────────────────────────────────────│> New cha  1 waiting New chat
-                                        │    quest  needs you
+────────────────────────────────────────│> New ch… 1 waiting  New chat
+                                        │    ques… needs you
 which files are here?                   │
                                         │
-▸ ▶ list_dir  .  ✓  0.0s                │
+▸ ▶ list_dir  .  ✓  420ms               │
                                         │
 A README and a source directory.        │
                                         │

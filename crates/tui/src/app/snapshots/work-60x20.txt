@@ -4,7 +4,7 @@
                               │ this conversation show
 which files are here?         │ here.
                               │ Ask the agent to start one,
-▸ ▶ list_dir  ✓  0.0s         │ or start a loop: C-p.
+▸ ▶ list_dir  ✓  420ms        │ or start a loop: C-p.
                               │
 A README and a source         │
 directory.                    │

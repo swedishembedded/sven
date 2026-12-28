@@ -17,7 +17,7 @@ use ratatui::{
 };
 
 use crate::theme::{BAR_AGENT, BAR_ERROR, BAR_USER, TEXT, TEXT_DIM};
-use crate::width_utils::truncate_to_width_exact;
+use crate::width_utils::{cut_path, truncate_to_width_exact};
 
 /// One hunk of a file's diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,7 +114,8 @@ impl Widget for ChangesView<'_> {
                         Style::default().fg(BAR_USER),
                     ),
                     Span::raw(" "),
-                    Span::styled(truncate_to_width_exact(&f.path, room), style),
+                    // A path is cut in its middle: the file's name stays (VQ-2).
+                    Span::styled(cut_path(&f.path, room, self.ascii), style),
                     Span::styled(counts, Style::default().fg(TEXT_DIM)),
                 ])
             })

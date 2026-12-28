@@ -71,6 +71,66 @@ pub fn truncate_to_width_exact(s: &str, max_cols: usize) -> String {
     s[..end].to_string()
 }
 
+/// The mark of a cut: `…`, or `...` in ASCII.
+fn cut_mark(ascii: bool) -> &'static str {
+    if ascii {
+        ELLIPSIS
+    } else {
+        "…"
+    }
+}
+
+/// `s` in `max_cols` columns, cut at its end with `…` when it does not fit:
+/// a title or a sentence (SL-SPEC-012 VQ-2).
+pub fn cut_end(s: &str, max_cols: usize, ascii: bool) -> String {
+    if display_width(s) <= max_cols {
+        return s.to_string();
+    }
+    let mark = cut_mark(ascii);
+    let room = max_cols.saturating_sub(display_width(mark));
+    if room == 0 {
+        return truncate_to_width_exact(mark, max_cols);
+    }
+    format!("{}{mark}", truncate_to_width_exact(s, room).trim_end())
+}
+
+/// `s` in `max_cols` columns with its last part `tail` kept whole: the part
+/// before it is cut at its end with `…`. When even the tail does not fit,
+/// the tail is cut at its end.
+fn cut_keeping_tail(s: &str, tail: &str, max_cols: usize, ascii: bool) -> String {
+    if display_width(s) <= max_cols {
+        return s.to_string();
+    }
+    let head = &s[..s.len() - tail.len()];
+    let mark = cut_mark(ascii);
+    let room = max_cols.saturating_sub(display_width(tail) + display_width(mark));
+    if room == 0 {
+        return cut_end(tail.trim_start(), max_cols, ascii);
+    }
+    format!("{}{mark}{tail}", truncate_to_width_exact(head, room))
+}
+
+/// A path in `max_cols` columns, cut in its middle so that the file's name
+/// stays (VQ-2).
+pub fn cut_path(path: &str, max_cols: usize, ascii: bool) -> String {
+    let name = path.rfind('/').map_or(path, |i| &path[i..]);
+    cut_keeping_tail(path, name, max_cols, ascii)
+}
+
+/// A row's label in `max_cols` columns: a label that ends with an item in
+/// brackets (`modules [uart_tx]`) keeps the item, and a label of a kind and
+/// a name (`agent coverage: uart_tx`) keeps the name, which tell it from its
+/// siblings; any other is cut at its end (VQ-2).
+pub fn cut_label(label: &str, max_cols: usize, ascii: bool) -> String {
+    if let (true, Some(at)) = (label.ends_with(']'), label.rfind(" [")) {
+        return cut_keeping_tail(label, &label[at..], max_cols, ascii);
+    }
+    match label.rfind(": ") {
+        Some(at) => cut_keeping_tail(label, &label[at + 1..], max_cols, ascii),
+        None => cut_end(label, max_cols, ascii),
+    }
+}
+
 /// Pad `s` on the right with spaces (or truncate without ellipsis) to reach
 /// exactly `cols` display columns.
 pub fn fit_to_width(s: &str, cols: usize) -> String {
@@ -101,6 +161,36 @@ pub fn col_to_byte_offset(s: &str, col: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+
+    /// SL-SPEC-012 VQ-2: a title is cut at its end, a path in its middle so
+    /// its file stays, a label keeps the item that tells it apart.
+    #[test]
+    fn a_cut_keeps_what_tells_items_apart() {
+        assert_eq!(cut_end("Harbour sensor battery", 12, false), "Harbour sen…");
+        assert_eq!(cut_end("short", 12, false), "short");
+        assert_eq!(
+            cut_path("src/drivers/sensors/bme280.c", 18, false),
+            "src/driv…/bme280.c"
+        );
+        assert_eq!(cut_label("modules [uart_tx]", 12, false), "m… [uart_tx]");
+        assert_eq!(cut_label("modules [uart_tx]", 9, false), "[uart_tx]");
+        assert_eq!(cut_label("run fw-4.2.0", 8, true), "run f...");
+        assert_eq!(
+            cut_label("agent coverage: uart_tx", 14, false),
+            "agent… uart_tx"
+        );
+        for (text, max) in [("modules [ringbuf]", 10), ("a/b/c.rs", 4), ("x", 0)] {
+            assert!(
+                display_width(&cut_label(text, max, false)) <= max,
+                "{text} {max}"
+            );
+            assert!(
+                display_width(&cut_path(text, max, false)) <= max,
+                "{text} {max}"
+            );
+        }
+    }
+
     use super::*;
 
     #[test]

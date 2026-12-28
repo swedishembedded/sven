@@ -1,10 +1,10 @@
    openrouter/openrouter/auto│ agent │ 0%        C-w w next pane · <Enter> open
  Chat  [4 msgs] ───────────────────────│ library · 1 of 1 (all) ━━━━━━━━━━━━━━━━
-───────────────────────────────────────│▶  Harbour se  active     2026-12-25 10:
+───────────────────────────────────────│▶  Harbour se…  active     12-25 10:00
                                        │
 which files are here?                  │
                                        │
-▸ ▶ list_dir  .  ✓  0.0s               │
+▸ ▶ list_dir  .  ✓  420ms              │
                                        │
 A README and a source directory.       │
                                        │

@@ -72,8 +72,26 @@ fn check(app: &mut App, name: &str) {
             "{name} {w}x{h}: NO_COLOR keeps the text"
         );
 
-        let path = dir.join(format!("{name}-{w}x{h}.txt"));
+        // The quality bar a program can check (SL-SPEC-012 VQ-8): no
+        // false value, and a state word is whole.
         let got = text(&colour);
+        assert!(
+            !got.contains("0.0s"),
+            "{name} {w}x{h}: no false duration\n{got}"
+        );
+        for word in ["needs you", "running", "completed", "reviewed"] {
+            let cut: String = word
+                .chars()
+                .take(word.chars().count() - 1)
+                .collect::<String>()
+                + "…";
+            assert!(
+                !got.contains(&cut),
+                "{name} {w}x{h}: `{word}` is whole\n{got}"
+            );
+        }
+
+        let path = dir.join(format!("{name}-{w}x{h}.txt"));
         if std::fs::read_to_string(&path).ok().as_deref() != Some(got.as_str()) {
             let new = path.with_extension("txt.new");
             std::fs::create_dir_all(&dir).unwrap();
@@ -127,6 +145,9 @@ async fn conversation() -> App {
     )
     .await;
     event(&mut app, AgentEvent::TurnComplete).await;
+    // The call's duration is the test's, not the machine's: a measured one
+    // would differ from run to run.
+    app.chat.tool_durations.insert("c1".into(), 0.42);
     app
 }
 

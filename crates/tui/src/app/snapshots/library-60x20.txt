@@ -3,13 +3,13 @@
 
 which files are here?
 
-▸ ▶ list_dir  .  ✓  0.0s
+▸ ▶ list_dir  .  ✓  420ms
 
 A README and a source directory.
 
 ────────────────────────────────────────────────────────────
  library · 1 of 1 (all) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-▶  Harbour sensor batte  active     2026-12-25 10:00  harbou
+▶  Harbour sensor battery      active     2026-12-25 10:00
 
 
 

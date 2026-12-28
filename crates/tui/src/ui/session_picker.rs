@@ -24,7 +24,7 @@ use ratatui::{
 use sven_session_store::{ChatStatus, UnifiedSessionEntry};
 
 use crate::theme::{BAR_AGENT, SE_YELLOW, TEXT, TEXT_DIM};
-use crate::width_utils::{display_width, truncate_to_width_exact};
+use crate::width_utils::{cut_end, display_width};
 
 /// Which conversations the library shows by state.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -231,6 +231,8 @@ fn place(dir: Option<&str>) -> String {
 pub struct SessionPickerOverlay<'a> {
     pub entries: &'a [UnifiedSessionEntry],
     pub state: &'a mut SessionPickerState,
+    /// Cuts end with `...` rather than `…`.
+    pub ascii: bool,
 }
 
 impl Widget for SessionPickerOverlay<'_> {
@@ -298,25 +300,35 @@ impl Widget for SessionPickerOverlay<'_> {
         };
         // The highlight, mark, state and time take 34 columns; the title gets
         // at least 20 of the rest, the details what they need of the others.
-        const FIXED: usize = 34;
+        // A narrow list shows the time without its year, never cut (VQ-2).
         const TITLE_MIN: usize = 20;
-        let room = (list.width as usize).saturating_sub(FIXED);
+        let short_time = usize::from(list.width) < 34 + TITLE_MIN;
+        let (fixed, time_format) = if short_time {
+            (29, "%m-%d %H:%M")
+        } else {
+            (34, "%Y-%m-%d %H:%M")
+        };
+        let room = (list.width as usize).saturating_sub(fixed);
+        // The details give way first, all of them when fewer than a few
+        // columns are left for them (SL-SPEC-012 VQ-2).
+        const META_MIN: usize = 8;
         let meta_width = shown
             .iter()
             .map(|e| display_width(&meta_of(e)))
             .max()
             .unwrap_or(0)
             .min(room.saturating_sub(TITLE_MIN));
+        let meta_width = if meta_width < META_MIN { 0 } else { meta_width };
         let title_width = room.saturating_sub(meta_width).max(10);
         let items: Vec<ListItem> = shown
             .iter()
             .map(|entry| {
                 let marked = state.marked.contains(&entry.session_id);
                 let word = state_word(entry, &state.needs_you);
-                let title = truncate_to_width_exact(&entry.title, title_width);
+                let title = cut_end(&entry.title, title_width, self.ascii);
                 let pad = " ".repeat(title_width.saturating_sub(display_width(&title)));
-                let when = entry.updated_at.format("%Y-%m-%d %H:%M").to_string();
-                let meta = truncate_to_width_exact(&meta_of(entry), meta_width);
+                let when = entry.updated_at.format(time_format).to_string();
+                let meta = cut_end(&meta_of(entry), meta_width, self.ascii);
                 ListItem::new(Line::from(vec![
                     Span::styled(
                         if marked { "+ " } else { "  " },
@@ -467,6 +479,7 @@ mod tests {
         SessionPickerOverlay {
             entries: &entries,
             state: &mut state,
+            ascii: false,
         }
         .render(area, &mut buf);
 
@@ -490,6 +503,7 @@ mod tests {
         SessionPickerOverlay {
             entries: &entries,
             state: &mut state,
+            ascii: false,
         }
         .render(area, &mut buf);
 

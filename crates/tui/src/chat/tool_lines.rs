@@ -159,12 +159,13 @@ pub(crate) fn format_tokens(n: u64) -> String {
     }
 }
 
-/// `0.4s`, `12s`, `3m 05s`, `1h 02m`.
+/// A duration in its one form, in every view (SL-SPEC-012 VQ-3): `850ms`,
+/// `12.4s`, `3m 05s`, `1h 12m`.
 pub(crate) fn format_duration(secs: f32) -> String {
     let whole = secs as u64;
     match whole {
-        0..=9 => format!("{secs:.1}s"),
-        10..=59 => format!("{whole}s"),
+        _ if secs < 1.0 => format!("{}ms", (secs * 1000.0).round() as u64),
+        1..=59 => format!("{secs:.1}s"),
         60..=3599 => format!("{}m {:02}s", whole / 60, whole % 60),
         _ => format!("{}h {:02}m", whole / 3600, (whole % 3600) / 60),
     }
@@ -401,8 +402,8 @@ mod tests {
 
     #[test]
     fn durations_read_at_a_glance() {
-        assert_eq!(format_duration(0.42), "0.4s");
-        assert_eq!(format_duration(12.7), "12s");
+        assert_eq!(format_duration(0.42), "420ms");
+        assert_eq!(format_duration(12.7), "12.7s");
         assert_eq!(format_duration(185.0), "3m 05s");
         assert_eq!(format_duration(3720.0), "1h 02m");
     }

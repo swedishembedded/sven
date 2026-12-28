@@ -174,6 +174,7 @@ impl View for AttentionView {
         let actions = self.action_lines(cx, &rows);
         let shown: Vec<ViewRow> = rows.into_iter().map(|r| r.row).collect();
         Tree {
+            ascii: cx.ascii,
             rows: &shown,
             selected: self.selected,
             actions: &actions,

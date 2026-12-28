@@ -107,10 +107,10 @@ pub fn segment_to_markdown(seg: &ChatSegment, tool_args_cache: &HashMap<String, 
             expanded,
             inner,
         } => {
-            let duration_s = (*duration_ms as f64) / 1000.0;
+            let duration = crate::chat::tool_lines::format_duration(*duration_ms as f32 / 1000.0);
             let status_icon = if status == "completed" { "✓" } else { "✗" };
             let summary_line = format!(
-                "\n{status_icon} **Delegated** \"{task_title}\" → *{to_name}* · {status} · {duration_s:.1}s\n\
+                "\n{status_icon} **Delegated** \"{task_title}\" → *{to_name}* · {status} · {duration}\n\
                  > {result_preview}\n"
             );
             if *expanded && !inner.is_empty() {

@@ -108,6 +108,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   opens the work view; the panel's keys and the `activity` scope in `tui.keys` are gone. The interaction model's work
   rows name an agent's handle, so any surface can open its session.
 
+- The views read better in narrow panes (SL-SPEC-012 VQ-1 to VQ-8): the work and attention trees keep the state in
+  a column of its own and cut a label before its item (`mod… [uart_tx]`) or its name (`agent… uart_tx`), with the
+  progress in the details; the changes view cuts a path in its middle so the file's name stays; the library cuts titles
+  with `…`, drops its details before the title and shows the time without its year in a narrow pane. A duration has one
+  form everywhere: `850ms`, `12.4s`, `3m 05s`, `1h 12m`.
+
 ### Fixed
 
 - `@swedishembedded/sven-loop`: the graph draws a step that runs a command. It was left out, so a loop of such steps showed

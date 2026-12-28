@@ -16,7 +16,7 @@ use ratatui::{
 use sven_interaction::actions::Availability;
 
 use crate::theme::{BAR_AGENT, BAR_ERROR, BAR_USER, SE_YELLOW, TEXT, TEXT_DIM};
-use crate::width_utils::truncate_to_width_exact;
+use crate::width_utils::{cut_label, display_width};
 
 /// One row as a tree view draws it.
 #[derive(Debug, Clone)]
@@ -51,6 +51,7 @@ pub(crate) struct ActionLine {
 /// row names the view and its state, and the status line its keys
 /// (SL-SPEC-012 VIEW-6).
 pub(crate) struct WorkView<'a> {
+    pub ascii: bool,
     pub rows: &'a [ViewRow],
     pub selected: usize,
     pub actions: &'a [ActionLine],
@@ -65,6 +66,21 @@ pub(crate) fn waiting_words(rows: &[ViewRow]) -> String {
         n => format!("{n} need you"),
     }
 }
+
+/// Every word a row's state can be (`sven_interaction::WorkRow::state`):
+/// the state column is as wide as the widest (VQ-1).
+const STATE_WORDS: &[&str] = &[
+    "running",
+    "paused",
+    "completed",
+    "failed",
+    "retried",
+    "cancelled",
+    "superseded",
+    "stopped",
+    "done",
+    "needs you",
+];
 
 fn state_style(state: &str) -> Style {
     Style::default().fg(match state {
@@ -92,25 +108,29 @@ impl Widget for WorkView<'_> {
             body.height,
         );
 
-        // A view with no row shows its placeholder instead (PH-1).
+        // A view with no row shows its placeholder instead (PH-1). The state
+        // is a column of its own, as wide as the widest state word, so the
+        // rows do not move as states change (VQ-1); the label gives way,
+        // keeping the item that tells it apart (VQ-2); the progress is in
+        // the details.
         let mut lines: Vec<Line> = Vec::new();
+        let state_w = STATE_WORDS.iter().map(|w| w.len()).max().unwrap_or(0);
         for (i, r) in self.rows.iter().enumerate() {
             let indent = "  ".repeat(usize::from(r.depth));
-            let tail = match &r.progress {
-                Some(p) => format!("  {}, {p}", r.state),
-                None => format!("  {}", r.state),
-            };
-            let room = (tree_w as usize).saturating_sub(indent.len() + tail.len() + 2);
+            let room = (tree_w as usize).saturating_sub(indent.len() + state_w + 3);
             let style = if i == self.selected {
                 Style::default().fg(BAR_AGENT).add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(TEXT)
             };
+            let label = cut_label(&r.label, room, self.ascii);
+            let pad = " ".repeat(room.saturating_sub(display_width(&label)) + 1);
             lines.push(Line::from(vec![
                 Span::styled(if i == self.selected { "> " } else { "  " }, style),
                 Span::raw(indent),
-                Span::styled(truncate_to_width_exact(&r.label, room), style),
-                Span::styled(tail, state_style(&r.state)),
+                Span::styled(label, style),
+                Span::raw(pad),
+                Span::styled(r.state.clone(), state_style(&r.state)),
             ]));
         }
         let first = self
@@ -126,6 +146,12 @@ impl Widget for WorkView<'_> {
                 r.label.clone(),
                 Style::default().fg(TEXT).add_modifier(Modifier::BOLD),
             ));
+            if let Some(progress) = &r.progress {
+                lines.push(Line::styled(
+                    format!("{}, {progress}", r.state),
+                    Style::default().fg(TEXT_DIM),
+                ));
+            }
             for d in &r.detail {
                 lines.push(Line::styled(d.clone(), Style::default().fg(TEXT_DIM)));
             }

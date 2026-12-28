@@ -4,7 +4,7 @@
 
 which files are here?
 
-▸ ▶ list_dir  .  ✓  0.0s
+▸ ▶ list_dir  .  ✓  420ms
 
 A README and a source directory.
 

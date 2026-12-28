@@ -4,7 +4,7 @@
                                        │                          fn main() {
 which files are here?                  │                         -    old();
                                        │                         +    new();
-▸ ▶ list_dir  .  ✓  0.0s               │
+▸ ▶ list_dir  .  ✓  420ms              │
                                        │
 A README and a source directory.       │
                                        │

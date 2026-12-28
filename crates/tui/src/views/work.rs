@@ -161,6 +161,7 @@ impl View for WorkView {
             })
             .collect();
         Tree {
+            ascii: cx.ascii,
             rows: &rows,
             selected: self.selected,
             actions: &actions,

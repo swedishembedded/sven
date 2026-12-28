@@ -81,7 +81,7 @@ pub fn render_tool_call_collapsed(
     let dur_style = Style::default().fg(Color::Rgb(120, 120, 140));
 
     let dur_str = if let Some(d) = duration {
-        format!("  {:.1}s", d)
+        format!("  {}", crate::chat::tool_lines::format_duration(d))
     } else {
         String::new()
     };

@@ -308,6 +308,7 @@ impl View for LibraryView {
         SessionPickerOverlay {
             entries: &self.entries,
             state: &mut self.state,
+            ascii: cx.ascii,
         }
         .render(area, buf);
         None
