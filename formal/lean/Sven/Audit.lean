@@ -17,7 +17,9 @@ open Sven.Goal
 #print axioms check_continue_only_active_within_budget
 #print axioms every_goal_ends
 #print axioms blocked_only_after_a_streak
-#print axioms the_same_blocker_three_times_blocks
+#print axioms the_streak_blocks
+#print axioms the_first_report_blocks_a_goal_that_asks_for_one
+#print axioms one_report_does_not_block
 #print axioms a_report_completes_an_unchecked_goal
 #print axioms marked_met_is_completed_unverified
 #print axioms a_marked_goal_takes_no_turn

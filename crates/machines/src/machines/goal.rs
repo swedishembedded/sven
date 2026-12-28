@@ -37,7 +37,7 @@
 //! goal on their decision, unverified.
 
 use sven_vocab::goal::{
-    bounded, BlockerReport, CheckResult, Goal, GoalReport, GoalStatus, BLOCKED_AFTER, IDLE_AFTER,
+    bounded, BlockerReport, CheckResult, Goal, GoalReport, GoalStatus, IDLE_AFTER,
 };
 use sven_vocab::verify::{VerifierSpec, VerifierVerdict};
 
@@ -165,7 +165,7 @@ fn decide(goal: &mut Goal, turn: &TurnRecord, mut notes: Vec<String>) -> Next {
             return Next::Stop;
         }
     }
-    if goal.blocked_turns >= BLOCKED_AFTER {
+    if goal.blocked_turns >= goal.blocked_after.max(1) {
         goal.status = GoalStatus::Blocked;
         goal.reason = goal
             .blocker
@@ -186,9 +186,10 @@ fn decide(goal: &mut Goal, turn: &TurnRecord, mut notes: Vec<String>) -> Next {
     }
     if let Some(blocker) = goal.blocker.as_ref().filter(|_| goal.blocked_turns > 0) {
         notes.push(format!(
-            "You reported this blocker {} of {BLOCKED_AFTER} times in a row: {}. Look for \
+            "You reported this blocker {} of {} times in a row: {}. Look for \
              another way first; if the same obstacle stops you again, report it again.",
             goal.blocked_turns,
+            goal.blocked_after.max(1),
             bounded(&blocker.blocker, 300)
         ));
     }
@@ -311,7 +312,7 @@ pub fn instruction(goal: &Goal, opening: bool, notes: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sven_vocab::goal::GoalCheck;
+    use sven_vocab::goal::{GoalCheck, BLOCKED_AFTER};
 
     fn goal(max_turns: u32, check: bool) -> Goal {
         limited_or_not(Some(max_turns), check)
@@ -554,70 +555,76 @@ mod tests {
             for max in 1..=4u32 {
                 for used in 0..=max {
                     for check in [false, true] {
-                        for blocked_turns in 0..=3u32 {
-                            for idle in 0..=3u32 {
-                                for key in [None, Some(blocker_key("denied"))] {
-                                    for report in &reports {
-                                        for acted in [false, true] {
-                                            let mut g = goal(max, check);
-                                            g.status = status;
-                                            g.turns_used = used;
-                                            g.blocked_turns = blocked_turns;
-                                            g.idle_turns = idle;
-                                            g.blocker_key = key.clone();
-                                            let t = TurnRecord {
-                                                acted,
-                                                report: report.clone(),
-                                            };
-                                            let before = g.clone();
-                                            let next = after_turn(&mut g, &t);
-                                            cases += 1;
-                                            if before.status != GoalStatus::Active {
-                                                assert_eq!((g, next), (before, Next::Stop));
-                                                continue;
-                                            }
-                                            assert_eq!(g.max_turns, before.max_turns);
-                                            assert_eq!(g.turns_used, before.turns_used + 1);
-                                            if check {
-                                                assert!(matches!(next, Next::Check(_)));
-                                                assert_eq!(g.status, GoalStatus::Active);
-                                                for v in &verdicts {
-                                                    let mut c = g.clone();
-                                                    let n = after_check(&mut c, v, &t);
-                                                    let passed =
-                                                        matches!(v, VerifierVerdict::Passed);
-                                                    assert_eq!(
-                                                        c.status == GoalStatus::Completed,
-                                                        passed
-                                                    );
-                                                    assert_eq!(c.verified, passed);
-                                                    if matches!(n, Next::Continue(_)) {
-                                                        assert_eq!(c.status, GoalStatus::Active);
-                                                        assert!(c
-                                                            .max_turns
-                                                            .is_none_or(|max| c.turns_used < max));
-                                                    }
+                        for blocked_after in [1u32, 2, 3] {
+                            for blocked_turns in 0..=3u32 {
+                                for idle in 0..=3u32 {
+                                    for key in [None, Some(blocker_key("denied"))] {
+                                        for report in &reports {
+                                            for acted in [false, true] {
+                                                let mut g = goal(max, check);
+                                                g.blocked_after = blocked_after;
+                                                g.status = status;
+                                                g.turns_used = used;
+                                                g.blocked_turns = blocked_turns;
+                                                g.idle_turns = idle;
+                                                g.blocker_key = key.clone();
+                                                let t = TurnRecord {
+                                                    acted,
+                                                    report: report.clone(),
+                                                };
+                                                let before = g.clone();
+                                                let next = after_turn(&mut g, &t);
+                                                cases += 1;
+                                                if before.status != GoalStatus::Active {
+                                                    assert_eq!((g, next), (before, Next::Stop));
+                                                    continue;
                                                 }
-                                                continue;
-                                            }
-                                            if matches!(next, Next::Continue(_)) {
-                                                assert_eq!(g.status, GoalStatus::Active);
-                                                assert!(g
-                                                    .max_turns
-                                                    .is_none_or(|max| g.turns_used < max));
-                                            }
-                                            if g.status == GoalStatus::Completed {
-                                                assert!(matches!(
-                                                    t.report,
-                                                    Some(GoalReport::Complete { .. })
-                                                ));
-                                                assert!(!g.verified);
-                                            }
-                                            if g.status == GoalStatus::Blocked {
-                                                assert!(
-                                                    g.blocked_turns >= BLOCKED_AFTER
-                                                        || g.idle_turns >= IDLE_AFTER
-                                                );
+                                                assert_eq!(g.max_turns, before.max_turns);
+                                                assert_eq!(g.turns_used, before.turns_used + 1);
+                                                if check {
+                                                    assert!(matches!(next, Next::Check(_)));
+                                                    assert_eq!(g.status, GoalStatus::Active);
+                                                    for v in &verdicts {
+                                                        let mut c = g.clone();
+                                                        let n = after_check(&mut c, v, &t);
+                                                        let passed =
+                                                            matches!(v, VerifierVerdict::Passed);
+                                                        assert_eq!(
+                                                            c.status == GoalStatus::Completed,
+                                                            passed
+                                                        );
+                                                        assert_eq!(c.verified, passed);
+                                                        if matches!(n, Next::Continue(_)) {
+                                                            assert_eq!(
+                                                                c.status,
+                                                                GoalStatus::Active
+                                                            );
+                                                            assert!(c.max_turns.is_none_or(
+                                                                |max| c.turns_used < max
+                                                            ));
+                                                        }
+                                                    }
+                                                    continue;
+                                                }
+                                                if matches!(next, Next::Continue(_)) {
+                                                    assert_eq!(g.status, GoalStatus::Active);
+                                                    assert!(g
+                                                        .max_turns
+                                                        .is_none_or(|max| g.turns_used < max));
+                                                }
+                                                if g.status == GoalStatus::Completed {
+                                                    assert!(matches!(
+                                                        t.report,
+                                                        Some(GoalReport::Complete { .. })
+                                                    ));
+                                                    assert!(!g.verified);
+                                                }
+                                                if g.status == GoalStatus::Blocked {
+                                                    assert!(
+                                                        g.blocked_turns >= blocked_after
+                                                            || g.idle_turns >= IDLE_AFTER
+                                                    );
+                                                }
                                             }
                                         }
                                     }
@@ -629,6 +636,29 @@ mod tests {
             }
         }
         assert!(cases > 10_000, "{cases}");
+    }
+
+    #[test]
+    fn the_first_report_blocks_a_goal_that_asks_for_one() {
+        let report = || TurnRecord {
+            acted: true,
+            report: Some(GoalReport::Blocked(BlockerReport {
+                blocker: "denied".into(),
+                ..BlockerReport::default()
+            })),
+        };
+        let mut step = goal(20, false);
+        step.blocked_after = 1;
+        assert_eq!(after_turn(&mut step, &report()), Next::Stop);
+        assert_eq!(step.status, GoalStatus::Blocked);
+
+        let mut session = goal(20, false);
+        assert_eq!(session.blocked_after, BLOCKED_AFTER);
+        assert!(matches!(
+            after_turn(&mut session, &report()),
+            Next::Continue(_)
+        ));
+        assert_eq!(session.status, GoalStatus::Active);
     }
 
     #[test]

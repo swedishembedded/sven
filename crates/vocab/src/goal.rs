@@ -35,9 +35,13 @@ pub const SET_GOAL_TOOL: &str = "set_goal";
 /// The tool the model reports on the goal with (`update_goal`).
 pub const UPDATE_GOAL_TOOL: &str = "update_goal";
 
-/// Consecutive goal turns that must report the same blocker before the goal
-/// is blocked. One report is often a step the model can recover from itself.
+/// Consecutive goal turns that must report the same blocker before the
+/// session's goal is blocked ([`Goal::blocked_after`] of a new goal). One
+/// report is often a step the model can recover from itself.
 pub const BLOCKED_AFTER: u32 = 3;
+/// The same count for a step of a loop that drives a conversation: the step's
+/// check is the model's own verdict, so the first `blocked` verdict blocks it.
+pub const STEP_BLOCKED_AFTER: u32 = 1;
 /// Consecutive goal turns without any action (no tool call, no report) after
 /// which the goal is blocked: nothing is moving it any more.
 pub const IDLE_AFTER: u32 = 3;
@@ -229,6 +233,10 @@ pub enum GoalReport {
     Blocked(BlockerReport),
 }
 
+fn default_blocked_after() -> u32 {
+    BLOCKED_AFTER
+}
+
 /// A standing goal and how far the session has got with it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Goal {
@@ -264,6 +272,11 @@ pub struct Goal {
     /// [`Goal::blocker_key`].
     #[serde(default)]
     pub blocked_turns: u32,
+    /// The policy's one parameter: consecutive turns with the same blocker
+    /// that block the goal (at least 1; a smaller value acts as 1). A record
+    /// without the field is a session goal's, [`BLOCKED_AFTER`].
+    #[serde(default = "default_blocked_after")]
+    pub blocked_after: u32,
     /// The normalised blocker the consecutive reports were about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocker_key: Option<String>,
@@ -293,9 +306,17 @@ impl Goal {
             blocker: None,
             reason: None,
             blocked_turns: 0,
+            blocked_after: BLOCKED_AFTER,
             blocker_key: None,
             idle_turns: 0,
         }
+    }
+
+    /// The goal with another `blocked_after` (see [`STEP_BLOCKED_AFTER`]).
+    #[must_use]
+    pub fn with_blocked_after(mut self, blocked_after: u32) -> Self {
+        self.blocked_after = blocked_after.max(1);
+        self
     }
 
     /// Goal turns left before it runs out; `None` when it has no limit.
@@ -401,6 +422,10 @@ mod tests {
         let read: Goal = serde_json::from_str(minimal).unwrap();
         assert_eq!(read.status, GoalStatus::Paused);
         assert_eq!(read.idle_turns, 0);
+        assert_eq!(
+            read.blocked_after, BLOCKED_AFTER,
+            "a session goal's, when absent"
+        );
     }
 
     #[test]

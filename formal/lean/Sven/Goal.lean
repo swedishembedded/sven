@@ -22,7 +22,7 @@
 --     no goal turn starts past the budget.
 --   * Every decision to continue uses up a turn, so a goal stops after at
 --     most `maxTurns` turns, whatever each turn reports.
---   * A goal is blocked only after the same blocker on `blockedAfter`
+--   * A goal is blocked only after the same blocker on `blockedAfter` (any value from 1)
 --     consecutive turns, or `idleAfter` turns in a row with no action.
 --   * A goal a person marks met (`mark_met`) is completed, never verified,
 --     and takes no further turn.
@@ -34,8 +34,10 @@
 
 namespace Sven.Goal
 
-/-- `BLOCKED_AFTER` in `sven_vocab::goal`. -/
-def blockedAfter : Nat := 3
+/-- `BLOCKED_AFTER` in `sven_vocab::goal`: the session goal's value of
+`Goal.blockedAfter`. A step of a loop in a conversation has
+`STEP_BLOCKED_AFTER` = 1. The proofs hold for every value from 1. -/
+def sessionBlockedAfter : Nat := 3
 /-- `IDLE_AFTER` in `sven_vocab::goal`. -/
 def idleAfter : Nat := 3
 
@@ -51,6 +53,8 @@ structure Goal where
   hasCheck : Bool
   verified : Bool
   blockedTurns : Nat
+  /-- The policy's parameter (`Goal::blocked_after`); a value below 1 acts as 1. -/
+  blockedAfter : Nat
   blockerKey : Option Nat
   idleTurns : Nat
   deriving Repr
@@ -85,7 +89,7 @@ decides. -/
 def decide (g : Goal) (t : Turn) : Goal × Next :=
   if !g.hasCheck && t.report == .complete then
     ({ g with status := .completed, verified := false }, .stop)
-  else if blockedAfter ≤ g.blockedTurns then
+  else if max g.blockedAfter 1 ≤ g.blockedTurns then
     ({ g with status := .blocked }, .stop)
   else if idleAfter ≤ g.idleTurns then
     ({ g with status := .blocked }, .stop)
@@ -248,25 +252,40 @@ theorem every_goal_ends (g : Goal) (ts : List Turn) :
 `blockedAfter` turns in a row, or no action was taken for `idleAfter`. -/
 theorem blocked_only_after_a_streak (g : Goal) (t : Turn) (ha : g.status = .active)
     (h : (afterTurn g t).1.status = .blocked) :
-    blockedAfter ≤ (afterTurn g t).1.blockedTurns ∨ idleAfter ≤ (afterTurn g t).1.idleTurns := by
+    max g.blockedAfter 1 ≤ (afterTurn g t).1.blockedTurns ∨ idleAfter ≤ (afterTurn g t).1.idleTurns := by
   revert h; simp only [afterTurn, decide]
   repeat' split
   all_goals simp_all
 
-/-- One report of a blocker does not block a goal that was not reporting one. -/
+/-- One report of a blocker does not block a goal that was not reporting one,
+when its parameter asks for at least two. -/
 theorem one_report_does_not_block (g : Goal) (k : Nat) (ha : g.status = .active)
-    (hn : g.blockerKey = none) (hm : g.turnsUsed + 1 < g.maxTurns) (hc : g.hasCheck = false) :
+    (hn : g.blockerKey = none) (hm : g.turnsUsed + 1 < g.maxTurns) (hc : g.hasCheck = false)
+    (hb : 2 ≤ g.blockedAfter) :
     (afterTurn g ⟨true, .blocked k⟩).2 = .continue := by
   simp only [afterTurn, decide, Report.isSome]
   repeat' split
-  all_goals simp_all [blockedAfter, idleAfter]
+  all_goals simp_all [idleAfter]
   all_goals omega
 
-/-- Three reports of the same blocker in a row block it. -/
-theorem the_same_blocker_three_times_blocks (g : Goal) (k : Nat) (ha : g.status = .active)
-    (hk : g.blockerKey = some k) (hb : g.blockedTurns = 2) (hc : g.hasCheck = false) :
+/-- The first report of a blocker blocks a goal whose parameter is 1 (a step
+of a loop in a conversation). -/
+theorem the_first_report_blocks_a_goal_that_asks_for_one (g : Goal) (k : Nat)
+    (ha : g.status = .active) (hn : g.blockerKey = none) (hc : g.hasCheck = false)
+    (hb : g.blockedAfter ≤ 1) :
     (afterTurn g ⟨true, .blocked k⟩).1.status = .blocked := by
-  simp [afterTurn, ha, hk, hb, hc, decide, blockedAfter]
+  have h1 : max g.blockedAfter 1 ≤ 1 := by omega
+  simp [afterTurn, ha, hn, hc, decide, h1]
+
+/-- The same blocker reported on `blockedAfter` turns in a row blocks the
+goal, for every value of the parameter from 1: the report that makes the
+streak reach it is the one that blocks. -/
+theorem the_streak_blocks (g : Goal) (k : Nat) (ha : g.status = .active)
+    (hk : g.blockerKey = some k) (hb : g.blockedTurns + 1 = max g.blockedAfter 1)
+    (hc : g.hasCheck = false) :
+    (afterTurn g ⟨true, .blocked k⟩).1.status = .blocked := by
+  have h1 : max g.blockedAfter 1 ≤ g.blockedTurns + 1 := by omega
+  simp [afterTurn, ha, hk, hc, decide, h1]
 
 /-- Without a check, the model's report completes the goal, unverified. -/
 theorem a_report_completes_an_unchecked_goal (g : Goal) (ha : g.status = .active)
