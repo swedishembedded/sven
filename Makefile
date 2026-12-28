@@ -760,6 +760,9 @@ docs/shots/readme: docs/shots
 	cp target/shots/04-hardening-work-120x30.webp docs/images/sven-hardening.webp
 	cp target/shots/06-attention-120x30.webp docs/images/sven-attention.webp
 	cp target/shots/07-library-120x30.webp docs/images/sven-library.webp
+	cp target/shots/11-two-chats-160x45.webp docs/images/sven-two-chats.webp
+	cp target/shots/10-turn-menu-120x30.webp docs/images/sven-menu.webp
+	cp target/shots/09-test-log-box-160x45.webp docs/images/sven-result-box.webp
 
 # The publication in build/docs is what the website imports. The manual and the
 # PDF are cut from it, in the navigation order of docs/manifest.yaml.

@@ -352,6 +352,46 @@ async fn test_log_box() -> App {
     app
 }
 
+/// Two conversations side by side (SL-SPEC-012 W6): the release beside a
+/// question about the I2C driver, each with its own transcript and draft,
+/// and a second tab with the work view, named in the tab line (W3).
+async fn two_chats() -> App {
+    let mut app = release().await;
+    let release_id = app.sessions.active_id.clone();
+    let model = app.session.model_display.clone();
+    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::PaneToNewTab).await;
+    app.dispatch_action(Action::GoToTab(1)).await;
+    app.new_session().await;
+    app.session.model_display = model;
+    event(
+        &mut app,
+        AgentEvent::TitleGenerated("I2C recovery timing".into()),
+    )
+    .await;
+    event(&mut app, AgentEvent::UserMessage("How long does the I2C bus recovery take after a brown-out on the harbour sensor board?".into())).await;
+    tool_for(
+        &mut app,
+        "q1",
+        "read_file",
+        serde_json::json!({"path": "drivers/i2c/recover.c"}),
+        "/* nine clock pulses at 100 kHz, then a STOP */",
+        false,
+        0.1,
+    )
+    .await;
+    event(&mut app, AgentEvent::TextComplete("Recovery clocks nine SCL pulses at 100 kHz and then sends a STOP: about **95 µs** in all, well inside the 2 ms the sample scheduler allows (`drivers/i2c/recover.c`).".into())).await;
+    event(&mut app, AgentEvent::TurnComplete).await;
+    let question = app.sessions.active_id.clone();
+    app.switch_session(release_id).await;
+    app.input.buffer = "Approve the release once the soak test is green".into();
+    app.input.cursor = app.input.buffer.len();
+    app.open_conversation_beside(question).await;
+    app.input.buffer = "And at 400 kHz?".into();
+    app.input.cursor = app.input.buffer.len();
+    app
+}
+
 /// The menu of the model's answer: copy it as written, as text, with its
 /// tool calls or as ATIF (SL-SPEC-012 MNU-4).
 async fn turn_menu() -> App {
@@ -919,4 +959,5 @@ async fn demo_shots() {
     write_shots(&dir, "08-release-review", &mut release_review().await);
     write_shots(&dir, "09-test-log-box", &mut test_log_box().await);
     write_shots(&dir, "10-turn-menu", &mut turn_menu().await);
+    write_shots(&dir, "11-two-chats", &mut two_chats().await);
 }

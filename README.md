@@ -47,9 +47,24 @@ directory and labels.
 
 ![the library of saved conversations beside the chat](docs/images/sven-library.webp)
 
+**Two conversations side by side, more in tabs.** Each chat pane keeps its own
+conversation, transcript and draft; the one in focus is the one you write to.
+Tabs hold other arrangements, and sven starts as you left it in the project.
+
+![two conversations side by side, the release and a question about the I2C driver, with a second tab in the tab line](docs/images/sven-two-chats.webp)
+
+**What the model wrote, as it wrote it.** A right click or `m` on an answer
+copies it as markdown, as plain text, with its tool calls or as ATIF. A long
+tool result is a box with its count and a scrollbar, and the wheel scrolls it.
+
+![the menu of the model's answer: copy it as markdown, as text, with its tool calls or as ATIF](docs/images/sven-menu.webp)
+
+![a test log of 120 lines in a box of 12 rows with its count and scrollbar](docs/images/sven-result-box.webp)
+
 Every view opens in a pane beside the one in focus and moves, splits, resizes
-and zooms with vim's `Ctrl+W` keys, all of which you can rebind; see
-[interactive use](docs/guides/interactive.md).
+and zooms with vim's `Ctrl+W` keys or the mouse, all of which you can rebind;
+layouts arrange a tab at once, and text in any pane is selected by the mouse
+or the keyboard. See [interactive use](docs/guides/interactive.md).
 
 ## Three projects, one stack
 

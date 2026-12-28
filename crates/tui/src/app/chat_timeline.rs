@@ -484,11 +484,58 @@ impl App {
     ) -> StyledLines {
         let ascii = self.ascii();
         let mut out = Vec::new();
+        // The tools of a run are lines together; a blank line closes them.
+        let mut after_tools = false;
         for seg in chat.segments() {
             if matches!(seg, ChatSegment::Thinking { .. }) && !self.tui_config.show_thinking {
                 continue;
             }
-            let md = if crate::app::chat_state::default_expand_level(seg) == 0 {
+            // A tool is its one line; its result is in that line.
+            let tool = matches!(seg, ChatSegment::Message(m) if matches!(
+                &m.content,
+                MessageContent::ToolCall { .. } | MessageContent::ToolResult { .. }
+            ));
+            if matches!(seg, ChatSegment::Message(m)
+                if matches!(&m.content, MessageContent::ToolResult { .. }))
+            {
+                continue;
+            }
+            if let ChatSegment::Message(m) = seg {
+                if let MessageContent::ToolCall { function, .. } = &m.content {
+                    // The tool's name and what it was asked for, on one line.
+                    let what = serde_json::from_str::<serde_json::Value>(&function.arguments)
+                        .ok()
+                        .and_then(|v| {
+                            v.as_object()?
+                                .values()
+                                .find_map(|x| x.as_str().map(str::to_string))
+                        })
+                        .unwrap_or_default();
+                    let what = crate::width_utils::cut_end(
+                        &what,
+                        usize::from(width).saturating_sub(function.name.len() + 4),
+                        ascii,
+                    );
+                    let mark = if ascii { ">" } else { "▸" };
+                    out.push(Line::from(vec![
+                        Span::styled(
+                            format!("{mark} {} ", function.name),
+                            ratatui::style::Style::default().fg(crate::theme::BAR_AGENT),
+                        ),
+                        Span::styled(
+                            what,
+                            ratatui::style::Style::default().fg(crate::theme::TEXT_DIM),
+                        ),
+                    ]));
+                    after_tools = true;
+                    continue;
+                }
+            }
+            if after_tools {
+                out.push(Line::default());
+                after_tools = false;
+            }
+            let md = if tool || crate::app::chat_state::default_expand_level(seg) == 0 {
                 collapsed_preview(seg, &chat.tool_args)
             } else {
                 segment_to_markdown(seg, &chat.tool_args)
@@ -496,7 +543,9 @@ impl App {
             let lines = render_markdown(&strip_display_anchors(&md), width, ascii);
             let (bar, dim) = segment_bar_style(seg);
             out.extend(apply_role_style(lines, bar, dim));
-            out.push(Line::default());
+            if !tool {
+                out.push(Line::default());
+            }
         }
         out
     }
