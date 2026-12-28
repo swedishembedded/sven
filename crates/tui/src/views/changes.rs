@@ -22,7 +22,9 @@ use ratatui::{
 use crate::keymap::Scope;
 use crate::keys::Action;
 use crate::ui::changes_view::{ChangesState, ChangesView as Diffs};
-use crate::windows::view::{Effect, Load, Loaded, Reply, Title, View, ViewContext};
+use crate::windows::view::{
+    Effect, Load, Loaded, Next, Placeholder, Reply, Stand, Title, View, ViewContext,
+};
 
 const HINTS: &[(Action, &str)] = &[
     (Action::ChangesNextHunk, "next hunk"),
@@ -36,6 +38,8 @@ const HINTS: &[(Action, &str)] = &[
 #[derive(Debug, Default)]
 pub(crate) struct ChangesView {
     state: ChangesState,
+    /// The diffs came: until then the view says it loads.
+    loaded: bool,
 }
 
 impl ChangesView {
@@ -47,7 +51,10 @@ impl ChangesView {
     /// demonstration screenshots).
     #[cfg(test)]
     pub(crate) fn showing(state: ChangesState) -> Box<dyn View> {
-        Box::new(Self { state })
+        Box::new(Self {
+            state,
+            loaded: true,
+        })
     }
 
     /// Comment: a message that names the file and the lines of the hunk,
@@ -99,6 +106,23 @@ impl View for ChangesView {
         HINTS
     }
 
+    fn placeholder(&self, _cx: &ViewContext) -> Option<Placeholder> {
+        if !self.loaded {
+            return Some(Placeholder {
+                stand: Stand::Loading,
+                what: "changes: loading".into(),
+                next: None,
+            });
+        }
+        self.state.files.is_empty().then(|| Placeholder {
+            stand: Stand::Empty,
+            what: "Files that the agent changes show here, with their diffs.".into(),
+            next: Some(Next::Say(
+                "Nothing has changed since the conversation started.".into(),
+            )),
+        })
+    }
+
     fn opened(&mut self, cx: &ViewContext) -> Vec<Effect> {
         self.state.root = cx.workdir.to_path_buf();
         let files = cx
@@ -116,6 +140,7 @@ impl View for ChangesView {
             return Vec::new();
         };
         self.state.files = files;
+        self.loaded = true;
         self.state.selected = self
             .state
             .selected

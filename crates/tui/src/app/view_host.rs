@@ -445,11 +445,26 @@ impl App {
                 scroll: nvim.scroll,
                 cursor: nvim.cursor,
             };
+            let keymap = &self.keymap;
             let (title, drawn) = self.with_view_drawing(view.as_mut(), frame_nvim, |v, cx| {
-                let drawn = (folded == Folded::Open && content.height > 0)
-                    .then(|| v.draw(content, buf, cx, focused))
-                    .flatten();
-                (v.title(cx), drawn)
+                let mut title = v.title(cx);
+                let open = folded == Folded::Open && content.height > 0;
+                // A view with nothing to show says so through one widget
+                // (PH-1), and its title names its state (PH-4).
+                let drawn = match v.placeholder(cx) {
+                    Some(placeholder) => {
+                        if title.state.is_empty() {
+                            title.state = placeholder.stand.word().into();
+                        }
+                        if open {
+                            ratatui::widgets::Widget::render(ratatui::widgets::Clear, content, buf);
+                            crate::windows::chrome::placeholder(buf, content, &placeholder, keymap);
+                        }
+                        None
+                    }
+                    None => open.then(|| v.draw(content, buf, cx, focused)).flatten(),
+                };
+                (title, drawn)
             });
             self.tab.put(id, view);
             crate::windows::chrome::title_row(

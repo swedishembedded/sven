@@ -101,6 +101,51 @@ impl ViewContext<'_> {
     }
 }
 
+/// What a view has to show when it has no content (SL-SPEC-012 PH-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stand {
+    /// It asked for data and has no answer yet.
+    Loading,
+    /// The data came and holds nothing for it.
+    Empty,
+    /// The data cannot come.
+    Unavailable,
+}
+
+impl Stand {
+    /// The state in a word, for a collapsed pane's title (PH-4).
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Loading => "loading",
+            Self::Empty => "empty",
+            Self::Unavailable => "not available",
+        }
+    }
+}
+
+/// A view's placeholder: what it shows when there is something, and the
+/// action a person can take now, named by its action so its key is read
+/// from the key map (PH-2).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Placeholder {
+    pub stand: Stand,
+    pub what: String,
+    pub next: Option<Next>,
+}
+
+/// The second line of a placeholder.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Next {
+    /// What a person can do, then the key of `action` in `scope`.
+    Do {
+        words: String,
+        action: Action,
+        scope: Scope,
+    },
+    /// Words alone.
+    Say(String),
+}
+
 /// A request for data that is slow to get (RSP-3): the application carries
 /// it out off the drawing task and gives the answer to the view that asked,
 /// unless that view asked again since.
@@ -294,6 +339,12 @@ pub(crate) trait View: Send {
         _cx: &ViewContext,
     ) -> Reply {
         Reply::NotMine
+    }
+
+    /// What it has to show when it has no content; the window system then
+    /// draws the placeholder instead of calling `draw` (PH-1).
+    fn placeholder(&self, _cx: &ViewContext) -> Option<Placeholder> {
+        None
     }
 
     /// The few actions whose keys the status line shows, most important

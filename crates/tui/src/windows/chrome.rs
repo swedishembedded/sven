@@ -116,3 +116,60 @@ pub(crate) fn separator(buf: &mut Buffer, column: Rect, ascii: bool) {
         }
     }
 }
+
+/// Draws a view's placeholder at the top left of `area`, one column in, as
+/// two short lines cut by words (PH-1 to PH-3). The key of its action is
+/// read from the key map in force; an action with no key is named with the
+/// palette's own key.
+pub(crate) fn placeholder(
+    buf: &mut Buffer,
+    area: Rect,
+    placeholder: &super::view::Placeholder,
+    keymap: &crate::keymap::Keymap,
+) {
+    use crate::keymap::Scope;
+    use crate::keys::Action;
+    use ratatui::text::Line;
+    use ratatui::widgets::{Paragraph, Wrap};
+    let mut lines = vec![Line::from(Span::styled(
+        placeholder.what.clone(),
+        Style::default().fg(crate::theme::TEXT),
+    ))];
+    use super::view::Next;
+    let next = match &placeholder.next {
+        Some(Next::Do {
+            words,
+            action,
+            scope,
+        }) => Some(
+            match keymap
+                .keys_for(*scope, action)
+                .or_else(|| keymap.keys_for(Scope::Global, action))
+            {
+                Some(key) => format!("{words}: {key}."),
+                None => {
+                    let palette = keymap
+                        .keys_for(Scope::Global, &Action::OpenPalette)
+                        .unwrap_or_default();
+                    format!("{words}: from the palette ({palette}).")
+                }
+            },
+        ),
+        Some(Next::Say(words)) => Some(words.clone()),
+        None => None,
+    };
+    if let Some(next) = next {
+        lines.push(Line::from(Span::styled(
+            next,
+            Style::default().fg(TEXT_DIM),
+        )));
+    }
+    let inner = Rect {
+        x: area.x + 1,
+        width: area.width.saturating_sub(2),
+        ..area
+    };
+    Paragraph::new(lines)
+        .wrap(Wrap { trim: true })
+        .render(inner, buf);
+}

@@ -99,6 +99,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   room, the key hints give way first, then the figures, the context bar and the model's provider; with two panes or
   more it names the key to the next pane. The hint no longer covers the end of the conversation's summary.
 
+- A view with nothing to show says what it will show and how to get it, with the key read from your key map
+  (SL-SPEC-012 PH-1 to PH-6); the changes view and the library say they load until their data comes, and the pane's title
+  names the state (`work · empty`, `changes · loading`).
+
 ### Fixed
 
 - `@swedishembedded/sven-loop`: the graph draws a step that runs a command. It was left out, so a loop of such steps showed

@@ -26,7 +26,8 @@ use crate::keymap::Scope;
 use crate::keys::Action;
 use crate::ui::session_picker::{Prompt, PromptKind, SessionPickerOverlay, SessionPickerState};
 use crate::windows::view::{
-    Effect, Entry, LibraryRequest, Load, Loaded, Reply, Saved, Title, View, ViewContext,
+    Effect, Entry, LibraryRequest, Load, Loaded, Next, Placeholder, Reply, Saved, Stand, Title,
+    View, ViewContext,
 };
 
 const HINTS: &[(Action, &str)] = &[
@@ -53,6 +54,8 @@ pub(crate) struct LibraryView {
     preview: Vec<String>,
     /// The conversation the preview is of.
     previewed: Option<String>,
+    /// The list came: until then the library says it loads.
+    loaded: bool,
 }
 
 fn saved(entry: &UnifiedSessionEntry) -> Saved {
@@ -75,6 +78,7 @@ impl LibraryView {
     pub(crate) fn listing(entries: Vec<UnifiedSessionEntry>) -> Box<dyn View> {
         Box::new(Self {
             entries,
+            loaded: true,
             ..Self::default()
         })
     }
@@ -215,6 +219,25 @@ impl View for LibraryView {
         HINTS
     }
 
+    fn placeholder(&self, _cx: &ViewContext) -> Option<Placeholder> {
+        if !self.loaded {
+            return Some(Placeholder {
+                stand: Stand::Loading,
+                what: "library: loading".into(),
+                next: None,
+            });
+        }
+        self.entries.is_empty().then(|| Placeholder {
+            stand: Stand::Empty,
+            what: "Your conversations show here.".into(),
+            next: Some(Next::Do {
+                words: "Start one in the chat".into(),
+                action: Action::FocusInput,
+                scope: Scope::Chat,
+            }),
+        })
+    }
+
     fn opened(&mut self, _cx: &ViewContext) -> Vec<Effect> {
         vec![Effect::Load(Load::Library)]
     }
@@ -223,6 +246,7 @@ impl View for LibraryView {
         match answer {
             Loaded::Library(entries) => {
                 self.entries = entries;
+                self.loaded = true;
                 let shown = self.shown();
                 let at = self.state.list_state.selected().unwrap_or(0);
                 self.state

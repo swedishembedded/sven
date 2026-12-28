@@ -1,9 +1,9 @@
    openrouter/openrouter/auto│ agent │ 0%             C-w w next pane · s steer
- Chat  [4 msgs] ────────────────────────│ work ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-────────────────────────────────────────│No loop run or agent     discuss: type
-                                        │in this              it in the input
-which files are here?                   │conversation.        box
-                                        │
+ Chat  [4 msgs] ────────────────────────│ work · empty ━━━━━━━━━━━━━━━━━━━━━━━━━
+────────────────────────────────────────│ Runs, loops and agents of this
+                                        │ conversation show here.
+which files are here?                   │ Ask the agent to start one, or start
+                                        │ a loop: C-p.
 ▸ ▶ list_dir  .  ✓  0.0s                │
                                         │
 A README and a source directory.        │

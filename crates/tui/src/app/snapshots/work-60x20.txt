@@ -1,11 +1,11 @@
    auto│ agent                    C-w w next pane · s steer
- Chat  [4 msgs] ──────────────│ work ━━━━━━━━━━━━━━━━━━━━━━━
-──────────────────────────────│No loop run or agent     disc
-                              │in this              uss:
-which files are here?         │conversation.        type it
-                              │                     in the
-▸ ▶ list_dir  ✓  0.0s         │                     input
-                              │                     box
+ Chat  [4 msgs] ──────────────│ work · empty ━━━━━━━━━━━━━━━
+──────────────────────────────│ Runs, loops and agents of
+                              │ this conversation show
+which files are here?         │ here.
+                              │ Ask the agent to start one,
+▸ ▶ list_dir  ✓  0.0s         │ or start a loop: C-p.
+                              │
 A README and a source         │
 directory.                    │
                               │

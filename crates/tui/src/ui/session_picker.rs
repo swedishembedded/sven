@@ -276,14 +276,11 @@ impl Widget for SessionPickerOverlay<'_> {
             (body, None)
         };
 
+        // An empty library shows its placeholder instead (PH-1); a search
+        // or a filter that keeps nothing says so in the list.
         if shown.is_empty() {
-            let text = if self.entries.is_empty() {
-                "  No saved sessions yet."
-            } else {
-                "  No session matches."
-            };
             Paragraph::new(Line::from(Span::styled(
-                text,
+                "  No conversation matches.",
                 Style::default().fg(TEXT_DIM),
             )))
             .render(list, buf);
@@ -482,11 +479,14 @@ mod tests {
     }
 
     #[test]
-    fn render_empty_shows_a_placeholder_not_a_blank_screen() {
+    fn a_search_that_keeps_nothing_says_so() {
         let area = Rect::new(0, 0, 60, 10);
         let mut buf = Buffer::empty(area);
-        let entries: Vec<UnifiedSessionEntry> = Vec::new();
-        let mut state = SessionPickerState::default();
+        let entries = vec![entry("Harbour sensor")];
+        let mut state = SessionPickerState {
+            query: "release".into(),
+            ..SessionPickerState::default()
+        };
         SessionPickerOverlay {
             entries: &entries,
             state: &mut state,
@@ -498,6 +498,6 @@ mod tests {
         for x in 0..area.width {
             row.push_str(buf[(x, 0)].symbol());
         }
-        assert!(row.contains("No saved sessions"), "{row}");
+        assert!(row.contains("No conversation matches"), "{row}");
     }
 }

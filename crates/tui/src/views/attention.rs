@@ -24,7 +24,7 @@ use sven_session_store::SessionId;
 use crate::keymap::Scope;
 use crate::keys::Action;
 use crate::ui::work_view::{ActionLine, ViewRow, WorkView as Tree};
-use crate::windows::view::{Effect, Reply, Title, View, ViewContext};
+use crate::windows::view::{Effect, Next, Placeholder, Reply, Stand, Title, View, ViewContext};
 
 use super::work::action_name;
 use super::TERMINAL_CAPABILITIES;
@@ -155,6 +155,14 @@ impl View for AttentionView {
         HINTS
     }
 
+    fn placeholder(&self, cx: &ViewContext) -> Option<Placeholder> {
+        rows(cx).is_empty().then(|| Placeholder {
+            stand: Stand::Empty,
+            what: "Questions, reviews and gates that wait for you show here.".into(),
+            next: Some(Next::Say("Nothing waits for you now.".into())),
+        })
+    }
+
     fn draw(
         &mut self,
         area: Rect,
@@ -166,7 +174,6 @@ impl View for AttentionView {
         let actions = self.action_lines(cx, &rows);
         let shown: Vec<ViewRow> = rows.into_iter().map(|r| r.row).collect();
         Tree {
-            empty: "Nothing waits for you in any open conversation.",
             rows: &shown,
             selected: self.selected,
             actions: &actions,

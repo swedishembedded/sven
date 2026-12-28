@@ -51,8 +51,6 @@ pub(crate) struct ActionLine {
 /// row names the view and its state, and the status line its keys
 /// (SL-SPEC-012 VIEW-6).
 pub(crate) struct WorkView<'a> {
-    /// What the view says with no row.
-    pub empty: &'a str,
     pub rows: &'a [ViewRow],
     pub selected: usize,
     pub actions: &'a [ActionLine],
@@ -94,13 +92,8 @@ impl Widget for WorkView<'_> {
             body.height,
         );
 
+        // A view with no row shows its placeholder instead (PH-1).
         let mut lines: Vec<Line> = Vec::new();
-        if self.rows.is_empty() {
-            lines.push(Line::styled(
-                format!("  {}", self.empty),
-                Style::default().fg(TEXT_DIM),
-            ));
-        }
         for (i, r) in self.rows.iter().enumerate() {
             let indent = "  ".repeat(usize::from(r.depth));
             let tail = match &r.progress {
@@ -123,15 +116,9 @@ impl Widget for WorkView<'_> {
         let first = self
             .selected
             .saturating_sub(tree.height.saturating_sub(1) as usize);
-        if self.rows.is_empty() {
-            Paragraph::new(lines)
-                .wrap(ratatui::widgets::Wrap { trim: true })
-                .render(tree, buf);
-        } else {
-            Paragraph::new(lines)
-                .scroll((first as u16, 0))
-                .render(tree, buf);
-        }
+        Paragraph::new(lines)
+            .scroll((first as u16, 0))
+            .render(tree, buf);
 
         let mut lines: Vec<Line> = Vec::new();
         if let Some(r) = self.rows.get(self.selected) {

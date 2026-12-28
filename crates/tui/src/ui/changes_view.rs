@@ -83,15 +83,8 @@ impl Widget for ChangesView<'_> {
             return;
         }
         let state = self.state;
+        // A view with no file shows its placeholder instead (PH-1).
         let body = area;
-        if state.files.is_empty() {
-            Paragraph::new(Line::styled(
-                "  The conversation has changed no file.",
-                Style::default().fg(TEXT_DIM),
-            ))
-            .render(body, buf);
-            return;
-        }
         let list_w = (body.width / 3).clamp(24, 48);
         let list = Rect::new(body.x, body.y, list_w, body.height);
         let diff = Rect::new(

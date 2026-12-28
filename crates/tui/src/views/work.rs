@@ -22,7 +22,7 @@ use sven_interaction::WorkRow;
 use crate::keymap::Scope;
 use crate::keys::Action;
 use crate::ui::work_view::{ActionLine, WorkView as Tree};
-use crate::windows::view::{Effect, Reply, Title, View, ViewContext};
+use crate::windows::view::{Effect, Next, Placeholder, Reply, Stand, Title, View, ViewContext};
 
 use super::TERMINAL_CAPABILITIES;
 
@@ -127,6 +127,18 @@ impl View for WorkView {
         HINTS
     }
 
+    fn placeholder(&self, cx: &ViewContext) -> Option<Placeholder> {
+        Self::rows(cx).is_empty().then(|| Placeholder {
+            stand: Stand::Empty,
+            what: "Runs, loops and agents of this conversation show here.".into(),
+            next: Some(Next::Do {
+                words: "Ask the agent to start one, or start a loop".into(),
+                action: Action::OpenPalette,
+                scope: Scope::Global,
+            }),
+        })
+    }
+
     fn draw(
         &mut self,
         area: Rect,
@@ -148,7 +160,6 @@ impl View for WorkView {
             })
             .collect();
         Tree {
-            empty: "No loop run or agent in this conversation.",
             rows: &rows,
             selected: self.selected,
             actions: &actions,

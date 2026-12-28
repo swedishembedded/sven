@@ -251,3 +251,44 @@ mod scopes {
         }
     }
 }
+
+#[cfg(test)]
+mod placeholders {
+    use crate::keymap::{Keymap, Profile, Scope};
+    use crate::keys::Action;
+    use crate::views::testing::Context;
+    use crate::windows::view::Next;
+
+    /// SL-SPEC-012 PH-1, PH-2, PH-6: every registered view but the chat
+    /// says what it shows when it has nothing yet, and every action a
+    /// placeholder names has a key, or the palette has one, in both
+    /// profiles.
+    #[test]
+    fn every_view_says_what_it_shows_and_how_to_get_it() {
+        let context = Context::of(sven_interaction::Model::main(
+            sven_interaction::Source::Events,
+        ));
+        context.with(|cx| {
+            for spec in super::registry()
+                .specs()
+                .iter()
+                .filter(|s| s.name != "chat" && s.name != "viewer")
+            {
+                let view = (spec.make)();
+                let placeholder = view
+                    .placeholder(cx)
+                    .unwrap_or_else(|| panic!("{} has a placeholder", spec.name));
+                assert!(!placeholder.what.is_empty(), "{}", spec.name);
+                if let Some(Next::Do { action, scope, .. }) = placeholder.next {
+                    for profile in [Profile::Vim, Profile::Cua] {
+                        let map = Keymap::of(profile);
+                        let reachable = map.keys_for(scope, &action).is_some()
+                            || map.keys_for(Scope::Global, &action).is_some()
+                            || map.keys_for(Scope::Global, &Action::OpenPalette).is_some();
+                        assert!(reachable, "{}: {action:?} in {profile:?}", spec.name);
+                    }
+                }
+            }
+        });
+    }
+}
