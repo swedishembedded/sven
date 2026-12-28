@@ -111,3 +111,22 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
     model.free();
   });
 }
+
+test("the tool calls a selection stands for are those made while its step ran (SL-SPEC-012 SEL-3)", () => {
+  const model = new loop.Conversation("events");
+  const call = (id) => ({ event: { ToolCallStarted: { id, name: "edit_file", args: { path: `${id}.rs` } } } });
+  const harness = (event) => ({ event: { Harness: { run_id: "r1", event } } });
+  model.applyFrames([
+    call("before"),
+    harness({ event: "started", plan_digest: "p", bundle_digest: null, input_digest: "i" }),
+    harness({ event: "step_started", step: "implement", primitive: "agent" }),
+    call("c1"),
+    call("c2"),
+  ]);
+  const key = { run: "r1", step: "implement", item: null, attempt: 1 };
+  assert.deepEqual(model.callsOf({ kind: "step", key }), ["c1", "c2"]);
+  assert.deepEqual(model.callsOf({ kind: "run", run: "r1" }), ["c1", "c2"]);
+  assert.deepEqual(model.callsOf({ kind: "tool", call_id: "before" }), ["before"]);
+  assert.deepEqual(model.callsOf({ kind: "conversation" }), []);
+  model.free();
+});

@@ -18,6 +18,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `sven/pastes/attached/` and the message names the item and the file, never the content; an item that cannot be read
   stops the send with the reason and keeps the draft and the pills (SL-SPEC-012 ATT-2 to ATT-5). The key is never sent
   past the server's own origin.
+- **loop package**: `Conversation.callsOf(selection)` gives the tool calls a selection stands for (a call, a step
+  execution's, a run's), as the terminal joins a selection to its calls (SL-SPEC-012 SEL-3).
 - **acp**: the host front answers `sven/attach/choices` and `sven/attach/content`, the same reads for an editor's input,
   and lists them in `_meta["sven.extensions"]`.
 

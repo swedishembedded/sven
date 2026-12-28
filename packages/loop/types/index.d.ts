@@ -343,5 +343,7 @@ export class Conversation {
   reviewed(path: string): this;
   availableActions(selection?: Selection, capabilities?: Capabilities): Availability[];
   resolveDestination(selection?: Selection): Destination;
+  /** The ids of the tool calls `selection` stands for, oldest first: a call, a step execution's, or a run's (SL-SPEC-012 SEL-3). */
+  callsOf(selection: Selection): string[];
   free(): void;
 }

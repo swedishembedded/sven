@@ -184,6 +184,19 @@ impl Conversation {
         )))
     }
 
+    /// The ids of the tool calls `selection` (JSON) stands for, oldest
+    /// first, as JSON (SL-SPEC-012 SEL-3): a call, the calls of a step
+    /// execution, or those of every step of a run; none for anything else.
+    ///
+    /// # Errors
+    ///
+    /// `selection` is not a selection.
+    #[wasm_bindgen(js_name = callsOf)]
+    pub fn calls_of(&self, selection: &str) -> Result<String, JsError> {
+        let selection: Selection = parse("a selection", selection)?;
+        Ok(text(&self.0.snapshot().calls_of(&selection)))
+    }
+
     /// Where the composer's text goes for `selection` (JSON), as JSON.
     ///
     /// # Errors

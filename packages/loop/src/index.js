@@ -255,6 +255,11 @@ export class Conversation {
     );
   }
 
+  /** The ids of the tool calls `selection` stands for, oldest first: a call, a step execution's, or a run's. */
+  callsOf(selection) {
+    return json(this.#model.callsOf(JSON.stringify(selection)));
+  }
+
   /** Where the composer's text goes for `selection`. */
   resolveDestination(selection = { kind: "conversation" }) {
     return json(this.#model.resolveDestination(JSON.stringify(selection)));
