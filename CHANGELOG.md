@@ -157,6 +157,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   scrolls the box and at its end the conversation; `l` goes into it, where the `result` scope (new in `tui.keys.bind`)
   scrolls, copies and leaves it; a running tool's box follows its end until scrolled. A copy leaves the box's rules
   and scrollbar out. It replaces the "… more lines" cut of an expanded result.
+- Selection by keys (SL-SPEC-012 14.7) in the viewer, the work, attention, changes and library views: `v` and `V` (vim)
+  start one at the cursor, by characters or lines, the motions move its end and `y` copies it; in the cua profile
+  `Shift` with the arrows starts and extends one and `Ctrl+Shift+C` copies. It is the same selection as the mouse's. The
+  `select` scope is new in `tui.keys.bind`. Changed key: the viewer's half page in the cua profile moves from
+  `Shift+↑` / `Shift+↓` to `Alt+↑` / `Alt+↓`, which select now.
 
 ### Fixed
 

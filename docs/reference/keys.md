@@ -265,6 +265,14 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `v` | ✓ |  | `select_chars` | select text from the cursor |
+| `V` | ✓ |  | `select_lines` | select whole lines from the cursor |
+| `A-v` |  | ✓ | `select_chars` | select text from the cursor |
+| `A-V` |  | ✓ | `select_lines` | select whole lines from the cursor |
+| `S-<Left>` |  | ✓ | `select_left` | select a character to the left |
+| `S-<Right>` |  | ✓ | `select_right` | select a character to the right |
+| `S-<Up>` |  | ✓ | `select_up` | select to the line above |
+| `S-<Down>` |  | ✓ | `select_down` | select to the line below |
 | `<Esc>` | ✓ | ✓ | `session_picker_close` | close |
 | `A-q` |  | ✓ | `session_picker_close` | close |
 | `q` | ✓ |  | `session_picker_close` | close |
@@ -287,6 +295,14 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `v` | ✓ |  | `select_chars` | select text from the cursor |
+| `V` | ✓ |  | `select_lines` | select whole lines from the cursor |
+| `A-v` |  | ✓ | `select_chars` | select text from the cursor |
+| `A-V` |  | ✓ | `select_lines` | select whole lines from the cursor |
+| `S-<Left>` |  | ✓ | `select_left` | select a character to the left |
+| `S-<Right>` |  | ✓ | `select_right` | select a character to the right |
+| `S-<Up>` |  | ✓ | `select_up` | select to the line above |
+| `S-<Down>` |  | ✓ | `select_down` | select to the line below |
 | `q` | ✓ |  | `pager_close` | close |
 | `<Esc>` | ✓ | ✓ | `pager_close` | close |
 | `y` | ✓ |  | `pager_copy` | copy its link |
@@ -301,8 +317,8 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Up>` | ✓ | ✓ | `pager_line_up` | a line up |
 | `C-d` | ✓ |  | `pager_half_down` | half a page down |
 | `C-u` | ✓ |  | `pager_half_up` | half a page up |
-| `S-<Down>` |  | ✓ | `pager_half_down` | half a page down |
-| `S-<Up>` |  | ✓ | `pager_half_up` | half a page up |
+| `A-<Down>` |  | ✓ | `pager_half_down` | half a page down |
+| `A-<Up>` |  | ✓ | `pager_half_up` | half a page up |
 | `C-f` | ✓ |  | `pager_page_down` | a page down |
 | `<Space>` | ✓ | ✓ | `pager_page_down` | a page down |
 | `<PgDn>` | ✓ | ✓ | `pager_page_down` | a page down |
@@ -381,6 +397,14 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `v` | ✓ |  | `select_chars` | select text from the cursor |
+| `V` | ✓ |  | `select_lines` | select whole lines from the cursor |
+| `A-v` |  | ✓ | `select_chars` | select text from the cursor |
+| `A-V` |  | ✓ | `select_lines` | select whole lines from the cursor |
+| `S-<Left>` |  | ✓ | `select_left` | select a character to the left |
+| `S-<Right>` |  | ✓ | `select_right` | select a character to the right |
+| `S-<Up>` |  | ✓ | `select_up` | select to the line above |
+| `S-<Down>` |  | ✓ | `select_down` | select to the line below |
 | `<Esc>` | ✓ | ✓ | `modal_cancel` | close |
 | `q` | ✓ |  | `modal_cancel` | close |
 | `<Up>` | ✓ | ✓ | `modal_up` | the previous file |
@@ -399,6 +423,14 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `v` | ✓ |  | `select_chars` | select text from the cursor |
+| `V` | ✓ |  | `select_lines` | select whole lines from the cursor |
+| `A-v` |  | ✓ | `select_chars` | select text from the cursor |
+| `A-V` |  | ✓ | `select_lines` | select whole lines from the cursor |
+| `S-<Left>` |  | ✓ | `select_left` | select a character to the left |
+| `S-<Right>` |  | ✓ | `select_right` | select a character to the right |
+| `S-<Up>` |  | ✓ | `select_up` | select to the line above |
+| `S-<Down>` |  | ✓ | `select_down` | select to the line below |
 | `<Esc>` | ✓ | ✓ | `modal_cancel` | close |
 | `q` | ✓ |  | `modal_cancel` | close |
 | `<Up>` | ✓ | ✓ | `modal_up` | the row above |
@@ -414,6 +446,14 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `v` | ✓ |  | `select_chars` | select text from the cursor |
+| `V` | ✓ |  | `select_lines` | select whole lines from the cursor |
+| `A-v` |  | ✓ | `select_chars` | select text from the cursor |
+| `A-V` |  | ✓ | `select_lines` | select whole lines from the cursor |
+| `S-<Left>` |  | ✓ | `select_left` | select a character to the left |
+| `S-<Right>` |  | ✓ | `select_right` | select a character to the right |
+| `S-<Up>` |  | ✓ | `select_up` | select to the line above |
+| `S-<Down>` |  | ✓ | `select_down` | select to the line below |
 | `<Esc>` | ✓ | ✓ | `modal_cancel` | close |
 | `q` | ✓ |  | `modal_cancel` | close |
 | `<Up>` | ✓ | ✓ | `modal_up` | the item above |
@@ -480,3 +520,34 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `o` | ✓ |  | `open_chat_item` | open the whole result in the viewer |
 | `y` | ✓ |  | `result_copy` | copy the whole result |
 | `A-y` |  | ✓ | `result_copy` | copy the whole result |
+
+## select
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `h` | ✓ |  | `select_left` | move the end of the selection left |
+| `l` | ✓ |  | `select_right` | move the end of the selection right |
+| `k` | ✓ |  | `select_up` | move the end of the selection up |
+| `j` | ✓ |  | `select_down` | move the end of the selection down |
+| `w` | ✓ |  | `select_word_next` | the end to the next word |
+| `b` | ✓ |  | `select_word_back` | the end to the word before |
+| `0` | ✓ |  | `select_line_start` | the end to the start of its line |
+| `$` | ✓ |  | `select_line_end` | the end to the end of its line |
+| `g g` | ✓ |  | `select_top` | the end to the first line |
+| `G` | ✓ |  | `select_bottom` | the end to the last line |
+| `C-d` | ✓ |  | `select_half_down` | the end half a page down |
+| `C-u` | ✓ |  | `select_half_up` | the end half a page up |
+| `y` | ✓ |  | `select_copy` | copy the selection and end it |
+| `S-<Left>` |  | ✓ | `select_left` | move the end of the selection left |
+| `S-<Right>` |  | ✓ | `select_right` | move the end of the selection right |
+| `S-<Up>` |  | ✓ | `select_up` | move the end of the selection up |
+| `S-<Down>` |  | ✓ | `select_down` | move the end of the selection down |
+| `C-S-<Right>` |  | ✓ | `select_word_next` | the end to the next word |
+| `C-S-<Left>` |  | ✓ | `select_word_back` | the end to the word before |
+| `S-<Home>` |  | ✓ | `select_line_start` | the end to the start of its line |
+| `S-<End>` |  | ✓ | `select_line_end` | the end to the end of its line |
+| `C-S-<Home>` |  | ✓ | `select_top` | the end to the first line |
+| `C-S-<End>` |  | ✓ | `select_bottom` | the end to the last line |
+| `S-<PgDn>` |  | ✓ | `select_half_down` | the end half a page down |
+| `S-<PgUp>` |  | ✓ | `select_half_up` | the end half a page up |
+| `C-C` |  | ✓ | `select_copy` | copy the selection and end it |

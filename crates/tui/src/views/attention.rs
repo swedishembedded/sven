@@ -155,6 +155,17 @@ impl View for AttentionView {
             .map(|id| sven_interaction::actions::Selection::Attention { id })
     }
 
+    /// The selected row (VIS-1).
+    fn text_cursor(&self, _cx: &ViewContext) -> Option<(usize, crate::windows::selection::At)> {
+        Some((
+            0,
+            crate::windows::selection::At {
+                line: self.selected,
+                column: 0,
+            },
+        ))
+    }
+
     fn waits(&self, cx: &ViewContext) -> bool {
         !rows(cx).is_empty()
     }

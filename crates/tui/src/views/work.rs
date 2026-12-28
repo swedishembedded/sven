@@ -160,6 +160,17 @@ impl View for WorkView {
         }
     }
 
+    /// The selected row (VIS-1).
+    fn text_cursor(&self, _cx: &ViewContext) -> Option<(usize, crate::windows::selection::At)> {
+        Some((
+            0,
+            crate::windows::selection::At {
+                line: self.selected,
+                column: 0,
+            },
+        ))
+    }
+
     fn waits(&self, cx: &ViewContext) -> bool {
         Self::rows(cx).iter().any(|r| r.state == "needs you")
     }

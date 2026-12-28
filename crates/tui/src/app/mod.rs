@@ -62,6 +62,7 @@ pub(crate) mod result_box;
 #[cfg(test)]
 mod result_box_tests;
 pub(crate) mod run;
+pub(crate) mod select_keys;
 #[cfg(test)]
 mod selection_tests;
 pub(crate) mod session_lifecycle;

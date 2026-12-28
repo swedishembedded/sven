@@ -409,3 +409,104 @@ async fn a_selection_stays_on_its_words_and_goes_with_them() {
     app.screen_buffer(160, 45);
     assert_eq!(app.ui.selection, None, "another file's diff clears it");
 }
+
+/// VIS-1, VIS-2, VER-W21: in the vim profile `v`, motions and `y` copy the
+/// same text as the mouse selecting that range, the character under the
+/// cursor held; `V` copies whole lines; `Esc` ends it.
+#[tokio::test]
+async fn keys_select_the_same_text_as_the_mouse_in_the_vim_profile() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let mut app = with_document(&["first line of the document", "second line", "third line"]).await;
+    let area = viewer_content(&app);
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        area.x,
+        area.y,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Drag(MouseButton::Left),
+        area.x + 4,
+        area.y + 1,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        area.x + 4,
+        area.y + 1,
+    )
+    .await;
+    let by_mouse = app.clipboard_log.last().cloned().expect("the mouse copied");
+    app.ui.selection = None;
+
+    let press = |c: char| Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    for c in ['v', 'j', 'l', 'l', 'l', 'y'] {
+        app.handle_term_event(press(c)).await;
+    }
+    assert_eq!(app.clipboard_log.last(), Some(&by_mouse), "the same text");
+    assert!(app.ui.selection.is_none_or(|s| !s.by_keys), "y ends it");
+
+    for c in ['V', 'j', 'y'] {
+        app.handle_term_event(press(c)).await;
+    }
+    assert_eq!(
+        app.clipboard_log.last(),
+        Some(&osc52_sequence(
+            "first line of the document\nsecond line",
+            false
+        )),
+        "whole lines"
+    );
+    app.handle_term_event(press('v')).await;
+    app.handle_term_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
+        .await;
+    assert!(app.ui.selection.is_none(), "Esc ends it");
+}
+
+/// VIS-1, VIS-2, VER-W21: in the cua profile `Shift` with the arrows
+/// selects and `Ctrl+Shift+C` copies the same text as the mouse.
+#[tokio::test]
+async fn shift_and_the_arrows_select_the_same_text_in_the_cua_profile() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let mut app = with_document(&["first line of the document", "second line", "third line"]).await;
+    app.keymap = crate::keymap::Keymap::of(crate::keymap::Profile::Cua);
+    let area = viewer_content(&app);
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        area.x,
+        area.y,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Drag(MouseButton::Left),
+        area.x + 3,
+        area.y + 1,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        area.x + 3,
+        area.y + 1,
+    )
+    .await;
+    let by_mouse = app.clipboard_log.last().cloned().expect("the mouse copied");
+    app.ui.selection = None;
+
+    let shift = |code| Event::Key(KeyEvent::new(code, KeyModifiers::SHIFT));
+    app.handle_term_event(shift(KeyCode::Down)).await;
+    for _ in 0..3 {
+        app.handle_term_event(shift(KeyCode::Right)).await;
+    }
+    app.handle_term_event(Event::Key(KeyEvent::new(
+        KeyCode::Char('C'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    )))
+    .await;
+    assert_eq!(app.clipboard_log.last(), Some(&by_mouse), "the same text");
+}

@@ -83,6 +83,13 @@ pub(crate) struct Selection {
     /// positions is no longer that, its words are gone and it is cleared
     /// (SLC-4). None while it is dragged.
     pub words: Option<u64>,
+    /// Made by keys (VIS-1): the keys of the `select` scope move its end.
+    pub by_keys: bool,
+    /// Its end is a cursor on a character the selection holds, as vim's
+    /// visual selection does; otherwise it ends before the cursor.
+    pub inclusive: bool,
+    /// By whole lines (`V`).
+    pub lines: bool,
 }
 
 impl Selection {
@@ -95,10 +102,26 @@ impl Selection {
         }
     }
 
+    /// The text it selects in `area`, from the first position to the one
+    /// after the last: by lines, whole lines; by keys, with the character
+    /// under the cursor (VIS-2: the same text as the same range selected by
+    /// the mouse).
+    pub(crate) fn span(&self, area: &TextArea) -> (At, At) {
+        let (mut start, mut end) = self.ordered();
+        let width = |line: usize| area.lines.get(line).map_or(0, |l| display_width(l));
+        if self.lines {
+            start.column = 0;
+            end.column = width(end.line);
+        } else if self.inclusive {
+            end.column = (end.column + 1).min(width(end.line));
+        }
+        (start, end)
+    }
+
     /// Whether it still selects its words in `area`: its positions are in
     /// the text and the text there is the text it selected (SLC-4).
     pub(crate) fn holds(&self, area: &TextArea) -> bool {
-        let (start, end) = self.ordered();
+        let (start, end) = self.span(area);
         end.line < area.lines.len()
             && self
                 .words

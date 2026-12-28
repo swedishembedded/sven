@@ -79,7 +79,7 @@ impl App {
             self.ui.selection.filter(|s| s.pane == id).and_then(|s| {
                 let areas = self.text_areas_of(id);
                 let area = areas.get(s.area)?;
-                let (start, end) = s.ordered();
+                let (start, end) = s.span(area);
                 Some(crate::windows::selection::text(&area.lines, start, end))
             })
         };

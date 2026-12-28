@@ -274,6 +274,17 @@ impl View for ChangesView {
         ]
     }
 
+    /// The selected file's row (VIS-1).
+    fn text_cursor(&self, _cx: &ViewContext) -> Option<(usize, crate::windows::selection::At)> {
+        Some((
+            0,
+            crate::windows::selection::At {
+                line: self.state.selected,
+                column: 0,
+            },
+        ))
+    }
+
     fn scroll_text(&mut self, index: usize, lines: i32) {
         // The list follows its selection; only the diff scrolls.
         if index == 1 {

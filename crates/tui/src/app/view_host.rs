@@ -541,7 +541,7 @@ impl App {
                     .unwrap_or_default();
                 match areas.get(selection.area) {
                     Some(text_area) if selection.holds(text_area) => {
-                        let (start, end) = selection.ordered();
+                        let (start, end) = selection.span(text_area);
                         crate::windows::selection::highlight(buf, text_area, start, end);
                     }
                     // Its words are gone: so is it (SLC-4).
@@ -573,7 +573,12 @@ impl App {
         let scopes = if self.ui.resizing {
             vec![crate::keymap::Scope::Resize]
         } else {
-            self.with_pane(id, |v, cx| v.scopes(cx)).unwrap_or_default()
+            let mut scopes = self.with_pane(id, |v, cx| v.scopes(cx)).unwrap_or_default();
+            // A selection made by keys takes its keys first (VIS-1).
+            if self.ui.selection.is_some_and(|s| s.pane == id && s.by_keys) {
+                scopes.insert(0, crate::keymap::Scope::Select);
+            }
+            scopes
         };
         let Some(action) = self.keymap.press_in(
             &scopes,
@@ -583,6 +588,9 @@ impl App {
             return false;
         };
         if self.window_command(&action).await {
+            return false;
+        }
+        if self.select_key(id, &action).await {
             return false;
         }
         match self.with_pane(id, |v, cx| v.act(&action, cx)) {
@@ -686,6 +694,9 @@ impl App {
                     end,
                     dragging: true,
                     words: None,
+                    by_keys: false,
+                    inclusive: false,
+                    lines: false,
                 });
             }
         }
@@ -804,7 +815,7 @@ impl App {
             self.ui.selection = None;
             return false;
         };
-        let (start, end) = selection.ordered();
+        let (start, end) = selection.span(area);
         let text = crate::windows::selection::text(&area.lines, start, end);
         selection.words = Some(crate::windows::selection::digest(&text));
         self.ui.selection = Some(selection);

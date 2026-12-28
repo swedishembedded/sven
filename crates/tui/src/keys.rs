@@ -120,6 +120,23 @@ pub enum Action {
     ResultBottom,
     ResultLeave,
     ResultCopy,
+    /// Selection by keys (SL-SPEC-012 VIS-1): start one by characters or
+    /// by lines at the cursor, move its end, copy it and end it.
+    SelectChars,
+    SelectLines,
+    SelectLeft,
+    SelectRight,
+    SelectUp,
+    SelectDown,
+    SelectWordNext,
+    SelectWordBack,
+    SelectLineStart,
+    SelectLineEnd,
+    SelectTop,
+    SelectBottom,
+    SelectHalfDown,
+    SelectHalfUp,
+    SelectCopy,
     /// The wheel over the box on line `abs_line` of the chat (TBX-2).
     ResultWheel {
         abs_line: usize,

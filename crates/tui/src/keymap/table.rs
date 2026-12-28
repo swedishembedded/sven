@@ -14,7 +14,7 @@ use crate::keys::Action;
 use Only::{Both, Cua, Vim};
 use Scope::{
     Attention, Changes, Chat, Completion, Confirm, Edit, Global, Input, Menu, Pager, Palette,
-    Picker, PickerText, Question, QuestionText, Queue, Resize, Result, Search, Work,
+    Picker, PickerText, Question, QuestionText, Queue, Resize, Result, Search, Select, Work,
 };
 
 macro_rules! rows {
@@ -166,6 +166,76 @@ pub const ROWS: &[Row] = rows! {
     Chat "h" CollapseChatItem Vim "collapse; out of a run";
     Chat "<Right>" ExpandChatItem Both "expand; into an expanded run or a result's box";
 
+    // Selection by keys starts in the views that show text (VIS-1).
+    Work "v" SelectChars Vim "select text from the cursor";
+    Work "V" SelectLines Vim "select whole lines from the cursor";
+    Work "A-v" SelectChars Cua "select text from the cursor";
+    Work "A-V" SelectLines Cua "select whole lines from the cursor";
+    Work "S-<Left>" SelectLeft Cua "select a character to the left";
+    Work "S-<Right>" SelectRight Cua "select a character to the right";
+    Work "S-<Up>" SelectUp Cua "select to the line above";
+    Work "S-<Down>" SelectDown Cua "select to the line below";
+    Changes "v" SelectChars Vim "select text from the cursor";
+    Changes "V" SelectLines Vim "select whole lines from the cursor";
+    Changes "A-v" SelectChars Cua "select text from the cursor";
+    Changes "A-V" SelectLines Cua "select whole lines from the cursor";
+    Changes "S-<Left>" SelectLeft Cua "select a character to the left";
+    Changes "S-<Right>" SelectRight Cua "select a character to the right";
+    Changes "S-<Up>" SelectUp Cua "select to the line above";
+    Changes "S-<Down>" SelectDown Cua "select to the line below";
+    Attention "v" SelectChars Vim "select text from the cursor";
+    Attention "V" SelectLines Vim "select whole lines from the cursor";
+    Attention "A-v" SelectChars Cua "select text from the cursor";
+    Attention "A-V" SelectLines Cua "select whole lines from the cursor";
+    Attention "S-<Left>" SelectLeft Cua "select a character to the left";
+    Attention "S-<Right>" SelectRight Cua "select a character to the right";
+    Attention "S-<Up>" SelectUp Cua "select to the line above";
+    Attention "S-<Down>" SelectDown Cua "select to the line below";
+    Picker "v" SelectChars Vim "select text from the cursor";
+    Picker "V" SelectLines Vim "select whole lines from the cursor";
+    Picker "A-v" SelectChars Cua "select text from the cursor";
+    Picker "A-V" SelectLines Cua "select whole lines from the cursor";
+    Picker "S-<Left>" SelectLeft Cua "select a character to the left";
+    Picker "S-<Right>" SelectRight Cua "select a character to the right";
+    Picker "S-<Up>" SelectUp Cua "select to the line above";
+    Picker "S-<Down>" SelectDown Cua "select to the line below";
+    Pager "v" SelectChars Vim "select text from the cursor";
+    Pager "V" SelectLines Vim "select whole lines from the cursor";
+    Pager "A-v" SelectChars Cua "select text from the cursor";
+    Pager "A-V" SelectLines Cua "select whole lines from the cursor";
+    Pager "S-<Left>" SelectLeft Cua "select a character to the left";
+    Pager "S-<Right>" SelectRight Cua "select a character to the right";
+    Pager "S-<Up>" SelectUp Cua "select to the line above";
+    Pager "S-<Down>" SelectDown Cua "select to the line below";
+
+    // A selection made by keys (SL-SPEC-012 VIS-1), before the view's scope.
+    Select "h" SelectLeft Vim "move the end of the selection left";
+    Select "l" SelectRight Vim "move the end of the selection right";
+    Select "k" SelectUp Vim "move the end of the selection up";
+    Select "j" SelectDown Vim "move the end of the selection down";
+    Select "w" SelectWordNext Vim "the end to the next word";
+    Select "b" SelectWordBack Vim "the end to the word before";
+    Select "0" SelectLineStart Vim "the end to the start of its line";
+    Select "$" SelectLineEnd Vim "the end to the end of its line";
+    Select "g g" SelectTop Vim "the end to the first line";
+    Select "G" SelectBottom Vim "the end to the last line";
+    Select "C-d" SelectHalfDown Vim "the end half a page down";
+    Select "C-u" SelectHalfUp Vim "the end half a page up";
+    Select "y" SelectCopy Vim "copy the selection and end it";
+    Select "S-<Left>" SelectLeft Cua "move the end of the selection left";
+    Select "S-<Right>" SelectRight Cua "move the end of the selection right";
+    Select "S-<Up>" SelectUp Cua "move the end of the selection up";
+    Select "S-<Down>" SelectDown Cua "move the end of the selection down";
+    Select "C-S-<Right>" SelectWordNext Cua "the end to the next word";
+    Select "C-S-<Left>" SelectWordBack Cua "the end to the word before";
+    Select "S-<Home>" SelectLineStart Cua "the end to the start of its line";
+    Select "S-<End>" SelectLineEnd Cua "the end to the end of its line";
+    Select "C-S-<Home>" SelectTop Cua "the end to the first line";
+    Select "C-S-<End>" SelectBottom Cua "the end to the last line";
+    Select "S-<PgDn>" SelectHalfDown Cua "the end half a page down";
+    Select "S-<PgUp>" SelectHalfUp Cua "the end half a page up";
+    Select "C-C" SelectCopy Cua "copy the selection and end it";
+
     // A box of a long tool result (SL-SPEC-012 TBX-3).
     Result "j" ResultDown Vim "scroll the result a line down";
     Result "<Down>" ResultDown Both "scroll the result a line down";
@@ -312,8 +382,8 @@ pub const ROWS: &[Row] = rows! {
     Pager "<Up>" PagerLineUp Both "a line up";
     Pager "C-d" PagerHalfDown Vim "half a page down";
     Pager "C-u" PagerHalfUp Vim "half a page up";
-    Pager "S-<Down>" PagerHalfDown Cua "half a page down";
-    Pager "S-<Up>" PagerHalfUp Cua "half a page up";
+    Pager "A-<Down>" PagerHalfDown Cua "half a page down";
+    Pager "A-<Up>" PagerHalfUp Cua "half a page up";
     Pager "C-f" PagerPageDown Vim "a page down";
     Pager "<Space>" PagerPageDown Both "a page down";
     Pager "<PgDn>" PagerPageDown Both "a page down";

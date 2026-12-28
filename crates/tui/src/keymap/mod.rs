@@ -107,10 +107,13 @@ pub enum Scope {
     Menu,
     /// A box of a long tool result in the chat (SL-SPEC-012 TBX-3).
     Result,
+    /// A selection made by keys (SL-SPEC-012 VIS-1), in force before the
+    /// scope of the view it is in.
+    Select,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 20] = [
+    pub const ALL: [Scope; 21] = [
         Scope::Global,
         Scope::Input,
         Scope::Completion,
@@ -131,6 +134,7 @@ impl Scope {
         Scope::Resize,
         Scope::Menu,
         Scope::Result,
+        Scope::Select,
     ];
 
     /// The scope as configuration and the reference name it.
@@ -157,13 +161,14 @@ impl Scope {
             Self::Resize => "resize",
             Self::Menu => "menu",
             Self::Result => "result",
+            Self::Select => "select",
         }
     }
 
     /// This scope in force alone, as a float's or a full-screen view's is.
     #[must_use]
     pub fn alone(self) -> &'static [Scope] {
-        static EVERY: [Scope; 20] = Scope::ALL;
+        static EVERY: [Scope; 21] = Scope::ALL;
         let at = EVERY
             .iter()
             .position(|s| *s == self)
@@ -238,11 +243,16 @@ impl KeyContext {
                 }
             }
         }
-        // A pane's view takes a key in its scope and then the global one.
+        // A pane's view takes a key in its scope and then the global one;
+        // with a selection made by keys, the `select` scope first.
         for scope in PANE_SCOPES {
-            let scopes = vec![*scope, Scope::Global];
-            if !found.contains(&scopes) {
-                found.push(scopes);
+            for scopes in [
+                vec![*scope, Scope::Global],
+                vec![Scope::Select, *scope, Scope::Global],
+            ] {
+                if !found.contains(&scopes) {
+                    found.push(scopes);
+                }
             }
         }
         found
@@ -546,6 +556,14 @@ impl Keymap {
                     let shadow = same
                         && a.scope != b.scope
                         && (a.scope == Scope::Completion || b.scope == Scope::Completion);
+                    // A selection made by keys takes its keys, and the
+                    // sequences that begin with them, over the view's while
+                    // it lasts (SL-SPEC-012 VIS-1).
+                    let selecting = a.scope != b.scope
+                        && (a.scope == Scope::Select || b.scope == Scope::Select);
+                    if selecting {
+                        continue;
+                    }
                     if (same && !shadow && a.action != b.action) || prefix {
                         found.push(format!(
                             "{} `{}` ({}) and {} `{}` ({}) conflict",

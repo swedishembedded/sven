@@ -248,6 +248,14 @@ inside tmux; one larger than 100 000 bytes is not sent, and the toast says so.
 To use your terminal's own selection instead, hold `Shift` while you drag
 (most terminals keep that for themselves).
 
+The keyboard selects too. In the vim profile `v` starts a selection at the
+view's cursor and `V` one of whole lines; `h` `j` `k` `l`, `w` `b`, `0` `$`,
+`g g` `G` and `Ctrl+D` `Ctrl+U` move its end, the pane scrolling with it; `y`
+copies it and `Esc` ends it. In the cua profile `Shift` with an arrow starts and
+extends one, `Shift+Home` / `Shift+End` go to the ends of the line, and
+`Ctrl+Shift+C` copies. A selection by keys gives the same text as the same
+range selected with the mouse.
+
 ---
 
 ### Tools in the chat

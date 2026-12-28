@@ -350,6 +350,13 @@ pub(crate) trait View: Send {
         Vec::new()
     }
 
+    /// Where a selection by keys starts (VIS-1): a text area and a position
+    /// in its text at the view's cursor. Default: none, the start of the
+    /// first line the first area shows.
+    fn text_cursor(&self, _cx: &ViewContext) -> Option<(usize, crate::windows::selection::At)> {
+        None
+    }
+
     /// Scrolls the text area `index` by `lines` (down when positive), for a
     /// selection held at its edge (SLC-2).
     fn scroll_text(&mut self, _index: usize, _lines: i32) {}
