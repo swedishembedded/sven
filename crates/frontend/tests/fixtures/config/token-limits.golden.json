@@ -134,7 +134,7 @@
     },
     "skills": {
       "builtin": true,
-      "disclosure": "deferred",
+      "disclosure": "full",
       "served_reuse_secs": 300
     },
     "subagents": {
