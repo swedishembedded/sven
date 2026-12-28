@@ -2,16 +2,16 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 //! A conversation's history, replayed to a client that loads it: read from
-//! the server's shared document (what the server's own interface shows),
-//! told as ACP updates, and handed whole to a client that renders sven's
-//! messages itself.
+//! the server's journal (`sven_remote::journal_follow`, the record every
+//! surface shows), told as ACP updates, and handed whole to a client that
+//! renders sven's messages itself.
 
 use agent_client_protocol::{
     ContentBlock, ContentChunk, SessionNotification, SessionUpdate, ToolCall, ToolCallStatus,
 };
 use serde_json::Value;
+use sven_remote::journal_follow::{Follower, ShownMessage};
 use sven_remote::HostLink;
-use sven_session_sync::{ConversationDoc, DocMessage};
 use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
 
@@ -27,15 +27,19 @@ pub(crate) async fn replay(
     session: Uuid,
     to_client: &UnboundedSender<ToClient>,
 ) -> anyhow::Result<()> {
-    let doc = ConversationDoc::new();
-    let update = link.server().sync_conversation(session, &[]).await?;
-    doc.apply(&update)?;
-    let messages = doc.messages();
+    let mut follower = Follower::new(session);
+    follower.catch_up(link.server()).await?;
+    let messages = follower.shown();
     // A client that draws sven's messages itself gets them whole, as the
-    // server's interface does.
+    // server's interface does: each with its id, role, state and parts (and
+    // an author, which the journal does not name per message).
+    let whole: Vec<Value> = messages
+        .iter()
+        .map(|m| serde_json::json!({ "id": m.id, "role": m.role, "author": "", "state": m.state, "parts": m.parts }))
+        .collect();
     let _ = to_client.send(ToClient::Ext(ext(
         HISTORY_METHOD,
-        &serde_json::json!({ "sessionId": session, "messages": messages }),
+        &serde_json::json!({ "sessionId": session, "messages": whole }),
     )));
     for message in &messages {
         for update in updates_of(message) {
@@ -49,7 +53,7 @@ pub(crate) async fn replay(
 }
 
 /// The ACP updates that tell `message`.
-pub(crate) fn updates_of(message: &DocMessage) -> Vec<SessionUpdate> {
+pub(crate) fn updates_of(message: &ShownMessage) -> Vec<SessionUpdate> {
     let Ok(Value::Array(parts)) = serde_json::from_str::<Value>(&message.parts) else {
         return Vec::new();
     };
@@ -75,7 +79,11 @@ pub(crate) fn updates_of(message: &DocMessage) -> Vec<SessionUpdate> {
                     let name = field("name").unwrap_or("tool");
                     let mut call = ToolCall::new(id.to_string(), name.to_string())
                         .status(ToolCallStatus::Completed);
-                    if let Some(args) = part.get("args").or_else(|| part.get("input")) {
+                    if let Some(args) = part
+                        .get("arguments")
+                        .or_else(|| part.get("args"))
+                        .or_else(|| part.get("input"))
+                    {
                         call = call.raw_input(args.clone());
                     }
                     Some(SessionUpdate::ToolCall(call))
@@ -90,11 +98,10 @@ pub(crate) fn updates_of(message: &DocMessage) -> Vec<SessionUpdate> {
 mod tests {
     use super::*;
 
-    fn message(role: &str, parts: Value) -> DocMessage {
-        DocMessage {
+    fn message(role: &str, parts: Value) -> ShownMessage {
+        ShownMessage {
             id: "m".into(),
             role: role.into(),
-            author: "a".into(),
             state: "complete".into(),
             parts: parts.to_string(),
         }
@@ -130,7 +137,7 @@ mod tests {
     #[test]
     fn parts_that_are_not_json_tell_nothing() {
         assert!(updates_of(&message("user", Value::Null)).is_empty());
-        let broken = DocMessage {
+        let broken = ShownMessage {
             parts: "not json".into(),
             ..message("user", Value::Null)
         };

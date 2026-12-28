@@ -37,6 +37,7 @@ pub mod container;
 pub mod device;
 pub mod export;
 pub mod host;
+pub mod journal_follow;
 pub mod login;
 pub mod presence;
 pub mod printable;

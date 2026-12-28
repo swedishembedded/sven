@@ -127,3 +127,87 @@ impl RemoteClient {
         Ok(Some(bytes.to_vec()))
     }
 }
+
+/// One event of a conversation's journal stream.
+#[derive(Debug, Clone, PartialEq)]
+pub enum JournalEvent {
+    /// An entry, in order of its number.
+    Entry(sven_journal::RawEntry),
+    /// A piece of an answer being written, as its host placed it.
+    Frame(sven_interaction::Frame),
+}
+
+/// The most one event of the journal stream may hold.
+const MAX_JOURNAL_EVENT_BYTES: usize = 8 * 1024 * 1024;
+
+/// How long the journal stream may stay silent: the server pings it.
+const JOURNAL_STREAM_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// An event's data as an entry, a frame, or nothing to take (a ping, the
+/// facts that wait for the host).
+fn journal_event(data: &str) -> anyhow::Result<Option<JournalEvent>> {
+    let value: serde_json::Value =
+        serde_json::from_str(data).map_err(|e| anyhow::anyhow!("the journal stream: {e}"))?;
+    if value.get("seq").is_some() && value.get("body").is_some() {
+        return Ok(Some(JournalEvent::Entry(serde_json::from_value(value)?)));
+    }
+    if value.get("event").is_some() {
+        return Ok(Some(JournalEvent::Frame(serde_json::from_value(value)?)));
+    }
+    Ok(None)
+}
+
+impl RemoteClient {
+    /// The person's conversation `conversation` as it is written: its
+    /// entries after `after`, then each new one and each piece of an answer
+    /// being written, until the stream ends or falls silent.
+    ///
+    /// # Errors
+    ///
+    /// The conversation is not the person's, the key is refused, or the
+    /// server cannot be asked.
+    pub async fn person_journal_stream(
+        &self,
+        conversation: Uuid,
+        after: u64,
+    ) -> anyhow::Result<impl futures::Stream<Item = anyhow::Result<JournalEvent>> + Send + 'static>
+    {
+        use futures::StreamExt as _;
+        let response = self
+            .http
+            .get(self.url(&format!("{}/stream", person_journal_endpoint(conversation))))
+            .query(&[("after", after.to_string())])
+            .bearer_auth(&self.token)
+            .header("accept", "text/event-stream")
+            .timeout(std::time::Duration::from_secs(24 * 3600))
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            return Err(refusal_error(
+                response,
+                Subject::Conversation(conversation),
+                "the journal stream",
+            )
+            .await);
+        }
+        let mut decoder = sven_http::sse::Events::new(MAX_JOURNAL_EVENT_BYTES);
+        Ok(super::environment::idle_bounded(
+            response.bytes_stream(),
+            JOURNAL_STREAM_IDLE,
+            "the journal stream",
+        )
+        .flat_map(move |chunk| {
+            let parsed: Vec<anyhow::Result<JournalEvent>> = match chunk {
+                Err(e) => vec![Err(anyhow::anyhow!("the journal stream broke: {e}"))],
+                Ok(bytes) => match decoder.push(&bytes) {
+                    Err(e) => vec![Err(anyhow::anyhow!("the journal stream: {e}"))],
+                    Ok(datas) => datas
+                        .iter()
+                        .filter_map(|d| journal_event(d).transpose())
+                        .collect(),
+                },
+            };
+            futures::stream::iter(parsed)
+        }))
+    }
+}

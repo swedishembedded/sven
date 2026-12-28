@@ -82,12 +82,11 @@
 //!    how the server knows it is alive (a host silent for 45 s counts as
 //!    gone), and `working` names the sessions mid-turn, whose answers are
 //!    still coming.
-//! 6. **Conversations.** `GET {control_url}/conversations/{id}/doc?sv=S`
-//!    answers, as bytes, the update (`sven-session-sync`'s v1 encoding) that
-//!    brings a replica whose state vector is `S` (base64url, empty for an
-//!    empty replica) up to the server's copy of the conversation's shared
-//!    document. Only a conversation that runs on this host is found
-//!    ([`conversation_doc_endpoint`]).
+//! 6. **Conversations.** What a conversation says is read from its journal:
+//!    `GET {control_url}/person/conversations/{id}/journal?after=N`, its
+//!    stored payloads, and the stream of its entries and live frames
+//!    (`.../journal/stream`), for the person's own client
+//!    ([`person_journal_endpoint`]).
 //! 7. **Attached terminals.** `POST {control_url}/conversations/{id}/messages`
 //!    with `{"text": ...}` adds a message to a conversation that runs on
 //!    this host, exactly as one sent from the server's own interface: the
@@ -660,13 +659,6 @@ pub fn conversation_file_complete_endpoint(id: Uuid, file_id: &str) -> String {
 #[must_use]
 pub fn conversation_artifact_endpoint(id: Uuid, version: &str) -> String {
     format!("conversations/{id}/artifacts/{version}")
-}
-
-/// The endpoint, relative to `control_url`, of conversation `id`'s shared
-/// document.
-#[must_use]
-pub fn conversation_doc_endpoint(id: Uuid) -> String {
-    format!("conversations/{id}/doc")
 }
 
 /// The conversation `id`'s diagnostic report on the server (capability

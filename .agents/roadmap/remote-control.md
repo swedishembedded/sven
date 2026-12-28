@@ -15,9 +15,12 @@ fails closed); durable sessions reopened after a restart without re-running a
 cut-off call (`sven_remote::sessions`); approvals through the server
 (`sven_remote::approvals`, denied after ten minutes); `sven rc attach [--tui]`
 writing through the server's authorized path; browser sessions as wasm with
-page tools (`make test/wasm`, `make test/wasm/browser`); the shared
-conversation document (`sven-session-sync`, yrs) with the server as the one
-writer, read by `sven rc show [--follow]`.
+page tools (`make test/wasm`, `make test/wasm/browser`); a conversation of
+the server read from its journal (`sven_remote::journal_follow`: entries,
+stored payloads and live frames folded by the interaction model) by `sven rc
+show [--follow]`, `sven rc attach [--tui]`, the terminal's library and the
+host front's history. The shared conversation document (`sven-session-sync`)
+is removed.
 
 ## Not started (outside this release)
 

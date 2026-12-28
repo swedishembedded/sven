@@ -404,3 +404,45 @@ fn stored_content_is_read_back_by_its_digest() {
     );
     assert!(sven_journal::read_payload(dir.path(), CONVERSATION, "../journal.jsonl").is_err());
 }
+
+/// A reader that shows the words puts back the text of the stored contents
+/// it can read; one it cannot read stays stored.
+#[test]
+fn stored_contents_are_put_back_as_text_where_they_can_be_read() {
+    use sven_journal::{Body, Content, Role};
+    let mut body = Body::ToolResult {
+        call_id: "c1".into(),
+        tool: "shell".into(),
+        is_error: false,
+        output: Content::Stored {
+            digest: "a".repeat(64),
+            bytes: 5,
+        },
+        shown: Some(Content::Stored {
+            digest: "b".repeat(64),
+            bytes: 9,
+        }),
+        images: Vec::new(),
+        artifacts: Vec::new(),
+        cut: None,
+        file: None,
+        failure: None,
+        entities: Vec::new(),
+    };
+    body.inline_stored(|digest, _| digest.starts_with('a').then(|| "hello".to_string()));
+    let Body::ToolResult { output, shown, .. } = &body else {
+        unreachable!()
+    };
+    assert_eq!(
+        output,
+        &Content::Inline {
+            text: "hello".into()
+        }
+    );
+    assert!(
+        matches!(shown, Some(Content::Stored { .. })),
+        "not read: still stored"
+    );
+    let mut message = Body::message(Role::User, "hi");
+    message.inline_stored(|_, _| panic!("nothing stored to read"));
+}

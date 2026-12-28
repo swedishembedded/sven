@@ -229,28 +229,31 @@ impl RemoteClient {
         }
         let mut decoder = sven_http::sse::Events::new(MAX_COMMAND_EVENT_BYTES);
         Ok(
-            idle_bounded(response.bytes_stream(), limits.idle).flat_map(move |chunk| {
-                let parsed: Vec<anyhow::Result<CommandEnvelope>> = match chunk {
-                    Err(e) => vec![Err(anyhow::anyhow!("the command stream broke: {e}"))],
-                    Ok(bytes) => match decoder.push(&bytes) {
-                        Err(e) => vec![Err(anyhow::anyhow!("the command stream: {e}"))],
-                        Ok(payloads) => payloads
-                            .into_iter()
-                            .map(|data| decode_command(&data))
-                            .collect(),
-                    },
-                };
-                futures::stream::iter(parsed)
-            }),
+            idle_bounded(response.bytes_stream(), limits.idle, "the command stream").flat_map(
+                move |chunk| {
+                    let parsed: Vec<anyhow::Result<CommandEnvelope>> = match chunk {
+                        Err(e) => vec![Err(anyhow::anyhow!("the command stream broke: {e}"))],
+                        Ok(bytes) => match decoder.push(&bytes) {
+                            Err(e) => vec![Err(anyhow::anyhow!("the command stream: {e}"))],
+                            Ok(payloads) => payloads
+                                .into_iter()
+                                .map(|data| decode_command(&data))
+                                .collect(),
+                        },
+                    };
+                    futures::stream::iter(parsed)
+                },
+            ),
         )
     }
 }
 
 /// `chunks`, ended by an error once `idle` passes without one: any chunk,
 /// a keepalive comment included, proves the connection is alive.
-fn idle_bounded<B: Send + 'static>(
+pub(super) fn idle_bounded<B: Send + 'static>(
     chunks: impl Stream<Item = reqwest::Result<B>> + Send + 'static,
     idle: Duration,
+    what: &'static str,
 ) -> impl Stream<Item = anyhow::Result<B>> + Send + 'static {
     futures::stream::unfold(Some(Box::pin(chunks)), move |chunks| async move {
         let mut chunks = chunks?;
@@ -259,7 +262,7 @@ fn idle_bounded<B: Send + 'static>(
             Ok(None) => None,
             Err(_) => Some((
                 Err(anyhow::anyhow!(
-                    "the command stream was silent for {} s",
+                    "{what} was silent for {} s",
                     idle.as_secs_f32()
                 )),
                 None,

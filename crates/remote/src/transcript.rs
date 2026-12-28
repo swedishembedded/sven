@@ -1,23 +1,24 @@
 // Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! A conversation the server keeps, read in a terminal: this host's replica
-//! of its shared document, and what changed in it since the last look.
+//! A conversation the server keeps, read in a terminal: its journal as far
+//! as it was read (`journal_follow`), and what changed in it since the last
+//! look.
 //!
-//! `sven rc show <conversation>` syncs a [`ConversationDoc`] from the server
-//! and prints each message once it is finished; `--follow` keeps syncing, so
-//! what is written anywhere else - a browser, another terminal - appears
-//! here. The replica only reads: what a person adds goes through the server.
+//! `sven rc show <conversation>` reads the journal from the server and prints
+//! each message once it is finished; `--follow` keeps reading, so what is
+//! written anywhere else - a browser, another terminal - appears here. It
+//! only reads: what a person adds goes through the server.
 
 use std::collections::HashMap;
 use std::time::Duration;
 
-use sven_session_sync::{ConversationDoc, DocMessage};
 use uuid::Uuid;
 
 use crate::client::RemoteClient;
+use crate::journal_follow::{Follower, ShownMessage};
 
-/// How often `--follow` asks the server for what changed. A sync with
+/// How often `--follow` asks the server for what changed. A read with
 /// nothing new is a few bytes each way.
 pub const FOLLOW_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -63,7 +64,7 @@ impl Transcript {
     /// The lines `messages` add to what was shown: each message once it is
     /// finished, and a note when one starts being written. A message is
     /// shown again only if it changes state again.
-    pub fn changes(&mut self, messages: &[DocMessage]) -> Vec<Line> {
+    pub fn changes(&mut self, messages: &[ShownMessage]) -> Vec<Line> {
         let mut lines = Vec::new();
         for message in messages {
             if self.shown.get(&message.id) == Some(&message.state) {
@@ -113,11 +114,10 @@ pub fn text_of(parts: &str) -> String {
         .join(" ")
 }
 
-/// One conversation being read: this host's replica of its document, and
+/// One conversation being read: its journal as far as it was read, and
 /// what of it has been shown.
 pub struct Reader {
-    conversation: Uuid,
-    replica: ConversationDoc,
+    follower: Follower,
     transcript: Transcript,
 }
 
@@ -125,52 +125,34 @@ impl Reader {
     #[must_use]
     pub fn new(conversation: Uuid) -> Self {
         Self {
-            conversation,
-            replica: ConversationDoc::new(),
+            follower: Follower::new(conversation),
             transcript: Transcript::default(),
         }
     }
 
-    /// Syncs the replica from the server and returns what is new to show.
+    /// Reads the journal from the server and returns what is new to show.
     ///
     /// # Errors
     ///
-    /// The server refuses or cannot be asked, or answers what is not an
-    /// update.
+    /// The server refuses or cannot be asked, or its journal has a hole.
     pub async fn read(&mut self, client: &RemoteClient) -> anyhow::Result<Vec<Line>> {
-        let messages = self.sync(client).await?;
-        Ok(self.transcript.changes(&messages))
-    }
-
-    /// The model the conversation answers with, as last synced.
-    #[must_use]
-    pub fn model(&self) -> Option<String> {
-        self.replica.meta("model").filter(|model| !model.is_empty())
-    }
-
-    /// Syncs the replica from the server and returns the whole conversation.
-    ///
-    /// # Errors
-    ///
-    /// As [`Reader::read`].
-    pub async fn sync(&mut self, client: &RemoteClient) -> anyhow::Result<Vec<DocMessage>> {
-        let update = client
-            .sync_conversation(self.conversation, &self.replica.state_vector())
-            .await?;
-        self.replica.apply(&update)?;
-        Ok(self.replica.messages())
+        self.follower.catch_up(client).await?;
+        Ok(self.transcript.changes(&self.follower.shown()))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use sven_journal::{Body, Role};
 
-    fn message(id: &str, role: &str, state: &str, parts: serde_json::Value) -> DocMessage {
-        DocMessage {
+    use super::*;
+    use crate::client::ConversationNotFound;
+    use crate::journal_follow::over_http::{serve, Journal};
+
+    fn message(id: &str, role: &str, state: &str, parts: serde_json::Value) -> ShownMessage {
+        ShownMessage {
             id: id.into(),
             role: role.into(),
-            author: "a".into(),
             state: state.into(),
             parts: parts.to_string(),
         }
@@ -194,17 +176,14 @@ mod tests {
                     failed: false,
                     text: "list files".into()
                 },
-                Line::Answering,
+                Line::Answering
             ]
         );
         let done = message(
             "m2",
             "assistant",
             "complete",
-            serde_json::json!([
-                {"type": "tool_call", "name": "list_dir", "arguments": {}},
-                {"type": "text", "text": "README.md"}
-            ]),
+            serde_json::json!([{"type": "tool_call", "name": "list_dir", "arguments": {}}, {"type": "text", "text": "README.md"}]),
         );
         assert_eq!(
             transcript.changes(&[ask.clone(), done.clone()]),
@@ -235,198 +214,35 @@ mod tests {
         );
         assert_eq!(text_of("not json"), "not json");
     }
-}
-
-#[cfg(test)]
-pub(crate) mod over_http {
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use base64::Engine as _;
-    use sven_session_sync::{ConversationDoc, DocMessage};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-    use uuid::Uuid;
-
-    use super::{Line, Reader};
-    use crate::client::{ConversationNotFound, RemoteClient};
-
-    /// A server that keeps `server` as conversation `id`'s document for the
-    /// token `k`, answering each sync with what the asker's state vector
-    /// lacks, and 404 for anything else. Serves `requests` requests.
-    pub(crate) async fn serve(
-        id: Uuid,
-        server: std::sync::Arc<ConversationDoc>,
-        requests: usize,
-    ) -> String {
-        serve_recording(id, server, requests).await.0
-    }
-
-    /// The file id the fake server gives the one file uploaded to it.
-    pub(crate) const UPLOADED: &str = "00000000-0000-4000-8000-000000000001";
-
-    /// [`serve`], also taking what a client sends, each request as
-    /// `"<method> <path> <body>"`, in order: decisions on the conversation's
-    /// waiting tool calls (`204`), messages (`202`), and a file's upload as
-    /// the server declares it (`201`, naming [`UPLOADED`]), puts it in its
-    /// store (which refuses a request carrying the machine's key), and
-    /// completes it.
-    pub(crate) async fn serve_recording(
-        id: Uuid,
-        server: std::sync::Arc<ConversationDoc>,
-        requests: usize,
-    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
-        let decisions = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let recorded = std::sync::Arc::clone(&decisions);
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            for _ in 0..requests {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = vec![0u8; 8192];
-                let mut read = socket.read(&mut request).await.unwrap();
-                // The body may follow the head in a later packet.
-                loop {
-                    let text = String::from_utf8_lossy(&request[..read]).to_string();
-                    let Some((head, body)) = text.split_once("\r\n\r\n") else {
-                        break;
-                    };
-                    let length = head
-                        .lines()
-                        .find_map(|line| {
-                            line.to_ascii_lowercase()
-                                .strip_prefix("content-length: ")
-                                .and_then(|n| n.trim().parse::<usize>().ok())
-                        })
-                        .unwrap_or(0);
-                    if body.len() >= length {
-                        break;
-                    }
-                    read += socket.read(&mut request[read..]).await.unwrap();
-                }
-                let request = String::from_utf8_lossy(&request[..read]).to_string();
-                let target = request
-                    .split_whitespace()
-                    .nth(1)
-                    .unwrap_or_default()
-                    .to_string();
-                let authorized = request
-                    .to_ascii_lowercase()
-                    .contains("authorization: bearer k\r\n");
-                let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-                let method = request.split_whitespace().next().unwrap_or_default();
-                let body = request
-                    .split_once("\r\n\r\n")
-                    .map(|(_, b)| b)
-                    .unwrap_or_default();
-                let conversation = format!("/api/workspace/conversations/{id}");
-                let record = || {
-                    recorded
-                        .lock()
-                        .unwrap()
-                        .push(format!("{method} {path} {body}"));
-                };
-                let json = |status: &str, body: String| {
-                    format!(
-                        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                    .into_bytes()
-                };
-                let response = if path == "/store/upload" {
-                    if request.to_ascii_lowercase().contains("authorization:") {
-                        b"HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec()
-                    } else {
-                        record();
-                        b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-                            .to_vec()
-                    }
-                } else if authorized && method == "POST" && path == format!("{conversation}/files")
-                {
-                    record();
-                    json(
-                        "201 Created",
-                        serde_json::json!({
-                            "file": {"uri": format!("mcp-file://files/{UPLOADED}")},
-                            "upload": {
-                                "method": "PUT",
-                                "url": format!("http://{address}/store/upload"),
-                                "headers": {"content-type": "image/png"},
-                            },
-                        })
-                        .to_string(),
-                    )
-                } else if authorized
-                    && method == "POST"
-                    && path == format!("{conversation}/files/{UPLOADED}/complete")
-                {
-                    record();
-                    json("200 OK", "{\"file\":{}}".into())
-                } else if authorized
-                    && method == "POST"
-                    && path == format!("{conversation}/messages")
-                {
-                    record();
-                    json("202 Accepted", "{\"message_id\":\"m\"}".into())
-                } else if authorized && path == format!("/api/workspace/conversations/{id}/doc") {
-                    let sv = query.strip_prefix("sv=").unwrap_or_default();
-                    let body = server.diff(&URL_SAFE_NO_PAD.decode(sv).unwrap()).unwrap();
-                    let mut head = format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                        body.len()
-                    )
-                    .into_bytes();
-                    head.extend(body);
-                    head
-                } else if authorized
-                    && path == format!("/api/workspace/conversations/{id}/approvals")
-                {
-                    record();
-                    b"HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n".to_vec()
-                } else {
-                    b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-                        .to_vec()
-                };
-                socket.write_all(&response).await.unwrap();
-            }
-        });
-        (format!("http://{address}/api/workspace"), decisions)
-    }
-
-    fn message(id: &str, role: &str, state: &str, text: &str) -> DocMessage {
-        DocMessage {
-            id: id.into(),
-            role: role.into(),
-            author: "a".into(),
-            state: state.into(),
-            parts: serde_json::json!([{"type": "text", "text": text}]).to_string(),
-        }
-    }
 
     #[tokio::test]
-    async fn a_reader_follows_the_servers_document_and_shows_each_change_once() {
+    async fn a_reader_follows_the_servers_journal_and_shows_each_change_once() {
         let id = Uuid::new_v4();
-        let server = std::sync::Arc::new(ConversationDoc::with_client_id(1));
-        server.add_message(&message("m1", "user", "complete", "list files"));
-        server.add_message(&message("m2", "assistant", "streaming", ""));
-        let control = serve(id, std::sync::Arc::clone(&server), 3).await;
+        let journal = Journal::default();
+        journal.add(id, Some("a1"), Body::message(Role::User, "list files"));
+        let (control, _) = serve(id, journal.clone()).await;
         let client = RemoteClient::new(&control, "k").unwrap();
         let mut reader = Reader::new(id);
-
         assert_eq!(
             reader.read(&client).await.unwrap(),
-            vec![
-                Line::Message {
-                    role: "user".into(),
-                    failed: false,
-                    text: "list files".into()
-                },
-                Line::Answering,
-            ]
+            vec![Line::Message {
+                role: "user".into(),
+                failed: false,
+                text: "list files".into()
+            }]
         );
-        assert!(reader.read(&client).await.unwrap().is_empty());
-        server.update_message(
-            "m2",
-            "complete",
-            &serde_json::json!([{"type": "text", "text": "README.md"}]).to_string(),
+        assert!(
+            reader.read(&client).await.unwrap().is_empty(),
+            "nothing new"
+        );
+        journal.add(id, Some("a1"), Body::message(Role::Assistant, "README.md"));
+        journal.add(
+            id,
+            Some("a1"),
+            Body::TurnEnded {
+                stopped: false,
+                partial: None,
+            },
         );
         assert_eq!(
             reader.read(&client).await.unwrap(),
@@ -439,9 +255,8 @@ pub(crate) mod over_http {
     }
 
     #[tokio::test]
-    async fn a_conversation_that_does_not_run_here_is_not_found() {
-        let id = Uuid::new_v4();
-        let control = serve(id, std::sync::Arc::new(ConversationDoc::new()), 1).await;
+    async fn a_conversation_that_is_not_the_persons_is_not_found() {
+        let (control, _) = serve(Uuid::new_v4(), Journal::default()).await;
         let client = RemoteClient::new(&control, "k").unwrap();
         let error = Reader::new(Uuid::new_v4()).read(&client).await.unwrap_err();
         assert!(
@@ -464,6 +279,5 @@ pub(crate) mod over_http {
             !shown.contains('\u{1b}') && !shown.contains('\u{7}'),
             "{shown:?}"
         );
-        assert!(shown.contains("done") && shown.contains("\nnext"));
     }
 }

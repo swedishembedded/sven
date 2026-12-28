@@ -277,7 +277,7 @@ test/wasm:
 	CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
 		$(RUSTUP_RUN) $(CARGO) test $(CARGO_FLAGS) -p sven-executors --test portable_session --target wasm32-unknown-unknown --target-dir $(or $(CARGO_TARGET_DIR),target)/wasm
 	$(MAKE) --no-print-directory build/wasm
-	SVEN_WASM_PKG=target/wasm-pkg/node node --test crates/wasm/tests/session.mjs crates/wasm/tests/conversation-doc.mjs
+	SVEN_WASM_PKG=target/wasm-pkg/node node --test crates/wasm/tests/session.mjs
 
 ## test/loop - the npm package's tests in Node (packages/loop/test): the
 ##   WebAssembly functions, two yjs documents converging through the binding
@@ -586,7 +586,7 @@ check/features:
 ##   a browser (an OS thread, a socket, OS randomness) fails here, not later,
 ##   and so does any warning. Needs `rustup target add wasm32-unknown-unknown`.
 ##   Its own target dir: the wasm build must not invalidate the native one.
-WASM_PACKAGES = sven-rt sven-session-sync sven-loop-doc sven-plan-model sven-loop-wasm sven-vocab sven-hsm sven-machines sven-control sven-kernel sven-model sven-model-drivers sven-turn sven-decision sven-executors sven-wasm
+WASM_PACKAGES = sven-rt sven-loop-doc sven-plan-model sven-loop-wasm sven-vocab sven-hsm sven-machines sven-control sven-kernel sven-model sven-model-drivers sven-turn sven-decision sven-executors sven-wasm
 WASM_PACKAGE_ARGS = $(foreach p,$(WASM_PACKAGES),-p $(p))
 check/wasm:
 	@if ! $(RUSTUP_RUN) rustc --print sysroot | xargs -I{} test -d {}/lib/rustlib/wasm32-unknown-unknown; then \

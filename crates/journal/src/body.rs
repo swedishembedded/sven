@@ -696,6 +696,19 @@ impl Body {
         digests
     }
 
+    /// Puts back the text of each stored content `read` gives (by digest
+    /// and size), for a reader that shows the words: a content it does not
+    /// give stays stored.
+    pub fn inline_stored(&mut self, mut read: impl FnMut(&str, u64) -> Option<String>) {
+        for content in self.contents_mut() {
+            if let Content::Stored { digest, bytes } = content {
+                if let Some(text) = read(digest, *bytes) {
+                    *content = Content::Inline { text };
+                }
+            }
+        }
+    }
+
     /// Every content the body carries, for the store to move long text out
     /// (attachments are [`Self::attachments_mut`]).
     pub(crate) fn contents_mut(&mut self) -> Vec<&mut Content> {

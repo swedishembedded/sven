@@ -93,21 +93,3 @@ const session = new SvenSession(JSON.stringify({
   result the model sees. A thrown error or rejected promise is a failed call,
   which the model is told about; the turn goes on.
 - Tools without a handler are refused when the session starts.
-
-## The shared conversation document
-
-`ConversationDoc` is one replica of a conversation's shared document, the
-same implementation (`sven-session-sync`) sven uses natively: replicas add
-messages while apart, exchange `diff(stateVector)` updates in any order and
-any number of times, and reach the same messages in the same order.
-
-```js
-const mine = new ConversationDoc();
-mine.addMessage(JSON.stringify({ id, role: "user", author, state: "complete", parts }));
-const update = mine.diff(theirs.stateVector()); // what they lack
-theirs.apply(update);
-JSON.parse(theirs.messages());
-```
-
-Merging is not authorizing: whoever relays updates decides which changes a
-replica was allowed to make.

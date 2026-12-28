@@ -36,6 +36,7 @@ pub use errors::{
 pub use export::ExportUnavailable;
 pub use journal::{JournalRead, JournalUnavailable, PayloadNotTaken};
 pub use manage::{ConversationFile, MAX_FILE_BYTES};
+pub use person::JournalEvent;
 pub use upload::UploadSource;
 pub use versions::{PublishedVersion, VersionedFile, VersionsUnavailable};
 

@@ -11,6 +11,16 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- **remote**: a conversation of the server is read from its journal (`sven_remote::journal_follow`): the person's
+  journal stream of entries and live frames, stored texts read back, folded by the interaction model. `sven rc attach
+  [--tui]`, `sven rc show`, the terminal's library and the host front's history (`_sven/history`) read it
+  (SL-SPEC-004 DOC-1). `RemoteClient::person_journal_stream`; `Body::inline_stored` in the journal.
+
+### Removed
+
+- **BREAKING**: the shared conversation document: the crate `sven-session-sync`, sven-wasm's `ConversationDoc` and
+  `RemoteClient::sync_conversation` (SL-SPEC-004 REL-4). A server that keeps no document is read through its journal.
+
 - The terminal's attachment picker lists what the signed-in server offers for what is typed (knowledge, files,
   conversations: the server's `choices` at the `attach_url` its discovery document names), asked again for each
   character, the newest answer only shown; signed out, it says what a sign-in adds. A chosen item is a pill;

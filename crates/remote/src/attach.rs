@@ -40,7 +40,6 @@ use std::time::Duration;
 use serde_json::Value;
 use sven_frontend::agent::AgentRequest;
 use sven_machines::AgentEvent;
-use sven_session_sync::DocMessage;
 use sven_tools_agent::{Question, QuestionRequest};
 use sven_vocab::goal::{Goal, GoalCommand, GoalUpdate};
 use sven_vocab::ToolCall;
@@ -48,7 +47,7 @@ use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 use crate::client::RemoteClient;
-use crate::transcript::Reader;
+use crate::journal_follow::{Follower, ShownMessage};
 
 /// How often the attached UI asks the server for what changed: often enough
 /// that an answer reads as streaming.
@@ -126,7 +125,7 @@ impl EventTranslator {
     }
 
     /// The events `messages` add to what was shown.
-    pub fn events(&mut self, messages: &[DocMessage]) -> Vec<AgentEvent> {
+    pub fn events(&mut self, messages: &[ShownMessage]) -> Vec<AgentEvent> {
         let mut events = Vec::new();
         for message in messages {
             let Ok(Value::Array(parts)) = serde_json::from_str::<Value>(&message.parts) else {
@@ -326,51 +325,47 @@ pub async fn remote_agent_task(
     events: mpsc::Sender<AgentEvent>,
     questions: mpsc::Sender<QuestionRequest>,
 ) {
-    let mut reader = Reader::new(conversation);
+    let mut follower = Follower::new(conversation);
     let mut translator = EventTranslator::default();
     // One question per waiting call; aborting it withdraws it from the UI.
     let mut asking: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
+    // The journal stream while it is open; a tick opens it again after it
+    // ended or failed, from the last entry taken.
+    let mut stream: Option<JournalStream> = None;
     let mut tick = tokio::time::interval(ATTACH_INTERVAL);
     let mut failing: Option<String> = None;
     let mut model: Option<String> = None;
     loop {
         let mut out = Vec::new();
+        let mut changed = false;
         tokio::select! {
-            _ = tick.tick() => match reader.sync(&client).await {
-                Ok(messages) => {
-                    failing = None;
-                    // The status bar shows the model the conversation answers
-                    // with, not this machine's default.
-                    if let Some(now) = reader.model().filter(|now| model.as_ref() != Some(now)) {
-                        out.push(AgentEvent::ModelChanged(now.clone()));
-                        model = Some(now);
+            _ = tick.tick(), if stream.is_none() => {
+                let opened = async {
+                    follower.catch_up(&client).await?;
+                    client.person_journal_stream(conversation, follower.after()).await
+                };
+                match opened.await {
+                    Ok(opened) => {
+                        failing = None;
+                        stream = Some(Box::pin(opened));
+                        changed = true;
                     }
-                    out.extend(translator.events(&messages));
-                    let approvals = translator.take_approvals();
-                    for call_id in approvals.settled {
-                        if let Some(question) = asking.remove(&call_id) {
-                            question.abort();
-                        }
-                    }
-                    for waiting in approvals.asked {
-                        let call_id = waiting.call_id.clone();
-                        let question = tokio::spawn(ask(
-                            client.clone(),
-                            conversation,
-                            waiting,
-                            questions.clone(),
-                            events.clone(),
-                        ));
-                        asking.insert(call_id, question);
-                    }
+                    Err(e) => note_failure(&mut failing, &mut out, &e),
                 }
-                Err(e) => {
-                    let message = format!("{e:#}");
-                    if failing.as_deref() != Some(message.as_str()) {
-                        out.push(AgentEvent::Warning(format!("cannot reach the conversation: {message}")));
-                        failing = Some(message);
+            }
+            item = next_event(&mut stream) => match item {
+                Some(Ok(event)) => match follower.take(&client, event).await {
+                    Ok(()) => changed = true,
+                    Err(e) => {
+                        note_failure(&mut failing, &mut out, &e);
+                        stream = None;
                     }
+                },
+                Some(Err(e)) => {
+                    note_failure(&mut failing, &mut out, &e);
+                    stream = None;
                 }
+                None => stream = None,
             },
             request = requests.recv() => match request {
                 None => return,
@@ -395,11 +390,65 @@ pub async fn remote_agent_task(
                 Some(_) => {}
             },
         }
+        if changed {
+            // The status bar shows the model the conversation answers with,
+            // not this machine's default.
+            let now = follower.snapshot().settings.model.clone();
+            if let Some(now) = now.filter(|now| model.as_ref() != Some(now)) {
+                out.push(AgentEvent::ModelChanged(now.clone()));
+                model = Some(now);
+            }
+            out.extend(translator.events(&follower.shown()));
+            let approvals = translator.take_approvals();
+            for call_id in approvals.settled {
+                if let Some(question) = asking.remove(&call_id) {
+                    question.abort();
+                }
+            }
+            for waiting in approvals.asked {
+                let call_id = waiting.call_id.clone();
+                let question = tokio::spawn(ask(
+                    client.clone(),
+                    conversation,
+                    waiting,
+                    questions.clone(),
+                    events.clone(),
+                ));
+                asking.insert(call_id, question);
+            }
+        }
         for event in out {
             if events.send(event).await.is_err() {
                 return;
             }
         }
+    }
+}
+
+/// The journal stream of the attached conversation.
+type JournalStream = std::pin::Pin<
+    Box<dyn futures::Stream<Item = anyhow::Result<crate::client::JournalEvent>> + Send>,
+>;
+
+/// The next event of `stream`, or never while none is open.
+async fn next_event(
+    stream: &mut Option<JournalStream>,
+) -> Option<anyhow::Result<crate::client::JournalEvent>> {
+    use futures::StreamExt as _;
+    match stream {
+        Some(stream) => stream.next().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Says once that the conversation cannot be reached, until it can again.
+fn note_failure(failing: &mut Option<String>, out: &mut Vec<AgentEvent>, error: &anyhow::Error) {
+    let message = format!("{error:#}");
+    if failing.as_deref() != Some(message.as_str()) {
+        out.push(AgentEvent::Warning(format!(
+            "cannot reach the conversation: {message}"
+        )));
+        *failing = Some(message);
     }
 }
 
@@ -456,11 +505,10 @@ mod tests {
     use super::*;
     use sven_vocab::goal::TurnBudget;
 
-    fn message(id: &str, role: &str, state: &str, parts: Value) -> DocMessage {
-        DocMessage {
+    fn message(id: &str, role: &str, state: &str, parts: Value) -> ShownMessage {
+        ShownMessage {
             id: id.into(),
             role: role.into(),
-            author: "a".into(),
             state: state.into(),
             parts: parts.to_string(),
         }
@@ -582,24 +630,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_task_turns_the_servers_document_into_the_uis_events() {
-        use sven_session_sync::ConversationDoc;
+    async fn the_task_turns_the_servers_journal_into_the_uis_events() {
+        use sven_journal::{Body, Role};
         let id = Uuid::new_v4();
-        let server = std::sync::Arc::new(ConversationDoc::with_client_id(1));
-        server.add_message(&message(
-            "m1",
-            "user",
-            "complete",
-            serde_json::json!([{"type": "text", "text": "hi"}]),
-        ));
-        server.add_message(&message(
-            "m2",
-            "assistant",
-            "complete",
-            serde_json::json!([{"type": "text", "text": "Hello."}]),
-        ));
-        server.set_meta("model", "some/model");
-        let control = crate::transcript::over_http::serve(id, server, 8).await;
+        let journal = crate::journal_follow::over_http::Journal::default();
+        journal.add(
+            id,
+            None,
+            Body::SettingsChanged {
+                model: Some("some/model".into()),
+                mode: None,
+                by: None,
+            },
+        );
+        journal.add(id, Some("a1"), Body::message(Role::User, "hi"));
+        journal.add(id, Some("a1"), Body::message(Role::Assistant, "Hello."));
+        journal.add(
+            id,
+            Some("a1"),
+            Body::TurnEnded {
+                stopped: false,
+                partial: None,
+            },
+        );
+        let (control, _) = crate::journal_follow::over_http::serve(id, journal).await;
         let client = RemoteClient::new(&control, "k").unwrap();
         let (_requests, requests_rx) = mpsc::channel(4);
         let (events_tx, mut events) = mpsc::channel(16);
@@ -675,18 +729,28 @@ mod tests {
 
     #[tokio::test]
     async fn a_waiting_call_is_asked_in_the_ui_and_the_answer_reaches_the_server() {
-        use sven_session_sync::ConversationDoc;
+        use sven_journal::{Body, Content};
         let id = Uuid::new_v4();
-        let server = std::sync::Arc::new(ConversationDoc::with_client_id(1));
-        server.add_message(&message(
-            "m1",
-            "assistant",
-            "streaming",
-            serde_json::json!([{"type": "approval", "callId": "c1", "name": "shell",
-                                "arguments": {"command": "make deploy"}, "status": "pending"}]),
-        ));
-        let (control, decisions) =
-            crate::transcript::over_http::serve_recording(id, server, 64).await;
+        let journal = crate::journal_follow::over_http::Journal::default();
+        journal.add(
+            id,
+            Some("a1"),
+            Body::ToolCall {
+                call_id: "c1".into(),
+                tool: "shell".into(),
+                arguments: Content::text("{\"command\":\"make deploy\"}"),
+            },
+        );
+        journal.add(
+            id,
+            Some("a1"),
+            Body::ApprovalAsked {
+                call_id: "c1".into(),
+                tool: "shell".into(),
+                capability: "execute_shell".into(),
+            },
+        );
+        let (control, decisions) = crate::journal_follow::over_http::serve(id, journal).await;
         let client = RemoteClient::new(&control, "k").unwrap();
         let (_requests, requests_rx) = mpsc::channel(4);
         let (events_tx, _events) = mpsc::channel(64);
@@ -739,13 +803,15 @@ mod tests {
     #[tokio::test]
     async fn a_pasted_picture_is_uploaded_and_sent_with_the_message() {
         use sha2::Digest as _;
-        use sven_session_sync::ConversationDoc;
         let id = Uuid::new_v4();
         let dir = tempfile::tempdir().unwrap();
         let picture = dir.path().join("shot.png");
         std::fs::write(&picture, b"PNGDATA").unwrap();
-        let server = std::sync::Arc::new(ConversationDoc::with_client_id(1));
-        let (control, sent) = crate::transcript::over_http::serve_recording(id, server, 64).await;
+        let (control, sent) = crate::journal_follow::over_http::serve(
+            id,
+            crate::journal_follow::over_http::Journal::default(),
+        )
+        .await;
         let client = RemoteClient::new(&control, "k").unwrap();
         let (requests, requests_rx) = mpsc::channel(4);
         let (events_tx, _events) = mpsc::channel(64);
@@ -779,7 +845,7 @@ mod tests {
         task.abort();
         let sent = sent.lock().unwrap().clone();
         let conversation = format!("/api/workspace/conversations/{id}");
-        let uploaded = crate::transcript::over_http::UPLOADED;
+        let uploaded = crate::journal_follow::over_http::UPLOADED;
         assert_eq!(sent.len(), 4, "{sent:#?}");
         let declared: Value = serde_json::from_str(
             sent[0]

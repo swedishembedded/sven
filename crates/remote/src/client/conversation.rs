@@ -1,16 +1,14 @@
 // Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
-//! The calls a host makes for one conversation: its shared document, the
-//! files and messages a person adds to it, the approvals they decide, and
-//! the events the host uploads.
+//! The calls a host makes for one conversation: the files and messages a
+//! person adds to it, the approvals they decide, and the events the host
+//! uploads. What it says is read from its journal (`journal_follow`).
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine as _;
 use sven_control::remote::{
-    conversation_approvals_endpoint, conversation_doc_endpoint,
-    conversation_file_complete_endpoint, conversation_file_endpoint, conversation_files_endpoint,
-    conversation_messages_endpoint, EventBatch, SentMessage,
+    conversation_approvals_endpoint, conversation_file_complete_endpoint,
+    conversation_file_endpoint, conversation_files_endpoint, conversation_messages_endpoint,
+    EventBatch, SentMessage,
 };
 use uuid::Uuid;
 
@@ -19,37 +17,6 @@ use super::upload::{complete_timeout, upload_timeout, UploadSource};
 use super::{RemoteClient, REQUEST_TIMEOUT};
 
 impl RemoteClient {
-    /// The update that brings a replica of conversation `id`'s shared
-    /// document, whose state vector is `state_vector`, up to the server's.
-    ///
-    /// # Errors
-    ///
-    /// The token is refused, the conversation is not one that runs on this
-    /// host ([`super::ConversationNotFound`]), or the server cannot be asked.
-    pub async fn sync_conversation(
-        &self,
-        id: Uuid,
-        state_vector: &[u8],
-    ) -> anyhow::Result<Vec<u8>> {
-        let response = self
-            .http
-            .get(self.url(&conversation_doc_endpoint(id)))
-            .query(&[("sv", URL_SAFE_NO_PAD.encode(state_vector))])
-            .bearer_auth(&self.token)
-            .timeout(REQUEST_TIMEOUT)
-            .send()
-            .await?;
-        if !response.status().is_success() {
-            return Err(refusal_error(
-                response,
-                Subject::Conversation(id),
-                "the conversation's document",
-            )
-            .await);
-        }
-        Ok(response.bytes().await?.to_vec())
-    }
-
     /// Uploads `source` to conversation `id`'s files; its id. The bytes go
     /// straight to the store the server names, which is sent no key, and are
     /// streamed from the file `source` opened. A file declared and then not

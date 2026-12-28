@@ -20,7 +20,6 @@ sven-machines      = { path = "../machines" }
 sven-model         = { path = "../model" }
 sven-model-drivers = { path = "../model-drivers" }
 sven-rt            = { path = "../rt" }
-sven-session-sync  = { path = "../session-sync" }
 sven-tool-registry = { path = "../tool-registry" }
 sven-tool-api      = { path = "../tool-api" }
 sven-vocab         = { path = "../vocab" }
