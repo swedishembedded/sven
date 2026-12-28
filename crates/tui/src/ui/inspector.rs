@@ -414,7 +414,7 @@ mod tests {
         let mut pager = crate::pager::PagerOverlay::with_title(lines, InspectorKind::Mcp.title());
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
-            .draw(|f| pager.render(f, &[], 0, "", None, false))
+            .draw(|f| pager.render(f.area(), f.buffer_mut(), &[], 0, "", None, false))
             .unwrap();
         let buf = terminal.backend().buffer();
         (0..height)

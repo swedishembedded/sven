@@ -18,13 +18,6 @@ use sven_interaction::actions::Availability;
 use crate::theme::{BAR_AGENT, BAR_ERROR, BAR_USER, SE_YELLOW, TEXT, TEXT_DIM};
 use crate::width_utils::truncate_to_width_exact;
 
-/// The view while it is open: only the selection; the rows are read from
-/// the model at each frame, so the tree is always current.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct WorkState {
-    pub selected: usize,
-}
-
 /// One row as a tree view draws it.
 #[derive(Debug, Clone)]
 pub(crate) struct ViewRow {

@@ -5,25 +5,20 @@
 // Swedish Embedded AB implements review of what coding agents change for its
 // clients. If your team needs expertise in reviewable agent work then you can
 // procure our services by sending an email to info@swedishembedded.com.
-//! The changes view (SL-SPEC-004 TUI-20 to TUI-22): the files the
-//! conversation changed (`sven_interaction::changed_files`), each with the
-//! lines added and removed and its diff by hunk, read from the workspace's
-//! git. The person opens a file in their editor at the hunk, comments (a
-//! message naming the file and lines, which steers a running answer), and
-//! marks a file reviewed, which the journal records. The view never pushes,
-//! merges or commits.
+//! What the changes view (`views/changes.rs`, SL-SPEC-004 TUI-20 to
+//! TUI-22) reads from the workspace, off the drawing task: each changed
+//! file's lines added and removed and its diff by hunk, from the
+//! workspace's git, and the digest of the version a person reviewed. The
+//! person's editor runs here too. Nothing here pushes, merges or commits.
 
 use std::path::Path;
 use std::process::Command;
 
 use sha2::{Digest, Sha256};
-use sven_frontend::agent::AgentRequest;
 
-use super::App;
-use crate::keys::Action;
-use crate::ui::FocusPane;
-
-pub(crate) use crate::ui::changes_view::{ChangesState, FileDiff, Hunk};
+#[cfg(test)]
+pub(crate) use crate::ui::changes_view::ChangesState;
+pub(crate) use crate::ui::changes_view::{FileDiff, Hunk};
 
 /// `@@ -a,b +c,d @@` → (c, d).
 fn new_range(header: &str) -> Option<(usize, usize)> {
@@ -102,7 +97,7 @@ pub(crate) fn diff_of(root: &Path, path: &str) -> Result<String, String> {
 }
 
 /// The SHA-256 of the file's bytes, lowercase hex, when it can be read.
-fn sha256_of(root: &Path, path: &str) -> Option<String> {
+pub(crate) fn sha256_of(root: &Path, path: &str) -> Option<String> {
     let bytes = std::fs::read(root.join(path)).ok()?;
     Some(
         Sha256::digest(bytes)
@@ -112,9 +107,10 @@ fn sha256_of(root: &Path, path: &str) -> Option<String> {
     )
 }
 
-/// The files of `snapshot`'s conversation with their diffs under `root`.
-pub(crate) fn load(snapshot: &sven_interaction::Snapshot, root: &Path) -> Vec<FileDiff> {
-    sven_interaction::changed_files(snapshot)
+/// The changed `files` with their diffs under `root`. It runs `git`: call
+/// it off the drawing task.
+pub(crate) fn load(files: Vec<sven_interaction::ChangedFile>, root: &Path) -> Vec<FileDiff> {
+    files
         .into_iter()
         .map(|f| {
             let path = f
@@ -177,134 +173,6 @@ pub(crate) fn run_editor(path: &Path, line: usize) -> std::io::Result<()> {
         Ok(s) if s.success() => Ok(()),
         Ok(s) => Err(std::io::Error::other(format!("the editor exited with {s}"))),
         Err(e) => Err(e),
-    }
-}
-
-impl App {
-    pub(crate) fn open_changes(&mut self) {
-        self.open_changes_in(std::env::current_dir().unwrap_or_default());
-    }
-
-    /// The view of the files changed under `root`, the working directory.
-    pub(crate) fn open_changes_in(&mut self, root: std::path::PathBuf) {
-        let files = self
-            .active_snapshot()
-            .map(|s| load(s, &root))
-            .unwrap_or_default();
-        self.ui.changes = Some(ChangesState {
-            files,
-            root,
-            ..ChangesState::default()
-        });
-    }
-
-    /// The view's keys, from the key map, for its bottom line.
-    pub(crate) fn changes_hint(&self) -> String {
-        use crate::keymap::Scope;
-        [
-            (Action::ChangesNextHunk, "next hunk"),
-            (Action::ChangesComment, "comment"),
-            (Action::ChangesMarkReviewed, "reviewed"),
-            (Action::ChangesOpenInEditor, "editor"),
-            (Action::ModalCancel, "close"),
-        ]
-        .iter()
-        .filter_map(|(a, what)| {
-            self.keymap
-                .keys_for(Scope::Changes, a)
-                .map(|k| format!("{k} {what}"))
-        })
-        .collect::<Vec<_>>()
-        .join("  ")
-    }
-
-    /// A key map action while the view is open.
-    pub(crate) async fn changes_action(&mut self, action: Action) {
-        let Some(state) = self.ui.changes.as_mut() else {
-            return;
-        };
-        let hunks = state.file().map_or(0, |f| f.hunks.len());
-        match action {
-            Action::ModalCancel => self.ui.changes = None,
-            Action::ModalUp | Action::ModalDown => {
-                state.selected = if action == Action::ModalUp {
-                    state.selected.saturating_sub(1)
-                } else {
-                    (state.selected + 1).min(state.files.len().saturating_sub(1))
-                };
-                state.hunk = 0;
-                state.scroll = 0;
-            }
-            Action::ChangesNextHunk if state.hunk + 1 < hunks => {
-                state.hunk += 1;
-                state.scroll = state.hunk_offset();
-            }
-            Action::ChangesPrevHunk => {
-                state.hunk = state.hunk.saturating_sub(1);
-                state.scroll = state.hunk_offset();
-            }
-            Action::PagerPageDown => state.scroll += 10,
-            Action::PagerPageUp => state.scroll = state.scroll.saturating_sub(10),
-            Action::ChangesComment => self.comment_on_hunk(),
-            Action::ChangesMarkReviewed => self.mark_reviewed().await,
-            Action::ChangesOpenInEditor => {
-                if let Some(file) = state.file() {
-                    let line = state.current_hunk().map_or(1, |h| h.start.max(1));
-                    self.pending_editor = Some((state.root.join(&file.path), line));
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// Comment: the input box gets a message that names the file and the
-    /// lines of the hunk, for the person to finish and send. Sent while the
-    /// agent works, it steers the running answer.
-    fn comment_on_hunk(&mut self) {
-        let Some(state) = self.ui.changes.take() else {
-            return;
-        };
-        let Some(file) = state.file() else {
-            return;
-        };
-        let at = match state.current_hunk() {
-            Some(h) if h.len > 1 => {
-                format!("{} lines {}-{}", file.path, h.start, h.start + h.len - 1)
-            }
-            Some(h) => format!("{} line {}", file.path, h.start),
-            None => file.path.clone(),
-        };
-        self.input.buffer = format!("About {at}: ");
-        self.input.cursor = self.input.buffer.len();
-        self.ui.focus = FocusPane::Input;
-    }
-
-    /// Mark the selected file reviewed: the journal records it with the
-    /// version seen, and the view and the model show it at once.
-    async fn mark_reviewed(&mut self) {
-        let Some(state) = self.ui.changes.as_mut() else {
-            return;
-        };
-        let Some(file) = state.files.get_mut(state.selected) else {
-            return;
-        };
-        let path = file.path.clone();
-        let sha256 = sha256_of(&state.root, &path);
-        file.reviewed = true;
-        let active = self.sessions.active_id.clone();
-        if let Some(model) = self.models.get_mut(&active) {
-            model.reviewed(&path);
-        }
-        let Some(tx) = self.agent.tx.clone() else {
-            return;
-        };
-        if tx
-            .send(AgentRequest::MarkReviewed { path, sha256 })
-            .await
-            .is_err()
-        {
-            self.agent.notice = Some("warning: the agent session has stopped".into());
-        }
     }
 }
 
@@ -376,6 +244,9 @@ mod tests {
     /// it reviewed asks the session to record it in the journal.
     #[tokio::test]
     async fn the_view_comments_on_a_hunk_and_marks_a_file_reviewed() {
+        use crate::app::App;
+        use crate::keys::Action;
+        use sven_frontend::agent::AgentRequest;
         use sven_machines::AgentEvent;
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -409,15 +280,27 @@ mod tests {
         )
         .await;
 
-        app.open_changes_in(root.to_path_buf());
-        let state = app.ui.changes.as_ref().unwrap();
-        assert_eq!(state.files.len(), 1, "{:?}", state.files);
-        assert_eq!((state.files[0].added, state.files[0].removed), (1, 1));
+        app.workdir = root.to_path_buf();
+        app.dispatch_action(Action::OpenChanges).await;
+        app.settle_background().await;
+        let files = |app: &mut App| {
+            let mut view = app.ui.view.take().expect("the changes view shows");
+            let title = app.with_view(view.as_mut(), |v, cx| v.title(cx));
+            app.ui.view = Some(view);
+            title.state
+        };
+        assert_eq!(
+            files(&mut app),
+            "1 file",
+            "the diff is read off the drawing task"
+        );
+        let screen = app.screen_text(100, 20);
+        assert!(screen.contains("+1 -1"), "{screen}");
 
-        app.changes_action(Action::ChangesMarkReviewed).await;
-        assert!(app.ui.changes.as_ref().unwrap().files[0].reviewed);
-        match rx.try_recv() {
-            Ok(AgentRequest::MarkReviewed { path, sha256 }) => {
+        app.view_action(Action::ChangesMarkReviewed).await;
+        app.settle_background().await;
+        match rx.recv().await {
+            Some(AgentRequest::MarkReviewed { path, sha256 }) => {
                 assert_eq!(path, "a.txt");
                 assert_eq!(sha256.map(|s| s.len()), Some(64));
             }
@@ -426,9 +309,9 @@ mod tests {
         let snapshot = app.active_snapshot().unwrap();
         assert!(sven_interaction::changed_files(snapshot)[0].reviewed);
 
-        app.changes_action(Action::ChangesComment).await;
+        app.view_action(Action::ChangesComment).await;
         assert!(
-            app.ui.changes.is_none(),
+            app.ui.view.is_none(),
             "a comment is written in the input box"
         );
         assert_eq!(app.input.buffer, "About a.txt lines 1-3: ");

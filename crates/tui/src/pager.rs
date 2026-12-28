@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 use ratatui::{
+    buffer::Buffer,
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
-    Frame,
+    widgets::{Clear, Paragraph, Widget},
 };
 
 use crate::keys::Action;
@@ -151,20 +151,21 @@ impl PagerOverlay {
         PagerAction::Handled
     }
 
-    /// Render the pager overlay over the entire terminal area.
+    /// Draws the pager into `area` and nowhere else.
     ///
-    /// `search_matches` and `search_current` come from the app's `SearchState`.
-    /// `search_query` is used to highlight matching text in the current match line.
+    /// `search_matches` and `search_current` come from the viewer's own
+    /// `SearchState`; `search_query` highlights the text of the current match.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
-        frame: &mut Frame,
+        area: Rect,
+        buf: &mut Buffer,
         search_matches: &[usize],
         search_current: usize,
         search_query: &str,
         search_regex: Option<&regex::Regex>,
         ascii: bool,
     ) {
-        let area = frame.area();
         let content_h = area.height.saturating_sub(3); // 1 header + 2 footer
         let content_area = Rect::new(area.x, area.y + 1, area.width, content_h);
         let sep_area = Rect::new(area.x, area.y + 1 + content_h, area.width, 1);
@@ -173,7 +174,7 @@ impl PagerOverlay {
         self.last_visible_height = content_h as usize;
 
         // Clear the whole screen for the overlay
-        frame.render_widget(Clear, area);
+        Clear.render(area, buf);
 
         // ── Header ────────────────────────────────────────────────────────────
         let dash = if ascii { "-" } else { "╌" };
@@ -190,10 +191,7 @@ impl PagerOverlay {
             ),
             Span::styled(fill, Style::default().fg(Color::DarkGray)),
         ]);
-        frame.render_widget(
-            Paragraph::new(header),
-            Rect::new(area.x, area.y, area.width, 1),
-        );
+        Paragraph::new(header).render(Rect::new(area.x, area.y, area.width, 1), buf);
 
         // ── Content ───────────────────────────────────────────────────────────
         let visible_height = content_h as usize;
@@ -222,10 +220,9 @@ impl PagerOverlay {
             })
             .collect();
 
-        frame.render_widget(
-            Paragraph::new(visible_lines).style(Style::default().bg(BG_ELEVATED)),
-            content_area,
-        );
+        Paragraph::new(visible_lines)
+            .style(Style::default().bg(BG_ELEVATED))
+            .render(content_area, buf);
 
         // ── Footer separator with scroll percentage ───────────────────────────
         let total = self.lines.len();
@@ -245,7 +242,7 @@ impl PagerOverlay {
             Span::styled(sep_fill, Style::default().fg(Color::DarkGray)),
             Span::styled(pct_str, Style::default().fg(Color::Gray)),
         ]);
-        frame.render_widget(Paragraph::new(sep_line), sep_area);
+        Paragraph::new(sep_line).render(sep_area, buf);
 
         // ── Key hints ─────────────────────────────────────────────────────────
         let k = Style::default().fg(Color::Gray);
@@ -270,7 +267,7 @@ impl PagerOverlay {
             hints.spans.push(Span::styled("  y", k));
             hints.spans.push(Span::styled(":copy link", d));
         }
-        frame.render_widget(Paragraph::new(hints), hints_area);
+        Paragraph::new(hints).render(hints_area, buf);
     }
 }
 

@@ -151,6 +151,17 @@ impl Scope {
         }
     }
 
+    /// This scope in force alone, as a float's or a full-screen view's is.
+    #[must_use]
+    pub fn alone(self) -> &'static [Scope] {
+        static EVERY: [Scope; 18] = Scope::ALL;
+        let at = EVERY
+            .iter()
+            .position(|s| *s == self)
+            .expect("every scope is in ALL");
+        &EVERY[at..=at]
+    }
+
     fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|s| s.name() == name)
     }
@@ -166,27 +177,6 @@ pub struct Row {
     pub help: &'static str,
 }
 
-/// The scopes in force together, highest priority first. Their bindings
-/// must not conflict ([`Keymap::conflicts`]).
-pub const CONTEXTS: &[&[Scope]] = &[
-    &[Scope::Completion, Scope::Input, Scope::Global],
-    &[Scope::Chat, Scope::Global],
-    &[Scope::Queue, Scope::Global],
-    &[Scope::Activity, Scope::Global],
-    &[Scope::Search, Scope::Global],
-    &[Scope::Edit],
-    &[Scope::Picker],
-    &[Scope::Pager],
-    &[Scope::Question],
-    &[Scope::QuestionText],
-    &[Scope::Confirm],
-    &[Scope::Palette],
-    &[Scope::Changes],
-    &[Scope::Work],
-    &[Scope::Attention],
-    &[Scope::PickerText],
-];
-
 /// What the key press lands on.
 #[derive(Debug, Clone, Copy)]
 pub struct KeyContext {
@@ -196,30 +186,45 @@ pub struct KeyContext {
     pub searching: bool,
     pub editing: bool,
     pub completing: bool,
-    pub picking: bool,
-    /// An overlay that takes every key: `Pager`, `Question`,
-    /// `QuestionText`, `Confirm`, `Palette`, `Changes`, `Work`, `Attention` or `PickerText`.
+    /// The scope of a float or a view that takes every key while it shows:
+    /// a question, the palette, the work view, the library.
     pub overlay: Option<Scope>,
 }
 
 impl KeyContext {
+    /// Every set of scopes the routing puts in force together, computed
+    /// from [`KeyContext::scopes`] over every context a key can land in:
+    /// what the conflict test checks (SL-SPEC-012 KEYW-5). A scope added
+    /// to the key map is checked with no list to update.
+    #[must_use]
+    pub fn every() -> Vec<&'static [Scope]> {
+        let mut found: Vec<&'static [Scope]> = Vec::new();
+        let overlays = std::iter::once(None).chain(Scope::ALL.into_iter().map(Some));
+        for overlay in overlays {
+            for pane in Scope::ALL {
+                for flags in 0..8u8 {
+                    let context = KeyContext {
+                        pane,
+                        searching: flags & 1 != 0,
+                        editing: flags & 2 != 0,
+                        completing: flags & 4 != 0,
+                        overlay,
+                    };
+                    let scopes = context.scopes();
+                    if !found.contains(&scopes) {
+                        found.push(scopes);
+                    }
+                }
+            }
+        }
+        found
+    }
+
     /// The scopes in force, highest priority first.
     #[must_use]
     pub fn scopes(&self) -> &'static [Scope] {
-        match self.overlay {
-            Some(Scope::Pager) => return &[Scope::Pager],
-            Some(Scope::Question) => return &[Scope::Question],
-            Some(Scope::QuestionText) => return &[Scope::QuestionText],
-            Some(Scope::Confirm) => return &[Scope::Confirm],
-            Some(Scope::Palette) => return &[Scope::Palette],
-            Some(Scope::Changes) => return &[Scope::Changes],
-            Some(Scope::Work) => return &[Scope::Work],
-            Some(Scope::Attention) => return &[Scope::Attention],
-            Some(Scope::PickerText) => return &[Scope::PickerText],
-            _ => {}
-        }
-        if self.picking {
-            return &[Scope::Picker];
+        if let Some(scope) = self.overlay {
+            return scope.alone();
         }
         if self.editing {
             return &[Scope::Edit];
@@ -483,7 +488,7 @@ impl Keymap {
                 ));
             }
         }
-        for scopes in CONTEXTS {
+        for scopes in KeyContext::every() {
             let live: Vec<&Binding> = self
                 .bindings
                 .iter()

@@ -17,7 +17,6 @@ use crate::{
     commands::{completion::CompletionItem, parse, CommandContext, ParsedCommand},
     keys::Action,
     overlay::completion::CompletionOverlay,
-    pager::PagerOverlay,
 };
 
 impl App {
@@ -116,11 +115,11 @@ impl App {
             Action::LeaveInsert => {
                 self.ui.focus = FocusPane::Chat;
             }
-            Action::OpenLibrary => self.open_session_picker(),
+            Action::OpenLibrary => self.open_view("library").await,
             Action::OpenPalette => self.open_palette(),
-            Action::OpenChanges => self.open_changes(),
-            Action::OpenWork => self.open_work(),
-            Action::OpenAttention => self.open_attention(),
+            Action::OpenChanges => self.open_view("changes").await,
+            Action::OpenWork => self.open_view("work").await,
+            Action::OpenAttention => self.open_view("attention").await,
             Action::OpenRecord => self.open_record(),
             Action::NavUp => self.focus_neighbour_pane(false),
             Action::NavDown => self.focus_neighbour_pane(true),
@@ -275,11 +274,9 @@ impl App {
             Action::ToggleVoice => self.toggle_voice(),
 
             Action::OpenPager => {
-                let mut pager = PagerOverlay::new(self.chat.lines.clone());
-                if let Some(line) = self.ui.search.current_line() {
-                    pager.scroll_to_line(line);
-                }
-                self.ui.pager = Some(pager);
+                self.ui.view = Some(crate::views::viewer::ViewerView::transcript(
+                    self.ui.search.current_line(),
+                ));
             }
 
             // ── Session picker actions (`/resume`) ────────────────────────────
@@ -294,7 +291,7 @@ impl App {
             | Action::LibraryRename
             | Action::LibraryLabel
             | Action::LibraryFork
-            | Action::LibraryDelete => self.library_action(action).await,
+            | Action::LibraryDelete => return self.view_action(action).await,
 
             // ── Mouse-originated actions ──────────────────────────────────────
             Action::QueueClick { index } => {

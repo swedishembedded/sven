@@ -5,7 +5,7 @@
 //! scroll-offset helpers that keep click handling (`dispatch.rs`) and
 //! rendering agreeing on which visual row maps to which item.
 
-use ratatui::{layout::Rect, Frame};
+use ratatui::Frame;
 
 use crate::theme::open_pane_block;
 use crate::ui::FocusPane;
@@ -57,69 +57,6 @@ impl App {
         nvim_cursor: Option<(u16, u16)>,
     ) {
         let ascii = self.ascii();
-        // ── Full-screen inspector overlay (early return) ──────────────────────
-        if let Some(inspector) = &mut self.ui.inspector {
-            inspector.pager.render(
-                frame,
-                &self.ui.search.matches,
-                self.ui.search.current,
-                &self.ui.search.query,
-                self.ui.search.regex.as_ref(),
-                ascii,
-            );
-            if self.ui.search.active {
-                let area = frame.area();
-                let search_area = Rect::new(0, area.height.saturating_sub(1), area.width, 1);
-                frame.render_widget(
-                    SearchBar {
-                        query: &self.ui.search.query,
-                        match_count: self.ui.search.matches.len(),
-                        current_match: self.ui.search.current,
-                    },
-                    search_area,
-                );
-            }
-            return;
-        }
-        // ── Full-screen pager (early return) ──────────────────────────────────
-        if let Some(pager) = &mut self.ui.pager {
-            pager.render(
-                frame,
-                &self.ui.search.matches,
-                self.ui.search.current,
-                &self.ui.search.query,
-                self.ui.search.regex.as_ref(),
-                ascii,
-            );
-            if self.ui.search.active {
-                let area = frame.area();
-                let search_area = Rect::new(0, area.height.saturating_sub(1), area.width, 1);
-                frame.render_widget(
-                    SearchBar {
-                        query: &self.ui.search.query,
-                        match_count: self.ui.search.matches.len(),
-                        current_match: self.ui.search.current,
-                    },
-                    search_area,
-                );
-            }
-            return;
-        }
-        // ── Full-screen session picker (early return) ──────────────────────────
-        if self.ui.show_session_picker {
-            let hint = self.library_hint();
-            frame.render_widget(
-                crate::ui::SessionPickerOverlay {
-                    entries: &self.ui.session_picker_entries,
-                    state: &mut self.ui.session_picker_state,
-                    ascii,
-                    hint: &hint,
-                },
-                frame.area(),
-            );
-            return;
-        }
-
         let layout = self.layout_for(frame.area());
         // Clean up expired toasts every frame.
         self.ui.prune_toasts();
@@ -388,54 +325,8 @@ impl App {
             );
         }
 
-        // ── Work view ─────────────────────────────────────────────────────────
-        if let Some(state) = &self.ui.work {
-            let rows: Vec<_> = self.work_rows().into_iter().map(Into::into).collect();
-            let actions = self.work_action_lines();
-            let hint = self.work_hint();
-            frame.render_widget(
-                crate::ui::work_view::WorkView {
-                    title: "WORK",
-                    empty: "No loop run or agent in this conversation.",
-                    rows: &rows,
-                    selected: state.selected,
-                    actions: &actions,
-                    hint: &hint,
-                },
-                frame.area(),
-            );
-        }
-
-        // ── Attention view ────────────────────────────────────────────────────
-        if let Some(state) = &self.ui.attention {
-            let rows: Vec<_> = self.attention_rows().into_iter().map(|r| r.row).collect();
-            let actions = self.attention_action_lines();
-            let hint = self.attention_hint();
-            frame.render_widget(
-                crate::ui::work_view::WorkView {
-                    title: "ATTENTION",
-                    empty: "Nothing waits for you in any open conversation.",
-                    rows: &rows,
-                    selected: state.selected,
-                    actions: &actions,
-                    hint: &hint,
-                },
-                frame.area(),
-            );
-        }
-
-        // ── Changes view ──────────────────────────────────────────────────────
-        if let Some(state) = &self.ui.changes {
-            let hint = self.changes_hint();
-            frame.render_widget(
-                crate::ui::changes_view::ChangesView {
-                    state,
-                    hint: &hint,
-                    ascii,
-                },
-                frame.area(),
-            );
-        }
+        // ── The view that shows over the chat ────────────────────────────────
+        self.draw_shown_view(frame);
 
         // ── Command palette ───────────────────────────────────────────────────
         if let Some(state) = &self.ui.palette {

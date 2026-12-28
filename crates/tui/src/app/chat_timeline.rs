@@ -566,7 +566,9 @@ impl App {
             },
         };
         drop(displays);
-        self.ui.inspector = Some(InspectorOverlay::for_content(lines, title));
+        self.ui.view = Some(crate::views::viewer::ViewerView::inspector(
+            InspectorOverlay::for_content(lines, title),
+        ));
     }
 
     /// The active conversation's cards by the tool call that named them.

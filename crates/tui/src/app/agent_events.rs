@@ -60,9 +60,6 @@ impl App {
                         self.rerender_chat().await;
                         self.scroll_to_bottom();
                         self.nvim_scroll_to_bottom().await;
-                        if let Some(pager) = &mut self.ui.pager {
-                            pager.set_lines(self.chat.lines.clone());
-                        }
                     }
                 }
                 // SubagentEvents don't affect the parent session entry's busy state,
@@ -161,9 +158,6 @@ impl App {
                 self.rerender_chat().await;
                 self.scroll_to_bottom();
                 self.nvim_scroll_to_bottom().await;
-                if let Some(pager) = &mut self.ui.pager {
-                    pager.set_lines(self.chat.lines.clone());
-                }
                 if let Some(nvim_bridge) = &self.nvim.bridge {
                     let mut bridge = nvim_bridge.lock().await;
                     if let Err(e) = bridge.set_modifiable(true).await {
@@ -195,9 +189,6 @@ impl App {
                 self.rerender_chat().await;
                 self.scroll_to_bottom();
                 self.nvim_scroll_to_bottom().await;
-                if let Some(pager) = &mut self.ui.pager {
-                    pager.set_lines(self.chat.lines.clone());
-                }
             }
             // The chat shows the tool's own output; the saved session keeps
             // what the model was shown of it.
@@ -231,9 +222,6 @@ impl App {
                 self.rerender_chat().await;
                 self.scroll_to_bottom();
                 self.nvim_scroll_to_bottom().await;
-                if let Some(pager) = &mut self.ui.pager {
-                    pager.set_lines(self.chat.lines.clone());
-                }
             }
             AgentEvent::ContextCompacted {
                 tokens_before,
@@ -373,9 +361,6 @@ impl App {
                 self.rerender_chat().await;
                 self.scroll_to_bottom();
                 self.nvim_scroll_to_bottom().await;
-                if let Some(pager) = &mut self.ui.pager {
-                    pager.set_lines(self.chat.lines.clone());
-                }
                 // Move this chat to top of list when the model finishes a response (not on click).
                 self.sessions.promote_to_top(&session_id);
                 self.after_turn(false).await;
@@ -407,9 +392,6 @@ impl App {
                 self.save_history_async();
                 self.rerender_chat().await;
                 self.scroll_to_bottom();
-                if let Some(pager) = &mut self.ui.pager {
-                    pager.set_lines(self.chat.lines.clone());
-                }
                 // After a plain stop (`abort_pending`) the queue is held until
                 // the person sends; a forced message goes on at once.
                 self.after_turn(true).await;

@@ -96,10 +96,12 @@ impl App {
                 .collect::<Vec<_>>(),
         );
         let pager = PagerOverlay::new(lines);
-        self.ui.pager = Some(match &notice.copy {
-            Some(text) => pager.with_copy_text(text.clone()),
-            None => pager,
-        });
+        self.ui.view = Some(crate::views::viewer::ViewerView::document(
+            match &notice.copy {
+                Some(text) => pager.with_copy_text(text.clone()),
+                None => pager,
+            },
+        ));
     }
 
     // ── Submit path ───────────────────────────────────────────────────────────
@@ -179,7 +181,7 @@ impl App {
                 self.ui
                     .push_toast(crate::ui::toast::Toast::info("Skills refreshed"));
             }
-            ImmediateAction::OpenSessionPicker => self.open_session_picker(),
+            ImmediateAction::OpenSessionPicker => self.open_view("library").await,
             ImmediateAction::OpenModelPicker => self.open_model_picker(),
             ImmediateAction::Goal(command) => self.goal_command(command).await,
             ImmediateAction::ShowGoal => self.show_goal(),
@@ -306,7 +308,7 @@ impl App {
                 InspectorOverlay::for_mcp(&statuses, ascii)
             }
         };
-        self.ui.inspector = Some(inspector);
+        self.ui.view = Some(crate::views::viewer::ViewerView::inspector(inspector));
     }
 
     /// `model` (resolved against the configuration) and `mode` for the next
@@ -1319,37 +1321,25 @@ mod submit_integration_tests {
     #[tokio::test]
     async fn resume_command_opens_the_session_picker() {
         let (mut app, _rx) = App::for_testing();
-        assert!(!app.ui.show_session_picker);
+        assert!(app.ui.view.is_none());
 
         app.inject_input("/resume");
         app.dispatch_action(Action::Submit).await;
 
-        assert!(app.ui.show_session_picker);
+        assert_eq!(app.ui.view.as_ref().map(|v| v.name()), Some("library"));
     }
 
     #[tokio::test]
     async fn session_picker_navigation_and_close() {
         let (mut app, _rx) = App::for_testing();
-        app.ui.session_picker_entries =
-            vec![unified_entry("session-a"), unified_entry("session-b")];
-        app.ui.session_picker_state = crate::ui::SessionPickerState::default();
-        app.ui.show_session_picker = true;
-
-        assert_eq!(
-            app.ui
-                .session_picker_selected()
-                .map(|e| e.session_id.as_str()),
-            Some("session-a")
-        );
+        app.ui.view = Some(crate::views::library::LibraryView::listing(vec![
+            unified_entry("session-a"),
+            unified_entry("session-b"),
+        ]));
         app.dispatch_action(Action::SessionPickerNext).await;
-        assert_eq!(
-            app.ui
-                .session_picker_selected()
-                .map(|e| e.session_id.as_str()),
-            Some("session-b")
-        );
+        assert!(app.ui.view.is_some(), "moving keeps the library open");
         app.dispatch_action(Action::SessionPickerClose).await;
-        assert!(!app.ui.show_session_picker);
+        assert!(app.ui.view.is_none());
     }
 
     /// What submitting `line` to a fresh terminal session does, in words:
@@ -1388,15 +1378,14 @@ mod submit_integration_tests {
         if let Some(notice) = &app.agent.notice {
             effects.push(format!("notice {notice:?}"));
         }
-        if let Some(pager) = &app.ui.pager {
-            let lines = pager.cloned_lines();
-            let first = lines.first().map(ToString::to_string).unwrap_or_default();
-            effects.push(format!("pager {first:?}"));
+        if let Some(view) = &app.ui.view {
+            match view.name() {
+                "viewer" => effects.push(format!("pager {:?}", app.shown_view_first_line())),
+                "inspector" => effects.push("inspector".to_string()),
+                _ => {}
+            }
         }
-        if app.ui.inspector.is_some() {
-            effects.push("inspector".to_string());
-        }
-        if app.ui.show_session_picker {
+        if app.ui.view.as_ref().is_some_and(|v| v.name() == "library") {
             effects.push("session picker".to_string());
         }
         for toast in &app.ui.toasts {

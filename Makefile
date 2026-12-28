@@ -732,6 +732,12 @@ benchmark/ablation: build
 
 NODE ?= node
 DOCS_PUBLISHER ?= tools/docs-publisher/docs-publisher.mjs
+
+## docs/shots - render the terminal's gallery of demo screenshots (SL-SPEC-012 VQ-7; invented sessions, no model called) into target/shots/*.webp; SHOT=name: only shots whose name contains it
+docs/shots:
+	$(CARGO) test $(CARGO_FLAGS) -p sven-tui --lib demo_shots -- --ignored --exact app::demo_shots::demo_shots
+	scripts/shots.sh target/shots $(SHOT)
+
 # The publication in build/docs is what the website imports. The manual and the
 # PDF are cut from it, in the navigation order of docs/manifest.yaml.
 DOCS_OUT := build/docs
@@ -1029,7 +1035,7 @@ generate/roadmap/index:
         check/gates $(GATE_TARGETS) \
         fmt clean help \
         package package/dist package/loop package/deb package/deb/debug package/deb/release package/deb/publish \
-        docs docs/build docs/check docs/clean docs/pdf _docs-publisher-pin papers papers/pdf $(PAPER_DIRS) $(PAPER_TARGETS) \
+        docs docs/build docs/check docs/clean docs/pdf _docs-publisher-pin docs/shots papers papers/pdf $(PAPER_DIRS) $(PAPER_TARGETS) \
         samples hooks hooks/install $(SAMPLE_CATEGORY_TARGETS) $(SAMPLE_NAME_TARGETS) \
         $(SAMPLE_BUILD_TARGETS) $(SAMPLE_RUN_TARGETS) \
         release release/publish release/patch release/minor release/major \

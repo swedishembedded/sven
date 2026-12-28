@@ -16,6 +16,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   not enabled.
 - With 41 to 120 tools to load, the description of `tools` names them all. It said only how many there are, so one MCP
   tool more than 40 hid every name, and a model that had learned to load a tool by its name no longer could.
+- The terminal's views (work, attention, changes, library, viewer, inspector) are objects behind one view contract
+  (SL-SPEC-012 W1). The library and the changes view read the session store, the diffs and `git` off the task that
+  takes keys and draws, so a large library or a slow repository no longer stops the screen; each viewer has a search of
+  its own. A view over the whole screen takes the mouse alone, and toasts and questions show over it.
 
 ### Fixed
 

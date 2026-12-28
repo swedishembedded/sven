@@ -18,10 +18,11 @@ mod state;
 mod submit;
 mod theme;
 mod ui;
+mod views;
 mod voice;
 mod width_utils;
-// The pure core of the window system (SL-SPEC-012 W1); the view registry
-// and the panes of W2 use it.
+// The tree, the solver and the fold are used by the panes of W2, and the
+// registry's places and shares with them (SL-SPEC-012).
 #[allow(dead_code)]
 mod windows;
 

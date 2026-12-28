@@ -178,7 +178,6 @@ fn context(pane: Scope) -> KeyContext {
         searching: false,
         editing: false,
         completing: false,
-        picking: false,
         overlay: None,
     }
 }

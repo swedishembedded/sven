@@ -17,6 +17,8 @@
 //! None of these knows the terminal, a view kind or the application
 //! (WIN-5): identities and minimum sizes are plain values.
 
+pub(crate) mod registry;
+pub(crate) mod view;
 
 mod focus;
 mod fold;

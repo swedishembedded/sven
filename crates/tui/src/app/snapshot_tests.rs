@@ -172,17 +172,19 @@ async fn the_changes_view() {
     let (hunks, added, removed) = crate::app::changes::parse_diff(
         "@@ -1,2 +1,2 @@\n fn main() {\n-    old();\n+    new();\n",
     );
-    app.ui.changes = Some(crate::app::changes::ChangesState {
-        files: vec![crate::app::changes::FileDiff {
-            path: "src/main.rs".into(),
-            added,
-            removed,
-            reviewed: false,
-            hunks,
-            note: None,
-        }],
-        ..Default::default()
-    });
+    app.ui.view = Some(crate::views::changes::ChangesView::showing(
+        crate::app::changes::ChangesState {
+            files: vec![crate::app::changes::FileDiff {
+                path: "src/main.rs".into(),
+                added,
+                removed,
+                reviewed: false,
+                hunks,
+                note: None,
+            }],
+            ..Default::default()
+        },
+    ));
     check(&mut app, "changes");
 }
 
@@ -192,7 +194,7 @@ async fn the_library() {
     let at = chrono::DateTime::parse_from_rfc3339("2026-12-25T10:00:00Z")
         .unwrap()
         .with_timezone(&chrono::Utc);
-    app.ui.session_picker_entries = vec![sven_session_store::UnifiedSessionEntry {
+    let entries = vec![sven_session_store::UnifiedSessionEntry {
         session_id: "s1".into(),
         path: PathBuf::from("/sessions/s1.json"),
         title: "Harbour sensor battery".into(),
@@ -205,7 +207,6 @@ async fn the_library() {
         origin: Some("terminal".into()),
         labels: vec!["pilot".into()],
     }];
-    app.ui.session_picker_state = crate::ui::SessionPickerState::default();
-    app.ui.show_session_picker = true;
+    app.ui.view = Some(crate::views::library::LibraryView::listing(entries));
     check(&mut app, "library");
 }

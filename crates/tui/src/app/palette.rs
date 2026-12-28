@@ -11,7 +11,7 @@
 //! the person can do to the conversation now, with the reason when not.
 //! Typing filters it.
 
-use sven_interaction::actions::{Action as Do, Capabilities, Selection};
+use sven_interaction::actions::{Action as Do, Selection};
 
 use super::App;
 use crate::commands::completion::fuzzy_score;
@@ -26,18 +26,7 @@ pub(crate) struct PaletteState {
     pub selected: usize,
 }
 
-/// What the terminal itself carries out of the model's actions: it steers
-/// and stops its own agent and controls the goal; loop commands do not
-/// reach a loop from here.
-pub(crate) const TERMINAL_CAPABILITIES: Capabilities = Capabilities {
-    steer: true,
-    loops: false,
-    resolve: false,
-    goals: true,
-    // A running conversation is not forked from the terminal yet; the
-    // session library forks a saved one.
-    fork: false,
-};
+pub(crate) use crate::views::TERMINAL_CAPABILITIES;
 
 impl App {
     /// Every entry, before the filter.

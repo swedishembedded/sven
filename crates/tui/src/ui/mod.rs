@@ -56,7 +56,6 @@ pub(crate) use inspector::{InspectorKind, InspectorOverlay};
 pub(crate) use modals::{ConfirmModalView, QuestionModalView};
 pub(crate) use queue_panel::{QueueItem, QueuePanel};
 pub(crate) use search_bar::SearchBar;
-pub(crate) use session_picker::{SessionPickerOverlay, SessionPickerState};
 pub(crate) use status_bar::StatusBar;
 pub(crate) use toast::ToastStack;
 pub(crate) use welcome::WelcomeScreen;

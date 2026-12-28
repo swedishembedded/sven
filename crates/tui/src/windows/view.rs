@@ -1,0 +1,274 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements terminal interfaces whose every view works
+// in any pane, for its clients. If your team needs expertise in extensible
+// terminal user interfaces then you can procure our services by sending an
+// email to info@swedishembedded.com.
+//! The view contract (SL-SPEC-012 section 6.1): the one way the window
+//! system uses a view. A view owns its state (its cursor, its scroll, its
+//! search), reads the application only through a read-only [`ViewContext`],
+//! and changes it only by the [`Effect`]s it returns. The window system
+//! knows this trait and no concrete view (ARC-2).
+
+use std::time::Instant;
+
+use ratatui::{
+    buffer::Buffer,
+    layout::{Position, Rect},
+};
+use sven_session_store::SessionId;
+
+use crate::keymap::{Keymap, Scope};
+use crate::keys::Action;
+
+/// The words for a pane's title rule and for its collapsed bar: the name as
+/// shown and the state in a few words ("1 needs you"). The state can be
+/// empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Title {
+    pub name: String,
+    pub state: String,
+}
+
+/// One open conversation as a view that shows every conversation reads it.
+pub(crate) struct Conversation<'a> {
+    pub id: &'a SessionId,
+    pub title: &'a str,
+    pub snapshot: &'a sven_interaction::Snapshot,
+}
+
+/// What a view may read (VIEW-3). It is built for one frame or one key and
+/// lent read-only: a view keeps nothing of it.
+pub(crate) struct ViewContext<'a> {
+    pub keymap: &'a Keymap,
+    /// Borders and marks in ASCII.
+    pub ascii: bool,
+    pub now: Instant,
+    /// The tab's subject: the conversation a view that shows one
+    /// conversation draws.
+    pub subject: Option<&'a SessionId>,
+    /// The subject's snapshot of the interaction model.
+    pub snapshot: Option<&'a sven_interaction::Snapshot>,
+    /// Every open conversation, in the library's order.
+    pub conversations: &'a [Conversation<'a>],
+    /// The animation clock's frame, for a spinner.
+    pub anim_frame: u8,
+    /// The directory sven works in: where the paths of changed files are
+    /// read.
+    pub workdir: &'a std::path::Path,
+    /// The subject's transcript as the chat draws it, for the viewer.
+    pub transcript: &'a crate::markdown::StyledLines,
+}
+
+impl ViewContext<'_> {
+    /// The written keys of `action` in `scope`, for a hint or a line that
+    /// names a key (STA-1, PH-2).
+    pub(crate) fn key(&self, scope: Scope, action: &Action) -> Option<String> {
+        self.keymap.keys_for(scope, action)
+    }
+
+    /// The hint line of `scope` from its (action, words) pairs, in order,
+    /// leaving out an action that has no key.
+    pub(crate) fn hint(&self, scope: Scope, pairs: &[(Action, &str)]) -> String {
+        pairs
+            .iter()
+            .filter_map(|(action, words)| self.key(scope, action).map(|k| format!("{k} {words}")))
+            .collect::<Vec<_>>()
+            .join("  ")
+    }
+}
+
+/// A request for data that is slow to get (RSP-3): the application carries
+/// it out off the drawing task and gives the answer to the view that asked,
+/// unless that view asked again since.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Load {
+    /// The diffs of `files` in the working directory `root`.
+    Changes {
+        root: std::path::PathBuf,
+        files: Vec<sven_interaction::ChangedFile>,
+    },
+    /// The saved conversations, newest first.
+    Library,
+    /// What a saved conversation's file says: its goal and latest words.
+    Preview { entry: Entry },
+}
+
+/// A saved conversation as the store lists it, compared by its id and file.
+#[derive(Debug, Clone)]
+pub(crate) struct Entry(pub Box<sven_session_store::UnifiedSessionEntry>);
+
+impl PartialEq for Entry {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.session_id == other.0.session_id && self.0.path == other.0.path
+    }
+}
+
+impl Eq for Entry {}
+
+/// The answer to a [`Load`].
+#[derive(Debug, Clone)]
+pub(crate) enum Loaded {
+    Changes(Vec<crate::ui::changes_view::FileDiff>),
+    Library(Vec<sven_session_store::UnifiedSessionEntry>),
+    Preview { id: String, lines: Vec<String> },
+}
+
+/// A saved conversation as the library acts on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Saved {
+    pub id: String,
+    pub path: std::path::PathBuf,
+    /// Saved in the old format: it is changed once it is reopened.
+    pub legacy: bool,
+    pub title: String,
+}
+
+/// What the library asks of the store, on saved conversations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LibraryRequest {
+    Rename {
+        entry: Saved,
+        title: String,
+    },
+    /// Set the labels of each target, or with `bulk` add them to its own.
+    Label {
+        targets: Vec<Saved>,
+        labels: Vec<String>,
+        bulk: bool,
+    },
+    Fork {
+        entry: Saved,
+    },
+    Delete {
+        targets: Vec<Saved>,
+    },
+}
+
+/// What a view asks the application to do (VIEW-4). The set is closed: a
+/// view changes nothing else.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Effect {
+    /// Close the pane of this view.
+    Close,
+    /// Open the view registered under this name, as its key does.
+    OpenView(&'static str),
+    /// Put focus on the input box of the source chat, with this text in it
+    /// when given (steer, a new goal, a comment on a hunk).
+    Write(Option<String>),
+    /// A notice for the person.
+    Toast(String),
+    /// Carry out an action of the key map on the application: an action of
+    /// the agent (stop it), of the mode or of the session.
+    Do(Action),
+    /// Show this conversation in the source chat.
+    ShowConversation(SessionId),
+    /// Get slow data; the answer comes back by `View::loaded`.
+    Load(Load),
+    /// Record that the person reviewed the changed file at `path` under
+    /// `root`, with the version they saw.
+    Reviewed {
+        root: std::path::PathBuf,
+        path: String,
+    },
+    /// Open `path` at `line` in the person's editor.
+    Edit {
+        path: std::path::PathBuf,
+        line: usize,
+    },
+    /// Open a saved conversation in the source chat.
+    OpenSaved(Entry),
+    /// Change saved conversations in the store.
+    Library(LibraryRequest),
+    /// Copy `text` to the person's clipboard, and say that `what` was
+    /// copied (CPY-1, CPY-4).
+    Copy { text: String, what: &'static str },
+}
+
+/// How a view answered an action, typed text or a mouse event.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Reply {
+    /// The view does not take it: the window system or the application
+    /// handles it (ARC-3).
+    NotMine,
+    /// The view took it, with what it asks of the application.
+    Took(Vec<Effect>),
+}
+
+impl Reply {
+    /// Taken, with no effect beyond the view's own state.
+    pub(crate) fn took() -> Self {
+        Self::Took(Vec::new())
+    }
+
+    /// Taken, with one effect.
+    pub(crate) fn effect(effect: Effect) -> Self {
+        Self::Took(vec![effect])
+    }
+}
+
+/// One kind of content in a pane: the chat, the work view, the changes view
+/// (VIEW-1). Every member but the first five has a default, so a simple view
+/// implements little.
+pub(crate) trait View: Send {
+    /// The registered name.
+    fn name(&self) -> &'static str;
+
+    /// The words of the title rule and the collapsed bar.
+    fn title(&self, cx: &ViewContext) -> Title;
+
+    /// The smallest content area, in columns and rows, in which the view is
+    /// useful.
+    fn min_size(&self) -> (u16, u16);
+
+    /// The key scope in force in the view now.
+    fn scope(&self) -> Scope;
+
+    /// Draws into `area` and nowhere else; returns where the terminal's
+    /// cursor goes when the view shows one.
+    fn draw(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        cx: &ViewContext,
+        focused: bool,
+    ) -> Option<Position>;
+
+    /// A key map action.
+    fn act(&mut self, action: &Action, cx: &ViewContext) -> Reply;
+
+    /// What the view asks for when it opens: the data it loads.
+    fn opened(&mut self, _cx: &ViewContext) -> Vec<Effect> {
+        Vec::new()
+    }
+
+    /// The answer to the newest load of its kind this view asked for, and
+    /// what the view asks next.
+    fn loaded(&mut self, _answer: Loaded) -> Vec<Effect> {
+        Vec::new()
+    }
+
+    /// What a test reads of the view's content, as lines.
+    #[cfg(test)]
+    fn probe(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// A click, a drag or the wheel inside the view's area.
+    fn mouse(
+        &mut self,
+        _event: &crossterm::event::MouseEvent,
+        _area: Rect,
+        _cx: &ViewContext,
+    ) -> Reply {
+        Reply::NotMine
+    }
+
+    /// The few actions whose keys the status line shows, most important
+    /// first.
+    fn hints(&self) -> &'static [(Action, &'static str)] {
+        &[]
+    }
+}

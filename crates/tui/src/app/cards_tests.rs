@@ -90,11 +90,10 @@ async fn a_result_s_objects_are_cards_under_its_tool() {
     app.open_chat_item();
     let opened: String = app
         .ui
-        .inspector
+        .view
         .as_ref()
         .expect("the tool opens")
-        .pager
-        .cloned_lines()
+        .probe()
         .iter()
         .map(|l| format!("{l}\n"))
         .collect();

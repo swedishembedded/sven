@@ -521,77 +521,26 @@ impl App {
             Action::SearchClose => {
                 self.ui.search.active = false;
                 if let Some(line) = self.ui.search.current_line() {
-                    if self.ui.inspector.is_some() {
-                        if let Some(insp) = &mut self.ui.inspector {
-                            insp.pager.scroll_to_line(line);
-                        }
-                    } else if let Some(pager) = &mut self.ui.pager {
-                        pager.scroll_to_line(line);
-                    } else {
-                        self.chat.scroll_offset = line;
-                    }
+                    self.chat.scroll_offset = line;
                 }
             }
             Action::SearchInput(c) => {
                 self.ui.search.query.push(c);
-                if self.ui.inspector.is_some() {
-                    // Search scoped to the inspector's own content.
-                    let lines = self
-                        .ui
-                        .inspector
-                        .as_ref()
-                        .map(|i| i.pager.cloned_lines())
-                        .unwrap_or_default();
-                    self.ui.search.update_matches(&lines);
-                    if let Some(line) = self.ui.search.current_line() {
-                        if let Some(insp) = &mut self.ui.inspector {
-                            insp.pager.scroll_to_line(line);
-                        }
-                    }
-                } else {
-                    self.ui.search.update_matches(&self.chat.lines);
-                    if let Some(line) = self.ui.search.current_line() {
-                        self.chat.scroll_offset = line;
-                        if let Some(pager) = &mut self.ui.pager {
-                            pager.scroll_to_line(line);
-                        }
-                    }
+                self.ui.search.update_matches(&self.chat.lines);
+                if let Some(line) = self.ui.search.current_line() {
+                    self.chat.scroll_offset = line;
                 }
             }
             Action::SearchBackspace => {
                 self.ui.search.query.pop();
-                if self.ui.inspector.is_some() {
-                    let lines = self
-                        .ui
-                        .inspector
-                        .as_ref()
-                        .map(|i| i.pager.cloned_lines())
-                        .unwrap_or_default();
-                    self.ui.search.update_matches(&lines);
-                    if let Some(line) = self.ui.search.current_line() {
-                        if let Some(insp) = &mut self.ui.inspector {
-                            insp.pager.scroll_to_line(line);
-                        }
-                    }
-                } else {
-                    self.ui.search.update_matches(&self.chat.lines);
-                }
+                self.ui.search.update_matches(&self.chat.lines);
             }
             Action::SearchNextMatch => {
                 if !self.ui.search.matches.is_empty() {
                     self.ui.search.current =
                         (self.ui.search.current + 1) % self.ui.search.matches.len();
                     if let Some(line) = self.ui.search.current_line() {
-                        if self.ui.inspector.is_some() {
-                            if let Some(insp) = &mut self.ui.inspector {
-                                insp.pager.scroll_to_line(line);
-                            }
-                        } else {
-                            self.chat.scroll_offset = line;
-                            if let Some(pager) = &mut self.ui.pager {
-                                pager.scroll_to_line(line);
-                            }
-                        }
+                        self.chat.scroll_offset = line;
                     }
                 }
             }
@@ -604,16 +553,7 @@ impl App {
                         .checked_sub(1)
                         .unwrap_or(self.ui.search.matches.len() - 1);
                     if let Some(line) = self.ui.search.current_line() {
-                        if self.ui.inspector.is_some() {
-                            if let Some(insp) = &mut self.ui.inspector {
-                                insp.pager.scroll_to_line(line);
-                            }
-                        } else {
-                            self.chat.scroll_offset = line;
-                            if let Some(pager) = &mut self.ui.pager {
-                                pager.scroll_to_line(line);
-                            }
-                        }
+                        self.chat.scroll_offset = line;
                     }
                 }
             }

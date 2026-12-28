@@ -200,6 +200,14 @@ impl App {
         }
 
         let mut crossterm_events = EventStream::new();
+        let mut answers = self
+            .background
+            .rx
+            .take()
+            .expect("run takes the answers of the background once");
+        if let Some(name) = self.open_on_start.take() {
+            self.open_view(name).await;
+        }
 
         // Animation tick: fires every 80 ms while the agent is busy, giving
         // smooth 12-fps animations without spinning when the agent is idle.
@@ -294,6 +302,9 @@ impl App {
                 Some(Ok(term_event)) = crossterm_events.next() => {
                     if self.handle_term_event(term_event).await { break; }
                 }
+                Some(answer) = answers.recv() => {
+                    self.receive_background(answer).await;
+                }
                 Some(req) = question_rx.recv() => {
                     self.handle_question_request(req);
                 }
@@ -339,9 +350,6 @@ impl App {
                         self.rerender_chat().await;
                         self.scroll_to_bottom();
                         self.nvim_scroll_to_bottom().await;
-                        if let Some(pager) = &mut self.ui.pager {
-                            pager.set_lines(self.chat.lines.clone());
-                        }
                     }
                 }
                 _ = Self::nvim_notify_future(flush_notify_clone.as_deref()) => {}

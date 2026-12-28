@@ -9,8 +9,6 @@ use crate::ui::{toast::Toast, FocusPane};
 use crate::{
     chat::search::SearchState,
     overlay::{completion::CompletionOverlay, confirm::ConfirmModal, question::QuestionModal},
-    pager::PagerOverlay,
-    ui::{session_picker::SessionPickerState, InspectorOverlay},
 };
 
 // ── UiState ───────────────────────────────────────────────────────────────────
@@ -20,20 +18,16 @@ pub(crate) struct UiState {
     pub focus: FocusPane,
     pub show_help: bool,
     pub search: SearchState,
-    pub pager: Option<PagerOverlay>,
-    /// Full-screen inspector overlay for skills, subagents, peers, or context.
-    pub inspector: Option<InspectorOverlay>,
     pub completion: Option<CompletionOverlay>,
     pub question_modal: Option<QuestionModal>,
     pub confirm_modal: Option<ConfirmModal>,
     /// The command palette, while it is open.
     pub palette: Option<crate::app::palette::PaletteState>,
-    /// The changes view, while it is open.
-    pub changes: Option<crate::app::changes::ChangesState>,
-    /// The work view, while it is open.
-    pub work: Option<crate::app::work::WorkState>,
-    /// The attention view, while it is open.
-    pub attention: Option<crate::app::attention::AttentionState>,
+    /// The view that shows over the chat, while one is open (SL-SPEC-012
+    /// W1: one pane; panes come in W2).
+    pub view: Option<Box<dyn crate::windows::view::View>>,
+    /// Where the view was last drawn, for its mouse events.
+    pub view_area: ratatui::layout::Rect,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
@@ -44,13 +38,6 @@ pub(crate) struct UiState {
     pub peers: Vec<PeerInfo>,
     /// Selected index in the peers list.
     pub peers_selected: usize,
-    /// Session picker overlay (shown when `show_session_picker` is true),
-    /// opened by `/resume`.
-    pub show_session_picker: bool,
-    /// Sessions listed in the picker (most recent first).
-    pub session_picker_entries: Vec<sven_session_store::UnifiedSessionEntry>,
-    /// Selection state for the session picker list.
-    pub session_picker_state: SessionPickerState,
 }
 
 #[allow(dead_code)]
@@ -60,23 +47,17 @@ impl UiState {
             focus: FocusPane::Input,
             show_help: false,
             search: SearchState::default(),
-            pager: None,
-            inspector: None,
             completion: None,
             question_modal: None,
             confirm_modal: None,
             pending_keys: Vec::new(),
             palette: None,
-            changes: None,
-            work: None,
-            attention: None,
+            view: None,
+            view_area: ratatui::layout::Rect::default(),
             toasts: Vec::new(),
             activity: Default::default(),
             peers: Vec::new(),
             peers_selected: 0,
-            show_session_picker: false,
-            session_picker_entries: Vec::new(),
-            session_picker_state: SessionPickerState::default(),
         }
     }
 
@@ -92,12 +73,6 @@ impl UiState {
     /// Remove expired toasts.  Call once per frame to keep the list lean.
     pub fn prune_toasts(&mut self) {
         self.toasts.retain(|t| !t.is_expired());
-    }
-
-    /// Return the entry currently selected in the session picker.
-    pub fn session_picker_selected(&self) -> Option<&sven_session_store::UnifiedSessionEntry> {
-        self.session_picker_state
-            .selected(&self.session_picker_entries)
     }
 }
 

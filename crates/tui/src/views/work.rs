@@ -1,0 +1,228 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Swedish Embedded AB implements oversight of autonomous agent work for its
+// clients. If your team needs expertise in agent loops people can steer then
+// you can procure our services by sending an email to
+// info@swedishembedded.com.
+//! The work view (SL-SPEC-004 TUI-17 to TUI-19): the conversation's work as
+//! a tree (`sven_interaction::work_tree`), drawn live from the model, the
+//! selected row's details, and what the person can do to it: each action
+//! the model offers with its key, or the reason it is not available here.
+
+use ratatui::{
+    buffer::Buffer,
+    layout::{Position, Rect},
+    widgets::Widget,
+};
+use sven_interaction::actions::{Action as Do, Availability, Selection};
+use sven_interaction::WorkRow;
+
+use crate::keymap::Scope;
+use crate::keys::Action;
+use crate::ui::work_view::{ActionLine, WorkView as Tree};
+use crate::windows::view::{Effect, Reply, Title, View, ViewContext};
+
+use super::TERMINAL_CAPABILITIES;
+
+/// An action's name in words: `ChangeGoal` as `change goal`.
+pub(crate) fn action_name(action: Do) -> String {
+    let mut name = String::new();
+    for (i, c) in format!("{action:?}").chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            name.push(' ');
+        }
+        name.push(c.to_ascii_lowercase());
+    }
+    name
+}
+
+/// The key map action of a work action the view carries out.
+fn key_action(action: Do) -> Option<Action> {
+    match action {
+        Do::Steer => Some(Action::WorkSteer),
+        Do::Cancel => Some(Action::WorkCancel),
+        Do::ChangeGoal => Some(Action::WorkGoal),
+        _ => None,
+    }
+}
+
+const HINTS: &[(Action, &str)] = &[
+    (Action::WorkSteer, "steer"),
+    (Action::WorkCancel, "stop"),
+    (Action::WorkGoal, "goal"),
+    (Action::ModalCancel, "close"),
+];
+
+/// The work view: its own selection; the rows are read from the model, so
+/// the tree is always current.
+#[derive(Debug, Default)]
+pub(crate) struct WorkView {
+    selected: usize,
+}
+
+impl WorkView {
+    pub(crate) fn boxed() -> Box<dyn View> {
+        Box::new(Self::default())
+    }
+
+    fn rows(cx: &ViewContext) -> Vec<WorkRow> {
+        cx.snapshot
+            .map(sven_interaction::work_tree)
+            .unwrap_or_default()
+    }
+
+    /// Every action for the selected row, available or with its reason:
+    /// the row's own selection, or the conversation when there is no row.
+    fn actions(&self, cx: &ViewContext) -> Vec<Availability> {
+        let Some(snapshot) = cx.snapshot else {
+            return Vec::new();
+        };
+        let selection = match Self::rows(cx).get(self.selected) {
+            Some(row) => row.selection.clone(),
+            None => Some(Selection::Conversation),
+        };
+        let Some(selection) = selection else {
+            return Vec::new();
+        };
+        sven_interaction::available_actions(snapshot, &selection, TERMINAL_CAPABILITIES)
+    }
+
+    /// The availability of `action` for the selected row; an action the
+    /// model does not offer for it is not available.
+    fn offer(&self, cx: &ViewContext, action: Do) -> Result<(), String> {
+        match self.actions(cx).into_iter().find(|a| a.action == action) {
+            Some(a) if a.available => Ok(()),
+            Some(a) => Err(a.reason.unwrap_or_else(|| "not available now".into())),
+            None => Err("not offered for the selected row".into()),
+        }
+    }
+}
+
+impl View for WorkView {
+    fn name(&self) -> &'static str {
+        "work"
+    }
+
+    fn title(&self, _cx: &ViewContext) -> Title {
+        Title {
+            name: "work".into(),
+            state: String::new(),
+        }
+    }
+
+    fn min_size(&self) -> (u16, u16) {
+        (28, 4)
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Work
+    }
+
+    fn hints(&self) -> &'static [(Action, &'static str)] {
+        HINTS
+    }
+
+    fn draw(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        cx: &ViewContext,
+        _focused: bool,
+    ) -> Option<Position> {
+        let rows: Vec<_> = Self::rows(cx).into_iter().map(Into::into).collect();
+        // The actions as the view lists them: only those available now
+        // (TUI-19, ACT-1); the palette is where the others say why not.
+        let actions: Vec<ActionLine> = self
+            .actions(cx)
+            .into_iter()
+            .filter(|a| a.available)
+            .map(|a| ActionLine {
+                name: action_name(a.action),
+                key: key_action(a.action).and_then(|k| cx.key(Scope::Work, &k)),
+                availability: a,
+            })
+            .collect();
+        let hint = cx.hint(Scope::Work, HINTS);
+        Tree {
+            title: "WORK",
+            empty: "No loop run or agent in this conversation.",
+            rows: &rows,
+            selected: self.selected,
+            actions: &actions,
+            hint: &hint,
+        }
+        .render(area, buf);
+        None
+    }
+
+    fn act(&mut self, action: &Action, cx: &ViewContext) -> Reply {
+        let wanted = match action {
+            Action::ModalCancel => return Reply::effect(Effect::Close),
+            Action::ModalUp => {
+                self.selected = self.selected.saturating_sub(1);
+                return Reply::took();
+            }
+            Action::ModalDown => {
+                let count = Self::rows(cx).len();
+                self.selected = (self.selected + 1).min(count.saturating_sub(1));
+                return Reply::took();
+            }
+            Action::WorkSteer => Do::Steer,
+            Action::WorkCancel => Do::Cancel,
+            Action::WorkGoal => Do::ChangeGoal,
+            _ => return Reply::took(),
+        };
+        if let Err(reason) = self.offer(cx, wanted) {
+            return Reply::effect(Effect::Toast(reason));
+        }
+        let then = match wanted {
+            Do::Steer => Effect::Write(None),
+            Do::Cancel => Effect::Do(Action::InterruptAgent),
+            _ => Effect::Write(Some("/goal ".into())),
+        };
+        Reply::Took(vec![Effect::Close, then])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::views::testing::Context;
+
+    /// TUI-17, TUI-19: with an answer running the view offers to steer and
+    /// stop it with keys; the loop actions a local terminal cannot carry
+    /// out say why.
+    #[test]
+    fn the_work_view_offers_what_the_terminal_can_do_with_its_reason_otherwise() {
+        let mut model = sven_interaction::Model::main(sven_interaction::Source::Events);
+        model.sent(None, "build it");
+        model.apply_frames(&[sven_interaction::Frame::unstamped(
+            None,
+            sven_machines::AgentEvent::TextDelta("Working".into()),
+        )]);
+        let context = Context::of(model);
+        context.with(|cx| {
+            let mut view = WorkView::default();
+            let steer = view
+                .actions(cx)
+                .into_iter()
+                .find(|a| a.action == Do::Steer)
+                .expect("steer offered");
+            assert!(steer.available);
+            assert_eq!(
+                cx.key(Scope::Work, &Action::WorkSteer).as_deref(),
+                Some("s")
+            );
+            assert_eq!(
+                view.act(&Action::WorkSteer, cx),
+                Reply::Took(vec![Effect::Close, Effect::Write(None)])
+            );
+            assert_eq!(
+                view.act(&Action::ModalCancel, cx),
+                Reply::effect(Effect::Close)
+            );
+        });
+    }
+}

@@ -10,7 +10,6 @@ pub(crate) mod agent_conn;
 pub(crate) mod agent_events;
 #[cfg(test)]
 mod attach_tests;
-pub(crate) mod attention;
 #[cfg(test)]
 mod cards_tests;
 pub(crate) mod changes;
@@ -22,6 +21,8 @@ pub(crate) mod chat_timeline;
 #[cfg(test)]
 mod chat_view_tests;
 pub(crate) mod construct;
+#[cfg(test)]
+mod demo_shots;
 pub(crate) mod dispatch;
 pub(crate) mod dispatch_chat;
 pub(crate) mod dispatch_input;
@@ -49,9 +50,9 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod transcript;
 pub(crate) mod ui_state;
+pub(crate) mod view_host;
 pub(crate) mod views;
 pub(crate) mod voice;
-pub(crate) mod work;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -149,6 +150,15 @@ pub struct App {
     pub(crate) tui_config: TuiConfig,
     /// The key map of the person's profile and overrides (KEY-1).
     pub(crate) keymap: crate::keymap::Keymap,
+    /// Every kind of view, by its registered name (SL-SPEC-012 REG-1).
+    pub(crate) views: crate::windows::registry::ViewRegistry,
+    /// Work sent off the drawing task and its answers (SL-SPEC-012 RSP-3).
+    pub(crate) background: crate::app::view_host::Background,
+    /// The directory sven works in: where a changed file's path is read.
+    pub(crate) workdir: PathBuf,
+    /// A view `run` opens before the first frame (`--resume` with no id
+    /// opens the library).
+    pub(crate) open_on_start: Option<&'static str>,
     /// Each session's interaction model (ADR 0011), fed the events the
     /// session sends and the person's own messages: what the status line,
     /// the attention bar and the work views draw.

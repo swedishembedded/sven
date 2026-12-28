@@ -204,6 +204,10 @@ impl App {
             edit: EditState::new(),
             queue: QueueState::new(),
             ui: UiState::new(),
+            views: crate::views::registry(),
+            background: crate::app::view_host::Background::new(),
+            workdir: std::env::current_dir().unwrap_or_default(),
+            open_on_start: None,
             agent: AgentConn::new(),
             nvim: NvimState::new(opts.no_nvim),
             prefs: crate::app::layout_cache::SplitPrefs::new(),
@@ -228,9 +232,7 @@ impl App {
         // of starting a normal empty chat - mirrors the `/resume` slash-command
         // handler in `submit.rs`.
         if opts.open_resume_picker {
-            app.ui.session_picker_entries =
-                sven_session_store::list_all_sessions(Some(200)).unwrap_or_default();
-            app.ui.show_session_picker = true;
+            app.open_on_start = Some("library");
         }
         for warning in app.keymap.warnings() {
             app.ui.push_toast(crate::ui::toast::Toast::info(warning));

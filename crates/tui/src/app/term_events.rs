@@ -66,17 +66,11 @@ impl App {
                 if self.ui.confirm_modal.is_some() {
                     return self.handle_confirm_modal_key(k).await;
                 }
-                if self.ui.inspector.is_some() {
-                    return self.handle_inspector_key(k).await;
-                }
-                if self.ui.pager.is_some() {
-                    return self.handle_pager_key(k).await;
-                }
 
                 let chord = Chord::of(&k);
                 let in_search = self.ui.search.active;
                 if self.ui.focus == FocusPane::Chat
-                    && !self.ui.show_session_picker
+                    && self.ui.view.is_none()
                     && !in_search
                     && self.ui.pending_keys.is_empty()
                     && self.nvim.bridge.is_some()
@@ -104,30 +98,16 @@ impl App {
             }
 
             Event::Mouse(mouse) => {
-                // ── Overlay intercepts: inspector and pager eat scroll wheel ──
-                // These short-circuit before any pane routing.
-                match mouse.kind {
-                    MouseEventKind::ScrollUp => {
-                        if let Some(insp) = &mut self.ui.inspector {
-                            insp.pager.scroll_up(3);
-                            return false;
-                        }
-                        if let Some(pager) = &mut self.ui.pager {
-                            pager.scroll_up(3);
-                            return false;
-                        }
+                // ── A view over the whole frame takes the mouse alone: the
+                // chat under it is not on the screen.
+                if let Some(mut view) = self.ui.view.take() {
+                    let area = self.ui.view_area;
+                    let reply = self.with_view(view.as_mut(), |v, cx| v.mouse(&mouse, area, cx));
+                    self.ui.view = Some(view);
+                    if let crate::windows::view::Reply::Took(effects) = reply {
+                        return self.apply_effects(effects).await;
                     }
-                    MouseEventKind::ScrollDown => {
-                        if let Some(insp) = &mut self.ui.inspector {
-                            insp.pager.scroll_down(3);
-                            return false;
-                        }
-                        if let Some(pager) = &mut self.ui.pager {
-                            pager.scroll_down(3);
-                            return false;
-                        }
-                    }
-                    _ => {}
+                    return false;
                 }
 
                 // ── Pane border resize (stateful drag; spans multiple events) ─
@@ -186,9 +166,6 @@ impl App {
                     }
                 }
                 self.rerender_chat().await;
-                if let Some(pager) = &mut self.ui.pager {
-                    pager.set_lines(self.chat.lines.clone());
-                }
                 false
             }
 
@@ -275,12 +252,6 @@ impl App {
     /// The border-resize drag and overlay scroll are handled before this is
     /// called, so those events never reach here.
     fn mouse_to_action(&self, mouse: MouseEvent) -> Option<Action> {
-        // Nothing to route while the pager is open (overlay scroll already
-        // handled; everything else should be a no-op in pager mode).
-        if self.ui.pager.is_some() {
-            return None;
-        }
-
         let area = hit_test(
             &self.layout,
             mouse.column,
@@ -594,7 +565,6 @@ impl App {
             searching: self.ui.search.active,
             editing: self.edit.message_index.is_some() || self.edit.queue_index.is_some(),
             completing: self.ui.completion.is_some(),
-            picking: self.ui.show_session_picker,
             overlay: None,
         }
     }
@@ -611,173 +581,5 @@ impl App {
         };
         self.keymap
             .press(&context, &mut self.ui.pending_keys, Chord::of(k))
-    }
-
-    /// A key in the search bar over the pager or the inspector.
-    async fn search_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
-        let context = KeyContext {
-            searching: true,
-            editing: false,
-            completing: false,
-            picking: false,
-            ..self.key_context()
-        };
-        match self
-            .keymap
-            .press(&context, &mut self.ui.pending_keys, Chord::of(k))
-        {
-            Some(action) => self.dispatch(action).await,
-            None => false,
-        }
-    }
-
-    // ── Pager key handling ────────────────────────────────────────────────────
-
-    pub(crate) async fn handle_pager_key(&mut self, k: crossterm::event::KeyEvent) -> bool {
-        use crate::pager::PagerAction;
-
-        if self.ui.search.active {
-            return self.search_key(&k).await;
-        }
-
-        let Some(action) = self.overlay_key(&k, Scope::Pager) else {
-            return false;
-        };
-        let pager = match &mut self.ui.pager {
-            Some(p) => p,
-            None => return false,
-        };
-
-        match pager.apply(&action) {
-            PagerAction::Close => {
-                self.ui.pager = None;
-            }
-            PagerAction::OpenSearch | PagerAction::OpenSearchBackward => {
-                self.ui.search.query.clear();
-                self.ui.search.current = 0;
-                self.ui.search.update_matches(&self.chat.lines);
-                self.ui.search.active = true;
-            }
-            PagerAction::SearchNext => {
-                if !self.ui.search.matches.is_empty() {
-                    self.ui.search.current =
-                        (self.ui.search.current + 1) % self.ui.search.matches.len();
-                    if let Some(line) = self.ui.search.current_line() {
-                        if let Some(pager) = &mut self.ui.pager {
-                            pager.scroll_to_line(line);
-                        }
-                    }
-                }
-            }
-            PagerAction::SearchPrev => {
-                if !self.ui.search.matches.is_empty() {
-                    self.ui.search.current = self
-                        .ui
-                        .search
-                        .current
-                        .checked_sub(1)
-                        .unwrap_or(self.ui.search.matches.len() - 1);
-                    if let Some(line) = self.ui.search.current_line() {
-                        if let Some(pager) = &mut self.ui.pager {
-                            pager.scroll_to_line(line);
-                        }
-                    }
-                }
-            }
-            PagerAction::Copy(text) => {
-                crate::app::chat_ops::osc52_copy(&text);
-                self.ui.push_toast(crate::ui::toast::Toast::success(
-                    "Copied the link to the clipboard",
-                ));
-            }
-            PagerAction::Handled => {}
-        }
-        false
-    }
-
-    /// Handle a key event while the inspector overlay is open.
-    ///
-    /// The inspector pager uses the same search state as the main pager but
-    /// scopes matches to the inspector's own lines.
-    pub(crate) async fn handle_inspector_key(&mut self, k: crossterm::event::KeyEvent) -> bool {
-        use crate::pager::PagerAction;
-
-        if self.ui.search.active {
-            return self.search_key(&k).await;
-        }
-
-        let Some(action) = self.overlay_key(&k, Scope::Pager) else {
-            return false;
-        };
-        let inspector = match &mut self.ui.inspector {
-            Some(i) => i,
-            None => return false,
-        };
-
-        match inspector.pager.apply(&action) {
-            // An inspector page has nothing to copy.
-            PagerAction::Copy(_) => {}
-            PagerAction::Close => {
-                self.ui.inspector = None;
-                self.ui.search.active = false;
-            }
-            PagerAction::OpenSearch => {
-                self.ui.search.query.clear();
-                self.ui.search.current = 0;
-                let lines = inspector.pager.cloned_lines();
-                self.ui.search.update_matches(&lines);
-                // Jump to first match immediately.
-                if let Some(line) = self.ui.search.current_line() {
-                    if let Some(insp) = &mut self.ui.inspector {
-                        insp.pager.scroll_to_line(line);
-                    }
-                }
-                self.ui.search.active = true;
-            }
-            PagerAction::OpenSearchBackward => {
-                self.ui.search.query.clear();
-                self.ui.search.current = 0;
-                let lines = inspector.pager.cloned_lines();
-                self.ui.search.update_matches(&lines);
-                // Start from the last match for backward search.
-                if !self.ui.search.matches.is_empty() {
-                    self.ui.search.current = self.ui.search.matches.len() - 1;
-                    if let Some(line) = self.ui.search.current_line() {
-                        if let Some(insp) = &mut self.ui.inspector {
-                            insp.pager.scroll_to_line(line);
-                        }
-                    }
-                }
-                self.ui.search.active = true;
-            }
-            PagerAction::SearchNext => {
-                if !self.ui.search.matches.is_empty() {
-                    self.ui.search.current =
-                        (self.ui.search.current + 1) % self.ui.search.matches.len();
-                    if let Some(line) = self.ui.search.current_line() {
-                        if let Some(inspector) = &mut self.ui.inspector {
-                            inspector.pager.scroll_to_line(line);
-                        }
-                    }
-                }
-            }
-            PagerAction::SearchPrev => {
-                if !self.ui.search.matches.is_empty() {
-                    self.ui.search.current = self
-                        .ui
-                        .search
-                        .current
-                        .checked_sub(1)
-                        .unwrap_or(self.ui.search.matches.len() - 1);
-                    if let Some(line) = self.ui.search.current_line() {
-                        if let Some(inspector) = &mut self.ui.inspector {
-                            inspector.pager.scroll_to_line(line);
-                        }
-                    }
-                }
-            }
-            PagerAction::Handled => {}
-        }
-        false
     }
 }

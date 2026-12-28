@@ -61,6 +61,52 @@ impl App {
         self.dispatch(action).await
     }
 
+    /// The first line of the view that shows, as its probe reads it.
+    pub fn shown_view_first_line(&self) -> String {
+        self.ui
+            .view
+            .as_ref()
+            .and_then(|v| v.probe().into_iter().next())
+            .unwrap_or_default()
+    }
+
+    /// The screen drawn at `w` x `h`, as text, one line per row.
+    pub fn screen_text(&mut self, w: u16, h: u16) -> String {
+        use ratatui::{backend::TestBackend, layout::Rect, Terminal};
+        let layout = self.layout_for(Rect::new(0, 0, w, h));
+        self.cache_layout(&layout);
+        self.build_display_from_segments();
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("a test terminal");
+        terminal
+            .draw(|f| self.view(f, &Vec::new(), 0, None))
+            .expect("a frame");
+        let buf = terminal.backend().buffer();
+        (0..buf.area.height)
+            .map(|y| {
+                let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+                format!("{}\n", row.trim_end())
+            })
+            .collect()
+    }
+
+    /// Waits until every piece of work the app sent off the drawing task
+    /// has answered, and takes each answer as the drawing task does. It
+    /// waits for the outcomes, never for a time (no flaky tests).
+    pub async fn settle_background(&mut self) {
+        while self.background.outstanding > 0 {
+            let rx = self
+                .background
+                .rx
+                .as_mut()
+                .expect("no event loop took the answers");
+            let answer = rx
+                .recv()
+                .await
+                .expect("the background sender lives in the app");
+            self.receive_background(answer).await;
+        }
+    }
+
     pub fn is_agent_busy(&self) -> bool {
         self.agent.busy
     }
