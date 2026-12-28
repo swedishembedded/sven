@@ -224,12 +224,81 @@ pub fn read_file(path: &Path) -> anyhow::Result<serde_yaml::Value> {
 ///
 /// The directory cannot be made or the file written.
 pub fn write_file(path: &Path, document: &serde_yaml::Value) -> anyhow::Result<()> {
-    crate::write_private(path, &serde_yaml::to_string(document)?)
+    crate::write_private(path, &block_yaml(document)?)
+}
+
+/// `document` as canonical block YAML: each key on a line of its own, each
+/// level indented two spaces, the items of a list indented under their key,
+/// and no flow forms. A text that would not read back as `document` is
+/// never written: then the writer's own block form is.
+///
+/// # Errors
+///
+/// `document` cannot be written as YAML.
+pub fn block_yaml(document: &serde_yaml::Value) -> anyhow::Result<String> {
+    let plain = serde_yaml::to_string(document)?;
+    let indented = indent_lists(&plain);
+    Ok(match serde_yaml::from_str::<serde_yaml::Value>(&indented) {
+        Ok(read) if read == *document => indented,
+        _ => plain,
+    })
+}
+
+/// Indents the items of each list two spaces under the key that holds it,
+/// where the writer puts them at the key's own column.
+fn indent_lists(text: &str) -> String {
+    // Each list moved: the column its items had, and the columns added.
+    let mut moved: Vec<(usize, usize)> = Vec::new();
+    // The column of the last key that opened a block (`key:`).
+    let mut opened: Option<usize> = None;
+    let mut out = String::new();
+    for line in text.lines() {
+        let indent = line.len() - line.trim_start().len();
+        let body = &line[indent..];
+        let item = body.starts_with("- ") || body == "-";
+        if !body.is_empty() {
+            moved.retain(|(column, _)| *column < indent || (*column == indent && item));
+            if item && opened == Some(indent) && moved.last().is_none_or(|(c, _)| *c != indent) {
+                moved.push((indent, 2));
+            }
+        }
+        let shift: usize = moved.iter().map(|(_, s)| s).sum();
+        if !body.is_empty() {
+            out.push_str(&" ".repeat(indent + shift));
+        }
+        out.push_str(body);
+        out.push('\n');
+        if !body.is_empty() {
+            // The column of a key that opens a block: after `- ` on an item.
+            let key = body.strip_prefix("- ").map_or(indent, |_| indent + 2);
+            opened = body.ends_with(':').then_some(key);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The written form is canonical block YAML with lists indented under
+    /// their key, and reads back as the document.
+    #[test]
+    fn a_document_is_written_as_indented_block_yaml() {
+        let doc: serde_yaml::Value = serde_yaml::from_str(
+            "tui: {theme: light, windows: {layouts: {review: {row: [{view: chat, share: 2}, {col: [{view: changes, share: 3}, {view: work}]}]}}}}\n",
+        )
+        .unwrap();
+        let text = block_yaml(&doc).unwrap();
+        assert_eq!(
+            text,
+            "tui:\n  theme: light\n  windows:\n    layouts:\n      review:\n        row:\n          - view: chat\n            share: 2\n          - col:\n              - view: changes\n                share: 3\n              - view: work\n"
+        );
+        assert_eq!(
+            serde_yaml::from_str::<serde_yaml::Value>(&text).unwrap(),
+            doc
+        );
+    }
 
     #[test]
     fn a_value_is_removed_keeping_the_rest() {
