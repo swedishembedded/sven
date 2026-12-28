@@ -76,7 +76,7 @@ def validate(doc) -> list[str]:
     if not isinstance(steps, list) or not steps:
         return errors + ["steps is not a non-empty list"]
     seen = set()
-    optional = {"$comment": str, "units": list, "inputs": list, "except": list, "selectable": bool,
+    optional = {"$comment": str, "units": list, "inputs": list, "except": list, "selectable": bool, "allowSkipped": bool,
                 "resources": dict, "tools": list, "vitest": dict}
     for i, step in enumerate(steps):
         if not isinstance(step, dict):

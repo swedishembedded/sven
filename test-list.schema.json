@@ -31,6 +31,7 @@
         "inputs": {"$ref": "#/$defs/paths", "description": "Globs of what can change the result. Omitted: the whole project."},
         "except": {"$ref": "#/$defs/paths", "description": "Globs of inputs that cannot change the result."},
         "selectable": {"type": "boolean", "description": "true when FILES can run a subset of the units."},
+        "allowSkipped": {"type": "boolean", "description": "true when a test unit whose every case is skipped passes: its suites skip by design where this step runs (no database, build or real service), and another step runs them. Otherwise such a unit ran nothing, which is not a pass."},
         "resources": {
           "type": "object",
           "additionalProperties": false,
