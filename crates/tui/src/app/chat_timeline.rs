@@ -105,6 +105,8 @@ struct Layout<'a> {
     ids: &'a [SegmentId],
     /// The cards each tool call's result named, drawn under its row.
     cards: HashMap<String, Vec<sven_interaction::Entity>>,
+    /// The boxes of long results, as laid out (TBX-1).
+    boxes: Vec<crate::app::chat_state::ResultBox>,
 }
 
 impl Layout<'_> {
@@ -174,6 +176,8 @@ impl App {
             width: self.chat_render_width(),
             anim_frame: self.agent.anim_frame,
             ascii: self.ascii(),
+            result_rows: usize::from(self.tui_config.chat.result_lines),
+            result_offsets: &self.chat.result_offsets,
         }
     }
 
@@ -214,6 +218,7 @@ impl App {
             items: Vec::new(),
             ids: self.chat.segment_ids(),
             cards: self.cards_by_call(),
+            boxes: Vec::new(),
         };
 
         let mut runs = tool_runs(segments, self.tui_config.show_thinking).into_iter();
@@ -256,8 +261,16 @@ impl App {
             mut lines,
             ranges,
             items,
+            boxes,
             ..
         } = out;
+        self.chat.result_boxes = boxes;
+        // The box the keys moved in is gone when its tool folded.
+        if let Some(call) = &self.chat.in_box {
+            if self.chat.result_box(call).is_none() {
+                self.chat.in_box = None;
+            }
+        }
         lines.extend(self.streaming_tail_lines(width, ascii, self.agent.anim_frame));
         self.chat.lines = lines;
         self.chat.segment_line_ranges = ranges;
@@ -349,11 +362,21 @@ impl App {
             let (view, result) = self.tool_at(j);
             match view {
                 Some(tool) => {
-                    let mut lines = if self.chat.expand_level(j) >= 1 {
+                    let (mut lines, boxed) = if self.chat.expand_level(j) >= 1 {
                         tool_detail(&tool, ctx, budget)
                     } else {
-                        vec![tool_row(&tool, false, ctx)]
+                        (vec![tool_row(&tool, false, ctx)], None)
                     };
+                    if let Some(at) = boxed {
+                        let first = out.lines.len() + at.first;
+                        out.boxes.push(crate::app::chat_state::ResultBox {
+                            call_id: tool.call_id.to_string(),
+                            lines: first..first + at.rows,
+                            rows: at.rows,
+                            total: at.total,
+                            offset: at.offset,
+                        });
+                    }
                     if let Some(cards) = out.cards.get(tool.call_id) {
                         lines.extend(crate::chat::cards::card_lines(cards, ctx.ascii));
                     }
@@ -566,6 +589,9 @@ impl App {
         } else if let ChatFocus::ToolRun(start) = focus {
             self.chat.focus_segment(start);
             self.settle_focus();
+        } else {
+            // On an expanded tool with a box: into the box (TBX-3).
+            self.enter_result_box();
         }
     }
 

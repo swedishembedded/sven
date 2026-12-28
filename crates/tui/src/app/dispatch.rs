@@ -93,6 +93,15 @@ impl App {
             | Action::InputScrollDown => return self.dispatch_input(action).await,
 
             Action::EditMessageAtCursor
+            | Action::ResultWheel { .. }
+            | Action::ResultDown
+            | Action::ResultUp
+            | Action::ResultHalfDown
+            | Action::ResultHalfUp
+            | Action::ResultTop
+            | Action::ResultBottom
+            | Action::ResultLeave
+            | Action::ResultCopy
             | Action::DeleteChatSegment
             | Action::RemoveChatSegment
             | Action::CopySegment

@@ -119,6 +119,27 @@ pub(crate) struct ChatState {
     pub selection_end: Option<(usize, u16)>,
     /// True while or after a drag selection is active (cleared on next mouse-down).
     pub is_selecting: bool,
+
+    // ── Boxes of long tool results (SL-SPEC-012 section 14.6) ────────────────
+    /// `call_id → first row shown` of a result box the person scrolled; a
+    /// box not here shows its top, or its end while its tool runs (TBX-4).
+    pub result_offsets: HashMap<String, usize>,
+    /// The result boxes as last laid out. Rebuilt with `lines`.
+    pub result_boxes: Vec<ResultBox>,
+    /// The box the keys of the `result` scope move in (TBX-3).
+    pub in_box: Option<String>,
+}
+
+/// A long tool result as the chat drew it: a box of `rows` rows over its
+/// `total` lines from `offset`, on `lines` of the chat's lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ResultBox {
+    pub call_id: String,
+    /// The rows of the box's text in the chat's lines, without its rules.
+    pub lines: std::ops::Range<usize>,
+    pub rows: usize,
+    pub total: usize,
+    pub offset: usize,
 }
 
 impl Default for ChatState {
@@ -151,7 +172,45 @@ impl ChatState {
             selection_anchor: None,
             selection_end: None,
             is_selecting: false,
+            result_offsets: HashMap::new(),
+            result_boxes: Vec::new(),
+            in_box: None,
         }
+    }
+
+    /// The box of the result of `call_id`, as last laid out.
+    pub fn result_box(&self, call_id: &str) -> Option<&ResultBox> {
+        self.result_boxes.iter().find(|b| b.call_id == call_id)
+    }
+
+    /// The first row the box of `call_id` shows.
+    #[cfg(test)]
+    pub fn result_offset(&self, call_id: &str) -> usize {
+        self.result_box(call_id).map_or_else(
+            || self.result_offsets.get(call_id).copied().unwrap_or(0),
+            |b| b.offset,
+        )
+    }
+
+    /// Scrolls the box of `call_id` by `delta` rows, within its lines;
+    /// false when it was at that end already. Once scrolled, a running
+    /// tool's box stays where it is put (TBX-4).
+    pub fn scroll_result(&mut self, call_id: &str, delta: isize) -> bool {
+        let Some(b) = self.result_box(call_id).cloned() else {
+            return false;
+        };
+        let last = b.total.saturating_sub(b.rows);
+        let to = b.offset.saturating_add_signed(delta).min(last);
+        self.result_offsets.insert(call_id.to_string(), to);
+        if let Some(shown) = self.result_boxes.iter_mut().find(|x| x.call_id == call_id) {
+            shown.offset = to;
+        }
+        to != b.offset
+    }
+
+    /// The box whose text is on line `line` of the chat's lines.
+    pub fn result_box_at(&self, line: usize) -> Option<&ResultBox> {
+        self.result_boxes.iter().find(|b| b.lines.contains(&line))
     }
 
     /// Return the selection as a normalized `(start_abs_line, start_col, end_abs_line, end_col)`

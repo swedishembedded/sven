@@ -247,6 +247,7 @@ impl App {
         let (s_line, s_col, e_line, e_col) = self.chat.normalized_selection()?;
         Some(crate::app::chat_ops::extract_selection_text(
             &self.chat.lines,
+            &self.chat.result_boxes,
             s_line,
             s_col,
             e_line,

@@ -14,7 +14,7 @@ use crate::keys::Action;
 use Only::{Both, Cua, Vim};
 use Scope::{
     Attention, Changes, Chat, Completion, Confirm, Edit, Global, Input, Menu, Pager, Palette,
-    Picker, PickerText, Question, QuestionText, Queue, Resize, Search, Work,
+    Picker, PickerText, Question, QuestionText, Queue, Resize, Result, Search, Work,
 };
 
 macro_rules! rows {
@@ -162,9 +162,30 @@ pub const ROWS: &[Row] = rows! {
     Chat "<Up>" ChatHighlightUp Both "the previous entry";
     Chat "<Down>" ChatHighlightDown Both "the next entry";
     Chat "<Enter>" ActivateChatItem Both "edit a message; expand anything else";
-    Chat "l" ExpandChatItem Vim "expand; into an expanded run";
+    Chat "l" ExpandChatItem Vim "expand; into an expanded run or a result's box";
     Chat "h" CollapseChatItem Vim "collapse; out of a run";
-    Chat "<Right>" ExpandChatItem Both "expand; into an expanded run";
+    Chat "<Right>" ExpandChatItem Both "expand; into an expanded run or a result's box";
+
+    // A box of a long tool result (SL-SPEC-012 TBX-3).
+    Result "j" ResultDown Vim "scroll the result a line down";
+    Result "<Down>" ResultDown Both "scroll the result a line down";
+    Result "k" ResultUp Vim "scroll the result a line up";
+    Result "<Up>" ResultUp Both "scroll the result a line up";
+    Result "C-d" ResultHalfDown Vim "scroll the result half a box down";
+    Result "<PgDn>" ResultHalfDown Both "scroll the result half a box down";
+    Result "C-u" ResultHalfUp Vim "scroll the result half a box up";
+    Result "<PgUp>" ResultHalfUp Both "scroll the result half a box up";
+    Result "g g" ResultTop Vim "the result's first line";
+    Result "<Home>" ResultTop Both "the result's first line";
+    Result "G" ResultBottom Vim "the result's last line";
+    Result "<End>" ResultBottom Both "the result's last line";
+    Result "h" ResultLeave Vim "leave the box";
+    Result "<Left>" ResultLeave Both "leave the box";
+    Result "<Esc>" ResultLeave Both "leave the box";
+    Result "<Enter>" OpenChatItem Both "open the whole result in the viewer";
+    Result "o" OpenChatItem Vim "open the whole result in the viewer";
+    Result "y" ResultCopy Vim "copy the whole result";
+    Result "A-y" ResultCopy Cua "copy the whole result";
     Chat "<Left>" CollapseChatItem Both "collapse; out of a run";
     Chat "<Tab>" ToggleChatItem Vim "expand or collapse the entry";
     Chat "<Space>" ToggleChatItem Cua "expand or collapse the entry";

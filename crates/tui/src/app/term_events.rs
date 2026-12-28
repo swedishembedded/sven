@@ -326,6 +326,16 @@ impl App {
             }
             (MouseEventKind::ScrollUp, HitArea::InputPane) => Some(Action::InputScrollUp),
             (MouseEventKind::ScrollDown, HitArea::InputPane) => Some(Action::InputScrollDown),
+            // The wheel over a result's box scrolls the box (TBX-2).
+            (
+                kind @ (MouseEventKind::ScrollUp | MouseEventKind::ScrollDown),
+                HitArea::ChatContent { abs_line, .. },
+            ) if self.nvim.bridge.is_none() && self.chat.result_box_at(abs_line).is_some() => {
+                Some(Action::ResultWheel {
+                    abs_line,
+                    down: kind == MouseEventKind::ScrollDown,
+                })
+            }
             (MouseEventKind::ScrollUp, _) if self.nvim.bridge.is_some() => {
                 Some(Action::NvimScrollUp)
             }
@@ -614,6 +624,7 @@ impl App {
             pane: match self.ui.focus {
                 FocusPane::Input => Scope::Input,
                 FocusPane::Queue => Scope::Queue,
+                _ if self.chat.in_box.is_some() => Scope::Result,
                 _ => Scope::Chat,
             },
             searching: self.ui.search.active,

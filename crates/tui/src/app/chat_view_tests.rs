@@ -246,7 +246,13 @@ async fn an_expanded_tool_is_never_taller_than_the_chat_pane_and_opens_in_full()
     let call = call_index(&app, "a");
     let (start, end) = app.chat.segment_line_ranges[call];
     assert!(end - start <= 20, "inline height {} > pane", end - start);
-    assert!(text_of(&app).contains("more lines"), "{}", text_of(&app));
+    // A result longer than a box is drawn in one, with its count
+    // (SL-SPEC-012 TBX-1).
+    assert!(
+        text_of(&app).contains("result · 100,000 lines"),
+        "{}",
+        text_of(&app)
+    );
 
     let scroll = app.chat.scroll_offset;
     press(&mut app, Action::OpenChatItem).await;

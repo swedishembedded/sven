@@ -105,10 +105,12 @@ pub enum Scope {
     Resize,
     /// An open menu (SL-SPEC-012 section 14.5), in force alone.
     Menu,
+    /// A box of a long tool result in the chat (SL-SPEC-012 TBX-3).
+    Result,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 19] = [
+    pub const ALL: [Scope; 20] = [
         Scope::Global,
         Scope::Input,
         Scope::Completion,
@@ -128,6 +130,7 @@ impl Scope {
         Scope::PickerText,
         Scope::Resize,
         Scope::Menu,
+        Scope::Result,
     ];
 
     /// The scope as configuration and the reference name it.
@@ -153,13 +156,14 @@ impl Scope {
             Self::PickerText => "picker_text",
             Self::Resize => "resize",
             Self::Menu => "menu",
+            Self::Result => "result",
         }
     }
 
     /// This scope in force alone, as a float's or a full-screen view's is.
     #[must_use]
     pub fn alone(self) -> &'static [Scope] {
-        static EVERY: [Scope; 19] = Scope::ALL;
+        static EVERY: [Scope; 20] = Scope::ALL;
         let at = EVERY
             .iter()
             .position(|s| *s == self)
@@ -260,6 +264,7 @@ impl KeyContext {
             Scope::Input if self.completing => &[Scope::Completion, Scope::Input, Scope::Global],
             Scope::Input => &[Scope::Input, Scope::Global],
             Scope::Queue => &[Scope::Queue, Scope::Global],
+            Scope::Result => &[Scope::Result, Scope::Global],
             _ => &[Scope::Chat, Scope::Global],
         }
     }

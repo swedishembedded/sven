@@ -27,7 +27,7 @@ use crate::{
     chat::{segment::ChatSegment, tool_renderer},
     markdown::StyledLines,
     theme::{tool_scan, BAR_ERROR, TEXT, TEXT_DIM},
-    width_utils::truncate_to_width,
+    width_utils::{display_width, truncate_to_width},
 };
 
 const OK_GREEN: Color = Color::Rgb(80, 200, 120);
@@ -50,6 +50,20 @@ pub(crate) struct ToolLineCtx<'a> {
     pub width: u16,
     pub anim_frame: u8,
     pub ascii: bool,
+    /// The rows of a result box: a longer result is drawn in one (TBX-1).
+    pub result_rows: usize,
+    /// `call_id → first row shown` of the boxes the person scrolled.
+    pub result_offsets: &'a HashMap<String, usize>,
+}
+
+/// Where a result box is in the lines of a tool: its first row of text,
+/// its rows, the lines of the result and the first one shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BoxAt {
+    pub first: usize,
+    pub rows: usize,
+    pub total: usize,
+    pub offset: usize,
 }
 
 impl ToolLineCtx<'_> {
@@ -259,14 +273,79 @@ fn output_line(text: &str, width: u16) -> Line<'static> {
     ))
 }
 
+/// `n` with a comma between each three digits: `1,240`.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A result of more lines than the box has rows (TBX-1, TBX-5): a top rule
+/// with the count, `rows` rows of the result from `offset`, each with the
+/// scrollbar's cell at its right, and a bottom rule. The scrollbar has an
+/// ASCII form and is outside the result's text.
+pub(crate) fn result_box(
+    output: &[&str],
+    offset: usize,
+    rows: usize,
+    width: u16,
+    ascii: bool,
+) -> StyledLines {
+    let dim = Style::default().fg(TEXT_DIM);
+    let total = output.len();
+    let inner = usize::from(width).saturating_sub(6).max(8);
+    let (h, v, tl, tr, bl, br, thumb) = if ascii {
+        ("-", "|", "+", "+", "+", "+", "#")
+    } else {
+        ("─", "│", "┌", "┐", "└", "┘", "█")
+    };
+    let title = format!(" result · {} lines ", thousands(total));
+    let fill = (inner + 2).saturating_sub(display_width(&title) + 1);
+    let mut lines = vec![Line::from(Span::styled(
+        format!("  {tl}{h}{title}{}{tr}", h.repeat(fill)),
+        dim,
+    ))];
+    let size = (rows * rows / total.max(1)).clamp(1, rows);
+    let travel = total.saturating_sub(rows).max(1);
+    let at = offset.min(travel) * (rows - size) / travel;
+    for row in 0..rows {
+        let text = output.get(offset + row).copied().unwrap_or("");
+        let cut = truncate_to_width(text, inner);
+        let pad = " ".repeat(inner.saturating_sub(display_width(&cut)));
+        let bar = if (at..at + size).contains(&row) {
+            thumb
+        } else {
+            v
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("  {v} "), dim),
+            Span::styled(format!("{cut}{pad}"), Style::default().fg(TEXT)),
+            Span::styled(bar.to_string(), dim),
+        ]));
+    }
+    lines.push(Line::from(Span::styled(
+        format!("  {bl}{}{br}", h.repeat(inner + 1)),
+        dim,
+    )));
+    lines
+}
+
 /// A tool expanded: its row, what it was asked to do (the command, the
 /// path, an edit's diff) and its output, in at most `max_lines` lines.
 /// While it runs, the output is the tail of what it has streamed so far.
+/// An output longer than a result box is drawn in one instead, whose place
+/// is returned (TBX-1).
 pub(crate) fn tool_detail(
     tool: &ToolView<'_>,
     ctx: &ToolLineCtx<'_>,
     max_lines: usize,
-) -> StyledLines {
+) -> (StyledLines, Option<BoxAt>) {
     let mut lines = vec![tool_row(tool, true, ctx)];
     if !tool.args.is_null() {
         lines.extend(
@@ -286,6 +365,36 @@ pub(crate) fn tool_detail(
     }
     let max_lines = max_lines.max(2);
     let streamed = ctx.streaming.get(tool.call_id);
+    let whole: Vec<&str> = match (&tool.output, streamed) {
+        (Some(out), _) => out.lines().collect(),
+        (None, Some(live)) => live.lines().collect(),
+        (None, None) => Vec::new(),
+    };
+    if ctx.result_rows > 0 && whole.len() > ctx.result_rows {
+        // A running tool's box follows its end until the person scrolls
+        // it (TBX-4); a finished one shows its top.
+        let last = whole.len() - ctx.result_rows;
+        let offset = match ctx.result_offsets.get(tool.call_id) {
+            Some(o) => (*o).min(last),
+            None if tool.output.is_none() => last,
+            None => 0,
+        };
+        let first = lines.len() + 1;
+        lines.extend(result_box(
+            &whole,
+            offset,
+            ctx.result_rows,
+            ctx.width,
+            ctx.ascii,
+        ));
+        let at = BoxAt {
+            first,
+            rows: ctx.result_rows,
+            total: whole.len(),
+            offset,
+        };
+        return (lines, Some(at));
+    }
     let output: Vec<&str> = match (&tool.output, streamed) {
         (Some(out), _) => out.lines().collect(),
         (None, Some(live)) => {
@@ -299,7 +408,7 @@ pub(crate) fn tool_detail(
     let total = lines.len() + output.len();
     if total <= max_lines {
         lines.extend(output.iter().map(|l| output_line(l, ctx.width)));
-        return lines;
+        return (lines, None);
     }
     // Over budget: keep what fits, then one line saying how much is left.
     let keep = max_lines - 1;
@@ -307,7 +416,7 @@ pub(crate) fn tool_detail(
     let room = keep - lines.len();
     lines.extend(output.iter().take(room).map(|l| output_line(l, ctx.width)));
     lines.push(more_lines_footer(total - keep));
-    lines
+    (lines, None)
 }
 
 /// Everything about a tool, uncut, for the full-screen viewer.

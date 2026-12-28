@@ -329,7 +329,14 @@ impl App {
         let Some((s_line, s_col, e_line, e_col)) = self.chat.normalized_selection() else {
             return;
         };
-        let text = extract_selection_text(&self.chat.lines, s_line, s_col, e_line, e_col);
+        let text = extract_selection_text(
+            &self.chat.lines,
+            &self.chat.result_boxes,
+            s_line,
+            s_col,
+            e_line,
+            e_col,
+        );
         if !text.is_empty() {
             self.copy_text(&text, "the selection");
         }
@@ -345,6 +352,7 @@ impl App {
 /// special symbols) are handled correctly.
 pub(crate) fn extract_selection_text(
     lines: &crate::markdown::StyledLines,
+    boxes: &[crate::app::chat_state::ResultBox],
     start_line: usize,
     start_col: u16,
     end_line: usize,
@@ -377,6 +385,17 @@ pub(crate) fn extract_selection_text(
         let extracted = &line_text[from_byte..to_byte];
         if abs_line > start_line {
             result.push('\n');
+        }
+        // A row of a result's box: its rule and its scrollbar are not part
+        // of the result's text (SL-SPEC-012 TBX-5).
+        if boxes.iter().any(|b| b.lines.contains(&abs_line)) {
+            let inner = extracted
+                .trim_start_matches(' ')
+                .trim_start_matches(['│', '|'])
+                .trim_start_matches(' ');
+            let inner = inner.strip_suffix(['│', '|', '█', '#']).unwrap_or(inner);
+            result.push_str(inner);
+            continue;
         }
         result.push_str(extracted);
     }

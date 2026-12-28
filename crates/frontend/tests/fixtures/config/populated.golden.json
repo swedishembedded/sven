@@ -316,6 +316,9 @@
     },
     "tui": {
       "ascii_borders": true,
+      "chat": {
+        "result_lines": 12
+      },
       "code_line_numbers": true,
       "keys": {
         "bind": {

@@ -197,6 +197,9 @@
     },
     "tui": {
       "ascii_borders": false,
+      "chat": {
+        "result_lines": 12
+      },
       "code_line_numbers": false,
       "keys": {
         "bind": {},

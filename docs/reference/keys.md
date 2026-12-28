@@ -158,9 +158,9 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Up>` | ✓ | ✓ | `chat_highlight_up` | the previous entry |
 | `<Down>` | ✓ | ✓ | `chat_highlight_down` | the next entry |
 | `<Enter>` | ✓ | ✓ | `activate_chat_item` | edit a message; expand anything else |
-| `l` | ✓ |  | `expand_chat_item` | expand; into an expanded run |
+| `l` | ✓ |  | `expand_chat_item` | expand; into an expanded run or a result's box |
 | `h` | ✓ |  | `collapse_chat_item` | collapse; out of a run |
-| `<Right>` | ✓ | ✓ | `expand_chat_item` | expand; into an expanded run |
+| `<Right>` | ✓ | ✓ | `expand_chat_item` | expand; into an expanded run or a result's box |
 | `<Left>` | ✓ | ✓ | `collapse_chat_item` | collapse; out of a run |
 | `<Tab>` | ✓ |  | `toggle_chat_item` | expand or collapse the entry |
 | `<Space>` |  | ✓ | `toggle_chat_item` | expand or collapse the entry |
@@ -456,3 +456,27 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Down>` | ✓ | ✓ | `modal_down` | the next entry |
 | `k` | ✓ | ✓ | `modal_up` | the previous entry |
 | `j` | ✓ | ✓ | `modal_down` | the next entry |
+
+## result
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `j` | ✓ |  | `result_down` | scroll the result a line down |
+| `<Down>` | ✓ | ✓ | `result_down` | scroll the result a line down |
+| `k` | ✓ |  | `result_up` | scroll the result a line up |
+| `<Up>` | ✓ | ✓ | `result_up` | scroll the result a line up |
+| `C-d` | ✓ |  | `result_half_down` | scroll the result half a box down |
+| `<PgDn>` | ✓ | ✓ | `result_half_down` | scroll the result half a box down |
+| `C-u` | ✓ |  | `result_half_up` | scroll the result half a box up |
+| `<PgUp>` | ✓ | ✓ | `result_half_up` | scroll the result half a box up |
+| `g g` | ✓ |  | `result_top` | the result's first line |
+| `<Home>` | ✓ | ✓ | `result_top` | the result's first line |
+| `G` | ✓ |  | `result_bottom` | the result's last line |
+| `<End>` | ✓ | ✓ | `result_bottom` | the result's last line |
+| `h` | ✓ |  | `result_leave` | leave the box |
+| `<Left>` | ✓ | ✓ | `result_leave` | leave the box |
+| `<Esc>` | ✓ | ✓ | `result_leave` | leave the box |
+| `<Enter>` | ✓ | ✓ | `open_chat_item` | open the whole result in the viewer |
+| `o` | ✓ |  | `open_chat_item` | open the whole result in the viewer |
+| `y` | ✓ |  | `result_copy` | copy the whole result |
+| `A-y` |  | ✓ | `result_copy` | copy the whole result |

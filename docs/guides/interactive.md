@@ -281,6 +281,15 @@ card under its row: `◆`, the kind, the title, a summary and its state in a
 word. `o` on the tool opens it with each card in full: its fields, its link
 and the actions it offers.
 
+An expanded tool whose result is longer than 12 lines (`tui.chat.result_lines`)
+shows it in a box of that many rows, with the count of lines in its top rule and
+a scrollbar at its right. The wheel over the box scrolls it, and at its end the
+conversation. On the tool, `l` or `→` goes into the box: `j` / `k` or the arrows
+scroll it by a line, `Ctrl+D` / `Ctrl+U` or `PgDn` / `PgUp` by half a box,
+`g g` / `G` or `Home` / `End` to its ends, `y` copies the whole result, `Enter`
+or `o` opens it in the viewer, and `h`, `←` or `Esc` leaves. A running tool's box
+follows its newest output until you scroll it. The scrollbar is never copied.
+
 ---
 
 ### Search

@@ -58,6 +58,9 @@ pub(crate) mod render;
 pub mod restore;
 #[cfg(test)]
 mod restore_tests;
+pub(crate) mod result_box;
+#[cfg(test)]
+mod result_box_tests;
 pub(crate) mod run;
 #[cfg(test)]
 mod selection_tests;

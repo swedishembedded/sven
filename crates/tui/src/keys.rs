@@ -110,6 +110,21 @@ pub enum Action {
     /// The menu of what the cursor of the pane in focus is on
     /// (Shift+F10, `m` in the chat).
     OpenMenu,
+    /// The box of a long tool result (SL-SPEC-012 TBX-3): scroll it by a
+    /// line, by half a box, to its ends; leave it; copy the whole result.
+    ResultDown,
+    ResultUp,
+    ResultHalfDown,
+    ResultHalfUp,
+    ResultTop,
+    ResultBottom,
+    ResultLeave,
+    ResultCopy,
+    /// The wheel over the box on line `abs_line` of the chat (TBX-2).
+    ResultWheel {
+        abs_line: usize,
+        down: bool,
+    },
     /// Apply the next named layout to the tab (Ctrl+w Space).
     NextLayout,
     /// Show the tab's arrangement as configuration, to save as a layout.

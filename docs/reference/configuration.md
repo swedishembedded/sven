@@ -1620,7 +1620,7 @@ URL.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `keys.profile` | `"vim"` | `vim` (normal mode in the panes, insert mode in the input box) or `cua` (the common desktop keys) |
-| `keys.bind` | empty | Single bindings: scope (`global`, `input`, `completion`, `chat`, `queue`, `search`, `edit`, `picker`, `picker_text`, `pager`, `question`, `question_text`, `confirm`, `palette`, `changes`, `work`, `attention`, `resize`, `menu`), then a key sequence, to an action's name or `none`. sven refuses to start with bindings that conflict and names both |
+| `keys.bind` | empty | Single bindings: scope (`global`, `input`, `completion`, `chat`, `queue`, `search`, `edit`, `picker`, `picker_text`, `pager`, `question`, `question_text`, `confirm`, `palette`, `changes`, `work`, `attention`, `resize`, `menu`, `result`), then a key sequence, to an action's name or `none`. sven refuses to start with bindings that conflict and names both |
 
 `tui.windows` sets how the terminal arranges its views:
 
@@ -1630,6 +1630,12 @@ URL.
 | `windows.follow` | `true` | The other panes of a tab show what you select in one: a step selected in the work view moves the chat to its first tool call and shows the files it changed in the changes view. `false` keeps each pane where it is |
 | `windows.start` | `"last"` | The arrangement at start: `last` brings back the tabs, panes and conversation the terminal was left with in this project; the name of a layout starts with that layout. `--layout` overrides it for one run |
 | `windows.layouts` | none | Named layouts, each a tree of `row` (side by side), `col` (stacked) and `view` (a view by its name: `chat`, `work`, `attention`, `changes`, `library`, `viewer`) nodes, each with an optional `share` (default 1). One named `chat`, `work`, `review` or `oversee` replaces that built-in layout. A layout with an unknown view, an empty `row` or `col`, or a share of 0 is not used, and sven says why |
+
+`tui.chat` sets how the chat draws what it shows:
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `chat.result_lines` | `12` | An expanded tool result longer than this many lines is drawn in a box of this many rows, with a scrollbar and its count of lines; 0 turns boxes off |
 
 `tui.voice` configures [voice dictation](../guides/interactive.md#voice-dictation):
 

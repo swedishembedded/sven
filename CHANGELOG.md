@@ -152,6 +152,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   turn as ATIF (equal to that turn in the conversation's export), or opens the turn in the viewer; on a tool call, its
   arguments or result; on your message, the message, or edits it. The changes, work and library views have menus of
   their own, and a selection adds Copy and Copy as markdown quote. The `menu` scope is new in `tui.keys.bind`.
+- Boxes for long tool results (SL-SPEC-012 14.6): an expanded result longer than `tui.chat.result_lines` (new, default
+  12) is drawn in a box of that many rows with its count and a scrollbar (ASCII with `ascii_borders`); the wheel over it
+  scrolls the box and at its end the conversation; `l` goes into it, where the `result` scope (new in `tui.keys.bind`)
+  scrolls, copies and leaves it; a running tool's box follows its end until scrolled. A copy leaves the box's rules
+  and scrollbar out. It replaces the "… more lines" cut of an expanded result.
 
 ### Fixed
 

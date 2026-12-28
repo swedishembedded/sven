@@ -89,7 +89,7 @@ pub use segment::{
     tool_result_insert_position, tool_runs, ChatSegment, ToolRun,
 };
 pub use settings::{
-    KeysConfig, Layout, Settings, TuiConfig, VoiceConfig, WindowOpen, WindowsConfig,
+    ChatConfig, KeysConfig, Layout, Settings, TuiConfig, VoiceConfig, WindowOpen, WindowsConfig,
 };
 pub use sven_session_model::{SubagentActivity, SubagentState};
 pub use sven_turn::Decoding;

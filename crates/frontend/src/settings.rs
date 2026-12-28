@@ -59,6 +59,23 @@ pub struct TuiConfig {
     pub labels: Vec<String>,
     /// How the terminal arranges its views in panes and tabs.
     pub windows: WindowsConfig,
+    /// How the chat draws what it shows.
+    pub chat: ChatConfig,
+}
+
+/// The `tui.chat:` section.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct ChatConfig {
+    /// The rows of the box an expanded tool result longer than this is
+    /// drawn in, with a scrollbar and its count of lines.
+    pub result_lines: u16,
+}
+
+impl Default for ChatConfig {
+    fn default() -> Self {
+        Self { result_lines: 12 }
+    }
 }
 
 /// The `tui.windows:` section.
@@ -210,6 +227,7 @@ impl Default for TuiConfig {
             record: true,
             labels: Vec::new(),
             windows: WindowsConfig::default(),
+            chat: ChatConfig::default(),
         }
     }
 }

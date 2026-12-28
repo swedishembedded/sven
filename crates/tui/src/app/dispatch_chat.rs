@@ -560,6 +560,15 @@ impl App {
 
             Action::ToggleChatItem => self.toggle_chat_item(),
             Action::ExpandChatItem => self.expand_chat_item(),
+            Action::ResultWheel { abs_line, down } => self.result_wheel(abs_line, down),
+            Action::ResultDown
+            | Action::ResultUp
+            | Action::ResultHalfDown
+            | Action::ResultHalfUp
+            | Action::ResultTop
+            | Action::ResultBottom
+            | Action::ResultLeave
+            | Action::ResultCopy => self.result_key(&action),
             Action::CollapseChatItem => self.collapse_chat_item(),
             Action::OpenChatItem => self.open_chat_item(),
 
