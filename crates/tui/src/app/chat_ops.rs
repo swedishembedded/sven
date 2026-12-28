@@ -220,40 +220,71 @@ impl App {
 
     // ── Clipboard copy ────────────────────────────────────────────────────────
 
-    /// Copy the text content of a segment to the terminal clipboard via OSC 52.
-    pub(crate) fn copy_segment_to_clipboard(&self, seg_idx: usize) -> bool {
-        if let Some(seg) = self.chat.segments().get(seg_idx) {
-            let text = extract_segment_text(seg, &self.chat.tool_args);
-            if !text.is_empty() {
-                osc52_copy(&text);
-                return true;
-            }
-        }
-        false
+    /// The text of a segment, for the clipboard; none when it has none.
+    pub(crate) fn segment_text(&self, seg_idx: usize) -> Option<String> {
+        let seg = self.chat.segments().get(seg_idx)?;
+        let text = extract_segment_text(seg, &self.chat.tool_args);
+        (!text.is_empty()).then_some(text)
     }
 
-    /// Copy all chat content to the clipboard via OSC 52.
-    pub(crate) fn copy_all_to_clipboard(&self) -> bool {
-        if self.chat.segments().is_empty() {
-            return false;
+    /// The whole conversation as text, for the clipboard.
+    pub(crate) fn conversation_text(&self) -> Option<String> {
+        (!self.chat.segments().is_empty())
+            .then(|| format_conversation(self.chat.segments(), "", &self.chat.tool_args))
+    }
+
+    /// Copies `text` to the person's clipboard: the one copy of the
+    /// terminal (SL-SPEC-012 CPY-1). It is sent to the terminal as OSC 52
+    /// between two frames, in tmux's form inside tmux (CPY-2); more than
+    /// [`OSC52_MAX`] bytes is not sent, and the toast says so (CPY-3); a
+    /// toast says what was copied and its size (CPY-4).
+    pub(crate) fn copy_text(&mut self, text: &str, what: &str) {
+        use crate::ui::toast::Toast;
+        if text.len() > OSC52_MAX {
+            self.ui.push_toast(Toast::info(format!(
+                "{what} not copied: {} kB is more than a terminal takes; open it in the viewer (Ctrl+T)",
+                text.len() / 1000
+            )));
+            return;
         }
-        let text = format_conversation(self.chat.segments(), "", &self.chat.tool_args);
-        osc52_copy(&text);
-        true
+        let sequence = osc52_sequence(text, self.in_tmux);
+        #[cfg(test)]
+        self.clipboard_log.push(sequence);
+        #[cfg(not(test))]
+        {
+            use std::io::Write;
+            let _ = std::io::stdout().write_all(sequence.as_bytes());
+            let _ = std::io::stdout().flush();
+        }
+        let size = if text.len() >= 1000 {
+            format!("{:.1} kB", text.len() as f64 / 1000.0)
+        } else {
+            match text.lines().count() {
+                0 | 1 => format!("{} characters", text.chars().count()),
+                n => format!("{n} lines"),
+            }
+        };
+        self.ui
+            .push_toast(Toast::success(format!("Copied {what}, {size}")));
     }
 }
 
 // ── Clipboard via OSC 52 ──────────────────────────────────────────────────────
 
-/// Copy `text` to the terminal clipboard using the OSC 52 escape sequence.
-/// Works in most modern terminals (kitty, alacritty, tmux with allow-passthrough,
-/// iTerm2, foot, wezterm) without any native library dependency.
-pub(crate) fn osc52_copy(text: &str) {
-    use std::io::Write;
+/// The most bytes of text sent to the terminal's clipboard (CPY-3): a
+/// terminal refuses or cuts a longer OSC 52 sequence.
+pub(crate) const OSC52_MAX: usize = 100_000;
+
+/// The OSC 52 sequence that sets the clipboard to `text`; inside tmux,
+/// wrapped in tmux's pass-through form, with every escape doubled (CPY-2).
+pub(crate) fn osc52_sequence(text: &str, in_tmux: bool) -> String {
     let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, text);
-    let seq = format!("\x1b]52;c;{encoded}\x07");
-    let _ = std::io::stdout().write_all(seq.as_bytes());
-    let _ = std::io::stdout().flush();
+    let sequence = format!("\x1b]52;c;{encoded}\x07");
+    if in_tmux {
+        format!("\x1bPtmux;{}\x1b\\", sequence.replace('\x1b', "\x1b\x1b"))
+    } else {
+        sequence
+    }
 }
 
 // ── Text extraction for clipboard ────────────────────────────────────────────
@@ -300,9 +331,7 @@ impl App {
         };
         let text = extract_selection_text(&self.chat.lines, s_line, s_col, e_line, e_col);
         if !text.is_empty() {
-            osc52_copy(&text);
-            self.ui
-                .push_toast(crate::ui::toast::Toast::info("Selection copied"));
+            self.copy_text(&text, "the selection");
         }
     }
 }

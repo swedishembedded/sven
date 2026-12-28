@@ -105,18 +105,18 @@ impl App {
             }
 
             Action::CopySegment => {
-                if let Some(seg_idx) = self.chat.focused_segment() {
-                    if self.copy_segment_to_clipboard(seg_idx) {
-                        self.ui
-                            .push_toast(crate::ui::toast::Toast::info("Copied to clipboard"));
-                    }
+                if let Some(text) = self
+                    .chat
+                    .focused_segment()
+                    .and_then(|i| self.segment_text(i))
+                {
+                    self.copy_text(&text, "the entry");
                 }
             }
 
             Action::CopyAll => {
-                if self.copy_all_to_clipboard() {
-                    self.ui
-                        .push_toast(crate::ui::toast::Toast::info("Copied all to clipboard"));
+                if let Some(text) = self.conversation_text() {
+                    self.copy_text(&text, "the conversation");
                 }
             }
 

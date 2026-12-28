@@ -1,0 +1,241 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//! Spec tests for selection and copy in a pane (SL-SPEC-012 sections 14.2
+//! to 14.4, VER-W16 to VER-W18): a drag selects in the one text area where
+//! it began and copies its text on release; held beyond the area's edge it
+//! scrolls the area on each tick, which the test owns; a copy goes to the
+//! terminal in tmux's form inside tmux, and one too large is not sent.
+//!
+//! Swedish Embedded AB implements terminal interfaces whose every view works
+//! in any pane, for its clients. If your team needs expertise in extensible
+//! terminal user interfaces then you can procure our services by sending an
+//! email to info@swedishembedded.com.
+
+use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+use crate::app::chat_ops::{osc52_sequence, OSC52_MAX};
+use crate::app::App;
+use crate::pager::PagerOverlay;
+use crate::views::viewer::ViewerView;
+
+async fn mouse(app: &mut App, kind: MouseEventKind, column: u16, row: u16) {
+    app.handle_term_event(Event::Mouse(MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }))
+    .await;
+}
+
+/// An app showing a document of `lines` in the viewer, beside the chat,
+/// drawn at 120 x 30 so the panes have their places.
+async fn with_document(lines: &[&str]) -> App {
+    let (mut app, _rx) = App::for_testing();
+    let mut pager = PagerOverlay::with_title(
+        lines
+            .iter()
+            .map(|l| ratatui::text::Line::from((*l).to_string()))
+            .collect(),
+        "DOC",
+    );
+    pager.scroll_to_line(0);
+    app.open_with(ViewerView::document(pager));
+    app.screen_text(120, 30);
+    app
+}
+
+/// The content rectangle of the viewer's pane.
+fn viewer_content(app: &App) -> ratatui::layout::Rect {
+    let id = app.tab.find("viewer").expect("the viewer is open");
+    let rect = app
+        .tab
+        .arrange(app.ui.tab_area)
+        .panes
+        .into_iter()
+        .find(|(p, _, _)| *p == id)
+        .map(|(_, r, _)| r)
+        .expect("its rectangle");
+    ratatui::layout::Rect {
+        y: rect.y + 1,
+        height: rect.height - 1,
+        ..rect
+    }
+}
+
+/// SLC-1, SLC-3, TXT-2, CPY-1: a drag in the viewer selects from where it
+/// began, a drag beyond the pane selects to the area's edge and not into the
+/// chat, and the release copies the text of the lines, cut at the ends.
+#[tokio::test]
+async fn a_drag_selects_in_its_pane_and_the_release_copies_the_text() {
+    let mut app = with_document(&["first line of the document", "second line", "third line"]).await;
+    let area = viewer_content(&app);
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        area.x + 6,
+        area.y,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Drag(MouseButton::Left),
+        area.x + 6,
+        area.y + 1,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        area.x + 6,
+        area.y + 1,
+    )
+    .await;
+    let copied = app.clipboard_log.last().expect("the release copied");
+    assert_eq!(
+        copied,
+        &osc52_sequence("line of the document\nsecond", false)
+    );
+    assert!(app.ui.selection.is_some(), "the selection stays shown");
+    let screen = app.screen_text(120, 30);
+    assert!(screen.contains("first line"), "{screen}");
+
+    // A drag that leaves the pane for the chat stops at the viewer's edge.
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        area.x,
+        area.y + 1,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Drag(MouseButton::Left),
+        0,
+        area.y + 1,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Drag(MouseButton::Left),
+        area.x + 40,
+        area.y + 2,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        area.x + 40,
+        area.y + 2,
+    )
+    .await;
+    assert_eq!(
+        app.clipboard_log.last().expect("copied"),
+        &osc52_sequence("second line\nthird line", false),
+        "only the viewer's text"
+    );
+
+    // A press and a release at one place copies nothing.
+    let before = app.clipboard_log.len();
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        area.x + 2,
+        area.y,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        area.x + 2,
+        area.y,
+    )
+    .await;
+    assert_eq!(app.clipboard_log.len(), before);
+}
+
+/// SLC-2, VER-W17: a pointer held below the area scrolls it one line on each
+/// tick, three when more than two rows beyond, the selection following; the
+/// release ends it, and no tick scrolls without a drag at an edge.
+#[tokio::test]
+async fn a_selection_held_below_the_area_scrolls_it_on_each_tick() {
+    let lines: Vec<String> = (0..200).map(|i| format!("line {i}")).collect();
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let mut app = with_document(&refs).await;
+    let area = viewer_content(&app);
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        area.x,
+        area.y,
+    )
+    .await;
+    mouse(
+        &mut app,
+        MouseEventKind::Drag(MouseButton::Left),
+        area.x + 3,
+        area.y + area.height,
+    )
+    .await;
+    assert_eq!(app.ui.selection_edge, Some(1), "one line a tick just below");
+    let first_end = app.ui.selection.unwrap().end.line;
+    app.selection_tick();
+    app.selection_tick();
+    assert_eq!(
+        app.ui.selection.unwrap().end.line,
+        first_end + 2,
+        "the end follows two ticks"
+    );
+    mouse(
+        &mut app,
+        MouseEventKind::Drag(MouseButton::Left),
+        area.x + 3,
+        area.y + area.height + 5,
+    )
+    .await;
+    assert_eq!(
+        app.ui.selection_edge,
+        Some(3),
+        "three lines a tick far below"
+    );
+    mouse(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        area.x + 3,
+        area.y + area.height + 5,
+    )
+    .await;
+    assert_eq!(app.ui.selection_edge, None, "the release ends it");
+    let end = app.ui.selection.unwrap().end;
+    app.selection_tick();
+    assert_eq!(app.ui.selection.unwrap().end, end, "no drag, no scroll");
+}
+
+/// CPY-2, CPY-3, CPY-4: inside tmux the copy is in tmux's form; a copy
+/// larger than the limit is not sent and the toast says so.
+#[tokio::test]
+async fn a_copy_passes_through_tmux_and_a_large_one_is_not_sent() {
+    let (mut app, _rx) = App::for_testing();
+    app.in_tmux = true;
+    app.copy_text("hello", "the entry");
+    let sent = app.clipboard_log.last().expect("sent");
+    assert!(sent.starts_with("\x1bPtmux;\x1b\x1b]52;c;"), "{sent:?}");
+    assert!(sent.ends_with("\x1b\\"), "{sent:?}");
+    assert!(app
+        .ui
+        .toasts
+        .iter()
+        .any(|t| t.message.contains("Copied the entry")));
+
+    let before = app.clipboard_log.len();
+    app.copy_text(&"x".repeat(OSC52_MAX + 1), "the conversation");
+    assert_eq!(app.clipboard_log.len(), before, "nothing is sent");
+    assert!(
+        app.ui
+            .toasts
+            .iter()
+            .any(|t| t.message.contains("not copied")),
+        "the toast says so"
+    );
+}

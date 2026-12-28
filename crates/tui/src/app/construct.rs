@@ -183,6 +183,9 @@ impl App {
             record: opts.record,
             presence_activity: opts.presence_activity,
             no_color: opts.no_color,
+            in_tmux: opts.in_tmux,
+            #[cfg(test)]
+            clipboard_log: Vec::new(),
             session: crate::state::SessionState::new(initial_model_cfg, opts.mode),
             command_registry: registry,
             completion_manager,

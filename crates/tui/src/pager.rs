@@ -101,6 +101,11 @@ impl PagerOverlay {
         self.copy_text.is_some()
     }
 
+    /// The first line shown, for the last height drawn.
+    pub fn first_shown(&self) -> usize {
+        self.clamped_offset(self.last_visible_height.max(1))
+    }
+
     /// Where the reader is, as a percentage of the document scrolled.
     pub fn percent(&self) -> u8 {
         let visible = self.last_visible_height.max(1);

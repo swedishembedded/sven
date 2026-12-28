@@ -40,6 +40,8 @@ pub(crate) mod queue_state;
 pub(crate) mod record_view;
 pub(crate) mod render;
 pub(crate) mod run;
+#[cfg(test)]
+mod selection_tests;
 pub(crate) mod session_lifecycle;
 pub(crate) mod session_manager;
 pub(crate) mod session_subagents;
@@ -128,6 +130,9 @@ pub struct AppOptions {
     pub presence_activity: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Draw without colours (`NO_COLOR`): text and emphasis only.
     pub no_color: bool,
+    /// Running inside tmux (`TMUX`): a copy is sent in tmux's form
+    /// (SL-SPEC-012 CPY-2).
+    pub in_tmux: bool,
     /// What the status bar says of the record: `recorded` (on the server
     /// signed in to) or `local`; none says nothing (SL-SPEC-004 SEC-3).
     pub record: Option<String>,
@@ -207,6 +212,11 @@ pub struct App {
     pub(crate) pending_editor: Option<(std::path::PathBuf, usize)>,
     /// Draw without colours (`AppOptions::no_color`).
     pub(crate) no_color: bool,
+    /// [`AppOptions::in_tmux`].
+    pub(crate) in_tmux: bool,
+    /// What the clipboard was sent, in a test (`chat_ops::copy_text`).
+    #[cfg(test)]
+    pub(crate) clipboard_log: Vec<String>,
     /// The latest live frames, for the activity view.
     pub(crate) recent_frames: crate::app::record_view::RecentFrames,
     /// Shared output buffer store - also held by the agent's `TaskTool` so that

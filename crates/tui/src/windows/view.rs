@@ -334,6 +334,20 @@ pub(crate) trait View: Send {
         Vec::new()
     }
 
+    /// The rectangles of `area` that show text a person can select, as text
+    /// (TXT-1, TXT-2). Default: none.
+    fn text_areas(
+        &self,
+        _area: Rect,
+        _cx: &ViewContext,
+    ) -> Vec<crate::windows::selection::TextArea> {
+        Vec::new()
+    }
+
+    /// Scrolls the text area `index` by `lines` (down when positive), for a
+    /// selection held at its edge (SLC-2).
+    fn scroll_text(&mut self, _index: usize, _lines: i32) {}
+
     /// A click, a drag or the wheel inside the view's area.
     fn mouse(
         &mut self,

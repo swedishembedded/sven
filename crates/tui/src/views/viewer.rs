@@ -247,6 +247,32 @@ impl View for ViewerView {
             .collect()
     }
 
+    fn text_areas(
+        &self,
+        area: Rect,
+        _cx: &ViewContext,
+    ) -> Vec<crate::windows::selection::TextArea> {
+        vec![crate::windows::selection::TextArea {
+            rect: area,
+            lines: self
+                .pager
+                .cloned_lines()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            first: self.pager.first_shown(),
+            indent: 0,
+        }]
+    }
+
+    fn scroll_text(&mut self, _index: usize, lines: i32) {
+        if lines < 0 {
+            self.pager.scroll_up(lines.unsigned_abs() as usize);
+        } else {
+            self.pager.scroll_down(lines as usize);
+        }
+    }
+
     fn mouse(
         &mut self,
         event: &crossterm::event::MouseEvent,

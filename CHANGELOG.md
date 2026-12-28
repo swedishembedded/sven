@@ -113,6 +113,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   progress in the details; the changes view cuts a path in its middle so the file's name stays; the library cuts titles
   with `…`, drops its details before the title and shows the time without its year in a narrow pane. A duration has one
   form everywhere: `850ms`, `12.4s`, `3m 05s`, `1h 12m`.
+- Text in the viewer's pane can be selected with the mouse (SL-SPEC-012 TXT, SLC and CPY): a drag selects in the pane where it
+  began, scrolls it when held beyond its edge, and copies the text on release. Every copy (`y`, `Y`, a selection) goes
+  through one path: in tmux's form inside tmux, with a toast that says how much, and a copy larger than 100 000 bytes is
+  not sent.
 
 ### Fixed
 

@@ -280,6 +280,8 @@ pub(crate) async fn run_tui(
         presence_activity: None,
         // no-color.org: present and not empty turns colour off.
         no_color: std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
+        // A copy passes through tmux to the terminal only in tmux's form.
+        in_tmux: std::env::var_os("TMUX").is_some_and(|v| !v.is_empty()),
         record: None,
     };
     // What the status bar says of the record from the start (SEC-3): nothing

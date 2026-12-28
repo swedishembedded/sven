@@ -33,6 +33,7 @@ impl App {
             launch: Default::default(),
             presence_activity: None,
             no_color: false,
+            in_tmux: false,
             record: None,
         };
         let (tx, rx) = tokio::sync::mpsc::channel(64);

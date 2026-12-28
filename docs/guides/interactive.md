@@ -169,12 +169,21 @@ between the input box and the chat).
 | `y` / `Y` | Copy the highlighted entry / the whole chat to the clipboard |
 | `?` | Show the chat-pane shortcuts |
 
-`PgUp` and `PgDn` scroll the chat pane a full page whichever pane has focus.
+`PgUp` and `PgDn` scroll the chat a full page while the chat or the input box has focus.
 While you are scrolled up, the view stays on what you are reading: output that
 arrives, and tools above you that finish or are expanded, do not move it. The
 bottom row says how many lines are below (`↓ 23 lines below · G to follow`);
 `G`, or scrolling to the end, follows the output again.
 Dragging with the mouse selects text, which is copied when you release.
+
+In the viewer's pane, dragging selects the text of the pane where the drag
+began and never crosses into another pane: past its edge the selection stops
+there, and held above or below it the pane scrolls on, faster farther out.
+On release the text is copied, and a toast says how much. A copy goes to the
+terminal's clipboard (OSC 52), in tmux's own form inside tmux; one larger
+than 100 000 bytes is not sent, and the toast says so. To use your
+terminal's own selection instead, hold `Shift` while you drag (most terminals
+keep that for themselves).
 
 ---
 

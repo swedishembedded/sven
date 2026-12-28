@@ -356,6 +356,8 @@ impl App {
                     // (build_display_from_segments + Neovim sync) is rate-limited
                     // here to 80ms so fast LLM streams don't starve keyboard events.
                     self.agent.anim_frame = self.agent.anim_frame.wrapping_add(1);
+                    // A selection held beyond its area's edge scrolls it (SLC-2).
+                    self.selection_tick();
                     // Listening alone animates the level meter; it must not
                     // re-render the chat or pull it to the bottom.
                     if self.agent.busy || self.sessions.any_background_busy() {
@@ -446,7 +448,10 @@ impl App {
     /// Whether the animation tick runs: an answer streams, a session works
     /// in the background, or voice listens.
     fn ticking(&self) -> bool {
-        self.agent.busy || self.sessions.any_background_busy() || self.voice.is_listening()
+        self.agent.busy
+            || self.sessions.any_background_busy()
+            || self.voice.is_listening()
+            || self.ui.selection_edge.is_some()
     }
 
     async fn nvim_notify_future(notify: Option<&tokio::sync::Notify>) {

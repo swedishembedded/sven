@@ -28,6 +28,11 @@ pub(crate) struct UiState {
     pub tab_area: ratatui::layout::Rect,
     /// The resize mode of the pane in focus is on (SL-SPEC-012 WIN-9a).
     pub resizing: bool,
+    /// The selection in a pane that is not the chat (SL-SPEC-012 14.3).
+    pub selection: Option<crate::windows::selection::Selection>,
+    /// Lines to scroll the selection's text area on each tick while the
+    /// pointer is held beyond its edge (SLC-2); none otherwise.
+    pub selection_edge: Option<i32>,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
@@ -52,6 +57,8 @@ impl UiState {
             palette: None,
             tab_area: ratatui::layout::Rect::new(0, 1, 80, 23),
             resizing: false,
+            selection: None,
+            selection_edge: None,
             toasts: Vec::new(),
             peers: Vec::new(),
             peers_selected: 0,

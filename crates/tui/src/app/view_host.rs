@@ -467,6 +467,16 @@ impl App {
                 (title, drawn)
             });
             self.tab.put(id, view);
+            // The selection of this pane, over what the view drew (SLC-5).
+            if let Some(selection) = self.ui.selection.filter(|s| s.pane == id) {
+                let areas = self
+                    .with_pane(id, |v, cx| v.text_areas(content, cx))
+                    .unwrap_or_default();
+                if let Some(text_area) = areas.get(selection.area) {
+                    let (start, end) = selection.ordered();
+                    crate::windows::selection::highlight(buf, text_area, start, end);
+                }
+            }
             crate::windows::chrome::title_row(
                 buf,
                 Rect { height: 1, ..rect },
@@ -520,6 +530,20 @@ impl App {
     ) -> Option<bool> {
         use crossterm::event::{MouseButton, MouseEventKind};
         let area = self.ui.tab_area;
+        // A drag that began in a pane keeps selecting there wherever the
+        // pointer goes (SLC-1), and its release copies (SLC-3).
+        if let Some(selection) = self.ui.selection.filter(|s| s.dragging) {
+            match mouse.kind {
+                MouseEventKind::Drag(MouseButton::Left) => {
+                    self.extend_selection(selection, mouse.column, mouse.row);
+                    return Some(false);
+                }
+                MouseEventKind::Up(MouseButton::Left) => {
+                    return Some(self.finish_selection().await);
+                }
+                _ => {}
+            }
+        }
         let (id, rect) = self
             .tab
             .arrange(area)
@@ -533,6 +557,7 @@ impl App {
         );
         if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
             self.tab.set_focus(id);
+            self.ui.selection = None;
         }
         if Some(id) == self.chat_pane() {
             return None;
@@ -545,10 +570,137 @@ impl App {
             height: rect.height.saturating_sub(1),
             ..rect
         };
+        // A press in a text area begins a selection (SLC-1).
+        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+            let areas = self
+                .with_pane(id, |v, cx| v.text_areas(content, cx))
+                .unwrap_or_default();
+            if let Some((index, text)) = areas
+                .iter()
+                .enumerate()
+                .find(|(_, a)| a.contains(mouse.column, mouse.row))
+            {
+                let at = text.at(mouse.column, mouse.row);
+                self.ui.selection = Some(crate::windows::selection::Selection {
+                    pane: id,
+                    area: index,
+                    anchor: at,
+                    end: at,
+                    dragging: true,
+                });
+            }
+        }
         match self.with_pane(id, |v, cx| v.mouse(mouse, content, cx)) {
             Some(Reply::Took(effects)) => Some(self.apply_effects(id, effects).await),
             _ => Some(false),
         }
+    }
+
+    /// The content rectangle of pane `id`, below its title row.
+    fn pane_content(&self, id: PaneId) -> Option<Rect> {
+        self.tab
+            .arrange(self.ui.tab_area)
+            .panes
+            .into_iter()
+            .find(|(p, _, _)| *p == id)
+            .map(|(_, r, _)| Rect {
+                y: r.y + 1,
+                height: r.height.saturating_sub(1),
+                ..r
+            })
+    }
+
+    /// The text areas of pane `id` as it is drawn now.
+    fn text_areas_of(&mut self, id: PaneId) -> Vec<crate::windows::selection::TextArea> {
+        let Some(content) = self.pane_content(id) else {
+            return Vec::new();
+        };
+        self.with_pane(id, |v, cx| v.text_areas(content, cx))
+            .unwrap_or_default()
+    }
+
+    /// Moves the selection's end to the pointer, held to its text area; a
+    /// pointer beyond the area's top or bottom scrolls it on each tick, one
+    /// line, or three more than two rows beyond (SLC-2).
+    fn extend_selection(
+        &mut self,
+        mut selection: crate::windows::selection::Selection,
+        x: u16,
+        y: u16,
+    ) {
+        let areas = self.text_areas_of(selection.pane);
+        let Some(area) = areas.get(selection.area) else {
+            return;
+        };
+        selection.end = area.at(x, y);
+        let (top, bottom) = (
+            area.rect.y,
+            area.rect.y + area.rect.height.saturating_sub(1),
+        );
+        self.ui.selection_edge = if y < top {
+            Some(if top - y > 2 { -3 } else { -1 })
+        } else if y > bottom {
+            Some(if y - bottom > 2 { 3 } else { 1 })
+        } else {
+            None
+        };
+        self.ui.selection = Some(selection);
+    }
+
+    /// One tick of a selection held beyond its area's edge (SLC-2): the area
+    /// scrolls and the selection's end follows to its edge line.
+    pub(crate) fn selection_tick(&mut self) {
+        let (Some(lines), Some(mut selection)) = (self.ui.selection_edge, self.ui.selection) else {
+            return;
+        };
+        if !selection.dragging {
+            self.ui.selection_edge = None;
+            return;
+        }
+        if let Some(mut view) = self.tab.take(selection.pane) {
+            view.scroll_text(selection.area, lines);
+            self.tab.put(selection.pane, view);
+        }
+        let areas = self.text_areas_of(selection.pane);
+        if let Some(area) = areas.get(selection.area) {
+            let edge = if lines < 0 {
+                area.rect.y
+            } else {
+                area.rect.y + area.rect.height.saturating_sub(1)
+            };
+            let x = if lines < 0 {
+                area.rect.x
+            } else {
+                area.rect.x + area.rect.width
+            };
+            selection.end = area.at(x, edge);
+            self.ui.selection = Some(selection);
+        }
+    }
+
+    /// The release of a drag: the selection stays shown and its text is
+    /// copied (SLC-3); a press and release at one place copies nothing.
+    async fn finish_selection(&mut self) -> bool {
+        self.ui.selection_edge = None;
+        let Some(mut selection) = self.ui.selection else {
+            return false;
+        };
+        selection.dragging = false;
+        if selection.is_empty() {
+            self.ui.selection = None;
+            return false;
+        }
+        self.ui.selection = Some(selection);
+        let areas = self.text_areas_of(selection.pane);
+        let Some(area) = areas.get(selection.area) else {
+            return false;
+        };
+        let (start, end) = selection.ordered();
+        let text = crate::windows::selection::text(&area.lines, start, end);
+        if !text.is_empty() {
+            self.copy_text(&text, "the selection");
+        }
+        false
     }
 
     /// Carries out a window command (section 8); false when `action` is
@@ -666,12 +818,7 @@ impl App {
                     self.switch_session(id).await;
                 }
                 Effect::Library(request) => self.change_library(request),
-                Effect::Copy { text, what } => {
-                    crate::app::chat_ops::osc52_copy(&text);
-                    self.ui.push_toast(crate::ui::toast::Toast::success(format!(
-                        "Copied {what} to the clipboard"
-                    )));
-                }
+                Effect::Copy { text, what } => self.copy_text(&text, what),
                 Effect::ShowAgent(handle) => {
                     let session = self
                         .sessions
