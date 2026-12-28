@@ -6,7 +6,7 @@
 # Turns the demo pages that `make docs/shots` renders (crates/tui/src/app/demo_shots.rs)
 # into lossless WebP pictures: headless Chromium takes each screenshot,
 # ImageMagick (`magick`) or `cwebp` encodes it. Needs a Chromium or Chrome
-# binary (CHROME=..., or found on PATH or in the Playwright cache) and the
+# binary (CHROME=..., or found on PATH or in Playwright's browsers) and the
 # DejaVu Sans Mono font, whose glyph widths the page geometry assumes.
 #
 #   scripts/shots.sh target/shots [name-filter]
@@ -22,8 +22,9 @@ find_chrome() {
         if command -v "$c" >/dev/null 2>&1; then command -v "$c"; return; fi
     done
     local found
-    for found in /opt/pw-browsers/chromium /opt/pw-browsers/chromium*/chrome-linux*/chrome \
-        "$HOME"/.cache/ms-playwright/chromium*/chrome-linux*/chrome; do
+    # Playwright's own browsers, where PLAYWRIGHT_BROWSERS_PATH (or its
+    # default cache) puts them.
+    for found in "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium*/chrome-linux*/chrome; do
         if [[ -x "$found" ]]; then echo "$found"; return; fi
     done
     echo "shots.sh: no Chromium found; set CHROME=/path/to/chrome" >&2
