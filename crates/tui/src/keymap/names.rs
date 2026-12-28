@@ -192,6 +192,7 @@ named! {
     NextTab => "next_tab",
     PrevTab => "previous_tab",
     PinPane => "pin_pane",
+    OpenMenu => "open_menu",
     LibraryShowHere => "library_show_here",
     NextLayout => "next_layout",
     SaveLayout => "save_layout",

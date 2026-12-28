@@ -1620,7 +1620,7 @@ URL.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `keys.profile` | `"vim"` | `vim` (normal mode in the panes, insert mode in the input box) or `cua` (the common desktop keys) |
-| `keys.bind` | empty | Single bindings: scope (`global`, `input`, `completion`, `chat`, `queue`, `search`, `edit`, `picker`, `picker_text`, `pager`, `question`, `question_text`, `confirm`, `palette`, `changes`, `work`, `attention`, `resize`), then a key sequence, to an action's name or `none`. sven refuses to start with bindings that conflict and names both |
+| `keys.bind` | empty | Single bindings: scope (`global`, `input`, `completion`, `chat`, `queue`, `search`, `edit`, `picker`, `picker_text`, `pager`, `question`, `question_text`, `confirm`, `palette`, `changes`, `work`, `attention`, `resize`, `menu`), then a key sequence, to an action's name or `none`. sven refuses to start with bindings that conflict and names both |
 
 `tui.windows` sets how the terminal arranges its views:
 

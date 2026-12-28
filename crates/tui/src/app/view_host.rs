@@ -695,8 +695,18 @@ impl App {
         }
     }
 
+    /// The pane drawn under the cell (`x`, `y`), title row included.
+    pub(crate) fn pane_at(&self, x: u16, y: u16) -> Option<PaneId> {
+        self.tab
+            .arrange(self.ui.tab_area)
+            .panes
+            .into_iter()
+            .find(|(_, r, _)| r.contains(ratatui::layout::Position::new(x, y)))
+            .map(|(id, _, _)| id)
+    }
+
     /// The content rectangle of pane `id`, below its title row.
-    fn pane_content(&self, id: PaneId) -> Option<Rect> {
+    pub(crate) fn pane_content(&self, id: PaneId) -> Option<Rect> {
         self.tab
             .arrange(self.ui.tab_area)
             .panes
@@ -862,6 +872,7 @@ impl App {
             Action::MovePaneFarTop => self.tab.move_to_edge(Side::Top),
             Action::MovePaneFarRight => self.tab.move_to_edge(Side::Right),
             Action::PinPane => self.toggle_pin(),
+            Action::OpenMenu => self.open_menu(self.focused_pane(), None),
             Action::NextLayout => self.next_layout().await,
             Action::SaveLayout => self.save_layout(),
             _ => return self.tab_command(action).await,
@@ -929,6 +940,15 @@ impl App {
                     self.show_conversation_here(id).await;
                 }
                 Effect::Library(request) => self.change_library(request),
+                Effect::Show { title, text } => {
+                    let pager = crate::pager::PagerOverlay::with_title(
+                        text.lines()
+                            .map(|l| ratatui::text::Line::from(l.to_string()))
+                            .collect(),
+                        title,
+                    );
+                    self.open_with(crate::views::viewer::ViewerView::document(pager));
+                }
                 Effect::Copy { text, what } => self.copy_text(&text, what),
                 Effect::ShowAgent(handle) => {
                     let session = self

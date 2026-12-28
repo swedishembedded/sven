@@ -76,6 +76,10 @@ impl App {
 
                 // The floats take every key while open (FLT-1): the
                 // palette, a question, a confirmation.
+                // The menu takes every key while it is open (FLT-1).
+                if self.ui.menu.is_some() {
+                    return self.handle_menu_key(&k).await;
+                }
                 if self.ui.palette.is_some() {
                     return self.handle_palette_key(&k).await;
                 }
@@ -129,6 +133,27 @@ impl App {
             }
 
             Event::Mouse(mouse) => {
+                // An open menu takes the click: an entry chooses, anywhere
+                // else closes it (MNU-3).
+                if self.ui.menu.is_some() {
+                    return self.menu_mouse(&mouse).await;
+                }
+                // A right click opens the menu of what it is on (MNU-1).
+                if mouse.kind
+                    == crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Right)
+                {
+                    if let Some(id) = self.pane_at(mouse.column, mouse.row) {
+                        self.tab.set_focus(id);
+                        if Some(id) == self.chat_pane() {
+                            self.highlight_chat_row(mouse.row);
+                        }
+                        self.open_menu(
+                            id,
+                            Some(ratatui::layout::Position::new(mouse.column, mouse.row)),
+                        );
+                    }
+                    return false;
+                }
                 // A click on a tab's name shows that tab (MOU-2).
                 if matches!(
                     mouse.kind,

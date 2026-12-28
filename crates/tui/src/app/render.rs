@@ -112,6 +112,7 @@ impl App {
         if let Some(pos) = self.draw_panes(tab_area, frame.buffer_mut(), &nvim) {
             frame.set_cursor_position(pos);
         }
+        self.draw_menu(frame.buffer_mut());
 
         // ── Completion overlay ────────────────────────────────────────────────
         if let Some(ref mut overlay) = self.ui.completion {

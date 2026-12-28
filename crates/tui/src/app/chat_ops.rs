@@ -116,7 +116,7 @@ impl App {
 
     /// Build the ATIF [`atif::Trajectory`] for the active session, embedding
     /// any subagent children (see `session_subagents::build_active_trajectory`).
-    fn active_session_trajectory(&self) -> atif::Trajectory {
+    pub(crate) fn active_session_trajectory(&self) -> atif::Trajectory {
         session_subagents::build_active_trajectory(
             &self.sessions,
             &self.chat,
@@ -343,7 +343,7 @@ impl App {
 /// not character or byte indices.  This function converts them to byte offsets
 /// using cumulative unicode display width so that wide characters (emoji, CJK,
 /// special symbols) are handled correctly.
-fn extract_selection_text(
+pub(crate) fn extract_selection_text(
     lines: &crate::markdown::StyledLines,
     start_line: usize,
     start_col: u16,

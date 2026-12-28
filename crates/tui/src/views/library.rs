@@ -314,6 +314,24 @@ impl View for LibraryView {
         None
     }
 
+    /// The conversation's id (MNU-6).
+    fn menu(
+        &self,
+        _at: Option<Position>,
+        _area: Rect,
+        _cx: &ViewContext,
+    ) -> Vec<crate::windows::menu::MenuEntry> {
+        use crate::windows::menu::MenuEntry;
+        let Some(entry) = self.selected() else {
+            return Vec::new();
+        };
+        vec![
+            MenuEntry::copy("Copy the id", entry.session_id.clone(), "the id"),
+            MenuEntry::action("Open beside", Action::SessionPickerSelect),
+            MenuEntry::action("Show here", Action::LibraryShowHere),
+        ]
+    }
+
     fn text_areas(&self, area: Rect, cx: &ViewContext) -> Vec<crate::windows::selection::TextArea> {
         crate::ui::session_picker::rows_text(&self.state, &self.entries, area, cx.ascii)
             .into_iter()

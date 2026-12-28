@@ -156,6 +156,17 @@ When the input box has focus, printable characters go to the text field. Closing
 a chat pane stops nothing: the conversation goes on and is in the library. Every
 key here can be changed in `tui.keys` (`docs/reference/keys.md`).
 
+A right click, `Shift+F10`, or `m` on the chat's highlighted entry opens its
+menu. On an answer of the model it copies the response as the model wrote it,
+the response as plain text, the turn with its tool calls, or the turn as ATIF,
+or opens the turn in the viewer; on a tool call it copies the arguments or the
+result; on your own message it copies it or edits it to send again. The
+changes view's menu copies the file's path or its diff and opens the file in
+your editor; a selection adds "Copy" and "Copy as markdown quote". `j` / `k`
+or the arrows move, `Enter` or a click chooses, the first letter of an entry
+chooses it when no other begins with it, and `Esc` or a click outside closes
+the menu.
+
 Two chat panes can show two sessions side by side, each with its own
 transcript, draft and queue. The chat pane in focus is the one you write to and
 the one keys, voice and a paste go to; the other shows its session as it was,

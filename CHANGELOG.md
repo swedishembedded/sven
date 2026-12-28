@@ -147,6 +147,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   draft and queue; the one in focus is in use, and keys, voice and a paste go to it, while the others show theirs as
   they were. Start brings back the session of every chat pane. A drag on the column between panes, or on the title
   row of a pane under another, moves that border; a click on a title row zooms the pane, a second click ends it.
+- A menu (SL-SPEC-012 14.5): a right click, `Shift+F10` or `m` in the chat opens the menu of what it is on. On an
+  answer it copies the response as markdown as the model wrote it, as plain text, the turn with its tool calls, or the
+  turn as ATIF (equal to that turn in the conversation's export), or opens the turn in the viewer; on a tool call, its
+  arguments or result; on your message, the message, or edits it. The changes, work and library views have menus of
+  their own, and a selection adds Copy and Copy as markdown quote. The `menu` scope is new in `tui.keys.bind`.
 
 ### Fixed
 

@@ -116,6 +116,24 @@ impl View for WorkView {
         }
     }
 
+    /// The row's name, and its session for an agent (MNU-6).
+    fn menu(
+        &self,
+        _at: Option<Position>,
+        _area: Rect,
+        cx: &ViewContext,
+    ) -> Vec<crate::windows::menu::MenuEntry> {
+        use crate::windows::menu::MenuEntry;
+        let Some(row) = Self::rows(cx).into_iter().nth(self.selected) else {
+            return Vec::new();
+        };
+        let mut entries = vec![MenuEntry::copy("Copy the name", row.label, "the name")];
+        if row.agent.is_some() {
+            entries.push(MenuEntry::action("Open its session", Action::WorkOpenAgent));
+        }
+        entries
+    }
+
     fn selection(&self, cx: &ViewContext) -> Option<sven_interaction::actions::Selection> {
         Self::rows(cx).get(self.selected)?.selection.clone()
     }

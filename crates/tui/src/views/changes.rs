@@ -250,6 +250,30 @@ impl View for ChangesView {
         ]
     }
 
+    /// The file's path, its diff and the editor (MNU-6).
+    fn menu(
+        &self,
+        _at: Option<Position>,
+        _area: Rect,
+        _cx: &ViewContext,
+    ) -> Vec<crate::windows::menu::MenuEntry> {
+        use crate::windows::menu::MenuEntry;
+        let Some(file) = self.state.file() else {
+            return Vec::new();
+        };
+        let diff = file
+            .hunks
+            .iter()
+            .flat_map(|h| h.lines.iter().cloned())
+            .collect::<Vec<_>>()
+            .join("\n");
+        vec![
+            MenuEntry::copy("Copy path", file.path.clone(), "the path"),
+            MenuEntry::copy("Copy diff", diff, "the diff"),
+            MenuEntry::action("Open in editor", Action::ChangesOpenInEditor),
+        ]
+    }
+
     fn scroll_text(&mut self, index: usize, lines: i32) {
         // The list follows its selection; only the diff scrolls.
         if index == 1 {

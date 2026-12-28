@@ -18,6 +18,7 @@ mod cards_tests;
 pub(crate) mod catalog;
 pub(crate) mod changes;
 pub(crate) mod chat_draw;
+pub(crate) mod chat_menu;
 pub(crate) mod chat_ops;
 pub(crate) mod chat_scroll;
 pub(crate) mod chat_state;
@@ -45,6 +46,9 @@ pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
 pub(crate) mod library;
+pub(crate) mod menu;
+#[cfg(test)]
+mod menu_tests;
 pub(crate) mod nvim_state;
 pub(crate) mod oversight;
 pub(crate) mod palette;

@@ -103,10 +103,12 @@ pub enum Scope {
     PickerText,
     /// The resize mode of a pane (SL-SPEC-012 WIN-9a), in force alone.
     Resize,
+    /// An open menu (SL-SPEC-012 section 14.5), in force alone.
+    Menu,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 18] = [
+    pub const ALL: [Scope; 19] = [
         Scope::Global,
         Scope::Input,
         Scope::Completion,
@@ -125,6 +127,7 @@ impl Scope {
         Scope::Attention,
         Scope::PickerText,
         Scope::Resize,
+        Scope::Menu,
     ];
 
     /// The scope as configuration and the reference name it.
@@ -149,13 +152,14 @@ impl Scope {
             Self::Attention => "attention",
             Self::PickerText => "picker_text",
             Self::Resize => "resize",
+            Self::Menu => "menu",
         }
     }
 
     /// This scope in force alone, as a float's or a full-screen view's is.
     #[must_use]
     pub fn alone(self) -> &'static [Scope] {
-        static EVERY: [Scope; 18] = Scope::ALL;
+        static EVERY: [Scope; 19] = Scope::ALL;
         let at = EVERY
             .iter()
             .position(|s| *s == self)
@@ -428,6 +432,7 @@ impl Keymap {
                     | Scope::Edit
                     | Scope::QuestionText
                     | Scope::Palette
+                    | Scope::Menu
                     | Scope::PickerText => Some(Action::InputChar(c)),
                     Scope::Search => Some(Action::SearchInput(c)),
                     _ => None,

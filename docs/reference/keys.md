@@ -80,6 +80,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `C-w 8` | ✓ | ✓ | `go_to_tab_8` | show tab 8 |
 | `C-w 9` | ✓ | ✓ | `go_to_tab_9` | show tab 9 |
 | `C-w a` | ✓ | ✓ | `open_work` | the work view: the agents among the runs (where the agents panel was) |
+| `S-<F10>` | ✓ | ✓ | `open_menu` | the menu of what the cursor is on |
 | `<F1>` | ✓ | ✓ | `help` | show every key |
 | `<F4>` | ✓ | ✓ | `cycle_mode` | switch the agent mode |
 | `C-t` | ✓ | ✓ | `open_pager` | open the conversation in the viewer |
@@ -174,6 +175,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `S-<Up>` |  | ✓ | `scroll_page_up` | scroll half a page up |
 | `S-<Down>` |  | ✓ | `scroll_page_down` | scroll half a page down |
 | `g g` | ✓ |  | `scroll_top` | the very top |
+| `m` | ✓ |  | `open_menu` | the menu of the highlighted entry |
 | `g t` | ✓ |  | `next_tab` | show the next tab |
 | `g T` | ✓ |  | `previous_tab` | show the previous tab |
 | `G` | ✓ |  | `scroll_bottom` | the very bottom; follow the output |
@@ -443,3 +445,14 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Esc>` | ✓ | ✓ | `resize_mode_end` | end the resize mode |
 | `<Enter>` | ✓ | ✓ | `resize_mode_end` | end the resize mode |
 | `q` | ✓ | ✓ | `resize_mode_end` | end the resize mode |
+
+## menu
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `modal_cancel` | close the menu |
+| `<Enter>` | ✓ | ✓ | `modal_confirm` | choose the highlighted entry |
+| `<Up>` | ✓ | ✓ | `modal_up` | the previous entry |
+| `<Down>` | ✓ | ✓ | `modal_down` | the next entry |
+| `k` | ✓ | ✓ | `modal_up` | the previous entry |
+| `j` | ✓ | ✓ | `modal_down` | the next entry |

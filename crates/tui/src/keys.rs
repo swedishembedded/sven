@@ -107,6 +107,9 @@ pub enum Action {
     /// The library: show the chosen conversation in the chat pane one came
     /// from, not beside it (`e`, OPEN-7).
     LibraryShowHere,
+    /// The menu of what the cursor of the pane in focus is on
+    /// (Shift+F10, `m` in the chat).
+    OpenMenu,
     /// Apply the next named layout to the tab (Ctrl+w Space).
     NextLayout,
     /// Show the tab's arrangement as configuration, to save as a layout.

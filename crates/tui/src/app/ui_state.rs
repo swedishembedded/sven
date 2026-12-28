@@ -40,6 +40,8 @@ pub(crate) struct UiState {
     pub last_press: Option<crate::windows::selection::Press>,
     /// The border between panes a press took, until the release (MOU-3).
     pub border_drag: Option<crate::app::borders::BorderDrag>,
+    /// The open menu (SL-SPEC-012 section 14.5).
+    pub menu: Option<crate::windows::menu::Menu>,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
@@ -69,6 +71,7 @@ impl UiState {
             selection_edge: None,
             last_press: None,
             border_drag: None,
+            menu: None,
             toasts: Vec::new(),
             peers: Vec::new(),
             peers_selected: 0,

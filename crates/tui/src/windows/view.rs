@@ -250,6 +250,8 @@ pub(crate) enum Effect {
     /// Open a saved conversation in a chat pane beside the pane in focus
     /// (OPEN-7, `Enter` in the library).
     OpenSaved(Entry),
+    /// Show `text` in the viewer under `title`.
+    Show { title: String, text: String },
     /// Show the saved conversation in the chat pane the person came from
     /// (OPEN-7, `e` in the library).
     ShowSaved(Entry),
@@ -363,6 +365,18 @@ pub(crate) trait View: Send {
     /// It moves no focus and publishes nothing in return (SEL-5). Default:
     /// nothing.
     fn follow(&mut self, _subject: &sven_interaction::actions::Selection, _cx: &ViewContext) {}
+
+    /// The entries of the menu for the thing at `at` in `area`, or at the
+    /// view's cursor when `at` is none (MNU-1, MNU-2, MNU-6). Default: no
+    /// menu.
+    fn menu(
+        &self,
+        _at: Option<ratatui::layout::Position>,
+        _area: Rect,
+        _cx: &ViewContext,
+    ) -> Vec<crate::windows::menu::MenuEntry> {
+        Vec::new()
+    }
 
     /// The conversation the view keeps as its own, when it keeps one: a
     /// chat opened for a conversation, or bound to the one it showed when

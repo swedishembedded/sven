@@ -13,8 +13,8 @@ use crate::keys::Action;
 
 use Only::{Both, Cua, Vim};
 use Scope::{
-    Attention, Changes, Chat, Completion, Confirm, Edit, Global, Input, Pager, Palette, Picker,
-    PickerText, Question, QuestionText, Queue, Resize, Search, Work,
+    Attention, Changes, Chat, Completion, Confirm, Edit, Global, Input, Menu, Pager, Palette,
+    Picker, PickerText, Question, QuestionText, Queue, Resize, Search, Work,
 };
 
 macro_rules! rows {
@@ -73,6 +73,7 @@ pub const ROWS: &[Row] = rows! {
     Global "C-w 8" GoToTab(8) Both "show tab 8";
     Global "C-w 9" GoToTab(9) Both "show tab 9";
     Global "C-w a" OpenWork Both "the work view: the agents among the runs (where the agents panel was)";
+    Global "S-<F10>" OpenMenu Both "the menu of what the cursor is on";
     Global "<F1>" Help Both "show every key";
     Global "<F4>" CycleMode Both "switch the agent mode";
     Global "C-t" OpenPager Both "open the conversation in the viewer";
@@ -178,6 +179,7 @@ pub const ROWS: &[Row] = rows! {
     Chat "S-<Up>" ScrollPageUp Cua "scroll half a page up";
     Chat "S-<Down>" ScrollPageDown Cua "scroll half a page down";
     Chat "g g" ScrollTop Vim "the very top";
+    Chat "m" OpenMenu Vim "the menu of the highlighted entry";
     Chat "g t" NextTab Vim "show the next tab";
     Chat "g T" PrevTab Vim "show the previous tab";
     Chat "G" ScrollBottom Vim "the very bottom; follow the output";
@@ -347,6 +349,13 @@ pub const ROWS: &[Row] = rows! {
     Confirm "<Space>" ModalConfirm Both "press the focused button";
 
     // The command palette.
+    Menu "<Esc>" ModalCancel Both "close the menu";
+    Menu "<Enter>" ModalConfirm Both "choose the highlighted entry";
+    Menu "<Up>" ModalUp Both "the previous entry";
+    Menu "<Down>" ModalDown Both "the next entry";
+    Menu "k" ModalUp Both "the previous entry";
+    Menu "j" ModalDown Both "the next entry";
+
     Palette "<Esc>" ModalCancel Both "close";
     Palette "<Enter>" ModalConfirm Both "run the highlighted entry";
     Palette "<Up>" ModalUp Both "the previous entry";
