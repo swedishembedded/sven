@@ -175,6 +175,14 @@ pub fn truncated_refusal(tool: &str, raw: &str) -> String {
     .content
 }
 
+/// Whether `recorded` is shorter than the whole result and carries the
+/// omission notice (`[... N ... omitted ...]`) that sven's former per-result
+/// cap put in its place. A heuristic on the notice's wording, used only to
+/// say why a mismatch cannot be replayed, never to admit one.
+pub(crate) fn shows_an_older_cut(recorded: &str, whole: &str) -> bool {
+    recorded.len() < whole.len() && recorded.contains("[... ") && recorded.contains(" omitted")
+}
+
 #[cfg(test)]
 mod harness_value_tests {
     use super::without_harness_values as n;

@@ -37,7 +37,7 @@
 //! on-policy agent data then you can procure our services by sending an email
 //! to info@swedishembedded.com.
 
-use crate::fork_observation::without_harness_values;
+use crate::fork_observation::{shows_an_older_cut, without_harness_values};
 pub use crate::fork_observation::{truncated_refusal, unparsed_refusal};
 use std::collections::BTreeMap;
 use std::io;
@@ -727,14 +727,6 @@ impl Engine {
             self.tools(),
         ))
     }
-}
-
-/// Whether `recorded` is shorter than the whole result and carries the
-/// omission notice (`[... N ... omitted ...]`) that sven's former per-result
-/// cap put in its place. A heuristic on the notice's wording, used only to
-/// say why a mismatch cannot be replayed, never to admit one.
-fn shows_an_older_cut(recorded: &str, whole: &str) -> bool {
-    recorded.len() < whole.len() && recorded.contains("[... ") && recorded.contains(" omitted")
 }
 
 /// Splits a recorded transcript into the system prompt it ran under, if it
