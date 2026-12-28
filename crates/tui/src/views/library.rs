@@ -327,6 +327,13 @@ impl View for LibraryView {
         };
         vec![
             MenuEntry::copy("Copy the id", entry.session_id.clone(), "the id"),
+            MenuEntry {
+                words: "Export as ATIF".into(),
+                does: crate::windows::menu::MenuDoes::Effects(vec![Effect::ExportConversation {
+                    id: entry.session_id.clone(),
+                    title: entry.title.clone(),
+                }]),
+            },
             MenuEntry::action("Open beside", Action::SessionPickerSelect),
             MenuEntry::action("Show here", Action::LibraryShowHere),
         ]

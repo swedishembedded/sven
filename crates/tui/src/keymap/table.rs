@@ -13,8 +13,9 @@ use crate::keys::Action;
 
 use Only::{Both, Cua, Vim};
 use Scope::{
-    Attention, Changes, Chat, Completion, Confirm, Edit, Global, Input, Menu, Pager, Palette,
-    Picker, PickerText, Question, QuestionText, Queue, Resize, Result, Search, Select, Work,
+    Attention, Changes, Chat, Completion, Confirm, Edit, Files, Global, Input, Menu, Pager,
+    Palette, Picker, PickerText, Question, QuestionText, Queue, Resize, Result, Search, Select,
+    Work,
 };
 
 macro_rules! rows {
@@ -73,6 +74,8 @@ pub const ROWS: &[Row] = rows! {
     Global "C-w 8" GoToTab(8) Both "show tab 8";
     Global "C-w 9" GoToTab(9) Both "show tab 9";
     Global "C-w a" OpenWork Both "the work view: the agents among the runs (where the agents panel was)";
+    Input "C-o" Attach Both "attach a file, or what you have on the service";
+    Chat "<Space> f" Attach Vim "attach a file, or what you have on the service";
     Global "S-<F10>" OpenMenu Both "the menu of what the cursor is on";
     Global "<F1>" Help Both "show every key";
     Global "<F4>" CycleMode Both "switch the agent mode";
@@ -440,6 +443,15 @@ pub const ROWS: &[Row] = rows! {
     Confirm "<Space>" ModalConfirm Both "press the focused button";
 
     // The command palette.
+    // The file dialog (SL-SPEC-012 FDL-2); characters go to its name line.
+    Files "<Esc>" ModalCancel Both "close the dialog";
+    Files "<Enter>" ModalConfirm Both "open the folder, or choose the file";
+    Files "<Up>" ModalUp Both "the previous entry";
+    Files "<Down>" ModalDown Both "the next entry";
+    Files "<BS>" InputBackspace Both "delete a character; on an empty line, the folder above";
+    Files "<Tab>" FilesComplete Both "complete the name";
+    Files "A-." FilesHidden Both "show or hide hidden entries";
+
     Menu "<Esc>" ModalCancel Both "close the menu";
     Menu "<Enter>" ModalConfirm Both "choose the highlighted entry";
     Menu "<Up>" ModalUp Both "the previous entry";

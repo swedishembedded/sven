@@ -137,6 +137,11 @@ pub enum Action {
     SelectHalfDown,
     SelectHalfUp,
     SelectCopy,
+    /// The attachment picker of the chat in use (ATT-1).
+    Attach,
+    /// The file dialog: complete the name line; show hidden entries.
+    FilesComplete,
+    FilesHidden,
     /// The wheel over the box on line `abs_line` of the chat (TBX-2).
     ResultWheel {
         abs_line: usize,

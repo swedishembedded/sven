@@ -251,10 +251,40 @@ impl App {
                 )
                 .map(|k| format!(" ({k})"))
                 .unwrap_or_default();
+            let size = text.len().div_ceil(1000);
             self.ui.push_toast(Toast::info(format!(
-                "{what} not copied: {} kB is more than tui.clipboard.osc52_max lets a terminal take; open it in the viewer{viewer}",
-                text.len().div_ceil(1000)
+                "{what} not copied: {size} kB is more than tui.clipboard.osc52_max lets a terminal take; open it in the viewer{viewer} or write it to a file"
             )));
+            // The two ways it can be had whole (CPY-3), as a menu.
+            use crate::windows::menu::{Menu, MenuDoes, MenuEntry};
+            use crate::windows::view::Effect;
+            let entries = vec![
+                (
+                    MenuEntry {
+                        words: format!("Open in the viewer ({size} kB)"),
+                        does: MenuDoes::Effects(vec![Effect::Show {
+                            title: what.to_string(),
+                            text: text.to_string(),
+                        }]),
+                    },
+                    None,
+                ),
+                (
+                    MenuEntry {
+                        words: "Write to a file…".into(),
+                        does: MenuDoes::Effects(vec![Effect::SaveText {
+                            text: text.to_string(),
+                        }]),
+                    },
+                    None,
+                ),
+            ];
+            let screen = self.ui.screen_area;
+            let at = ratatui::layout::Position::new(
+                screen.x + screen.width / 3,
+                screen.y + screen.height / 3,
+            );
+            self.ui.menu = Some(Menu::new(entries, self.focused_pane(), at, screen));
             return;
         }
         let sequence = osc52_sequence(text, self.in_tmux);

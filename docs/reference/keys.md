@@ -95,6 +95,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `C-o` | ✓ | ✓ | `attach` | attach a file, or what you have on the service |
 | `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
 | `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 | `<Enter>` | ✓ | ✓ | `submit` | send the message |
@@ -141,6 +142,7 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 
 | Keys | vim | cua | Action | Does |
 |---|---|---|---|---|
+| `<Space> f` | ✓ |  | `attach` | attach a file, or what you have on the service |
 | `<PgUp>` | ✓ | ✓ | `scroll_full_page_up` | scroll the conversation a page up |
 | `<PgDn>` | ✓ | ✓ | `scroll_full_page_down` | scroll the conversation a page down |
 | `<Space> p` | ✓ |  | `open_palette` | the command palette |
@@ -551,3 +553,15 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `S-<PgDn>` |  | ✓ | `select_half_down` | the end half a page down |
 | `S-<PgUp>` |  | ✓ | `select_half_up` | the end half a page up |
 | `C-C` |  | ✓ | `select_copy` | copy the selection and end it |
+
+## files
+
+| Keys | vim | cua | Action | Does |
+|---|---|---|---|---|
+| `<Esc>` | ✓ | ✓ | `modal_cancel` | close the dialog |
+| `<Enter>` | ✓ | ✓ | `modal_confirm` | open the folder, or choose the file |
+| `<Up>` | ✓ | ✓ | `modal_up` | the previous entry |
+| `<Down>` | ✓ | ✓ | `modal_down` | the next entry |
+| `<BS>` | ✓ | ✓ | `input_backspace` | delete a character; on an empty line, the folder above |
+| `<Tab>` | ✓ | ✓ | `files_complete` | complete the name |
+| `A-.` | ✓ | ✓ | `files_hidden` | show or hide hidden entries |

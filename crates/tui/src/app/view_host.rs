@@ -39,6 +39,14 @@ pub(crate) enum Answer {
     },
     /// What a request of the library did to the store, or why not.
     Library(Result<String, String>),
+    /// The listing of a folder the file dialog asked for (FDL-4).
+    Folder {
+        generation: u64,
+        dir: std::path::PathBuf,
+        listing: crate::windows::files::Listing,
+    },
+    /// What a write the person asked for did (FDL-5, CPY-3).
+    Written(Result<String, String>),
     /// The digest of the version of a file the person reviewed.
     Reviewed {
         path: String,
@@ -101,7 +109,7 @@ impl Background {
     }
 
     /// Runs `work` on a blocking worker and sends its answer back.
-    fn spawn(&mut self, work: impl FnOnce() -> Answer + Send + 'static) {
+    pub(crate) fn spawn(&mut self, work: impl FnOnce() -> Answer + Send + 'static) {
         self.outstanding += 1;
         let tx = self.tx.clone();
         tokio::task::spawn_blocking(move || {
@@ -332,6 +340,12 @@ impl App {
                 self.tab.put(pane, view);
                 Box::pin(self.apply_effects(pane, effects)).await;
             }
+            Answer::Folder {
+                generation,
+                dir,
+                listing,
+            } => self.folder_listed(generation, &dir, listing),
+            Answer::Written(said) => self.written(said),
             Answer::Library(outcome) => {
                 self.ui
                     .push_toast(crate::ui::toast::Toast::info(match outcome {
@@ -884,6 +898,7 @@ impl App {
             Action::MovePaneFarRight => self.tab.move_to_edge(Side::Right),
             Action::PinPane => self.toggle_pin(),
             Action::OpenMenu => self.open_menu(self.focused_pane(), None),
+            Action::Attach => self.open_attach_picker(),
             Action::NextLayout => self.next_layout().await,
             Action::SaveLayout => self.save_layout(),
             _ => return self.tab_command(action).await,
@@ -951,6 +966,12 @@ impl App {
                     self.show_conversation_here(id).await;
                 }
                 Effect::Library(request) => self.change_library(request),
+                Effect::SaveText { text } => self.open_file_dialog(
+                    crate::app::file_dialog::DialogFor::Copy { text },
+                    "Write to a file",
+                    "copy.txt".into(),
+                ),
+                Effect::ExportConversation { id, title } => self.export_conversation(id, &title),
                 Effect::Show { title, text } => {
                     let pager = crate::pager::PagerOverlay::with_title(
                         text.lines()

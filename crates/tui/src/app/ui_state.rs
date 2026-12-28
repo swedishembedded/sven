@@ -44,6 +44,17 @@ pub(crate) struct UiState {
     pub menu: Option<crate::windows::menu::Menu>,
     /// The open prompt: a line the person writes (LAY-7).
     pub prompt: Option<crate::app::prompt::Prompt>,
+    /// The open file dialog and what it is for (SL-SPEC-012 14.8).
+    pub files: Option<(
+        crate::windows::files::FileDialog,
+        crate::app::file_dialog::DialogFor,
+    )>,
+    /// The folder last used in this session, by purpose (FDL-1).
+    pub file_folders: std::collections::HashMap<&'static str, std::path::PathBuf>,
+    /// The listings the file dialog asked for so far.
+    pub file_requests: u64,
+    /// The open attachment picker (ATT-1).
+    pub attach: Option<crate::app::attach_picker::AttachPicker>,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
@@ -75,6 +86,10 @@ impl UiState {
             border_drag: None,
             menu: None,
             prompt: None,
+            files: None,
+            file_folders: std::collections::HashMap::new(),
+            file_requests: 0,
+            attach: None,
             toasts: Vec::new(),
             peers: Vec::new(),
             peers_selected: 0,

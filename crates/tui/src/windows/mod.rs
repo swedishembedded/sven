@@ -22,6 +22,7 @@
 #![deny(clippy::disallowed_methods)]
 
 pub(crate) mod chrome;
+pub(crate) mod files;
 pub(crate) mod layout;
 pub(crate) mod menu;
 pub(crate) mod registry;

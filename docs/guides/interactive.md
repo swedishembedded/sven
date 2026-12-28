@@ -251,6 +251,17 @@ inside tmux; one larger than 100 000 bytes (`tui.clipboard.osc52_max`) is not se
 To use your terminal's own selection instead, hold `Shift` while you drag
 (most terminals keep that for themselves).
 
+`Ctrl+O` in the input box (or `Space f` in the conversation, vim profile)
+opens the attachment picker: "This computer" lists the files of the folder
+sven started in that match what you type, and "Browse…" opens the file dialog.
+The dialog lists a folder, folders first; the arrows move, `Enter` or a click
+on the highlighted entry opens a folder or chooses a file, `Backspace` on an
+empty name line goes up, `~` goes home, `Tab` completes, `Alt+.` shows hidden
+entries and `Esc` closes. The library's menu exports a conversation as ATIF
+through the same dialog, proposing its title as the name, and a copy too large
+for the terminal's clipboard offers the viewer or a file. Saving onto a file
+that exists asks first.
+
 The keyboard selects too. In the vim profile `v` starts a selection at the
 view's cursor and `V` one of whole lines; `h` `j` `k` `l`, `w` `b`, `0` `$`,
 `g g` `G` and `Ctrl+D` `Ctrl+U` move its end, the pane scrolling with it; `y`

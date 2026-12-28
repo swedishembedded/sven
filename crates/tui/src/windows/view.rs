@@ -252,6 +252,11 @@ pub(crate) enum Effect {
     OpenSaved(Entry),
     /// Show `text` in the viewer under `title`.
     Show { title: String, text: String },
+    /// Write `text` to a file the person chooses (CPY-3).
+    SaveText { text: String },
+    /// Export the saved conversation `id`, titled `title`, as ATIF to a file
+    /// the person chooses (FDL-5).
+    ExportConversation { id: String, title: String },
     /// Show the saved conversation in the chat pane the person came from
     /// (OPEN-7, `e` in the library).
     ShowSaved(Entry),

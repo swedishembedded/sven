@@ -8,6 +8,7 @@ pub(crate) mod agent_conn;
 pub(crate) mod agent_events;
 #[cfg(test)]
 mod agents_tests;
+pub(crate) mod attach_picker;
 #[cfg(test)]
 mod attach_tests;
 #[cfg(test)]
@@ -35,6 +36,9 @@ mod demo_shots;
 pub(crate) mod dispatch;
 pub(crate) mod dispatch_chat;
 pub(crate) mod dispatch_input;
+pub(crate) mod file_dialog;
+#[cfg(test)]
+mod file_dialog_tests;
 pub(crate) mod follow;
 #[cfg(test)]
 mod follow_tests;

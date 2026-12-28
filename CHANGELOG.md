@@ -194,6 +194,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `Shift` with the arrows starts and extends one and `Ctrl+Shift+C` copies. It is the same selection as the mouse's. The
   `select` scope is new in `tui.keys.bind`. Changed key: the viewer's half page in the cua profile moves from
   `Shift+↑` / `Shift+↓` to `Alt+↑` / `Alt+↓`, which select now.
+- A file dialog and an attachment picker (SL-SPEC-012 W8, first part): `Ctrl+O` in the input box (`Space f` in the
+  conversation, vim profile) opens the picker, whose "This computer" lists the start folder's files and "Browse…" opens
+  the dialog: a folder's entries, folders first, with keys and the mouse, completion, hidden entries on `Alt+.`, a
+  question before a file is replaced, folders read off the drawing task. The library's menu has "Export as ATIF", which
+  writes the same trajectory as `sven export` to the file named; a copy larger than the clipboard takes offers the
+  viewer or a file. The `files` scope is new in `tui.keys.bind`.
 - `tui.clipboard.osc52_max` (new, default 100 000) sets the largest copy sent to the terminal's clipboard; the notice for a larger one names the viewer's key from the key map.
 
 ### Fixed

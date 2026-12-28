@@ -110,10 +110,12 @@ pub enum Scope {
     /// A selection made by keys (SL-SPEC-012 VIS-1), in force before the
     /// scope of the view it is in.
     Select,
+    /// The file dialog (SL-SPEC-012 FDL-2), in force alone.
+    Files,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 21] = [
+    pub const ALL: [Scope; 22] = [
         Scope::Global,
         Scope::Input,
         Scope::Completion,
@@ -135,6 +137,7 @@ impl Scope {
         Scope::Menu,
         Scope::Result,
         Scope::Select,
+        Scope::Files,
     ];
 
     /// The scope as configuration and the reference name it.
@@ -162,13 +165,14 @@ impl Scope {
             Self::Menu => "menu",
             Self::Result => "result",
             Self::Select => "select",
+            Self::Files => "files",
         }
     }
 
     /// This scope in force alone, as a float's or a full-screen view's is.
     #[must_use]
     pub fn alone(self) -> &'static [Scope] {
-        static EVERY: [Scope; 21] = Scope::ALL;
+        static EVERY: [Scope; 22] = Scope::ALL;
         let at = EVERY
             .iter()
             .position(|s| *s == self)
@@ -448,6 +452,7 @@ impl Keymap {
                     | Scope::QuestionText
                     | Scope::Palette
                     | Scope::Menu
+                    | Scope::Files
                     | Scope::PickerText => Some(Action::InputChar(c)),
                     Scope::Search => Some(Action::SearchInput(c)),
                     _ => None,

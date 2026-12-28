@@ -76,6 +76,14 @@ impl App {
 
                 // The floats take every key while open (FLT-1): the
                 // palette, a question, a confirmation.
+                // The attachment picker takes every key while it is open.
+                if self.ui.attach.is_some() {
+                    return self.handle_picker_key(&k).await;
+                }
+                // The file dialog takes every key while it is open (FLT-1).
+                if self.ui.files.is_some() {
+                    return self.handle_file_key(&k).await;
+                }
                 // A prompt takes every key while it is open (FLT-1).
                 if self.ui.prompt.is_some() {
                     return self.handle_prompt_key(&k).await;
@@ -137,6 +145,11 @@ impl App {
             }
 
             Event::Mouse(mouse) => {
+                // The file dialog takes the mouse while it is open (FDL-2).
+                if self.ui.files.is_some() {
+                    self.file_mouse(&mouse);
+                    return false;
+                }
                 // An open menu takes the click: an entry chooses, anywhere
                 // else closes it (MNU-3).
                 if self.ui.menu.is_some() {
