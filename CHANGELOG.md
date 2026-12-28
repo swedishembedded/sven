@@ -164,8 +164,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - Layouts (SL-SPEC-012 13.1): `C-w Space` arranges the tab as the next of `chat`, `work`, `review` and `oversee`, and the
   palette lists each ("Layout: review"); a layout keeps the panes the tab has when it names their views. Named layouts
   of your own go under `tui.windows.layouts` (new) and replace a built-in of their name; one that names an unknown view,
-  has an empty split or a share of 0 is not used, and sven says why. "Save layout as" (`C-w S`) shows the tab's
-  arrangement in that form, to paste.
+  has an empty split or a share of 0 is not used, and sven says why. "Save layout as" (`C-w S`) asks for a name and
+  writes the tab's arrangement into the user configuration file, as block YAML with each key on its own indented line
+  (comments in that file are not kept). `sven config set` writes the same form, lists indented under their key.
 - The terminal starts as you left it in the project (SL-SPEC-012 13.2, 13.3): its tabs, panes, pins, the pane in focus
   and the conversation you were in. The window state is kept in the project's `.sven/state/` or `.agents/sven-state/`
   (made only inside a `.sven` or `.agents` that exists, with a `.gitignore` of `*`), or else in sven's state directory,

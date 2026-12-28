@@ -15,9 +15,6 @@ use sven_frontend::Layout;
 use crate::app::App;
 use crate::ui::toast::Toast;
 
-/// What the person writes the saved layout under, to rename as they like.
-const SAVED_NAME: &str = "my-layout";
-
 impl App {
     /// Every layout the person can choose, built-in then configured
     /// (LAY-6); a refused configured layout is not one (LAY-3).
@@ -80,26 +77,95 @@ impl App {
         }
     }
 
-    /// Shows the shown tab's tree in the form of the configuration, to
-    /// paste under `tui.windows.layouts` (LAY-7). sven does not write the
-    /// person's configuration file: a write would lose its comments.
+    /// "Save layout as" (LAY-7): asks for a name, proposing the first
+    /// `layout-N` that is not a layout yet.
     pub(crate) fn save_layout(&mut self) {
-        let tree = serde_yaml::to_string(&self.tab.layout()).unwrap_or_default();
-        let mut text = vec![
-            format!(
-                "The layout of this tab. Paste it into your configuration file and give it a name in place of `{SAVED_NAME}`; it is then a choice of C-w Space and the palette."
-            ),
-            String::new(),
-            "tui:".into(),
-            "  windows:".into(),
-            "    layouts:".into(),
-            format!("      {SAVED_NAME}:"),
-        ];
-        text.extend(tree.lines().map(|l| format!("        {l}")));
-        let pager = crate::pager::PagerOverlay::with_title(
-            text.into_iter().map(ratatui::text::Line::from).collect(),
-            "Save layout",
-        );
-        self.open_with(crate::views::viewer::ViewerView::document(pager));
+        let taken: Vec<String> = self.layout_choices().into_iter().map(|(n, _)| n).collect();
+        let proposed = (1..)
+            .map(|n| format!("layout-{n}"))
+            .find(|n| !taken.contains(n))
+            .unwrap_or_default();
+        self.ui.prompt = Some(crate::app::prompt::Prompt {
+            label: "Save the tab's layout as".into(),
+            text: proposed,
+            purpose: crate::app::prompt::Prompted::LayoutName,
+        });
     }
+
+    /// The name written for the layout: a name of a layout already is
+    /// confirmed before it is replaced.
+    pub(crate) fn layout_named(&mut self, name: &str) {
+        if name.is_empty() {
+            return;
+        }
+        if self.layout_choices().iter().any(|(n, _)| n == name) {
+            self.ui.prompt = Some(crate::app::prompt::Prompt {
+                label: format!("replace the layout {name}? y or n"),
+                text: String::new(),
+                purpose: crate::app::prompt::Prompted::ReplaceLayout(name.to_string()),
+            });
+            return;
+        }
+        self.write_layout(name);
+    }
+
+    /// Writes the shown tab's tree as `tui.windows.layouts.<name>` of the
+    /// user configuration file, by a worker (RSP-1): the file is read, the
+    /// key set, the result checked as sven reads it, and the file written
+    /// whole and atomically as block YAML (D-33). The layout is a choice at
+    /// once; a toast says where it was written, or why not.
+    pub(crate) fn write_layout(&mut self, name: &str) {
+        let layout = self.tab.layout();
+        self.tui_config
+            .windows
+            .layouts
+            .insert(name.to_string(), layout.clone());
+        let name = name.to_string();
+        let task = tokio::task::spawn_blocking(move || write_layout_file(&name, &layout));
+        let toasts = self.toast_tx.clone();
+        self.layout_write = Some(tokio::spawn(async move {
+            let said = match task.await {
+                Ok(Ok(file)) => Ok(format!("Saved the layout in {}", file.display())),
+                Ok(Err(e)) => Err(format!("the layout was not saved: {e}")),
+                Err(e) => Err(format!("the layout was not saved: {e}")),
+            };
+            if let Some(toasts) = toasts {
+                let _ = toasts.send(toast_of(&said)).await;
+            }
+            said
+        }));
+    }
+
+    /// Waits for the layout's write and shows its toast (the tests).
+    #[cfg(test)]
+    pub(crate) async fn settle_layout_write(&mut self) {
+        if let Some(task) = self.layout_write.take() {
+            if let Ok(said) = task.await {
+                self.ui.push_toast(toast_of(&said));
+            }
+        }
+    }
+}
+
+/// The toast for what a layout's write said.
+fn toast_of(said: &Result<String, String>) -> Toast {
+    match said {
+        Ok(words) => Toast::success(words.clone()),
+        Err(words) => Toast::info(words.clone()),
+    }
+}
+
+/// Sets `tui.windows.layouts.<name>` to `layout` in the user configuration
+/// file and writes it, after the result is checked as sven reads it.
+fn write_layout_file(name: &str, layout: &Layout) -> Result<std::path::PathBuf, String> {
+    use sven_config::{scope, ConfigDocument};
+    let file = scope::user_file().ok_or("there is no user configuration directory")?;
+    let value = serde_yaml::to_value(layout).map_err(|e| e.to_string())?;
+    let path = ["tui", "windows", "layouts", name].map(str::to_string);
+    let read = scope::read_file(&file).map_err(|e| e.to_string())?;
+    let document = scope::with_value_at(read, &path, value)?;
+    sven_frontend::Settings::validate(&ConfigDocument::from_value(document.clone()))
+        .map_err(|e| format!("{e}; {} is unchanged", file.display()))?;
+    scope::write_file(&file, &document).map_err(|e| e.to_string())?;
+    Ok(file)
 }

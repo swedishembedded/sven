@@ -56,26 +56,87 @@ async fn the_palette_lists_every_layout() {
     assert_eq!(names(&app), ["chat", "changes", "work"]);
 }
 
-/// LAY-7: "Save layout as" shows the tab's tree as the configuration takes
-/// it, to paste under `tui.windows.layouts`.
+/// LAY-7, D-33: "Save layout as" asks for a name, proposes one, and writes
+/// the tab's tree under `tui.windows.layouts` of the user configuration
+/// file as canonical block YAML, keeping the file's other keys; the layout
+/// is a choice at once; a name that exists is confirmed before it is
+/// replaced.
 #[tokio::test]
-async fn save_layout_shows_the_tab_s_tree_as_configuration() {
+async fn save_layout_writes_the_configuration_in_block_yaml() {
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
     let (mut app, _rx) = App::for_testing();
-    app.apply_layout("review").await;
-    let expected = serde_yaml::to_string(&app.tab.layout()).unwrap();
-    app.dispatch_action(Action::SaveLayout).await;
-    let shown = app
-        .view_named("viewer")
-        .expect("the viewer shows it")
-        .probe()
-        .join("\n");
+    let file = sven_config::scope::user_file().expect("a user configuration file");
+    // The test writes only inside the temporary state root `for_testing`
+    // set, never the person's own configuration.
+    let root = sven_roots::state_root().expect("the tests' own state root");
     assert!(
-        shown.contains("tui:\n  windows:\n    layouts:\n      my-layout:"),
-        "{shown}"
+        file.starts_with(root),
+        "{} is outside {}",
+        file.display(),
+        root.display()
     );
-    for line in expected.lines() {
-        assert!(shown.contains(line), "{line} in\n{shown}");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "tui:\n  theme: light\n").unwrap();
+    app.apply_layout("review").await;
+
+    app.dispatch_action(Action::SaveLayout).await;
+    let prompt = app.ui.prompt.as_ref().expect("it asks for a name");
+    assert_eq!(prompt.text, "layout-1", "a name is proposed");
+    let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    for _ in 0.."layout-1".len() {
+        app.handle_term_event(key(KeyCode::Backspace)).await;
     }
+    for c in "mine".chars() {
+        app.handle_term_event(key(KeyCode::Char(c))).await;
+    }
+    app.handle_term_event(key(KeyCode::Enter)).await;
+    assert!(app.ui.prompt.is_none());
+    app.settle_layout_write().await;
+
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("  theme: light"),
+        "the other keys stay: {text}"
+    );
+    assert!(
+        text.contains("  windows:\n    layouts:\n      mine:\n        row:\n          - view: chat\n            share: 2\n          - col:\n"),
+        "block YAML:\n{text}\n{:?}",
+        app.ui.toasts.iter().map(|t| t.message.clone()).collect::<Vec<_>>()
+    );
+    assert!(
+        !text.contains('{') && !text.contains('['),
+        "no flow form:\n{text}"
+    );
+    assert!(
+        app.layout_choices().iter().any(|(n, _)| n == "mine"),
+        "a choice at once"
+    );
+
+    // The same name again is confirmed before it is replaced.
+    app.apply_layout("work").await;
+    app.dispatch_action(Action::SaveLayout).await;
+    let len = app.ui.prompt.as_ref().unwrap().text.len();
+    for _ in 0..len {
+        app.handle_term_event(key(KeyCode::Backspace)).await;
+    }
+    for c in "mine".chars() {
+        app.handle_term_event(key(KeyCode::Char(c))).await;
+    }
+    app.handle_term_event(key(KeyCode::Enter)).await;
+    assert!(
+        app.ui
+            .prompt
+            .as_ref()
+            .is_some_and(|p| p.label.contains("replace")),
+        "asks before it replaces"
+    );
+    app.handle_term_event(key(KeyCode::Char('y'))).await;
+    app.settle_layout_write().await;
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("      mine:\n        row:\n          - view: chat\n            share: 3\n"),
+        "{text}"
+    );
 }
 
 /// LAY-3: a configured layout that is refused is said at start, and the

@@ -52,6 +52,7 @@ mod menu_tests;
 pub(crate) mod nvim_state;
 pub(crate) mod oversight;
 pub(crate) mod palette;
+pub(crate) mod prompt;
 pub(crate) mod queue_state;
 pub(crate) mod record_view;
 pub(crate) mod render;
@@ -195,6 +196,8 @@ pub struct App {
     pub(crate) tabs: crate::windows::tabs::Tabs,
     /// The layout applied last: where `C-w Space` goes on from (LAY-6).
     pub(crate) last_layout: Option<String>,
+    /// The write of a saved layout to the configuration file, while it runs.
+    pub(crate) layout_write: Option<tokio::task::JoinHandle<Result<String, String>>>,
     /// The transcripts of restored conversations not yet in use, read for
     /// the chat panes that keep them (RST-13); the session's own state is
     /// read again when it is put in use, so its agent has its history.

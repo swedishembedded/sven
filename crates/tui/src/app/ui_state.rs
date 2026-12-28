@@ -42,6 +42,8 @@ pub(crate) struct UiState {
     pub border_drag: Option<crate::app::borders::BorderDrag>,
     /// The open menu (SL-SPEC-012 section 14.5).
     pub menu: Option<crate::windows::menu::Menu>,
+    /// The open prompt: a line the person writes (LAY-7).
+    pub prompt: Option<crate::app::prompt::Prompt>,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
@@ -72,6 +74,7 @@ impl UiState {
             last_press: None,
             border_drag: None,
             menu: None,
+            prompt: None,
             toasts: Vec::new(),
             peers: Vec::new(),
             peers_selected: 0,

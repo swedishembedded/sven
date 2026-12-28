@@ -187,9 +187,12 @@ view) and `oversee` (the chat, and the work view over the attention view).
 `Ctrl+W Space` goes through them, and the palette lists each as "Layout:
 review". A layout keeps the panes the tab already has when it names their
 views, with their place in what they show, and closes the others; a chat pane
-that closes stops nothing. "Save layout as" (`Ctrl+W S`) shows the tab's
-arrangement as configuration, to paste under `tui.windows.layouts` with a name
-of your own (see the configuration reference).
+that closes stops nothing. "Save layout as" (`Ctrl+W S`) asks for a name
+(it proposes one) and writes the tab's arrangement under
+`tui.windows.layouts` in your user configuration file, where it is a choice
+at once; a name that is a layout already is replaced only after you say `y`.
+sven writes that file whole, as block YAML with each key on its own indented
+line, so comments in it are not kept.
 
 sven starts as you left it in the project: the same tabs, panes, pins and pane
 in focus, and the conversation you were in. It keeps this in the project's

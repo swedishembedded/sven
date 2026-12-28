@@ -76,6 +76,10 @@ impl App {
 
                 // The floats take every key while open (FLT-1): the
                 // palette, a question, a confirmation.
+                // A prompt takes every key while it is open (FLT-1).
+                if self.ui.prompt.is_some() {
+                    return self.handle_prompt_key(&k).await;
+                }
                 // The menu takes every key while it is open (FLT-1).
                 if self.ui.menu.is_some() {
                     return self.handle_menu_key(&k).await;

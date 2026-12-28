@@ -113,6 +113,7 @@ impl App {
             frame.set_cursor_position(pos);
         }
         self.draw_menu(frame.buffer_mut());
+        self.draw_prompt(frame.buffer_mut());
 
         // ── Completion overlay ────────────────────────────────────────────────
         if let Some(ref mut overlay) = self.ui.completion {

@@ -213,6 +213,7 @@ impl App {
             workdir: std::env::current_dir().unwrap_or_default(),
             open_on_start: None,
             last_layout: None,
+            layout_write: None,
             chat_previews: std::collections::HashMap::new(),
             windows_start: opts.windows,
             window_store: None,
