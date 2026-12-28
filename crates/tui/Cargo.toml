@@ -52,6 +52,8 @@ sha2        = { workspace = true }
 [dev-dependencies]
 sven-test-support = { path = "../test-support" }
 tempfile     = { workspace = true }
+# The tests own the clock of double and triple clicks (no flaky tests).
+tokio        = { workspace = true, features = ["test-util"] }
 
 [[test]]
 name    = "key_reference"

@@ -115,7 +115,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   form everywhere: `850ms`, `12.4s`, `3m 05s`, `1h 12m`.
 - Text in the viewer, the work, attention and library views and the changes view's list and diff can be selected with
   the mouse (SL-SPEC-012 TXT, SLC and CPY): a drag selects in the pane where it began, scrolls it when held beyond its
-  edge, and copies the text on release, without the marks the view draws before it. Every copy (`y`, `Y`, a selection)
+  edge, and copies the text on release, without the marks the view draws before it. A double click selects a word, a
+  triple click the line; `Esc` clears the selection, and so does a change of the text under it. Every copy (`y`, `Y`, a selection)
   goes through one path: in tmux's form inside tmux, with a toast that says how much, and a copy larger than 100 000
   bytes is not sent.
 

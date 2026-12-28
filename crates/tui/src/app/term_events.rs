@@ -68,6 +68,14 @@ impl App {
                 if self.ui.confirm_modal.is_some() {
                     return self.handle_confirm_modal_key(k).await;
                 }
+                // `Esc` clears a selection shown in a pane before it does
+                // anything else there (SLC-3).
+                if k.code == crossterm::event::KeyCode::Esc
+                    && k.modifiers.is_empty()
+                    && self.ui.selection.take().is_some()
+                {
+                    return false;
+                }
                 // A pane that is not the chat, and the resize mode, take the
                 // key in their own scopes (KEYW-3); the chat's keys follow.
                 if !self.chat_has_focus() || self.ui.resizing {

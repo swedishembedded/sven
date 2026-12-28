@@ -472,9 +472,13 @@ impl App {
                 let areas = self
                     .with_pane(id, |v, cx| v.text_areas(content, cx))
                     .unwrap_or_default();
-                if let Some(text_area) = areas.get(selection.area) {
-                    let (start, end) = selection.ordered();
-                    crate::windows::selection::highlight(buf, text_area, start, end);
+                match areas.get(selection.area) {
+                    Some(text_area) if selection.holds(text_area) => {
+                        let (start, end) = selection.ordered();
+                        crate::windows::selection::highlight(buf, text_area, start, end);
+                    }
+                    // Its words are gone: so is it (SLC-4).
+                    _ => self.ui.selection = None,
                 }
             }
             crate::windows::chrome::title_row(
@@ -580,13 +584,30 @@ impl App {
                 .enumerate()
                 .find(|(_, a)| a.contains(mouse.column, mouse.row))
             {
+                use crate::windows::selection::{whole_line, word, Press, Selection};
                 let at = text.at(mouse.column, mouse.row);
-                self.ui.selection = Some(crate::windows::selection::Selection {
+                let press = Press::after(
+                    self.ui.last_press,
+                    tokio::time::Instant::now(),
+                    id,
+                    index,
+                    at,
+                );
+                self.ui.last_press = Some(press);
+                // A double click selects the word, a triple the line; each
+                // is copied on release (SLC-3).
+                let (anchor, end) = match press.count {
+                    2 => word(&text.lines, at),
+                    3 => whole_line(&text.lines, at),
+                    _ => (at, at),
+                };
+                self.ui.selection = Some(Selection {
                     pane: id,
                     area: index,
-                    anchor: at,
-                    end: at,
+                    anchor,
+                    end,
                     dragging: true,
+                    words: None,
                 });
             }
         }
@@ -690,13 +711,15 @@ impl App {
             self.ui.selection = None;
             return false;
         }
-        self.ui.selection = Some(selection);
         let areas = self.text_areas_of(selection.pane);
         let Some(area) = areas.get(selection.area) else {
+            self.ui.selection = None;
             return false;
         };
         let (start, end) = selection.ordered();
         let text = crate::windows::selection::text(&area.lines, start, end);
+        selection.words = Some(crate::windows::selection::digest(&text));
+        self.ui.selection = Some(selection);
         if !text.is_empty() {
             self.copy_text(&text, "the selection");
         }

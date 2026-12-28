@@ -79,6 +79,10 @@ pub(crate) struct Selection {
     pub end: At,
     /// The button is still down.
     pub dragging: bool,
+    /// A digest of the text selected at the release: when the text at its
+    /// positions is no longer that, its words are gone and it is cleared
+    /// (SLC-4). None while it is dragged.
+    pub words: Option<u64>,
 }
 
 impl Selection {
@@ -91,10 +95,145 @@ impl Selection {
         }
     }
 
+    /// Whether it still selects its words in `area`: its positions are in
+    /// the text and the text there is the text it selected (SLC-4).
+    pub(crate) fn holds(&self, area: &TextArea) -> bool {
+        let (start, end) = self.ordered();
+        end.line < area.lines.len()
+            && self
+                .words
+                .is_none_or(|w| w == digest(&text(&area.lines, start, end)))
+    }
+
     /// Whether it selects nothing: a press and a release at one place.
     pub(crate) fn is_empty(&self) -> bool {
         self.anchor == self.end
     }
+}
+
+/// The longest time between the presses of a double or a triple click.
+pub(crate) const MULTI_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// A press of the left button in a text area, kept to count the presses of
+/// a double or a triple click (SLC-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Press {
+    pub when: tokio::time::Instant,
+    pub pane: crate::windows::PaneId,
+    pub area: usize,
+    pub at: At,
+    /// 1 for a click, 2 for a double click, 3 for a triple click.
+    pub count: u8,
+}
+
+impl Press {
+    /// The press that follows `last` at `at` of the same pane and area:
+    /// one more of a click when soon enough at the same place, after a
+    /// triple click one again.
+    pub(crate) fn after(
+        last: Option<Press>,
+        when: tokio::time::Instant,
+        pane: crate::windows::PaneId,
+        area: usize,
+        at: At,
+    ) -> Press {
+        let count = match last {
+            Some(l)
+                if l.pane == pane
+                    && l.area == area
+                    && l.at == at
+                    && when.saturating_duration_since(l.when) <= MULTI_CLICK
+                    && l.count < 3 =>
+            {
+                l.count + 1
+            }
+            _ => 1,
+        };
+        Press {
+            when,
+            pane,
+            area,
+            at,
+            count,
+        }
+    }
+}
+
+/// Whether `c` is part of a word: letters, digits and `_`.
+fn in_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// The word of `lines` at `at`, as its two ends; the one character there
+/// when it is not part of a word (SLC-3).
+pub(crate) fn word(lines: &[String], at: At) -> (At, At) {
+    let Some(line) = lines.get(at.line) else {
+        return (at, at);
+    };
+    // Each character with the display column it starts at.
+    let mut cells = Vec::new();
+    let mut col = 0;
+    for c in line.chars() {
+        cells.push((col, c));
+        col += display_width(c.encode_utf8(&mut [0; 4]));
+    }
+    let end_of = |i: usize| cells.get(i + 1).map_or(col, |&(c, _)| c);
+    let Some(here) = cells.iter().rposition(|&(c, _)| c <= at.column) else {
+        return (at, at);
+    };
+    if !in_word(cells[here].1) {
+        return (
+            At {
+                line: at.line,
+                column: cells[here].0,
+            },
+            At {
+                line: at.line,
+                column: end_of(here),
+            },
+        );
+    }
+    let mut first = here;
+    while first > 0 && in_word(cells[first - 1].1) {
+        first -= 1;
+    }
+    let mut last = here;
+    while last + 1 < cells.len() && in_word(cells[last + 1].1) {
+        last += 1;
+    }
+    (
+        At {
+            line: at.line,
+            column: cells[first].0,
+        },
+        At {
+            line: at.line,
+            column: end_of(last),
+        },
+    )
+}
+
+/// The whole line of `lines` at `at`, as its two ends (SLC-3).
+pub(crate) fn whole_line(lines: &[String], at: At) -> (At, At) {
+    let width = lines.get(at.line).map_or(0, |l| display_width(l));
+    (
+        At {
+            line: at.line,
+            column: 0,
+        },
+        At {
+            line: at.line,
+            column: width,
+        },
+    )
+}
+
+/// A digest of a selection's text, to know that its words are still there.
+pub(crate) fn digest(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The part of `line` from display column `from` to `to`.

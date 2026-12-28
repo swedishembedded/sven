@@ -33,6 +33,9 @@ pub(crate) struct UiState {
     /// Lines to scroll the selection's text area on each tick while the
     /// pointer is held beyond its edge (SLC-2); none otherwise.
     pub selection_edge: Option<i32>,
+    /// The last press in a text area: a press soon after it at the same
+    /// place selects a word, a third the line (SLC-3).
+    pub last_press: Option<crate::windows::selection::Press>,
     /// The keys of a sequence begun but not finished (`C-w`, `g`).
     pub pending_keys: Vec<crate::keymap::Chord>,
     /// Toast notifications (newest last). Cleaned up each frame.
@@ -59,6 +62,7 @@ impl UiState {
             resizing: false,
             selection: None,
             selection_edge: None,
+            last_press: None,
             toasts: Vec::new(),
             peers: Vec::new(),
             peers_selected: 0,

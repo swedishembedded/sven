@@ -329,3 +329,83 @@ async fn every_view_gives_its_text_and_a_drag_copies_a_row_of_it() {
         .collect();
     assert_eq!(covered, registered, "every registered view is covered");
 }
+
+/// SLC-3: a double click selects the word under the pointer and a triple
+/// click the line, each copied on release; a press later than the interval
+/// starts again from one. `Esc` clears the selection. The test owns the
+/// clock.
+#[tokio::test(start_paused = true)]
+async fn a_double_click_selects_a_word_a_triple_click_the_line_and_esc_clears() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let mut app = with_document(&["alpha beta_gamma delta"]).await;
+    let area = viewer_content(&app);
+    let (x, y) = (area.x + 8, area.y);
+    async fn press(app: &mut App, x: u16, y: u16) {
+        mouse(app, MouseEventKind::Down(MouseButton::Left), x, y).await;
+        mouse(app, MouseEventKind::Up(MouseButton::Left), x, y).await;
+    }
+    press(&mut app, x, y).await;
+    let before = app.clipboard_log.len();
+    assert_eq!(before, 0, "one click copies nothing");
+    tokio::time::advance(std::time::Duration::from_millis(150)).await;
+    press(&mut app, x, y).await;
+    assert_eq!(
+        app.clipboard_log.last(),
+        Some(&osc52_sequence("beta_gamma", false)),
+        "a double click copies the word"
+    );
+    tokio::time::advance(std::time::Duration::from_millis(150)).await;
+    press(&mut app, x, y).await;
+    assert_eq!(
+        app.clipboard_log.last(),
+        Some(&osc52_sequence("alpha beta_gamma delta", false)),
+        "a triple click copies the line"
+    );
+    tokio::time::advance(std::time::Duration::from_secs(2)).await;
+    let count = app.clipboard_log.len();
+    press(&mut app, x, y).await;
+    assert_eq!(
+        app.clipboard_log.len(),
+        count,
+        "later, a click is one again"
+    );
+
+    tokio::time::advance(std::time::Duration::from_secs(2)).await;
+    press(&mut app, x, y).await;
+    tokio::time::advance(std::time::Duration::from_millis(100)).await;
+    press(&mut app, x, y).await;
+    assert!(app.ui.selection.is_some(), "the word stays selected");
+    app.handle_term_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
+        .await;
+    assert!(app.ui.selection.is_none(), "Esc clears it");
+}
+
+/// SLC-4: a selection is of positions in the text, so it stays on its words
+/// while the area scrolls; when the text under it changes, here the diff of
+/// another file, it is cleared.
+#[tokio::test]
+async fn a_selection_stays_on_its_words_and_goes_with_them() {
+    let mut app = crate::app::demo_shots::release_review().await;
+    app.screen_buffer(160, 45);
+    let pane = app.tab.find("changes").expect("the changes view");
+    let diff = app.text_areas_of(pane)[1].clone();
+    let y = diff.rect.y + 1;
+    let x = diff.rect.x + diff.left(diff.first + 1);
+    app.tab.set_focus(pane);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), x, y).await;
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), x + 6, y).await;
+    mouse(&mut app, MouseEventKind::Up(MouseButton::Left), x + 6, y).await;
+    let selected = app.ui.selection.expect("a selection");
+
+    app.with_pane(pane, |v, _| v.scroll_text(1, 1));
+    app.screen_buffer(160, 45);
+    assert_eq!(
+        app.ui.selection,
+        Some(selected),
+        "a scroll keeps it on its words"
+    );
+
+    app.view_action(crate::keys::Action::ModalDown).await;
+    app.screen_buffer(160, 45);
+    assert_eq!(app.ui.selection, None, "another file's diff clears it");
+}
