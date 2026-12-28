@@ -182,7 +182,8 @@ agent:
 
 If compaction triggers very frequently due to large tool outputs, the model is
 asking for too much at once: tool results are never cut for it. Ask it to read
-a page, filter, or pipe a command through `grep`, `head` or `tail`. The old
+a page, filter, or pipe a command through `grep`, `head` or `tail`. A result that cannot fit the window at all is answered with
+its size and a request to ask for less; the journal still holds it. The old
 `tool_result_token_cap` key is ignored.
 
 To see how full the context is at any time, check the status bar's `ctx` gauge.

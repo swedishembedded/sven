@@ -270,7 +270,9 @@ journal keeps all of it, so its `cut` says only what the disk had no room for
 shows only part of it (the rest is in that version of the file). A
 tool result is never cut on its way to the model: `output` is the tool's
 whole output and `shown` what the model was given of it (the same, apart
-from the `error: ` frame of a failure). A delegated
+from the `error: ` frame of a failure, and from the message that takes a
+result's place when it is too large for the model's window at all, which says
+how large it was and asks for less). A delegated
 agent's results are kept as its updates carry them.
 
 ## The whole output of a command

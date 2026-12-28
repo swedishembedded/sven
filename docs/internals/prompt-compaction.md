@@ -239,6 +239,15 @@ cut that the tool did not make itself is unexpected behaviour. It is gone:
 reaches `UiEvent::ToolCallFinished`, the journal and the audit trail as
 before.
 
+One case is held back, and said so: a result that cannot fit the model's
+window at all (more than half of the input budget,
+`sven_model::budget::result_room_tokens`; no compaction can make room for it).
+The model is given a plain message in its place: how large the result is, how
+much there is room for, that none of it is shown, and that it should ask for
+less (a page, a filter, a narrower query, or a file and `grep`). The run goes
+on, and the journal keeps the whole result as `output`, with the message as
+`shown`. When the window is not known, every result is given whole.
+
 What is left is the tool's own bound, where it has one. A tool that bounds its
 answer must say, in the answer, that it is part, how much is missing and the
 exact next call that gives the rest (an `offset`, a page, the path of a full

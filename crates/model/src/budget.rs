@@ -130,6 +130,20 @@ pub fn effective_input_budget(
     Some(window.saturating_sub(MIN_OUTPUT_RESERVE))
 }
 
+/// How many parts one tool result may share the input budget with: it may
+/// take at most `1 / RESULT_SHARE_DIVISOR` of it, so the system prompt, the
+/// conversation and the reply still have room beside it.
+const RESULT_SHARE_DIVISOR: usize = 2;
+
+/// The most tokens one tool result may take, when the context window is
+/// known: half of [`effective_input_budget`]. A result larger than this can
+/// never be shown to the model, however much of the conversation a
+/// compaction drops, so the caller says so instead of sending it. `None` when
+/// the window is not known: nothing is then held back.
+pub fn result_room_tokens(context_window: Option<u32>) -> Option<usize> {
+    effective_input_budget(context_window, None).map(|budget| budget / RESULT_SHARE_DIVISOR)
+}
+
 /// The output-token limit to actually request for a specific call, scaled to
 /// leave room for `prompt_tokens` already spent by this request instead of
 /// always requesting a fixed amount regardless of prompt size *or* of what
@@ -204,6 +218,12 @@ pub fn output_limit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_room_for_one_result_is_half_the_input_budget_and_unknown_without_a_window() {
+        assert_eq!(result_room_tokens(Some(20_000)), Some((20_000 - 256) / 2));
+        assert_eq!(result_room_tokens(None), None);
+    }
 
     #[test]
     fn a_servers_capacity_refusal_is_a_context_overflow() {

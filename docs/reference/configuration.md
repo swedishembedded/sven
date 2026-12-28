@@ -938,7 +938,10 @@ resent.
 **Tool results are never cut** - A tool's result reaches the model whole. A
 tool that has to bound its own answer (`shell`, a paged read, a capped list)
 says so in the answer: that it is part, how much is missing and the exact
-next call that gives the rest.
+next call that gives the rest. A result too large for the model's window at
+all (more than half of the input budget) is replaced by a message that says
+how large it is and how much there is room for, that none of it is shown, and
+to ask for less; the run goes on and the journal keeps the whole result.
 
 The keys `compaction_keep_recent`, `compaction_strategy` and
 `tool_result_token_cap` no longer do anything (a compaction summarises the

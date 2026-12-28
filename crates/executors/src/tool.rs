@@ -74,6 +74,10 @@ pub struct ToolExecutor {
     /// told about tools it was never offered, but this guarantees no tool
     /// runs even if one is invoked anyway (a malformed/adversarial response).
     no_tools: bool,
+    /// The model the session talks to, whose context window decides when a
+    /// result is too large to be shown at all. See
+    /// [`Self::with_context_window_of`].
+    window_of: Option<Arc<dyn sven_model::ModelProvider>>,
     /// Wall-clock backstop for a single tool invocation.
     ///
     /// Nothing else bounds one: the machine advances only when the spawned
@@ -113,6 +117,7 @@ impl ToolExecutor {
             call_id_to_thread: Arc::new(Mutex::new(HashMap::new())),
             store: Arc::new(Mutex::new(ThreadStore::new())),
             no_tools: false,
+            window_of: None,
             tool_timeout: DEFAULT_TOOL_TIMEOUT,
             cancel: CancelScope::new(),
             reconcile_capability: false,
@@ -156,6 +161,17 @@ impl ToolExecutor {
     #[must_use]
     pub fn with_no_tools(mut self, no_tools: bool) -> Self {
         self.no_tools = no_tools;
+        self
+    }
+
+    /// Holds a result to the context window of `model`: one that cannot fit
+    /// it at all (`sven_model::budget::result_room_tokens`) is replaced, in
+    /// what the model is shown, by a message saying how large it is and to ask
+    /// for less. Without this, or when the window is not known, every result
+    /// is given whole.
+    #[must_use]
+    pub fn with_context_window_of(mut self, model: Arc<dyn sven_model::ModelProvider>) -> Self {
+        self.window_of = Some(model);
         self
     }
 
@@ -204,6 +220,7 @@ impl ToolExecutor {
             call_id_to_thread,
             store,
             no_tools: false,
+            window_of: None,
             tool_timeout: DEFAULT_TOOL_TIMEOUT,
             cancel: CancelScope::new(),
             reconcile_capability: false,
@@ -352,6 +369,10 @@ impl EffectExecutor for ToolExecutor {
         let obs = obs.clone();
         // A tool that declares a longer bound for its own work gets it; the
         // watchdog still ends one that runs past that.
+        let window = self
+            .window_of
+            .as_ref()
+            .and_then(|m| m.catalog_context_window());
         let tool_timeout = self
             .registry
             .get(&name)
@@ -536,8 +557,11 @@ impl EffectExecutor for ToolExecutor {
             // shown the tool's whole output (a tool that has to bound its
             // answer says so itself, with the call that gives the rest).
             if let Some((tid, orig)) = mapping {
-                let mut stored =
-                    sven_vocab::tool_result_history_text(output.content.clone(), output.is_error);
+                let text = match too_large_notice(&output.content, window) {
+                    Some(notice) => notice,
+                    None => output.content.clone(),
+                };
+                let mut stored = sven_vocab::tool_result_history_text(text, output.is_error);
                 if let Some(chunks) = &chunks {
                     chunks.record_result(&name, &tool_call.args, &stored);
                 }
@@ -682,6 +706,26 @@ fn sized_for_model(mut output: ToolOutput) -> ToolOutput {
 #[cfg(not(feature = "media"))]
 fn sized_for_model(output: ToolOutput) -> ToolOutput {
     output
+}
+
+/// What the model is told in place of a result that cannot fit its context
+/// window at all, or `None` when it fits (or the window is not known). The
+/// whole result stays in the journal; the model must ask for less.
+fn too_large_notice(content: &str, window: Option<u32>) -> Option<String> {
+    let room = sven_model::budget::result_room_tokens(window)?;
+    let tokens = content.len() / 4;
+    if tokens <= room {
+        return None;
+    }
+    Some(format!(
+        "This result is too large for the model's context window and none of it is shown: it is \
+         about {tokens} tokens ({} bytes), and there is room for about {room} tokens of one \
+         result in a window of {} tokens. The whole output is kept in the journal. Ask for less: \
+         a page (offset or limit), a filter, a narrower query, or write it to a file and search \
+         the file with grep.",
+        content.len(),
+        window.unwrap_or(0)
+    ))
 }
 
 /// The history message of a tool result: its text, followed by

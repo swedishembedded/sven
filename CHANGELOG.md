@@ -11,6 +11,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- A tool result that cannot fit the model's context window at all (more than half of the input budget) is not sent
+  and does not end the run: the model is told how large it is, how much there is room for, that none of it is shown and
+  to ask for less (a page, a filter, a narrower query, or a file and `grep`). The journal keeps the whole result. With
+  no window known, results are given whole.
 - sven comes with built-in commands, skills and agents, carried in the binary: `/sven:review`, `/sven:plan`,
   `/sven:explore`, `/sven:explain-build-log`, `/sven:zephyr/build`, `/sven:zephyr/test` and `/sven:cra-evidence`, the
   skills `review`, `plan`, `explore`, `zephyr` (with its parts) and `cra`, and the agents `reviewer`, `explorer`,

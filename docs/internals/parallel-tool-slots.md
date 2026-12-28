@@ -98,7 +98,8 @@ When a task finishes, `ToolExecutor`:
 
 1. Emits `UiEvent::ToolCallFinished` with the full, untruncated output.
 2. Appends the result to the call's thread under the id the model assigned,
-   whole (see
+   whole, or, when it is too large for the model's window at all, replaced by
+   a message that says so and asks for less (see
    [prompt-compaction.md](prompt-compaction.md#layer-3---tool-results-are-shown-whole)).
    An error result is stored with an `error: ` prefix.
 3. Posts `Event::ToolSucceeded` or `Event::ToolFailed` to the machine. On
