@@ -1,0 +1,40 @@
+   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%        C-w w next pane · <Enter> send · / commands · <F1> keys
+ Chat  [4 msgs] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│ work · empty ────────────────
+─────────────────────────────────────────────────────────────────────────────────────────│ Runs, loops and agents of
+                                                                                         │ this conversation show here.
+which files are here?                                                                    │ Ask the agent to start one,
+                                                                                         │ or start a loop: C-p.
+▸ ▶ list_dir  .  ✓  420ms                                                                │
+                                                                                         │
+A README and a source directory.                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │ attention · empty ───────────
+                                                                                         │ Questions, reviews and gates
+                                                                                         │ that wait for you show here.
+                                                                                         │ Nothing waits for you now.
+                                                                                         │
+                                                                                         │
+                                                                                         │
+─────────────────────────────────────────────────────────────────────────────────────────│
+ Input ──────────────────────────────────────────────────────────────────────────────────│
+> Ask anything... (Enter to send, / for commands)                                        │
+                                                                                         │
+                                                                                         │
+────────────────────────────────────Enter:send  Alt+Enter:newline  ^↑↓:history  ^w k:chat│

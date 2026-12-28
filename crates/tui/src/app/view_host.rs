@@ -539,8 +539,11 @@ impl App {
                 })
             };
             self.tab.put(id, view);
-            // A pinned pane says so (SEL-4).
+            // A pinned pane says so (SEL-4); a zoomed one too (WIN-8).
             let mut title = title;
+            if focused && self.tab.zoomed() {
+                title.name.push_str(" [Z]");
+            }
             if self.tab.pane(id).is_some_and(|p| p.pinned) {
                 title.state = if title.state.is_empty() {
                     "pinned".into()

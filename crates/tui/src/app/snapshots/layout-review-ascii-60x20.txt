@@ -1,0 +1,20 @@
+   auto| agent               C-w w next pane · <Enter> send
+ Chat  [4 msgs] ============================================
+
+which files are here?
+
+> ▶ list_dir  .  ok  420ms
+
+────────────────────────────────────────────────────────────
+ changes · loading -----------------------------------------
+ changes: loading
+
+
+
+
+
+ work · empty ----------------------------------------------
+ Runs, loops and agents of this conversation show here.
+ Ask the agent to start one, or start a loop: C-p.
+
+

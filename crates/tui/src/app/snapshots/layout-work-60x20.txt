@@ -1,0 +1,20 @@
+   auto│ agent               C-w w next pane · <Enter> send
+ Chat  [4 msgs] ━━━━━━━━━━━━━━━│ work · empty ──────────────
+───────────────────────────────│ Runs, loops and agents of
+                               │ this conversation show
+which files are here?          │ here.
+                               │ Ask the agent to start
+▸ ▶ list_dir  ✓  420ms         │ one, or start a loop: C-p.
+                               │
+A README and a source          │
+directory.                     │
+                               │
+                               │
+                               │
+                               │
+───────────────────────────────│
+ Input ────────────────────────│
+> Ask anything...              │
+                               │
+                               │
+──Enter:send  Alt+Enter:newline│

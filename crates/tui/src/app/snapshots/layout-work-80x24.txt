@@ -1,0 +1,24 @@
+   openrouter/openrouter/auto│ agent │ 0%        C-w w next pane · <Enter> send
+ Chat  [4 msgs] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│ work · empty ──────────────────
+───────────────────────────────────────────────│ Runs, loops and agents of this
+                                               │ conversation show here.
+which files are here?                          │ Ask the agent to start one, or
+                                               │ start a loop: C-p.
+▸ ▶ list_dir  .  ✓  420ms                      │
+                                               │
+A README and a source directory.               │
+                                               │
+                                               │
+                                               │
+                                               │
+                                               │
+                                               │
+                                               │
+                                               │
+                                               │
+───────────────────────────────────────────────│
+ Input ────────────────────────────────────────│
+> Ask anything...                              │
+                                               │
+                                               │
+──Enter:send  Alt+Enter:newline  ^↑↓:history  ^│

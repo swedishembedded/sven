@@ -1,0 +1,40 @@
+   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%        C-w w next pane · <Enter> send · / commands · <F1> keys
+ Chat  [4 msgs] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│ changes · loading ─────────────────────
+───────────────────────────────────────────────────────────────────────────────│ changes: loading
+                                                                               │
+which files are here?                                                          │
+                                                                               │
+▸ ▶ list_dir  .  ✓  420ms                                                      │
+                                                                               │
+A README and a source directory.                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │ work · empty ──────────────────────────
+                                                                               │ Runs, loops and agents of this
+                                                                               │ conversation show here.
+                                                                               │ Ask the agent to start one, or start a
+───────────────────────────────────────────────────────────────────────────────│ loop: C-p.
+ Input ────────────────────────────────────────────────────────────────────────│
+> Ask anything... (Enter to send, / for commands)                              │
+                                                                               │
+                                                                               │
+──────────────────────────Enter:send  Alt+Enter:newline  ^↑↓:history  ^w k:chat│

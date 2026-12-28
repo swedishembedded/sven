@@ -200,6 +200,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   question before a file is replaced, folders read off the drawing task. The library's menu has "Export as ATIF", which
   writes the same trajectory as `sven export` to the file named; a copy larger than the clipboard takes offers the
   viewer or a file. The `files` scope is new in `tui.keys.bind`.
+- A zoomed pane's title says `[Z]` (SL-SPEC-012 WIN-8); snapshots of each built-in layout, a zoomed tab and ASCII borders join the snapshot matrix.
 - `tui.clipboard.osc52_max` (new, default 100 000) sets the largest copy sent to the terminal's clipboard; the notice for a larger one names the viewer's key from the key map.
 
 ### Fixed

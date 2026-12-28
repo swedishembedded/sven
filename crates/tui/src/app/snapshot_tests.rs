@@ -253,3 +253,31 @@ async fn two_tabs() {
     app.dispatch_action(Action::GoToTab(1)).await;
     check(&mut app, "two-tabs");
 }
+
+/// Each built-in layout (SL-SPEC-012 LAY-4, VER-W3) over the conversation.
+#[tokio::test]
+async fn the_built_in_layouts() {
+    for name in ["work", "review", "oversee"] {
+        let mut app = conversation().await;
+        app.apply_layout(name).await;
+        check(&mut app, &format!("layout-{name}"));
+    }
+}
+
+/// A tab zoomed (WIN-8, VER-W3): the pane in focus alone, `[Z]` in its rule.
+#[tokio::test]
+async fn a_zoomed_tab() {
+    let mut app = conversation().await;
+    app.apply_layout("review").await;
+    app.dispatch_action(Action::ZoomPane).await;
+    check(&mut app, "zoomed");
+}
+
+/// ASCII borders (VER-W3): the review layout with `ascii_borders`.
+#[tokio::test]
+async fn the_review_layout_in_ascii() {
+    let mut app = conversation().await;
+    app.tui_config.ascii_borders = true;
+    app.apply_layout("review").await;
+    check(&mut app, "layout-review-ascii");
+}
