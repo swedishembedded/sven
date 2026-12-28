@@ -383,3 +383,39 @@ fn the_schema_offers_max_lines_and_output_mode_but_no_description() {
     assert!(!props.contains_key("description"));
     assert_eq!(schema["required"], json!(["shell_command"]));
 }
+
+#[tokio::test]
+async fn a_shortened_result_teaches_how_to_read_the_rest_and_how_to_ask_for_less() {
+    let t = tool();
+    let out = run(&t, "seq 1 100000").await;
+    let handle = handle_of(&out);
+    for fact in [
+        &format!("The whole output is kept under {handle}"),
+        "task(action=\"read\"",
+        "task(action=\"grep\"",
+        "piped through grep, head or tail",
+        "redirected to a file",
+    ] {
+        assert!(
+            out.content.contains(fact),
+            "the notice says {fact:?}: {}",
+            out.content
+        );
+    }
+}
+
+#[test]
+fn the_description_says_the_output_is_kept_and_to_pipe_long_commands() {
+    let description = tool().description().to_string();
+    for fact in [
+        "whole output is kept",
+        "task(action=read|grep",
+        "grep, head or tail",
+        "file",
+    ] {
+        assert!(
+            description.contains(fact),
+            "the description says {fact:?}: {description}"
+        );
+    }
+}

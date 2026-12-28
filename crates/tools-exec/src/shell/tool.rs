@@ -367,8 +367,10 @@ impl Tool for ShellTool {
 
     fn description(&self) -> &str {
         "Run a non-interactive shell command (bash; cmd.exe on Windows); stdin is empty,\n\
-         so prompts fail. Shows the first 20 and last 60 lines, then the exit code; the\n\
-         rest is kept under a buffer handle. Filter at the source or raise max_lines.\n\
+         so prompts fail. A long output is shortened to its first 20 and last 60 lines and\n\
+         the exit code; the whole output is kept under the Buffer handle in the footer, read\n\
+         with task(action=read|grep, handle=...). To get only what you need, pipe long\n\
+         commands through grep, head or tail, or write them to a file and search that.\n\
          Use it for builds, tests, git and running programs. A command runs until it ends\n\
          unless timeout_secs (or the configuration) sets a limit."
     }

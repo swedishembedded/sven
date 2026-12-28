@@ -33,7 +33,7 @@ the project root contains GDB configuration (`.gdbinit`, `openocd.cfg`, a
 It works in `agent` mode, and not in `task` sub-agents. In other projects the
 default coding tool set has no `context` tool, and large content is handled with
 `read_file` (line ranges with `offset` and `limit`), `grep`, and `shell` output,
-which keeps its first and last 100 lines when it exceeds about 20 KB. A `task`
+which shows the first 20 and last 60 lines of a long output and keeps all of it under a buffer handle, to be read or searched with `task`. A `task`
 sub-agent can also be given the large reading and return only its conclusion.
 
 Under the default deferred tool disclosure the model loads `context` with the

@@ -61,6 +61,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- `shell` says in its description and in the footer of a shortened result that the whole output is kept under the buffer
+  handle, how to read or search it, and that long commands should be piped through `grep`, `head` or `tail`, or
+  redirected to a file.
 - No tool shortens an answer without saying so and how to get the rest. A page is bigger when the model asks for it:
   `read_file` gives up to 64 KB (and a line longer than a page whole, where it gave an empty page), `find_file` a reply of
   up to 64 KB (default 100 results, where it gave 4000 characters), and each says the exact call that gives more.

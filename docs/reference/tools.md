@@ -237,7 +237,7 @@ default); a line over 2 KiB is cut. It always ends with a footer:
 [output truncated]
 Lines: 8,420 total, 80 shown, 8,340 omitted | Bytes: 384,220 captured
 Exit: 0 | Duration: 18.4s | Buffer: buf_0042
-Use task(action="grep", handle="buf_0042", pattern="error|FAILED") or task(action="read", handle="buf_0042", start_line=21, end_line=220).
+The whole output is kept under buf_0042: read or search it with task(action="grep", handle="buf_0042", pattern="error|FAILED") or task(action="read", handle="buf_0042", start_line=21, end_line=220). To get only what you need, the command can be piped through grep, head or tail, or redirected to a file and searched there.
 ```
 
 When nothing was cut the result is the output and one `Exit: N | Duration: Ts`

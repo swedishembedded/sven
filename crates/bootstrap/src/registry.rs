@@ -1338,9 +1338,11 @@ mod tests {
     /// not about the `context` tool, and `run_model` says "compare models"
     /// about models, not about the `models` tool. Excluded rather than
     /// special-cased per call site, because a check that reports things that
-    /// are fine is a check people learn to override.
+    /// are fine is a check people learn to override. `grep` is also the
+    /// program a shell command is piped through, which `shell` tells the model
+    /// to do.
     const AMBIGUOUS: &[&str] = &[
-        "context", "memory", "models", "system", "task", "todo", "skill",
+        "context", "memory", "models", "system", "task", "todo", "skill", "grep",
     ];
 
     /// Whether `description` refers to the tool `needle` in prose.

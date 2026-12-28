@@ -12,9 +12,8 @@
 //! The command's whole output lives in an output buffer; this module only
 //! decides which of its lines to show and words the footer that says what was
 //! left out and how to get it. The result fits [`Limits`] including the
-//! footer, so the later global truncation (`OutputCategory::Bounded`) has
-//! nothing to cut and the footer, with the buffer handle and the exit code,
-//! always arrives intact.
+//! footer, so the footer, with the buffer handle and the exit code, always
+//! arrives whole.
 
 use std::time::Duration;
 
@@ -253,7 +252,8 @@ fn footer_text(
     out
 }
 
-/// The line telling the model how to reach what was left out.
+/// What the model is told when output was left out: the whole output is
+/// kept, how to read or search it, and how to ask for less next time.
 fn advice(handle: &str, captured: &Captured, shown: usize, head_shown: usize) -> String {
     let grep = format!("task(action=\"grep\", handle=\"{handle}\", pattern=\"error|FAILED\")");
     // The first omitted block, in the lines the buffer kept, in a span small
@@ -265,13 +265,18 @@ fn advice(handle: &str, captured: &Captured, shown: usize, head_shown: usize) ->
         .saturating_sub(tail_shown)
         .min(captured.retained_lines)
         .min(first + 199);
-    if shown < captured.observed_lines && first <= last {
+    let reach = if shown < captured.observed_lines && first <= last {
         format!(
-            "Use {grep} or task(action=\"read\", handle=\"{handle}\", start_line={first}, end_line={last})."
+            "{grep} or task(action=\"read\", handle=\"{handle}\", start_line={first}, end_line={last})"
         )
     } else {
-        format!("Use {grep}.")
-    }
+        grep
+    };
+    format!(
+        "The whole output is kept under {handle}: read or search it with {reach}. To get only what \
+         you need, the command can be piped through grep, head or tail, or redirected to a file \
+         and searched there."
+    )
 }
 
 /// `1234567` as `1,234,567`.
@@ -360,9 +365,9 @@ mod tests {
         );
         assert!(out.contains("Exit: 0 | Duration: 18.4s | Buffer: buf_0042\n"));
         assert!(
-            out.ends_with(
+            out.contains(
                 "task(action=\"read\", handle=\"buf_0042\", start_line=21, end_line=220)."
-            ),
+            ) && out.ends_with("redirected to a file and searched there."),
             "{out}"
         );
     }
@@ -395,7 +400,7 @@ mod tests {
         for unit in ["é", "€", "😀", "a"] {
             let line = unit.repeat(5_000);
             let out = render(&captured(&[line]), limits(OutputMode::Auto), &footer(true));
-            assert!(out.len() < MAX_LINE_BYTES + 400, "{} bytes", out.len());
+            assert!(out.len() < MAX_LINE_BYTES + 700, "{} bytes", out.len());
             assert!(out.contains("[... +"), "{out}");
             assert!(out.contains("(1 cut at 2,048 bytes)"), "{out}");
         }
