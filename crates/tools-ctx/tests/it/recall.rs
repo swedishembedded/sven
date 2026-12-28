@@ -192,9 +192,10 @@ fn the_journal_is_listed_by_exact_filters_a_page_at_a_time() {
     assert!(next.starts_with("1 entries match\nc1#5 "), "{next}");
 }
 
-/// A command whose whole output the journal keeps: a long one comes back
-/// whole with how the command ended, one too long to give as it was shown,
-/// and one of a background command under its own entry.
+/// A command whose whole output the journal keeps: one of up to 64 KB comes
+/// back whole with how the command ended, a longer one in parts (see
+/// `a_long_output_is_recalled_in_parts_to_its_end`), and one of a background
+/// command under its own entry.
 #[test]
 fn a_commands_whole_output_is_recalled_within_bounds() {
     let dir = tempfile::tempdir().unwrap();
@@ -242,16 +243,25 @@ fn a_commands_whole_output_is_recalled_within_bounds() {
         "no buffer that is gone"
     );
 
-    let bounded = ask("huge");
-    assert!(bounded.ends_with(shown), "{bounded}");
+    let first = ask("huge");
     assert!(
-        bounded.contains("whole output (4000000 bytes, sha256 "),
-        "{bounded}"
+        first.contains("\nExit: 3 | Duration: 1.0s\n---"),
+        "{}",
+        &first[..300]
+    );
+    assert!(
+        first.contains("--- output, bytes 0-65536 of 4000000 ---"),
+        "{}",
+        &first[..300]
     );
 
     assert!(ask("job").ends_with("What its command wrote is entry c1#4."));
     let written = ask("c1#4");
-    assert!(written.len() < 1_100_000);
+    assert!(
+        written.contains("bytes 0-65536 of 4000000"),
+        "{}",
+        &written[..400]
+    );
     assert!(
         written.contains("4000000 of 9000000 bytes are in the journal; the rest was not kept"),
         "{}",
@@ -262,5 +272,98 @@ fn a_commands_whole_output_is_recalled_within_bounds() {
     assert!(
         listed.contains("command_output shell call job cut 4000000 B: row"),
         "{listed}"
+    );
+}
+
+/// The text and the offset of the next part of a recalled output, from what
+/// recall answered: `--- output, bytes a-b of N ---`, the part, and the call
+/// that gives the next one (absent in the last part).
+fn part(answer: &str, id: &str) -> (u64, u64, u64, String, Option<u64>) {
+    let (head, rest) = answer
+        .split_once("--- output, bytes ")
+        .unwrap_or_else(|| panic!("no part header in {}", &answer[..answer.len().min(300)]));
+    let _ = head;
+    let (range, rest) = rest.split_once(" ---\n").expect("a header line");
+    let (span, total) = range.split_once(" of ").expect("of N");
+    let (a, b) = span.split_once('-').expect("a-b");
+    let call = format!("\n[call context(action=\"recall\", id=\"{id}\", offset=");
+    let (text, next) = match rest.split_once(&call) {
+        Some((text, tail)) => {
+            let n: u64 = tail.split_once(')').unwrap().0.parse().unwrap();
+            assert!(tail.contains(") for the next part]"), "{tail}");
+            (text, Some(n))
+        }
+        None => (
+            rest.strip_suffix("\n[end of the output]")
+                .expect("an end mark"),
+            None,
+        ),
+    };
+    (
+        a.parse().unwrap(),
+        b.parse().unwrap(),
+        total.parse().unwrap(),
+        text.to_string(),
+        next,
+    )
+}
+
+/// An output longer than a part is read to its end, part by part, by the
+/// call each part names; the parts together are the output, and no part
+/// splits a character.
+#[test]
+fn a_long_output_is_recalled_in_parts_to_its_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Journal::open(dir.path(), "c1", Writer::host("h")).unwrap();
+    // Two-byte characters, so that a cut at a round number would split one.
+    let output: String = (0..300_000)
+        .map(|n| if n % 7 == 0 { 'é' } else { 'a' })
+        .collect();
+    journal.record(result("big", &output, false)).unwrap(); // c1#1
+    let recall = JournalRecall::new(journal.reader());
+    let ask = |args: serde_json::Value| {
+        let out = recall.recall(&call(args), None);
+        assert!(!out.is_error, "{}", out.content);
+        out.content
+    };
+
+    let mut joined = String::new();
+    let mut offset = 0;
+    let mut parts = 0;
+    loop {
+        let answer = ask(json!({"action": "recall", "id": "c1#1", "offset": offset}));
+        let (start, end, total, text, next) = part(&answer, "c1#1");
+        assert_eq!(start, offset, "a part starts where the last one ended");
+        assert_eq!(total, output.len() as u64);
+        assert_eq!(text.len() as u64, end - start);
+        assert!(text.len() <= 65_536, "a part is about 64 KB");
+        joined.push_str(&text);
+        parts += 1;
+        match next {
+            Some(n) => offset = n,
+            None => break,
+        }
+    }
+    assert!(parts >= 3, "{parts}");
+    assert_eq!(joined, output);
+
+    // An offset inside a character starts at the next one.
+    let inside = ask(json!({"action": "recall", "id": "c1#1", "offset": 1}));
+    assert!(
+        inside.contains("--- output, bytes 2-"),
+        "{}",
+        &inside[..200]
+    );
+
+    let past = recall.recall(
+        &call(json!({"action": "recall", "id": "c1#1", "offset": 10_000_000})),
+        None,
+    );
+    assert!(
+        past.is_error
+            && past.content.contains("past the end")
+            && past.content.contains("of 342858"),
+        "{}",
+        past.content
     );
 }

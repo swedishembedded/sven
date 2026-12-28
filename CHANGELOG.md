@@ -11,6 +11,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- `context` action=recall takes `offset`: an output longer than 64 KB, which could not be read at all above 1 MiB and
+  gave only its first part for a background command, comes in parts that say "bytes a-b of N" and the exact call for the
+  next, to the end. A part never splits a character.
 - A tool result that cannot fit the model's context window at all (more than half of the input budget) is not sent
   and does not end the run: the model is told how large it is, how much there is room for, that none of it is shown and
   to ask for less (a page, a filter, a narrower query, or a file and `grep`). The journal keeps the whole result. With

@@ -43,9 +43,9 @@ const MAX_LIMIT: usize = 500;
 const PREVIEW_CHARS: usize = 100;
 /// Bytes of a stored content read to find that line.
 const PREVIEW_READ: usize = 16 * 1024;
-/// The longest output read back whole, in bytes: far more than a result
-/// carries, and little enough to hold.
-const MAX_OUTPUT: u64 = 1024 * 1024;
+/// The bytes of an output one recall gives: a longer output comes in parts
+/// this long, each naming the call that gives the next.
+const PART_BYTES: usize = 64 * 1024;
 
 /// What a recall that fails because the record is not what it should be
 /// says; a recall failure that says one of these is a defect of the system
@@ -100,6 +100,7 @@ impl JournalRecall {
             "run": {"type": "string", "description": "[action=journal] Harness run"},
             "step": {"type": "string", "description": "[action=journal] Step of the run"},
             "errors": {"type": "boolean", "description": "[action=journal] Failures only"},
+            "offset": {"type": "integer", "description": "[action=recall] Byte to read a long output from, as the previous part said; default 0"},
             "after": {"type": "integer", "description": "[action=journal] Entries after this number"}
         }) else {
             unreachable!("a JSON object literal is an object")
@@ -117,7 +118,8 @@ impl JournalRecall {
                 "missing required parameter 'id' for action=recall",
             );
         };
-        match self.resolve(id.trim(), call, expander) {
+        let offset = call.args.get("offset").and_then(Value::as_u64).unwrap_or(0);
+        match self.resolve(id.trim(), call, expander, offset) {
             Ok(Answer::Text(text)) => ToolOutput::ok(&call.id, text),
             Ok(Answer::Output(output)) => output,
             Err(e) if is_defect(&e) => {
@@ -132,6 +134,7 @@ impl JournalRecall {
         id: &str,
         call: &ToolCall,
         expander: Option<&ChunkExpander>,
+        offset: u64,
     ) -> Result<Answer, String> {
         let entries = self.entries()?;
         if let Some((conversation, _)) = id.rsplit_once('#') {
@@ -143,7 +146,7 @@ impl JournalRecall {
                 ));
             }
             return match entries.iter().find(|e| e.seq == parsed.seq) {
-                Some(entry) => self.render(entry).map(Answer::Text),
+                Some(entry) => self.render(entry, offset).map(Answer::Text),
                 None => Err(format!(
                     "not available: never captured: this conversation's journal has {} entries, \
                      none numbered {}",
@@ -162,22 +165,28 @@ impl JournalRecall {
                     return Ok(Answer::Output(expanded));
                 }
             }
-            return self.by_digest(id, hex, &entries);
+            return self.by_digest(id, hex, &entries, offset);
         }
         if is_hex(id, 64) {
-            return self.by_digest(id, id, &entries);
+            return self.by_digest(id, id, &entries, offset);
         }
-        self.by_call(id, &entries)
+        self.by_call(id, &entries, offset)
     }
 
     /// The contents named by `prefix` of their digest, or an artifact
     /// version by its digest.
-    fn by_digest(&self, id: &str, prefix: &str, entries: &[Entry]) -> Result<Answer, String> {
+    fn by_digest(
+        &self,
+        id: &str,
+        prefix: &str,
+        entries: &[Entry],
+        offset: u64,
+    ) -> Result<Answer, String> {
         let found = self.reader.find_digest(prefix).map_err(|e| e.to_string())?;
         let mut out = String::new();
         if let Some((entry, content)) = found.first() {
             let _ = writeln!(out, "{id} is content of entry {entry}, kept as it was:");
-            out.push_str(&self.text(content)?);
+            out.push_str(&self.output_text(&entry.to_string(), content, offset, false)?);
             return Ok(Answer::Text(out));
         }
         let published: Vec<&Entry> = entries
@@ -191,14 +200,14 @@ impl JournalRecall {
             ));
         }
         for entry in published {
-            out.push_str(&self.render(entry)?);
+            out.push_str(&self.render(entry, 0)?);
             out.push('\n');
         }
         Ok(Answer::Text(out))
     }
 
     /// The result of the tool call `id`.
-    fn by_call(&self, id: &str, entries: &[Entry]) -> Result<Answer, String> {
+    fn by_call(&self, id: &str, entries: &[Entry], offset: u64) -> Result<Answer, String> {
         let results: Vec<&Entry> = entries
             .iter()
             .filter(|e| matches!(&e.body, Body::ToolResult { call_id, .. } if call_id == id))
@@ -210,14 +219,14 @@ impl JournalRecall {
             .rfind(|e| matches!(&e.body, Body::CommandOutput { call_id, .. } if call_id == id));
         match (results.as_slice(), written) {
             ([one], Some(written)) => {
-                let result = self.render(one)?;
+                let result = self.render(one, offset)?;
                 Ok(Answer::Text(format!(
                     "{result}\n\nWhat its command wrote is entry {}.",
                     written.id()
                 )))
             }
-            ([one], None) => self.render(one).map(Answer::Text),
-            ([], Some(written)) => self.render(written).map(Answer::Text),
+            ([one], None) => self.render(one, offset).map(Answer::Text),
+            ([], Some(written)) => self.render(written, offset).map(Answer::Text),
             (results, _) => Self::no_single_result(id, results, entries),
         }
     }
@@ -257,7 +266,13 @@ impl JournalRecall {
 
     /// The text `content` stands for, or why it is not there.
     fn text(&self, content: &Content) -> Result<String, String> {
-        match self.reader.kept(content).map_err(|e| e.to_string())? {
+        let kept = self.reader.kept(content).map_err(|e| e.to_string())?;
+        Self::kept_text(kept)
+    }
+
+    /// The text of `kept`, or why it is not there.
+    fn kept_text(kept: Kept) -> Result<String, String> {
+        match kept {
             Kept::Text(text) => Ok(text),
             Kept::Removed { digest, bytes } => Err(format!(
                 "not available: deleted by retention: the stored content (sha256 {digest}, \
@@ -275,8 +290,56 @@ impl JournalRecall {
         }
     }
 
+    /// An output as recall gives it: whole, when it is not longer than a part
+    /// and `offset` is 0, else the part that starts at byte `offset`, saying
+    /// which bytes of how many it is and the exact call that gives the next
+    /// one. `framed` adds the `--- output ---` line.
+    fn output_text(
+        &self,
+        id: &str,
+        content: &Content,
+        offset: u64,
+        framed: bool,
+    ) -> Result<String, String> {
+        let part = self
+            .reader
+            .part_of(content, offset, PART_BYTES)
+            .map_err(|e| e.to_string())?;
+        let whole = part.start == 0 && part.end == part.total && offset == 0;
+        let text = Self::kept_text(part.kept)?;
+        if offset > 0 && (offset >= part.total || matches!(content, Content::Inline { .. })) {
+            return Err(format!(
+                "offset {offset} is past the end of an output of {} bytes",
+                part.total
+            ));
+        }
+        let mut out = String::new();
+        if whole {
+            if framed {
+                let _ = writeln!(out, "--- output ({} bytes) ---", text.len());
+            }
+            out.push_str(&text);
+            return Ok(out);
+        }
+        let _ = write!(
+            out,
+            "--- output, bytes {}-{} of {} ---\n{text}",
+            part.start, part.end, part.total
+        );
+        if part.end < part.total {
+            let _ = write!(
+                out,
+                "\n[call context(action=\"recall\", id=\"{id}\", offset={}) for the next part]",
+                part.end
+            );
+        } else {
+            out.push_str("\n[end of the output]");
+        }
+        Ok(out)
+    }
+
     /// One entry as recall shows it.
-    fn render(&self, entry: &Entry) -> Result<String, String> {
+    fn render(&self, entry: &Entry, offset: u64) -> Result<String, String> {
         let mut out = format!(
             "entry {} | thread {} | {}",
             entry.id(),
@@ -308,26 +371,16 @@ impl JournalRecall {
                 if let Some(cut) = cut {
                     let _ = write!(out, "\n{}", cut_note(cut));
                 }
-                match (output, shown) {
-                    // Too long to give: what the model read then, which says
-                    // how much there was.
-                    (Content::Stored { digest, bytes }, Some(shown)) if *bytes > MAX_OUTPUT => {
-                        let text = self.text(shown)?;
-                        let _ = write!(
-                            out,
-                            "\nIts whole output ({bytes} bytes, sha256 {digest}) is kept, too long \
-                             to give here.\n--- as shown then ({} bytes) ---\n{text}",
-                            text.len()
-                        );
-                    }
-                    _ => {
-                        if let Some(end) = self.command_end(tool, shown.as_ref()) {
-                            let _ = write!(out, "\n{end}");
-                        }
-                        let text = self.text(output)?;
-                        let _ = write!(out, "\n--- output ({} bytes) ---\n{text}", text.len());
+                if let Some(end) = self.command_end(tool, shown.as_ref()) {
+                    if offset == 0 {
+                        let _ = write!(out, "\n{end}");
                     }
                 }
+                let _ = write!(
+                    out,
+                    "\n{}",
+                    self.output_text(&entry.id().to_string(), output, offset, true)?
+                );
             }
             Body::CommandOutput {
                 call_id,
@@ -343,15 +396,10 @@ impl JournalRecall {
                 if let Some(cut) = cut {
                     let _ = write!(out, "\n{}", cut_note(cut));
                 }
-                let most = usize::try_from(MAX_OUTPUT).unwrap_or(usize::MAX);
-                let text = match self.reader.start_of(output, most) {
-                    Ok(Kept::Text(text)) => text,
-                    _ => self.text(output)?,
-                };
                 let _ = write!(
                     out,
-                    "\n--- output (its first {} bytes) ---\n{text}",
-                    text.len()
+                    "\n{}",
+                    self.output_text(&entry.id().to_string(), output, offset, true)?
                 );
             }
             Body::Message {

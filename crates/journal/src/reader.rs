@@ -16,7 +16,7 @@
 //! was kept, or why it is not there.
 
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -157,6 +157,19 @@ pub enum Kept {
     Artifact { id: String, version: Option<String> },
 }
 
+/// A part of a content: its text and where it lies in the whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    /// The text of the part, or why there is none.
+    pub kept: Kept,
+    /// The byte of the whole where the part starts.
+    pub start: u64,
+    /// The byte of the whole where the part ends (exclusive).
+    pub end: u64,
+    /// The length of the whole, in bytes.
+    pub total: u64,
+}
+
 /// A conversation's journal, open for reading only.
 #[derive(Debug, Clone)]
 pub struct JournalReader {
@@ -281,27 +294,81 @@ impl JournalReader {
     ///
     /// As [`Self::kept`].
     pub fn start_of(&self, content: &Content, most: usize) -> io::Result<Kept> {
-        let long = match content {
-            Content::Stored { digest, bytes } if *bytes > most as u64 => digest,
-            _ => return self.kept(content),
+        Ok(self.part_of(content, 0, most)?.kept)
+    }
+
+    /// [`Self::kept`], but of a stored text longer than `most` bytes (or read
+    /// from `offset`) only the part that starts at byte `offset`, at most
+    /// `most` bytes long. A part never splits a character: an `offset`
+    /// inside one starts at the next, and the end falls back to the last
+    /// whole one. A part is not compared with the digest. Content that is
+    /// short and read from the start is given whole, and its [`Part`] spans
+    /// all of it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::kept`].
+    pub fn part_of(&self, content: &Content, offset: u64, most: usize) -> io::Result<Part> {
+        let whole = |kept: Kept, bytes: u64| Part {
+            start: 0,
+            end: bytes,
+            total: bytes,
+            kept,
+        };
+        let (long, bytes) = match content {
+            Content::Stored { digest, bytes } if *bytes > most as u64 || offset > 0 => {
+                (digest, *bytes)
+            }
+            _ => {
+                let kept = self.kept(content)?;
+                let bytes = if let Kept::Text(text) = &kept {
+                    text.len() as u64
+                } else {
+                    0
+                };
+                return Ok(whole(kept, bytes));
+            }
         };
         let Some(path) = self.payload_path(long) else {
-            return self.kept(content);
+            return Ok(whole(self.kept(content)?, bytes));
         };
-        let mut start = Vec::with_capacity(most);
-        match File::open(path) {
-            Ok(file) => file.take(most as u64).read_to_end(&mut start)?,
+        let mut file = match File::open(path) {
+            Ok(file) => file,
             // Which it is said as it always is.
-            Err(_) => return self.kept(content),
+            Err(_) => return Ok(whole(self.kept(content)?, bytes)),
         };
-        let whole = start.len() - unfinished(&start);
-        start.truncate(whole);
-        Ok(String::from_utf8(start).map_or_else(
-            |_| Kept::Damaged {
-                digest: long.clone(),
-            },
-            Kept::Text,
-        ))
+        // A character is at most 4 bytes: reading 3 before the end of the part
+        // and 3 after its start leaves room to move both ends to a boundary.
+        let mut buffer = Vec::with_capacity(most + 3);
+        file.seek(SeekFrom::Start(offset.min(bytes)))?;
+        file.take(most as u64 + 3).read_to_end(&mut buffer)?;
+        // An offset inside a character starts at the next one.
+        let skipped = buffer
+            .iter()
+            .take(3)
+            .take_while(|b| (**b & 0b1100_0000) == 0b1000_0000)
+            .count();
+        let skipped = if offset == 0 { 0 } else { skipped };
+        let mut part = buffer.split_off(skipped);
+        part.truncate(most);
+        let reached_end = offset.min(bytes) + (skipped + part.len()) as u64 >= bytes;
+        if !reached_end {
+            let held = part.len() - unfinished(&part);
+            part.truncate(held);
+        }
+        let start = (offset.min(bytes) + skipped as u64).min(bytes);
+        let end = start + part.len() as u64;
+        Ok(Part {
+            start,
+            end,
+            total: bytes,
+            kept: String::from_utf8(part).map_or_else(
+                |_| Kept::Damaged {
+                    digest: long.clone(),
+                },
+                Kept::Text,
+            ),
+        })
     }
 
     /// Why the payload `digest` (`bytes` long when written) cannot be given:

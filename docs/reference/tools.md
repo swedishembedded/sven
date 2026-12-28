@@ -715,6 +715,7 @@ See [Large content](../guides/large-content.md) and
 | `ranges`, `chunk_lines`, `max_parallel` | `query`: explicit line ranges, lines per chunk, concurrent sub-queries |
 | `chunk`, `first_line`, `last_line` | `expand`: chunk id (`c-` and 16 hex digits) and optional line range |
 | `id` | `recall`: an entry id (`<conversation>#<n>`), a call id, a chunk id or a SHA-256; the answer is the output as it was kept, or why it is not there ([Recall](../internals/journal.md#recall-by-id)) |
+| `offset` | `recall`: the byte to read a long output from. An output over 64 KB comes in parts that say "bytes a-b of N" and end with the exact call for the next (`offset=b`); the last says it is the end |
 | `kind`, `thread`, `tool`, `run`, `step`, `errors`, `after`, `limit` | `journal`: exact filters on the conversation's entries, failures only, entries after a number, at most `limit` lines (default 50) |
 
 `open`, `read`, `grep`, `expand`, `recall` and `journal` are read calls. `query` and `reduce` send

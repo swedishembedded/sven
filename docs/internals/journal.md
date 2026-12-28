@@ -315,9 +315,11 @@ directory when it is deleted or pruned, and hold whatever the command printed,
 secrets too, as every output in the journal does. A session without a journal
 spools nothing.
 
-A long output is never read whole for a view: recall gives one up to 1 MiB and
-otherwise what was shown then, a card shows `shown`, and an export copies it
-from its file into the document (`sven_session_store::LongOutputs`).
+A long output is never read whole for a view: recall gives it in parts of up
+to 64 KB (`JournalReader::part_of`; a part never splits a character), each
+saying which bytes of how many it holds and the call that gives the next, to
+the end. A card shows `shown`, and an export copies the output from its file
+into the document (`sven_session_store::LongOutputs`).
 
 ## Recall by id
 

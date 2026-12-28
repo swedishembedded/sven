@@ -75,7 +75,7 @@ pub use kept::KeptOutput;
 pub use live::finish_outputs;
 pub use outputs::{CommandOutputs, OutputWriter, ToolJournal, DEFAULT_MIN_FREE_BYTES};
 pub use raw::{Fact, RawEntry, Rebased};
-pub use reader::{read, read_payload, read_raw, JournalReader, Kept};
+pub use reader::{read, read_payload, read_raw, JournalReader, Kept, Part};
 pub use select::{is_failure, select, Filter};
 pub use steps::{run_steps, task_states, RunSteps, StepState, StepStatus};
 pub use store::JournalFile;
