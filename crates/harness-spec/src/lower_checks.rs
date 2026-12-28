@@ -515,6 +515,8 @@ fn on_failure(
                 decoding: plan.decoding.clone(),
                 attach: Vec::new(),
                 goal: None,
+                context: None,
+                verdict: None,
                 then: again,
             })),
         };

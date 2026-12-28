@@ -251,6 +251,8 @@ pub(super) fn lower_corrections(
             decoding: t.decoding.clone(),
             attach: Vec::new(),
             goal: None,
+            context: None,
+            verdict: None,
             then: recheck,
         })),
         at("correction"),

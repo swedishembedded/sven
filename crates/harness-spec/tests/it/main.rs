@@ -17,6 +17,7 @@ mod task_digests;
 mod workflow;
 mod workflow_attach;
 mod workflow_command_task;
+mod workflow_context;
 mod workflow_external_effect;
 mod workflow_gaps;
 mod workflow_gates;

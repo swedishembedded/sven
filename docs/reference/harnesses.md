@@ -53,6 +53,23 @@ they survive reordering and reformatting), `task` (the prompt, a template),
 `model_only`, `system`, `schema`, `sampling`, `thinking`, `turn`, and at most one
 of the loops below.
 
+**Context.** `context: own | conversation` on `agent` (for every task) and on
+a task says where a message step's turns are taken. `own`, the default, is the
+separate agent of the paragraph below. `conversation` takes the turns on the
+agent of the thread the run was started on, as the next turns of that thread:
+the prompt, the model's messages and its tool calls are entries of that thread,
+and the items of a `for_each` share it. A command step has no context. A plan
+with a `conversation` step is driven from a conversation: what cannot go on
+(spent repairs, a field with no value, a turn that fails for a reason outside
+the step) rests the run as Blocked and a person decides, where an `own` run
+fails. A message step with no checks and no goal is decided by the model's
+verdict against its `done` text (what is true when it is done; the prompt when
+there is none). In a `conversation` task a field is filled with the loop's
+`fill` call, so `vars` needs no `tools` list and no variable tools are offered;
+a required field that is still empty earns one fill turn, not two reminders.
+A document without `context` compiles to the plan, and the digest, it always
+had.
+
 **Roles and conversations.** Every task runs in a conversation of its own,
 which `agent.system` (or the task's `system`) opens as a real system message;
 its follow-ups, repair turns and corrections continue it. Inside a `for_each`

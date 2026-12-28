@@ -138,6 +138,7 @@
           "items": { "type": "string", "minLength": 1 },
           "uniqueItems": true
         },
+        "context": { "enum": ["own", "conversation"], "description": "Where message turns are taken. own: a separate agent with a conversation of its own (the default). conversation: the agent of the thread the run was started on, as the next turns of that thread." },
         "model": { "$ref": "#/$defs/identifier", "description": "The model role that answers: a name the host maps to a provider. Never an endpoint or a key." },
         "system": {
           "description": "The system message of the agent's conversation: a template over inputs, delivered as the model's system message; or a list of variants, the first whose `when` (a condition over inputs) holds being chosen when the run starts. The last variant has no `when`.",
@@ -517,6 +518,8 @@
           ]
         },
         "vars": { "type": "object", "additionalProperties": { "enum": ["read", "write", "required"] }, "description": "The variables the task may see: read, write, or required (set it before the task ends)." },
+        "context": { "enum": ["own", "conversation"], "description": "Where this task's message turns are taken, replacing the agent's." },
+        "done": { "type": "string", "minLength": 1, "description": "What is true when the task is done: one or two sentences. In a conversation, the model's verdict is given against it. Absent, the prompt is the objective." },
         "conversation": { "type": "string", "minLength": 1, "description": "The conversation the task's turns are in (a template). Absent, the task has its own: one per item in a for_each, one per pass in an until. Tasks naming the same conversation share it." },
         "do": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/task" }, "description": "The tasks a loop runs for each item or pass, in order, each with its own prompt, tools, conversation and checks." },
         "tools": {

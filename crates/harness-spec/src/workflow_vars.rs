@@ -26,7 +26,8 @@ use crate::lower_checks::Builder;
 
 use crate::error::HarnessError;
 use crate::steps::{
-    AgentStepSpec, AssignStepSpec, BranchStepSpec, FailStepSpec, IOType, StepDecoding, StepSpec,
+    AgentStepSpec, AssignStepSpec, BranchStepSpec, FailStepSpec, IOType, StepContext, StepDecoding,
+    StepSpec,
 };
 use crate::steps_validate::is_identifier;
 use crate::vars::{var_fact, var_set_fact, VarAccess, VarScope, VarUse, VariableDecl, VAR_TOOLS};
@@ -98,7 +99,15 @@ pub(super) fn validate(w: &WorkflowSpec) -> Result<(), HarnessError> {
             )));
         }
         let agent_task = !task.model_only && !crate::lower_body::is_check_task(task);
-        if agent_task && !task.vars.is_empty() && task.tools.is_none() && w.agent.tools.is_none() {
+        // A task whose turns are taken in the conversation fills a field with
+        // the loop's own call, not with the variable tools (FLD-3).
+        let needs_tools = !w.context_of(task).is_conversation();
+        if needs_tools
+            && agent_task
+            && !task.vars.is_empty()
+            && task.tools.is_none()
+            && w.agent.tools.is_none()
+        {
             return Err(invalid(format!(
                 "{place}: a task that names variables needs a `tools` list (on the task or the \
                  agent); the variable tools are added to it"
@@ -239,8 +248,12 @@ pub(super) fn grants(task: &TaskSpec) -> BTreeMap<String, VarAccess> {
 }
 
 /// The task's tool list with the variable tools added when it names any.
-pub(super) fn tools_for(task: &TaskSpec, tools: Option<Vec<String>>) -> Option<Vec<String>> {
-    if task.vars.is_empty() {
+pub(super) fn tools_for(
+    w: &WorkflowSpec,
+    task: &TaskSpec,
+    tools: Option<Vec<String>>,
+) -> Option<Vec<String>> {
+    if task.vars.is_empty() || w.context_of(task).is_conversation() {
         return tools;
     }
     let mut tools = tools.unwrap_or_default();
@@ -258,6 +271,9 @@ pub(super) struct Reminder {
     pub stop: String,
     pub pool: String,
     pub max_repeated_results: Option<u32>,
+    /// Where the reminder is taken. In the conversation it is one fill turn
+    /// (SL-SPEC-014 FLD-6), not two reminders.
+    pub context: StepContext,
 }
 
 /// Lowers the checks of the task's required variables, which run after its
@@ -282,9 +298,14 @@ pub(super) fn lower_required(
         let decl = &w.variables[name];
         let at = origin(Some(&task.name), "variables");
         let fail = format!("{}__var_{name}_fail", task.name);
+        let reminders = if turn.context.is_conversation() {
+            1
+        } else {
+            REMINDERS
+        };
         let message = format!(
             "task `{}`: the required variable `{name}` was not set (the agent was reminded \
-             {REMINDERS} times)",
+             {reminders} times)",
             task.name
         );
         let step = match item_failure {
@@ -296,7 +317,7 @@ pub(super) fn lower_required(
         };
         b.add(&fail, step, at.clone());
         let mut on_missing = fail;
-        for k in (1..=REMINDERS).rev() {
+        for k in (1..=reminders).rev() {
             let check = format!("{}__var_{name}_c{k}", task.name);
             b.add(
                 &check,
@@ -311,13 +332,24 @@ pub(super) fn lower_required(
             b.add(
                 &remind,
                 StepSpec::Agent(Box::new(AgentStepSpec {
-                    prompt: reminder_text(name, &decl.ty, decl.description.as_deref()),
+                    prompt: if turn.context.is_conversation() {
+                        fill_text(name, &decl.ty, decl.description.as_deref())
+                    } else {
+                        reminder_text(name, &decl.ty, decl.description.as_deref())
+                    },
                     tools: turn.tools.clone(),
                     store_as: None,
                     conversation: Some(turn.conversation.clone()),
                     vars: grants(task),
                     system: turn.system.clone(),
-                    origin: Some("variables".to_string()),
+                    origin: Some(
+                        if turn.context.is_conversation() {
+                            "fill"
+                        } else {
+                            "variables"
+                        }
+                        .to_string(),
+                    ),
                     role: turn.role.clone(),
                     stop_as: Some(turn.stop.clone()),
                     pool: Some(turn.pool.clone()),
@@ -326,6 +358,8 @@ pub(super) fn lower_required(
                     decoding: turn.decoding.clone(),
                     attach: Vec::new(),
                     goal: None,
+                    context: None,
+                    verdict: None,
                     then: check,
                 })),
                 at.clone(),
@@ -345,6 +379,29 @@ pub(super) fn lower_required(
         following = entry;
     }
     following
+}
+
+/// What the fill turn of a conversation says (FLD-5, FLD-6): the field, what
+/// it is, and what to do when it cannot be found.
+fn fill_text(name: &str, ty: &IOType, description: Option<&str>) -> String {
+    let what = description.map_or_else(String::new, |d| format!(" ({d})"));
+    format!(
+        "The field `{name}` of type {}{what} still has no value. Find it in the conversation, \
+         the files or the services, and call `loop` with action `fill`. If you cannot find it, \
+         say so and name the field. Do not redo or change any other work.",
+        type_word(ty)
+    )
+}
+
+fn type_word(ty: &IOType) -> &'static str {
+    match ty {
+        IOType::String => "string",
+        IOType::File => "file",
+        IOType::Artifact => "artifact",
+        IOType::Number => "number",
+        IOType::Boolean => "boolean",
+        IOType::Json => "json",
+    }
 }
 
 fn reminder_text(name: &str, ty: &IOType, description: Option<&str>) -> String {

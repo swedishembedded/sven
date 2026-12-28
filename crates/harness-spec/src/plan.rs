@@ -73,6 +73,11 @@ pub struct HarnessPlan {
     /// left out of [`Self::digest`], which keeps the value it always had.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub task_digests: std::collections::BTreeMap<String, String>,
+    /// `conversation` when some message turn is taken in the thread the run
+    /// was started on: the run is driven from a conversation, so what cannot
+    /// go on is Blocked, not failed. Absent for every plan that never said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<crate::steps::StepContext>,
     /// The steps, in canonical (sorted) order.
     pub steps: std::collections::BTreeMap<String, PlanStep>,
     /// Lowercase hex SHA-256 of the canonical form.
@@ -195,6 +200,14 @@ pub enum PlanPrimitive {
         /// The standing goal of the step's agent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         goal: Option<crate::steps::StepGoal>,
+        /// Where the step's turns are taken; absent is `own`, so a plan
+        /// that never said keeps its digest.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<crate::steps::StepContext>,
+        /// What is true when the step is done, when the model's verdict
+        /// decides it (a template, parsed).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        verdict: Option<Box<Template>>,
         /// Successor.
         then: String,
     },
@@ -592,6 +605,11 @@ pub fn compile(spec: &HarnessSpec) -> HarnessPlan {
             .as_ref()
             .map(|l| l.task_digests.clone())
             .unwrap_or_default(),
+        context: spec
+            .lowering
+            .as_ref()
+            .filter(|l| l.conversation)
+            .map(|_| crate::steps::StepContext::Conversation),
         steps,
         // Placeholder, replaced below.
         digest: String::new(),
@@ -661,6 +679,12 @@ fn compile_step(id: &str, step: &StepSpec) -> PlanStep {
                 .filter_map(|t| Template::parse(t).ok())
                 .collect(),
             goal: a.goal.clone(),
+            context: a.context.filter(|c| c.is_conversation()),
+            verdict: a
+                .verdict
+                .as_deref()
+                .and_then(|t| Template::parse(t).ok())
+                .map(Box::new),
             then: a.then.clone(),
         },
         StepSpec::Verify(v) => PlanPrimitive::Verify {

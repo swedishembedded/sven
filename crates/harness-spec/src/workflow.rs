@@ -18,7 +18,9 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::steps::{CapabilityName, IOType, InputValue, IterateSource, Reconcile, StepDecoding};
+use crate::steps::{
+    CapabilityName, IOType, InputValue, IterateSource, Reconcile, StepContext, StepDecoding,
+};
 use crate::vars::{VarUse, VariableSpec};
 
 /// A whole workflow document, as written.
@@ -267,6 +269,11 @@ pub struct AgentSpec {
     /// Bounds on each response, for every task.
     #[serde(default)]
     pub turn: Option<TurnBounds>,
+    /// Where every message step's turns are taken unless it says: `own`
+    /// (a separate agent; the default) or `conversation` (the agent of the
+    /// thread the run was started on).
+    #[serde(default)]
+    pub context: Option<StepContext>,
 }
 
 /// The `execution:` block.
@@ -663,6 +670,11 @@ pub struct TaskSpec {
     pub conversation: Option<String>,
     /// The variables the task may see, and what it may do with each.
     pub vars: BTreeMap<String, VarUse>,
+    /// Where this task's message turns are taken, when not the agent's.
+    pub context: Option<StepContext>,
+    /// What is true when the task is done: one or two sentences, the
+    /// objective its verdict is given against (SL-SPEC-014 STP-5).
+    pub done: Option<String>,
     /// `do:` - the tasks a loop runs for each item or pass, in order, in
     /// place of a single prompt. Each has its own prompt, tools,
     /// conversation, checks and repairs.
@@ -679,6 +691,23 @@ impl TaskSpec {
 }
 
 impl WorkflowSpec {
+    /// Where `task`'s message turns are taken: its own `context`, else the
+    /// agent's, else `own`.
+    #[must_use]
+    pub fn context_of(&self, task: &TaskSpec) -> StepContext {
+        task.context.or(self.agent.context).unwrap_or_default()
+    }
+
+    /// Whether any message turn of the document is taken in the conversation.
+    #[must_use]
+    pub fn takes_conversation_turns(&self) -> bool {
+        self.agent.context == Some(StepContext::Conversation)
+            || self
+                .all_tasks()
+                .iter()
+                .any(|t| t.context == Some(StepContext::Conversation))
+    }
+
     /// Every task of the document: each top-level task followed by the tasks
     /// of its `do:` body.
     #[must_use]

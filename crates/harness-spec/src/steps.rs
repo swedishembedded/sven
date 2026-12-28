@@ -396,6 +396,27 @@ pub struct PredictStepSpec {
     pub then: String,
 }
 
+/// Where a message step's turns are taken (SL-SPEC-014 SCX-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepContext {
+    /// A separate agent with a conversation of its own: how every step ran
+    /// before this key existed, and the default of a document.
+    #[default]
+    Own,
+    /// The agent of the thread the run was started on, as the next turns of
+    /// that thread.
+    Conversation,
+}
+
+impl StepContext {
+    /// `true` for [`Self::Conversation`].
+    #[must_use]
+    pub fn is_conversation(self) -> bool {
+        self == Self::Conversation
+    }
+}
+
 /// The repair turns a schema'd answer earns when its task says nothing.
 pub const DEFAULT_ANSWER_REPAIRS: u32 = 2;
 
@@ -461,6 +482,14 @@ pub struct AgentStepSpec {
     /// is met, or continues at the goal's `on_given_up`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<StepGoal>,
+    /// Where the step's turns are taken; absent is `own`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<StepContext>,
+    /// For a `conversation` step with no checks: what is true when it is
+    /// done (a template). The model's verdict decides the step against it
+    /// (SL-SPEC-014 DON-6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<String>,
     /// The next step.
     pub then: String,
 }

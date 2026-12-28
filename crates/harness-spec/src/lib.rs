@@ -83,7 +83,6 @@ pub use plan::{
     PlanSubject, PLAN_FORMAT_VERSION,
 };
 pub use source_map::{Lowering, SourceRef};
-pub use steps::StepGoal;
 pub use steps::{
     AgentStepSpec, AssignStepSpec, BranchStepSpec, CapabilityName, DelegateStepSpec, FailStepSpec,
     ForEachSpec, GateStepSpec, HarnessSpec, IOType, InputValue, IterateSource, IterateStepSpec,
@@ -93,6 +92,7 @@ pub use steps::{
     MAX_COVERS, MAX_GATE_TIMEOUT_SECS, MAX_ITEMS_LIMIT, MAX_ITERATIONS_LIMIT, RESERVED_TOOLS,
     SNAPSHOT_TOOL,
 };
+pub use steps::{StepContext, StepGoal};
 pub use value_type::{is_digest, is_workspace_path, ArtifactRef};
 pub use workflow::Imported;
 pub use workflow_goal::MAX_GOAL_TURNS;

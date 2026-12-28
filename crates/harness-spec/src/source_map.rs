@@ -53,4 +53,7 @@ pub struct Lowering {
     pub no_retry: std::collections::BTreeSet<String>,
     /// The digest of each authored task's definition, by task name.
     pub task_digests: BTreeMap<String, String>,
+    /// Some message turn of the workflow is taken in the conversation: the
+    /// workflow is driven from a thread (SL-SPEC-014 BLK-1).
+    pub conversation: bool,
 }

@@ -266,6 +266,10 @@ struct RawTask {
     checkpoint: Option<crate::workflow::CheckpointPolicy>,
     #[serde(default)]
     conversation: Option<String>,
+    #[serde(default)]
+    context: Option<crate::steps::StepContext>,
+    #[serde(default)]
+    done: Option<String>,
     #[serde(default, rename = "do")]
     body: Vec<Value>,
     #[serde(default)]
@@ -367,6 +371,8 @@ fn parse_task(raw: Value, label: &str) -> Result<TaskSpec, HarnessError> {
             .transpose()?,
         conversation: raw.conversation,
         vars: raw.vars,
+        context: raw.context,
+        done: raw.done,
         body,
     })
 }

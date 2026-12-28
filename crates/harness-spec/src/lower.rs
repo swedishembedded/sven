@@ -33,7 +33,7 @@ use crate::source_map::{Lowering, SourceRef};
 use crate::steps::{
     AgentStepSpec, AssignStepSpec, BranchStepSpec, CapabilityName, FailStepSpec, ForEachSpec,
     HarnessSpec, InputValue, IterateStepSpec, LimitsSpec, PredictStepSpec, ReturnStepSpec,
-    StepSpec, UntilSpec, API_VERSION, DEFAULT_MAX_ITEMS,
+    StepContext, StepSpec, UntilSpec, API_VERSION, DEFAULT_MAX_ITEMS,
 };
 use crate::workflow::{decoding_of, GateDef, OnFailure, TaskSpec, WorkflowSpec};
 use crate::workflow_capabilities::needed as needed_capabilities;
@@ -152,8 +152,11 @@ pub(super) fn lower_task(
     let through = cx.through(&task.name);
     let place = format!("task `{}`", task.name);
     let vars = cx.vars(task);
-    let tools =
-        crate::workflow_vars::tools_for(task, task.tools.clone().or_else(|| w.agent.tools.clone()));
+    let tools = crate::workflow_vars::tools_for(
+        w,
+        task,
+        task.tools.clone().or_else(|| w.agent.tools.clone()),
+    );
     let grants = crate::workflow_vars::grants(task);
     let decoding = decoding_of(&w.agent.sampling, &w.agent.thinking, &w.agent.turn)
         .overlaid_by(&decoding_of(&task.sampling, &task.thinking, &task.turn));
@@ -286,6 +289,7 @@ pub(super) fn lower_task(
             vars: grants.clone(),
             var_names: &cx.var_names,
         });
+    let has_checks = !checks.is_empty();
     let phase = Phase {
         prefix: task.name.clone(),
         task: Some(task.name.clone()),
@@ -339,6 +343,7 @@ pub(super) fn lower_task(
             stop: stop_fact(&task.name),
             pool: pool_fact(&task.name),
             max_repeated_results: task.max_repeated_results,
+            context: w.context_of(task),
         },
         item_failure.as_deref(),
         following,
@@ -404,6 +409,8 @@ pub(super) fn lower_task(
                     decoding: decoding.clone(),
                     attach: Vec::new(),
                     goal: None,
+                    context: None,
+                    verdict: None,
                     then: following.clone(),
                 })),
                 origin(Some(&task.name), "follow_up"),
@@ -448,9 +455,17 @@ pub(super) fn lower_task(
                 rewrite_text(text, &cx.scope("agent.instructions".into(), &[], vars))?;
             format!("{}\n\n{task_prompt}", instructions.trim_end())
         }
-        None => task_prompt,
+        None => task_prompt.clone(),
     };
     let work = format!("{}__work", task.name);
+    // A message step of the conversation with no checks and no goal is decided
+    // by the model's verdict, given against what is true when it is done
+    // (SL-SPEC-014 STP-5, DON-6).
+    let verdict = match (&task.done, w.context_of(task).is_conversation()) {
+        (_, false) => None,
+        (Some(done), true) => Some(rewrite_text(done, &scope)?),
+        (None, true) => Some(task_prompt.clone()),
+    };
     let goal = crate::task_goal::lower(
         cx,
         b,
@@ -500,6 +515,8 @@ pub(super) fn lower_task(
                 .iter()
                 .map(|path| rewrite_text(path, &scope))
                 .collect::<Result<_, _>>()?,
+            context: None,
+            verdict: verdict.filter(|_| !has_checks && goal.is_none()),
             goal,
             then: following,
         }))
@@ -659,6 +676,33 @@ fn returning_failures(cx: &Context<'_>, b: &mut Builder) -> Result<(), HarnessEr
     Ok(())
 }
 
+/// Marks every message step of a task whose turns are taken in the
+/// conversation (SL-SPEC-014 SCX-2). A step that asks a supervisor's author
+/// (`corrections`) is a model-only agent of its own and is not marked.
+fn mark_conversation_steps(w: &WorkflowSpec, b: &mut Builder) {
+    let tasks: std::collections::BTreeMap<&str, &TaskSpec> = w
+        .all_tasks()
+        .into_iter()
+        .map(|t| (t.name.as_str(), t))
+        .collect();
+    for (id, step) in &mut b.steps {
+        let StepSpec::Agent(agent) = step else {
+            continue;
+        };
+        let Some(task) = b
+            .source
+            .get(id)
+            .and_then(|s| s.task.as_deref())
+            .and_then(|name| tasks.get(name))
+        else {
+            continue;
+        };
+        if agent.origin.as_deref() != Some("correction") && w.context_of(task).is_conversation() {
+            agent.context = Some(StepContext::Conversation);
+        }
+    }
+}
+
 /// Lowers `w`, which has passed [`crate::workflow_validate::validate`].
 ///
 /// # Errors
@@ -723,6 +767,7 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
     if w.on_failure == OnFailure::Return {
         returning_failures(&cx, &mut b)?;
     }
+    mark_conversation_steps(w, &mut b);
     let limits = w.execution.limits.clone().unwrap_or_default();
     // A plan without loops is acyclic, so no run executes a step twice: the
     // step count is the exact bound. With loops it is the bound above. Either
@@ -795,6 +840,7 @@ pub(super) fn lower(w: &WorkflowSpec) -> Result<HarnessSpec, HarnessError> {
                 .map(|t| t.name.clone())
                 .collect(),
             task_digests: std::collections::BTreeMap::new(),
+            conversation: w.takes_conversation_turns(),
         }),
     })
 }
