@@ -77,7 +77,7 @@ def validate(doc) -> list[str]:
         return errors + ["steps is not a non-empty list"]
     seen = set()
     optional = {"$comment": str, "units": list, "inputs": list, "except": list, "selectable": bool,
-                "resources": dict, "tools": list}
+                "resources": dict, "tools": list, "vitest": dict}
     for i, step in enumerate(steps):
         if not isinstance(step, dict):
             errors.append(f"step {i} is not an object")

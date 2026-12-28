@@ -40,7 +40,18 @@
             "named": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "description": "What the machine must have, e.g. gpu, heavy (a run that must not share the machine), postgres, chromium, docker."}
           }
         },
-        "tools": {"type": "array", "items": {"$ref": "#/$defs/argv"}, "description": "Commands whose output identifies a tool the result depends on."}
+        "tools": {"type": "array", "items": {"$ref": "#/$defs/argv"}, "description": "Commands whose output identifies a tool the result depends on."},
+        "vitest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["directory"],
+          "description": "A vitest step whose command does not run vitest itself (a script does): where vitest runs and how it lists the step's test files, so a planner can select them. The units are still named from the project (FILES: <directory>/tests/...).",
+          "properties": {
+            "directory": {"type": "string", "minLength": 1, "pattern": "^[^/]", "description": "vitest's root, relative to the project: node_modules/.bin/vitest and the configuration are there."},
+            "arguments": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "The options the step gives vitest that choose its test files, e.g. --project node."},
+            "environment": {"type": "object", "propertyNames": {"pattern": "^[A-Z_][A-Z0-9_]*$"}, "additionalProperties": {"type": "string"}, "description": "Variables the step sets that choose its test files."}
+          }
+        }
       }
     }
   }
