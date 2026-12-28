@@ -6293,6 +6293,7 @@ dependencies = [
  "pulldown-cmark",
  "ratatui",
  "regex",
+ "serde",
  "serde_json",
  "serde_yaml",
  "sha2",

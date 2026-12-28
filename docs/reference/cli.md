@@ -32,6 +32,7 @@ the command-line option wins over the [configuration file](configuration.md).
 | `--goal-check COMMAND` | none | Needs `--goal-turns`. The command line, run in the project after each turn, that decides the goal: it passes on exit status 0 (600 s limit). Quoted as `/goal --check` takes it. |
 | `--attach PATH` | - | Attach an image or audio file to the first user turn. Repeatable. Audio is sent as audio when the model accepts it and transcribed otherwise. Needs no tool call, so it works with models that cannot call tools. |
 | `--resume [ID]` | - | Resume a saved conversation by ID, unique ID prefix or file path. Without an ID the TUI opens its session picker; headless runs require an ID. `sven chats` lists the IDs. A headless resume appends to the same session file. |
+| `--layout NAME` | - | Start the terminal with this layout (`chat`, `work`, `review`, `oversee`, or one of `tui.windows.layouts`) instead of as it was left in this project. Not with `--headless` or `--stdin`. |
 
 ### Mode, model and approval
 

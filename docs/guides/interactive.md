@@ -171,6 +171,16 @@ that closes stops nothing. "Save layout as" (`Ctrl+W S`) shows the tab's
 arrangement as configuration, to paste under `tui.windows.layouts` with a name
 of your own (see the configuration reference).
 
+sven starts as you left it in the project: the same tabs, panes, pins and pane
+in focus, and the conversation you were in. It keeps this in the project's
+`.sven/state/` (or `.agents/sven-state/`), a folder it makes only inside a
+`.sven` or `.agents` that is already there, with a `.gitignore` so git never
+sees it; elsewhere it keeps it in its own state directory. It holds view names,
+conversation ids and which pane had focus, never what a conversation says. A
+prompt or `--resume` on the command line opens that conversation instead;
+`--layout review` or `tui.windows.start: review` starts with a layout. A
+conversation that is gone opens a new one, and sven says so.
+
 With two tabs or more, the tab line under the status line names each by its
 number: the shown one in brackets (`[2 work]`), and a tab that waits for you
 with `!` after its name. A click on a name shows that tab. Closing the last

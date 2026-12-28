@@ -442,10 +442,14 @@ impl Tab {
                 closed.push(self.panes.remove(at).view);
             }
         }
+        // Every pane is in the order of focus: the kept ones as they were,
+        // the made ones after them, in reading order.
         let present = self.tree.panes();
         self.recency.retain(|id| present.contains(id));
-        if self.recency.is_empty() {
-            self.recency.push(present[0]);
+        for id in present {
+            if !self.recency.contains(&id) {
+                self.recency.push(id);
+            }
         }
         self.zoomed = false;
         closed
@@ -747,6 +751,7 @@ pub(super) mod tests {
         assert_eq!(closed, ["attention"]);
         assert_eq!(tab.layout(), review);
         assert_eq!(tab.find("work"), Some(work), "the work pane is the same");
+        assert!(tab.find("changes").is_some(), "a made pane is found");
         assert_eq!(tab.focus(), work, "focus stays");
 
         let chat = crate::windows::layout::builtins()[0].1.clone();

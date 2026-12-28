@@ -135,6 +135,13 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   of your own go under `tui.windows.layouts` (new) and replace a built-in of their name; one that names an unknown view,
   has an empty split or a share of 0 is not used, and sven says why. "Save layout as" (`C-w S`) shows the tab's
   arrangement in that form, to paste.
+- The terminal starts as you left it in the project (SL-SPEC-012 13.2, 13.3): its tabs, panes, pins, the pane in focus
+  and the conversation you were in. The window state is kept in the project's `.sven/state/` or `.agents/sven-state/`
+  (made only inside a `.sven` or `.agents` that exists, with a `.gitignore` of `*`), or else in sven's state directory,
+  and holds no content. A prompt or `--resume` opens that conversation instead; `--layout NAME` (new) and
+  `tui.windows.start` (new; default `last`) start with a layout. A state of another version, or one cut off, is not
+  used, and sven says so; a conversation that is gone opens a new one with a notice. Restore sends nothing and starts
+  no turn. An attached UI and headless runs keep no window state.
 
 ### Fixed
 

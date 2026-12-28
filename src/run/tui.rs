@@ -55,6 +55,46 @@ pub(crate) async fn run_tui(
         }
     };
 
+    // The window state of this project (SL-SPEC-012 13.2), read before the
+    // conversation is chosen: when the command line asks for none and names
+    // no layout, the conversation the terminal was left on comes back, by
+    // reading the session store and nothing more (RST-10, RST-11). An
+    // attached UI keeps no window state.
+    let windows = if agent_task.is_some() {
+        None
+    } else {
+        let start = std::env::current_dir().unwrap_or_default();
+        sven_tui::WindowStore::locate(
+            &start,
+            sven_roots::home_dir().as_deref(),
+            sven_roots::state_dir().as_deref(),
+        )
+        .map(|store| {
+            let restored = store.read();
+            let conversation_asked = cli.prompt.is_some()
+                || cli.resume.is_some()
+                || cli.trace.is_some()
+                || cli.load_trace.is_some();
+            let named = cli.layout.is_some() || settings.tui.windows.start != "last";
+            let mut missing = 0;
+            if let (false, false, Ok(Some(state))) = (conversation_asked, named, &restored) {
+                if let Some(id) = state.conversation() {
+                    match sven_session_store::resolve_session_id(id) {
+                        Ok(path) => cli.trace = Some(path),
+                        Err(_) => missing = 1,
+                    }
+                }
+            }
+            sven_tui::WindowsStart {
+                store,
+                restored,
+                layout: cli.layout.clone(),
+                conversation_asked,
+                missing,
+            }
+        })
+    };
+
     // Install a panic hook that restores the terminal to a usable state before
     // printing the panic message.  Without this, a panic while in raw-mode /
     // alternate-screen leaves the terminal permanently garbled.
@@ -282,6 +322,7 @@ pub(crate) async fn run_tui(
         no_color: std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
         // A copy passes through tmux to the terminal only in tmux's form.
         in_tmux: std::env::var_os("TMUX").is_some_and(|v| !v.is_empty()),
+        windows,
         record: None,
     };
     // What the status bar says of the record from the start (SEC-3): nothing

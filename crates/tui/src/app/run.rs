@@ -205,6 +205,10 @@ impl App {
             .rx
             .take()
             .expect("run takes the answers of the background once");
+        if let Some(start) = self.windows_start.take() {
+            self.start_windows(start).await;
+            self.start_window_writer();
+        }
         if let Some(name) = self.open_on_start.take() {
             self.open_view(name).await;
         }
@@ -379,6 +383,8 @@ impl App {
             };
             redraw = draws_after(woke, self.ticking());
         }
+
+        self.save_windows_on_exit().await;
 
         // Synchronous final save so messages are never lost on clean exit.
         // tokio::spawn tasks queued by save_history_async may not execute if the

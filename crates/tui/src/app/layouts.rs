@@ -42,21 +42,27 @@ impl App {
         let Some((_, layout)) = self.layout_choices().into_iter().find(|(n, _)| n == name) else {
             return false;
         };
+        self.arrange_tab(&layout).await;
+        self.last_layout = Some(name.to_string());
+        true
+    }
+
+    /// Arranges the shown tab as `layout` (LAY-5) and asks each view it
+    /// made what it loads.
+    pub(crate) async fn arrange_tab(&mut self, layout: &Layout) {
         let before = self.tab.order();
         let views = &self.views;
         // A chat pane that closes stops nothing (WIN-7): its conversation
         // goes on and is in the library.
-        drop(self.tab.apply(&layout, &mut |view| views.make(view)));
+        drop(self.tab.apply(layout, &mut |view| views.make(view)));
         self.ui.selection = None;
         self.ui.resizing = false;
-        self.last_layout = Some(name.to_string());
         for id in self.tab.order() {
             if !before.contains(&id) {
                 let effects = self.with_pane(id, |v, cx| v.opened(cx)).unwrap_or_default();
                 Box::pin(self.apply_effects(id, effects)).await;
             }
         }
-        true
     }
 
     /// Applies the layout after the one applied last, around the end

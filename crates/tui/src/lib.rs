@@ -31,6 +31,8 @@ mod width_utils;
 #[allow(dead_code)]
 mod windows;
 
+pub use app::restore::WindowsStart;
+pub use app::window_state::{WindowState, WindowStore};
 pub use app::{AgentTask, App, AppOptions, ModelDirective, QueuedMessage};
 
 /// The key reference page (`docs/reference/keys.md`), rendered from the one

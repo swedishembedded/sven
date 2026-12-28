@@ -44,6 +44,7 @@ crossterm   = { workspace = true }
 unicode-width = { workspace = true }
 pulldown-cmark = { workspace = true }
 regex       = { workspace = true }
+serde       = { workspace = true }
 serde_json  = { workspace = true }
 serde_yaml  = { workspace = true }
 chrono      = { workspace = true }

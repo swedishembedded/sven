@@ -45,6 +45,9 @@ pub(crate) mod palette;
 pub(crate) mod queue_state;
 pub(crate) mod record_view;
 pub(crate) mod render;
+pub mod restore;
+#[cfg(test)]
+mod restore_tests;
 pub(crate) mod run;
 #[cfg(test)]
 mod selection_tests;
@@ -65,6 +68,7 @@ mod transcript;
 pub(crate) mod ui_state;
 pub(crate) mod view_host;
 pub(crate) mod voice;
+pub mod window_state;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -142,6 +146,9 @@ pub struct AppOptions {
     /// Running inside tmux (`TMUX`): a copy is sent in tmux's form
     /// (SL-SPEC-012 CPY-2).
     pub in_tmux: bool,
+    /// What the terminal starts from and where its windows are kept; none
+    /// keeps none (SL-SPEC-012 13.2, RST-15).
+    pub windows: Option<crate::app::restore::WindowsStart>,
     /// What the status bar says of the record: `recorded` (on the server
     /// signed in to) or `local`; none says nothing (SL-SPEC-004 SEC-3).
     pub record: Option<String>,
@@ -174,6 +181,17 @@ pub struct App {
     pub(crate) tabs: crate::windows::tabs::Tabs,
     /// The layout applied last: where `C-w Space` goes on from (LAY-6).
     pub(crate) last_layout: Option<String>,
+    /// What the terminal starts from, until `run` takes it (RST-9).
+    pub(crate) windows_start: Option<crate::app::restore::WindowsStart>,
+    /// Where the window state is kept; none keeps none (RST-15).
+    pub(crate) window_store: Option<crate::app::window_state::WindowStore>,
+    /// The window state last sent to be written.
+    pub(crate) window_written: Option<crate::app::window_state::WindowState>,
+    /// The task that writes the window state off the drawing task.
+    pub(crate) window_writer: Option<(
+        tokio::sync::watch::Sender<Option<crate::app::window_state::WindowState>>,
+        tokio::task::JoinHandle<()>,
+    )>,
     /// Work sent off the drawing task and its answers (SL-SPEC-012 RSP-3).
     pub(crate) background: crate::app::view_host::Background,
     /// The directory sven works in: where a changed file's path is read.

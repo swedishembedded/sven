@@ -627,6 +627,8 @@ tui:
     open: beside
     # The other panes follow what you select in one.
     follow: true
+    # How the terminal starts: as it was left here ("last") or a layout.
+    start: last
     # Named layouts: C-w Space and the palette choose them.
     layouts:
       review:
@@ -1626,6 +1628,7 @@ URL.
 |-----|---------|-------------|
 | `windows.open` | `"beside"` | Where a view opens: `beside`, in a pane beside the pane in focus, or `tab`, in a tab of its own, one screen at a time; closing the view returns to the tab before |
 | `windows.follow` | `true` | The other panes of a tab show what you select in one: a step selected in the work view moves the chat to its first tool call and shows the files it changed in the changes view. `false` keeps each pane where it is |
+| `windows.start` | `"last"` | The arrangement at start: `last` brings back the tabs, panes and conversation the terminal was left with in this project; the name of a layout starts with that layout. `--layout` overrides it for one run |
 | `windows.layouts` | none | Named layouts, each a tree of `row` (side by side), `col` (stacked) and `view` (a view by its name: `chat`, `work`, `attention`, `changes`, `library`, `viewer`) nodes, each with an optional `share` (default 1). One named `chat`, `work`, `review` or `oversee` replaces that built-in layout. A layout with an unknown view, an empty `row` or `col`, or a share of 0 is not used, and sven says why |
 
 `tui.voice` configures [voice dictation](../guides/interactive.md#voice-dictation):

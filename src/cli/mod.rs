@@ -193,6 +193,12 @@ pub struct Cli {
     #[arg(long, value_name = "ID", num_args = 0..=1, default_missing_value = "")]
     pub resume: Option<String>,
 
+    /// Start the terminal with this layout (`chat`, `work`, `review`,
+    /// `oversee`, or one of `tui.windows.layouts`) instead of as it was
+    /// left in this project.
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["headless", "stdin"])]
+    pub layout: Option<String>,
+
     /// Path to config file (overrides auto-discovery)
     #[arg(long, short = 'c')]
     pub config: Option<PathBuf>,

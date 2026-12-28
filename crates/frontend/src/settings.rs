@@ -71,6 +71,9 @@ pub struct WindowsConfig {
     /// The other panes of a tab show what the person selects in one (the
     /// default); `false` keeps each where it is.
     pub follow: bool,
+    /// The arrangement at start: `last` (the default: as the terminal was
+    /// left in this project) or the name of a layout.
+    pub start: String,
     /// Named layouts, each a tree of `row`, `col` and `view` nodes with
     /// optional `share`s; one named as a built-in (`chat`, `work`,
     /// `review`, `oversee`) replaces it.
@@ -82,6 +85,7 @@ impl Default for WindowsConfig {
         Self {
             open: WindowOpen::default(),
             follow: true,
+            start: "last".into(),
             layouts: std::collections::BTreeMap::new(),
         }
     }

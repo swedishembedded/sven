@@ -340,7 +340,8 @@
       "windows": {
         "follow": true,
         "layouts": {},
-        "open": "beside"
+        "open": "beside",
+        "start": "last"
       },
       "wrap_width": 80
     }

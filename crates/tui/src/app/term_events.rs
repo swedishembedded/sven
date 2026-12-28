@@ -47,6 +47,7 @@ impl App {
         let before = self.before_input();
         let quit = self.take_term_event(event).await;
         self.publish_selection(before);
+        self.save_windows();
         quit
     }
 
