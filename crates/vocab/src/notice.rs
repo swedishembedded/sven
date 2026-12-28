@@ -79,6 +79,20 @@ pub struct Notice {
     /// prompt, which the journal records with the message (JRN-2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<MessageOrigin>,
+    /// For a loop's prompt that asks a constrained answer (the verdict turn,
+    /// the fill turn): the JSON schema the turn's answer must fit. The turn
+    /// it starts is asked under it; sven validates the answer whatever the
+    /// served model can enforce.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_schema: Option<Box<AnswerSchema>>,
+}
+
+/// A schema a constrained answer must fit, with the name providers file it
+/// under.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerSchema {
+    pub name: String,
+    pub schema: serde_json::Value,
 }
 
 /// Why a [`Notice`] was refused.
@@ -119,6 +133,7 @@ impl Notice {
             text: text.into(),
             from: NoticeFrom::System,
             origin: None,
+            answer_schema: None,
         };
         notice.validate()?;
         Ok(notice)
@@ -138,9 +153,20 @@ impl Notice {
             text: text.into(),
             from: NoticeFrom::Loop,
             origin: Some(origin),
+            answer_schema: None,
         };
         notice.validate()?;
         Ok(notice)
+    }
+
+    /// The same notice, asking for an answer that fits `schema`.
+    #[must_use]
+    pub fn asking(mut self, name: &str, schema: serde_json::Value) -> Self {
+        self.answer_schema = Some(Box::new(AnswerSchema {
+            name: name.to_string(),
+            schema,
+        }));
+        self
     }
 
     /// The same notice, sent by `from` when that is a peer (the wire says so
@@ -225,6 +251,7 @@ impl Notice {
             text: rest.to_string(),
             from,
             origin: None,
+            answer_schema: None,
         };
         notice.validate().ok().map(|()| notice)
     }

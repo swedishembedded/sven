@@ -167,6 +167,8 @@ pub(crate) struct ExecutorParts {
     pub time_budget: Option<sven_turn::TimeBudget>,
     /// Holds the session's model requests to the host's budget.
     pub usage_gate: Option<Arc<dyn sven_executors::UsageGate>>,
+    /// Takes the turns of a harness run's `conversation` steps.
+    pub conversation_turns: Option<Arc<dyn sven_executors::ConversationTurns>>,
     /// Where the host leaves the tools a person named, for the turn executor.
     pub mentioned_tools: Option<sven_tool_registry::MentionedTools>,
     /// The session's trace: each model request is a stage of its turn.
@@ -224,6 +226,7 @@ pub(crate) fn compose(
     .with_instructions(Some(parts.instructions.activator()))
     .with_time_budget(parts.time_budget)
     .with_usage_gate(parts.usage_gate)
+    .with_conversation_turns(parts.conversation_turns)
     .with_attachment_root(parts.instructions.project_root.clone());
     let user_executor = UserExecutor::new(parts.gates.questions, parts.gates.approvals)
         .with_gate_journal(GateJournal::new(

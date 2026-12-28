@@ -111,6 +111,9 @@ pub struct HarnessRun {
     pub(super) continuation: Option<sven_harness_runtime::Continuation>,
     /// Who a call of a tool that asks first asks (`requester.rs`).
     pub(super) permission_requester: Option<Arc<dyn sven_tool_api::PermissionRequester>>,
+    /// Takes the turns of the run's `conversation` steps
+    /// (`conversation_turns.rs`).
+    pub(super) conversation_turns: Option<Arc<dyn sven_bootstrap::ConversationTurns>>,
 }
 
 struct RestoredMachine {
@@ -201,6 +204,7 @@ impl HarnessRun {
             uncertain: None,
             continuation: None,
             permission_requester: None,
+            conversation_turns: None,
         }
     }
 
@@ -285,6 +289,9 @@ impl HarnessRun {
             bounds.token_prices.clone(),
         ));
         runtime_ctx.usage_gate = Some(Arc::clone(&budgets) as Arc<dyn sven_bootstrap::UsageGate>);
+        runtime_ctx
+            .conversation_turns
+            .clone_from(&self.conversation_turns);
 
         // The run's private directory, settled before anything is built on it.
         // A fresh run's data is built here because the document's scratchpad
@@ -576,6 +583,9 @@ impl HarnessRun {
             // goes. It is dropped from the select once the runtime is gone.
             let mut tap = session.runtime.snapshots();
             let mut tap_open = true;
+            // A suspension that waits for the turn of the conversation's
+            // agent in flight to end instead of cutting it (PLY-6).
+            let mut pausing = false;
 
             loop {
                 tokio::select! {
@@ -584,10 +594,23 @@ impl HarnessRun {
                         stopped = Some(RunConclusion::Cancelled);
                         settle_cancel(&session.handle, &abort_slot, wind_down.as_mut()).await;
                     }
-                    () = suspend.cancelled(), if stopped.is_none() && bounds.suspend.is_some() => {
-                        stopped = Some(RunConclusion::Timeout);
-                        session.runtime.cancel();
-                        wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
+                    () = suspend.cancelled(),
+                        if stopped.is_none() && bounds.suspend.is_some() && !pausing =>
+                    {
+                        let turn_in_flight = tap
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|snapshot| {
+                                HarnessRunState::load(&snapshot.context).conv.is_some()
+                                    && snapshot.state == "WaitingForModel"
+                            });
+                        if turn_in_flight && self.steering.pause() {
+                            pausing = true;
+                        } else {
+                            stopped = Some(RunConclusion::Timeout);
+                            session.runtime.cancel();
+                            wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
+                        }
                     }
                     () = &mut deadline, if stopped.is_none() && bounds.deadline.is_some() => {
                         stopped = Some(RunConclusion::Timeout);
@@ -641,6 +664,17 @@ impl HarnessRun {
                             settled = Box::pin(session.runtime.capture());
                         }
                         let latest = tap.borrow_and_update().clone();
+                        if pausing
+                            && stopped.is_none()
+                            && latest.as_ref().is_some_and(|s| {
+                                matches!(s.state.as_str(), "Paused" | "Blocked")
+                            })
+                        {
+                            // The turn ended and the run rests: suspend it.
+                            stopped = Some(RunConclusion::Timeout);
+                            session.runtime.cancel();
+                            wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
+                        }
                         if let Some(snapshot) = latest {
                             let completed_loops = publish_trace(
                                 &snapshot.context,

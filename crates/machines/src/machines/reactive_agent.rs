@@ -473,21 +473,40 @@ impl Machine for ReactiveAgentMachine {
                         return Reaction::effects(vec![record]);
                     }
                     goal_flow::begin_person_turn(ctx);
+                    let from_loop = notice.from == sven_vocab::NoticeFrom::Loop;
                     turn_origin::begin(
                         ctx,
-                        if notice.from == sven_vocab::NoticeFrom::Loop {
+                        if from_loop {
                             TurnOrigin::Loop
                         } else {
                             TurnOrigin::Notice
                         },
                     );
+                    // The model reports on the step with the loop's tool, so
+                    // the tool is in the turn's list whatever the session
+                    // defers (the tool's own exposure is decided elsewhere).
+                    if from_loop {
+                        ctx.activate_tools(&[turn_origin::LOOP_TOOL.to_string()]);
+                    }
                     let ls = start_loop(ctx);
+                    // A loop prompt can ask a constrained answer (SL-SPEC-014
+                    // VRD-1a): the turn is asked under the notice's schema.
+                    let turn = match &notice.answer_schema {
+                        Some(answer) => build_turn_effect(
+                            CHAT_THREAD,
+                            &[],
+                            AGENT_MODE,
+                            None,
+                            None,
+                            ls.max_rounds,
+                            Some(answer.schema.clone()),
+                            Some(&answer.name),
+                        ),
+                        None => Self::continuation_of_thread(ls.max_rounds),
+                    };
                     Reaction::transition(
                         Generating,
-                        vec![
-                            record,
-                            ls.stamp(Self::continuation_of_thread(ls.max_rounds)),
-                        ],
+                        vec![record, ls.stamp(turn)],
                         "the host asked for an answer to its notice; starting turn",
                     )
                 }

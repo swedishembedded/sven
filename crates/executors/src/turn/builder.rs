@@ -56,6 +56,7 @@ impl TurnExecutor {
             segments: segments::Segments::default(),
             mentions: None,
             usage_gate: None,
+            conversation_turns: None,
             no_tools: false,
             compaction: CompactionConfig::default(),
             cache_totals: Arc::new(Mutex::new(HashMap::new())),
@@ -155,6 +156,16 @@ impl TurnExecutor {
     #[must_use]
     pub fn with_time_budget(mut self, budget: Option<sven_turn::TimeBudget>) -> Self {
         self.time_budget = budget;
+        self
+    }
+
+    /// Hands the turns of `conversation` steps to `turns` (SL-SPEC-014 SCX-7).
+    #[must_use]
+    pub fn with_conversation_turns(
+        mut self,
+        turns: Option<Arc<dyn crate::ConversationTurns>>,
+    ) -> Self {
+        self.conversation_turns = turns;
         self
     }
 

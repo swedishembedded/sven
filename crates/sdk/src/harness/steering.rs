@@ -80,6 +80,17 @@ impl HarnessSteering {
         )
     }
 
+    /// Asks the run to rest at its next boundary, after the turn it waits
+    /// for has ended (SL-SPEC-014 PLY-6). `false`, and nothing was handed
+    /// over, when the run is not executing or its queue is full.
+    #[must_use]
+    pub fn pause(&self) -> bool {
+        self.signal(
+            sven_vocab::loop_calls::LOOP_PAUSE_SIGNAL,
+            serde_json::json!({}),
+        )
+    }
+
     /// Tells the run that its loop has a new revision (SL-SPEC-002 RUN-3):
     /// the task that runs is not cut short, and the run ends superseded at
     /// the next step between tasks, leaving its state

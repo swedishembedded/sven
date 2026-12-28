@@ -1,0 +1,292 @@
+// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+//! Where the calls of the conversation's agent to its loop are answered
+//! (SL-SPEC-014 VRD-1, FIL-1).
+//!
+//! A `conversation` step's turns happen in the conversation's own session,
+//! not in the harness run's kernel. The tool the model calls there lives in
+//! that session, so it needs one place that knows the run it serves: the
+//! [`LoopDesk`]. The run opens it with its plan; the tool's `report` and
+//! `fill` actions ask it. The desk validates each call with the same checks
+//! the machine applies again when it reads the turn's end, answers the model
+//! in the same call, and keeps the accepted ones for the turn's end.
+//!
+//! The desk validates what the machine will validate again: its answer is
+//! the model's chance to correct a call within the turn, never what decides
+//! a step.
+//!
+//! Swedish Embedded AB implements solutions for letting an agent follow a
+//! plan inside the conversation a person works in, with a check at each step,
+//! for its clients. If your team needs expertise in agent workflow engines
+//! then you can procure our services by sending an email to
+//! info@swedishembedded.com.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+
+use serde_json::Value;
+use sven_harness_spec::vars::{admit, VariableDecl};
+use sven_harness_spec::HarnessPlan;
+use sven_vocab::loop_calls::{Fill, LoopCall, Verdict};
+use sven_vocab::loop_plan::ValueSource;
+
+/// What a plan lets the model fill: its variables and its inputs.
+#[derive(Debug, Clone, Default)]
+struct Fields(BTreeMap<String, VariableDecl>);
+
+impl Fields {
+    fn of(plan: &HarnessPlan) -> Self {
+        let mut fields: BTreeMap<String, VariableDecl> = plan.variables.clone();
+        for (name, input) in plan.inputs.iter().flatten() {
+            fields.entry(name.clone()).or_insert_with(|| VariableDecl {
+                ty: input.ty.clone(),
+                schema: input.schema.clone(),
+                description: input.description.clone(),
+            });
+        }
+        Self(fields)
+    }
+}
+
+#[derive(Debug, Default)]
+struct Open {
+    fields: Fields,
+    /// The calls accepted in the turn in flight.
+    calls: Vec<LoopCall>,
+    /// A turn that a loop prompt started is in flight: a `report` is for the
+    /// step it prompted for, so it is refused outside one.
+    in_turn: bool,
+}
+
+/// The calls the conversation's agent makes to the loop that drives it. One
+/// desk serves one conversation; a run opens it and closes it again.
+#[derive(Debug, Default)]
+pub struct LoopDesk {
+    open: Mutex<Option<Open>>,
+}
+
+impl LoopDesk {
+    /// A desk with no loop at it.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Open>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A loop of `plan` drives the conversation now.
+    pub fn open(&self, plan: &HarnessPlan) {
+        *self.lock() = Some(Open {
+            fields: Fields::of(plan),
+            calls: Vec::new(),
+            in_turn: false,
+        });
+    }
+
+    /// The loop no longer drives the conversation: its calls are refused.
+    pub fn close(&self) {
+        *self.lock() = None;
+    }
+
+    /// Whether a loop drives the conversation.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.lock().is_some()
+    }
+
+    /// A turn of the loop begins: what an earlier turn left is dropped.
+    pub fn begin_turn(&self) {
+        if let Some(open) = self.lock().as_mut() {
+            open.calls.clear();
+            open.in_turn = true;
+        }
+    }
+
+    /// The turn ended: the calls it made that were accepted, in order.
+    #[must_use]
+    pub fn end_turn(&self) -> Vec<LoopCall> {
+        self.lock()
+            .as_mut()
+            .map(|open| {
+                open.in_turn = false;
+                std::mem::take(&mut open.calls)
+            })
+            .unwrap_or_default()
+    }
+
+    /// The model's `report` call: a verdict, valid or not (VRD-3). The answer
+    /// tells it what is wrong, and it can call again in the same turn.
+    ///
+    /// # Errors
+    ///
+    /// Why the call is not accepted.
+    pub fn report(&self, args: &Value) -> Result<String, String> {
+        let mut guard = self.lock();
+        let open = guard.as_mut().ok_or_else(no_loop)?;
+        if !open.in_turn {
+            return Err(
+                "a report answers a prompt of the loop; no loop prompt is open in this turn".into(),
+            );
+        }
+        if open
+            .calls
+            .iter()
+            .any(|call| matches!(call, LoopCall::Report { .. }))
+        {
+            return Err("you reported on this step already; the first valid report counts".into());
+        }
+        // The call has the verdict's four fields next to the call's own
+        // `action`, which is not part of the verdict.
+        let mut verdict = args.clone();
+        if let Some(object) = verdict.as_object_mut() {
+            object.remove("action");
+            object.retain(|_, v| !v.is_null());
+        }
+        let verdict = Verdict::parse(&verdict, false)
+            .map_err(|why| format!("the report is not valid: {why}"))?;
+        let word = match verdict.status {
+            sven_vocab::loop_calls::AnswerStatus::Blocked => "blocked",
+            _ => "done",
+        };
+        open.calls.push(LoopCall::Report { verdict });
+        Ok(format!("ok: reported {word}"))
+    }
+
+    /// The model's `fill` call: a value for a field, checked against the
+    /// field's declaration (FLD-3).
+    ///
+    /// # Errors
+    ///
+    /// Why the value is not accepted.
+    pub fn fill(&self, args: &Value) -> Result<String, String> {
+        let mut guard = self.lock();
+        let open = guard.as_mut().ok_or_else(no_loop)?;
+        let name = args
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or("give the field's `name` and its `value`")?;
+        let Some(decl) = open.fields.0.get(name) else {
+            let known: Vec<&str> = open.fields.0.keys().map(String::as_str).collect();
+            return Err(format!(
+                "`{name}` is not a field of this plan (its fields: {})",
+                known.join(", ")
+            ));
+        };
+        let value = args
+            .get("value")
+            .cloned()
+            .ok_or_else(|| format!("give the `value` of `{name}`"))?;
+        let value = admit(decl, value).map_err(|why| format!("`{name}` was not filled: {why}"))?;
+        let found_at = args
+            .get("found_at")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        open.calls.push(LoopCall::Fill {
+            fill: Fill {
+                name: name.to_string(),
+                value,
+                source: ValueSource::Model,
+                found_at,
+            },
+        });
+        Ok(format!("ok: `{name}` is filled"))
+    }
+}
+
+fn no_loop() -> String {
+    "no loop drives this conversation".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn plan() -> HarnessPlan {
+        sven_harness_spec::compile_str(
+            r#"
+api_version: "2"
+name: p
+agent: { context: conversation }
+execution: { limits: { steps: 20, model_turns: 10 } }
+inputs:
+  topic: { type: string }
+variables:
+  files: { type: json, description: "Paths, as a JSON array" }
+workflow:
+  - name: list
+    task: List them.
+    vars: { files: required }
+"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_desk_with_no_loop_refuses_every_call() {
+        let desk = LoopDesk::new();
+        assert!(desk
+            .report(&json!({"status": "done", "evidence": "x"}))
+            .is_err());
+        assert!(desk.fill(&json!({"name": "files", "value": []})).is_err());
+    }
+
+    #[test]
+    fn a_valid_report_is_kept_for_the_turn_s_end_and_an_invalid_one_is_answered() {
+        let desk = LoopDesk::new();
+        desk.open(&plan());
+        let outside = desk
+            .report(&json!({"status": "done", "evidence": "x"}))
+            .unwrap_err();
+        assert!(outside.contains("no loop prompt"), "{outside}");
+        desk.begin_turn();
+        let why = desk
+            .report(&json!({"action": "report", "status": "done", "evidence": ""}))
+            .unwrap_err();
+        assert!(why.contains("evidence"), "{why}");
+        assert!(
+            desk.end_turn().is_empty(),
+            "an invalid call is kept for nothing"
+        );
+        desk.begin_turn();
+        desk.report(
+            &json!({"action": "report", "status": "done", "evidence": "all green",
+                            "obstacle": null, "needs": []}),
+        )
+        .unwrap();
+        assert!(desk
+            .report(&json!({"status": "blocked", "obstacle": "x"}))
+            .is_err());
+        let calls = desk.end_turn();
+        assert_eq!(calls.len(), 1);
+        assert!(desk.end_turn().is_empty(), "taken once");
+    }
+
+    #[test]
+    fn a_fill_is_checked_against_the_field_and_names_the_fields_that_exist() {
+        let desk = LoopDesk::new();
+        desk.open(&plan());
+        desk.begin_turn();
+        let why = desk.fill(&json!({"name": "nope", "value": 1})).unwrap_err();
+        assert!(why.contains("files") && why.contains("topic"), "{why}");
+        assert!(desk.fill(&json!({"name": "topic", "value": 5})).is_err());
+        desk.fill(&json!({"name": "files", "value": ["a.rs"], "found_at": "grep"}))
+            .unwrap();
+        desk.fill(&json!({"name": "topic", "value": "logging"}))
+            .unwrap();
+        assert_eq!(desk.end_turn().len(), 2);
+    }
+
+    #[test]
+    fn closing_the_desk_refuses_later_calls() {
+        let desk = LoopDesk::new();
+        desk.open(&plan());
+        desk.close();
+        assert!(!desk.is_open());
+        assert!(desk.fill(&json!({"name": "files", "value": []})).is_err());
+    }
+}

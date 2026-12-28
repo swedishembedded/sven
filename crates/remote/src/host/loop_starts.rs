@@ -25,10 +25,17 @@ use uuid::Uuid;
 pub(super) struct ConversationLoops {
     pub(super) session_id: Uuid,
     pub(super) starts: mpsc::UnboundedSender<LoopCommand>,
+    /// Answers the model's `report` and `fill` calls while a run drives the
+    /// conversation.
+    pub(super) desk: std::sync::Arc<sven_harness_runtime::LoopDesk>,
 }
 
 #[async_trait]
 impl LoopRunner for ConversationLoops {
+    fn desk(&self) -> Option<std::sync::Arc<sven_harness_runtime::LoopDesk>> {
+        Some(std::sync::Arc::clone(&self.desk))
+    }
+
     async fn run(&self, request: LoopRun) -> anyhow::Result<LoopRunReport> {
         // The session's own permissions and confinement govern the run, as
         // any loop of the conversation (LOP-3); `read_only` is its session's.
@@ -63,7 +70,11 @@ mod tests {
     async fn a_started_loop_becomes_the_conversations_loop() {
         let (starts, mut taken) = mpsc::unbounded_channel();
         let session_id = Uuid::new_v4();
-        let runner = ConversationLoops { session_id, starts };
+        let runner = ConversationLoops {
+            session_id,
+            starts,
+            desk: std::sync::Arc::default(),
+        };
         let report = runner
             .run(LoopRun {
                 bundle_yaml: "document: {}".into(),

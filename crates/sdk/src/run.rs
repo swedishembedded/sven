@@ -388,4 +388,6 @@ pub struct RunOutcome {
     /// [`EngineBuilder::park_approvals`](crate::EngineBuilder::park_approvals);
     /// `None` otherwise.
     pub approval: Option<Approval>,
+    /// How many tool calls the model made in this run.
+    pub tool_calls: u64,
 }

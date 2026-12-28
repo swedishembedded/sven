@@ -115,6 +115,11 @@ impl SessionActor {
 
     async fn deliver_notice(&mut self, notice: Notice, turn: NoticeTurn) -> anyhow::Result<()> {
         let start_turn = matches!(turn, NoticeTurn::Now { .. });
+        // The loop's turn begins here, not when the prompt was asked for: a
+        // prompt held behind a person's turn is not yet the loop's turn.
+        if start_turn && notice.from == sven_vocab::NoticeFrom::Loop {
+            self.loops.desk.begin_turn();
+        }
         // No live session and no turn wanted: the conversation kept gains it,
         // and the session that opens on it next finds it there.
         if self.controller.is_none() && !start_turn {
@@ -152,6 +157,13 @@ impl SessionActor {
     /// the session's own (the goal's announcement and its end); a command
     /// while a turn runs only changes what follows it.
     pub(super) async fn goal_command(&mut self, command: GoalCommand) {
+        // A thread has one driver (DRV-2): while a loop drives it, a goal is
+        // refused.
+        if self.loops.drives() && matches!(command, GoalCommand::Set { .. } | GoalCommand::Resume) {
+            self.reply("A loop drives this conversation; pause or close it first.")
+                .await;
+            return;
+        }
         // The same goal asked for again - the server repeating the request a
         // stopped host was working on, or the person - continues it instead
         // of starting it over.

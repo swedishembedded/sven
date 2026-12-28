@@ -73,8 +73,8 @@ pub use error::CallError;
 pub use events::{EventStream, RunEvent};
 pub use gates::HumanGate;
 pub use harness::{
-    compile_harness, harness_plan_view, parse_revision, read_conversations,
-    write_trajectory_images, ArtifactDirectory, ArtifactPublisher, ArtifactResolver,
+    compile_harness, harness_plan_view, loop_outline, parse_revision, read_conversations,
+    write_trajectory_images, AgentTurns, ArtifactDirectory, ArtifactPublisher, ArtifactResolver,
     ConversationUpdate, Correction, Harness, HarnessCheckpoint, HarnessFailure, HarnessOutcome,
     HarnessRecording, HarnessReplay, HarnessRun, HarnessSteering, ItemCheckpoint,
     NamedConversation, Publication, PublishedAs, RefusedMessage, RunRecords, TrajectoryImage,

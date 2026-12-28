@@ -66,6 +66,13 @@ pub trait LoopRunner: Send + Sync + std::fmt::Debug {
     ///
     /// The reason the run could not start.
     async fn run(&self, request: LoopRun) -> anyhow::Result<LoopRunReport>;
+
+    /// The desk that answers the model's `report` and `fill` calls when a
+    /// loop of this conversation drives it (SL-SPEC-014 VRD-1, FIL-1). A
+    /// runner that has no conversation loop has none.
+    fn desk(&self) -> Option<Arc<sven_harness_runtime::LoopDesk>> {
+        None
+    }
 }
 
 /// The longest harness document the agent may define.
@@ -99,13 +106,16 @@ pub fn finish_session(
             mode,
             Some(sven_vocab::AgentMode::Research | sven_vocab::AgentMode::Plan)
         );
-        registry.register(LoopTool::new(
-            Arc::clone(runner),
-            Arc::clone(config),
-            Arc::clone(model),
-            root.map(std::path::Path::to_path_buf),
-            read_only,
-        ));
+        registry.register(
+            LoopTool::new(
+                Arc::clone(runner),
+                Arc::clone(config),
+                Arc::clone(model),
+                root.map(std::path::Path::to_path_buf),
+                read_only,
+            )
+            .with_desk(runner.desk()),
+        );
     }
 }
 
@@ -118,6 +128,8 @@ pub struct LoopTool {
     read_only: bool,
     /// Loops the agent defined in this session.
     defined: Mutex<Vec<LoopInfo>>,
+    /// Answers the calls of a loop that drives this conversation.
+    desk: Option<Arc<sven_harness_runtime::LoopDesk>>,
 }
 
 impl LoopTool {
@@ -136,6 +148,30 @@ impl LoopTool {
             root,
             read_only,
             defined: Mutex::new(Vec::new()),
+            desk: None,
+        }
+    }
+
+    /// The tool answers `report` and `fill` calls at `desk`.
+    #[must_use]
+    pub fn with_desk(mut self, desk: Option<Arc<sven_harness_runtime::LoopDesk>>) -> Self {
+        self.desk = desk;
+        self
+    }
+
+    /// A call of the loop that drives this conversation: the model's report
+    /// on the step, or a value for a field.
+    fn desk_call(&self, call: &ToolCall, action: &str) -> ToolOutput {
+        let Some(desk) = &self.desk else {
+            return ToolOutput::err(&call.id, "no loop drives this conversation");
+        };
+        let answer = match action {
+            "report" => desk.report(&call.args),
+            _ => desk.fill(&call.args),
+        };
+        match answer {
+            Ok(text) => ToolOutput::ok(&call.id, text),
+            Err(why) => ToolOutput::err(&call.id, why),
         }
     }
 
@@ -377,18 +413,28 @@ impl Tool for LoopTool {
          session from a harness document ('name', 'document'), refused unless it compiles;\n\
          action=run runs one ('name', 'inputs' as a JSON object, for example the\n\
          repository to work on) and returns how it ended and its trail of steps. A run\n\
-         never has more effects than this session."
+         never has more effects than this session.\n\
+         When a loop drives this conversation: action=report says that the step you were\n\
+         prompted for is done ('status' done, with 'evidence') or blocked ('status' blocked,\n\
+         with 'obstacle': what a person must do); action=fill gives a field its value\n\
+         ('name', 'value', and 'found_at': where you found it)."
     }
 
     fn parameters_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "action": { "type": "string", "enum": ["search", "inspect", "define", "run"] },
+                "action": { "type": "string", "enum": ["search", "inspect", "define", "run", "report", "fill"] },
                 "query": { "type": "string", "description": "[search] What the loop is for" },
                 "name": { "type": "string", "description": "[inspect, define, run] The loop" },
                 "document": { "type": "string", "description": "[define] The harness document (YAML)" },
-                "inputs": { "type": "object", "description": "[run] The loop's inputs" }
+                "inputs": { "type": "object", "description": "[run] The loop's inputs" },
+                "status": { "type": "string", "enum": ["done", "blocked"], "description": "[report] Whether the step is done or blocked" },
+                "evidence": { "type": "string", "description": "[report] What shows that the step is done" },
+                "obstacle": { "type": "string", "description": "[report] What a person must do, when blocked" },
+                "needs": { "type": "array", "items": { "type": "string" }, "description": "[report] Fields you could not find a value for" },
+                "value": { "description": "[fill] The field's value" },
+                "found_at": { "type": "string", "description": "[fill] Where you found the value" }
             },
             "required": ["action"],
             "additionalProperties": false
@@ -405,15 +451,28 @@ impl Tool for LoopTool {
         ToolCapability::SpawnChild
     }
 
+    /// `report` and `fill` start nothing and change no file: they say what
+    /// the model found and sven validates it, so a state that may not start
+    /// children still lets a loop's step be reported on.
+    fn call_capability(&self, args: &Value) -> ToolCapability {
+        match args.get("action").and_then(Value::as_str) {
+            Some("report" | "fill") => ToolCapability::ReadFile,
+            _ => self.kernel_capability(),
+        }
+    }
+
     async fn execute(&self, call: &ToolCall) -> ToolOutput {
         match call.args.get("action").and_then(Value::as_str) {
             Some("search") => self.search(call).await,
             Some("inspect") => self.inspect(call).await,
             Some("define") => self.define(call).await,
             Some("run") => self.run(call).await,
+            Some(action @ ("report" | "fill")) => self.desk_call(call, action),
             Some(other) => ToolOutput::err(
                 &call.id,
-                format!("unknown action '{other}'. Valid: search, inspect, define, run"),
+                format!(
+                    "unknown action '{other}'. Valid: search, inspect, define, run, report, fill"
+                ),
             ),
             None => ToolOutput::err(&call.id, "missing required parameter 'action'"),
         }

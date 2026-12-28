@@ -69,6 +69,19 @@ pub(super) struct LoopHost {
     /// The request ids the journal holds an outcome for, read from it on
     /// the first loop command.
     handled: Option<HashSet<String>>,
+    /// Answers the calls of the model's `loop` tool while a run drives the
+    /// conversation.
+    pub(super) desk: Arc<sven_harness_runtime::LoopDesk>,
+    /// The turns a run asks the conversation's session to take
+    /// (`loop_turns.rs`).
+    pub(super) turns: mpsc::UnboundedSender<super::loop_turns::LoopTurnRequest>,
+    pub(super) turns_rx: mpsc::UnboundedReceiver<super::loop_turns::LoopTurnRequest>,
+    /// The person wrote while a run drives the conversation, since its last
+    /// prompt.
+    wrote: Arc<std::sync::atomic::AtomicBool>,
+    /// How many revisions the journal holds an entry for, read from it when
+    /// the first is filed.
+    revision_count: Option<u64>,
 }
 
 /// A revision of a loop as the host holds it: its bundle and digest.
@@ -126,7 +139,13 @@ impl LoopHost {
     pub(super) fn new(id: Uuid, revisions: Arc<LoopRevisions>) -> Self {
         let (superseded, superseded_rx) = mpsc::unbounded_channel();
         let (starts, starts_rx) = mpsc::unbounded_channel();
+        let (turns, turns_rx) = mpsc::unbounded_channel();
         Self {
+            desk: Arc::default(),
+            turns,
+            turns_rx,
+            wrote: Arc::default(),
+            revision_count: None,
             starts,
             starts_rx,
             id,
@@ -140,8 +159,38 @@ impl LoopHost {
         }
     }
 
+    /// The person wrote to the conversation: if a run drives it, its next
+    /// prompt says so.
+    pub(super) fn person_wrote(&self) {
+        if self.active() {
+            self.wrote.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Where a run of this conversation gets its turns.
+    pub(super) fn turn_source(&self) -> super::loop_turns::TurnSource {
+        super::loop_turns::TurnSource {
+            requests: self.turns.clone(),
+            wrote: Arc::clone(&self.wrote),
+            desk: Arc::clone(&self.desk),
+        }
+    }
+
     pub(super) fn revision(&self) -> Option<Arc<Revision>> {
         self.revisions.get(self.id)
+    }
+
+    /// Pauses the run, when one is running (a person's stop of its turn).
+    pub(super) fn pause_run(&self) {
+        if let Some(run) = &self.run {
+            run.pause();
+        }
+    }
+
+    /// Whether a loop drives the conversation (DRV-2): its run has not
+    /// ended, whether it runs, is paused or rests Blocked.
+    pub(super) fn drives(&self) -> bool {
+        self.active()
     }
 
     /// Whether its run has not ended.
@@ -155,6 +204,7 @@ impl LoopHost {
     /// and the revision is no longer held.
     pub(super) async fn end(&mut self) {
         self.revisions.forget(self.id);
+        self.desk.close();
         if let Some(run) = self.run.take() {
             if run.status() != Status::Ended {
                 run.cancel().await;
@@ -319,6 +369,13 @@ impl SessionActor {
                 if matches!(active, Some(Status::Running | Status::Paused)) {
                     return Err("a run of this loop has not ended; cancel it first".into());
                 }
+                // A thread has one driver (DRV-2).
+                if self
+                    .current_goal()
+                    .is_some_and(|goal| goal.status.is_active())
+                {
+                    return Err("a goal drives this conversation; pause or clear it first".into());
+                }
                 let revision = compiled(&revision, digest.as_deref())?;
                 let harness = self.harness_of(&revision).map_err(|e| format!("{e:#}"))?;
                 let journal = journal.on_thread(thread.clone());
@@ -349,8 +406,16 @@ impl SessionActor {
                     superseded: false,
                 };
                 let context = self
-                    .run_context(journal, &keeper)
+                    .run_context(journal.clone(), &keeper)
                     .map_err(|e| format!("{e:#}"))?;
+                // The plan is in the journal before the run that follows it.
+                let previous = self.loops.revision().map(|held| held.digest.clone());
+                let accepted = Revision {
+                    bundle: revision.bundle.clone(),
+                    digest: revision.digest.clone(),
+                };
+                self.record_revision(&journal, &accepted, previous, Vec::new())
+                    .await;
                 let run = LoopRun::launch(harness, revision.bundle.clone(), run, kept, context)
                     .map_err(|e| format!("{e:#}"))?;
                 self.loops.run = Some(run);

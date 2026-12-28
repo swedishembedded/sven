@@ -83,6 +83,31 @@ impl Agent {
         self.run(Entry::Continue, &options, &bounds).await
     }
 
+    /// Runs one turn that a loop's prompt starts: `notice` is written into
+    /// the conversation as the host's words (never the person's), and the
+    /// turn it starts has no authority of a person (SL-SPEC-014 AUT-1).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::send_with`].
+    pub async fn loop_turn(
+        &mut self,
+        notice: sven_vocab::Notice,
+        bounds: RunOptions,
+    ) -> Result<RunOutcome, CallError> {
+        let options = TurnOptions {
+            role: self.state.role.clone(),
+            ..TurnOptions::default()
+        };
+        self.run(Entry::LoopPrompt(notice), &options, &bounds).await
+    }
+
+    /// Lets a loop drive this agent: its `loop` tool answers the model's
+    /// `report` and `fill` calls at `desk`.
+    pub fn drive_with(&mut self, desk: std::sync::Arc<sven_harness_runtime::LoopDesk>) {
+        self.desk = Some(desk);
+    }
+
     /// Gives the agent's standing goal a command - set, pause, resume,
     /// clear or a check - and runs as long as the work it starts: a goal set
     /// or resumed runs until it is done, blocked, paused or out of turns,

@@ -74,6 +74,9 @@ pub struct RuntimeContext {
     /// Counts each model request's usage as it completes and closes the
     /// session to further requests once the host's budget is spent.
     pub usage_gate: Option<std::sync::Arc<dyn sven_executors::UsageGate>>,
+    /// Takes the turns of a harness run's `conversation` steps: the
+    /// conversation the run was started in.
+    pub conversation_turns: Option<std::sync::Arc<dyn sven_executors::ConversationTurns>>,
     /// Skills discovered from the standard search hierarchy.
     ///
     /// Using [`SharedSkills`] allows the TUI to share the same instance and
@@ -208,6 +211,7 @@ impl RuntimeContext {
             no_tools: false,
             time_budget: None,
             usage_gate: None,
+            conversation_turns: None,
             skills,
             agents,
             knowledge,

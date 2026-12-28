@@ -60,6 +60,10 @@ pub(crate) enum Entry {
         call_ref: String,
         answer: String,
     },
+    /// A prompt that a loop driving the conversation writes into it
+    /// (SL-SPEC-014 section 8.2): a host notice that starts a turn, whose
+    /// origin is the loop's.
+    LoopPrompt(sven_vocab::Notice),
     /// A person's decision on the approval the agent is waiting on.
     Decision {
         approval_id: ApprovalId,

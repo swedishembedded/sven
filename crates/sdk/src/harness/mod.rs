@@ -41,10 +41,12 @@ use crate::error::CallError;
 mod artifact_store;
 mod artifacts;
 mod budgets;
+mod conversation_turns;
 mod conversations;
 mod handoff;
 pub(crate) mod live_trajectory;
 mod outcome;
+mod outline;
 mod package_skills;
 mod record;
 mod requester;
@@ -62,9 +64,11 @@ mod usage_record;
 
 pub use artifact_store::{ArtifactPublisher, PublishedAs};
 pub use artifacts::{ArtifactDirectory, ArtifactResolver};
+pub use conversation_turns::AgentTurns;
 pub use conversations::{read_conversations, NamedConversation};
 pub use handoff::{ItemCheckpoint, Publication};
 pub use live_trajectory::ConversationUpdate;
+pub use outline::loop_outline;
 pub use record::{HarnessRecording, HarnessReplay};
 pub use run::{HarnessFailure, HarnessOutcome, HarnessRun};
 pub use run_records::RunRecords;
@@ -411,7 +415,11 @@ impl Harness {
         let mut problems = Vec::new();
         for (name, input) in declared {
             match object.get(name) {
-                None if input.required => problems.push(format!("missing input `{name}`")),
+                // A run driven from a conversation asks for what is missing
+                // instead of refusing to start (SL-SPEC-014 FLD-5).
+                None if input.required && self.plan.context.is_none() => {
+                    problems.push(format!("missing input `{name}`"));
+                }
                 None => {}
                 Some(value) => {
                     if let Err(why) = input.check(value) {

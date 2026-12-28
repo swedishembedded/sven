@@ -547,6 +547,7 @@ order = [
 [module_tiers.sven-executors.modules]
 argument_check = "support"
 chunks = "support"
+conversation_turns = "support"
 notices = "support"
 thread_store = "support"
 usage_gate = "support"
@@ -694,7 +695,7 @@ path = "crates/executors/tests/it/pipeline_integration.rs"
 lines = 1066
 [[allow.large_file]]
 path = "crates/bootstrap/src/runtime_builder.rs"
-lines = 939
+lines = 940
 [[allow.large_file]]
 path = "tests/context_pipeline_test.rs"
 lines = 850

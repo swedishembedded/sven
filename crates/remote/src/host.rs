@@ -59,6 +59,7 @@ mod keeping;
 mod link;
 mod loop_run;
 mod loop_starts;
+mod loop_turns;
 mod loops;
 mod mentions;
 mod offers;
@@ -318,6 +319,9 @@ struct SessionActor {
     journal: Option<sven_journal::Journal>,
     /// The conversation's loop: its revision and run (`loops.rs`).
     loops: loops::LoopHost,
+    /// The turn the loop asked for, while the session takes it
+    /// (`loop_turns.rs`).
+    loop_turn: Option<loop_turns::InFlight>,
     /// A turn or a compaction is running: the last state told to the server
     /// was `Running`.
     working: bool,
@@ -418,6 +422,7 @@ impl SessionActor {
             running: HashMap::new(),
             answers: Answers::default(),
             held_notices: std::collections::VecDeque::new(),
+            loop_turn: None,
             work_log: activity::Activity::default(),
             asking: None,
             expecting: false,
@@ -458,6 +463,7 @@ impl SessionActor {
                 Some(ended) = self.job_ends.recv() => self.job_ended(ended).await,
                 Some(ended) = self.loops.superseded_rx.recv() => self.loop_superseded(ended).await,
                 Some(started) = self.loops.starts_rx.recv() => self.loop_command(started).await,
+                Some(turn) = self.loops.turns_rx.recv() => self.loop_turn_requested(turn).await,
                 () = sleep_until(deadline), if deadline.is_some() => {
                     tracing::debug!("session {}: a stopped answer never ended", self.id);
                     self.answers.give_up();
@@ -494,6 +500,8 @@ impl SessionActor {
             }
             SessionCommand::Model(model) => self.model = Some(model),
             SessionCommand::Input(input) => {
+                // The loop's next prompt says that the person wrote (STR-3).
+                self.loops.person_wrote();
                 if let Some(input) = self.answers.admit(input, Instant::now()) {
                     self.take(input).await;
                 }
@@ -769,6 +777,7 @@ impl SessionActor {
             }
             _ => {}
         }
+        self.note_loop_turn(&event);
         let settled_call = self.note_in_flight(&event);
         let finished = matches!(event, AgentEvent::TurnComplete | AgentEvent::Aborted { .. });
         // Kept after every finished call too, so a host stopped mid-answer
@@ -814,6 +823,7 @@ impl SessionActor {
             })
             .await;
             self.state(SessionState::Idle).await;
+            self.settle_loop_turn(stopped);
             self.steer_left_over(stopped).await;
             self.answer_queued().await;
             self.release_held().await;

@@ -58,6 +58,62 @@ impl SessionActor {
         }
     }
 
+    /// Files the accepted revision in the conversation's journal with its
+    /// outline, so that a surface draws the plan from the journal alone
+    /// (SL-SPEC-014 JRN-6). Nothing is filed when the revision is the one
+    /// the host already held.
+    pub(super) async fn record_revision(
+        &mut self,
+        journal: &Journal,
+        accepted: &Revision,
+        previous: Option<String>,
+        operations: Vec<String>,
+    ) {
+        if previous.as_deref() == Some(accepted.digest.as_str()) {
+            return;
+        }
+        let number = match self.loops.revision_count {
+            Some(count) => count + 1,
+            None => {
+                let reading = journal.clone();
+                let filed = tokio::task::spawn_blocking(move || {
+                    reading
+                        .entries()
+                        .unwrap_or_default()
+                        .iter()
+                        .filter(|e| matches!(e.body, Body::LoopRevisionAccepted { .. }))
+                        .count() as u64
+                })
+                .await
+                .unwrap_or(0);
+                filed + 1
+            }
+        };
+        self.loops.revision_count = Some(number);
+        let outline = sven_sdk::loop_outline(&accepted.bundle)
+            .map_err(|e| tracing::warn!("session {}: no outline for a revision: {e}", self.id))
+            .ok();
+        let bundle = accepted.text().ok().map(sven_journal::Content::text);
+        let body = Body::LoopRevisionAccepted {
+            loop_id: self.id.to_string(),
+            revision: number,
+            digest: accepted.digest.clone(),
+            previous_digest: previous,
+            // Over the wire the host knows only that a command made it.
+            by: Some(sven_vocab::loop_plan::ChangedBy::Person),
+            operations,
+            bundle,
+            outline,
+        };
+        let journal = journal.clone();
+        if !matches!(
+            tokio::task::spawn_blocking(move || journal.record(body)).await,
+            Ok(Ok(_))
+        ) {
+            tracing::warn!("session {}: a loop revision was not journaled", self.id);
+        }
+    }
+
     /// What a run of this conversation needs around it.
     pub(super) fn run_context(
         &self,
@@ -82,6 +138,7 @@ impl SessionActor {
                 approvals: self.approvals.clone(),
                 asks: self.context.asks.clone(),
                 journals: std::sync::Arc::clone(&self.context.journals),
+                turns: self.loops.turn_source(),
             },
             keeper: keeper.clone(),
             token_prices: self.token_prices(),
@@ -112,6 +169,7 @@ impl SessionActor {
             .map(serde_json::from_value)
             .collect::<Result<_, _>>()
             .map_err(|e| format!("an edit operation is not one this host knows: {e}"))?;
+        let operations: Vec<String> = ops.iter().map(describe_op).collect();
         let edited = apply_edits(&held.bundle, &ops, None).map_err(|refusal| match refusal {
             EditRefusal::Invalid { errors } => errors
                 .iter()
@@ -147,13 +205,20 @@ impl SessionActor {
                 run.supersede();
             }
         }
+        let accepted = Revision {
+            bundle,
+            digest: edited.revision_digest,
+        };
+        let previous = Some(held.digest.clone());
         self.loops.revisions.set(
             self.id,
             Revision {
-                bundle,
-                digest: edited.revision_digest,
+                bundle: accepted.bundle.clone(),
+                digest: accepted.digest.clone(),
             },
         );
+        self.record_revision(journal, &accepted, previous, operations)
+            .await;
         Ok(())
     }
 
@@ -374,6 +439,20 @@ fn declared_prices(
 
 fn short(run: &str) -> &str {
     run.get(..8).unwrap_or(run)
+}
+
+/// An edit operation in words, for the journal's record of who changed what.
+fn describe_op(op: &EditOp) -> String {
+    match op {
+        EditOp::Set { path, .. } => format!("set {path}"),
+        EditOp::Remove { path } => format!("remove {path}"),
+        EditOp::Insert { task, .. } => format!(
+            "insert task {}",
+            task.get("name").and_then(Value::as_str).unwrap_or("?")
+        ),
+        EditOp::Move { task, .. } => format!("move task {task}"),
+        EditOp::Rename { task, to } => format!("rename task {task} to {to}"),
+    }
 }
 
 #[cfg(test)]

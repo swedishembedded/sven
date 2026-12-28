@@ -152,3 +152,68 @@ fn the_session_event_of_a_loop_prompt_is_filed_as_a_host_message_with_its_origin
         Body::Message { role: Role::Host, origin: Some(o), .. } if *o == origin
     ));
 }
+
+/// What the engine says a run did becomes the entries a pane reads: a `done`
+/// verdict, a Blocked step (with its reason, whatever its cause) and a value
+/// the model filled.
+#[test]
+fn the_engine_s_verdicts_blockings_and_fills_are_the_entries_a_pane_reads() {
+    use sven_vocab::loop_calls::{AnswerStatus, Verdict};
+    use sven_vocab::HarnessEvent;
+    let mut fold = sven_journal::EventFold::default();
+    let mut file = |event: HarnessEvent| {
+        fold.observe(
+            &sven_vocab::SessionEvent::Harness {
+                run_id: "r1".into(),
+                event,
+            },
+            "main",
+        )
+        .into_iter()
+        .map(|f| f.body)
+        .collect::<Vec<_>>()
+    };
+    let done = file(HarnessEvent::Verdict {
+        step: "refactor".into(),
+        item: Some("a.rs".into()),
+        attempt: 2,
+        form: "call".into(),
+        verdict: Verdict {
+            status: AnswerStatus::Done,
+            evidence: "uses the new logger".into(),
+            obstacle: String::new(),
+            needs: Vec::new(),
+        },
+    });
+    assert!(matches!(
+        &done[..],
+        [Body::LoopVerdict { status: VerdictStatus::Done, attempt: 2, item: Some(i), evidence, .. }]
+            if i == "a.rs" && evidence == "uses the new logger"
+    ));
+    let blocked = file(HarnessEvent::Blocked {
+        step: "test".into(),
+        task: Some("test".into()),
+        item: None,
+        attempt: 1,
+        reason: "the check failed after 2 repairs".into(),
+        evidence: "1 test failed".into(),
+        needs: Vec::new(),
+    });
+    assert!(matches!(
+        &blocked[..],
+        [Body::LoopVerdict { status: VerdictStatus::Blocked, obstacle, evidence, .. }]
+            if obstacle == "the check failed after 2 repairs" && evidence == "1 test failed"
+    ));
+    let filled = file(HarnessEvent::Filled {
+        name: "files".into(),
+        source: ValueSource::Model,
+        found_at: Some("grep".into()),
+        step: "list".into(),
+        preview: "[\"a.rs\"]".into(),
+    });
+    assert!(matches!(
+        &filled[..],
+        [Body::LoopFilled { field, source: ValueSource::Model, found_at: Some(at), .. }]
+            if field == "files" && at == "grep"
+    ));
+}

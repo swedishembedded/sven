@@ -86,23 +86,42 @@ impl ModelFacts {
     ///   without `strict`, as before. The caller describes the schema in its
     ///   prompt and validates the answer at every level.
     pub fn apply(&self, req: &mut CompletionRequest) {
-        for tool in &mut req.tools {
+        self.apply_parts(&mut req.tools, &mut req.response_format);
+    }
+
+    /// [`Self::apply`] for a caller that holds the tools and the response
+    /// format apart from the request they will be sent in.
+    ///
+    /// A schema outside the strict subset ([`is_strict_subset`]) cannot be
+    /// held by a server that enforces a schema, so a model at the level
+    /// `schema` is asked for a JSON object instead and the answer is
+    /// validated as ever (FIL-5).
+    pub fn apply_parts(
+        &self,
+        tools: &mut [crate::ToolSchema],
+        response_format: &mut Option<ResponseFormat>,
+    ) {
+        for tool in tools {
             tool.strict = tool.strict
                 && self.strict_tools == Some(true)
                 && is_strict_subset(&tool.parameters);
         }
         if self.structured_output == Some(StructuredOutput::None) {
-            req.response_format = None;
+            *response_format = None;
             return;
         }
-        req.response_format = match req.response_format.take() {
+        *response_format = match response_format.take() {
             Some(ResponseFormat::JsonSchema { name, schema, .. }) => match self.structured_output {
-                Some(StructuredOutput::Schema) => Some(ResponseFormat::JsonSchema {
-                    name,
-                    schema,
-                    strict: true,
-                }),
-                Some(StructuredOutput::Json) => Some(ResponseFormat::JsonObject),
+                Some(StructuredOutput::Schema) if is_strict_subset(&schema) => {
+                    Some(ResponseFormat::JsonSchema {
+                        name,
+                        schema,
+                        strict: true,
+                    })
+                }
+                Some(StructuredOutput::Schema) | Some(StructuredOutput::Json) => {
+                    Some(ResponseFormat::JsonObject)
+                }
                 Some(StructuredOutput::None) | None => Some(ResponseFormat::JsonSchema {
                     name,
                     schema,
@@ -186,7 +205,7 @@ mod tests {
         CompletionRequest {
             response_format: Some(ResponseFormat::JsonSchema {
                 name: "verdict".into(),
-                schema: json!({"type": "object"}),
+                schema: strict_schema(),
                 strict: false,
             }),
             ..CompletionRequest::default()
@@ -209,7 +228,7 @@ mod tests {
     /// Spec CON-3: what is sent for each level of the second fact.
     #[test]
     fn the_level_of_structured_output_decides_what_a_schema_request_sends() {
-        let schema = json!({"type": "object"});
+        let schema = strict_schema();
         let with = |strict| {
             Some(ResponseFormat::JsonSchema {
                 name: "verdict".into(),
@@ -224,6 +243,22 @@ mod tests {
         );
         assert_eq!(sent(facts(Some(StructuredOutput::None))), None);
         assert_eq!(sent(facts(None)), with(false), "not reported is as before");
+    }
+
+    /// Spec FIL-5: a schema the strict subset cannot express is sent at the
+    /// level `json`, and validated by the caller.
+    #[test]
+    fn a_schema_outside_the_strict_subset_is_sent_as_a_json_object() {
+        let mut req = CompletionRequest {
+            response_format: Some(ResponseFormat::JsonSchema {
+                name: "fill".into(),
+                schema: json!({"type": "object", "properties": {"a": {"type": "string"}}}),
+                strict: false,
+            }),
+            ..CompletionRequest::default()
+        };
+        facts(Some(StructuredOutput::Schema)).apply(&mut req);
+        assert_eq!(req.response_format, Some(ResponseFormat::JsonObject));
     }
 
     #[test]

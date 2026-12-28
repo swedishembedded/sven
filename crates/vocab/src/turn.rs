@@ -169,7 +169,7 @@ pub struct TurnRequest {
     /// what prompt of what attempt of what step this turn is, so the host
     /// that takes the turn writes the prompt into its thread as the loop's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub loop_turn: Option<crate::loop_calls::LoopTurn>,
+    pub loop_turn: Option<crate::loop_plan::LoopTurn>,
 }
 
 /// Sampling and thinking settings of one turn. Every field is optional; an

@@ -18,7 +18,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::loop_plan::{PromptKind, ValueSource};
+pub use crate::loop_plan::LoopTurn;
+use crate::loop_plan::ValueSource;
 
 /// The thread a message step with `context: conversation` takes its turns
 /// in: not a thread of the harness run's own, but the conversation's.
@@ -46,18 +47,51 @@ pub const VERDICT_MAX_TOKENS: u32 = 600;
 /// after the verdict turn's first one (VRD-3).
 pub const VERDICT_RE_ASKS: u32 = 2;
 
-/// The turn a loop prompt asks for: which prompt of which attempt of which
-/// step. The host adds the run when it writes the prompt into the thread.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LoopTurn {
-    pub step: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub item: Option<String>,
-    pub attempt: u64,
-    /// Which prompt of the attempt, from 1.
-    pub turn: u32,
-    pub prompt: PromptKind,
+/// The one rule of "the person goes first" (SL-SPEC-014 STR-2): a loop prompt
+/// is sent only while no message of the person waits for the conversation, on
+/// the host or in a queue of a service. Every place that sends a loop prompt
+/// asks this.
+#[must_use]
+pub fn prompt_is_due(person_waits: bool) -> bool {
+    !person_waits
 }
+
+/// The loop prompt that asks for the turn `request` describes, as a host
+/// notice of the run `run`, with `instruction` as its text (the request's own,
+/// or with [`PERSON_WROTE`] before it). A request that asks a constrained
+/// answer carries its schema.
+///
+/// # Errors
+///
+/// The reason the notice is out of bounds, or the request names no step.
+pub fn loop_prompt_notice(
+    request: &crate::TurnRequest,
+    run: &str,
+    instruction: String,
+) -> Result<crate::Notice, String> {
+    let turn = request
+        .loop_turn
+        .clone()
+        .ok_or("a conversation turn names no step")?;
+    let origin = crate::loop_plan::MessageOrigin::Loop {
+        run: run.to_string(),
+        step: turn.step,
+        item: turn.item,
+        attempt: turn.attempt,
+        turn: turn.turn,
+        prompt: turn.prompt,
+    };
+    let notice = crate::Notice::loop_prompt(instruction, origin).map_err(|e| e.to_string())?;
+    Ok(if request.schema.is_null() {
+        notice
+    } else {
+        notice.asking(&request.schema_name, request.schema.clone())
+    })
+}
+
+/// The line a loop prompt opens with when the person wrote to the agent since
+/// the loop's last prompt (STR-3).
+pub const PERSON_WROTE: &str = "The person wrote to you since the last step prompt.";
 
 /// What the model said about a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

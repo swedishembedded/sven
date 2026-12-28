@@ -966,6 +966,18 @@ everything from that and from its own checks, never from the text:
   goes on at the next step otherwise. A host that restarts in a turn finds the
   turn interrupted and sends the same resume prompt.
 
+**Who takes the turns.** The host gives the run a `ConversationTurns` (`HarnessRun::with_conversation_turns`);
+a run without one blocks at its first conversation step with the reason. In the SDK,
+`AgentTurns::for_run(agent, &run)` takes them on a live `Agent`: each prompt is a
+host notice that starts a turn (`Agent::loop_turn`), the turn has the origin `Loop`, and the
+agent's `loop` tool answers the model's `report` and `fill` calls at the run's `LoopDesk`
+(`Agent::drive_with`). `AgentTurns::send_person` is how a surface sends the person's message
+while the loop runs: it is answered after the turn in flight ends and before the loop's next
+prompt, which then says that the person wrote. A model request for the verdict turn is held
+to its schema as the served model's facts say (`strict_tools`, `structured_output`); with no
+constrained output the schema is in the prompt and the answer is validated all the same. The
+`sven rc` host takes the turns on the conversation's own session.
+
 ### MCP servers the launcher names
 
 The person or server that starts a run may give its agents HTTP MCP servers

@@ -84,7 +84,7 @@ pub use runtime_builder::{KernelChannels, RuntimeBuilder, RuntimeHandle, Session
 pub use session_executor::{default_audit_log, ToolExecutorFactory};
 pub use session_state::{prepare_session_state, SessionState};
 pub use supervisor::{SessionId, SessionSupervisor};
-pub use sven_executors::UsageGate;
+pub use sven_executors::{ConversationTurns, PersonFirst, PersonWaits, UsageGate};
 pub use sven_kernel::{BarrierWait, DispatchBarrier};
 pub use sven_mcp_client::McpManager;
 pub use sven_tool_registry::{Disclosure, DISCOVERY_TOOL};

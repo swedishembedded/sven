@@ -92,6 +92,8 @@ pub(super) struct Forward {
     pub(super) asks: mpsc::Sender<ControlEvent>,
     /// Where the run's records are kept with the server.
     pub(super) journals: super::journals::SharedJournals,
+    /// Where the run gets the turns of its `conversation` steps.
+    pub(super) turns: super::loop_turns::TurnSource,
 }
 
 /// What a run is of and where it is kept.
@@ -222,8 +224,13 @@ impl LoopRun {
     /// boundary, and asking the server about its step agents' calls.
     fn prepared(&self, run: HarnessRun) -> anyhow::Result<HarnessRun> {
         let (keeper, id) = (self.keeper.clone(), self.id.clone());
+        let turns = self
+            .forward
+            .turns
+            .for_run(run.run_id(), self.harness.plan());
         Ok(run
             .in_workspace(&self.workspace)?
+            .with_conversation_turns(turns)
             .with_journal(self.journal.clone())
             .hold_run_end()
             .with_permission_requester(self.step_approvals())

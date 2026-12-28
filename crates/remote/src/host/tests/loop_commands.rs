@@ -18,6 +18,7 @@ use super::*;
 
 mod approvals;
 mod continuation;
+mod conversation;
 mod package;
 mod records;
 

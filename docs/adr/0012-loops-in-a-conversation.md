@@ -111,6 +111,48 @@ is `schema`; `response_format` alone is `json`; a `supported_parameters` list
 that names neither is `none`. The model layer applies the facts in one place
 before a request is sent, and no driver names a service to do it.
 
+## How the engine takes a conversation's turns
+
+The harness run has a kernel session of its own, and the conversation has
+another: the run cannot take a turn "on the agent of the thread" by calling a
+model itself. The seam is the turn executor of SCX-7, built as follows.
+
+- A `conversation` step emits `CallLlm` on the thread `conversation`
+  (`CONVERSATION_THREAD`). The request carries a `loop_turn`: the task, the
+  item, the attempt, which prompt of the attempt and of which kind (`step`,
+  `confirm`, `repair`, `fill`, `resume`, `continue`). The run's turn executor
+  does not ask a model for it: it hands the request to the
+  `ConversationTurns` its host gave the run (`sven-executors`), and posts
+  what comes back as the internal signal `harness.loop.turn`. The machine's
+  walk is the same as for any model turn.
+- The host writes the prompt into the conversation as a notice from the loop
+  (`Notice::loop_prompt`, turn origin `Loop`). A prompt that asks a
+  constrained answer carries its schema (`Notice::answer_schema`), and the
+  reactive agent asks that turn under it; the served model's facts decide the
+  level (`ModelFacts::apply_parts`, in the turn executor). A schema the strict
+  subset cannot express is asked at the level `json` (FIL-5).
+- What the model said it did comes from the calls of one tool in the
+  conversation's session: `loop` with the actions `report` and `fill`
+  (`LoopDesk`, in `sven-harness-runtime`). The desk validates a call with the
+  checks the machine applies again when it reads the turn's end, and answers
+  the model in the same call; the machine decides from the accepted calls, not
+  from the text. The two actions exercise `ReadFile`, the capability that
+  starts nothing, so a state that may not start children still lets a step be
+  reported on. The tool's full surface is the loop tool's own work package.
+- A person's message goes before the loop's next prompt (STR-2) by one rule,
+  `loop_calls::prompt_is_due`, which the SDK agent (`PersonFirst`) and the
+  host (its held notices are told after the person's queued messages) follow.
+- Two states are added to the machine: `Blocked` and `Paused`. A person's
+  decision leaves `Blocked` through the `resolve` signal that exists. Pause
+  lets a conversation turn in flight end (the run asks the machine to rest at
+  its next boundary instead of cutting the turn), and resume sends a `resume`
+  prompt; a command in flight is cut and runs again from its start.
+- The verdict and the fill follow section 32 of the specification: a valid
+  `report` call settles a step; a working turn without one is followed by
+  exactly one verdict turn, asked again at most two times, then the step is
+  Blocked with "the model gave no valid verdict"; a required field still empty
+  earns one fill turn.
+
 ## Consequences
 
 - The workflow schema gains `context`, and the plan view the stale mark and

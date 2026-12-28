@@ -359,8 +359,20 @@ pub enum HarnessEvent {
         /// The authored task.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         task: Option<String>,
+        /// The item of a loop the step ran for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<String>,
+        /// Which attempt of the step.
+        attempt: u64,
         /// Why, in one sentence.
         reason: String,
+        /// What shows it: the failing output, or the last answer (at most
+        /// 2000 characters).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        evidence: String,
+        /// The fields the model could not find.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        needs: Vec<String>,
     },
     /// A person decided what a Blocked step does.
     Unblocked {

@@ -44,6 +44,7 @@ mod argument_check;
 pub mod audit;
 pub mod chunks;
 pub mod composite;
+mod conversation_turns;
 pub mod internal;
 mod notices;
 #[cfg(test)]
@@ -65,6 +66,7 @@ pub use audit::{
 };
 pub use chunks::{Assembled, CacheContext, ChunkSession, ContextAssembler};
 pub use composite::{CompositeExecutor, CompositeExecutorBuilder};
+pub use conversation_turns::{ConversationTurns, PersonFirst, PersonWaits};
 pub use internal::InternalExecutor;
 pub use thread_store::{
     history_messages, AnsweredOpenCall, GateJournal, GateVerdict, ThreadId, ThreadStore,

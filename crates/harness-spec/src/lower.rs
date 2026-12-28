@@ -23,23 +23,22 @@ use crate::lower_checks::{
 };
 use crate::lower_context::{Context, LoopVars};
 use crate::lower_corrections::{lower_corrections, Turn};
+use crate::lower_finish::{
+    lower_success, mark_conversation_steps, outputs_value, returning_failures, summary_fact,
+    COMPLETE,
+};
 use crate::lower_system;
 
-use crate::rewrite::{
-    output_fact, pool_fact, rewrite_condition, rewrite_text, rewrite_value, stop_fact, Scope,
-};
+use crate::rewrite::{output_fact, pool_fact, rewrite_condition, rewrite_text, stop_fact, Scope};
 use crate::scratchpad;
 use crate::source_map::{Lowering, SourceRef};
 use crate::steps::{
     AgentStepSpec, AssignStepSpec, BranchStepSpec, CapabilityName, FailStepSpec, ForEachSpec,
     HarnessSpec, InputValue, IterateStepSpec, LimitsSpec, PredictStepSpec, ReturnStepSpec,
-    StepContext, StepSpec, UntilSpec, API_VERSION, DEFAULT_MAX_ITEMS,
+    StepSpec, UntilSpec, API_VERSION, DEFAULT_MAX_ITEMS,
 };
 use crate::workflow::{decoding_of, GateDef, OnFailure, TaskSpec, WorkflowSpec};
 use crate::workflow_capabilities::needed as needed_capabilities;
-
-/// The id of the step the run returns from.
-const COMPLETE: &str = "complete";
 
 pub(super) fn origin(task: Option<&str>, role: &str) -> SourceRef {
     SourceRef {
@@ -64,11 +63,6 @@ pub(super) fn entry_of(task: &TaskSpec) -> String {
     } else {
         format!("{}__work", task.name)
     }
-}
-
-/// The fact an iteration's summary is stored under.
-fn summary_fact(task: &TaskSpec) -> String {
-    format!("work_{}", task.name)
 }
 
 /// Lowers a task's loop step, if it has a loop, whose body starts at `work`.
@@ -584,123 +578,6 @@ pub(super) fn skip_step(cx: &Context<'_>, b: &mut Builder, task: &TaskSpec, next
         origin(Some(&task.name), "skipped"),
     );
     id
-}
-
-fn lower_success(cx: &Context<'_>, b: &mut Builder) -> Result<String, HarnessError> {
-    let w = cx.w;
-    let none = LoopVars::default();
-    let names = &cx.order;
-    let mut checks = Vec::new();
-    for gate in &w.success.gates {
-        checks.push(cx.gate(gate, none, names)?);
-    }
-    for (reference, keys) in &w.success.metrics {
-        let threshold = keys
-            .threshold()
-            .map_err(|e| HarnessError::Invalid(format!("success.metrics.{reference}: {e}")))?;
-        checks.push(cx.metric(reference, threshold, none, names)?);
-    }
-    if let Some(items) = &w.success.work_items {
-        // `unfinished` counts every item not completed, `pending` the ones
-        // neither completed nor failed.
-        let wanted = [
-            (items.all_completed, "unfinished", "did not all complete"),
-            (
-                items.all_settled,
-                "pending",
-                "were not all worked (the loop never finished)",
-            ),
-        ];
-        for (_, field, what) in wanted.into_iter().filter(|(on, ..)| *on) {
-            for task in w.workflow.iter().filter(|t| t.for_each.is_some()) {
-                checks.push(Resolved {
-                    label: format!("work_items.{}", task.name),
-                    required: true,
-                    kind: Kind::Fact {
-                        path: format!("facts.{}.{field}", summary_fact(task)),
-                        equals: json!(0),
-                        failure: format!("work items of task `{}` {what}", task.name),
-                    },
-                });
-            }
-        }
-    }
-    let phase = Phase {
-        prefix: "success".to_string(),
-        task: None,
-        fail_code: "success_check_failed",
-        what: "the success condition".to_string(),
-        place: "success".to_string(),
-        repair: None,
-        loop_back: None,
-        item_failure: None,
-    };
-    lower_checks(b, &phase, &checks, COMPLETE)
-}
-
-fn outputs_value(cx: &Context<'_>) -> Result<Value, HarnessError> {
-    let w = cx.w;
-    let Some(outputs) = &w.outputs else {
-        return Ok(json!({ "status": "completed" }));
-    };
-    let mut value = serde_json::Map::new();
-    for (name, decl) in outputs {
-        let scope = cx.scope(format!("outputs.{name}"), &cx.order, LoopVars::default());
-        value.insert(name.clone(), rewrite_value(&decl.value, &scope)?);
-    }
-    if w.on_failure == OnFailure::Return {
-        value.insert("status".into(), json!("completed"));
-    }
-    Ok(Value::Object(value))
-}
-
-/// With `on_failure: return`, every step that would end the run as failed
-/// returns the outputs instead, marked failed and naming the failure.
-fn returning_failures(cx: &Context<'_>, b: &mut Builder) -> Result<(), HarnessError> {
-    let outputs = outputs_value(cx)?;
-    for step in b.steps.values_mut() {
-        let StepSpec::Fail(fail) = step else { continue };
-        let mut value = match &outputs {
-            Value::Object(map) => map.clone(),
-            _ => serde_json::Map::new(),
-        };
-        value.insert("status".into(), json!("failed"));
-        value.insert(
-            "failure".into(),
-            json!({ "code": fail.code, "message": fail.message }),
-        );
-        *step = StepSpec::Return(Box::new(ReturnStepSpec {
-            value: Value::Object(value),
-        }));
-    }
-    Ok(())
-}
-
-/// Marks every message step of a task whose turns are taken in the
-/// conversation (SL-SPEC-014 SCX-2). A step that asks a supervisor's author
-/// (`corrections`) is a model-only agent of its own and is not marked.
-fn mark_conversation_steps(w: &WorkflowSpec, b: &mut Builder) {
-    let tasks: std::collections::BTreeMap<&str, &TaskSpec> = w
-        .all_tasks()
-        .into_iter()
-        .map(|t| (t.name.as_str(), t))
-        .collect();
-    for (id, step) in &mut b.steps {
-        let StepSpec::Agent(agent) = step else {
-            continue;
-        };
-        let Some(task) = b
-            .source
-            .get(id)
-            .and_then(|s| s.task.as_deref())
-            .and_then(|name| tasks.get(name))
-        else {
-            continue;
-        };
-        if agent.origin.as_deref() != Some("correction") && w.context_of(task).is_conversation() {
-            agent.context = Some(StepContext::Conversation);
-        }
-    }
 }
 
 /// Lowers `w`, which has passed [`crate::workflow_validate::validate`].

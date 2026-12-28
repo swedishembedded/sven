@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use sven_vocab::goal::{Goal, GoalStatus};
 use sven_vocab::harness::HarnessEvent;
+use sven_vocab::loop_plan::VerdictStatus;
 use sven_vocab::served_prompt::ServedPrompt;
 use sven_vocab::{NoticeFrom, ResultRecord, SessionEvent, SubagentUpdate};
 
@@ -635,6 +636,58 @@ impl EventFold {
                 goal,
                 by,
             } => step_goal(run, step, change, goal, by.clone()),
+            // A verdict of `done` is the step's entry; a `blocked` one is
+            // filed with the Blocked step that follows it.
+            HarnessEvent::Verdict {
+                step,
+                item,
+                attempt,
+                verdict,
+                ..
+            } if verdict.status == sven_vocab::loop_calls::AnswerStatus::Done => {
+                Body::LoopVerdict {
+                    run,
+                    step: step.clone(),
+                    item: item.clone(),
+                    attempt: *attempt,
+                    status: VerdictStatus::Done,
+                    evidence: verdict.evidence.clone(),
+                    obstacle: String::new(),
+                    needs: verdict.needs.join(", "),
+                }
+            }
+            HarnessEvent::Blocked {
+                step,
+                item,
+                attempt,
+                reason,
+                evidence,
+                needs,
+                ..
+            } => Body::LoopVerdict {
+                run,
+                step: step.clone(),
+                item: item.clone(),
+                attempt: *attempt,
+                status: VerdictStatus::Blocked,
+                evidence: evidence.clone(),
+                obstacle: reason.clone(),
+                needs: needs.join(", "),
+            },
+            HarnessEvent::Filled {
+                name,
+                source,
+                found_at,
+                step,
+                preview,
+            } => Body::LoopFilled {
+                field: name.clone(),
+                value: Content::text(preview.clone()),
+                source: *source,
+                found_at: found_at.clone(),
+                run: Some(run),
+                step: Some(step.clone()),
+            },
             other => Body::RunProgress {
                 run,
                 event: other.clone(),

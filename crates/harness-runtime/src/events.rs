@@ -234,10 +234,22 @@ pub fn harness_event(record: &TraceRecord, step_duration_ms: u64) -> HarnessEven
             step: step.clone(),
             preview: preview.clone(),
         },
-        TraceRecord::Blocked { step, task, reason } => HarnessEvent::Blocked {
+        TraceRecord::Blocked {
+            step,
+            task,
+            item,
+            attempt,
+            reason,
+            evidence,
+            needs,
+        } => HarnessEvent::Blocked {
             step: step.clone(),
             task: task.clone(),
+            item: item.clone(),
+            attempt: *attempt,
             reason: reason.clone(),
+            evidence: evidence.clone(),
+            needs: needs.clone(),
         },
         TraceRecord::Unblocked { task, decision, by } => HarnessEvent::Unblocked {
             task: task.clone(),

@@ -26,6 +26,7 @@
 
 mod continuation;
 mod decoding;
+mod desk;
 mod error;
 mod events;
 mod machine;
@@ -37,6 +38,7 @@ mod vars;
 
 pub use continuation::{Continuation, SupersededRun};
 pub use decoding::harness_thread;
+pub use desk::LoopDesk;
 pub use error::HarnessRunError;
 pub use events::harness_event;
 pub use machine::{

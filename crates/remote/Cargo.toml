@@ -41,6 +41,7 @@ sven-diagnostics   = { path = "../diagnostics" }
 sven-sdk           = { path = "../sdk" }
 # The skills and scripts a loop revision carries.
 sven-harness-spec  = { path = "../harness-spec" }
+sven-harness-runtime = { path = "../harness-runtime" }
 sven-workspace     = { path = "../workspace" }
 async-trait        = { workspace = true }
 anyhow     = { workspace = true }

@@ -361,6 +361,7 @@ impl Facts {
                                 NoticeFrom::System
                             },
                             origin: None,
+                            answer_schema: None,
                         }
                         .frame(),
                     ),

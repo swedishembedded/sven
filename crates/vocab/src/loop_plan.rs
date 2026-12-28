@@ -126,6 +126,19 @@ pub enum PromptKind {
     Unknown,
 }
 
+/// The turn a loop prompt asks for: which prompt of which attempt of which
+/// step. The host adds the run when it writes the prompt into the thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoopTurn {
+    pub step: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    pub attempt: u64,
+    /// Which prompt of the attempt, from 1.
+    pub turn: u32,
+    pub prompt: PromptKind,
+}
+
 /// Where a message came from, when it is not a person's words (JRN-2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

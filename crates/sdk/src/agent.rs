@@ -32,6 +32,7 @@ use crate::session::{answer_gates, project_context, SessionParts};
 use crate::state::AgentState;
 
 mod capture;
+mod drive;
 mod export;
 mod journal;
 mod turns;
@@ -58,6 +59,9 @@ pub struct Agent {
     /// Each turn builds its tools afresh; the jobs are the agent's, so they
     /// run on between turns and end when it is dropped.
     jobs: Arc<sven_tool_api::jobs::JobTable>,
+    /// Where the calls of the loop that drives this agent are answered
+    /// (see [`Agent::drive_with`]).
+    desk: Option<Arc<sven_harness_runtime::LoopDesk>>,
 }
 
 impl Agent {
@@ -71,6 +75,7 @@ impl Agent {
             journal: None,
             memory_tool: None,
             jobs: Arc::new(sven_tool_api::jobs::JobTable::new()),
+            desk: None,
         }
     }
 
@@ -317,7 +322,9 @@ impl Agent {
         // A message starts a run. An answer or a decision continues the run
         // the agent is parked in, which keeps its id.
         let run_id = match &entry {
-            Entry::Message(_) | Entry::Continue | Entry::Goal(_) => RunId::new(),
+            Entry::Message(_) | Entry::Continue | Entry::Goal(_) | Entry::LoopPrompt(_) => {
+                RunId::new()
+            }
             Entry::Answer { .. } | Entry::Decision { .. } => {
                 self.state.open_run.unwrap_or_else(RunId::new)
             }
@@ -376,6 +383,15 @@ impl Agent {
                 },
                 None,
             ),
+            // A loop's prompt is a host notice that starts a turn: recorded
+            // in the thread as the host's, never as the person's.
+            Entry::LoopPrompt(notice) => (
+                Event::Notice {
+                    notice,
+                    start_turn: true,
+                },
+                None,
+            ),
             // A continuation asks the machine to produce the conversation's
             // next turn; it adds no message of its own.
             Entry::Continue => (
@@ -402,6 +418,9 @@ impl Agent {
         if self.engine.parks_approvals() {
             builder = builder.with_parked_approvals();
         }
+        if let Some(desk) = &self.desk {
+            builder = builder.with_loop_runner(Arc::new(drive::DeskRunner(Arc::clone(desk))));
+        }
         if let Some(snapshot) = self.state.kernel.clone() {
             builder = builder.with_kernel_snapshot(snapshot);
         }
@@ -420,6 +439,7 @@ impl Agent {
         answer_gates(bundle.channels, run_id, human);
 
         let mut observations = bundle.handle.subscribe_observations();
+        let mut tool_calls = 0_u64;
         // The history as seeded, so the store can be checked for this turn's
         // messages once it ends (see `take_history`).
         let seeded = self.state.history.len();
@@ -544,7 +564,10 @@ impl Agent {
                                 reply.push_str(text);
                                 closing_text.clone_from(text);
                             }
-                            SessionEvent::ToolCallStarted(_) => closing_text.clear(),
+                            SessionEvent::ToolCallStarted(_) => {
+                                closing_text.clear();
+                                tool_calls += 1;
+                            }
                             SessionEvent::Aborted { partial_text } => reply.push_str(partial_text),
                             SessionEvent::Error(message) => {
                                 failure.get_or_insert_with(|| message.clone());
@@ -706,6 +729,7 @@ impl Agent {
             usage,
             question: question.filter(|_| waiting),
             approval: approval.filter(|_| waiting),
+            tool_calls,
         })
     }
 

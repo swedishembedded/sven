@@ -47,6 +47,13 @@ const LOOP_PERSON_ACTIONS: &[&str] = &[
 /// What `control` may be asked to do by the model itself: stop itself.
 const LOOP_CONTROL_OWN: &[&str] = &["pause"];
 
+/// What `update_goal` is answered with in a turn that a loop prompt started:
+/// the loop drives the thread, and its verdict is the `report` call
+/// (SL-SPEC-014 DON-8).
+pub const LOOP_GOAL_REFUSAL: &str = "not applied: a loop drives this conversation, so there is no \
+                                     goal report; call `loop` with action `report`, status \
+                                     `done` or `blocked`";
+
 /// What a refused person-only call is answered with.
 pub const REFUSAL: &str = "not applied: only the person can change this, and this turn was \
                            started by a notice, not by the person";
@@ -90,6 +97,7 @@ pub fn refusal(origin: TurnOrigin, tool: &str, args: &serde_json::Value) -> Opti
     match origin {
         TurnOrigin::Person => None,
         TurnOrigin::Notice => PERSON_ONLY_TOOLS.contains(&tool).then_some(REFUSAL),
+        TurnOrigin::Loop if tool == sven_vocab::goal::UPDATE_GOAL_TOOL => Some(LOOP_GOAL_REFUSAL),
         TurnOrigin::Loop => {
             let person_only = PERSON_ONLY_TOOLS.contains(&tool)
                 || (tool == LOOP_TOOL && loop_call_is_the_persons(args));
@@ -204,6 +212,27 @@ mod tests {
             );
         }
         assert_eq!(refusal(TurnOrigin::Loop, "read_file", &json!({})), None);
+    }
+
+    /// Spec DON-8: in a loop's turn `update_goal` answers that a loop drives
+    /// the thread and `report` is the call; in a person's turn it is as ever.
+    #[test]
+    fn update_goal_in_a_loop_turn_names_the_report_call() {
+        let why = refusal(
+            TurnOrigin::Loop,
+            "update_goal",
+            &json!({"status": "complete"}),
+        )
+        .expect("refused");
+        assert!(why.contains("loop") && why.contains("report"), "{why}");
+        assert_eq!(
+            refusal(
+                TurnOrigin::Person,
+                "update_goal",
+                &json!({"status": "complete"})
+            ),
+            None
+        );
     }
 
     /// The person's own turn, and a notice's turn, keep what they had: the

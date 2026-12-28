@@ -165,6 +165,7 @@ impl SessionActor {
         options.loop_runner = Some(Arc::new(super::loop_starts::ConversationLoops {
             session_id: self.id,
             starts: self.loops.starts.clone(),
+            desk: Arc::clone(&self.loops.desk),
         }));
         options.journal = self.journal().await;
         // Reports go to the server only when the person lets them

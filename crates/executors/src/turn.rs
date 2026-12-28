@@ -83,6 +83,7 @@ use tokio::sync::{mpsc, oneshot, Mutex as TokioMutex};
 mod compaction;
 mod conclude;
 mod context_view;
+mod conversation;
 mod cost_gate;
 
 pub use cost_gate::CostPolicy;
@@ -193,6 +194,9 @@ pub struct TurnExecutor {
     /// Told each request's usage before the request completes, and asked
     /// before the next is sent; see [`UsageGate`].
     usage_gate: Option<Arc<dyn UsageGate>>,
+    /// Takes the turns a harness run's `conversation` steps ask for: the
+    /// conversation the run was started in owns them.
+    conversation_turns: Option<Arc<dyn crate::ConversationTurns>>,
 }
 
 impl TurnExecutor {
@@ -263,6 +267,11 @@ impl EffectExecutor for TurnExecutor {
             }
         };
 
+        if req.thread == sven_vocab::loop_calls::CONVERSATION_THREAD {
+            self.conversation_turn(&req, sink).await;
+            self.end_turn(obs);
+            return;
+        }
         let building = self.trace.open(Stage::PromptBuild);
         let thread_id = req.thread.clone();
         // A turn a harness asked for is judged by the harness: an empty reply
@@ -374,7 +383,7 @@ impl EffectExecutor for TurnExecutor {
         let expandable = context_view::offers_expansion(&planned.offered);
         let mut view = planned.view;
         let withheld_tools = planned.offered.withheld;
-        let tool_schemas = to_model_schemas(planned.offered.schemas);
+        let mut tool_schemas = to_model_schemas(planned.offered.schemas);
         self.offer_fork_tools(model.as_ref(), &tool_schemas);
         self.record_offered_tools(&thread_id, &tool_schemas);
         if !planned.activate.is_empty() {
@@ -509,7 +518,7 @@ impl EffectExecutor for TurnExecutor {
         }
 
         // Build optional structured-output constraint.
-        let response_format = if req.schema.is_null() {
+        let mut response_format = if req.schema.is_null() {
             None
         } else {
             Some(ResponseFormat::JsonSchema {
@@ -523,6 +532,12 @@ impl EffectExecutor for TurnExecutor {
                 strict: false,
             })
         };
+
+        // What the served model holds a request to: strict tool schemas and
+        // the level of its structured output (CON-3), settled in one place.
+        model
+            .model_facts()
+            .apply_parts(&mut tool_schemas, &mut response_format);
 
         // Forward stream_turn's progress events onward while the stream runs.
         let (tx, mut rx) = mpsc::channel::<UiEvent>(256);
