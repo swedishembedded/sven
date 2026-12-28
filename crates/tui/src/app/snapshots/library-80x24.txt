@@ -1,4 +1,4 @@
-  <Enter> open · / search · f filter · h here · <Space> mark · r rename · l labe
+   openrouter/openrouter/auto│ agent │ 0%        C-w w next pane · <Enter> open
  Chat  [4 msgs] ───────────────────────│ library · 1 of 1 (all) ━━━━━━━━━━━━━━━━
 ───────────────────────────────────────│▶  Harbour se  active     2026-12-25 10:
                                        │

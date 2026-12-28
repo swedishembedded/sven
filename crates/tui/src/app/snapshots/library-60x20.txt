@@ -1,4 +1,4 @@
-  <Enter> open · / search · f filter · h here · <Space> mark
+   auto│ agent               C-w w next pane · <Enter> open
  Chat  [4 msgs] ────────────────────────────────────────────
 
 which files are here?

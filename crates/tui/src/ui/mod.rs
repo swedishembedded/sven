@@ -28,6 +28,7 @@ pub(crate) mod queue_panel;
 pub(crate) mod search_bar;
 pub(crate) mod session_picker;
 pub(crate) mod status_bar;
+pub(crate) mod status_fit;
 pub(crate) mod toast;
 pub(crate) mod welcome;
 pub(crate) mod which_key;

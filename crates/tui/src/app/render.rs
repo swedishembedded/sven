@@ -62,6 +62,17 @@ impl App {
         let status_model_name: &str = &self.session.model_display;
         let summary = self.status_summary();
         let hint = self.status_hint();
+        // With two panes or more, the key to the next one (STA-6).
+        let window_hint = (self.tab.len() > 1)
+            .then(|| {
+                self.keymap
+                    .keys_for(
+                        crate::keymap::Scope::Global,
+                        &crate::keys::Action::FocusNextPane,
+                    )
+                    .map(|k| format!("{k} next pane"))
+            })
+            .flatten();
 
         frame.render_widget(
             StatusBar {
@@ -82,6 +93,7 @@ impl App {
                 streaming_tokens: self.agent.streaming_tokens,
                 summary: summary.as_deref(),
                 hint: &hint,
+                window_hint: window_hint.as_deref(),
                 record: self.record.as_deref(),
             },
             layout.status_bar,

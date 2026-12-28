@@ -1,4 +1,4 @@
- ⬡ sven │   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%  Waiting for your an  <Enter> go to it · <Esc> close
+   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%  Waiting for your answer    C-w w next pane · <Enter> go to it
  Chat  [4 msgs] ────────────────────────────────────────────│ attention · 1 needs you ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ────────────────────────────────────────────────────────────│> New chat  1 waiting         New chat
                                                             │    question  needs you

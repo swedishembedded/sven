@@ -1,4 +1,4 @@
- ⬡ sven │   openrouter/openrouter/auto│ agent │ ctx [░░  n next hunk · c comment · r reviewed · e editor · <Esc> close
+   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%         C-w w next pane · n next hunk · c comment · r reviewed
  Chat  [4 msgs] ────────────────────────────────────────────│ changes · 1 file ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ────────────────────────────────────────────────────────────│>   src/main.rs +1 -1    @@ -1,2 +1,2 @@
                                                             │                          fn main() {

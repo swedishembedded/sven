@@ -1,4 +1,4 @@
- ⬡   <Enter> open · / search · f filter · h here · <Space> mark · r rename · l label · y fork · d delete · <Esc> close
+   openrouter/openrouter/auto│ agent │ ctx [░░░░░░░░] 0%  C-w w next pane · <Enter> open · / search · f filter · h here
  Chat  [4 msgs] ────────────────────────────────────────────│ library · 1 of 1 (all) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ────────────────────────────────────────────────────────────│▶  Harbour sensor batte  active     2026-12-25 10:00  harbo
                                                             │

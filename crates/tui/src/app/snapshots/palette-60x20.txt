@@ -1,4 +1,4 @@
- ⬡┌ Commands ────────────────────────────────────────────┐
+  ┌ Commands ────────────────────────────────────────────┐d
  C│>                                                     │──
 ──│▶ focus the pane above                           C-w k│──
   │  focus the pane below                           C-w j│

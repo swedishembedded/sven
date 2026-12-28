@@ -1,4 +1,4 @@
-  n next hunk · c comment · r reviewed · e editor · <Esc> cl
+   auto│ agent                C-w w next pane · n next hunk
  Chat  [4 msgs] ────────────────────────────────────────────
 
 which files are here?

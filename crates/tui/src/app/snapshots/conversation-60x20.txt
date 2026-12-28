@@ -1,4 +1,4 @@
- ⬡ sven │   openrou  <Enter> send · / commands · <F1> keys
+   openrouter/openrouter/auto│ agent │ 0%      <Enter> send
  Chat  [4 msgs] ────────────────────────────────────────────
 ────────────────────────────────────────────────────────────
 

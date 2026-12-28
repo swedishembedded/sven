@@ -95,6 +95,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   move focus; `PgUp` and `PgDn` scroll the conversation from the chat's parts, not from every view. The names
   `resize_input_grow` and `resize_input_shrink` in `tui.keys` still work.
 
+- The status line is segments that never overlap (SL-SPEC-012 STA-3 to STA-7): what waits for you always keeps its
+  room, the key hints give way first, then the figures, the context bar and the model's provider; with two panes or
+  more it names the key to the next pane. The hint no longer covers the end of the conversation's summary.
+
 ### Fixed
 
 - `@swedishembedded/sven-loop`: the graph draws a step that runs a command. It was left out, so a loop of such steps showed

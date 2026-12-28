@@ -1,4 +1,4 @@
- ⬡ sven │   openrouter/openrouter/aut  s steer · x stop · g goal · <Esc> close
+   openrouter/openrouter/auto│ agent │ 0%             C-w w next pane · s steer
  Chat  [4 msgs] ────────────────────────│ work ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ────────────────────────────────────────│No loop run or agent     discuss: type
                                         │in this              it in the input

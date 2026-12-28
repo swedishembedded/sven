@@ -45,8 +45,10 @@ pub struct StatusBar<'a> {
     /// The conversation's summary, when it says more than the spinner
     /// (SL-SPEC-004 TUI-7).
     pub summary: Option<&'a str>,
-    /// The keys of the pane in focus, from the key map.
+    /// The keys of the pane in focus, from the key map, joined by ` · `.
     pub hint: &'a str,
+    /// The key to the next pane, when the tab has more than one (STA-6).
+    pub window_hint: Option<&'a str>,
     /// Whether the session is recorded on the server or kept on this
     /// machine (SL-SPEC-004 SEC-2, SEC-3), shown from the start; none for a
     /// surface that does not say.
@@ -154,46 +156,134 @@ impl Widget for StatusBar<'_> {
             None => Span::raw(""),
         };
 
-        let left_spans = vec![
-            brand,
-            record_span,
-            Span::styled(separator, Style::default().fg(BORDER_DIM)),
-            Span::styled(
-                format!(" {busy_indicator} "),
-                Style::default().fg(if self.agent_busy {
-                    BAR_THINKING
-                } else {
-                    TEXT_DIM
-                }),
-            ),
-            Span::styled(self.model_name.to_string(), Style::default().fg(BAR_AGENT)),
-            Span::styled(separator, Style::default().fg(BORDER_DIM)),
-            Span::styled(format!(" {mode_str} "), mode_style(self.mode)),
-            Span::styled(separator, Style::default().fg(BORDER_DIM)),
-            Span::styled(" ctx ", Style::default().fg(TEXT_DIM)),
-            Span::styled(ctx_bar_str.to_string(), ctx_style(self.context_pct)),
-            Span::styled(ctx_pct_str, ctx_style(self.context_pct)),
-            token_span,
-            if self.summary.is_some() {
-                Span::raw("")
+        // ── The segments, by class (SL-SPEC-012 STA-4) ────────────────────
+        use super::status_fit::{fit, place, Segment, Side};
+        let dim = |text: String| Span::styled(text, Style::default().fg(TEXT_DIM));
+        let rule = || Span::styled(separator, Style::default().fg(BORDER_DIM));
+        let busy = Span::styled(
+            format!(" {busy_indicator} "),
+            Style::default().fg(if self.agent_busy {
+                BAR_THINKING
             } else {
-                tool_span
+                TEXT_DIM
+            }),
+        );
+        let model = self.model_name.to_string();
+        let short_model = model.rsplit('/').next().unwrap_or(&model).to_string();
+        let mut segments = vec![
+            Segment {
+                class: 8,
+                side: Side::Left,
+                full: vec![brand.clone(), record_span],
+                short: None,
+                ruled: false,
             },
-            summary_span,
+            Segment {
+                class: 2,
+                side: Side::Left,
+                full: vec![busy],
+                short: None,
+                ruled: true,
+            },
+            Segment {
+                class: 5,
+                side: Side::Left,
+                full: vec![Span::styled(model, Style::default().fg(BAR_AGENT))],
+                short: Some(vec![Span::styled(
+                    short_model,
+                    Style::default().fg(BAR_AGENT),
+                )]),
+                ruled: false,
+            },
+            Segment {
+                class: 2,
+                side: Side::Left,
+                full: vec![Span::styled(format!(" {mode_str} "), mode_style(self.mode))],
+                short: None,
+                ruled: true,
+            },
+            Segment {
+                class: 6,
+                side: Side::Left,
+                full: vec![
+                    dim(" ctx ".into()),
+                    Span::styled(ctx_bar_str.to_string(), ctx_style(self.context_pct)),
+                    Span::styled(ctx_pct_str.clone(), ctx_style(self.context_pct)),
+                ],
+                short: Some(vec![Span::styled(ctx_pct_str, ctx_style(self.context_pct))]),
+                ruled: true,
+            },
+            Segment {
+                class: 8,
+                side: Side::Left,
+                full: vec![token_span],
+                short: None,
+                ruled: false,
+            },
         ];
+        if self.summary.is_none() {
+            segments.push(Segment {
+                class: 2,
+                side: Side::Left,
+                full: vec![tool_span],
+                short: None,
+                ruled: false,
+            });
+        }
+        segments.push(Segment {
+            class: 1,
+            side: Side::Left,
+            full: vec![summary_span],
+            short: None,
+            ruled: false,
+        });
+        // The keys: the next pane's first when the tab has more than one
+        // (STA-6), then the view's first, then the rest (STA-1).
+        let mut keys = hint.split(" · ").filter(|k| !k.is_empty());
+        if let Some(window) = self.window_hint {
+            segments.push(Segment {
+                class: 3,
+                side: Side::Right,
+                full: vec![dim(format!("{window} · "))],
+                short: None,
+                ruled: false,
+            });
+        }
+        if let Some(first) = keys.next() {
+            let key_only = first.split(' ').next().unwrap_or(first).to_string();
+            segments.push(Segment {
+                class: 4,
+                side: Side::Right,
+                full: vec![dim(first.to_string())],
+                short: Some(vec![dim(key_only)]),
+                ruled: false,
+            });
+        }
+        for key in keys {
+            segments.push(Segment {
+                class: 7,
+                side: Side::Right,
+                full: vec![dim(format!(" · {key}"))],
+                short: None,
+                ruled: false,
+            });
+        }
+        let columns = usize::from(area.width);
+        let forms = fit(columns.saturating_sub(1), &segments);
+        let (left, right) = place(
+            columns.saturating_sub(1),
+            &segments,
+            &forms,
+            &rule(),
+            self.ascii,
+        );
 
-        let right_spans = vec![Span::styled(
-            format!("  {hint}  "),
-            Style::default().fg(TEXT_DIM),
-        )];
-
-        // Render left-aligned left section.
-        Paragraph::new(Line::from(left_spans))
+        Paragraph::new(Line::from(left))
             .style(Style::default().bg(BG_ELEVATED))
             .render(area, buf);
-
-        // Render right-aligned right section on top.
-        Paragraph::new(Line::from(right_spans))
+        let mut right = right;
+        right.push(Span::raw(" "));
+        Paragraph::new(Line::from(right))
             .style(Style::default().bg(BG_ELEVATED))
             .alignment(Alignment::Right)
             .render(area, buf);
@@ -205,6 +295,15 @@ mod tests {
     use super::*;
 
     fn rendered(record: Option<&str>) -> String {
+        rendered_with(record, None, "", None)
+    }
+
+    fn rendered_with(
+        record: Option<&str>,
+        summary: Option<&str>,
+        hint: &str,
+        window_hint: Option<&str>,
+    ) -> String {
         let bar = StatusBar {
             model_name: "m",
             mode: AgentMode::Agent,
@@ -219,8 +318,9 @@ mod tests {
             ascii: true,
             spinner_frame: 0,
             streaming_tokens: 0,
-            summary: None,
-            hint: "",
+            summary,
+            hint,
+            window_hint,
             record,
         };
         let area = Rect::new(0, 0, 80, 1);
@@ -238,5 +338,27 @@ mod tests {
         assert!(rendered(Some("recorded")).contains("sven recorded"));
         assert!(rendered(Some("local")).contains("sven local"));
         assert!(!rendered(None).contains("recorded"));
+    }
+
+    /// SL-SPEC-012 STA-7, F-24: at 80 columns, with the work view's keys,
+    /// what waits for the person is shown whole and no part of the row is
+    /// drawn over another.
+    #[test]
+    fn what_waits_is_whole_and_the_keys_give_way() {
+        let row = rendered_with(
+            Some("recorded"),
+            Some("Waiting for your review"),
+            "s steer · x stop · g goal · <Esc> close",
+            Some("C-w w next pane"),
+        );
+        assert!(row.contains("Waiting for your review"), "{row}");
+        assert!(
+            row.contains("s steer") || row.contains("C-w w"),
+            "a key still shows: {row}"
+        );
+        assert!(
+            !row.contains("<Esc> close"),
+            "the last keys gave way: {row}"
+        );
     }
 }

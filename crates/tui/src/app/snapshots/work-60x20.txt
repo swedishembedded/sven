@@ -1,4 +1,4 @@
- ⬡ sven │   openr  s steer · x stop · g goal · <Esc> close
+   auto│ agent                    C-w w next pane · s steer
  Chat  [4 msgs] ──────────────│ work ━━━━━━━━━━━━━━━━━━━━━━━
 ──────────────────────────────│No loop run or agent     disc
                               │in this              uss:
