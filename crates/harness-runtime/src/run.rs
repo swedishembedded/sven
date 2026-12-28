@@ -34,6 +34,7 @@ use crate::error::HarnessRunError;
 pub(crate) mod agent_loop;
 pub(crate) mod approval;
 pub(crate) mod budget;
+pub(crate) mod conversation;
 pub(crate) mod goal;
 pub(crate) mod host_values;
 pub(crate) mod iteration;
@@ -41,6 +42,7 @@ pub(crate) mod iteration;
 use agent_loop::AgentLoop;
 use approval::HeldGate;
 use budget::Ceiling;
+pub use conversation::{BlockedStep, ConversationTurn};
 use host_values::RunValues;
 use iteration::IterationState;
 
@@ -533,6 +535,66 @@ pub enum TraceRecord {
         /// The task.
         task: String,
     },
+    /// A message step's verdict was taken (VRD-6): the model's `report` call,
+    /// or its answer to the verdict turn.
+    Verdict {
+        /// The step's task.
+        step: String,
+        /// The item of a loop the step ran for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<String>,
+        /// Which attempt of the step.
+        attempt: u64,
+        /// `call` or `turn`.
+        form: String,
+        /// The verdict.
+        verdict: sven_vocab::loop_calls::Verdict,
+    },
+    /// A field got a value from the model (FLD-13).
+    Filled {
+        /// The field.
+        name: String,
+        /// Who gave the value.
+        source: sven_vocab::loop_plan::ValueSource,
+        /// The model's one line of where it found it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        found_at: Option<String>,
+        /// The step that was running.
+        step: String,
+        /// The start of the value (at most 400 characters).
+        preview: String,
+    },
+    /// A step cannot go on without a person: the run rests (BLK-1).
+    Blocked {
+        /// The step.
+        step: String,
+        /// The authored task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<String>,
+        /// Why.
+        reason: String,
+    },
+    /// A person decided what a Blocked step does.
+    Unblocked {
+        /// The authored task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<String>,
+        /// `redo`, `done` or `skip`.
+        decision: sven_vocab::Resolution,
+        /// Who decided, when the host said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
+    /// The loop rested at a boundary because a person paused it.
+    Paused {
+        /// The step it rests at.
+        step: String,
+    },
+    /// A person resumed a paused loop.
+    Resumed {
+        /// The step it goes on at.
+        step: String,
+    },
     /// A person decided what an uncertain task did.
     UncertainResolved {
         /// The step the run waited at.
@@ -596,6 +658,19 @@ pub struct HarnessRunState {
     /// The goal of the agent step that runs, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<goal::StepGoalState>,
+    /// The turn of the conversation's agent a message step has in flight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conv: Option<ConversationTurn>,
+    /// The step the run rests at while a person decides (BLK-1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<BlockedStep>,
+    /// A person paused the loop: it rests at its next boundary (PLY-6).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pausing: bool,
+    /// How many times each task has started, by task and item: the attempt
+    /// a loop prompt names.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attempts: BTreeMap<String, u64>,
     /// What a person sent while the run worked, not yet read by a model:
     /// the next model turn of an agent step carries it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

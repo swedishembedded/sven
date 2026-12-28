@@ -13,7 +13,7 @@
 //! nothing at a trust boundary that `sdlc` or `verified-task` does not
 //! already have.
 //!
-//! The state hierarchy is **fixed** (twelve states, whatever the plan's
+//! The state hierarchy is **fixed** (fourteen states, whatever the plan's
 //! size): the current step id and every step result live in the durable
 //! [`RUN_STATE_FACT`] context fact, so adding a step to a harness adds data,
 //! not machine states, and a run snapshots and restores like any other

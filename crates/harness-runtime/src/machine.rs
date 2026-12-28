@@ -60,6 +60,7 @@ mod answer_repair;
 mod approval;
 mod checkpoint;
 mod command_gate;
+mod conversation;
 mod coverage;
 mod delegation;
 mod exec;
@@ -265,6 +266,7 @@ impl HarnessMachine {
             attachments: Vec::new(),
             delay_ms: (state.retry_delay_ms > 0).then_some(state.retry_delay_ms),
             machine_ends_turn: false,
+            loop_turn: None,
         };
         Effect::CallLlm {
             request: request.to_value(),
@@ -356,6 +358,12 @@ impl Machine for HarnessMachine {
             if name == goal::GOAL_CONTROL_SIGNAL && !state.is_terminal() {
                 return self.on_goal_control(payload, ctx);
             }
+            if name == sven_vocab::loop_calls::LOOP_TURN_SIGNAL && !state.is_terminal() {
+                return self.on_loop_turn_ended(payload, state, ctx);
+            }
+            if name == sven_vocab::loop_calls::LOOP_PAUSE_SIGNAL && !state.is_terminal() {
+                return self.on_loop_pause(state, ctx);
+            }
         }
         let reaction = match state {
             HarnessState::Root => Reaction::Ignored,
@@ -366,6 +374,8 @@ impl Machine for HarnessMachine {
             HarnessState::WaitingForVerifier => self.on_verifier(event, ctx),
             HarnessState::WaitingForChild => self.on_child(event, ctx),
             HarnessState::WaitingForPerson => self.on_person(event, ctx),
+            HarnessState::Blocked => self.on_blocked(event, ctx),
+            HarnessState::Paused => self.on_paused(event, ctx),
             HarnessState::Completed
             | HarnessState::Failed
             | HarnessState::Cancelled
@@ -409,6 +419,9 @@ impl HarnessMachine {
             continuation.seed(&mut state);
         }
         state.store(ctx);
+        if let Some(reaction) = self.fill_inputs_turn(&mut state, ctx) {
+            return reaction;
+        }
         Reaction::Transition {
             target: HarnessState::Advancing,
             effects: Vec::new(),
@@ -502,6 +515,11 @@ impl HarnessMachine {
                 }
                 let answer = Value::String(text.to_string());
                 self.complete_step(&mut run, &inflight.step, answer, ctx)
+            }
+            Event::LlmFailed { error } | Event::EffectFailed { error, .. }
+                if run.conv.is_some() =>
+            {
+                self.conversation_turn_failed(&mut run, error, ctx)
             }
             Event::LlmFailed { error } | Event::EffectFailed { error, .. } => {
                 if self.restarts_interrupted(error) {

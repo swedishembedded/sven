@@ -323,6 +323,66 @@ pub enum HarnessEvent {
         /// Who decided, when the host said.
         by: Option<String>,
     },
+    /// A message step's verdict was taken (SL-SPEC-014 VRD-6): the model's
+    /// `report` call or its answer to the verdict turn.
+    Verdict {
+        /// The step's task.
+        step: String,
+        /// The item of a loop it ran for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<String>,
+        /// Which attempt of the step.
+        attempt: u64,
+        /// `call` or `turn`.
+        form: String,
+        /// The verdict.
+        verdict: crate::loop_calls::Verdict,
+    },
+    /// A field got a value from the model (FLD-13).
+    Filled {
+        /// The field.
+        name: String,
+        /// Who gave the value.
+        source: crate::loop_plan::ValueSource,
+        /// The model's one line of where it found it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        found_at: Option<String>,
+        /// The step that was running.
+        step: String,
+        /// The start of the value (at most 400 characters).
+        preview: String,
+    },
+    /// A step cannot go on without a person: the run rests (BLK-1).
+    Blocked {
+        /// The step.
+        step: String,
+        /// The authored task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<String>,
+        /// Why, in one sentence.
+        reason: String,
+    },
+    /// A person decided what a Blocked step does.
+    Unblocked {
+        /// The authored task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<String>,
+        /// `redo`, `done` or `skip`.
+        decision: Resolution,
+        /// Who decided, when the host said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
+    /// The loop rested at a boundary because a person paused it.
+    Paused {
+        /// The step it rests at.
+        step: String,
+    },
+    /// A person resumed a paused loop.
+    Resumed {
+        /// The step it goes on at.
+        step: String,
+    },
     /// An event a later release adds: read, so the record it is in stays
     /// readable, and otherwise ignored.
     #[serde(other)]
@@ -677,6 +737,28 @@ impl std::fmt::Display for HarnessEvent {
                 verdict.as_str(),
                 by.as_deref().unwrap_or("a person")
             ),
+            Self::Verdict {
+                step,
+                form,
+                verdict,
+                ..
+            } => write!(f, "step `{step}`: {:?} by {form}", verdict.status),
+            Self::Filled { name, found_at, .. } => match found_at {
+                Some(at) => write!(f, "field `{name}` filled by the model (from {at})"),
+                None => write!(f, "field `{name}` filled by the model"),
+            },
+            Self::Blocked { step, reason, .. } => {
+                write!(f, "step `{step}` is blocked: {reason}")
+            }
+            Self::Unblocked { task, decision, by } => write!(
+                f,
+                "task `{}`: {} by {}",
+                task.as_deref().unwrap_or("-"),
+                decision.as_str(),
+                by.as_deref().unwrap_or("a person")
+            ),
+            Self::Paused { step } => write!(f, "paused at step `{step}`"),
+            Self::Resumed { step } => write!(f, "resumed at step `{step}`"),
             Self::Unknown => write!(f, "an event of a later release"),
         }
     }

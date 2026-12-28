@@ -34,3 +34,4 @@ mod harness_stop;
 mod harness_stop_gate;
 mod harness_trace;
 mod harness_vars;
+mod loop_conversation;

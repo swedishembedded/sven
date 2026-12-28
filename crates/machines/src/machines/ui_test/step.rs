@@ -145,6 +145,7 @@ pub fn compile_step_effect(step_text: &str, known_vars: &[String]) -> Effect {
             attachments: Vec::new(),
             delay_ms: None,
             machine_ends_turn: false,
+            loop_turn: None,
         }
         .to_value(),
     }

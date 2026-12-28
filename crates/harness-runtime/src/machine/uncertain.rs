@@ -105,6 +105,9 @@ impl HarnessMachine {
         ctx: &mut Context,
     ) -> Reaction<HarnessState> {
         let mut run = self.run_state(ctx);
+        if let Some(reaction) = self.resolve_blocked(&mut run, payload, ctx) {
+            return reaction;
+        }
         let Some(step) = run
             .inflight
             .as_ref()

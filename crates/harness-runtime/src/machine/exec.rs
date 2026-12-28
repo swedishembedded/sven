@@ -78,6 +78,9 @@ impl HarnessMachine {
         if let Some(task) = self.uncertain_task(run, &step_id) {
             return self.wait_on_uncertain(run, task, ctx);
         }
+        if run.pausing {
+            return self.rest_paused(run, ctx);
+        }
         if let Some(spent) = self.begin_step(run, &step, ctx) {
             return spent;
         }
@@ -149,6 +152,10 @@ impl HarnessMachine {
                     rationale: format!("predict step `{step_id}` asks the model"),
                 }
             }
+            PlanPrimitive::Agent {
+                context: Some(sven_harness_spec::StepContext::Conversation),
+                ..
+            } => self.begin_conversation_step(run, &step, ctx),
             PlanPrimitive::Agent {
                 ref prompt,
                 ref tools,
@@ -295,6 +302,9 @@ impl HarnessMachine {
                     .map(|m| run.resolve_template(m))
                     .unwrap_or_default();
                 let text = message.as_str().unwrap_or_default().to_string();
+                if self.is_conversation_driven() {
+                    return self.block_at_failure(run, &step_id, &text, ctx);
+                }
                 self.fail_now(run, &code, &text, ctx)
             }
             PlanPrimitive::Gate { .. } => self.run_gate(run, &step, ctx),

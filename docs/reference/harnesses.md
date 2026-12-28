@@ -871,7 +871,7 @@ the engine has; a host tool of the same name (a fixture) replaces them.
 
 ## Runtime
 
-`HarnessMachine` is one `Machine` with a fixed hierarchy of twelve states,
+`HarnessMachine` is one `Machine` with a fixed hierarchy of fourteen states,
 whatever the plan's size; the current step and every result live in a durable
 context fact, so a run snapshots and restores like any kernel machine.
 
@@ -884,6 +884,8 @@ context fact, so a run snapshots and restores like any kernel machine.
 | `WaitingForVerifier` | waiting for a verdict |
 | `WaitingForChild` | in a `delegate` |
 | `WaitingForPerson` | at a person gate, waiting for the answer; nothing is in flight |
+| `Blocked` | a step of a run driven from a conversation cannot go on without a person; nothing is in flight and nothing is sent |
+| `Paused` | a person paused the loop and the turn in flight has ended |
 | `Completed`, `Failed`, `Cancelled` | terminal; further events are absorbed |
 
 (`Root` is the fixpoint superstate.) The machine only emits typed effects
@@ -923,6 +925,46 @@ reaches again is not delivered.
 input event, recorded and replayed like a steer. It settles the gate only
 while the run waits there; an answer for another gate, or one sent while the
 run does something else, changes nothing.
+
+### Conversation steps
+
+A message step with `context: conversation` does not ask a model itself. It
+emits one `CallLlm` effect on the thread `conversation`, whose request carries a
+`loop_turn` (the step's task, the item, the attempt, which prompt of the attempt
+and of what kind: `step`, `confirm`, `repair`, `fill`, `resume` or `continue`),
+and waits. The host that owns the conversation, the **turn executor**, writes
+the prompt into its thread as the loop's, lets its agent take the turn, and
+answers with the internal signal `harness.loop.turn`, whose payload says how the
+turn ended: the agent's last text, how it stopped, whether it called a tool, and
+the loop calls it made that sven accepted (a `report` with a valid verdict, a
+`fill` with a value the field's declaration admits). The machine decides
+everything from that and from its own checks, never from the text:
+
+* A step with checks is completed by them; a `blocked` report in any of its
+  turns blocks it at once.
+* A step without checks is decided by the verdict. A valid `report` call is the
+  verdict and no verdict turn follows. A working turn that ends without one is
+  followed by exactly one verdict turn (`confirm`), a constrained answer under
+  the schema of `Verdict::schema`; an answer that is not a valid verdict is asked
+  again at most two times, then the step is Blocked with "the model gave no
+  valid verdict". The goal policy decides what a valid verdict does: `done`
+  completes, one `blocked` blocks (`STEP_BLOCKED_AFTER` is 1), `continue` takes
+  another turn, three turns with no action block, and the turn budget (20)
+  blocks.
+* A required field still empty when its step ends earns one fill turn under a
+  schema made from the field's declaration; a field the model cannot find blocks
+  the step with "needs a value for <field>". A required input with no value
+  opens the run the same way.
+* In a run driven from a conversation, every `fail` step, a turn that fails for
+  a reason outside the step and the policy's stops rest the run in `Blocked`
+  with the reason and the evidence kept in the run state. Only the resolve
+  signal leaves it: `redo` runs the task again as a new attempt, `done` and
+  `skip` go on after it.
+* `harness.loop.pause` lets the turn or command in flight end and then rests the
+  run in `Paused`; `harness.loop.resume` (or the first message after a restart)
+  sends a `resume` prompt for a step that was in the middle of its turns, and
+  goes on at the next step otherwise. A host that restarts in a turn finds the
+  turn interrupted and sends the same resume prompt.
 
 ### MCP servers the launcher names
 

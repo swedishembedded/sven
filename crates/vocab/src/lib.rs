@@ -33,6 +33,7 @@ pub mod harness;
 pub mod intent;
 pub mod ledger;
 mod link;
+pub mod loop_calls;
 pub mod loop_plan;
 pub mod message;
 mod mode;

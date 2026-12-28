@@ -252,6 +252,7 @@ impl LoopState {
             attachments: Vec::new(),
             delay_ms: None,
             machine_ends_turn: self.machine_ends_turn,
+            loop_turn: None,
         };
         Effect::CallLlm {
             request: req.to_value(),
@@ -389,6 +390,7 @@ pub fn build_turn_effect(
         attachments: Vec::new(),
         delay_ms: None,
         machine_ends_turn: false,
+        loop_turn: None,
     };
     Effect::CallLlm {
         request: req.to_value(),

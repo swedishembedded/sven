@@ -165,6 +165,11 @@ pub struct TurnRequest {
     /// asks again after, or the next step of a standing goal.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub machine_ends_turn: bool,
+    /// On the conversation's own thread ([`crate::loop_calls::CONVERSATION_THREAD`]):
+    /// what prompt of what attempt of what step this turn is, so the host
+    /// that takes the turn writes the prompt into its thread as the loop's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_turn: Option<crate::loop_calls::LoopTurn>,
 }
 
 /// Sampling and thinking settings of one turn. Every field is optional; an
