@@ -61,6 +61,14 @@ pub(crate) enum Answer {
         generation: u64,
         answer: Result<crate::app::attach_service::ServiceChoices, String>,
     },
+    /// The places the server offers for a new conversation, and the one the
+    /// person named, if any (TUI-27).
+    Places {
+        wanted: Option<String>,
+        answer: Result<Vec<crate::app::service_conversations::ServicePlace>, String>,
+    },
+    /// The conversation the server made in the place chosen, or why not.
+    Started(Result<crate::app::service_conversations::ServiceConversation, String>),
     /// The prompts the tool servers offer now, for the slash menu. Sent by
     /// workers that [`Background`] does not count.
     McpPrompts(Vec<sven_mcp_client::McpPromptInfo>),
@@ -420,6 +428,8 @@ impl App {
                 generation,
                 read,
             } => self.conversation_read(id, generation, read.map(|read| *read)),
+            Answer::Places { wanted, answer } => self.places_listed(wanted, answer),
+            Answer::Started(started) => self.server_conversation_started(started),
             Answer::McpPrompts(_) => {}
             Answer::McpStatuses(statuses) => self.open_mcp_inspector(&statuses),
             Answer::NvimBuffer { why, content } => return self.nvim_buffer_read(why, content),

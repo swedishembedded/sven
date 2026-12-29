@@ -536,6 +536,47 @@ pub struct PersonConversationPage {
     pub next_cursor: Option<String>,
 }
 
+/// The endpoint, relative to `control_url`, that lists the places the person's
+/// own client can start a conversation in ([`PersonPlaces`]): their
+/// environments and the directories of their computers. `POST` of a
+/// [`NewPersonConversation`] to [`PERSON_CONVERSATIONS_ENDPOINT`] starts one
+/// there, with nothing said yet, and answers a [`ConversationSummary`]; a
+/// server without these answers `404`.
+pub const PERSON_ENVIRONMENTS_ENDPOINT: &str = "person/environments";
+
+/// One place a conversation can run in, as the server lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonPlace {
+    pub id: Uuid,
+    /// How the person reads it.
+    pub name: String,
+    /// `environment` (cloud) or `machine` (a directory on a computer); other
+    /// values are shown as they are.
+    pub kind: String,
+    /// Its host is connected now.
+    #[serde(default)]
+    pub online: bool,
+    /// A cloud environment's state (`running`, `suspended`, ...).
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+/// The places of the person, connected ones first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonPlaces {
+    #[serde(default)]
+    pub places: Vec<PersonPlace>,
+}
+
+/// A conversation the person's client starts in one of their places.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewPersonConversation {
+    /// The place ([`PersonPlace::id`]).
+    pub environment_id: Uuid,
+    #[serde(flatten)]
+    pub new: NewConversation,
+}
+
 /// The endpoint, relative to `control_url`, that lists and starts the
 /// conversations of the host's own environment.
 pub const CONVERSATIONS_ENDPOINT: &str = "conversations";

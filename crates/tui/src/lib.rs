@@ -38,7 +38,8 @@ pub use app::attach_service::{
 pub use app::elsewhere::FromElsewhere;
 pub use app::restore::WindowsStart;
 pub use app::service_conversations::{
-    ServiceConversation, ServiceConversations, SharedServiceConversations, SERVER_ORIGIN,
+    ServiceConversation, ServiceConversations, ServicePlace, SharedServiceConversations,
+    SERVER_ORIGIN,
 };
 pub use app::window_state::{WindowState, WindowStore};
 pub use app::{AgentTask, App, AppOptions, ModelDirective, QueuedMessage};

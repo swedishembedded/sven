@@ -93,6 +93,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - **interaction**: approvals, questions and goal changes are `approval`, `question` and `goal` parts of the answer
   where they happened. A decision or an answer updates the card that asked, by call id or question id, and a live
   question frame and its entry make one card. All additive.
+- **tui**, **remote**: `/new --on [place]` starts a conversation that every surface shows, in a place you choose
+  (SL-SPEC-004 TUI-27). `here` is this computer: a new session recorded on the server from its first entry. Any other
+  place is one the server lists for your account: the conversation is made there and the terminal attaches to it, as
+  to one opened from the library. `/new --on` alone lists the places. Signed out, it says to run `sven auth login`.
+  `RemoteClient::person_places` and `start_person_conversation` are the calls behind it; a server that does not
+  serve them answers 404 and the command says to update it.
 - **journal**, **interaction**, **remote**, **sdk**: a nested thread of a conversation is opened by a `thread_opened` entry
   (`what: agent | step`, `parent`, `opened_by`, and for a step `run`, `step`, `item`, `attempt`). A step with a context of
   its own (`agent`, `predict`, `delegate`) takes its turns on `step-<run>-<step>[-<item>]`; the interaction model lists

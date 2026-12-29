@@ -92,6 +92,12 @@ pub enum ImmediateAction {
     /// context is nearly full.
     Compact,
     NewConversation,
+    /// `/new --on [place]`: a new conversation that every surface shows,
+    /// started in `place` (`here`, or a place the server lists); with no
+    /// place, list them (SL-SPEC-004 TUI-27).
+    NewConversationOn {
+        place: Option<String>,
+    },
     /// `/resume`: open the full-screen session picker so the user can reload
     /// a saved conversation. Payload-free - the frontend lists sessions
     /// itself (`sven_session_store::list_all_sessions`), keeping this crate

@@ -32,8 +32,25 @@ pub struct ServiceConversation {
     pub archived: bool,
 }
 
-/// The server's conversations: listed, and attached to.
+/// A place a new conversation can run in, as the server lists it
+/// (SL-SPEC-004 TUI-27): one of the account's environments, or a directory on
+/// one of its computers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServicePlace {
+    pub id: String,
+    pub name: String,
+    /// What it is and whether it is connected, for the list the person reads.
+    pub detail: String,
+}
+
+/// The server's conversations: listed, started, and attached to.
 pub trait ServiceConversations: Send + Sync {
+    /// The places a conversation can be started in, connected ones first.
+    /// An error is a sentence for the person.
+    fn places(&self) -> BoxFuture<'static, Result<Vec<ServicePlace>, String>>;
+    /// Starts an empty conversation in place `place` ([`ServicePlace::id`]),
+    /// which every surface shows. An error is a sentence for the person.
+    fn start_in(&self, place: &str) -> BoxFuture<'static, Result<ServiceConversation, String>>;
     /// The account's conversations, latest activity first. An error is a
     /// sentence for the person.
     fn list(&self) -> BoxFuture<'static, Result<Vec<ServiceConversation>, String>>;

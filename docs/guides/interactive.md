@@ -507,6 +507,18 @@ on answers, as in the web app. The terminal keeps no file of it; it is
 renamed, labelled, forked and deleted in the web app. `sven rc attach --tui
 <id>` opens a conversation of the server the same way.
 
+Signed in, `/new --on` lists the places a new conversation can run in, and
+`/new --on <place>` starts one there that every surface shows. `here` is this
+computer: a new session that runs in the terminal and is recorded on the server
+from its first entry, as `/share` records one. Any other place is one the server
+lists (an environment of your account, or a directory on one of your
+computers; type its whole name, or a part that names only one): the
+conversation is made there and the terminal attaches to it as it does to one
+opened from the library. The server's answer arrives in the background, so the
+terminal keeps taking keys meanwhile. Signed out, the command says to run
+`sven auth login --server URL`; a server that does not offer places says to
+update it.
+
 A session the terminal records on the server (`sven rc share`, or a terminal
 signed in with recording on) takes messages from the web app and other
 surfaces too. A message written there waits in the terminal's input box, as
@@ -645,7 +657,7 @@ names and arguments, and `Shift+Tab` cycles backwards.
 
 | Command | Description |
 |---------|-------------|
-| `/new` | Start a new session. |
+| `/new` | Start a new session. `/new --on` lists the places a conversation that every surface shows can start in; `/new --on <place>` starts one there (signed in only; see below). |
 | `/resume` | Browse saved sessions and load one. |
 | `/attach` | Open the attachment picker, as `Ctrl+O` does. |
 | `/clear` | Clear the current session's chat history. The session stays open. |

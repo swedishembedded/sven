@@ -86,6 +86,9 @@ pub(crate) use startup::Startup;
 pub(crate) mod select_keys;
 #[cfg(test)]
 mod selection_tests;
+mod new_conversation;
+#[cfg(test)]
+mod new_conversation_tests;
 pub mod service_conversations;
 #[cfg(test)]
 mod service_conversations_tests;

@@ -171,6 +171,7 @@ impl App {
             }
             ImmediateAction::Compact => self.compact_conversation(),
             ImmediateAction::NewConversation => self.new_session(),
+            ImmediateAction::NewConversationOn { place } => self.new_conversation_on(place),
             ImmediateAction::RefreshSkills => {
                 // Re-apply MCP config diff so changed/added/removed servers
                 // are updated without disrupting unchanged connections.

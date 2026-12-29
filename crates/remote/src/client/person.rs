@@ -13,8 +13,9 @@
 //! answered.
 
 use sven_control::remote::{
-    person_journal_endpoint, person_payload_endpoint, JournalPage, PersonConversationPage,
-    PAYLOAD_LIMIT, PERSON_CONVERSATIONS_ENDPOINT,
+    person_journal_endpoint, person_payload_endpoint, ConversationSummary, JournalPage,
+    NewPersonConversation, PersonConversationPage, PersonPlaces, PAYLOAD_LIMIT,
+    PERSON_CONVERSATIONS_ENDPOINT, PERSON_ENVIRONMENTS_ENDPOINT,
 };
 use uuid::Uuid;
 
@@ -46,6 +47,62 @@ impl RemoteClient {
                 response,
                 Subject::Conversations,
                 "the list of the person's conversations",
+            )
+            .await);
+        }
+        Ok(response.json().await?)
+    }
+
+    /// The places the person can start a conversation in: their environments
+    /// and the directories of their computers.
+    ///
+    /// # Errors
+    ///
+    /// The key is refused or is not the person's own computer's, the server
+    /// does not serve this read, or it cannot be asked.
+    pub async fn person_places(&self) -> anyhow::Result<PersonPlaces> {
+        let response = self
+            .http
+            .get(self.url(PERSON_ENVIRONMENTS_ENDPOINT))
+            .bearer_auth(&self.token)
+            .timeout(REQUEST_TIMEOUT)
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            return Err(refusal_error(
+                response,
+                Subject::Conversations,
+                "the list of the person's places",
+            )
+            .await);
+        }
+        Ok(response.json().await?)
+    }
+
+    /// Starts a conversation of the person in one of their places, with
+    /// nothing said yet; for an `id` already started there, answers that one.
+    ///
+    /// # Errors
+    ///
+    /// The place is not the person's (the server's reason), the key is
+    /// refused, the server does not serve this, or it cannot be asked.
+    pub async fn start_person_conversation(
+        &self,
+        new: &NewPersonConversation,
+    ) -> anyhow::Result<ConversationSummary> {
+        let response = self
+            .http
+            .post(self.url(PERSON_CONVERSATIONS_ENDPOINT))
+            .bearer_auth(&self.token)
+            .timeout(REQUEST_TIMEOUT)
+            .json(new)
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            return Err(refusal_error(
+                response,
+                Subject::Conversations,
+                "starting the conversation",
             )
             .await);
         }
@@ -211,3 +268,7 @@ impl RemoteClient {
         }))
     }
 }
+
+#[cfg(test)]
+#[path = "person_places_tests.rs"]
+mod places_tests;

@@ -19,7 +19,7 @@ use futures::FutureExt as _;
 use sven_frontend::agent::AgentRequest;
 use sven_machines::AgentEvent;
 
-use crate::app::service_conversations::{ServiceConversation, ServiceConversations};
+use crate::app::service_conversations::{ServiceConversation, ServiceConversations, ServicePlace};
 use crate::app::{AgentTask, App};
 use crate::keys::Action;
 
@@ -45,6 +45,14 @@ impl ServiceConversations for StandIn {
 
     fn archive(&self, _id: &str, _archived: bool) -> BoxFuture<'static, Result<(), String>> {
         async { Ok(()) }.boxed()
+    }
+
+    fn places(&self) -> BoxFuture<'static, Result<Vec<ServicePlace>, String>> {
+        async { Err("this stand-in offers no places".to_string()) }.boxed()
+    }
+
+    fn start_in(&self, _place: &str) -> BoxFuture<'static, Result<ServiceConversation, String>> {
+        async { Err("this stand-in starts nothing".to_string()) }.boxed()
     }
 
     fn attach(&self, id: &str) -> Option<AgentTask> {
