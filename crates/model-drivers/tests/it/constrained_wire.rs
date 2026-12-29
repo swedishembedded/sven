@@ -40,7 +40,7 @@ fn request(parameters: Value) -> CompletionRequest {
         }],
         response_format: Some(ResponseFormat::JsonSchema {
             name: "verdict".into(),
-            schema: json!({"type": "object"}),
+            schema: strict_parameters(),
             strict: false,
         }),
         stream: true,

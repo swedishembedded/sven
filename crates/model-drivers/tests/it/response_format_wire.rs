@@ -34,7 +34,9 @@ async fn body_sent_by(provider: &str) -> Value {
             stream: true,
             response_format: Some(ResponseFormat::JsonSchema {
                 name: "route".into(),
-                schema: json!({"type": "object"}),
+                // In the strict subset, so a server that enforces a schema
+                // receives it (FIL-5 sends any other as a JSON object).
+                schema: json!({"type": "object", "properties": {}, "additionalProperties": false}),
                 strict: false,
             }),
             ..Default::default()

@@ -199,7 +199,9 @@ fn two_edits_from_one_revision_one_applies_and_the_other_is_refused_then_applies
     let accepted = apply_edits(&revision, &first, Some(&base)).expect("the first edit applies");
     let current = bundle(&accepted.document);
 
-    let Err(EditRefusal::Stale { current: named }) = apply_edits(&revision, &second, Some(&base))
+    // The second editor sends its edit, made on the older revision, to the
+    // store, which now holds the first editor's revision.
+    let Err(EditRefusal::Stale { current: named }) = apply_edits(&current, &second, Some(&base))
     else {
         panic!("the second edit, made on the older revision, must be refused as stale");
     };
