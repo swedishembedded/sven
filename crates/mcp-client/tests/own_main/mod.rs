@@ -15,6 +15,9 @@
 //! - otherwise the cases whose name contains the filter run, or with
 //!   `--exact` only the case it names; without a filter, every case.
 
+/// One case of a suite, not yet started.
+pub type Case = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
 /// What the runner asked for.
 pub enum Asked {
     /// The cases' names; `ignored`: only those of the ignored cases.
@@ -76,5 +79,37 @@ pub fn selected(name: &str, filter: Option<&str>, exact: bool) -> bool {
         None => true,
         Some(filter) if exact => name == filter,
         Some(filter) => name.contains(filter),
+    }
+}
+
+/// Runs the selected `cases` one after another on `runtime`, each in a task
+/// of its own so a panic fails that case only, reports each as libtest does,
+/// and exits non-zero when one failed.
+pub fn run(
+    runtime: &tokio::runtime::Runtime,
+    cases: Vec<(&str, Case)>,
+    filter: Option<&str>,
+    exact: bool,
+) {
+    let (mut passed, mut failed) = (0, 0);
+    for (name, case) in cases {
+        if !selected(name, filter, exact) {
+            continue;
+        }
+        match runtime.block_on(async { tokio::spawn(case).await }) {
+            Ok(()) => {
+                passed += 1;
+                println!("test {name} ... ok");
+            }
+            Err(e) => {
+                failed += 1;
+                println!("test {name} ... FAILED: {e}");
+            }
+        }
+    }
+    let verdict = if failed == 0 { "ok" } else { "FAILED" };
+    println!("\ntest result: {verdict}. {passed} passed; {failed} failed");
+    if failed > 0 {
+        std::process::exit(1);
     }
 }

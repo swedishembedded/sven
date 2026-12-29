@@ -145,6 +145,30 @@ async fn check(name: &str, transport: McpTransport) {
 /// as events.
 const CASES: [&str; 3] = ["stdio", "http_one_body", "http_events"];
 
+/// The case `name` of [`CASES`].
+fn case(name: &'static str) -> own_main::Case {
+    Box::pin(async move {
+        if name == "stdio" {
+            let stdio = McpTransport::Stdio {
+                command: std::env::current_exe().unwrap().display().to_string(),
+                args: vec![SERVE.into()],
+            };
+            return check("stdio", stdio).await;
+        }
+        let events = name == "http_events";
+        let (_server, transport) = serve_http(events);
+        check(
+            if events {
+                "http, events"
+            } else {
+                "http, one body"
+            },
+            transport,
+        )
+        .await;
+    })
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == SERVE) {
@@ -158,37 +182,6 @@ fn main() {
         .enable_all()
         .build()
         .unwrap();
-    let mut passed = 0;
-    for case in CASES {
-        if !own_main::selected(case, filter.as_deref(), exact) {
-            continue;
-        }
-        runtime.block_on(async {
-            match case {
-                "stdio" => {
-                    let stdio = McpTransport::Stdio {
-                        command: std::env::current_exe().unwrap().display().to_string(),
-                        args: vec![SERVE.into()],
-                    };
-                    check("stdio", stdio).await;
-                }
-                http => {
-                    let events = http == "http_events";
-                    let (_server, transport) = serve_http(events);
-                    check(
-                        if events {
-                            "http, events"
-                        } else {
-                            "http, one body"
-                        },
-                        transport,
-                    )
-                    .await;
-                }
-            }
-        });
-        println!("test {case} ... ok");
-        passed += 1;
-    }
-    println!("\ntest result: ok. {passed} passed; 0 failed");
+    let cases = CASES.into_iter().map(|name| (name, case(name))).collect();
+    own_main::run(&runtime, cases, filter.as_deref(), exact);
 }

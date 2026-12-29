@@ -956,12 +956,9 @@ async fn a_list_that_did_not_change_is_not_announced() {
 
 // ── The runner ──────────────────────────────────────────────────────────────
 
-/// One case of the suite, not yet started.
-type Case = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
-
 macro_rules! cases {
     ($($case:ident),* $(,)?) => {
-        vec![$((stringify!($case), Box::pin($case()) as Case)),*]
+        vec![$((stringify!($case), Box::pin($case()) as own_main::Case)),*]
     };
 }
 
@@ -986,36 +983,12 @@ fn main() {
         }
         own_main::Asked::Run { filter, exact } => (filter, exact),
     };
-    let (mut passed, mut failed) = (0, 0);
     let all = runtime.block_on(async { all_cases() });
-    for (name, case) in all {
-        if !own_main::selected(name, filter.as_deref(), exact) {
-            continue;
-        }
-        let outcome = runtime.block_on(async { tokio::spawn(case).await });
-        match outcome {
-            Ok(()) => {
-                passed += 1;
-                println!("test {name} ... ok");
-            }
-            Err(e) => {
-                failed += 1;
-                println!("test {name} ... FAILED: {e}");
-            }
-        }
-    }
-    println!(
-        "\ntest result: {}. {} passed; {failed} failed",
-        if failed == 0 { "ok" } else { "FAILED" },
-        passed
-    );
-    if failed > 0 {
-        std::process::exit(1);
-    }
+    own_main::run(&runtime, all, filter.as_deref(), exact);
 }
 
 /// Every case, by its name; nothing runs until a case is awaited.
-fn all_cases() -> Vec<(&'static str, Case)> {
+fn all_cases() -> Vec<(&'static str, own_main::Case)> {
     cases![
         a_legacy_stdio_server_is_started_again_with_initialize_and_paged_to_the_end,
         concurrent_calls_on_one_stdio_server_run_side_by_side,
