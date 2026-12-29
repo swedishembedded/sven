@@ -111,11 +111,12 @@ impl ConversationTurns for AgentTurns {
         if !request.schema.is_null() {
             notice = notice.asking(&request.schema_name, request.schema.clone());
         }
-        self.desk.begin_turn();
-        let outcome = self
-            .agent
-            .lock()
-            .await
+        // The agent lock is held until the desk's turn has ended, so a
+        // person's turn queued behind this one is never taken for a loop
+        // turn; the guard ends the turn on every exit path.
+        let mut agent = self.agent.lock().await;
+        let turn = self.desk.turn();
+        let outcome = agent
             .loop_turn(notice, RunOptions::default())
             .await
             .map_err(|e| e.to_string())?;
@@ -125,11 +126,13 @@ impl ConversationTurns for AgentTurns {
             RunConclusion::BudgetExhausted => "output_truncated",
             other => return Err(format!("the turn ended {other:?}")),
         };
+        let calls = turn.finish();
+        drop(agent);
         Ok(TurnEnd {
             text: outcome.reply,
             stop: stop.to_string(),
             acted: outcome.tool_calls > 0,
-            calls: self.desk.end_turn(),
+            calls,
         })
     }
 }

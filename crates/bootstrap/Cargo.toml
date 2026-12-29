@@ -60,6 +60,8 @@ tokio        = { workspace = true }
 uuid         = { workspace = true }
 tokio-util   = { version = "0.7", features = ["compat"] }
 tracing      = { workspace = true }
+# A built-in loop package is laid out in a unique private directory to read.
+tempfile     = { workspace = true }
 agent-client-protocol = { version = "0.10.4", features = ["unstable_session_usage"] }
 
 [features]
@@ -107,7 +109,6 @@ tokio = { workspace = true, features = ["test-util"] }
 # The sven service's model list and invocations, faked, for OCR models a
 # session of the service reaches.
 sven-tools-media = { path = "../tools-media", features = ["fake-server"] }
-tempfile = { workspace = true }
 sven-model-mock = { path = "../model-mock" }
 sven-test-support = { path = "../test-support" }
 # tests/memory_import.rs writes a database in the previous store's format and

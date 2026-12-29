@@ -105,6 +105,15 @@ impl LoopDesk {
         }
     }
 
+    /// A turn of the loop begins and ends with the returned guard: dropping
+    /// it, on any exit path, ends the turn and discards what it kept, so a
+    /// turn that failed or was cancelled never leaves the desk in a turn.
+    #[must_use]
+    pub fn turn(&self) -> TurnGuard<'_> {
+        self.begin_turn();
+        TurnGuard(self)
+    }
+
     /// The turn ended: the calls it made that were accepted, in order.
     #[must_use]
     pub fn end_turn(&self) -> Vec<LoopCall> {
@@ -155,10 +164,11 @@ impl LoopDesk {
         Ok(format!("ok: reported {word}"))
     }
 
-    /// Whether a turn that a loop prompt started is in flight: a call now is
-    /// made in a turn with no authority of a person (SL-SPEC-014 AUT-1).
+    /// Whether a turn that a loop prompt started is in flight. This says
+    /// where a `fill` can be kept; it is not who is calling: authority is the
+    /// machine's fact about the call's turn (SL-SPEC-014 AUT-1), never this.
     #[must_use]
-    pub fn in_loop_turn(&self) -> bool {
+    pub fn in_turn(&self) -> bool {
         self.lock().as_ref().is_some_and(|open| open.in_turn)
     }
 
@@ -171,10 +181,34 @@ impl LoopDesk {
     pub fn fill(&self, args: &Value) -> Result<String, String> {
         let mut guard = self.lock();
         let open = guard.as_mut().ok_or_else(no_loop)?;
+        if !open.in_turn {
+            return Err(
+                "no loop prompt is open in this turn, so the value cannot be kept for a step"
+                    .into(),
+            );
+        }
         let fill = check_fill(&open.fields, args)?;
         let name = fill.name.clone();
         open.calls.push(LoopCall::Fill { fill });
         Ok(format!("ok: `{name}` is filled"))
+    }
+}
+
+/// A turn in flight at a desk; see [`LoopDesk::turn`].
+#[derive(Debug)]
+pub struct TurnGuard<'a>(&'a LoopDesk);
+
+impl TurnGuard<'_> {
+    /// Ends the turn and returns the calls it made that were accepted.
+    #[must_use]
+    pub fn finish(self) -> Vec<LoopCall> {
+        self.0.end_turn()
+    }
+}
+
+impl Drop for TurnGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.end_turn();
     }
 }
 
@@ -214,10 +248,9 @@ fn check_fill(fields: &Fields, args: &Value) -> Result<Fill, String> {
     Ok(Fill {
         name: name.to_string(),
         value,
-        source: match args.get("source").and_then(Value::as_str) {
-            Some("command") => ValueSource::Command,
-            _ => ValueSource::Model,
-        },
+        // The model's call is the model's word: it can never label its fill
+        // as a command's or a person's, whatever `source` it sends.
+        source: ValueSource::Model,
         found_at,
     })
 }
@@ -306,16 +339,49 @@ workflow:
         assert_eq!(desk.end_turn().len(), 2);
     }
 
+    /// Spec FLD-7: a value the model gives is the model's, whatever `source`
+    /// it claims; and a fill outside a turn is refused, not kept for none.
+    #[test]
+    fn a_models_fill_is_always_the_models_and_needs_a_turn() {
+        let desk = LoopDesk::new();
+        desk.open(&plan());
+        let call = json!({"name": "topic", "value": "x", "source": "command"});
+        assert!(desk.fill(&call).is_err(), "no turn is in flight");
+        desk.begin_turn();
+        desk.fill(&call).unwrap();
+        let Some(LoopCall::Fill { fill }) = desk.end_turn().pop() else {
+            panic!("a fill was kept");
+        };
+        assert_eq!(fill.source, ValueSource::Model);
+        let prefill = fill_for_plan(&plan(), &call).unwrap();
+        assert_eq!(prefill.source, ValueSource::Model);
+    }
+
     #[test]
     fn the_desk_knows_whether_a_loop_prompt_started_the_turn() {
         let desk = LoopDesk::new();
-        assert!(!desk.in_loop_turn());
+        assert!(!desk.in_turn());
         desk.open(&plan());
-        assert!(!desk.in_loop_turn());
+        assert!(!desk.in_turn());
         desk.begin_turn();
-        assert!(desk.in_loop_turn());
+        assert!(desk.in_turn());
         let _ = desk.end_turn();
-        assert!(!desk.in_loop_turn());
+        assert!(!desk.in_turn());
+    }
+
+    #[test]
+    fn a_turn_guard_ends_the_turn_on_every_exit() {
+        let desk = LoopDesk::new();
+        desk.open(&plan());
+        {
+            let _turn = desk.turn();
+            assert!(desk.in_turn());
+        }
+        assert!(!desk.in_turn(), "dropped without finishing");
+        let turn = desk.turn();
+        desk.fill(&json!({"name": "topic", "value": "x"})).unwrap();
+        assert_eq!(turn.finish().len(), 1);
+        assert!(!desk.in_turn());
     }
 
     #[test]

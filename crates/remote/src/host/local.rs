@@ -264,7 +264,11 @@ impl LocalSeat {
         self.loops.turn = self.loops.turn_next.take();
         self.loops.desk.begin_turn();
         self.working = true;
-        let _ = self.notices.send(LoopCall::Prompt(notice));
+        if self.notices.send(LoopCall::Prompt(notice)).is_err() {
+            self.working = false;
+            self.loops
+                .abandon_turn("the session ended before the turn began");
+        }
     }
 }
 
@@ -367,8 +371,8 @@ impl LoopSeat for LocalSeat {
             .map(|provider| provider.model_name().to_string())
     }
 
-    async fn stop_running(&mut self) {
-        let _ = self.notices.send(LoopCall::Stop);
+    async fn stop_running(&mut self) -> bool {
+        self.notices.send(LoopCall::Stop).is_ok() && self.working
     }
 
     async fn start_loop_turn(&mut self, notice: Notice) {

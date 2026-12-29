@@ -93,9 +93,14 @@ impl SessionActor {
             notice.text.len()
         );
         let starts = matches!(turn, NoticeTurn::Now { .. });
+        let from_loop = notice.from == sven_vocab::NoticeFrom::Loop;
         if let Err(e) = self.deliver_notice(notice, turn).await {
             tracing::warn!("session {}: a notice was not delivered: {e:#}", self.id);
             if starts {
+                if from_loop {
+                    self.loops
+                        .abandon_turn(&format!("the loop's turn did not start: {e:#}"));
+                }
                 self.fail(&format!("{e:#}")).await;
             }
         }

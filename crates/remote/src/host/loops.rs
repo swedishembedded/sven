@@ -604,6 +604,14 @@ pub(in crate::host) trait Commanding: Wiring + Stopping {
                 _ => Err("no run of this loop is running".into()),
             },
             LoopAction::Resume => {
+                // A resumed run drives again, so it is refused as a start is
+                // (DRV-2).
+                if self
+                    .current_goal()
+                    .is_some_and(|goal| goal.status.is_active())
+                {
+                    return Err("a goal drives this conversation; pause or clear it first".into());
+                }
                 let held = self.loops_mut().revision().map(|r| r.digest.clone());
                 match (&mut self.loops_mut().run, active) {
                     (Some(run), Some(Status::Paused)) => {

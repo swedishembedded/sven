@@ -38,7 +38,7 @@ mod vars;
 
 pub use continuation::{Continuation, Redo, SupersededRun};
 pub use decoding::harness_thread;
-pub use desk::{fill_for_plan, LoopDesk};
+pub use desk::{fill_for_plan, LoopDesk, TurnGuard};
 pub use error::HarnessRunError;
 pub use events::harness_event;
 pub use machine::{

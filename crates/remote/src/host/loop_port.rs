@@ -33,7 +33,7 @@ use super::loops::{Commanding, LoopRevisions, Revision};
 pub(super) enum HostCall {
     Held(oneshot::Sender<Option<Held>>),
     Pane(oneshot::Sender<Option<LoopPane>>),
-    Fills(oneshot::Sender<std::collections::BTreeMap<String, serde_json::Value>>),
+    Fills(oneshot::Sender<Result<std::collections::BTreeMap<String, serde_json::Value>, String>>),
     Yaml(oneshot::Sender<Result<String, String>>),
     Accept(Change, oneshot::Sender<Result<String, String>>),
     Fill(PreFill, oneshot::Sender<Result<(), String>>),
@@ -104,8 +104,8 @@ impl ConversationLoop for ConversationLoops {
         self.ask(HostCall::Pane).await.ok().flatten()
     }
 
-    async fn fills(&self) -> std::collections::BTreeMap<String, serde_json::Value> {
-        self.ask(HostCall::Fills).await.unwrap_or_default()
+    async fn fills(&self) -> Result<std::collections::BTreeMap<String, serde_json::Value>, String> {
+        self.ask(HostCall::Fills).await?
     }
 
     async fn yaml(&self) -> Result<String, String> {
@@ -149,9 +149,14 @@ pub(in crate::host) trait Porting: Commanding {
             }
             HostCall::Fills(reply) => {
                 let _ = reply.send(
-                    self.snapshot_of(sven_interaction::fill_values)
+                    self.snapshot_of(sven_interaction::template_fills)
                         .await
-                        .unwrap_or_default(),
+                        .unwrap_or_else(|| {
+                            Err(
+                                "the values the plan holds could not be read from the record"
+                                    .into(),
+                            )
+                        }),
                 );
             }
             HostCall::Yaml(reply) => {

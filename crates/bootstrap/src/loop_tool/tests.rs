@@ -37,6 +37,7 @@ struct State {
 #[derive(Debug, Default)]
 struct Memory {
     state: Mutex<State>,
+    driven: std::sync::atomic::AtomicBool,
     desk: Arc<sven_harness_runtime::LoopDesk>,
 }
 
@@ -89,8 +90,8 @@ impl ConversationLoop for Memory {
         Ok("accepted".into())
     }
 
-    async fn fills(&self) -> std::collections::BTreeMap<String, Value> {
-        self.state.lock().unwrap().values.clone()
+    async fn fills(&self) -> Result<std::collections::BTreeMap<String, Value>, String> {
+        Ok(self.state.lock().unwrap().values.clone())
     }
 
     async fn yaml(&self) -> Result<String, String> {
@@ -115,6 +116,10 @@ impl ConversationLoop for Memory {
         Ok(())
     }
 
+    fn drives(&self) -> bool {
+        self.driven.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     fn desk(&self) -> Option<Arc<sven_harness_runtime::LoopDesk>> {
         Some(Arc::clone(&self.desk))
     }
@@ -124,7 +129,18 @@ fn tool(memory: &Arc<Memory>) -> LoopTool {
     LoopTool::new(Some(memory.clone() as Arc<dyn ConversationLoop>), None)
 }
 
+/// A call as the machine stamps it: made in the person's own turn.
 async fn run(tool: &LoopTool, args: Value) -> (bool, String) {
+    run_stamped(tool, args, "person").await
+}
+
+/// A call made in a turn that a loop prompt started.
+async fn run_in_loop(tool: &LoopTool, args: Value) -> (bool, String) {
+    run_stamped(tool, args, "loop").await
+}
+
+async fn run_stamped(tool: &LoopTool, mut args: Value, origin: &str) -> (bool, String) {
+    args[sven_vocab::loop_calls::TURN_ORIGIN_ARG] = json!(origin);
     let out = tool
         .execute(&ToolCall {
             id: "c".into(),
@@ -273,7 +289,6 @@ async fn an_edit_by_step_name_is_accepted_with_who_made_it_and_what_it_did() {
 #[tokio::test]
 async fn in_a_turn_a_loop_prompt_started_a_protected_step_cannot_be_removed_or_changed() {
     let memory = Memory::with_plan(&["wrap"]);
-    open_loop_turn(&memory);
     let tool = tool(&memory);
     for ops in [
         json!([{"op": "remove", "step": "wrap"}]),
@@ -281,17 +296,17 @@ async fn in_a_turn_a_loop_prompt_started_a_protected_step_cannot_be_removed_or_c
         // a command step is protected whoever wrote it
         json!([{"op": "remove", "step": "test"}]),
     ] {
-        let (error, text) = run(&tool, edit(ops.clone())).await;
+        let (error, text) = run_in_loop(&tool, edit(ops.clone())).await;
         assert!(error && text.contains("protected"), "{ops}: {text}");
     }
     assert!(memory.state.lock().unwrap().accepted.is_empty());
-    let (error, text) = run(
+    let (error, text) = run_in_loop(
         &tool,
         edit(json!([{"op": "add", "step": "more", "with": "task: more", "after": "wrap"}])),
     )
     .await;
     assert!(!error, "the model may add steps in a loop's turn: {text}");
-    let (error, _) = run(&tool, json!({"action": "control", "do": "start"})).await;
+    let (error, _) = run_in_loop(&tool, json!({"action": "control", "do": "start"})).await;
     assert!(error, "only pause is the model's own in a loop's turn");
 }
 
@@ -517,8 +532,7 @@ async fn save_keeps_the_plan_in_the_library_under_its_source_or_a_new_name() {
         memory.state.lock().unwrap().saved,
         ["each-item", "refactor"]
     );
-    open_loop_turn(&memory);
-    assert!(run(&tool, json!({"action": "save"})).await.0);
+    assert!(run_in_loop(&tool, json!({"action": "save"})).await.0);
 }
 
 #[tokio::test]
@@ -636,4 +650,52 @@ async fn an_agent_makes_a_specific_loop_generic_and_saves_it_as_a_template() {
     )
     .await;
     assert!(error && text.contains("came from"), "{text}");
+}
+
+/// Spec AUT-1: who is calling is the machine's stamp on the call, never a
+/// process flag: a call stamped as the person's is the person's while a loop
+/// turn is in flight at the desk, and a call with no stamp, or one that is not
+/// the person's, has no authority.
+#[tokio::test]
+async fn authority_is_the_calls_origin_not_the_desks_turn() {
+    let memory = Memory::with_plan(&[]);
+    open_loop_turn(&memory);
+    let tool = tool(&memory);
+    let (error, text) = run(&tool, json!({"action": "control", "do": "start"})).await;
+    assert!(!error, "a person's call is the person's: {text}");
+    for origin in ["loop", "notice", "bogus"] {
+        let (error, _) =
+            run_stamped(&tool, json!({"action": "control", "do": "start"}), origin).await;
+        assert!(error, "{origin}");
+    }
+    let (error, _) = run_stamped(&tool, json!({"action": "save"}), "notice").await;
+    assert!(error, "a notice's turn does not save");
+    let unstamped = tool
+        .execute(&ToolCall {
+            id: "c".into(),
+            name: "loop".into(),
+            args: json!({"action": "control", "do": "start"}),
+        })
+        .await;
+    assert!(unstamped.is_error, "no stamp: fail closed");
+}
+
+/// Spec FLD-3: a fill while a run drives the plan but no turn of it is in
+/// flight is refused with a reason, not answered "filled".
+#[tokio::test]
+async fn a_fill_with_a_run_driving_and_no_turn_open_is_refused() {
+    let memory = Memory::with_plan(&[]);
+    memory
+        .desk
+        .open(&memory.held().bundle.compile().unwrap().plan);
+    memory
+        .driven
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let (error, text) = run(
+        &tool(&memory),
+        json!({"action": "fill", "name": "files", "value": ["a.rs"]}),
+    )
+    .await;
+    assert!(error && text.contains("no turn"), "{text}");
+    assert!(memory.state.lock().unwrap().fills.is_empty());
 }

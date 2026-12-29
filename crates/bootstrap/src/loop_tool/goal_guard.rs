@@ -8,8 +8,8 @@
 // to info@swedishembedded.com.
 
 //! One driver for a thread (SL-SPEC-014 DRV-2): while a loop drives the
-//! conversation, the model's own `set_goal` is refused in the call, as a
-//! person's `/goal` is, and says what to do.
+//! conversation, the model's own `set_goal` and `update_goal` are refused in
+//! the call, as a person's `/goal` is, and say what to do.
 
 use std::sync::Arc;
 
@@ -27,10 +27,18 @@ pub const REFUSAL: &str =
     "not applied: a loop drives this conversation, and a thread has one driver; \
 the person pauses or closes the loop first, then a goal can be set";
 
+/// What the model is told when it updates a goal while a loop drives.
+pub const UPDATE_REFUSAL: &str =
+    "not applied: a loop drives this conversation, and a thread has one driver; \
+the loop's verdict is the `loop` tool's `report`, and a goal can be updated once the person \
+pauses or closes the loop";
+
 /// `inner` with a refusal while the conversation's loop drives.
 pub(super) struct GoalGuard {
     pub(super) inner: Arc<dyn Tool>,
     pub(super) port: Arc<dyn ConversationLoop>,
+    /// What the refused call is answered with.
+    pub(super) refusal: &'static str,
 }
 
 #[async_trait]
@@ -67,7 +75,7 @@ impl Tool for GoalGuard {
     }
     async fn execute(&self, call: &ToolCall) -> ToolOutput {
         if self.port.drives() {
-            return ToolOutput::err(&call.id, REFUSAL);
+            return ToolOutput::err(&call.id, self.refusal);
         }
         self.inner.execute(call).await
     }
@@ -97,6 +105,7 @@ mod tests {
         let guard = GoalGuard {
             inner: Arc::new(sven_tools_agent::goal::SetGoalTool),
             port: port.clone(),
+            refusal: REFUSAL,
         };
         let call = ToolCall {
             id: "c".into(),
@@ -108,6 +117,31 @@ mod tests {
         let refused = guard.execute(&call).await;
         assert!(
             refused.is_error && refused.content.contains("one driver"),
+            "{}",
+            refused.content
+        );
+    }
+
+    /// Spec DRV-2: the model's `update_goal` is refused while a loop drives
+    /// and points at the loop's `report`.
+    #[tokio::test]
+    async fn the_models_update_goal_is_refused_while_a_loop_drives() {
+        let port = Arc::new(Driven::default());
+        port.0.store(true, Ordering::SeqCst);
+        let guard = GoalGuard {
+            inner: Arc::new(sven_tools_agent::goal::UpdateGoalTool),
+            port,
+            refusal: UPDATE_REFUSAL,
+        };
+        let refused = guard
+            .execute(&ToolCall {
+                id: "c".into(),
+                name: "update_goal".into(),
+                args: serde_json::json!({"status": "complete"}),
+            })
+            .await;
+        assert!(
+            refused.is_error && refused.content.contains("report"),
             "{}",
             refused.content
         );

@@ -152,8 +152,13 @@ pub trait ConversationLoop: Send + Sync + std::fmt::Debug {
     }
 
     /// The values the plan's fields hold, read from the record (SAV-7).
-    async fn fills(&self) -> std::collections::BTreeMap<String, Value> {
-        std::collections::BTreeMap::new()
+    ///
+    /// # Errors
+    ///
+    /// Why the record cannot be read: a template check against no values
+    /// would pass what it must refuse, so the caller refuses the save.
+    async fn fills(&self) -> Result<std::collections::BTreeMap<String, Value>, String> {
+        Err(NOT_HERE.into())
     }
 
     /// The plan as one document that compiles, filled inputs written as their

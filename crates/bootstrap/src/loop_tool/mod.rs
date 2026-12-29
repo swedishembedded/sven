@@ -63,11 +63,20 @@ pub fn finish_session(
         .is_none_or(|only| only.iter().any(|t| t == "loop"))
         && !config.tools.disabled.iter().any(|t| t == "loop");
     // A thread has one driver (DRV-2).
-    if let (Some(port), Some(goal)) = (port, registry.get(sven_vocab::goal::SET_GOAL_TOOL)) {
-        registry.register(goal_guard::GoalGuard {
-            inner: goal,
-            port: Arc::clone(port),
-        });
+    for (name, refusal) in [
+        (sven_vocab::goal::SET_GOAL_TOOL, goal_guard::REFUSAL),
+        (
+            sven_vocab::goal::UPDATE_GOAL_TOOL,
+            goal_guard::UPDATE_REFUSAL,
+        ),
+    ] {
+        if let (Some(port), Some(goal)) = (port, registry.get(name)) {
+            registry.register(goal_guard::GoalGuard {
+                inner: goal,
+                port: Arc::clone(port),
+                refusal,
+            });
+        }
     }
     if allowed && offered {
         let root = root.map(std::path::Path::to_path_buf);
@@ -201,28 +210,21 @@ impl LoopTool {
         .to_string())
     }
 
-    fn turn(&self) -> sven_harness_spec::plan_author::Turn {
-        if self.desk().is_some_and(|d| d.in_loop_turn()) {
-            sven_harness_spec::plan_author::Turn::Loop
-        } else {
-            sven_harness_spec::plan_author::Turn::Person
-        }
-    }
-
     async fn call(&self, call: &ToolCall) -> Result<String, String> {
-        let args = &call.args;
+        let (turn, args) = split_origin(&call.args);
+        let args = &args;
         match text(args, "action").as_deref() {
             Some("find") => self.find(args),
             Some("read") => self.read(args).await,
-            Some("write") => plan::write(self, args).await,
-            Some("edit") => plan::edit(self, args).await,
+            Some("write") => plan::write(self, args, turn).await,
+            Some("edit") => plan::edit(self, args, turn).await,
             Some("fill") => plan::fill(self, args).await,
             Some("report") => match self.desk() {
                 Some(desk) => desk.report(args),
                 None => Err("no loop drives this conversation".into()),
             },
-            Some("control") => plan::control(self, args).await,
-            Some("save") => plan::save(self, args).await,
+            Some("control") => plan::control(self, args, turn).await,
+            Some("save") => plan::save(self, args, turn).await,
             Some(old @ ("search" | "inspect" | "define" | "run")) => Err(format!(
                 "`{old}` is retired: use {}",
                 match old {
@@ -238,6 +240,25 @@ impl LoopTool {
             None => Err("`action`: is needed; use find, read, write, edit, fill, report, control or save".into()),
         }
     }
+}
+
+/// Who is calling, and the call's arguments without the machine's stamp.
+/// The machine stamps every call of this tool with the origin of the turn that
+/// proposed it (`sven_vocab::loop_calls::TURN_ORIGIN_ARG`); only a person's
+/// turn is the person. A call with no stamp, or one this tool does not know,
+/// has no authority of the person (fail closed). The stamp is removed so the
+/// actions never see it as an argument.
+fn split_origin(args: &Value) -> (sven_harness_spec::plan_author::Turn, Value) {
+    use sven_harness_spec::plan_author::Turn;
+    let mut args = args.clone();
+    let origin = args
+        .as_object_mut()
+        .and_then(|o| o.remove(sven_vocab::loop_calls::TURN_ORIGIN_ARG));
+    let turn = match origin.as_ref().and_then(Value::as_str) {
+        Some("person") => Turn::Person,
+        _ => Turn::Loop,
+    };
+    (turn, args)
 }
 
 /// A text argument that is present and not blank.
@@ -260,13 +281,11 @@ fn bundle_of(found: &LoopInfo) -> Result<sven_harness_spec::HarnessBundle, Strin
             ..Default::default()
         }),
         LoopSource::Held(files) => {
-            // A built-in package is laid out once in a private directory
-            // and read as any package is.
-            let dir = std::env::temp_dir().join(format!(
-                "sven-loop-{}-{}",
-                found.name,
-                std::process::id()
-            ));
+            // A built-in package is laid out once in a private, uniquely
+            // named directory (removed when it drops) and read as any
+            // package is.
+            let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let dir = scratch.path();
             for (rel, bytes) in files {
                 let path = dir.join(rel);
                 if let Some(parent) = path.parent() {
@@ -274,9 +293,7 @@ fn bundle_of(found: &LoopInfo) -> Result<sven_harness_spec::HarnessBundle, Strin
                 }
                 std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
             }
-            let bundle = sven_harness_spec::package::load_package(&dir).map_err(|e| e.to_string());
-            let _ = std::fs::remove_dir_all(&dir);
-            bundle
+            sven_harness_spec::package::load_package(dir).map_err(|e| e.to_string())
         }
     }
 }

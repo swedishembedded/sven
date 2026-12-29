@@ -52,9 +52,8 @@ pub(super) fn step_text(bundle: &HarnessBundle, step: &str) -> Result<String, St
     })
 }
 
-pub(super) async fn write(tool: &LoopTool, args: &Value) -> Result<String, String> {
+pub(super) async fn write(tool: &LoopTool, args: &Value, turn: Turn) -> Result<String, String> {
     let port = tool.port()?;
-    let turn = tool.turn();
     if turn == Turn::Loop {
         return Err(
             "`write`: a turn that a loop prompt started changes the plan with `edit` only; \
@@ -231,13 +230,12 @@ pub(super) fn edit_needs_approval(tool: &LoopTool, args: &Value) -> bool {
     matches!(prepare(&held, args, Turn::Person), Ok((_, _, j, _)) if !j.needs_approval.is_empty())
 }
 
-pub(super) async fn edit(tool: &LoopTool, args: &Value) -> Result<String, String> {
+pub(super) async fn edit(tool: &LoopTool, args: &Value, turn: Turn) -> Result<String, String> {
     let port = tool.port()?;
     let held = port
         .held()
         .await
         .ok_or("`edit`: the conversation has no plan to edit; make one with `write`")?;
-    let turn = tool.turn();
     let (after, summary, judgement, operations) = prepare(&held, args, turn)?;
     if !judgement.refused.is_empty() {
         return Err(plain(&judgement.refused));
@@ -273,7 +271,10 @@ pub(super) async fn fill(tool: &LoopTool, args: &Value) -> Result<String, String
         "found_at": args.get("where").cloned().unwrap_or(Value::Null),
         "source": args.get("source").cloned().unwrap_or(Value::Null),
     });
-    if let Some(desk) = tool.desk().filter(|d| d.is_open()) {
+    // Only while a turn of the run is in flight does the desk take a value;
+    // outside one it would be kept for no turn's end and the answer "filled"
+    // would be false.
+    if let Some(desk) = tool.desk().filter(|d| d.in_turn()) {
         // A field that a started step reads cannot change (FLD-10), told here
         // so the model learns it in the call.
         if let Some(pane) = port.pane().await {
@@ -297,6 +298,13 @@ pub(super) async fn fill(tool: &LoopTool, args: &Value) -> Result<String, String
             }
         }
         return first;
+    }
+    if port.drives() {
+        return Err(
+            "`fill`: a run drives this plan and no turn of it is open to take the value; \
+             fill in the turn the loop prompts, or ask the person"
+                .into(),
+        );
     }
     let held = port
         .held()
@@ -328,10 +336,10 @@ fn json_text(args: &Value) -> Option<Value> {
     (parsed.is_array() || parsed.is_object()).then_some(parsed)
 }
 
-pub(super) async fn control(tool: &LoopTool, args: &Value) -> Result<String, String> {
+pub(super) async fn control(tool: &LoopTool, args: &Value, turn: Turn) -> Result<String, String> {
     let port = tool.port()?;
     let action = text(args, "do").ok_or("`do`: say what to do: start, pause, resume or rerun")?;
-    if tool.turn() == Turn::Loop && action != "pause" {
+    if turn == Turn::Loop && action != "pause" {
         return Err(format!(
             "`do`: `{action}` is the person's in a turn that a loop prompt started; only `pause` is yours"
         ));
@@ -354,9 +362,9 @@ pub(super) async fn control(tool: &LoopTool, args: &Value) -> Result<String, Str
     port.control(control).await
 }
 
-pub(super) async fn save(tool: &LoopTool, args: &Value) -> Result<String, String> {
+pub(super) async fn save(tool: &LoopTool, args: &Value, turn: Turn) -> Result<String, String> {
     let port = tool.port()?;
-    if tool.turn() == Turn::Loop {
+    if turn == Turn::Loop {
         return Err("`save`: only the person saves in a turn that a loop prompt started".into());
     }
     let held = port
@@ -374,7 +382,7 @@ pub(super) async fn save(tool: &LoopTool, args: &Value) -> Result<String, String
         keep_literals: args.get("keep_literals").and_then(Value::as_bool) == Some(true),
     };
     let fills = if request.template {
-        port.fills().await
+        port.fills().await?
     } else {
         BTreeMap::new()
     };

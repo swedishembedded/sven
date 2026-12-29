@@ -245,7 +245,12 @@ fn note_argument_violations(
     let Some(tool) = registry.get(&call.name) else {
         return;
     };
-    let violations = argument_violations(&tool.parameters_schema(), &call.args);
+    // The machine's origin stamp is not an argument of the model's.
+    let mut args = call.args.clone();
+    if let Some(object) = args.as_object_mut() {
+        object.remove(sven_vocab::loop_calls::TURN_ORIGIN_ARG);
+    }
+    let violations = argument_violations(&tool.parameters_schema(), &args);
     if violations.is_empty() {
         return;
     }

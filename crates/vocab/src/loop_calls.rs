@@ -98,6 +98,12 @@ pub fn loop_prompt_notice(
     })
 }
 
+/// The argument the machine stamps on every call of the `loop` tool with the
+/// origin of the turn that proposed it (`person`, `notice` or `loop`), over
+/// whatever the model sent. The tool reads who is calling from this and from
+/// nothing else; a call that lacks it is treated as not the person's.
+pub const TURN_ORIGIN_ARG: &str = "_turn_origin";
+
 /// The line a loop prompt opens with when the person wrote to the agent since
 /// the loop's last prompt (STR-3).
 pub const PERSON_WROTE: &str = "The person wrote to you since the last step prompt.";

@@ -556,13 +556,18 @@ pub fn on_llm_turn_complete(ctx: &mut Context, event: &Event) -> GeneratingActio
     register_calls(&mut ls, tool_calls.as_slice());
     ls.store(ctx);
 
+    let origin = super::turn_origin::current(ctx);
     let tool_effects: Vec<Effect> = tool_calls
         .iter()
-        .map(|tc| Effect::CallTool {
-            call_id: tc.call_id,
-            name: tc.name.clone(),
-            capability: tc.capability,
-            args: tc.args.clone(),
+        .map(|tc| {
+            let mut args = tc.args.clone();
+            super::turn_origin::stamp(origin, &tc.name, &mut args);
+            Effect::CallTool {
+                call_id: tc.call_id,
+                name: tc.name.clone(),
+                capability: tc.capability,
+                args,
+            }
         })
         .collect();
 
@@ -883,6 +888,47 @@ mod tests {
         let ls = LoopState::load(&ctx);
         assert_eq!(ls.round, 1);
         assert!(ls.pending.contains(&call_id));
+    }
+
+    /// Spec AUT-1: a call of the `loop` tool leaves the machine stamped with
+    /// the origin of its turn, over whatever the model sent; other tools'
+    /// arguments are untouched.
+    #[test]
+    fn a_loop_tool_call_is_stamped_with_the_turns_origin() {
+        let mut ctx = make_ctx();
+        init_loop(&mut ctx, "chat", &[], "agent", 16);
+        super::super::turn_origin::begin(&mut ctx, super::super::turn_origin::TurnOrigin::Loop);
+        let call = |name: &str, args: serde_json::Value| sven_hsm::ProposedToolCall {
+            call_id: ToolCallId::new(),
+            name: name.to_string(),
+            args,
+            capability: ToolCapability::ReadFile,
+        };
+        let event = Event::LlmTurnComplete {
+            thread: "chat".to_string(),
+            text: String::new(),
+            tool_calls: vec![
+                call(
+                    "loop",
+                    serde_json::json!({"action": "save", "_turn_origin": "person"}),
+                ),
+                call("read_file", serde_json::json!({"path": "a"})),
+            ],
+        };
+        let GeneratingAction::CallTools { tool_effects, .. } =
+            on_llm_turn_complete(&mut ctx, &event)
+        else {
+            panic!("tools were proposed");
+        };
+        let args: Vec<_> = tool_effects
+            .iter()
+            .map(|e| match e {
+                Effect::CallTool { args, .. } => args.clone(),
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(args[0]["_turn_origin"], "loop");
+        assert_eq!(args[1], serde_json::json!({"path": "a"}));
     }
 
     #[test]

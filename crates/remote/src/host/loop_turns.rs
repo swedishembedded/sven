@@ -159,13 +159,25 @@ impl LoopHost {
         }
     }
 
+    /// The turn the loop asked for never started (the session is gone or
+    /// failed to open): the desk's turn ends and the machine is told why, so
+    /// its step blocks with the reason instead of waiting for a turn.
+    pub(super) fn abandon_turn(&mut self, why: &str) {
+        let _ = self.desk.end_turn();
+        if let Some(turn) = self.turn.take() {
+            let _ = turn.reply.send(Err(why.to_string()));
+        }
+    }
+
     /// The turn the loop asked for ended: the machine is told how. A person's
     /// stop of the turn also pauses the loop (PLY-6): they asked for silence.
     pub(super) fn settle_turn(&mut self, stopped: bool) {
+        // The desk's turn ends whether or not the host tracked one: a turn
+        // left open at the desk would take a person's later call for a loop's.
+        let calls = self.desk.end_turn();
         let Some(turn) = self.turn.take() else {
             return;
         };
-        let calls = self.desk.end_turn();
         // A person's "Stop here" ends the turn too, but blocks the step
         // instead of pausing the loop (UNB-3).
         let step_stopped = self.take_step_stop();
