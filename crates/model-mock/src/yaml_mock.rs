@@ -188,7 +188,7 @@ impl sven_model::ModelProvider for YamlMockProvider {
             .rev()
             .find(|m| m.role == Role::User)
             .and_then(|m| m.as_text())
-            .map(sven_model::time_notice::without_time_notice)
+            .map(the_persons_words)
             .unwrap_or("[no user message]")
             .to_string();
 
@@ -246,6 +246,18 @@ impl sven_model::ModelProvider for YamlMockProvider {
 
         Ok(Box::pin(stream::iter(events)))
     }
+}
+
+/// The start of the block about the conversation's loop that the host puts
+/// on the newest message of a request (SL-SPEC-014 AWR-2), after a blank line.
+const LOOP_BLOCK_START: &str = "\n\n[Loop ";
+
+/// The words of a user message without what the host appends to the newest
+/// one of a request (the loop's block, the time left): the scripted model
+/// answers what the person wrote, as it would without a loop or a deadline.
+fn the_persons_words(text: &str) -> &str {
+    let text = sven_model::time_notice::without_time_notice(text);
+    text.rfind(LOOP_BLOCK_START).map_or(text, |at| &text[..at])
 }
 
 impl YamlMockProvider {
@@ -598,6 +610,20 @@ responses:
     async fn equals_match() {
         let p = provider();
         let events = collect(&p, req("ping")).await;
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, ResponseEvent::TextDelta(t) if t == "pong")));
+    }
+
+    /// The host's block about the conversation's loop is not the person's
+    /// words: an equals rule still matches what they wrote.
+    #[tokio::test]
+    async fn a_rule_matches_the_persons_words_without_the_loop_block() {
+        let events = collect(
+            &provider(),
+            req("ping\n\n[Loop \"two-things\": Ready, 2 steps; 1. first pending]"),
+        )
+        .await;
         assert!(events
             .iter()
             .any(|e| matches!(e, ResponseEvent::TextDelta(t) if t == "pong")));
