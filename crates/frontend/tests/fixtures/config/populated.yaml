@@ -226,6 +226,12 @@ tui:
   ascii_borders: true
   show_thinking: true
   labels: [bench]
+  windows:
+    layouts:
+      bench:
+        row:
+          - { view: chat, share: 2 }
+          - { view: work }
   voice:
     provider: local
     model: asr
