@@ -21,8 +21,13 @@
 //!
 //! The run's start is written before the run is kicked. The kernel session's
 //! own events (messages, tool calls and results) and the run's other events
-//! go through one writer task in the order the run published them, appended
-//! as they arrive; every one is written by the time `execute` returns.
+//! go through one writer task, appended as they arrive; every one is written
+//! by the time `execute` returns. The journal reads the kernel session's
+//! events itself, in the order the kernel published them, and files them on
+//! the thread of the step execution that took them before the trace moves on
+//! to the next one: the host's own view of the events may lag behind the
+//! kernel, and an event it relays late must not land on the next step's
+//! thread (SL-SPEC-014 NST-1).
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -55,10 +60,6 @@ pub(crate) struct RunEvents {
 
 /// Where an executing run's events are journaled.
 struct RunJournal {
-    /// Unbounded so a slow disk never holds the run up or drops an entry;
-    /// only events the journal keeps are queued (no deltas, no progress), so
-    /// it grows with what the journal will hold anyway.
-    queue: mpsc::UnboundedSender<Queued>,
     trace: Arc<TraceJournal>,
 }
 
@@ -67,6 +68,61 @@ struct RunJournal {
 /// the writer reaches it, so a late event of step N never lands on step N+1's
 /// thread or on the main one.
 type Queued = (SessionEvent, Option<TurnAt>);
+
+/// Which step execution takes turns now, and the events waiting to be filed
+/// under it. One lock holds both, so no event the kernel published before a
+/// step started is filed after the step changed.
+#[derive(Default)]
+struct Turns {
+    /// The step execution whose separate agent is taking turns now.
+    at: Option<TurnAt>,
+    /// The kernel session's events, in the order the kernel published them
+    /// ([`RunEvents::observe`]).
+    observed: Option<broadcast::Receiver<SessionEvent>>,
+    /// To the writer task. Unbounded so a slow disk never holds the run up or
+    /// drops an entry; only events the journal keeps are queued (no deltas,
+    /// no progress), so it grows with what the journal will hold anyway.
+    /// `None` once the run executed: the writer then ends.
+    queue: Option<mpsc::UnboundedSender<Queued>>,
+}
+
+impl Turns {
+    /// Queues every event the kernel published that is not queued yet, under
+    /// the step execution that takes turns now. A stretch the journal fell
+    /// too far behind to read is queued as the count of events it lost.
+    fn drain(&mut self) {
+        let Self {
+            at,
+            observed,
+            queue,
+        } = self;
+        let Some(observed) = observed else {
+            return;
+        };
+        loop {
+            let event = match observed.try_recv() {
+                Ok(event) => event,
+                Err(broadcast::error::TryRecvError::Lagged(count)) => {
+                    SessionEvent::EventsDropped { count }
+                }
+                Err(_) => return,
+            };
+            if Journal::journals(&event) {
+                if let Some(queue) = queue {
+                    let _ = queue.send((event, at.clone()));
+                }
+            }
+        }
+    }
+
+    /// Queues `event` after what the kernel published before it.
+    fn queue(&mut self, event: SessionEvent) {
+        self.drain();
+        if let Some(queue) = &self.queue {
+            let _ = queue.send((event, self.at.clone()));
+        }
+    }
+}
 
 impl Default for RunEvents {
     fn default() -> Self {
@@ -95,14 +151,32 @@ impl RunEvents {
         self.live.subscribe()
     }
 
-    /// Publishes `event`: queued for the journal (when the run has one and
-    /// the journal keeps it), then to whoever observes.
+    /// Publishes `event`, one the run makes itself: queued for the journal
+    /// (when the run has one and the journal keeps it), then to whoever
+    /// observes.
     pub(crate) fn send(&self, event: SessionEvent) {
         if let Some(journal) = &self.journal {
             if Journal::journals(&event) {
-                let at = journal.trace.current_turn();
-                let _ = journal.queue.send((event.clone(), at));
+                journal.trace.turns().queue(event.clone());
             }
+        }
+        let _ = self.live.send(event);
+    }
+
+    /// Has the journal read the kernel session's events from `observed`,
+    /// subscribed before the run is kicked. Without a journal, nothing.
+    pub(crate) fn observe(&self, observed: broadcast::Receiver<SessionEvent>) {
+        if let Some(journal) = &self.journal {
+            journal.trace.turns().observed = Some(observed);
+        }
+    }
+
+    /// Publishes an event of the kernel session to whoever observes. The
+    /// journal reads those itself ([`Self::observe`]): this only has it
+    /// catch up, so entries are appended as the run goes.
+    pub(crate) fn relay(&self, event: SessionEvent) {
+        if let Some(journal) = &self.journal {
+            journal.trace.turns().drain();
         }
         let _ = self.live.send(event);
     }
@@ -179,10 +253,11 @@ struct TraceJournal {
     /// The run's end is held back for its host to write.
     hold_end: bool,
     cursor: Mutex<Cursor>,
-    /// The step execution whose separate agent is taking turns now: a copy of
+    /// The step execution whose separate agent is taking turns now (a copy of
     /// the cursor's, kept apart so that publishing an event never waits for
-    /// the journal write that holds the cursor.
-    turn: Mutex<Option<TurnAt>>,
+    /// the journal write that holds the cursor), and the events to file under
+    /// it. Locked after the cursor, never before.
+    turns: Mutex<Turns>,
 }
 
 #[derive(Default)]
@@ -296,12 +371,17 @@ impl TraceJournal {
         self.cursor.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The step execution the turns being published belong to.
-    fn current_turn(&self) -> Option<TurnAt> {
-        self.turn
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+    fn turns(&self) -> std::sync::MutexGuard<'_, Turns> {
+        self.turns.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Queues what the kernel published that is not queued yet and lets the
+    /// writer end once it has written what is queued.
+    fn close(&self) {
+        let mut turns = self.turns();
+        turns.drain();
+        turns.observed = None;
+        turns.queue = None;
     }
 
     /// The records of `ctx`'s trace not journaled yet, with their indices;
@@ -415,7 +495,13 @@ impl TraceJournal {
                 now.duration_since(previous).as_millis() as u64
             });
             cursor.follow(&record);
-            *self.turn.lock().unwrap_or_else(PoisonError::into_inner) = cursor.turn.clone();
+            {
+                // What the kernel published before this record belongs to the
+                // step execution that took turns until now.
+                let mut turns = self.turns();
+                turns.drain();
+                turns.at = cursor.turn.clone();
+            }
             let event = SessionEvent::Harness {
                 run_id: self.run_id.clone(),
                 event: harness_event(&record, duration_ms),
@@ -514,10 +600,12 @@ impl HarnessRun {
             run_id: self.run_id.clone(),
             hold_end: self.events.hold_end,
             cursor: Mutex::default(),
-            turn: Mutex::default(),
+            turns: Mutex::new(Turns {
+                queue: Some(queue),
+                ..Turns::default()
+            }),
         });
         self.events.journal = Some(RunJournal {
-            queue,
             trace: Arc::clone(&trace),
         });
         let turns = Arc::clone(&trace);
@@ -529,7 +617,8 @@ impl HarnessRun {
         });
         let result = self.execute_unjournaled(bounds).await;
         self.events.held_end = trace.lock().held_end.take();
-        // Dropping the queue lets the writer finish what is queued and end.
+        // Closing the queue lets the writer finish what is queued and end.
+        trace.close();
         self.events.journal = None;
         if let Err(e) = writer.await {
             tracing::warn!("the run's journal writer stopped: {e}");
@@ -548,6 +637,90 @@ mod tests {
             item: item.map(str::to_string),
             attempt: None,
         }
+    }
+
+    /// The journal of run `r` in `dir`, reading the kernel events `observed`,
+    /// and the writer queue's receiving end.
+    fn trace_journal(
+        dir: &std::path::Path,
+        observed: broadcast::Receiver<SessionEvent>,
+    ) -> (TraceJournal, mpsc::UnboundedReceiver<Queued>) {
+        let (queue, queued) = mpsc::unbounded_channel();
+        let journal =
+            Journal::open(dir, "conv", sven_journal::Writer::host("host")).expect("opens");
+        let trace = TraceJournal {
+            journal,
+            run_id: "r".into(),
+            hold_end: false,
+            cursor: Mutex::default(),
+            turns: Mutex::new(Turns {
+                at: None,
+                observed: Some(observed),
+                queue: Some(queue),
+            }),
+        };
+        (trace, queued)
+    }
+
+    fn item(index: u64, item: &str) -> [TraceRecord; 2] {
+        [
+            TraceRecord::ItemStarted {
+                step: "each".into(),
+                item: item.into(),
+                index,
+                attempt: 1,
+            },
+            TraceRecord::StepStarted {
+                step: "each__work".into(),
+                primitive: "agent".into(),
+            },
+        ]
+    }
+
+    /// Spec NST-1: an event the kernel published during item `a`'s turn is
+    /// filed on `a`'s thread, even when the host relays it only after the
+    /// trace recorded that item `b` started (a loaded machine).
+    #[test]
+    fn a_turn_relayed_after_the_next_item_started_stays_on_its_own_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let (kernel, observed) = broadcast::channel(16);
+        let (trace, mut queued) = trace_journal(dir.path(), observed);
+        let records = item(0, "a").into_iter().chain(item(1, "b")).enumerate();
+        let mut records: Vec<(usize, TraceRecord)> = records.collect();
+        let item_b = records.split_off(2);
+        trace.append(records);
+
+        kernel
+            .send(SessionEvent::NoteFiled("a's turn".into()))
+            .unwrap();
+        // The barrier records b's start before anyone relayed a's turn.
+        trace.append(item_b);
+        kernel
+            .send(SessionEvent::NoteFiled("b's turn".into()))
+            .unwrap();
+        trace.close();
+        while let Ok((event, at)) = queued.try_recv() {
+            trace.record_turn(&event, at).unwrap();
+        }
+
+        let thread_of = |text: &str| {
+            trace
+                .journal
+                .entries()
+                .unwrap()
+                .into_iter()
+                .find(|e| format!("{:?}", e.body).contains(text))
+                .map(|e| e.thread)
+                .unwrap_or_else(|| panic!("{text} is journaled"))
+        };
+        assert_eq!(
+            thread_of("a's turn"),
+            step_thread("r", &at("each__work", Some("a")))
+        );
+        assert_eq!(
+            thread_of("b's turn"),
+            step_thread("r", &at("each__work", Some("b")))
+        );
     }
 
     /// Spec NST-1: one thread per step execution, so no two executions share

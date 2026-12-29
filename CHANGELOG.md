@@ -13,6 +13,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- **sdk**: the turns of a step whose agent has a context of its own (a for-each item's body, an agent, predict or
+  delegate step) are journaled on that step execution's own thread even when the host relays them after the next
+  step started. On a loaded machine an item's last reply could be filed on the next item's thread; the journal now
+  reads the kernel session's events itself and files each before the trace moves to the next step.
 - **sdk**: a harness run that waits for a person (an uncertain task, a person gate) no longer waits for ever when
   the person's answer, and the rest of the run, are dispatched before the run's driver reads the capture taken while
   it waited. The driver rested on that out-of-date capture and asked for no capture again; it now rests only while

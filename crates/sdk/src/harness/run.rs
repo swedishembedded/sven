@@ -465,6 +465,9 @@ impl HarnessRun {
             .await
             .map_err(CallError::Infrastructure)?;
         super::run_support::require_tools(&self.plan, &session.handle.tool_registry().names())?;
+        // Before the run is kicked, so the journal reads every event the
+        // kernel session publishes.
+        self.events.observe(session.handle.subscribe_observations());
         self.steering.attach(Some(session.handle.clone()));
         answer_gates(
             session.channels,
@@ -614,8 +617,10 @@ impl HarnessRun {
                         let event = match event {
                             Ok(event) => Some(event),
                             Err(broadcast::error::RecvError::Closed) => break,
+                            // The journal reads the kernel's events itself and
+                            // counts what it lost; this is what observers lost.
                             Err(broadcast::error::RecvError::Lagged(count)) => {
-                                self.events.send(SessionEvent::EventsDropped { count });
+                                self.events.send_live(SessionEvent::EventsDropped { count });
                                 None
                             }
                         };
@@ -634,7 +639,7 @@ impl HarnessRun {
                             wind_down.as_mut().reset(tokio::time::Instant::now() + WIND_DOWN);
                         }
                         if let Some(event) = event {
-                            self.events.send(event);
+                            self.events.relay(event);
                         }
                     },
                     changed = tap.changed(), if tap_open => {
