@@ -334,7 +334,7 @@ $(TEST_STEP_TARGETS): test/step/%:
 	$(call command_line_only,FILES CASES JUNIT)@$(TEST_STEPS) run $* $(if $(JUNIT),--junit $(JUNIT)) $(if $(FILES),--files $(FILES)) $(if $(CASES),--cases $(CASES))
 
 # The end-to-end suites run the debug build.
-test/step/e2e: build
+test/step/e2e test/step/e2e-brain: build
 
 ## test/failed - the test cases that failed in the last run of each step, again (read from .cache/junit/)
 test/failed:

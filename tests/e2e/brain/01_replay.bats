@@ -8,16 +8,16 @@
 # agent trajectories as training data then you can procure our services by
 # sending an email to info@swedishembedded.com.
 #
-# 28_brain_replay.bats - against a real brain server, every request of a tool
+# 01_replay.bats - against a real brain server, every request of a tool
 # session replays each earlier reply as it was sampled: the server reports
 # `brain.history.append_only` on every call, which the trajectory records per
 # request. Needs a running `brain serve` with a chat model that calls tools:
 #   SVEN_E2E_BRAIN_URL=http://127.0.0.1:8910/v1
 #   SVEN_E2E_BRAIN_KEY_FILE=/path/to/key      (the server's --api-key-file)
 #   SVEN_E2E_BRAIN_MODEL=Qwen/Qwen3-0.6B
-# Skipped when they are not set.
+# Skipped when they are not set: make test/e2e/brain, the step e2e-brain.
 
-load helpers
+load ../basic/helpers
 
 setup() {
     if [[ -z "${SVEN_E2E_BRAIN_URL:-}" || -z "${SVEN_E2E_BRAIN_KEY_FILE:-}" || -z "${SVEN_E2E_BRAIN_MODEL:-}" ]]; then

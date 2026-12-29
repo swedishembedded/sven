@@ -406,8 +406,7 @@
       "adapter": "bats",
       "selectable": true,
       "units": [
-        "tests/e2e/basic",
-        "tests/e2e/media"
+        "tests/e2e/basic"
       ],
       "$comment": "The bats end-to-end suites on the mock model, against the debug build (make test/step/e2e builds it first).",
       "except": [
@@ -435,6 +434,50 @@
         ]
       ],
       "resources": {
+        "memoryGiB": 8,
+        "processors": 4
+      }
+    },
+    {
+      "name": "e2e-brain",
+      "run": [
+        "bats"
+      ],
+      "adapter": "bats",
+      "selectable": true,
+      "units": [
+        "tests/e2e/brain",
+        "tests/e2e/media"
+      ],
+      "$comment": "The bats suites that need brain: a running server (SVEN_E2E_BRAIN_URL, _KEY_FILE, _MODEL) and its binary (BRAIN_BIN). Without them every case skips, so the step is owed to a machine that has brain.",
+      "except": [
+        "CHANGELOG.md",
+        "AGENTS.md",
+        ".agents/roadmap/**",
+        ".agents/knowledge/**",
+        ".agents/rules/**",
+        "papers/**",
+        "site/**",
+        "formal/**"
+      ],
+      "tools": [
+        [
+          "rustc",
+          "-vV"
+        ],
+        [
+          "cargo",
+          "--version"
+        ],
+        [
+          "bats",
+          "--version"
+        ]
+      ],
+      "resources": {
+        "named": [
+          "brain"
+        ],
         "memoryGiB": 8,
         "processors": 4
       }

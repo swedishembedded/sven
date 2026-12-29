@@ -40,7 +40,7 @@ run tools.
   383/452 (4B), 370/462 (8B) and 3/406 (27B) calls before. The deleted JSON repair rescued 10 of 455 calls (4B, in 9
   of 60 sessions), 1 of 483 (8B) and none of 422 (27B); those calls are now answered with the parse failure and the
   model resends them. The sample holds no verdicts, so the pass-rate effect is not measured.
-- End to end against a CPU brain (Qwen3-0.6B, `tests/e2e/basic/28_brain_replay.bats`): a two-call tool session
+- End to end against a CPU brain (Qwen3-0.6B, `tests/e2e/brain/01_replay.bats`): a two-call tool session
   reported `brain.history.append_only` on both calls, and the second call's prompt was served 3104 of 3196 ids from
   the prefix cache (the first prompt was 3039 ids).
 - `crates/turn/tests/it/reply_round_trip.rs`: 60 generated replies streamed in arbitrary chunks come back in the next
