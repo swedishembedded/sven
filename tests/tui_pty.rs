@@ -491,9 +491,10 @@ fn a_plan_appears_the_work_view_opens_once_and_a_blocked_step_is_decided() {
     s.type_line("write a two step plan");
     s.wait_for("The plan is ready.");
     // The work view opened beside the chat without a key (TRM-2), with the
-    // plan's header and steps (TRM-1).
+    // plan's header and steps (TRM-1). The step's text wraps in the narrow
+    // detail column, so only its start is looked for.
     s.wait_for("two-things");
-    s.wait_for("Do the first thing");
+    s.wait_for("Do the first");
 
     // The person closes it: it does not open again for this conversation.
     s.close("two-things");
