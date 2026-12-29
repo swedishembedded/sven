@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
+use sven_interaction::{Model, Source};
 use sven_journal::{Body, Journal};
 
 use super::super::loop_run::Status;
@@ -233,7 +234,7 @@ pub(in crate::host) trait Wiring: Revising {
     /// there.
     fn keep_stale(&self, step: &str) -> Result<serde_json::Value, String> {
         let held = self
-            .loops
+            .loops()
             .revision()
             .ok_or("this conversation holds no loop")?;
         let plan = held.bundle.compile().map_err(|e| e.to_string())?.plan;
@@ -245,7 +246,7 @@ pub(in crate::host) trait Wiring: Revising {
 
     /// The saved loops and templates that match `query` (PRO-9).
     async fn list_library(
-        &self,
+        &mut self,
         query: &str,
     ) -> Result<Vec<sven_bootstrap::loop_tool::LibraryEntry>, String> {
         use sven_bootstrap::loop_tool::LoopLibrary;
@@ -263,8 +264,8 @@ pub(in crate::host) trait Wiring: Revising {
             let id = run.id().to_string();
             let started = tokio::task::spawn_blocking(move || {
                 let entries = journal.entries().unwrap_or_default();
-                let carried = super::loops::revise::edit::carried_into(&entries, &id);
-                super::loops::revise::edit::started_tasks(&plan, &entries, &id, &carried)
+                let carried = super::revise::edit::carried_into(&entries, &id);
+                super::revise::edit::started_tasks(&plan, &entries, &id, &carried)
                     .into_keys()
                     .collect()
             })

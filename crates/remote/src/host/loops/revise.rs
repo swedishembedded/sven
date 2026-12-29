@@ -113,7 +113,7 @@ pub(in crate::host) trait Revising: LoopSeat {
             .await
             .ok_or("the conversation has no journal")?;
         let held = self
-            .loops
+            .loops()
             .revision()
             .ok_or("this conversation holds no plan")?;
         let saved = Revision {
@@ -178,6 +178,8 @@ pub(in crate::host) trait Revising: LoopSeat {
             by: Some(by),
             outline: outline.clone(),
             bundle: text.clone(),
+            source: accepted.source.clone(),
+            source_digest: accepted.source_digest.clone(),
         };
         let body = Body::LoopRevisionAccepted {
             loop_id: self.id().to_string(),

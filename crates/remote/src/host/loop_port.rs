@@ -20,7 +20,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use sven_bootstrap::loop_tool::{Change, ChangeKind, Control, ConversationLoop, Held, PreFill};
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};
-use sven_interaction::{loop_pane, Capabilities, LoopPane, Model, Source};
+use sven_interaction::{loop_pane, Capabilities, LoopPane};
 use sven_journal::{Body, Content};
 use sven_vocab::loop_plan::{ChangedBy, LoopFact};
 use tokio::sync::{mpsc, oneshot};
