@@ -20,6 +20,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- **remote**: a hosted session that opened without waiting for its tool servers has the move offer's tools offered in
+  full once the servers answered and serve them. The system prompt is fixed at the build, so it still says nothing of
+  the offer in that case; the tools are found with the discovery tool until then.
 - **bootstrap**: with tools disclosed on request, a call of a tool that the tool servers have not loaded yet waits for
   them, as the discovery tool does, and then runs. A name that no server offers is refused as unknown, as before. A
   built-in tool never waits.

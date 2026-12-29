@@ -324,3 +324,79 @@ async fn a_hosted_session_opened_while_its_server_is_held_names_no_move_tool() {
     assert!(!prompt.contains("sven_suggest_move"), "{prompt}");
     assert!(!prompt.contains("sven_places"), "{prompt}");
 }
+
+/// RSP-12: a call of a tool that is not loaded yet waits for the servers. The
+/// call of the server's tool, made while the server is held, is answered after
+/// the release, by the tool.
+#[tokio::test]
+async fn a_call_of_a_server_tool_made_while_the_server_is_held_runs_after_the_release() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut held = HeldServer::start(&["ping"]);
+    let mut actor = idle_session(dir.path(), connectors_config(&held.url), 15_000);
+    let controller = actor.open_controller(mock_model()).await.expect("opens");
+    held.reached().await;
+    let registry = controller.tool_registry();
+    assert!(registry.get(PING).is_none(), "the server is still held");
+
+    let mut waiting = Box::pin(registry.settle_for(PING));
+    assert!(futures::poll!(waiting.as_mut()).is_pending());
+    held.release();
+    waiting.await.expect("the servers settled");
+
+    assert!(registry.get(PING).is_some(), "the tool joined the registry");
+}
+
+/// A name no server offers is refused as before: the wait ends with the
+/// servers, and the registry still does not hold it.
+#[tokio::test]
+async fn a_call_of_a_name_no_server_offers_is_unknown_after_the_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut held = HeldServer::start(&["ping"]);
+    let mut actor = idle_session(dir.path(), connectors_config(&held.url), 15_000);
+    let controller = actor.open_controller(mock_model()).await.expect("opens");
+    held.reached().await;
+    let registry = controller.tool_registry();
+
+    held.release();
+    registry
+        .settle_for("connectors-nothing")
+        .await
+        .expect("settled");
+
+    assert!(registry.get("connectors-nothing").is_none());
+    let call = sven_tool_api::ToolCall {
+        id: "1".into(),
+        name: "connectors-nothing".into(),
+        args: serde_json::json!({}),
+    };
+    let answer = registry.execute(&call).await;
+    assert!(answer.is_error && answer.content.contains("unknown tool"));
+}
+
+/// The move offer's tools are pinned when the servers settled and serve them,
+/// for a session that opened without them; the prompt, fixed at the build,
+/// still names none.
+#[tokio::test]
+async fn the_move_offer_tools_are_pinned_when_the_servers_settle() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut held = HeldServer::start(&["sven_places", "sven_suggest_move"]);
+    let mut actor = idle_session(dir.path(), connectors_config(&held.url), 15_000);
+    Arc::get_mut(&mut actor.context)
+        .expect("the actor's context")
+        .hosted = true;
+    let controller = actor.open_controller(mock_model()).await.expect("opens");
+    held.reached().await;
+    let registry = controller.tool_registry();
+    let places = "connectors-sven_places";
+    let suggest = "connectors-sven_suggest_move";
+    assert!(registry.get(suggest).is_none(), "the server is still held");
+
+    held.release();
+    registry.settle_for(suggest).await.expect("settled");
+    // The pin follows the settle on its own task; wait for its outcome.
+    let catalog = registry.catalog();
+    let pinned = |name: &str| catalog.is_offered(name);
+    while !(pinned(places) && pinned(suggest)) {
+        tokio::task::yield_now().await;
+    }
+}

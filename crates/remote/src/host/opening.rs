@@ -316,7 +316,7 @@ impl OpeningJob {
         let (controller, _notices) = SessionController::open(options, spec, history).await?;
         controller.follow_mcp_tools();
         if context.hosted {
-            pin_move_offer_tools(&controller, &context.config.tools.preload);
+            pin_move_offer_tools(&controller, &context.config.tools.preload).await;
         }
         // A goal kept from before the session was let go (a restart, a
         // replaced conversation) comes back; an active one comes back paused.
@@ -338,15 +338,28 @@ impl OpeningJob {
 /// the two agree. They are among hundreds of connector tools a deferred
 /// session lists by category only, so they are offered in full from the first
 /// request instead of left for the model to find.
-fn pin_move_offer_tools(controller: &SessionController, preload: &[String]) {
+///
+/// A session that did not wait for its tool servers has no such tool yet:
+/// the pin is made when the servers settled, if they serve it then. The
+/// prompt is fixed at the build and so says nothing of the offer in that
+/// case; until the pin the tools are found by discovery.
+async fn pin_move_offer_tools(controller: &SessionController, preload: &[String]) {
     let registry = controller.tool_registry();
-    if registry
-        .get(&connectors_tool(MOVE_OFFER_TOOLS[1]))
-        .is_none()
-    {
-        return;
+    let preload = preload.to_vec();
+    let mut pinning = Box::pin(async move {
+        let suggest = connectors_tool(MOVE_OFFER_TOOLS[1]);
+        // Returns at once when the tool is registered. A required server
+        // that failed is reported to the call that needs it; here the
+        // tools are then simply not there.
+        let _ = registry.settle_for(&suggest).await;
+        if registry.get(&suggest).is_none() {
+            return;
+        }
+        let mut names = preload;
+        names.extend(MOVE_OFFER_TOOLS.iter().map(|tool| connectors_tool(tool)));
+        registry.set_preload(&names);
+    });
+    if futures::poll!(pinning.as_mut()).is_pending() {
+        tokio::spawn(pinning);
     }
-    let mut names = preload.to_vec();
-    names.extend(MOVE_OFFER_TOOLS.iter().map(|tool| connectors_tool(tool)));
-    registry.set_preload(&names);
 }
