@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Martin Schröder <info@swedishembedded.com>
 //
 // SPDX-License-Identifier: Apache-2.0
+use anyhow::Context;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
@@ -175,7 +176,7 @@ async fn fetch_url(
     let (body, body_cut) = capped_body(response).await?;
 
     let content = if content_type.contains("html") {
-        html_to_text(&body)
+        html_to_text(&body)?
     } else if content_type.contains("json") {
         match serde_json::from_str::<Value>(&body) {
             Ok(v) => serde_json::to_string_pretty(&v).unwrap_or(body),
@@ -214,8 +215,8 @@ async fn fetch_url(
 }
 
 /// Convert HTML to plain text using html2text.
-fn html_to_text(html: &str) -> String {
-    html2text::from_read(html.as_bytes(), 100)
+fn html_to_text(html: &str) -> anyhow::Result<String> {
+    html2text::from_read(html.as_bytes(), 100).context("the page's HTML cannot be read as text")
 }
 
 impl ToolDisplay for WebFetchTool {
@@ -238,10 +239,20 @@ mod tests {
     use super::*;
     use sven_test_support::http::{Response, Server};
 
+    /// A link's address is the page's to choose, and the text reaches a
+    /// terminal: a control sequence in it must not (RUSTSEC-2026-0736).
+    #[test]
+    fn html_to_text_escapes_a_control_sequence_in_a_links_address() {
+        let text =
+            html_to_text("<a href=\"https://example.org/\u{1b}]0;x\u{7}\">a link</a>").unwrap();
+        assert!(text.contains("example.org"), "{text:?}");
+        assert!(!text.contains(['\u{1b}', '\u{7}']), "{text:?}");
+    }
+
     #[test]
     fn html_to_text_strips_tags() {
         let html = "<html><body><h1>Hello</h1><p>World</p></body></html>";
-        let text = html_to_text(html);
+        let text = html_to_text(html).unwrap();
         assert!(text.contains("Hello"));
         assert!(text.contains("World"));
         assert!(!text.contains("<h1>"));

@@ -13,6 +13,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- **web_fetch**: a web page can no longer put terminal control sequences on the screen through the address of a link:
+  html2text 0.17.5 escapes them (RUSTSEC-2026-0736).
 - **remote**: a shared terminal session waits before it opens the server's command stream again. It opened it at once, so a
   server or proxy that ends every stream at once was asked hundreds of times a second, and the terminal stayed empty.
 - **sdk**: the turns of a step whose agent has a context of its own (a for-each item's body, an agent, predict or
