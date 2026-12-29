@@ -70,7 +70,7 @@ messages and tool results of the thread since its last compaction, which
 stay in the journal. Its `summary` is the notes the next segment starts
 from, which end with the recall index (below).
 | `artifact_published` | `run`, `step`, `path`, `digest`, `version` |
-| `command_accepted`, `command_refused` | `request_id`, `command`, `reason`; `state` for a loop command (`run`, `revision_digest`, `step`, `attempt` as the command left them); `result` for a loop command that answers with data (`save`: where it was kept; `library`: the saved loops) |
+| `command_accepted`, `command_refused` | `request_id`, `command`, `reason`; `state` for a loop command (`run`, `revision_digest`, `step`, `attempt`, `item` as the command left them); `result` for a loop command that answers with data (`save`: where it was kept; `library`: the saved loops) |
 | `diagnostic_flag` | `flag` (`error`, `events_dropped`, `refused`, `reported`), `detail`, `refs` |
 | `reviewed` | `path`, `sha256` (when known): the person marked a file the conversation changed as reviewed, recorded by the surface they used (`SessionController::mark_reviewed`); a note, not a decision |
 | `run_ended` | `run`, `conclusion` (`completed`, `failed`, `cancelled`, `superseded`, `stopped`), `outcome`, `reason`; `trajectory`, `audit` (additive: the run's records a server keeps as stored payloads, each `digest` and `bytes`; `cut`, with `total_bytes` and `kept_bytes`, only in entries of releases that cut a long record) |

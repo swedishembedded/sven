@@ -985,7 +985,7 @@ everything from that and from its own checks, never from the text:
   resume goes on, and `redo`, `done` and `skip` decide as for any Blocked step.
   A stop with no conversation turn in flight (a command runs, the run rests)
   changes nothing. A turn that a loop prompt started cannot stop a step: the
-  `loop` tool refuses `stop` and `stop_step` there like `cancel` and `resolve`.
+  `loop` tool has no `stop_step` (its `control` takes `start`, `pause`, `resume` and `rerun`, and only `pause` in such a turn), as it has no `cancel` or `resolve`.
 
 **Who takes the turns.** The host gives the run a `ConversationTurns` (`HarnessRun::with_conversation_turns`);
 a run without one blocks at its first conversation step with the reason. In the SDK,
