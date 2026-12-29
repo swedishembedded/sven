@@ -65,15 +65,15 @@ section_tokens() {
         | sed -E "s/.*\"$1\":([0-9]+).*/\1/"
 }
 
-@test "21.04 --skill-disclosure deferred charges a fraction of the full skill listing" {
+@test "21.04 the system prompt lists skills as the index, whatever --skill-disclosure says" {
     bash "${FIXTURE_SCRIPT}" "${WORK}/project"
     cd "${WORK}/project"
     run_split_output bash -c 'echo "ping" | "$BIN" --headless --model mock --token-ledger --skill-disclosure full'
     full="$(section_tokens Skills)"
     run_split_output bash -c 'echo "ping" | "$BIN" --headless --model mock --token-ledger --skill-disclosure deferred'
     deferred="$(section_tokens Skills)"
-    [[ "${full}" -gt 0 && "${deferred}" -gt 0 ]]
-    [[ $((deferred * 3)) -lt "${full}" ]]
+    [[ "${full}" -gt 0 ]]
+    [[ "${deferred}" -eq "${full}" ]]
 }
 
 @test "21.05 --subagent-disclosure and --knowledge-disclosure shrink their own listings only" {
