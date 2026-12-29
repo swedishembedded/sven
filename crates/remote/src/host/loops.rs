@@ -28,7 +28,7 @@
 //! supersedes that run, and a run of the new revision continues it (RUN-3,
 //! `revise.rs`). A host that restarts resumes the runs it kept (RUN-8).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};
@@ -85,7 +85,7 @@ pub(super) struct LoopHost {
     pub(super) kept_written: Arc<tokio::sync::Notify>,
     /// The request ids the journal holds an outcome for, read from it on
     /// the first loop command.
-    handled: Option<HashSet<String>>,
+    handled: Option<HashMap<String, Result<(), String>>>,
     /// Answers the calls of the model's `loop` tool while a run drives the
     /// conversation.
     pub(super) desk: Arc<sven_harness_runtime::LoopDesk>,
@@ -337,19 +337,27 @@ impl LoopHost {
     }
 }
 
-/// The request ids `journal` holds an outcome for.
-fn handled_in(journal: &Journal) -> HashSet<String> {
-    journal
+/// The request ids `journal` holds an outcome for, with the outcome each
+/// recorded: what a request repeated by id is answered with.
+///
+/// # Errors
+///
+/// The journal cannot be read: nothing can be said about what was handled, so
+/// no command is taken (fail closed).
+fn handled_in(journal: &Journal) -> Result<HashMap<String, Result<(), String>>, String> {
+    let entries = journal
         .entries()
-        .unwrap_or_default()
+        .map_err(|e| format!("the conversation's journal cannot be read: {e}"))?;
+    Ok(entries
         .into_iter()
         .filter_map(|entry| match entry.body {
-            Body::CommandAccepted { request_id, .. } | Body::CommandRefused { request_id, .. } => {
-                Some(request_id)
-            }
+            Body::CommandAccepted { request_id, .. } => Some((request_id, Ok(()))),
+            Body::CommandRefused {
+                request_id, reason, ..
+            } => Some((request_id, Err(reason))),
             _ => None,
         })
-        .collect()
+        .collect())
 }
 
 /// The loop commands of a conversation, carried out once each.
@@ -372,23 +380,25 @@ pub(in crate::host) trait Commanding: Wiring + Stopping {
         };
         if self.loops_mut().handled.is_none() {
             let reading = journal.clone();
-            let handled = tokio::task::spawn_blocking(move || handled_in(&reading))
-                .await
-                .unwrap_or_default();
+            let handled = match tokio::task::spawn_blocking(move || handled_in(&reading)).await {
+                Ok(Ok(handled)) => handled,
+                Ok(Err(why)) => return Some(Err(why)),
+                Err(e) => return Some(Err(format!("the journal read did not finish: {e}"))),
+            };
             self.loops_mut().handled = Some(handled);
         }
         let request_id = command.request_id.clone();
-        if self
+        let recorded = self
             .loops_mut()
             .handled
             .as_ref()
-            .is_some_and(|h| h.contains(&request_id))
-        {
+            .and_then(|h| h.get(&request_id).cloned());
+        if let Some(recorded) = recorded {
             tracing::debug!(
                 "session {}: loop request {request_id} was handled already",
                 self.id()
             );
-            return None;
+            return Some(recorded);
         }
         // A command that follows a run's end it read finds the run ended.
         if let Some(run) = &self.loops().run {
@@ -450,13 +460,20 @@ pub(in crate::host) trait Commanding: Wiring + Stopping {
         };
         let written = tokio::task::spawn_blocking(move || journal.record(body)).await;
         if !matches!(written, Ok(Ok(_))) {
+            // The id is not marked handled: a request repeated by id is taken
+            // again and its outcome recorded then, rather than answered from
+            // memory of an outcome that is nowhere in the record.
             tracing::warn!(
                 "session {}: a loop command's outcome was not journaled",
                 self.id()
             );
+            return Some(Err(
+                "the command's outcome was not journaled; ask again with the same request id"
+                    .into(),
+            ));
         }
         if let Some(handled) = self.loops_mut().handled.as_mut() {
-            handled.insert(request_id);
+            handled.insert(request_id, answer.clone());
         }
         self.journal_due().await;
         Some(answer)
@@ -739,4 +756,39 @@ fn compiled(text: &str, digest: Option<&str>) -> Result<Revision, String> {
         source: None,
         source_digest: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use sven_journal::Writer;
+
+    use super::*;
+
+    /// Spec (SL-SPEC-014 PRO-3, section 31.1): a request id that was handled
+    /// is answered with the outcome the journal recorded, accepted or refused.
+    #[test]
+    fn a_handled_request_id_carries_the_recorded_outcome() {
+        let root = tempfile::tempdir().unwrap();
+        let journal = Journal::open(root.path(), "c1", Writer::host("run")).unwrap();
+        journal
+            .record(Body::CommandAccepted {
+                request_id: "a".into(),
+                command: "loop.pause".into(),
+                state: None,
+                result: None,
+            })
+            .unwrap();
+        journal
+            .record(Body::CommandRefused {
+                request_id: "b".into(),
+                command: "loop.start".into(),
+                reason: "stale".into(),
+                state: None,
+            })
+            .unwrap();
+        let handled = handled_in(&journal).unwrap();
+        assert_eq!(handled["a"], Ok(()));
+        assert_eq!(handled["b"], Err("stale".to_string()));
+        assert_eq!(handled.len(), 2);
+    }
 }
