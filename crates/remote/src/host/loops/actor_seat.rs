@@ -68,27 +68,12 @@ impl LoopSeat for SessionActor {
     /// with what its environment lends, the coding tools, rooted in the
     /// conversation's directory.
     fn engine(&self, package: Option<&Package>) -> anyhow::Result<sven_sdk::Engine> {
-        let mut config = (*self.context.environment.merged(&self.context.config)).clone();
-        // The package's scripts are found by the commands the run's tools
-        // start; this process's `PATH` is not changed.
-        config.tools.path_prefix = package.and_then(Package::bin).into_iter().collect();
-        // The package's toolkits, confined, beside the environment's; the
-        // run does not start without them.
-        if let Some(package) = package {
-            let mut servers = config.mcp_servers.clone();
-            for (name, server) in package.servers()? {
-                if servers.insert(name.clone(), server).is_some() {
-                    anyhow::bail!("the package's MCP server `{name}` is named twice");
-                }
-            }
-            config.use_package_servers(servers);
-        }
-        Ok(sven_sdk::Engine::builder()
-            .config(Arc::new(config))
-            .model_provider(self.run_model_provider()?)
-            .toolset(sven_sdk::Toolset::coding())
-            .project_root(self.conversation_dir()?)
-            .build()?)
+        super::seat::build_engine(
+            (*self.context.environment.merged(&self.context.config)).clone(),
+            package,
+            self.run_model_provider()?,
+            self.conversation_dir()?,
+        )
     }
 
     /// The price the host's configuration declares for the conversation's

@@ -560,7 +560,10 @@ async fn a_persons_save_keeps_the_held_plan_once_and_the_library_lists_it() {
 
     commands.send(open(id, "r1", LITERAL)).await.unwrap();
     for _ in 0..2 {
-        commands.send(save(id, "r2", &d, false, false)).await.unwrap();
+        commands
+            .send(save(id, "r2", &d, false, false))
+            .await
+            .unwrap();
     }
     commands
         .send(cmd(
@@ -581,7 +584,9 @@ async fn a_persons_save_keeps_the_held_plan_once_and_the_library_lists_it() {
     assert_eq!(std::fs::read_to_string(saved).unwrap(), LITERAL);
     let accepted = entries
         .iter()
-        .filter(|e| matches!(&e.body, Body::CommandAccepted { request_id, .. } if request_id == "r2"))
+        .filter(
+            |e| matches!(&e.body, Body::CommandAccepted { request_id, .. } if request_id == "r2"),
+        )
         .count();
     assert_eq!(accepted, 1, "one effect for one request id");
     let listed = result_of(&entries, "r3").unwrap();
@@ -619,7 +624,10 @@ async fn a_template_save_over_the_wire_is_refused_while_a_step_holds_a_filled_va
         ))
         .await
         .unwrap();
-    commands.send(save(id, "r3", &d, true, false)).await.unwrap();
+    commands
+        .send(save(id, "r3", &d, true, false))
+        .await
+        .unwrap();
     // A save made against another revision is refused too.
     commands
         .send(save(id, "r4", "not-the-digest", false, false))
@@ -630,11 +638,15 @@ async fn a_template_save_over_the_wire_is_refused_while_a_step_holds_a_filled_va
     task.abort();
 
     let (accepted, why) = outcome_of(&entries, "r3").unwrap();
-    assert!(!accepted && why.contains("payments") && why.contains("review"), "{why}");
+    assert!(
+        !accepted && why.contains("payments") && why.contains("review"),
+        "{why}"
+    );
     let (accepted, _) = outcome_of(&entries, "r4").unwrap();
     assert!(!accepted);
     assert!(ok, "the person can keep the literal");
-    let template = std::fs::read_to_string(dir.path().join(".agents/loops/kept/harness.yaml")).unwrap();
+    let template =
+        std::fs::read_to_string(dir.path().join(".agents/loops/kept/harness.yaml")).unwrap();
     assert!(template.contains("payments"), "{template}");
 }
 
@@ -652,7 +664,10 @@ async fn a_save_makes_the_plan_that_loop_and_an_edit_makes_it_differ() {
     let d = digest(LITERAL);
 
     commands.send(open(id, "r1", LITERAL)).await.unwrap();
-    commands.send(save(id, "r2", &d, false, false)).await.unwrap();
+    commands
+        .send(save(id, "r2", &d, false, false))
+        .await
+        .unwrap();
     let (ok, why, entries) = until_outcome(&root, id, "r2").await;
     assert!(ok, "{why}");
     let saved = pane(&entries).expect("a pane");

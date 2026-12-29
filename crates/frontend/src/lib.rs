@@ -51,6 +51,7 @@ pub mod goal;
 pub mod inflight;
 pub mod isolation;
 pub mod journal;
+pub mod loop_hosting;
 pub mod markdown;
 pub mod printable;
 pub mod projection;

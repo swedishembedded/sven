@@ -87,6 +87,18 @@ pub enum AgentRequest {
         path: String,
         sha256: Option<String>,
     },
+    /// A person's loop command for the conversation's loop (SL-SPEC-014
+    /// TRM-4); `reply` says how it went. Refused where the session has no
+    /// loop host.
+    Loop {
+        action: sven_control::loops::LoopAction,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    /// The conversation's loop as one document (SAV-6), the bytes a copy
+    /// takes.
+    LoopYaml {
+        reply: oneshot::Sender<Result<String, String>>,
+    },
     /// `/share`: share this session with the server the person is signed in
     /// to, from its first entry (SL-SPEC-004 TUI-33), through the launch's
     /// [`JournalSharer`]. `reply` gets what to tell the person, or why not.
@@ -126,6 +138,10 @@ pub struct SessionLaunch {
     /// The conversation's loop that the session's `loop` tool works on; the
     /// surface that holds one gives it (SL-SPEC-014 PRO-6).
     pub conversation_loop: Option<std::sync::Arc<dyn sven_bootstrap::loop_tool::ConversationLoop>>,
+    /// Opens the loop host of each conversation the launch runs: the terminal
+    /// holds its conversation's loop itself (SL-SPEC-014 TRM-8). Its
+    /// `conversation_loop` is then the host's.
+    pub loop_hosting: Option<crate::loop_hosting::LoopHosting>,
 }
 
 /// Shares a conversation, named by its id, with the server the person is
@@ -302,6 +318,36 @@ pub(crate) async fn run_kernel_session_task(
         .as_deref()
         .zip(launch.conversation.as_deref())
         .and_then(|(root, conversation)| crate::journal::open_in(root, conversation));
+    // The conversation's loop is held by a host of its own, when the
+    // surface has one and the conversation has a journal to keep it in. The
+    // session's events pass the host on the way to the surface.
+    let provider_slot: crate::loop_hosting::ProviderSlot = Arc::default();
+    let goal_slot: crate::loop_hosting::GoalSlot = Arc::default();
+    let hosted = launch
+        .loop_hosting
+        .as_ref()
+        .zip(options.journal.clone())
+        .zip(launch.conversation.clone())
+        .and_then(|((hosting, journal), conversation)| {
+            (hosting.0)(crate::loop_hosting::LoopSeed {
+                conversation,
+                journal,
+                events: tx.clone(),
+                workspace: std::env::current_dir().unwrap_or_default(),
+                config: Arc::clone(&options.config),
+                provider: Arc::clone(&provider_slot),
+                goal: Arc::clone(&goal_slot),
+            })
+        });
+    let (host, mut loop_calls) = match hosted {
+        Some(link) => (Some(link.host), Some(link.calls)),
+        None => (None, None),
+    };
+    if let Some(host) = &host {
+        options.conversation_loop = Some(host.port());
+        options.runtime.loop_block = Some(host.block());
+        options.events = observed_by(Arc::clone(host), &tx);
+    }
     if let (Some(observe), Some(journal), Some(conversation)) = (
         &launch.observe_journal,
         &options.journal,
@@ -334,8 +380,44 @@ pub(crate) async fn run_kernel_session_task(
         let _ = mcp_tx.send((session.mcp_manager(), mcp_event_rx));
     }
 
+    let refresh_slots = |session: &SessionController| {
+        *provider_slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = session.side_model().ok();
+        *goal_slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = session.current_goal();
+    };
+    refresh_slots(&session);
+
     // Title generation uses the model the session currently runs.
-    while let Some(req) = rx.recv().await {
+    loop {
+        let req = tokio::select! {
+            // A person's request goes before the loop's next prompt (STR-2).
+            biased;
+            req = rx.recv() => match req {
+                Some(req) => req,
+                None => break,
+            },
+            Some(call) = next_call(&mut loop_calls) => {
+                match call {
+                    crate::loop_hosting::LoopCall::Prompt(notice) => {
+                        if let Err(e) = session.notify(notice, true).await {
+                            end_with_error(&tx, e.to_string()).await;
+                            break;
+                        }
+                    }
+                    crate::loop_hosting::LoopCall::Stop => {
+                        session.cancel().await;
+                    }
+                }
+                continue;
+            }
+        };
+        if let (Some(host), true) = (&host, writes(&req)) {
+            host.person_wrote();
+        }
+        refresh_slots(&session);
         match req {
             AgentRequest::Submit {
                 content,
@@ -460,6 +542,30 @@ pub(crate) async fn run_kernel_session_task(
                 }
             },
 
+            AgentRequest::Loop { action, reply } => match &host {
+                Some(host) => {
+                    let host = Arc::clone(host);
+                    tokio::spawn(async move {
+                        let _ = reply.send(host.command(action).await);
+                    });
+                }
+                None => {
+                    let _ = reply.send(Err(NO_LOOP_HOST.into()));
+                }
+            },
+
+            AgentRequest::LoopYaml { reply } => match &host {
+                Some(host) => {
+                    let port = host.port();
+                    tokio::spawn(async move {
+                        let _ = reply.send(port.yaml().await);
+                    });
+                }
+                None => {
+                    let _ = reply.send(Err(NO_LOOP_HOST.into()));
+                }
+            },
+
             AgentRequest::MarkReviewed { path, sha256 } => {
                 if let Err(e) = session.mark_reviewed(path, sha256).await {
                     let _ = tx
@@ -480,6 +586,46 @@ pub(crate) async fn run_kernel_session_task(
             }
         }
     }
+}
+
+const NO_LOOP_HOST: &str = "this session holds no loop of its own";
+
+/// Whether a request is the person writing to the conversation: the loop's
+/// next prompt says so (STR-3).
+fn writes(request: &AgentRequest) -> bool {
+    matches!(
+        request,
+        AgentRequest::Submit { .. } | AgentRequest::Resubmit { .. } | AgentRequest::Steer { .. }
+    )
+}
+
+/// The next call of the loop host, or never when the session has none.
+async fn next_call(
+    calls: &mut Option<mpsc::UnboundedReceiver<crate::loop_hosting::LoopCall>>,
+) -> Option<crate::loop_hosting::LoopCall> {
+    match calls {
+        Some(calls) => calls.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// A sink for the session's events that lets the loop host see each one on
+/// its way to `onward`, in order.
+fn observed_by(
+    host: Arc<dyn crate::loop_hosting::LoopHostHandle>,
+    onward: &mpsc::Sender<AgentEvent>,
+) -> mpsc::Sender<AgentEvent> {
+    let (sink, mut events) = mpsc::channel::<AgentEvent>(1024);
+    let onward = onward.clone();
+    tokio::spawn(async move {
+        while let Some(event) = events.recv().await {
+            host.observe(&event);
+            if onward.send(event).await.is_err() {
+                return;
+            }
+        }
+    });
+    sink
 }
 
 #[cfg(test)]

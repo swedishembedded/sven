@@ -35,6 +35,7 @@ use sven_control::loops::{LoopAction, LoopCommand, LoopState};
 use sven_journal::{Body, Journal};
 use sven_sdk::harness_edit::revision_digest;
 use sven_sdk::harness_plan::HarnessBundle;
+use sven_vocab::loop_plan::LoopFact;
 use uuid::Uuid;
 
 use tokio::sync::mpsc;
@@ -50,9 +51,9 @@ use super::loop_run::{LoopRun, Status, Superseded};
 use crate::sessions::{KeptLoop, KeptRun};
 
 mod actor_seat;
-mod package;
+pub(super) mod package;
 pub(super) mod revise;
-mod seat;
+pub(super) mod seat;
 mod stop;
 mod wire;
 
@@ -66,7 +67,7 @@ pub(super) struct LoopHost {
     /// What the loop keeps of itself for a restart.
     keeper: Option<Keeper>,
     /// Told by a run that ended superseded; taken by the session.
-    superseded: mpsc::UnboundedSender<Superseded>,
+    pub(super) superseded: mpsc::UnboundedSender<Superseded>,
     pub(super) superseded_rx: mpsc::UnboundedReceiver<Superseded>,
     /// What the session's own agent asks of its loop through the `loop` tool
     /// (`loop_port.rs`), answered by this actor, the loop's one writer.
@@ -581,6 +582,7 @@ pub(in crate::host) trait Commanding: Wiring + Stopping {
                 self.loops_mut().keeper = None;
                 self.loops_mut().desk.close();
                 self.loops_mut().block.set(None);
+                self.tell(LoopFact::Closed);
                 Ok(())
             }
             LoopAction::Fill {

@@ -17,6 +17,8 @@ use async_trait::async_trait;
 use sven_journal::{Body, Journal};
 
 use super::super::loop_run::Status;
+use sven_vocab::loop_plan::LoopFact;
+
 use super::Revising;
 use crate::host::loop_port::held_of;
 use sven_bootstrap::loop_tool::Held;
@@ -94,6 +96,12 @@ pub(in crate::host) trait Wiring: Revising {
         let mut cache = self.prefilled().await;
         cache.insert(fill.name.clone(), fill.value.clone());
         self.loops_mut().set_prefills(cache);
+        let fact = LoopFact::Filled {
+            field: fill.name.clone(),
+            value: fill.value.to_string(),
+            source,
+            found_at: None,
+        };
         let body = Body::LoopFilled {
             field: fill.name,
             value: sven_journal::Content::text(fill.value.to_string()),
@@ -104,7 +112,10 @@ pub(in crate::host) trait Wiring: Revising {
         };
         let journal = journal.clone();
         match tokio::task::spawn_blocking(move || journal.record(body)).await {
-            Ok(Ok(_)) => Ok(()),
+            Ok(Ok(_)) => {
+                self.tell(fact);
+                Ok(())
+            }
             _ => Err("the value was not journaled".into()),
         }
     }
@@ -209,8 +220,7 @@ pub(in crate::host) trait Wiring: Revising {
             BTreeMap::new()
         };
         let library = self.loop_library()?;
-        let saved =
-            sven_bootstrap::loop_tool::save_plan(&library, &held, &fills, request).await?;
+        let saved = sven_bootstrap::loop_tool::save_plan(&library, &held, &fills, request).await?;
         if !saved.template {
             self.mark_saved(&saved.name, sven_vocab::loop_plan::ChangedBy::Person)
                 .await?;

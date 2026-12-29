@@ -24,7 +24,7 @@ use sven_journal::{Body, DiagnosticKind, Journal, RunConclusion};
 use sven_sdk::harness_edit::{apply_edits, revision_digest, EditOp, EditRefusal};
 use sven_sdk::harness_plan::HarnessBundle;
 use sven_sdk::{Harness, HarnessCheckpoint, TokenPrices};
-use sven_vocab::loop_plan::ChangedBy;
+use sven_vocab::loop_plan::{ChangedBy, LoopFact};
 
 use self::edit::{carried_into, refusals, started_tasks};
 use super::super::loop_run::keep::Keeper;
@@ -107,11 +107,7 @@ pub(in crate::host) trait Revising: LoopSeat {
     /// the plan's source from now on and matches it. The plan is unchanged,
     /// so the revision is filed again with the same digest: the pane keeps
     /// its authors and its run, and reads the new source.
-    async fn mark_saved(
-        &mut self,
-        name: &str,
-        by: ChangedBy,
-    ) -> Result<(), String> {
+    async fn mark_saved(&mut self, name: &str, by: ChangedBy) -> Result<(), String> {
         let journal = self
             .journal()
             .await
@@ -174,7 +170,15 @@ pub(in crate::host) trait Revising: LoopSeat {
                 mark_protected(&mut outline.steps, &protected);
                 outline
             });
-        let bundle = accepted.text().ok().map(sven_journal::Content::text);
+        let text = accepted.text().ok();
+        let fact = LoopFact::Revision {
+            loop_id: self.id().to_string(),
+            revision: number,
+            digest: accepted.digest.clone(),
+            by: Some(by),
+            outline: outline.clone(),
+            bundle: text.clone(),
+        };
         let body = Body::LoopRevisionAccepted {
             loop_id: self.id().to_string(),
             revision: number,
@@ -182,16 +186,18 @@ pub(in crate::host) trait Revising: LoopSeat {
             previous_digest: previous,
             by: Some(by),
             operations,
-            bundle,
+            bundle: text.map(sven_journal::Content::text),
             outline,
             source: accepted.source.clone(),
             source_digest: accepted.source_digest.clone(),
         };
         let journal = journal.clone();
-        if !matches!(
+        if matches!(
             tokio::task::spawn_blocking(move || journal.record(body)).await,
             Ok(Ok(_))
         ) {
+            self.tell(fact);
+        } else {
             tracing::warn!("session {}: a loop revision was not journaled", self.id());
         }
     }

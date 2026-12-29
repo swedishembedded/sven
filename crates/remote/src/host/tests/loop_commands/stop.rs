@@ -195,7 +195,13 @@ async fn a_stop_is_refused_when_no_turn_of_that_step_runs_or_it_was_made_against
     commands.send(start_flow(id)).await.unwrap();
     let entries = journal_until(&root, id, |e| {
         e.iter().any(|e| {
-            matches!(&e.body, Body::LoopVerdict { status: VerdictStatus::Blocked, .. })
+            matches!(
+                &e.body,
+                Body::LoopVerdict {
+                    status: VerdictStatus::Blocked,
+                    ..
+                }
+            )
         })
     })
     .await;

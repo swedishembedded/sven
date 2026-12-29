@@ -29,11 +29,7 @@ use super::seat::LoopSeat;
 pub(in crate::host) trait Stopping: LoopSeat {
     /// Carries out a person's stop of `step`, which `active` says the run of
     /// this conversation's loop is (or is not) running.
-    async fn stop_step(
-        &mut self,
-        step: &str,
-        active: Option<Status>,
-    ) -> Result<(), String> {
+    async fn stop_step(&mut self, step: &str, active: Option<Status>) -> Result<(), String> {
         let Some(run) = self
             .loops()
             .run

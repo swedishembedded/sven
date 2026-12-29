@@ -20,6 +20,7 @@ use async_trait::async_trait;
 use sven_journal::Journal;
 use sven_sdk::TokenPrices;
 use sven_vocab::goal::Goal;
+use sven_vocab::loop_plan::LoopFact;
 use sven_vocab::Notice;
 use uuid::Uuid;
 
@@ -58,6 +59,10 @@ pub(in crate::host) trait LoopSeat: Send {
 
     /// A line for whoever watches the host, if anyone does.
     fn say(&self, line: &str);
+
+    /// A fact of the loop was journaled: a seat whose viewer lives in the
+    /// same process (a terminal) tells it, where the others read the journal.
+    fn tell(&self, _fact: LoopFact) {}
 
     /// Where the conversation's tools and files live; a run works there.
     ///
@@ -101,4 +106,38 @@ pub(in crate::host) trait LoopSeat: Send {
     /// starts a turn; a prompt that arrives while a turn runs is held and
     /// told when it ends.
     async fn start_loop_turn(&mut self, notice: Notice);
+}
+
+/// The harness engine a conversation's runs use: `config` with what the
+/// package adds, the coding tools, rooted in `dir`, asking `provider`.
+///
+/// # Errors
+///
+/// The package's toolkits clash, or the engine cannot be built.
+pub(in crate::host) fn build_engine(
+    mut config: sven_bootstrap::Config,
+    package: Option<&Package>,
+    provider: std::sync::Arc<dyn sven_model::ModelProvider>,
+    dir: PathBuf,
+) -> anyhow::Result<sven_sdk::Engine> {
+    // The package's scripts are found by the commands the run's tools
+    // start; this process's `PATH` is not changed.
+    config.tools.path_prefix = package.and_then(Package::bin).into_iter().collect();
+    // The package's toolkits, confined, beside the environment's; the run
+    // does not start without them.
+    if let Some(package) = package {
+        let mut servers = config.mcp_servers.clone();
+        for (name, server) in package.servers()? {
+            if servers.insert(name.clone(), server).is_some() {
+                anyhow::bail!("the package's MCP server `{name}` is named twice");
+            }
+        }
+        config.use_package_servers(servers);
+    }
+    Ok(sven_sdk::Engine::builder()
+        .config(std::sync::Arc::new(config))
+        .model_provider(provider)
+        .toolset(sven_sdk::Toolset::coding())
+        .project_root(dir)
+        .build()?)
 }

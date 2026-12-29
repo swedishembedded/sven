@@ -22,7 +22,7 @@ use sven_bootstrap::loop_tool::{Change, ChangeKind, Control, ConversationLoop, H
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};
 use sven_interaction::{loop_pane, Capabilities, LoopPane, Model, Source};
 use sven_journal::{Body, Content};
-use sven_vocab::loop_plan::ChangedBy;
+use sven_vocab::loop_plan::{ChangedBy, LoopFact};
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
@@ -172,9 +172,7 @@ pub(in crate::host) trait Porting: Commanding {
                 let _ = reply.send(self.control_loop(control).await);
             }
             HostCall::Saved(name, reply) => {
-                let _ = reply.send(
-                    self.mark_saved(&name, ChangedBy::ModelInPersonTurn).await,
-                );
+                let _ = reply.send(self.mark_saved(&name, ChangedBy::ModelInPersonTurn).await);
             }
         }
     }
@@ -253,6 +251,12 @@ pub(in crate::host) trait Porting: Commanding {
         let mut cache = self.prefilled().await;
         cache.insert(fill.name.clone(), fill.value.clone());
         self.loops_mut().set_prefills(cache);
+        let fact = LoopFact::Filled {
+            field: fill.name.clone(),
+            value: fill.value.to_string(),
+            source: fill.source,
+            found_at: fill.found_at.clone(),
+        };
         let body = Body::LoopFilled {
             field: fill.name,
             value: Content::text(fill.value.to_string()),
@@ -263,6 +267,7 @@ pub(in crate::host) trait Porting: Commanding {
         };
         let written = tokio::task::spawn_blocking(move || journal.record(body)).await;
         if matches!(written, Ok(Ok(_))) {
+            self.tell(fact);
             Ok(())
         } else {
             Err("the value was not journaled".into())
