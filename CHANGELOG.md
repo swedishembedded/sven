@@ -11,6 +11,18 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- **journal**, **interaction**, **remote**, **sdk**: a nested thread of a conversation is opened by a `thread_opened` entry
+  (`what: agent | step`, `parent`, `opened_by`, and for a step `run`, `step`, `item`, `attempt`). A step with a context of
+  its own (`agent`, `predict`, `delegate`) takes its turns on `step-<run>-<step>[-<item>]`; the interaction model lists
+  every nested thread (`Snapshot.threads`, with its state) and opens one as a model of its own. `sven rc export` and
+  `sven chats export` write a directory for each, and no `runs/<run>/trajectory.json` for a run whose steps used them.
+  **BREAKING**: a subagent's thread (`agent-<handle>`) opens with `thread_opened` where it opened with `thread_forked`;
+  a reader that knows only `thread_forked` finds the thread without its opening entry (it still reads its entries).
+- **control**, **remote**, **acp**: a client lists the account's conversations by archive state and archives one
+  (`RemoteClient::search_conversations(cursor, q, view)`, `archive_conversation(id, bool)`; ACP `session/list` with
+  `_meta["sven.archive"]` of `active`, `all` or `archived`, `archived` in `_meta["sven.conversation"]`, and the requests
+  `sven/conversation/archive` and `sven/conversation/unarchive`). The loop guide, "Loops in a conversation", now covers the
+  terminal's work view and keys, "Stop here", saving, Copy as YAML, nested threads and archived chats.
 - **terminal**: every conversation holds its conversation's loop on a host of its own, the one a connected computer
   has (`sven_remote::host::open_local`, seam `sven_frontend::loop_hosting`), on the local journal and with no account.
   The work view draws the loop pane the interaction model gives (header, values, steps, actions), opens beside the chat
@@ -167,6 +179,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- **BREAKING**: a sven older than this release cannot read the conversations of a server that no longer keeps the shared
+  document: `sven rc attach`, `sven rc show`, the terminal's library and a host front's history read the journal
+  (`sven_remote::journal_follow`) from this release, and an older sven is told to update. Set the service's `min_sven` to
+  this release.
+- **BREAKING**: the npm package `@swedishembedded/sven-loop` no longer exports `LoopDocument` (see Removed) and its
+  `versions()` has no `loop_document` entry; a program that imported either stops at its import.
 - **BREAKING**: every conversation the command line starts is local, interactive ones included, signed in or not. It
   goes to the server only when you ask: `--share` (now also for an interactive start), `/share`, `sven share`, or the
   key `tui.record: true`, which is off by default (it was on, so a signed-in terminal recorded every session). `--local`

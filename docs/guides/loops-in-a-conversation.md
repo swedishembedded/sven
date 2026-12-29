@@ -96,6 +96,16 @@ You choose:
 
 A restart of the host finds a Blocked loop still Blocked.
 
+### Stop here
+
+To end a step that is going the wrong way without waiting for it, press **Stop here**
+on the step that runs (`S` in the terminal's work view). The turn in flight ends and the
+step rests Blocked with the reason "stopped by you"; the loop does not pause. Try again,
+Mark done and Skip then decide as for any Blocked step. Stop here is offered only for
+a step that is taking a turn of the conversation (a step that runs a command has no turn
+to end), and the turn a loop prompt started cannot use it. To rest the whole loop
+between steps, pause it instead.
+
 ## Run a step again
 
 You can run a step that is done, skipped or Blocked again. It is a new attempt, and
@@ -141,8 +151,12 @@ the plan. The rules:
 
 ## In the terminal
 
-Every conversation of the terminal holds its loop itself, on its own local journal and
-with no account: nothing of it goes to a server unless you share the conversation. When
+Every conversation the command line starts is local: it is kept on this machine, signed in
+or not, and nothing of it, loops included, goes to a server unless you share it. Share one
+for a run with `--share`, a running session with `/share`, a saved one with `sven share`, or
+every interactive session with `tui.record: true` (off by default). `--local` is accepted and
+does nothing. The status bar says `local` or `shared` from the start. A conversation holds its
+loop on its own journal, with no account. When
 a plan becomes ready, the work view opens beside the chat one time (`tui.loops.open:
 never` turns that off; if you close it, it does not open again for that conversation).
 It shows a header line (the loop's name, its state, the step it stands at, and the main
@@ -167,9 +181,40 @@ The status line says `loop 3/5 ▶ Refactor each file` while it runs, `⏸` when
 A client that attaches to the conversation through `sven rc` or the Agent Client
 Protocol and whose host lists the capability `conversation-loops` can show the plan
 as rows of steps with their states, the fields with their values and where each came
-from, and the stale marks, and can send the commands start, pause, resume, fill,
-run again, close and the answer to a Blocked step. The record is the conversation's
-journal: nothing of a loop is kept anywhere else.
+from, and the stale marks, and can send the commands open, start, pause, resume, fill,
+run again (`rerun`), leave a stale step (`keep_stale`), stop the running step
+(`stop_step`, "Stop here"), close and the answer to a Blocked step. It can also save the
+plan (`save`: as a loop, as a new revision of the loop it came from, or as a template,
+with the checks above) and list the loops and templates the conversation may read
+(`library`; names, descriptions and inputs, never conversation data). The record is the
+conversation's journal: nothing of a loop is kept anywhere else. The commands are in
+[Remote control](remote-control.md) and the [ACP reference](../reference/acp.md); a host without
+the capability refuses them, and a client then shows the plan read-only.
+
+A client reads a conversation of a server from its journal, the way the terminal does,
+so a sven older than this release cannot show a server's conversations or their loops: it
+is told to update.
+
+## Agents and steps with a context of their own
+
+A subagent the agent starts, and a step that takes its turns in a context of its own
+(`agent`, `predict` and `delegate` steps), work on a **nested thread** of the conversation.
+The journal opens it with a `thread_opened` entry (`what: agent` or `step`, naming its
+parent and, for a step, the run, step, item and attempt). A client folds it into one card
+that opens in place, read-only, and marks it running, done or failed; the main thread
+holds none of its entries. A separate agent's thread was opened by a `thread_forked`
+entry before; it is `thread_opened` now ([journal](../internals/journal.md)).
+`sven rc export` and `sven chats export` write a directory for each nested thread, and no
+`runs/<run>/trajectory.json` for a run whose steps took their turns on nested threads.
+
+## Archived chats
+
+A chat on a server can be archived: out of the default list, kept, never deleted by that. The
+terminal's library lists **Chats** (the archived ones left out), **All chats** and **Archived**,
+and `a` archives or unarchives the conversation under the cursor. A client over ACP
+lists with `_meta["sven.archive"]` (`active`, `all` or `archived`) and archives with
+`sven/conversation/archive` and `sven/conversation/unarchive`; the state is the server's, and a
+conversation that only lives on this machine has none.
 
 See also: [Programmable harnesses](../reference/harnesses.md#conversation-steps),
 [Goals](goals.md), [`loop` tool](../reference/tools.md#loop).

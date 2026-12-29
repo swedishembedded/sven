@@ -28,7 +28,7 @@ Each line of a journal is one entry:
 | Field | Meaning |
 |---|---|
 | `conversation` | The conversation's id: 1 to 128 ASCII letters, digits, `-`, `_`, `.` |
-| `thread` | `main`, or the thread a `thread_forked` entry opened |
+| `thread` | `main`, or the thread a `thread_forked` or `thread_opened` entry opened |
 | `seq` | The entry's number in the conversation, from 1, with no gap |
 | `writer` | `kind` `host` (the process that runs turns and runs) or `server`, and its `id` (a host's run id is fresh each time it starts) |
 | `at_ms` | When it was written, milliseconds since the Unix epoch (UTC) |

@@ -686,8 +686,8 @@ whichever computer or hosted place they ran on, as execution directories:
 
 | File | What it holds |
 |---|---|
-| `<id>/threads/<thread>/trajectory.json` | the conversation as an ATIF trajectory: what the model saw and did, with its system prompt and tools; a branch and a delegated agent each have their own, and images lie beside it |
-| `<id>/runs/<run>/trajectory.json` | the record a loop run's host kept, whole |
+| `<id>/threads/<thread>/trajectory.json` | the conversation as an ATIF trajectory: what the model saw and did, with its system prompt and tools; a branch, a delegated agent (`agent-<handle>`) and a step of a loop that takes its turns in a context of its own (`step-<run>-<step>[-<item>]`) each have their own directory, and images lie beside it |
+| `<id>/runs/<run>/trajectory.json` | the record a loop run's host kept, whole. A run whose steps took their turns on nested threads has none: those turns are in the threads' directories, and the run's directory holds only what is not a turn |
 | `<id>/runs/<run>/summary.json`, `feedback.json`, `audit.jsonl` | how its gates ended, what a person decided about it, its audit log |
 | `export.json` | what was exported, and every gap |
 
