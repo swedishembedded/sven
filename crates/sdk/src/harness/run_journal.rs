@@ -59,8 +59,24 @@ pub(crate) struct RunEvents {
 }
 
 /// Where an executing run's events are journaled.
+///
+/// The writer task owns only the [`TraceJournal`] it writes with; the run
+/// owns the [`Turns`] that feed it (here and in its dispatch barrier). So the
+/// writer ends, and lets go of the journal, once the run is gone, whether
+/// `execute` returned or was dropped.
 struct RunJournal {
     trace: Arc<TraceJournal>,
+    turns: Arc<Mutex<Turns>>,
+}
+
+impl RunJournal {
+    fn turns(&self) -> std::sync::MutexGuard<'_, Turns> {
+        lock_turns(&self.turns)
+    }
+}
+
+fn lock_turns(turns: &Mutex<Turns>) -> std::sync::MutexGuard<'_, Turns> {
+    turns.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// An event waiting for the journal, with the step execution that published
@@ -115,6 +131,14 @@ impl Turns {
         }
     }
 
+    /// Queues what the kernel published that is not queued yet and closes
+    /// the queue: the writer ends once it has written what is queued.
+    fn close(&mut self) {
+        self.drain();
+        self.observed = None;
+        self.queue = None;
+    }
+
     /// Queues `event` after what the kernel published before it.
     fn queue(&mut self, event: SessionEvent) {
         self.drain();
@@ -157,7 +181,7 @@ impl RunEvents {
     pub(crate) fn send(&self, event: SessionEvent) {
         if let Some(journal) = &self.journal {
             if Journal::journals(&event) {
-                journal.trace.turns().queue(event.clone());
+                journal.turns().queue(event.clone());
             }
         }
         let _ = self.live.send(event);
@@ -167,7 +191,7 @@ impl RunEvents {
     /// subscribed before the run is kicked. Without a journal, nothing.
     pub(crate) fn observe(&self, observed: broadcast::Receiver<SessionEvent>) {
         if let Some(journal) = &self.journal {
-            journal.trace.turns().observed = Some(observed);
+            journal.turns().observed = Some(observed);
         }
     }
 
@@ -176,7 +200,7 @@ impl RunEvents {
     /// catch up, so entries are appended as the run goes.
     pub(crate) fn relay(&self, event: SessionEvent) {
         if let Some(journal) = &self.journal {
-            journal.trace.turns().drain();
+            journal.turns().drain();
         }
         let _ = self.live.send(event);
     }
@@ -208,7 +232,8 @@ impl RunEvents {
         workspace: Option<std::path::PathBuf>,
         artifacts: ArtifactNotes,
     ) -> Option<DispatchBarrier> {
-        let trace = Arc::clone(&self.journal.as_ref()?.trace);
+        let journal = self.journal.as_ref()?;
+        let (trace, turns) = (Arc::clone(&journal.trace), Arc::clone(&journal.turns));
         {
             let mut cursor = trace.lock();
             cursor.artifacts = artifacts;
@@ -217,10 +242,10 @@ impl RunEvents {
         }
         Some(Arc::new(move |_state: &str, ctx: &Context| {
             let records = trace.unrecorded(ctx)?;
-            let trace = Arc::clone(&trace);
+            let (trace, turns) = (Arc::clone(&trace), Arc::clone(&turns));
             Some(Box::pin(async move {
                 blocking(move || {
-                    trace.append(records);
+                    trace.append(records, &turns);
                     Ok(())
                 })
                 .await;
@@ -237,9 +262,9 @@ impl RunEvents {
         let Some(records) = journal.trace.unrecorded(ctx) else {
             return;
         };
-        let trace = Arc::clone(&journal.trace);
+        let (trace, turns) = (Arc::clone(&journal.trace), Arc::clone(&journal.turns));
         blocking(move || {
-            trace.append(records);
+            trace.append(records, &turns);
             Ok(())
         })
         .await;
@@ -253,11 +278,6 @@ struct TraceJournal {
     /// The run's end is held back for its host to write.
     hold_end: bool,
     cursor: Mutex<Cursor>,
-    /// The step execution whose separate agent is taking turns now (a copy of
-    /// the cursor's, kept apart so that publishing an event never waits for
-    /// the journal write that holds the cursor), and the events to file under
-    /// it. Locked after the cursor, never before.
-    turns: Mutex<Turns>,
 }
 
 #[derive(Default)]
@@ -371,19 +391,6 @@ impl TraceJournal {
         self.cursor.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn turns(&self) -> std::sync::MutexGuard<'_, Turns> {
-        self.turns.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Queues what the kernel published that is not queued yet and lets the
-    /// writer end once it has written what is queued.
-    fn close(&self) {
-        let mut turns = self.turns();
-        turns.drain();
-        turns.observed = None;
-        turns.queue = None;
-    }
-
     /// The records of `ctx`'s trace not journaled yet, with their indices;
     /// `None` when there are none. Cheap when there are none: it runs on
     /// every dispatch.
@@ -484,7 +491,11 @@ impl TraceJournal {
     /// Appends `records`, each once: one an earlier append wrote is skipped.
     /// A failed append is reported and the run goes on; the journal is the
     /// run's record, not a gate on it.
-    fn append(&self, records: Vec<(usize, TraceRecord)>) {
+    ///
+    /// `turns` (the run's, locked after the cursor, never before) moves to
+    /// the step execution a record starts, once what the kernel published
+    /// before it is queued under the one before.
+    fn append(&self, records: Vec<(usize, TraceRecord)>, turns: &Mutex<Turns>) {
         let mut cursor = self.lock();
         for (index, record) in records {
             if index < cursor.recorded {
@@ -498,7 +509,7 @@ impl TraceJournal {
             {
                 // What the kernel published before this record belongs to the
                 // step execution that took turns until now.
-                let mut turns = self.turns();
+                let mut turns = lock_turns(turns);
                 turns.drain();
                 turns.at = cursor.turn.clone();
             }
@@ -600,26 +611,29 @@ impl HarnessRun {
             run_id: self.run_id.clone(),
             hold_end: self.events.hold_end,
             cursor: Mutex::default(),
-            turns: Mutex::new(Turns {
-                queue: Some(queue),
-                ..Turns::default()
-            }),
         });
+        // The run owns the sending side; the writer only what it writes with.
+        let turns = Arc::new(Mutex::new(Turns {
+            queue: Some(queue),
+            ..Turns::default()
+        }));
         self.events.journal = Some(RunJournal {
             trace: Arc::clone(&trace),
+            turns,
         });
-        let turns = Arc::clone(&trace);
+        let writing = Arc::clone(&trace);
         let writer = tokio::spawn(async move {
             while let Some((event, at)) = queued.recv().await {
-                let turns = Arc::clone(&turns);
-                blocking(move || turns.record_turn(&event, at)).await;
+                let writing = Arc::clone(&writing);
+                blocking(move || writing.record_turn(&event, at)).await;
             }
         });
         let result = self.execute_unjournaled(bounds).await;
         self.events.held_end = trace.lock().held_end.take();
         // Closing the queue lets the writer finish what is queued and end.
-        trace.close();
-        self.events.journal = None;
+        if let Some(journal) = self.events.journal.take() {
+            journal.turns().close();
+        }
         if let Err(e) = writer.await {
             tracing::warn!("the run's journal writer stopped: {e}");
         }
@@ -639,12 +653,12 @@ mod tests {
         }
     }
 
-    /// The journal of run `r` in `dir`, reading the kernel events `observed`,
-    /// and the writer queue's receiving end.
+    /// The journal of run `r` in `dir`, the turns reading the kernel events
+    /// `observed`, and the writer queue's receiving end.
     fn trace_journal(
         dir: &std::path::Path,
         observed: broadcast::Receiver<SessionEvent>,
-    ) -> (TraceJournal, mpsc::UnboundedReceiver<Queued>) {
+    ) -> (TraceJournal, Mutex<Turns>, mpsc::UnboundedReceiver<Queued>) {
         let (queue, queued) = mpsc::unbounded_channel();
         let journal =
             Journal::open(dir, "conv", sven_journal::Writer::host("host")).expect("opens");
@@ -653,13 +667,13 @@ mod tests {
             run_id: "r".into(),
             hold_end: false,
             cursor: Mutex::default(),
-            turns: Mutex::new(Turns {
-                at: None,
-                observed: Some(observed),
-                queue: Some(queue),
-            }),
         };
-        (trace, queued)
+        let turns = Mutex::new(Turns {
+            at: None,
+            observed: Some(observed),
+            queue: Some(queue),
+        });
+        (trace, turns, queued)
     }
 
     fn item(index: u64, item: &str) -> [TraceRecord; 2] {
@@ -684,21 +698,21 @@ mod tests {
     fn a_turn_relayed_after_the_next_item_started_stays_on_its_own_thread() {
         let dir = tempfile::tempdir().unwrap();
         let (kernel, observed) = broadcast::channel(16);
-        let (trace, mut queued) = trace_journal(dir.path(), observed);
+        let (trace, turns, mut queued) = trace_journal(dir.path(), observed);
         let records = item(0, "a").into_iter().chain(item(1, "b")).enumerate();
         let mut records: Vec<(usize, TraceRecord)> = records.collect();
         let item_b = records.split_off(2);
-        trace.append(records);
+        trace.append(records, &turns);
 
         kernel
             .send(SessionEvent::NoteFiled("a's turn".into()))
             .unwrap();
         // The barrier records b's start before anyone relayed a's turn.
-        trace.append(item_b);
+        trace.append(item_b, &turns);
         kernel
             .send(SessionEvent::NoteFiled("b's turn".into()))
             .unwrap();
-        trace.close();
+        lock_turns(&turns).close();
         while let Ok((event, at)) = queued.try_recv() {
             trace.record_turn(&event, at).unwrap();
         }

@@ -275,3 +275,67 @@ async fn each_step_execution_names_the_repositories_of_its_workspace_and_their_c
     assert_eq!(ended[0].commit_before.as_deref(), Some(head.as_str()));
     assert_eq!(ended[0].commit_after.as_deref(), Some(head.as_str()));
 }
+
+/// A model that tells when it is asked, and never answers.
+struct AsksThenWaits {
+    asked: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait::async_trait]
+impl sven_model::ModelProvider for AsksThenWaits {
+    fn name(&self) -> &str {
+        "asks-then-waits"
+    }
+    fn model_name(&self) -> &str {
+        "asks-then-waits"
+    }
+    async fn complete(
+        &self,
+        _: sven_model::CompletionRequest,
+    ) -> anyhow::Result<sven_model::ResponseStream> {
+        self.asked.notify_one();
+        Ok(Box::pin(futures::stream::pending()))
+    }
+}
+
+/// A host that drops a run while it executes (it stops the loop, or its
+/// conversation goes) lets go of the journal: the conversation's journal
+/// opens again in the same process, which is what a host that resumes the
+/// run does first.
+#[tokio::test]
+async fn a_run_dropped_while_it_executes_lets_go_of_its_journal() {
+    let asked = Arc::new(tokio::sync::Notify::new());
+    let engine = Engine::builder()
+        .model_provider(Arc::new(AsksThenWaits {
+            asked: Arc::clone(&asked),
+        }) as Arc<_>)
+        .build()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Journal::open(dir.path(), "conv", Writer::host("host")).unwrap();
+    let mut run = engine
+        .load_harness_from_str(GREET)
+        .unwrap()
+        .start(json!({"topic": "reliability"}))
+        .unwrap()
+        .with_journal(journal);
+    let executing = tokio::spawn(async move {
+        let _ = run.execute(RunOptions::new()).await;
+    });
+    asked.notified().await;
+    executing.abort();
+    let _ = executing.await;
+
+    // Released as soon as the run's writer has written what it had; the
+    // timeout only ends a run that never lets go.
+    let reopened = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        loop {
+            match Journal::open(dir.path(), "conv", Writer::host("again")) {
+                Ok(journal) => return journal,
+                Err(_) => tokio::task::yield_now().await,
+            }
+        }
+    })
+    .await;
+    assert!(reopened.is_ok(), "the dropped run still holds the journal");
+}
