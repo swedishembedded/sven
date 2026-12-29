@@ -67,6 +67,10 @@ pub struct RuntimeContext {
     /// The store of the servers' guidance the session reads, when its surface
     /// holds one (to show it, or to wait for it); else the session makes one.
     pub server_instructions: Option<sven_turn::server_instructions::SharedServerInstructions>,
+    /// Told how the session's tool-server barrier goes, when its surface
+    /// wants to know (see [`crate::SettledProbe`]); else the session keeps its
+    /// own.
+    pub servers_settled: Option<crate::SettledProbe>,
     /// Suppress tool availability entirely (from `--no-tools`): no tool
     /// schemas are sent to the model and any tool call is refused.
     pub no_tools: bool,
@@ -215,6 +219,7 @@ impl RuntimeContext {
             no_system: false,
             keep_server_guidance: false,
             server_instructions: None,
+            servers_settled: None,
             no_tools: false,
             time_budget: None,
             loop_block: None,

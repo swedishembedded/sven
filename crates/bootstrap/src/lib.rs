@@ -76,6 +76,7 @@ pub use context_tool::ContextTool;
 pub use document_models::{convert_options, ConfigOcrModels};
 pub use evidence_share::evidence_store_path;
 pub use kernel_bridge::{spawn_observation_bridge, spawn_question_bridge, KernelAgentSession};
+pub use mcp_settle::SettledProbe;
 pub use modes::mode_registry;
 pub use registry::{
     build_cli_tool_registry, build_tool_registry, build_tool_registry_with_integrations,

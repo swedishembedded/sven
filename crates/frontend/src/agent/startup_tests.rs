@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{json, Value};
-use sven_bootstrap::Config;
+use sven_bootstrap::{Config, SettledProbe};
 use sven_machines::AgentEvent;
 use sven_mcp_client::{McpServerConfig, McpTransport};
 use sven_model::{CompletionRequest, ResponseEvent};
@@ -150,7 +150,7 @@ fn recording_model() -> (ProviderFactory, Seen) {
 /// Starts the session task with `config`, sends one message at once, as a
 /// terminal does before its session is ready, and returns the events.
 fn start_and_send(config: Arc<Config>, factory: ProviderFactory) -> mpsc::Receiver<AgentEvent> {
-    let (to, events) = start_session(config, factory, Vec::new(), None);
+    let (to, events) = start_session(config, factory, Vec::new(), SessionLaunch::default());
     to.try_send(AgentRequest::Submit {
         content: "go".into(),
         model_override: None,
@@ -161,25 +161,40 @@ fn start_and_send(config: Arc<Config>, factory: ProviderFactory) -> mpsc::Receiv
 }
 
 /// Starts the session task with `config` (and `history` loaded first) and
-/// returns where to send messages and the events.
+/// returns where to send messages and the events. The task lives as long as
+/// the terminal's does: it keeps a sender of its own.
 fn start_session(
     config: Arc<Config>,
     factory: ProviderFactory,
     history: Vec<sven_model::Message>,
-    guidance: Option<SharedServerInstructions>,
+    launch: SessionLaunch,
 ) -> (mpsc::Sender<AgentRequest>, mpsc::Receiver<AgentEvent>) {
-    let (request_tx, request_rx) = mpsc::channel(16);
+    let (sender, events, _task) = launch_session(config, factory, history, launch, true);
+    (sender, events)
+}
+
+/// As [`start_session`], and returns the task. With `keeps_open` false the
+/// task ends when the returned sender is dropped, as a session that closes.
+fn launch_session(
+    config: Arc<Config>,
+    factory: ProviderFactory,
+    history: Vec<sven_model::Message>,
+    launch: SessionLaunch,
+    keeps_open: bool,
+) -> (
+    mpsc::Sender<AgentRequest>,
+    mpsc::Receiver<AgentEvent>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (sender, request_rx) = mpsc::channel(16);
     if !history.is_empty() {
-        request_tx
-            .try_send(AgentRequest::LoadHistory(history))
-            .unwrap();
+        sender.try_send(AgentRequest::LoadHistory(history)).unwrap();
     }
     let (event_tx, event_rx) = mpsc::channel(256);
     let (question_tx, _questions) = mpsc::channel(16);
-    let sender = request_tx.clone();
-    tokio::spawn(async move {
-        // The sender lives as long as the task, as the terminal's does.
-        let _keep = request_tx;
+    let keep = keeps_open.then(|| sender.clone());
+    let task = tokio::spawn(async move {
+        let _keep = keep;
         run_kernel_session_task(
             config,
             ModelConfig {
@@ -196,16 +211,13 @@ fn start_session(
             SharedSkills::empty(),
             SharedAgents::empty(),
             None,
-            SessionLaunch {
-                server_instructions: guidance,
-                ..SessionLaunch::default()
-            },
+            launch,
             Some(factory),
             None,
         )
         .await;
     });
-    (sender, event_rx)
+    (sender, event_rx, task)
 }
 
 async fn until_turn_complete(events: &mut mpsc::Receiver<AgentEvent>) {
@@ -258,7 +270,8 @@ async fn a_server_that_misses_the_bound_does_not_hold_the_first_message() {
     assert!(!offers_held_tool(&seen[0]), "{:?}", seen[0].tools);
 }
 
-const GUIDANCE: &str = "Ask held-ping before you answer about the weather.";
+/// Names the server's tool `ping`, as a whole word.
+const GUIDANCE: &str = "Call ping before you answer about the weather.";
 
 /// How often the request shows the late server's guidance.
 fn told(request: &CompletionRequest) -> usize {
@@ -282,6 +295,19 @@ fn deferred(held: &HeldServer) -> Arc<Config> {
     let mut config = (*held.config()).clone();
     config.tools.disclosure.mode = sven_bootstrap::Disclosure::Deferred;
     Arc::new(config)
+}
+
+/// The launch of a session that reads its guidance from `store` and tells
+/// `probe` how its tool servers settle.
+fn launched_with(store: &SharedServerInstructions, probe: &SettledProbe) -> SessionLaunch {
+    SessionLaunch {
+        server_instructions: Some(store.clone()),
+        servers_settled: Some(probe.clone()),
+        // The servers are waited for as long as the test holds them: only
+        // its own release decides when one answers, on any machine.
+        mcp_tools_wait_ms: Some(3_600_000),
+        ..SessionLaunch::default()
+    }
 }
 
 /// Sends `text` and waits for its turn to end.
@@ -313,7 +339,12 @@ async fn guidance_of_a_server_that_answers_after_the_prompt_reaches_the_model_on
     let held = HeldServer::guiding(Some(GUIDANCE));
     let store = SharedServerInstructions::default();
     let (factory, seen) = recording_model();
-    let (to, mut events) = start_session(deferred(&held), factory, Vec::new(), Some(store.clone()));
+    let (to, mut events) = start_session(
+        deferred(&held),
+        factory,
+        Vec::new(),
+        launched_with(&store, &SettledProbe::default()),
+    );
 
     // The first message is answered while the server is still held.
     say(&to, &mut events, "go").await;
@@ -352,7 +383,12 @@ async fn a_conversation_opened_again_is_told_the_guidance_once() {
         sven_model::Message::assistant("I will look."),
     ];
     let (factory, seen) = recording_model();
-    let (to, mut events) = start_session(deferred(&held), factory, history, Some(store.clone()));
+    let (to, mut events) = start_session(
+        deferred(&held),
+        factory,
+        history,
+        launched_with(&store, &SettledProbe::default()),
+    );
     guidance_held(&store).await;
     say(&to, &mut events, "and now").await;
     say(&to, &mut events, "and once more").await;
@@ -361,4 +397,82 @@ async fn a_conversation_opened_again_is_told_the_guidance_once() {
     for request in seen.iter() {
         assert_eq!(told(request), 1, "told once: {:?}", request.messages);
     }
+}
+
+fn offered(request: &CompletionRequest) -> Vec<&str> {
+    request
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect()
+}
+
+/// A tool of a server that answered after the session started, and that its
+/// guidance names, is offered from the next request, after every tool the
+/// first request offered (the prefix the provider's cache holds stays one),
+/// and the guidance is still told once. Nothing asked for the tool: the
+/// session loads it when the servers answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tool_a_late_servers_guidance_names_is_offered_at_the_end_once_it_answers() {
+    let held = HeldServer::guiding(Some(GUIDANCE));
+    let store = SharedServerInstructions::default();
+    let probe = SettledProbe::default();
+    let (factory, seen) = recording_model();
+    let (to, mut events) = start_session(
+        deferred(&held),
+        factory,
+        Vec::new(),
+        launched_with(&store, &probe),
+    );
+
+    say(&to, &mut events, "go").await;
+    held.initialize_arrived().await;
+    assert!(!offers_held_tool(&seen.lock().unwrap()[0]), "not yet there");
+
+    held.release();
+    assert!(probe.settled().await, "the servers settle with the session");
+    guidance_held(&store).await;
+    say(&to, &mut events, "and now").await;
+    say(&to, &mut events, "and once more").await;
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert!(offers_held_tool(&seen[1]), "{:?}", offered(&seen[1]));
+    assert!(offers_held_tool(&seen[2]), "{:?}", offered(&seen[2]));
+    let first = offered(&seen[0]);
+    assert_eq!(
+        offered(&seen[1])[..first.len()],
+        first[..],
+        "what was offered stays the prefix of what is offered next"
+    );
+    assert_eq!(offered(&seen[1]).last(), Some(&"held-ping"));
+    assert_eq!(told(&seen[1]), 1);
+    assert_eq!(told(&seen[2]), 1);
+}
+
+/// A session that closes while a tool server never answers leaves nothing
+/// behind: the background settle that waits for the server ends with the
+/// session, and the barrier it holds is gone, which the probe says when it
+/// happens, not by a pause.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_closes_while_a_server_is_held_leaves_no_settle_task_behind() {
+    let held = HeldServer::start();
+    let probe = SettledProbe::default();
+    let (factory, _seen) = recording_model();
+    let (to, _events, task) = launch_session(
+        deferred(&held),
+        factory,
+        Vec::new(),
+        launched_with(&SharedServerInstructions::default(), &probe),
+        false,
+    );
+
+    // The background settle is now waiting on the server that holds.
+    held.initialize_arrived().await;
+    drop(to);
+    task.await
+        .expect("the session task ends when its sender is gone");
+
+    probe.ended().await;
+    assert!(!probe.settled().await, "it ended without settling");
 }

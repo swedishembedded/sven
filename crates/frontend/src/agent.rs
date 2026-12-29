@@ -140,6 +140,12 @@ pub struct SessionLaunch {
     /// The store of the servers' guidance the session reads, when the
     /// surface holds one; else the session makes its own.
     pub server_instructions: Option<sven_turn::server_instructions::SharedServerInstructions>,
+    /// Told how the session's tool-server barrier goes, when the surface
+    /// wants to know when the servers' tools joined the session.
+    pub servers_settled: Option<sven_bootstrap::SettledProbe>,
+    /// How long the session's tool servers are waited for, from their
+    /// connect; `None` is [`crate::MCP_TOOLS_WAIT_MS`].
+    pub mcp_tools_wait_ms: Option<u64>,
 }
 
 /// Shares a conversation, named by its id, with the server the person is
@@ -320,6 +326,7 @@ pub(crate) async fn run_kernel_session_task(
     };
     runtime.append_system_prompt = launch.append_system_prompt;
     runtime.server_instructions = launch.server_instructions;
+    runtime.servers_settled = launch.servers_settled;
     runtime.time_budget = launch.run_timeout.map(sven_turn::TimeBudget::starting_now);
     let title_limits = config.agent.turn_limits();
     let mut options = SessionOptions::new(config, runtime, tx.clone());
@@ -327,11 +334,12 @@ pub(crate) async fn run_kernel_session_task(
     options.conversation_loop = launch.conversation_loop;
     // A session opens in the background of its surface, so the first turn
     // is made with the tools of every server that answers within the bound.
-    // With deferred disclosure the discovery tool waits instead, and the
-    // first turn starts at once (SL-SPEC-012 RSP-12).
-    options.wait_for_mcp_tools_ms = (options.config.tools.disclosure.mode
-        != sven_tool_registry::Disclosure::Deferred)
-        .then_some(crate::MCP_TOOLS_WAIT_MS);
+    // With deferred disclosure the session does not wait: the bound is the
+    // one its settle barrier holds, which the discovery tool waits on and
+    // which loads the tools the servers' guidance names when they answer
+    // (SL-SPEC-012 RSP-12).
+    options.wait_for_mcp_tools_ms =
+        Some(launch.mcp_tools_wait_ms.unwrap_or(crate::MCP_TOOLS_WAIT_MS));
     options.journal = match launch.journal_root.clone().zip(launch.conversation.clone()) {
         Some((root, conversation)) => {
             tokio::task::spawn_blocking(move || crate::journal::open_in(&root, &conversation))

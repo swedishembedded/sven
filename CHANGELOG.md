@@ -16,6 +16,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   next request, and kept there in every later request, so the prompt's prefix stays as it was for the cache
   (`sven_turn::LateGuidance`). Before, a server that answered late was never described to the model. A prompt that leaves
   the servers' guidance out on purpose gets none of it late either.
+- **frontend**, **bootstrap**: the terminal's session now has the settle barrier of its tool servers when tools are
+  disclosed on request (it was given none), so the discovery tool waits for the servers and the tools a late server's
+  guidance names are loaded. The barrier settles once in the background in every session, so those tools join when the
+  servers answer, not only when the model asks for a tool. The background task ends with its session. A tool that joins
+  after the first request is offered after every tool already offered, so the cached prefix of the tool list stays.
 
 ### Changed
 

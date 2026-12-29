@@ -46,7 +46,8 @@ impl RuntimeBuilder {
     ///
     /// A session that discloses its tools on request does not wait for the
     /// servers: it gets the barrier its discovery tool waits on instead
-    /// ([`ServersSettled`]), so its first turn starts at once.
+    /// ([`ServersSettled`]), so its first turn starts at once. A session
+    /// that lists its tools in full waits here, within the bound.
     pub(super) async fn connect_servers(
         &mut self,
     ) -> anyhow::Result<(
@@ -85,7 +86,12 @@ impl RuntimeBuilder {
             .wait_for_mcp_tools_ms
             .filter(|_| deferred)
             .map(|bound| {
-                ServersSettled::new(Arc::clone(&manager), &self.config.mcp_servers, bound)
+                ServersSettled::new(
+                    Arc::clone(&manager),
+                    &self.config.mcp_servers,
+                    bound,
+                    self.runtime_ctx.servers_settled.clone().unwrap_or_default(),
+                )
             });
         match (&settled, served) {
             // The server that serves the skills may not have answered yet:
@@ -93,10 +99,15 @@ impl RuntimeBuilder {
             // list as it is when it is asked.
             (Some(settled), Some(served)) => {
                 crate::connectors::settle_skills(&manager, skills, None).await;
-                let (settled, manager) = (Arc::clone(settled), Arc::clone(&manager));
-                let (skills, config) = (skills.0.clone(), self.config.skills.clone());
-                tokio::spawn(async move {
-                    let _ = settled.wait().await;
+                let (manager, skills, config) = (
+                    Arc::clone(&manager),
+                    skills.0.clone(),
+                    self.config.skills.clone(),
+                );
+                // The servers settle in the background in any case (once the
+                // session's registry is bound), so the tools their guidance
+                // names join the session when they answer; the skills follow.
+                settled.then(async move {
                     crate::connectors::settle_skills(&manager, (&skills, &config), Some(&served))
                         .await;
                 });

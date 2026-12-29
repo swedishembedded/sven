@@ -319,6 +319,29 @@ fn preloaded_tools_follow_the_core_tools_in_the_order_named_and_stay_put() {
     assert_eq!(names(&after)[first.len()..], ["search_docs"]);
 }
 
+/// A tool that joins after the first request, as a late server's tool does
+/// when it is preloaded once the server answers, goes after every tool the
+/// model was already offered, loaded or preloaded.
+#[test]
+fn a_tool_preloaded_late_is_offered_after_the_tools_already_offered() {
+    let reg = registry(Disclosure::Deferred);
+    reg.set_preload(&strings(&["task"]));
+    let first = reg.offer(&offer(&[])).schemas;
+
+    let loaded = strings(&["web_fetch"]);
+    let second = reg.offer(&offer(&loaded)).schemas;
+    reg.add_preload(&strings(&["files-search"]));
+    let third = reg.offer(&offer(&loaded)).schemas;
+
+    assert_eq!(&names(&second)[..first.len()], names(&first));
+    assert_eq!(&names(&third)[..second.len()], names(&second));
+    assert_eq!(
+        names(&third).last(),
+        Some(&"files-search"),
+        "the late preload is the last, not before the tool the model loaded"
+    );
+}
+
 #[test]
 fn a_preloaded_tool_is_not_withheld_nor_listed_as_deferred() {
     let reg = registry(Disclosure::Deferred);

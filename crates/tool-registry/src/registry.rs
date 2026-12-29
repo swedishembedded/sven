@@ -87,6 +87,9 @@ pub struct ToolRegistry {
     /// Deferred tools offered in full from the first request; see
     /// [`ToolRegistry::set_preload`]. Shared with the [`crate::ToolCatalog`].
     pub(crate) preloaded: Arc<RwLock<Vec<String>>>,
+    /// The deferred tools offered so far, in the order they were first
+    /// offered; see [`ToolRegistry::offer`].
+    pub(crate) offered_order: std::sync::Mutex<Vec<String>>,
     /// The tools the session had loaded when its last request was planned;
     /// see [`ToolRegistry::note_loaded`]. Shared with the [`crate::ToolCatalog`].
     pub(crate) loaded: Arc<RwLock<Vec<String>>>,
@@ -118,6 +121,7 @@ impl ToolRegistry {
             disclosure: disclosure::Disclosure::default(),
             held_back: std::sync::Mutex::default(),
             preloaded: Arc::default(),
+            offered_order: std::sync::Mutex::default(),
             loaded: Arc::default(),
             refused: std::sync::Mutex::default(),
             pending: std::sync::OnceLock::new(),

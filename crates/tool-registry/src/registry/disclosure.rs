@@ -344,11 +344,15 @@ impl ToolRegistry {
             core.iter().map(|t| schema_of(t.as_ref(), false)).collect();
         let preloaded = self.preloaded();
         let mut loaded = HashSet::new();
+        let mut wanted: Vec<&str> = Vec::new();
         for name in preloaded.iter().chain(offer.active) {
+            if deferred.iter().any(|t| t.name() == name) && loaded.insert(name.as_str()) {
+                wanted.push(name);
+            }
+        }
+        for name in self.in_offered_order(&wanted) {
             if let Some(tool) = deferred.iter().find(|t| t.name() == name) {
-                if loaded.insert(name.as_str()) {
-                    schemas.push(schema_of(tool.as_ref(), true));
-                }
+                schemas.push(schema_of(tool.as_ref(), true));
             }
         }
         let withheld = deferred
@@ -357,6 +361,30 @@ impl ToolRegistry {
             .filter(|name| !loaded.contains(name.as_str()))
             .collect();
         OfferedTools { schemas, withheld }
+    }
+
+    /// `wanted` in the order the tools were first offered, the ones never
+    /// offered before after them in the order given, and remembers that order.
+    ///
+    /// A tool that joins after the first request (a late server's tool, or a
+    /// preload added once the servers answered) goes to the end of what is
+    /// offered, never between tools the provider's prompt cache already holds.
+    fn in_offered_order<'a>(&self, wanted: &[&'a str]) -> Vec<&'a str> {
+        let mut order = self
+            .offered_order
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut ordered: Vec<&'a str> = order
+            .iter()
+            .filter_map(|known| wanted.iter().copied().find(|name| *name == known.as_str()))
+            .collect();
+        for name in wanted {
+            if !order.iter().any(|known| known == name) {
+                order.push((*name).to_string());
+                ordered.push(name);
+            }
+        }
+        ordered
     }
 
     /// The definitions a model turn is offered: [`Self::offer`] without the
