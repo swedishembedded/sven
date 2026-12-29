@@ -347,7 +347,19 @@
       },
       "windows": {
         "follow": true,
-        "layouts": {},
+        "layouts": {
+          "bench": {
+            "row": [
+              {
+                "share": 2,
+                "view": "chat"
+              },
+              {
+                "view": "work"
+              }
+            ]
+          }
+        },
         "open": "beside",
         "start": "last"
       },
