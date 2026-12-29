@@ -250,7 +250,9 @@ impl sven_model::ModelProvider for YamlMockProvider {
 
 /// The start of the block about the conversation's loop that the host puts
 /// on the newest message of a request (SL-SPEC-014 AWR-2), after a blank line.
-const LOOP_BLOCK_START: &str = "\n\n[Loop ";
+/// The name is in quotes there; a step's prompt also starts with the loop, its
+/// name in backticks, and follows a sentence when the person wrote meanwhile.
+const LOOP_BLOCK_START: &str = "\n\n[Loop \"";
 
 /// The words of a user message without what the host appends to the newest
 /// one of a request (the loop's block, the time left): the scripted model
@@ -627,6 +629,16 @@ responses:
         assert!(events
             .iter()
             .any(|e| matches!(e, ResponseEvent::TextDelta(t) if t == "pong")));
+    }
+
+    /// A step's prompt that follows the sentence about the person's message is
+    /// what the model was asked, not the host's block.
+    #[test]
+    fn a_step_prompt_after_a_sentence_is_kept() {
+        let prompt = "The person wrote to you.\n\n[Loop `two`] step 2 of 2: b\n\nDo it.";
+        assert_eq!(the_persons_words(prompt), prompt);
+        let asked = format!("{prompt}\n\n[Loop \"two\": Running, 2 steps]");
+        assert_eq!(the_persons_words(&asked), prompt);
     }
 
     #[tokio::test]
