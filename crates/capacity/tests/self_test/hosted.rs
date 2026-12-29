@@ -66,6 +66,7 @@ impl HostedTurns for ScriptedTurns {
                 working_dir: None,
                 history: Vec::new(),
                 replace_history: false,
+                reply_language: None,
             },
         );
         self.server.send(

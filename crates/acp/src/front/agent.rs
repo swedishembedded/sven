@@ -228,6 +228,7 @@ impl agent_client_protocol::Agent for HostFront {
                 working_dir: None,
                 history: Vec::new(),
                 replace_history: false,
+                reply_language: None,
             })
             .await
             .map_err(|e| super::refusal::error_of(&e))?;

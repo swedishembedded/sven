@@ -21,6 +21,10 @@ pub(super) enum SessionCommand {
         /// The server took turns back: `history` replaces the conversation
         /// of a session already running, instead of being ignored.
         replace: bool,
+        /// The language of the replies the server named
+        /// (`new_session`'s `reply_language`); a session keeps the first
+        /// it is given.
+        reply_language: Option<String>,
     },
     Model(String),
     Input(answers::Input),

@@ -289,6 +289,8 @@ struct SessionActor {
     id: Uuid,
     context: Arc<SessionContext>,
     model: Option<String>,
+    /// The language tag the server named for this conversation's replies.
+    reply_language: Option<String>,
     /// The OCR model the person prefers, as the server says it with each
     /// input; shared with the session's `document_convert`.
     ocr_model: sven_tool_api::preference::PreferredModel,
@@ -403,6 +405,7 @@ impl SessionActor {
             loops: loops::LoopHost::new(id, Arc::clone(&context.loop_revisions)),
             context,
             model: None,
+            reply_language: None,
             ocr_model: sven_tool_api::preference::PreferredModel::default(),
             mentioned: sven_tool_api::mentions::MentionedTools::default(),
             mention_named: Vec::new(),
@@ -480,7 +483,18 @@ impl SessionActor {
 
     async fn handle(&mut self, command: SessionCommand) {
         match command {
-            SessionCommand::Open { history, replace } => {
+            SessionCommand::Open {
+                history,
+                replace,
+                reply_language,
+            } => {
+                // Constant for the whole conversation, so the provider's
+                // cache of the prompt stays valid: the first one stands. The
+                // server sends it with every `new_session`, so a restarted,
+                // resumed or moved conversation gets it again.
+                if self.reply_language.is_none() {
+                    self.reply_language = reply_language;
+                }
                 if replace {
                     self.replace_conversation(sven_executors::history_messages(history))
                         .await;
@@ -1481,6 +1495,7 @@ mod tests {
             .handle(SessionCommand::Open {
                 history: replacement,
                 replace: true,
+                reply_language: None,
             })
             .await;
 
@@ -1528,6 +1543,7 @@ mod tests {
                     turn(HistoryRole::Assistant, "moved answer"),
                 ],
                 replace: true,
+                reply_language: None,
             })
             .await;
 
@@ -1555,6 +1571,7 @@ mod tests {
             .handle(SessionCommand::Open {
                 history: vec![turn(HistoryRole::User, "moved question")],
                 replace: true,
+                reply_language: None,
             })
             .await;
 
@@ -1569,6 +1586,25 @@ mod tests {
         assert!(reopened.current_goal().is_none());
     }
 
+    /// The reply language of a conversation is the first the server names and
+    /// then stays, whatever a later `new_session` (sent before every input)
+    /// says, so the prompt never changes under the provider's cache.
+    #[tokio::test]
+    async fn the_reply_language_is_the_first_one_named_and_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = idle_session(dir.path(), mock_config(), 0);
+        for tag in [None, Some("sv"), Some("de"), None] {
+            actor
+                .handle(SessionCommand::Open {
+                    history: Vec::new(),
+                    replace: false,
+                    reply_language: tag.map(str::to_string),
+                })
+                .await;
+        }
+        assert_eq!(actor.reply_language.as_deref(), Some("sv"));
+    }
+
     #[tokio::test]
     async fn opening_again_without_replace_keeps_the_running_conversation() {
         let dir = tempfile::tempdir().unwrap();
@@ -1577,6 +1613,7 @@ mod tests {
             .handle(SessionCommand::Open {
                 history: vec![turn(HistoryRole::User, "other")],
                 replace: false,
+                reply_language: None,
             })
             .await;
         assert_eq!(
@@ -1796,6 +1833,7 @@ mod tests {
             .handle(SessionCommand::Open {
                 history: Vec::new(),
                 replace: false,
+                reply_language: None,
             })
             .await;
         assert_eq!(again.goal.map(|g| g.status), Some(GoalStatus::Blocked));

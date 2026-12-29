@@ -118,6 +118,7 @@ fn a_session_from_elsewhere_is_announced_once_and_not_reported_in_detail() {
         working_dir: None,
         history: Vec::new(),
         replace_history: false,
+        reply_language: None,
     }));
     assert!(matches!(&first[..], [Out::SessionsChanged]));
     assert!(watch.observe(input(s, "x", "a1")).is_empty());

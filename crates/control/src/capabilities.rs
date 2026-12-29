@@ -46,11 +46,13 @@
 /// after verifying them, and its runs' artifact inputs are fetched by
 /// version id ([`remote::conversation_artifact_endpoint`](crate::remote::conversation_artifact_endpoint)); `catalog`, `invoke`
 /// and `inbox`, the catalog, typed invocations and the inbox of
-/// [`crate::catalog`] (SL-SPEC-011).
+/// [`crate::catalog`] (SL-SPEC-011); `reply-language`
+/// ([`crate::REPLY_LANGUAGE_CAPABILITY`]), it takes
+/// [`ControlCommand::NewSession`](crate::ControlCommand::NewSession)'s `reply_language`.
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
-    "artifact-versions,ask-every-tool,cancel-tool,catalog,conversation-loops,goal-unlimited,inbox,invoke,journal,limits,loops,peer-notice,replace-history,steer,stream-identity,workspace-read";
+    "artifact-versions,ask-every-tool,cancel-tool,catalog,conversation-loops,goal-unlimited,inbox,invoke,journal,limits,loops,peer-notice,replace-history,reply-language,steer,stream-identity,workspace-read";
 /// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
 pub const TERMINAL_CAPABILITY: &str = "terminal";
 /// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].

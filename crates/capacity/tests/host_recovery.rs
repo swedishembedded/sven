@@ -151,6 +151,7 @@ fn new_session(id: Uuid) -> ControlCommand {
         working_dir: None,
         history: Vec::new(),
         replace_history: false,
+        reply_language: None,
     }
 }
 

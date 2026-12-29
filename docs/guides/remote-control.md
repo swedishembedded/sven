@@ -396,6 +396,29 @@ The host of a person's own computer also says `presence`: the full-screen UI
 and the editors on that computer report the presence of the person at them
 themselves ([Presence and telemetry](../reference/telemetry.md)).
 
+### The language of the replies
+
+A server that hands the host a conversation can state the language of its
+replies: `new_session` carries `reply_language`, a BCP 47 tag such as `sv`. The
+host then adds one fixed instruction in English to the system prompt of that
+conversation: the person uses the product in that language, the replies are
+written in it unless the person asks for another language in the conversation,
+and code, commands, identifiers, quotations and existing files keep their own
+language. The language name comes from a small table in sven (today `sv`,
+Swedish); a tag that is not in it, is malformed or is English adds nothing, and
+no text of the request reaches the prompt. It holds for hosted conversations
+and for those on a person's computer, whose built-in prompt and project
+context stay as they are.
+
+The server sends the field with every `new_session` of the conversation and
+never changes it; the host keeps the first it hears, so a restarted, resumed
+or moved conversation keeps the same prompt. The host says `reply-language`
+among its capabilities (`x-sven-capabilities`), and a server sends the field
+only to a host that does; an older host ignores it and answers as before.
+Turns a conversation's loop takes run in the conversation and follow it.
+Sub-agents the agent starts do not get the instruction. Sessions started in a
+terminal get none.
+
 ### From an editor
 
 An editor runs the host itself with `sven rc --acp`: the same host, whose

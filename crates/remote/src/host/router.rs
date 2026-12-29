@@ -241,12 +241,14 @@ async fn route(
             id,
             history,
             replace_history,
+            reply_language,
             ..
         } => (
             id,
             SessionCommand::Open {
                 history,
                 replace: replace_history,
+                reply_language,
             },
         ),
         ControlCommand::SetModel { session_id, model } => {

@@ -195,6 +195,7 @@ async fn an_editor_runs_a_loop_and_every_front_is_told_its_journal() {
         working_dir: None,
         history: Vec::new(),
         replace_history: false,
+        reply_language: None,
     })
     .await
     .unwrap();
@@ -394,6 +395,7 @@ async fn an_editor_holds_fills_starts_and_closes_the_conversations_loop_over_acp
         working_dir: None,
         history: Vec::new(),
         replace_history: false,
+        reply_language: None,
     })
     .await
     .unwrap();
@@ -538,6 +540,7 @@ async fn an_editor_answers_the_gate_a_run_waits_at_and_the_run_goes_on() {
         working_dir: None,
         history: Vec::new(),
         replace_history: false,
+        reply_language: None,
     })
     .await
     .unwrap();

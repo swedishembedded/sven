@@ -79,6 +79,7 @@ impl Server {
             working_dir: None,
             history: Vec::new(),
             replace_history: false,
+            reply_language: None,
         });
         self.send(ControlCommand::SetModel {
             session_id: session,

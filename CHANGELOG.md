@@ -11,6 +11,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- **control**, **remote**: a server that hands the host a conversation can state the language of its replies
+  (`new_session`'s `reply_language`, a BCP 47 tag such as `sv`). The host adds one fixed instruction in English to the
+  system prompt of that conversation, for the whole of it (a restart, a resume or a move keeps it), hosted and on a
+  person's computer alike, with the built-in prompt and project context kept. The language name comes from a fixed
+  table (`sv`: Swedish); an unknown, malformed or English tag adds nothing and no text of the request reaches the
+  prompt. The host says `reply-language` among its capabilities.
 - The chat's transcript, each box of a long tool result and its input box are text areas of the window system, as
   every other view's text is, so selecting by dragging, by double and triple click, and by keys (`v`, `V` and the
   motions in the vim profile, `Shift` with the arrows in the cua profile) works in the chat as it does in any pane. A

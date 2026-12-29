@@ -18,7 +18,7 @@ use sven_turn::trace::{Outcome, Stage};
 use sven_vocab::goal::GoalCommand;
 
 use super::conversation_files::ConversationUpload;
-use super::hosted::{connectors_tool, session_runtime, MOVE_OFFER_TOOLS};
+use super::hosted::{self, connectors_tool, session_runtime, MOVE_OFFER_TOOLS};
 use super::{attachments, SessionActor};
 use crate::approvals::{RemoteApprovals, APPROVAL_TIMEOUT};
 use sven_tool_api::files::ConversationFiles;
@@ -111,6 +111,7 @@ impl SessionActor {
             self.context.hosted,
             self.context.shared_workdir,
         )?;
+        hosted::tell_reply_language(&mut runtime, self.reply_language.as_deref());
         // On a person's computer or in their environment, the agent's own
         // place for temporary files. A hosted host's sandbox has its own.
         if !self.context.hosted {

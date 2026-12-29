@@ -34,6 +34,8 @@ pub mod limits;
 pub mod loops;
 pub mod presence;
 pub mod remote;
+mod reply_language;
+pub use reply_language::{reply_language_instruction, REPLY_LANGUAGE_CAPABILITY};
 
 pub use capabilities::{
     host_capabilities, HostOffers, HOST_CAPABILITIES, HOST_CAPABILITIES_HEADER, JOURNAL_CAPABILITY,
@@ -89,6 +91,16 @@ pub enum ControlCommand {
         /// idempotent behaviour above.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         replace_history: bool,
+        /// The language of the session's replies, as a BCP 47 tag (`sv`):
+        /// the host adds one fixed instruction to the session's system
+        /// prompt, for the whole conversation. Sent with every `new_session`
+        /// of the conversation (the first one a host takes for it sets the
+        /// language; later ones change nothing), so a restarted, resumed or
+        /// moved conversation keeps it. An unknown, malformed or English tag,
+        /// and an absent one, add nothing. Only to a host that announces
+        /// [`REPLY_LANGUAGE_CAPABILITY`]; an older host ignores the field.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_language: Option<String>,
     },
 
     /// Submit a text message to an active session.
@@ -867,6 +879,39 @@ mod tests {
     }
 
     #[test]
+    fn new_session_reply_language_is_optional_and_omitted_when_absent() {
+        let id = Uuid::nil();
+        let bare: ControlCommand = serde_json::from_str(&format!(
+            r#"{{"type":"new_session","id":"{id}","working_dir":null}}"#
+        ))
+        .unwrap();
+        assert!(matches!(
+            bare,
+            ControlCommand::NewSession {
+                reply_language: None,
+                ..
+            }
+        ));
+        assert!(serde_json::to_value(&bare)
+            .unwrap()
+            .get("reply_language")
+            .is_none());
+
+        let swedish: ControlCommand = serde_json::from_str(&format!(
+            r#"{{"type":"new_session","id":"{id}","working_dir":null,"reply_language":"sv"}}"#
+        ))
+        .unwrap();
+        assert!(matches!(
+            &swedish,
+            ControlCommand::NewSession { reply_language: Some(tag), .. } if tag == "sv"
+        ));
+        assert_eq!(
+            serde_json::to_value(&swedish).unwrap()["reply_language"],
+            "sv"
+        );
+    }
+
+    #[test]
     fn control_command_json_round_trip() {
         let cmd = ControlCommand::ListSessions;
         let json = serde_json::to_string(&cmd).unwrap();
@@ -1108,6 +1153,7 @@ mod tests {
                 "loops",
                 "peer-notice",
                 "replace-history",
+                "reply-language",
                 "steer",
                 "stream-identity",
                 "workspace-read"
@@ -1600,6 +1646,7 @@ mod tests {
                 working_dir: None,
                 history: Vec::new(),
                 replace_history: false,
+                reply_language: None,
             }),
             Some(sid)
         );
