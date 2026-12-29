@@ -26,18 +26,17 @@ mod frames;
 mod loop_entries;
 mod notes;
 mod parts;
+mod runs;
 mod threads;
 
 use std::collections::{HashMap, HashSet};
 
-use sven_journal::{AttemptOutcome, Body, Entry, EventFold, RunConclusion, MAIN_THREAD};
-use sven_vocab::harness::HarnessEvent;
+use sven_journal::{Body, Entry, EventFold, MAIN_THREAD};
 
 use crate::frame::{Frame, PartTracker};
 use crate::snapshot::{
-    ArtifactView, Attention, CommandStatus, CommandView, Conclusion, Connection, Lifecycle,
-    Message, MessageState, Part, Role, RunView, Snapshot, StepKey, StepStatus, StepView, ToolCall,
-    ToolStatus,
+    ArtifactView, Attention, CommandStatus, CommandView, Connection, Message, MessageState, Part,
+    Role, RunView, Snapshot, StepView, ToolCall, ToolStatus,
 };
 use parts::{goal_view, message_key, of_result, set_words, shown, tool_part};
 
@@ -376,156 +375,16 @@ impl Model {
             Body::GoalGivenUp { goal, .. } => {
                 self.snapshot.goal = Some(goal_view(goal, None, false))
             }
-            Body::RunStarted {
-                run, plan_digest, ..
-            } => {
-                if let Some(r) = self.run(run) {
-                    r.lifecycle = Lifecycle::Running;
-                    r.conclusion = None;
-                } else {
-                    self.snapshot.runs.push(RunView {
-                        run: run.clone(),
-                        plan_digest: plan_digest.clone(),
-                        lifecycle: Lifecycle::Running,
-                        conclusion: None,
-                        reason: None,
-                        continues: None,
-                        continued_by: None,
-                        carried: 0,
-                        started_ms: self.at_ms,
-                        ended_ms: None,
-                        steps: Vec::new(),
-                    });
-                }
-            }
-            Body::RunContinued {
-                run,
-                from_run,
-                carried,
-            } => {
-                if let Some(r) = self.run(run) {
-                    r.continues = Some(from_run.clone());
-                    r.carried = carried.len();
-                }
-                if let Some(r) = self.run(from_run) {
-                    r.continued_by = Some(run.clone());
-                }
-            }
-            Body::StepStarted {
-                run,
-                step,
-                primitive,
-                item,
-                attempt,
-                ..
-            } => {
-                let started_ms = self.at_ms;
-                if let Some(r) = self.run(run) {
-                    let previous = r
-                        .steps
-                        .iter()
-                        .filter(|s| &s.key.step == step && &s.key.item == item)
-                        .map(|s| s.key.attempt)
-                        .max()
-                        .unwrap_or(0);
-                    r.steps.push(StepView {
-                        key: StepKey {
-                            run: run.clone(),
-                            step: step.clone(),
-                            item: item.clone(),
-                            attempt: attempt.unwrap_or(previous + 1),
-                        },
-                        primitive: primitive.clone(),
-                        status: StepStatus::Running,
-                        reason: None,
-                        goal: None,
-                        verdict: None,
-                        seq,
-                        started_ms,
-                        duration_ms: None,
-                        passed: None,
-                    });
-                }
-            }
-            Body::AttemptEnded {
-                run,
-                step,
-                outcome,
-                item,
-                reason,
-                duration_ms,
-                ..
-            } => {
-                let ended_ms = self.at_ms;
-                if let Some(r) = self.run(run) {
-                    if let Some(s) = r.steps.iter_mut().rev().find(|s| {
-                        &s.key.step == step
-                            && &s.key.item == item
-                            && matches!(s.status, StepStatus::Running | StepStatus::Blocked)
-                    }) {
-                        s.status = match outcome {
-                            AttemptOutcome::Completed => StepStatus::Completed,
-                            AttemptOutcome::Skipped => StepStatus::Skipped,
-                            AttemptOutcome::Failed => StepStatus::Failed,
-                            AttemptOutcome::Retried | AttemptOutcome::Unknown => {
-                                StepStatus::Retried
-                            }
-                        };
-                        s.reason.clone_from(reason);
-                        s.duration_ms = duration_ms.or_else(|| {
-                            s.started_ms
-                                .zip(ended_ms)
-                                .map(|(from, to)| to.saturating_sub(from))
-                        });
-                    }
-                }
-            }
+            Body::RunStarted { .. }
+            | Body::RunContinued { .. }
+            | Body::StepStarted { .. }
+            | Body::AttemptEnded { .. }
+            | Body::RunProgress { .. }
+            | Body::RunEnded { .. } => self.apply_run_entry(seq, body),
             Body::LoopRevisionAccepted { .. }
             | Body::LoopFilled { .. }
             | Body::LoopVerdict { .. } => {
                 self.apply_loop_entry(answer, body);
-            }
-            Body::RunProgress { run, event } => self.apply_progress(run, event),
-            Body::RunEnded {
-                run,
-                conclusion,
-                reason,
-                ..
-            } => {
-                let paused =
-                    *conclusion == RunConclusion::Stopped && reason.as_deref() == Some("paused");
-                let ended_ms = self.at_ms;
-                if let Some(r) = self.run(run) {
-                    r.reason.clone_from(reason);
-                    if !paused {
-                        r.ended_ms = ended_ms;
-                    }
-                    if paused {
-                        r.lifecycle = Lifecycle::Paused;
-                    } else {
-                        r.lifecycle = Lifecycle::Ended;
-                        r.conclusion = Some(match conclusion {
-                            RunConclusion::Completed => Conclusion::Completed,
-                            RunConclusion::Cancelled => Conclusion::Cancelled,
-                            RunConclusion::Superseded => Conclusion::Superseded,
-                            RunConclusion::Stopped => Conclusion::Stopped,
-                            RunConclusion::Failed | RunConclusion::Unknown => Conclusion::Failed,
-                        });
-                        for s in &mut r.steps {
-                            if s.status == StepStatus::Running {
-                                s.status = StepStatus::Failed;
-                            }
-                        }
-                    }
-                }
-                if !paused {
-                    self.snapshot.attention.retain(|a| match a {
-                        Attention::Gate { run: r, .. } | Attention::Uncertain { run: r, .. } => {
-                            r != run
-                        }
-                        _ => true,
-                    });
-                }
             }
             Body::ArtifactPublished {
                 run,
@@ -634,70 +493,6 @@ impl Model {
             }
         } else if let Some(replies) = self.replies.get_mut(&key) {
             replies.open = true;
-        }
-    }
-
-    fn apply_progress(&mut self, run: &str, event: &HarnessEvent) {
-        match event {
-            HarnessEvent::PersonAsked {
-                step,
-                gate,
-                instructions,
-                evidence,
-                role,
-                subject,
-            } => {
-                self.attend(Attention::Gate {
-                    run: run.to_string(),
-                    step: step.clone(),
-                    gate: gate.clone(),
-                    instructions: instructions.clone(),
-                    evidence: evidence.clone(),
-                    role: role.clone(),
-                    subject: subject.clone(),
-                });
-            }
-            HarnessEvent::PersonAnswered { gate, .. } => self.settle(&format!("gate:{run}:{gate}")),
-            HarnessEvent::Uncertain { step, task } => {
-                self.attend(Attention::Uncertain {
-                    run: run.to_string(),
-                    step: step.clone(),
-                    task: task.clone(),
-                });
-            }
-            HarnessEvent::UncertainResolved { task, .. } => {
-                self.settle(&format!("uncertain:{run}:{task}"))
-            }
-            HarnessEvent::Goal {
-                step,
-                goal,
-                by,
-                change,
-            } => {
-                let met_by_person = change == "met" && by.is_some();
-                let view = goal_view(goal, by.clone(), met_by_person);
-                if let Some(s) = self.latest_step(run, step) {
-                    s.goal = (change != "cleared").then_some(view);
-                }
-            }
-            HarnessEvent::GateEvaluated { step, passed, .. } => {
-                if let Some(s) = self.latest_step(run, step) {
-                    s.passed = Some(*passed);
-                }
-            }
-            HarnessEvent::Verified { ok, .. } => {
-                // The event does not name its step: it is the latest check
-                // step of the run whose verdict is not known yet.
-                if let Some(s) = self.run(run).and_then(|r| {
-                    r.steps
-                        .iter_mut()
-                        .rev()
-                        .find(|s| s.passed.is_none() && crate::pane::is_check_step(&s.key.step))
-                }) {
-                    s.passed = Some(*ok);
-                }
-            }
-            _ => {}
         }
     }
 
