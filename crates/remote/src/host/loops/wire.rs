@@ -13,15 +13,20 @@
 
 use std::collections::BTreeMap;
 
+use async_trait::async_trait;
 use sven_journal::{Body, Journal};
 
 use super::super::loop_run::Status;
-use super::super::SessionActor;
+use super::Revising;
+use crate::host::loop_port::held_of;
+use sven_bootstrap::loop_tool::Held;
 
-impl SessionActor {
+/// The loop host's part of the wire: inputs, `fill` and `rerun`.
+#[async_trait]
+pub(in crate::host) trait Wiring: Revising {
     /// The inputs of a start: the values given to the plan before it, under
     /// the ones the start names.
-    pub(super) async fn start_inputs(&mut self, named: serde_json::Value) -> serde_json::Value {
+    async fn start_inputs(&mut self, named: serde_json::Value) -> serde_json::Value {
         let mut inputs = self.prefilled().await;
         if let Some(named) = named.as_object() {
             inputs.extend(named.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -31,8 +36,8 @@ impl SessionActor {
 
     /// The values of the plan's inputs set before a start, in the order the
     /// journal filed them (a later one replaces an earlier one).
-    pub(in crate::host) async fn prefilled(&mut self) -> BTreeMap<String, serde_json::Value> {
-        if self.loops.prefills.is_none() {
+    async fn prefilled(&mut self) -> BTreeMap<String, serde_json::Value> {
+        if self.loops_mut().prefills.is_none() {
             let filed = match self.journal().await {
                 Some(journal) => tokio::task::spawn_blocking(move || {
                     let mut filed = BTreeMap::new();
@@ -55,24 +60,22 @@ impl SessionActor {
                 .unwrap_or_default(),
                 None => BTreeMap::new(),
             };
-            self.loops.prefills = Some(filed);
+            self.loops_mut().prefills = Some(filed);
         }
-        self.loops.prefills.clone().unwrap_or_default()
+        self.loops_mut().prefills.clone().unwrap_or_default()
     }
-}
 
-impl SessionActor {
     /// A person's value for a field of the plan before its start (FLD-3,
     /// FLD-7), checked against the field's declaration and filed with its
     /// source.
-    pub(super) async fn fill_field(
+    async fn fill_field(
         &mut self,
         field: String,
         value: serde_json::Value,
         source: sven_vocab::loop_plan::ValueSource,
         journal: &Journal,
     ) -> Result<(), String> {
-        if self.loops.active() {
+        if self.loops_mut().active() {
             return Err(
                 "a run drives this loop: its variables are filled by the model in its turns; \
                  change the plan, or pause and edit it"
@@ -80,7 +83,7 @@ impl SessionActor {
             );
         }
         let held = self
-            .loops
+            .loops()
             .revision()
             .ok_or("this conversation holds no loop")?;
         let plan = held.bundle.compile().map_err(|e| e.to_string())?.plan;
@@ -90,7 +93,7 @@ impl SessionActor {
         )?;
         let mut cache = self.prefilled().await;
         cache.insert(fill.name.clone(), fill.value.clone());
-        self.loops.set_prefills(cache);
+        self.loops_mut().set_prefills(cache);
         let body = Body::LoopFilled {
             field: fill.name,
             value: sven_journal::Content::text(fill.value.to_string()),
@@ -111,7 +114,7 @@ impl SessionActor {
     /// carries every step it completed except the step, and, with
     /// `with_stale`, the steps that read what it makes. The earlier attempts
     /// stay in the record.
-    pub(super) async fn rerun(
+    async fn rerun(
         &mut self,
         step: &str,
         item: Option<String>,
@@ -132,7 +135,7 @@ impl SessionActor {
             );
         }
         let run = self
-            .loops
+            .loops()
             .run
             .as_ref()
             .ok_or("this loop has no run to continue")?;
@@ -152,8 +155,8 @@ impl SessionActor {
         };
         match run.status() {
             Status::Running if run.blocked() => {
-                self.loops.pending_redo = Some(redo);
                 run.supersede();
+                self.loops_mut().pending_redo = Some(redo);
                 Ok(())
             }
             Status::Running => Err(
@@ -171,15 +174,12 @@ impl SessionActor {
                 if run.status() == Status::Paused {
                     run.cancel().await;
                 }
-                self.loops.pending_redo = Some(redo);
+                self.loops_mut().pending_redo = Some(redo);
                 self.continue_run(from, previous, left).await;
                 Ok(())
             }
         }
     }
-}
-
-impl SessionActor {
     /// The library this conversation's loops are kept in and listed from:
     /// the project's `.agents/loops` or the person's own directory (SAV-4).
     fn loop_library(&self) -> Result<sven_bootstrap::loop_tool::DirectoryLibrary, String> {
@@ -193,7 +193,7 @@ impl SessionActor {
     /// A person's save of the held plan (SAV-1, SAV-3, SAV-7): the checks of
     /// the `loop` tool's `save`, answering where it was kept. A plan saved as
     /// a loop is that loop from then on.
-    pub(super) async fn save_plan(
+    async fn save_plan(
         &mut self,
         request: &sven_bootstrap::loop_tool::SaveRequest,
     ) -> Result<String, String> {
@@ -221,7 +221,7 @@ impl SessionActor {
     /// "Leave it" (RER-2): the stale mark of `step` goes. The answer is what
     /// the journal records of the accepted command; the pane reads it from
     /// there.
-    pub(super) fn keep_stale(&self, step: &str) -> Result<serde_json::Value, String> {
+    fn keep_stale(&self, step: &str) -> Result<serde_json::Value, String> {
         let held = self
             .loops
             .revision()
@@ -234,11 +234,51 @@ impl SessionActor {
     }
 
     /// The saved loops and templates that match `query` (PRO-9).
-    pub(super) async fn list_library(
+    async fn list_library(
         &self,
         query: &str,
     ) -> Result<Vec<sven_bootstrap::loop_tool::LibraryEntry>, String> {
         use sven_bootstrap::loop_tool::LoopLibrary;
         self.loop_library()?.list(query).await
     }
+
+    async fn held_plan(&mut self) -> Option<Held> {
+        let revision = self.loops_mut().revision()?;
+        let mut held = held_of(&revision);
+        held.run_active = self.loops_mut().active();
+        if let (true, Some(journal), Some(run)) =
+            (held.run_active, self.journal().await, &self.loops().run)
+        {
+            let plan = run.harness().plan().clone();
+            let id = run.id().to_string();
+            let started = tokio::task::spawn_blocking(move || {
+                let entries = journal.entries().unwrap_or_default();
+                let carried = super::loops::revise::edit::carried_into(&entries, &id);
+                super::loops::revise::edit::started_tasks(&plan, &entries, &id, &carried)
+                    .into_keys()
+                    .collect()
+            })
+            .await
+            .unwrap_or_default();
+            held.started = started;
+        }
+        Some(held)
+    }
+
+    /// `read` of the conversation's record as the interaction model folds it.
+    async fn snapshot_of<T: Send + 'static>(
+        &mut self,
+        read: impl for<'a> FnOnce(&'a sven_interaction::Snapshot) -> T + Send + 'static,
+    ) -> Option<T> {
+        let journal = self.journal().await?;
+        tokio::task::spawn_blocking(move || {
+            let mut model = Model::main(Source::Record);
+            model.apply_entries(&journal.entries().unwrap_or_default());
+            read(model.snapshot())
+        })
+        .await
+        .ok()
+    }
 }
+
+impl<T: Revising> Wiring for T {}

@@ -43,7 +43,7 @@ const KEPT_REVISIONS: usize = 8;
 const PACKAGE_DIR_INPUT: &str = "package_dir";
 
 /// A package written out for a run.
-pub(super) struct Package {
+pub(in crate::host) struct Package {
     pub(super) dir: PathBuf,
     workspace: PathBuf,
 }

@@ -46,7 +46,7 @@ impl Kept {
 /// Keeps `records` beside `journal`, the journal of `conversation`, and
 /// sends them to the server.
 pub(super) async fn keep(
-    journals: &Journals,
+    journals: Option<&Journals>,
     journal: &Journal,
     conversation: Uuid,
     records: RunRecords,
@@ -64,7 +64,10 @@ pub(super) async fn keep(
         let Some(bytes) = bytes else { continue };
         match keep_one(journal, bytes).await {
             Ok(record) => {
-                if let Err(e) = journals.send_kept(conversation, &record.digest).await {
+                if let Some(Err(e)) = match journals {
+                    Some(journals) => Some(journals.send_kept(conversation, &record.digest).await),
+                    None => None,
+                } {
                     tracing::info!(
                         "conversation {conversation}: a run's {name} is sent later: {e:#}"
                     );

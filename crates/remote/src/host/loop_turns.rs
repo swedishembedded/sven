@@ -29,8 +29,7 @@ use sven_vocab::loop_plan::MessageOrigin;
 use sven_vocab::{Notice, TurnRequest};
 use tokio::sync::{mpsc, oneshot};
 
-use super::commands::NoticeTurn;
-use super::SessionActor;
+use super::loops::{LoopHost, LoopSeat};
 use sven_machines::AgentEvent;
 
 /// A loop prompt waiting to be given to the session, and where its answer
@@ -104,42 +103,47 @@ impl ConversationTurns for HostTurns {
     }
 }
 
-impl SessionActor {
+/// The loop's turns on the conversation's own session.
+#[async_trait]
+pub(in crate::host) trait Turning: LoopSeat {
     /// The loop asks for a turn: its prompt goes to the session as a notice
     /// that starts one. A notice that arrives while a turn runs is held and
     /// told when it ends, after the person's queued messages.
-    pub(super) async fn loop_turn_requested(&mut self, request: LoopTurnRequest) {
+    async fn loop_turn_requested(&mut self, request: LoopTurnRequest) {
         let LoopTurnRequest { notice, reply } = request;
         let step = match &notice.origin {
             Some(MessageOrigin::Loop { step, .. }) => step.clone(),
             _ => String::new(),
         };
-        if self.loop_turn.is_some() || self.loop_turn_next.is_some() {
+        if self.loops().turn.is_some() || self.loops().turn_next.is_some() {
             let _ = reply.send(Err(
                 "the loop asked for a turn while one was in flight".into()
             ));
             return;
         }
-        self.loop_turn_next = Some(InFlight {
+        self.loops_mut().turn_next = Some(InFlight {
             reply,
             step,
             text: String::new(),
             acted: false,
             failure: None,
         });
-        self.notice(notice, NoticeTurn::Now { answer_id: None })
-            .await;
+        self.start_loop_turn(notice).await;
     }
+}
 
+impl<T: LoopSeat> Turning for T {}
+
+impl LoopHost {
     /// The step whose loop prompt the running turn answers, while one runs.
     pub(super) fn loop_turn_step(&self) -> Option<&str> {
-        self.loop_turn.as_ref().map(|turn| turn.step.as_str())
+        self.turn.as_ref().map(|turn| turn.step.as_str())
     }
 
     /// Watches the session's events for the loop's turn: what the model said
     /// last, and whether it called a tool of its own.
-    pub(super) fn note_loop_turn(&mut self, event: &AgentEvent) {
-        let Some(turn) = self.loop_turn.as_mut() else {
+    pub(super) fn note_turn(&mut self, event: &AgentEvent) {
+        let Some(turn) = self.turn.as_mut() else {
             return;
         };
         match event {
@@ -157,16 +161,16 @@ impl SessionActor {
 
     /// The turn the loop asked for ended: the machine is told how. A person's
     /// stop of the turn also pauses the loop (PLY-6): they asked for silence.
-    pub(super) fn settle_loop_turn(&mut self, stopped: bool) {
-        let Some(turn) = self.loop_turn.take() else {
+    pub(super) fn settle_turn(&mut self, stopped: bool) {
+        let Some(turn) = self.turn.take() else {
             return;
         };
-        let calls = self.loops.desk.end_turn();
+        let calls = self.desk.end_turn();
         // A person's "Stop here" ends the turn too, but blocks the step
         // instead of pausing the loop (UNB-3).
-        let step_stopped = self.loops.take_step_stop();
+        let step_stopped = self.take_step_stop();
         if stopped && !step_stopped {
-            self.loops.pause_run();
+            self.pause_run();
         }
         let outcome = match turn.failure {
             Some(why) if !stopped => Err(why),

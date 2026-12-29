@@ -37,6 +37,9 @@ use crate::login::RemoteLogin;
 use crate::sessions::{opening, SessionStore, CONTINUE_INTERRUPTED};
 use answers::{sleep_until, Answers};
 use commands::NoticeTurn;
+use loop_port::Porting;
+use loop_turns::Turning;
+use loops::{Commanding, Revising};
 use upload::Upload;
 
 mod activity;
@@ -321,12 +324,6 @@ struct SessionActor {
     journal: Option<sven_journal::Journal>,
     /// The conversation's loop: its revision and run (`loops.rs`).
     loops: loops::LoopHost,
-    /// The turn the loop asked for, while the session takes it
-    /// (`loop_turns.rs`).
-    loop_turn: Option<loop_turns::InFlight>,
-    /// The turn the loop asked for, until its prompt is told: a prompt held
-    /// behind a person's turn is not yet the loop's turn.
-    loop_turn_next: Option<loop_turns::InFlight>,
     /// A turn or a compaction is running: the last state told to the server
     /// was `Running`.
     working: bool,
@@ -428,8 +425,6 @@ impl SessionActor {
             running: HashMap::new(),
             answers: Answers::default(),
             held_notices: std::collections::VecDeque::new(),
-            loop_turn: None,
-            loop_turn_next: None,
             work_log: activity::Activity::default(),
             asking: None,
             expecting: false,
@@ -795,7 +790,7 @@ impl SessionActor {
             }
             _ => {}
         }
-        self.note_loop_turn(&event);
+        self.loops.note_turn(&event);
         let settled_call = self.note_in_flight(&event);
         let finished = matches!(event, AgentEvent::TurnComplete | AgentEvent::Aborted { .. });
         // Kept after every finished call too, so a host stopped mid-answer
@@ -841,7 +836,7 @@ impl SessionActor {
             })
             .await;
             self.state(SessionState::Idle).await;
-            self.settle_loop_turn(stopped);
+            self.loops.settle_turn(stopped);
             self.steer_left_over(stopped).await;
             self.answer_queued().await;
             self.release_held().await;

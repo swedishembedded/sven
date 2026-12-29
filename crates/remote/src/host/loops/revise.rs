@@ -18,6 +18,7 @@
 //! stays paused, one that waited for a person or a decision waits again,
 //! one that was superseded gets its continuation.
 
+use async_trait::async_trait;
 use serde_json::Value;
 use sven_journal::{Body, DiagnosticKind, Journal, RunConclusion};
 use sven_sdk::harness_edit::{apply_edits, revision_digest, EditOp, EditRefusal};
@@ -27,9 +28,10 @@ use sven_vocab::loop_plan::ChangedBy;
 
 use self::edit::{carried_into, refusals, started_tasks};
 use super::super::loop_run::keep::Keeper;
-use super::super::loop_run::{Forward, LoopRun, RunContext, Status, Superseded};
+use super::super::loop_run::{LoopRun, Status, Superseded};
 use super::super::SessionActor;
 use super::package::Package;
+use super::seat::LoopSeat;
 use super::Revision;
 use crate::sessions::{KeptLoop, KeptRun};
 
@@ -56,9 +58,11 @@ fn mark_protected(
     }
 }
 
-impl SessionActor {
+/// What a run of a conversation's loop needs of its revisions.
+#[async_trait]
+pub(in crate::host) trait Revising: LoopSeat {
     /// The harness a run of `revision` executes.
-    pub(super) fn harness_of(&self, revision: &Revision) -> anyhow::Result<Harness> {
+    fn harness_of(&self, revision: &Revision) -> anyhow::Result<Harness> {
         let package = Package::lay_out(&revision.bundle, &self.conversation_dir()?)?;
         Ok(self
             .engine(package.as_ref())?
@@ -67,7 +71,7 @@ impl SessionActor {
 
     /// `inputs` for a fresh run of `harness`: with the package directory and
     /// the package's own places, when the revision carries a package.
-    pub(super) fn run_inputs(
+    fn run_inputs(
         &self,
         revision: &Revision,
         harness: &Harness,
@@ -84,7 +88,7 @@ impl SessionActor {
     /// outline, so that a surface draws the plan from the journal alone
     /// (SL-SPEC-014 JRN-6). Nothing is filed when the revision is the one
     /// the host already held.
-    pub(super) async fn record_revision(
+    async fn record_revision(
         &mut self,
         journal: &Journal,
         accepted: &Revision,
@@ -103,7 +107,7 @@ impl SessionActor {
     /// the plan's source from now on and matches it. The plan is unchanged,
     /// so the revision is filed again with the same digest: the pane keeps
     /// its authors and its run, and reads the new source.
-    pub(in crate::host) async fn mark_saved(
+    async fn mark_saved(
         &mut self,
         name: &str,
         by: ChangedBy,
@@ -121,7 +125,7 @@ impl SessionActor {
             source_digest: Some(held.digest.clone()),
             ..(*held).clone()
         };
-        self.loops.revisions.set(self.id, saved.clone());
+        self.loops().revisions.set(self.id(), saved.clone());
         self.file_revision(
             &journal,
             &saved,
@@ -141,7 +145,7 @@ impl SessionActor {
         operations: Vec<String>,
         by: ChangedBy,
     ) {
-        let number = match self.loops.revision_count {
+        let number = match self.loops_mut().revision_count {
             Some(count) => count + 1,
             None => {
                 let reading = journal.clone();
@@ -158,9 +162,9 @@ impl SessionActor {
                 filed + 1
             }
         };
-        self.loops.revision_count = Some(number);
+        self.loops_mut().revision_count = Some(number);
         let outline = sven_sdk::loop_outline(&accepted.bundle)
-            .map_err(|e| tracing::warn!("session {}: no outline for a revision: {e}", self.id))
+            .map_err(|e| tracing::warn!("session {}: no outline for a revision: {e}", self.id()))
             .ok()
             .map(|mut outline| {
                 let mut protected = accepted.protected.clone();
@@ -172,7 +176,7 @@ impl SessionActor {
             });
         let bundle = accepted.text().ok().map(sven_journal::Content::text);
         let body = Body::LoopRevisionAccepted {
-            loop_id: self.id.to_string(),
+            loop_id: self.id().to_string(),
             revision: number,
             digest: accepted.digest.clone(),
             previous_digest: previous,
@@ -188,58 +192,19 @@ impl SessionActor {
             tokio::task::spawn_blocking(move || journal.record(body)).await,
             Ok(Ok(_))
         ) {
-            tracing::warn!("session {}: a loop revision was not journaled", self.id);
+            tracing::warn!("session {}: a loop revision was not journaled", self.id());
         }
-    }
-
-    /// What a run of this conversation needs around it.
-    pub(super) fn run_context(
-        &self,
-        journal: Journal,
-        keeper: &Keeper,
-    ) -> anyhow::Result<RunContext> {
-        let workspace = self.conversation_dir()?;
-        let versions = std::sync::Arc::new(super::super::versions::ServerVersions::new(
-            self.context.client.clone(),
-            self.id,
-            workspace.clone(),
-        ));
-        Ok(RunContext {
-            workspace,
-            journal,
-            forward: Forward {
-                session_id: self.id,
-                uploads: self.context.uploads.clone(),
-                activity: std::sync::Arc::clone(&self.activity),
-                versions,
-                superseded: self.loops.superseded.clone(),
-                approvals: self.approvals.clone(),
-                asks: self.context.asks.clone(),
-                journals: std::sync::Arc::clone(&self.context.journals),
-                turns: self.loops.turn_source(),
-            },
-            keeper: keeper.clone(),
-            token_prices: self.token_prices(),
-        })
-    }
-
-    /// The price the host's configuration declares for the conversation's
-    /// model; a call whose provider reports no cost is priced at it. None
-    /// declared: such a call under a cost ceiling stops the run.
-    fn token_prices(&self) -> Option<TokenPrices> {
-        let model = self.model_config().ok()?;
-        declared_prices(&self.context.config, &model.provider, &model.name)
     }
 
     /// The `edit` action: applies `ops` to the revision the host holds, unless
     /// a run of the loop has started a task the edit changes.
-    pub(super) async fn edit(
+    async fn edit(
         &mut self,
         ops: Vec<Value>,
         active: Option<Status>,
         journal: &Journal,
     ) -> Result<(), String> {
-        let Some(held) = self.loops.revision() else {
+        let Some(held) = self.loops_mut().revision() else {
             return Err("this host holds no revision of the loop to edit".into());
         };
         let ops: Vec<EditOp> = ops
@@ -273,19 +238,19 @@ impl SessionActor {
     /// run started (RUN-4, RUN-5); a run that has not ended and is running
     /// is told, and continues in it (RUN-3). The accepted revision is filed
     /// in the journal with who made it (JRN-6).
-    pub(in crate::host) async fn adopt(
+    async fn adopt(
         &mut self,
         bundle: HarnessBundle,
         change: Adopted,
         active: Option<Status>,
         journal: &Journal,
     ) -> Result<(), String> {
-        let held = self.loops.revision();
+        let held = self.loops_mut().revision();
         let compiled = bundle
             .compile()
             .map_err(|e| format!("the revision does not compile: {e}"))?;
         let running = matches!(active, Some(Status::Running | Status::Paused));
-        if let (true, Some(run)) = (running, &self.loops.run) {
+        if let (true, Some(run)) = (running, &self.loops().run) {
             let reading = journal.clone();
             let entries =
                 tokio::task::spawn_blocking(move || reading.entries().unwrap_or_default())
@@ -299,10 +264,10 @@ impl SessionActor {
             }
         }
         let digest = revision_digest(&bundle);
-        if let Some(keeper) = &self.loops.keeper {
+        if let Some(keeper) = &self.loops().keeper {
             keeper.revised(bundle.clone());
         }
-        if let (true, Some(run)) = (active == Some(Status::Running), &self.loops.run) {
+        if let (true, Some(run)) = (active == Some(Status::Running), &self.loops().run) {
             if revision_digest(run.revision()) != digest {
                 run.supersede();
             }
@@ -334,7 +299,7 @@ impl SessionActor {
             source_digest,
         };
         let previous = held.map(|h| h.digest.clone());
-        self.loops.revisions.set(self.id, accepted.clone());
+        self.loops().revisions.set(self.id(), accepted.clone());
         self.record_revision(journal, &accepted, previous, change.operations, change.by)
             .await;
         Ok(())
@@ -342,8 +307,13 @@ impl SessionActor {
 
     /// A run ended superseded: starts the run of the loop's latest revision
     /// from a continuation of it.
-    pub(in crate::host) async fn loop_superseded(&mut self, ended: Superseded) {
-        let Some(old) = self.loops.run.as_ref().filter(|run| run.id() == ended.run) else {
+    async fn loop_superseded(&mut self, ended: Superseded) {
+        let Some(old) = self
+            .loops()
+            .run
+            .as_ref()
+            .filter(|run| run.id() == ended.run)
+        else {
             return;
         };
         let previous = (old.harness().clone(), old.earlier_runs().to_vec());
@@ -353,7 +323,7 @@ impl SessionActor {
 
     /// Starts the continuation of run `from`, which left `checkpoint` under
     /// `previous` (its harness and the runs it continued itself).
-    pub(super) async fn continue_run(
+    async fn continue_run(
         &mut self,
         from: String,
         previous: (Harness, Vec<String>),
@@ -362,12 +332,13 @@ impl SessionActor {
         let Some(journal) = self.journal().await else {
             return;
         };
-        let (Some(revision), Some(keeper)) = (self.loops.revision(), self.loops.keeper.clone())
+        let (Some(revision), Some(keeper)) =
+            (self.loops_mut().revision(), self.loops_mut().keeper.clone())
         else {
             return;
         };
         let bundle = revision.bundle.clone();
-        let redo = self.loops.pending_redo.take().unwrap_or_default();
+        let redo = self.loops_mut().pending_redo.take().unwrap_or_default();
         let started = (|| -> anyhow::Result<LoopRun> {
             let left = checkpoint
                 .ok_or_else(|| anyhow::anyhow!("the superseded run left no checkpoint"))?;
@@ -394,14 +365,14 @@ impl SessionActor {
         match started {
             Ok(run) => {
                 crate::console::say!("[{}] continues run {}", self.short(), short(&from));
-                self.loops.run = Some(run);
+                self.loops_mut().run = Some(run);
             }
             Err(e) => {
                 let detail = format!("the run that continues {from} did not start: {e:#}");
-                tracing::warn!("session {}: {detail}", self.id);
+                tracing::warn!("session {}: {detail}", self.id());
                 crate::console::say!("[{}] {detail}", self.short());
                 keeper.ended(&from);
-                self.loops.run = None;
+                self.loops_mut().run = None;
                 let written = tokio::task::spawn_blocking(move || {
                     journal.record(Body::DiagnosticFlag {
                         flag: DiagnosticKind::Error,
@@ -416,10 +387,14 @@ impl SessionActor {
             }
         }
     }
+}
 
+impl<T: LoopSeat> Revising for T {}
+
+impl SessionActor {
     /// The host restarted: resumes the loop run it kept for this session.
     pub(in crate::host) async fn resume_loop(&mut self) {
-        let Some(kept) = self.context.sessions.load_loop(self.id) else {
+        let Some(kept) = self.context.sessions.load_loop(self.id()) else {
             return;
         };
         let Some(journal) = self.journal().await else {
@@ -431,14 +406,14 @@ impl SessionActor {
         }
         let keeper = Keeper::new(
             self.context.sessions.clone(),
-            self.id,
+            self.id(),
             kept.clone(),
-            std::sync::Arc::clone(&self.loops.kept_written),
+            std::sync::Arc::clone(&self.loops().kept_written),
         );
-        self.loops
+        self.loops()
             .revisions
-            .set(self.id, Revision::of(kept.revision.clone()));
-        self.loops.keeper = Some(keeper.clone());
+            .set(self.id(), Revision::of(kept.revision.clone()));
+        self.loops_mut().keeper = Some(keeper.clone());
         let Some(run) = kept.run.clone() else {
             return;
         };
@@ -449,7 +424,7 @@ impl SessionActor {
             Ok(()) => crate::console::say!("[{}] resumed run {}", self.short(), short(&run.id)),
             Err(e) => {
                 let detail = format!("run {} could not be resumed: {e:#}", run.id);
-                tracing::warn!("session {}: {detail}", self.id);
+                tracing::warn!("session {}: {detail}", self.id());
                 crate::console::say!("[{}] {detail}", self.short());
                 keeper.ended(&run.id);
                 let written = tokio::task::spawn_blocking(move || {
@@ -511,7 +486,7 @@ impl SessionActor {
                 checkpoint: None,
                 ..run
             };
-            self.loops.run = Some(LoopRun::launch(
+            self.loops_mut().run = Some(LoopRun::launch(
                 harness,
                 revision.bundle,
                 fresh,
@@ -521,7 +496,7 @@ impl SessionActor {
             return Ok(());
         };
         if run.paused {
-            self.loops.run = Some(LoopRun::paused(
+            self.loops_mut().run = Some(LoopRun::paused(
                 harness,
                 revision.bundle,
                 &run,
@@ -537,14 +512,14 @@ impl SessionActor {
         if revision_digest(launched.revision()) != revision_digest(&kept.revision) {
             launched.supersede();
         }
-        self.loops.run = Some(launched);
+        self.loops_mut().run = Some(launched);
         Ok(())
     }
 }
 
 /// The price `config` declares (`cost.prices`, by `provider/model`) for
 /// `model` at `provider`.
-fn declared_prices(
+pub(in crate::host) fn declared_prices(
     config: &sven_bootstrap::Config,
     provider: &str,
     model: &str,

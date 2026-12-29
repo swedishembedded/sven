@@ -85,18 +85,22 @@ pub(super) struct Forward {
     /// The session is in use while the run has not ended.
     pub(super) activity: Arc<super::router::Activity>,
     /// The conversation's artifact versions on its server: the run's files
-    /// are published to it and its artifact inputs resolved through it.
-    pub(super) versions: Arc<super::versions::ServerVersions>,
+    /// are published to it and its artifact inputs resolved through it. A
+    /// conversation that has no server keeps its files where they are.
+    pub(super) versions: Option<Arc<super::versions::ServerVersions>>,
     /// Told when a run ended superseded.
     pub(super) superseded: mpsc::UnboundedSender<Superseded>,
-    /// The session's calls waiting for the server's decision: a step's
-    /// calls wait there too, and the server's `approve_tool` and
-    /// `deny_tool` answer them as they answer a turn's.
-    pub(super) approvals: crate::approvals::PendingApprovals,
-    /// Where a call's request goes: the host's uploader.
-    pub(super) asks: mpsc::Sender<ControlEvent>,
-    /// Where the run's records are kept with the server.
-    pub(super) journals: super::journals::SharedJournals,
+    /// The session's calls waiting for the server's decision and where a
+    /// call's request goes (the host's uploader): a step's calls wait there
+    /// too, and the server's `approve_tool` and `deny_tool` answer them as
+    /// they answer a turn's. Without a server a step's calls are asked of
+    /// nobody.
+    pub(super) approvals: Option<(
+        crate::approvals::PendingApprovals,
+        mpsc::Sender<ControlEvent>,
+    )>,
+    /// Where the run's records are kept with the server, when there is one.
+    pub(super) journals: Option<super::journals::SharedJournals>,
     /// Where the run gets the turns of its `conversation` steps.
     pub(super) turns: super::loop_turns::TurnSource,
 }
@@ -236,34 +240,40 @@ impl LoopRun {
             .forward
             .turns
             .for_run(run.run_id(), self.harness.plan());
-        Ok(run
+        let mut run = run
             .in_workspace(&self.workspace)?
             .with_conversation_turns(turns)
             .with_journal(self.journal.clone())
-            .hold_run_end()
-            .with_permission_requester(self.step_approvals())
-            .with_artifact_publisher(self.forward.versions.clone())
-            .with_artifact_resolver(self.forward.versions.clone())
-            .on_checkpoint(move |checkpoint| {
-                // Kept after the run ends too, so that a step can be run
-                // again from where the run last rested (RER-6).
-                shared
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .last_checkpoint = Some(checkpoint.clone());
-                keeper.rested(&id, checkpoint);
-            }))
+            .hold_run_end();
+        if let Some(requester) = self.step_approvals() {
+            run = run.with_permission_requester(requester);
+        }
+        if let Some(versions) = &self.forward.versions {
+            run = run
+                .with_artifact_publisher(versions.clone())
+                .with_artifact_resolver(versions.clone());
+        }
+        Ok(run.on_checkpoint(move |checkpoint| {
+            // Kept after the run ends too, so that a step can be run
+            // again from where the run last rested (RER-6).
+            shared
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .last_checkpoint = Some(checkpoint.clone());
+            keeper.rested(&id, checkpoint);
+        }))
     }
 
     /// Who the run's step agents ask before a call whose tool asks first:
     /// the server, as a turn of the session does, the request naming this
     /// run, the question and its answer journaled on the run's thread. A
     /// call nobody answers in time is denied.
-    fn step_approvals(&self) -> Arc<dyn sven_tool_api::PermissionRequester> {
+    fn step_approvals(&self) -> Option<Arc<dyn sven_tool_api::PermissionRequester>> {
+        let (pending, ask) = self.forward.approvals.as_ref()?;
         let remote = crate::approvals::RemoteApprovals {
             session_id: self.forward.session_id,
-            pending: self.forward.approvals.clone(),
-            ask: self.forward.asks.clone(),
+            pending: pending.clone(),
+            ask: ask.clone(),
             timeout: crate::approvals::APPROVAL_TIMEOUT,
             // A run is in no answer, and asks what a turn of the owner's
             // asks: who started it is the server's to judge.
@@ -273,7 +283,7 @@ impl LoopRun {
         };
         let journaled =
             sven_frontend::journal::journaled_requester(Arc::new(remote), self.journal.clone());
-        Arc::new(crate::approvals::LoopStepApprovals(journaled))
+        Some(Arc::new(crate::approvals::LoopStepApprovals(journaled)))
     }
 
     pub(super) fn harness(&self) -> &Harness {
@@ -449,7 +459,7 @@ impl LoopRun {
             });
             if let Some(end) = end {
                 let kept = records::keep(
-                    &forward.journals,
+                    forward.journals.as_deref(),
                     &journal,
                     forward.session_id,
                     run.records(),

@@ -27,8 +27,7 @@ use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 use super::loops::revise::Adopted;
-use super::loops::{LoopRevisions, Revision};
-use super::SessionActor;
+use super::loops::{Commanding, LoopRevisions, Revision};
 
 /// What the tool asks of the session actor, with where the answer goes.
 pub(super) enum HostCall {
@@ -76,7 +75,7 @@ impl ConversationLoops {
     }
 }
 
-fn held_of(revision: &Revision) -> Held {
+pub(super) fn held_of(revision: &Revision) -> Held {
     Held {
         bundle: revision.bundle.clone(),
         digest: revision.digest.clone(),
@@ -135,10 +134,12 @@ impl ConversationLoop for ConversationLoops {
     }
 }
 
-impl SessionActor {
+/// What the model's `loop` tool asks of the conversation's loop.
+#[async_trait]
+pub(in crate::host) trait Porting: Commanding {
     /// The model's call to its loop: answered here, where the loop's facts
     /// have one writer.
-    pub(super) async fn loop_call(&mut self, call: HostCall) {
+    async fn loop_call(&mut self, call: HostCall) {
         match call {
             HostCall::Held(reply) => {
                 let _ = reply.send(self.held_plan().await);
@@ -182,53 +183,15 @@ impl SessionActor {
     /// the block of the pane while the conversation has a loop, and nothing
     /// in a turn that a loop prompt started (its header says it) or in a
     /// conversation with no loop (AWR-3).
-    pub(super) async fn refresh_loop_block(&mut self) {
-        let block = if self.loop_turn.is_some() || self.loops.revision().is_none() {
+    async fn refresh_loop_block(&mut self) {
+        let block = if self.loops().turn.is_some() || self.loops_mut().revision().is_none() {
             None
         } else {
             self.pane()
                 .await
                 .map(|pane| sven_interaction::loop_block(&pane))
         };
-        self.loops.block.set(block);
-    }
-
-    pub(super) async fn held_plan(&mut self) -> Option<Held> {
-        let revision = self.loops.revision()?;
-        let mut held = held_of(&revision);
-        held.run_active = self.loops.active();
-        if let (true, Some(journal), Some(run)) =
-            (held.run_active, self.journal().await, &self.loops.run)
-        {
-            let plan = run.harness().plan().clone();
-            let id = run.id().to_string();
-            let started = tokio::task::spawn_blocking(move || {
-                let entries = journal.entries().unwrap_or_default();
-                let carried = super::loops::revise::edit::carried_into(&entries, &id);
-                super::loops::revise::edit::started_tasks(&plan, &entries, &id, &carried)
-                    .into_keys()
-                    .collect()
-            })
-            .await
-            .unwrap_or_default();
-            held.started = started;
-        }
-        Some(held)
-    }
-
-    /// `read` of the conversation's record as the interaction model folds it.
-    pub(super) async fn snapshot_of<T: Send + 'static>(
-        &mut self,
-        read: impl FnOnce(&sven_interaction::Snapshot) -> T + Send + 'static,
-    ) -> Option<T> {
-        let journal = self.journal().await?;
-        tokio::task::spawn_blocking(move || {
-            let mut model = Model::main(Source::Record);
-            model.apply_entries(&journal.entries().unwrap_or_default());
-            read(model.snapshot())
-        })
-        .await
-        .ok()
+        self.loops_mut().block.set(block);
     }
 
     async fn pane(&mut self) -> Option<LoopPane> {
@@ -242,7 +205,7 @@ impl SessionActor {
             .journal()
             .await
             .ok_or("the conversation has no journal")?;
-        let held = self.loops.revision();
+        let held = self.loops_mut().revision();
         if let (Some(base), Some(held)) = (&change.base, &held) {
             if *base != held.digest {
                 return Err(format!(
@@ -251,10 +214,10 @@ impl SessionActor {
                 ));
             }
         }
-        let active = self.loops.run_status();
+        let active = self.loops_mut().run_status();
         let from_source = match change.kind {
             ChangeKind::Write { replace } => {
-                if self.loops.active() {
+                if self.loops_mut().active() {
                     return Err("a run of the plan has not ended".into());
                 }
                 if held.is_some() && !replace {
@@ -284,12 +247,12 @@ impl SessionActor {
             .journal()
             .await
             .ok_or("the conversation has no journal")?;
-        if self.loops.revision().is_none() {
+        if self.loops_mut().revision().is_none() {
             return Err("the conversation holds no plan to fill".into());
         }
         let mut cache = self.prefilled().await;
         cache.insert(fill.name.clone(), fill.value.clone());
-        self.loops.set_prefills(cache);
+        self.loops_mut().set_prefills(cache);
         let body = Body::LoopFilled {
             field: fill.name,
             value: Content::text(fill.value.to_string()),
@@ -307,7 +270,7 @@ impl SessionActor {
     }
 
     async fn control_loop(&mut self, control: Control) -> Result<String, String> {
-        let current = self.loops.state();
+        let current = self.loops_mut().state();
         let (against, action, done) = match control {
             Control::Start => (
                 LoopState {
@@ -333,7 +296,7 @@ impl SessionActor {
                 with_stale,
             } => (
                 LoopState {
-                    run: self.loops.last_run_id(),
+                    run: self.loops_mut().last_run_id(),
                     ..LoopState::default()
                 },
                 LoopAction::Rerun {
@@ -346,7 +309,7 @@ impl SessionActor {
             ),
         };
         let command = LoopCommand {
-            session_id: self.id,
+            session_id: self.id(),
             request_id: format!("loop-tool-{}", Uuid::new_v4()),
             against,
             action,
@@ -358,3 +321,5 @@ impl SessionActor {
         }
     }
 }
+
+impl<T: Commanding> Porting for T {}

@@ -20,18 +20,22 @@
 //! on the step that runs next.
 
 use super::super::loop_run::Status;
-use super::super::SessionActor;
+use async_trait::async_trait;
 
-impl SessionActor {
+use super::seat::LoopSeat;
+
+/// A person's stop of the step that runs.
+#[async_trait]
+pub(in crate::host) trait Stopping: LoopSeat {
     /// Carries out a person's stop of `step`, which `active` says the run of
     /// this conversation's loop is (or is not) running.
-    pub(super) async fn stop_step(
+    async fn stop_step(
         &mut self,
         step: &str,
         active: Option<Status>,
     ) -> Result<(), String> {
         let Some(run) = self
-            .loops
+            .loops()
             .run
             .as_ref()
             .filter(|_| active == Some(Status::Running))
@@ -41,7 +45,7 @@ impl SessionActor {
         if run.blocked() {
             return Err("the step rests Blocked already".into());
         }
-        match self.loop_turn_step() {
+        match self.loops().loop_turn_step() {
             Some(running) if running == step => {}
             Some(running) => {
                 return Err(format!(
@@ -58,8 +62,10 @@ impl SessionActor {
         if !run.stop_step() {
             return Err("the run is not taking stops now".into());
         }
-        self.loops.stopping_step = true;
+        self.loops_mut().stopping_step = true;
         self.stop_running().await;
         Ok(())
     }
 }
+
+impl<T: LoopSeat> Stopping for T {}

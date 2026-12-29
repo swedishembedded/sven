@@ -39,14 +39,20 @@ use uuid::Uuid;
 
 use tokio::sync::mpsc;
 
-use self::package::Package;
+use async_trait::async_trait;
+
+pub(super) use self::revise::Revising;
+pub(super) use self::seat::LoopSeat;
+pub(super) use self::stop::Stopping;
+pub(super) use self::wire::Wiring;
 use super::loop_run::keep::Keeper;
 use super::loop_run::{LoopRun, Status, Superseded};
-use super::SessionActor;
 use crate::sessions::{KeptLoop, KeptRun};
 
+mod actor_seat;
 mod package;
 pub(super) mod revise;
+mod seat;
 mod stop;
 mod wire;
 
@@ -86,6 +92,12 @@ pub(super) struct LoopHost {
     /// (`loop_turns.rs`).
     pub(super) turns: mpsc::UnboundedSender<super::loop_turns::LoopTurnRequest>,
     pub(super) turns_rx: mpsc::UnboundedReceiver<super::loop_turns::LoopTurnRequest>,
+    /// The turn the loop asked for, while the session takes it
+    /// (`loop_turns.rs`).
+    pub(super) turn: Option<super::loop_turns::InFlight>,
+    /// The turn the loop asked for, until its prompt is told: a prompt held
+    /// behind a person's turn is not yet the loop's turn.
+    pub(super) turn_next: Option<super::loop_turns::InFlight>,
     /// The person wrote while a run drives the conversation, since its last
     /// prompt.
     wrote: Arc<std::sync::atomic::AtomicBool>,
@@ -169,6 +181,8 @@ impl LoopHost {
             desk: Arc::default(),
             turns,
             turns_rx,
+            turn: None,
+            turn_next: None,
             wrote: Arc::default(),
             revision_count: None,
             stopping_step: false,
@@ -337,47 +351,49 @@ fn handled_in(journal: &Journal) -> HashSet<String> {
         .collect()
 }
 
-impl SessionActor {
+/// The loop commands of a conversation, carried out once each.
+#[async_trait]
+pub(in crate::host) trait Commanding: Wiring + Stopping {
     /// Carries out one loop command, once, and records its outcome.
-    pub(super) async fn loop_command(&mut self, command: LoopCommand) {
+    async fn loop_command(&mut self, command: LoopCommand) {
         self.run_command(command).await;
     }
 
     /// [`Self::loop_command`], answering how it went: `None` when it was not
     /// taken (no journal) or was handled before.
-    pub(super) async fn run_command(&mut self, command: LoopCommand) -> Option<Result<(), String>> {
+    async fn run_command(&mut self, command: LoopCommand) -> Option<Result<(), String>> {
         let Some(journal) = self.journal().await else {
             tracing::warn!(
                 "session {}: a loop command without a journal is not taken",
-                self.id
+                self.id()
             );
             return None;
         };
-        if self.loops.handled.is_none() {
+        if self.loops_mut().handled.is_none() {
             let reading = journal.clone();
             let handled = tokio::task::spawn_blocking(move || handled_in(&reading))
                 .await
                 .unwrap_or_default();
-            self.loops.handled = Some(handled);
+            self.loops_mut().handled = Some(handled);
         }
         let request_id = command.request_id.clone();
         if self
-            .loops
+            .loops_mut()
             .handled
             .as_ref()
             .is_some_and(|h| h.contains(&request_id))
         {
             tracing::debug!(
                 "session {}: loop request {request_id} was handled already",
-                self.id
+                self.id()
             );
             return None;
         }
         // A command that follows a run's end it read finds the run ended.
-        if let Some(run) = &self.loops.run {
+        if let Some(run) = &self.loops().run {
             run.settle().await;
         }
-        let outcome = match self.loops.check(&command) {
+        let outcome = match self.loops_mut().check(&command) {
             Ok(()) => match command.action.clone() {
                 // These two answer with data; the rest only take effect.
                 LoopAction::Save {
@@ -405,9 +421,9 @@ impl SessionActor {
             },
             Err(stale) => Err(stale),
         };
-        let state = Some(self.loops.state());
+        let state = Some(self.loops_mut().state());
         let name = command.action.command().to_string();
-        crate::console::say!(
+        self.say(&format!(
             "[{}] {name}: {}",
             self.short(),
             if outcome.is_ok() {
@@ -415,7 +431,7 @@ impl SessionActor {
             } else {
                 "refused"
             }
-        );
+        ));
         let answer = outcome.clone().map(|_| ());
         let body = match outcome {
             Ok(result) => Body::CommandAccepted {
@@ -435,10 +451,10 @@ impl SessionActor {
         if !matches!(written, Ok(Ok(_))) {
             tracing::warn!(
                 "session {}: a loop command's outcome was not journaled",
-                self.id
+                self.id()
             );
         }
-        if let Some(handled) = self.loops.handled.as_mut() {
+        if let Some(handled) = self.loops_mut().handled.as_mut() {
             handled.insert(request_id);
         }
         self.journal_due().await;
@@ -446,7 +462,7 @@ impl SessionActor {
     }
 
     async fn carry_out(&mut self, action: LoopAction, journal: &Journal) -> Result<(), String> {
-        let active = self.loops.run.as_ref().map(LoopRun::status);
+        let active = self.loops().run.as_ref().map(LoopRun::status);
         match action {
             LoopAction::Start {
                 revision,
@@ -467,7 +483,7 @@ impl SessionActor {
                 let revision = if revision.is_empty() {
                     // A start with no revision starts the plan that is held
                     // (PRO-2); it names the digest it was made against.
-                    self.loops
+                    self.loops_mut()
                         .revision()
                         .map(|held| (*held).clone())
                         .ok_or("this conversation holds no plan to start")?
@@ -475,7 +491,7 @@ impl SessionActor {
                     compiled(&revision, digest.as_deref())?
                 };
                 // The plan as held keeps who wrote it and where it came from.
-                let revision = match self.loops.revision() {
+                let revision = match self.loops_mut().revision() {
                     Some(held) if held.digest == revision.digest => (*held).clone(),
                     _ => Revision {
                         // A plan a person starts from text is the person's.
@@ -494,17 +510,12 @@ impl SessionActor {
                 let inputs = self.start_inputs(inputs).await;
                 let harness = self.harness_of(&revision).map_err(|e| format!("{e:#}"))?;
                 let journal = journal.on_thread(thread.clone());
-                let keeper = Keeper::new(
-                    self.context.sessions.clone(),
-                    self.id,
-                    KeptLoop {
-                        model: self.model.clone(),
-                        thread,
-                        revision: revision.bundle.clone(),
-                        run: None,
-                    },
-                    Arc::clone(&self.loops.kept_written),
-                );
+                let keeper = self.keeper_for(KeptLoop {
+                    model: self.chosen_model_name(),
+                    thread,
+                    revision: revision.bundle.clone(),
+                    run: None,
+                });
                 let inputs = self
                     .run_inputs(&revision, &harness, inputs)
                     .map_err(|e| format!("{e:#}"))?;
@@ -524,7 +535,7 @@ impl SessionActor {
                     .run_context(journal.clone(), &keeper)
                     .map_err(|e| format!("{e:#}"))?;
                 // The plan is in the journal before the run that follows it.
-                let previous = self.loops.revision().map(|held| held.digest.clone());
+                let previous = self.loops_mut().revision().map(|held| held.digest.clone());
                 let accepted = revision.clone();
                 self.record_revision(
                     &journal,
@@ -536,9 +547,9 @@ impl SessionActor {
                 .await;
                 let run = LoopRun::launch(harness, revision.bundle.clone(), run, kept, context)
                     .map_err(|e| format!("{e:#}"))?;
-                self.loops.run = Some(run);
-                self.loops.revisions.set(self.id, revision);
-                self.loops.keeper = Some(keeper);
+                self.loops_mut().run = Some(run);
+                self.loops().revisions.set(self.id(), revision);
+                self.loops_mut().keeper = Some(keeper);
                 Ok(())
             }
             LoopAction::Open {
@@ -546,7 +557,7 @@ impl SessionActor {
                 digest,
                 source,
             } => {
-                if self.loops.active() {
+                if self.loops_mut().active() {
                     return Err("a run of this loop has not ended; cancel it first".into());
                 }
                 let opened = compiled(&revision, digest.as_deref())?;
@@ -559,17 +570,17 @@ impl SessionActor {
                 self.adopt(opened.bundle, change, active, journal).await
             }
             LoopAction::Close => {
-                if self.loops.active() {
+                if self.loops_mut().active() {
                     return Err("a run of this loop has not ended; cancel it first".into());
                 }
-                if self.loops.revision().is_none() {
+                if self.loops_mut().revision().is_none() {
                     return Err("this conversation holds no loop".into());
                 }
-                self.loops.revisions.forget(self.id);
-                self.loops.run = None;
-                self.loops.keeper = None;
-                self.loops.desk.close();
-                self.loops.block.set(None);
+                self.loops().revisions.forget(self.id());
+                self.loops_mut().run = None;
+                self.loops_mut().keeper = None;
+                self.loops_mut().desk.close();
+                self.loops_mut().block.set(None);
                 Ok(())
             }
             LoopAction::Fill {
@@ -583,7 +594,7 @@ impl SessionActor {
                 with_stale,
                 confirm,
             } => self.rerun(&step, item, with_stale, confirm).await,
-            LoopAction::Pause => match (&self.loops.run, active) {
+            LoopAction::Pause => match (&self.loops().run, active) {
                 (Some(run), Some(Status::Running)) => {
                     run.pause();
                     Ok(())
@@ -591,8 +602,8 @@ impl SessionActor {
                 _ => Err("no run of this loop is running".into()),
             },
             LoopAction::Resume => {
-                let held = self.loops.revision().map(|r| r.digest.clone());
-                match (&mut self.loops.run, active) {
+                let held = self.loops_mut().revision().map(|r| r.digest.clone());
+                match (&mut self.loops_mut().run, active) {
                     (Some(run), Some(Status::Paused)) => {
                         run.resume().map_err(|e| format!("{e:#}"))?;
                         // The loop changed while the run was paused: it
@@ -605,7 +616,7 @@ impl SessionActor {
                     _ => Err("no run of this loop is paused".into()),
                 }
             }
-            LoopAction::Cancel => match (&self.loops.run, active) {
+            LoopAction::Cancel => match (&self.loops().run, active) {
                 (Some(run), Some(Status::Running | Status::Paused)) => {
                     run.cancel().await;
                     Ok(())
@@ -614,7 +625,7 @@ impl SessionActor {
             },
             LoopAction::Edit { ops } => self.edit(ops, active, journal).await,
             LoopAction::StopStep { step } => self.stop_step(&step, active).await,
-            LoopAction::Resolve { task, decision, by } => match (&self.loops.run, active) {
+            LoopAction::Resolve { task, decision, by } => match (&self.loops().run, active) {
                 (Some(run), Some(Status::Running))
                     if run.harness().plan().task_digests.contains_key(&task) =>
                 {
@@ -627,7 +638,7 @@ impl SessionActor {
                 (Some(_), Some(Status::Running)) => Err(format!("the loop has no task `{task}`")),
                 _ => Err("no run of this loop is running".into()),
             },
-            LoopAction::Steer { text } => match (&self.loops.run, active) {
+            LoopAction::Steer { text } => match (&self.loops().run, active) {
                 (Some(run), Some(Status::Running)) if run.steer(&text) => Ok(()),
                 _ => Err("the step execution is not taking messages now".into()),
             },
@@ -638,7 +649,7 @@ impl SessionActor {
                 by,
                 comments,
                 subject,
-            } => match (&self.loops.run, active) {
+            } => match (&self.loops().run, active) {
                 (Some(run), Some(Status::Running))
                     if run.waiting_gate().as_deref() == Some(gate.as_str())
                         && subject.is_some()
@@ -675,11 +686,11 @@ impl SessionActor {
                 let control = control.to_control(objective.as_deref())?;
                 // The step `against` names, checked to be the running one.
                 let step = self
-                    .loops
+                    .loops()
                     .state()
                     .step
                     .ok_or("no step execution is running")?;
-                match (&self.loops.run, active) {
+                match (&self.loops().run, active) {
                     (Some(run), Some(Status::Running))
                         if run.goal(&step, &control, by.as_deref()) =>
                     {
@@ -696,36 +707,9 @@ impl SessionActor {
             LoopAction::Unknown => Err("this host does not know that loop action".into()),
         }
     }
-
-    /// A harness engine for this conversation's loop runs: the session's
-    /// model through the server (none until one is chosen: a plan that takes
-    /// no model turn needs none), the host's configuration with what its
-    /// environment lends, the coding tools, rooted in the conversation's
-    /// directory.
-    fn engine(&self, package: Option<&Package>) -> anyhow::Result<sven_sdk::Engine> {
-        let mut config = (*self.context.environment.merged(&self.context.config)).clone();
-        // The package's scripts are found by the commands the run's tools
-        // start; this process's `PATH` is not changed.
-        config.tools.path_prefix = package.and_then(Package::bin).into_iter().collect();
-        // The package's toolkits, confined, beside the environment's; the
-        // run does not start without them.
-        if let Some(package) = package {
-            let mut servers = config.mcp_servers.clone();
-            for (name, server) in package.servers()? {
-                if servers.insert(name.clone(), server).is_some() {
-                    anyhow::bail!("the package's MCP server `{name}` is named twice");
-                }
-            }
-            config.use_package_servers(servers);
-        }
-        Ok(sven_sdk::Engine::builder()
-            .config(Arc::new(config))
-            .model_provider(self.run_model_provider()?)
-            .toolset(sven_sdk::Toolset::coding())
-            .project_root(self.conversation_dir()?)
-            .build()?)
-    }
 }
+
+impl<T: Wiring + Stopping> Commanding for T {}
 
 /// The revision `text` stands for, refused unless it compiles and, when the
 /// sender computed one, its digest is `digest`.
