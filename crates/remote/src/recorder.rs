@@ -30,7 +30,7 @@ use futures::StreamExt as _;
 use sven_control::remote::{EventBatch, NewConversation};
 use sven_control::ControlCommand;
 use sven_journal::{Journal, WriterKind};
-use tokio::sync::{watch, Notify};
+use tokio::sync::{mpsc, watch, Notify};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -67,6 +67,35 @@ pub struct RecordingStart<'a> {
     pub title: Option<String>,
     /// The person's labels for the conversation (`--label`, `tui.labels`).
     pub labels: Vec<String>,
+    /// Where what a person does on another surface goes, for the terminal
+    /// to carry out (SL-SPEC-004 TUI-28): their messages to the session and
+    /// their decisions on its waiting calls and questions. None takes none.
+    pub elsewhere: Option<mpsc::UnboundedSender<Elsewhere>>,
+}
+
+/// What a person did for a recorded session on another surface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Elsewhere {
+    /// A message to the session: the terminal shows it as its writer's
+    /// (`author`, none for the owner) and its agent answers it.
+    Message {
+        session: Uuid,
+        text: String,
+        author: Option<String>,
+    },
+    /// A decision on the call that waits for permission (the session's own
+    /// approval id, as its journal names it).
+    Decision {
+        session: Uuid,
+        call_id: String,
+        approved: bool,
+    },
+    /// An answer to a question the session's agent asked.
+    Answer {
+        session: Uuid,
+        id: String,
+        answer: String,
+    },
 }
 
 /// A session being recorded. [`Recording::finish`] uploads what is left and
@@ -129,6 +158,7 @@ impl Recording {
                 start.run,
                 wake,
                 stopped,
+                start.elsewhere,
             )),
         ];
         Ok(Self {
@@ -241,8 +271,9 @@ const MAX_REOPEN: Duration = Duration::from_secs(30);
 
 /// Takes the server's facts for the session from the environment's command
 /// stream, appends them to the journal as written, and says how far it took
-/// the stream. It takes nothing else: the terminal says only that it keeps
-/// its journal, so a command of another kind is not for it, and it stops
+/// the stream. A person's message, decision or answer from another surface
+/// goes to `elsewhere`, for the terminal to carry out (TUI-28). It takes
+/// nothing else: a command of another kind is not for it, and it stops
 /// acknowledging there, leaving that command (and what follows) to the
 /// server, which keeps it pending.
 async fn take_facts(
@@ -252,6 +283,7 @@ async fn take_facts(
     run: Uuid,
     wake: Arc<Notify>,
     mut stopped: watch::Receiver<bool>,
+    elsewhere: Option<mpsc::UnboundedSender<Elsewhere>>,
 ) {
     let mut taken = 0;
     let mut reopen = Duration::from_millis(500);
@@ -300,12 +332,18 @@ async fn take_facts(
                         }
                     }
                 }
-                other => {
-                    tracing::info!("recording {session}: a command this terminal does not take waits on the server: {other:?}");
-                    // Nothing after it is acknowledged until another surface takes it.
-                    until_stopped(&mut stopped).await;
-                    return;
-                }
+                command => match (&elsewhere, from_elsewhere(&command, session)) {
+                    // The terminal gone: nobody carries it out; it is still taken.
+                    (Some(to), Some(done)) => {
+                        let _ = to.send(done);
+                    }
+                    _ => {
+                        tracing::info!("recording {session}: a command this terminal does not take waits on the server: {command:?}");
+                        // Nothing after it is acknowledged until another surface takes it.
+                        until_stopped(&mut stopped).await;
+                        return;
+                    }
+                },
             }
             taken = envelope.seq;
             let batch = EventBatch {
@@ -319,6 +357,50 @@ async fn take_facts(
                 tracing::info!("recording {session}: the server was not told how far the stream was taken: {e:#}");
             }
         }
+    }
+}
+
+/// What `command` asks of the recorded `session` from another surface, if
+/// it is a person's message, decision or answer for it.
+fn from_elsewhere(command: &ControlCommand, session: Uuid) -> Option<Elsewhere> {
+    match command {
+        ControlCommand::SendInput {
+            session_id,
+            text,
+            author,
+            ..
+        } if *session_id == session => Some(Elsewhere::Message {
+            session,
+            text: text.clone(),
+            author: author.clone(),
+        }),
+        ControlCommand::ApproveTool {
+            session_id,
+            call_id,
+        } if *session_id == session => Some(Elsewhere::Decision {
+            session,
+            call_id: call_id.clone(),
+            approved: true,
+        }),
+        ControlCommand::DenyTool {
+            session_id,
+            call_id,
+            ..
+        } if *session_id == session => Some(Elsewhere::Decision {
+            session,
+            call_id: call_id.clone(),
+            approved: false,
+        }),
+        ControlCommand::AnswerQuestion {
+            session_id,
+            id,
+            answer,
+        } if *session_id == session => Some(Elsewhere::Answer {
+            session,
+            id: id.clone(),
+            answer: answer.clone(),
+        }),
+        _ => None,
     }
 }
 

@@ -35,6 +35,7 @@ impl App {
             attach_service: None,
             service_conversations: None,
             open_server_conversation: None,
+            from_elsewhere: None,
             no_color: false,
             in_tmux: false,
             windows: None,

@@ -329,6 +329,12 @@ impl QuestionModal {
         let _ = self.answer_tx.send(combined);
     }
 
+    /// Answers the question with `answer` as given elsewhere (another
+    /// surface decided first), without the person's choices here.
+    pub fn answer_with(self, answer: String) {
+        let _ = self.answer_tx.send(answer);
+    }
+
     /// Cancel and send a fallback message back to the agent.
     pub fn cancel(self) {
         let _ = self

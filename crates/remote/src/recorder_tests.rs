@@ -110,6 +110,7 @@ async fn a_recorded_session_is_kept_on_the_server_under_its_own_id() {
         origin: "terminal",
         title: Some("fix the build".into()),
         labels: Vec::new(),
+        elsewhere: None,
     })
     .await
     .unwrap();
@@ -175,6 +176,7 @@ async fn shared(failing: bool) -> (Result<(), anyhow::Error>, Arc<Mutex<Seen>>, 
         origin: "imported",
         title: None,
         labels: Vec::new(),
+        elsewhere: None,
     })
     .await
     .unwrap();
@@ -253,6 +255,7 @@ async fn the_servers_facts_for_the_session_reach_the_journal() {
         origin: "terminal",
         title: None,
         labels: Vec::new(),
+        elsewhere: None,
     })
     .await
     .unwrap();
@@ -289,5 +292,62 @@ async fn the_servers_facts_for_the_session_reach_the_journal() {
         seen.lock().unwrap().entries.len(),
         1,
         "the fact is uploaded as one of the session's entries"
+    );
+}
+
+/// SL-SPEC-004 TUI-28: a person's message, decision or answer for the
+/// recorded session on another surface is the terminal's to carry out; one
+/// for another session, or another command, is not.
+#[test]
+fn what_a_person_does_elsewhere_for_the_session_goes_to_the_terminal() {
+    use super::{from_elsewhere, Elsewhere};
+    use sven_control::ControlCommand;
+    let session = Uuid::new_v4();
+    let input = |session_id| ControlCommand::SendInput {
+        invoke: None,
+        session_id,
+        text: "and the tests?".into(),
+        answer_id: None,
+        attachments: Vec::new(),
+        steer: false,
+        ask_every_tool: true,
+        author: Some("Ana".into()),
+        ocr_model: None,
+        mentioned_connectors: Vec::new(),
+        traceparent: None,
+        tracestate: None,
+    };
+    assert_eq!(
+        from_elsewhere(&input(session), session),
+        Some(Elsewhere::Message {
+            session,
+            text: "and the tests?".into(),
+            author: Some("Ana".into())
+        })
+    );
+    assert_eq!(
+        from_elsewhere(
+            &ControlCommand::DenyTool {
+                session_id: session,
+                call_id: "a1".into(),
+                reason: None
+            },
+            session
+        ),
+        Some(Elsewhere::Decision {
+            session,
+            call_id: "a1".into(),
+            approved: false
+        })
+    );
+    assert_eq!(
+        from_elsewhere(&input(Uuid::new_v4()), session),
+        None,
+        "another session's"
+    );
+    assert_eq!(
+        from_elsewhere(&ControlCommand::ListSlashCommands, session),
+        None,
+        "not a person's action"
     );
 }

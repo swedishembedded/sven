@@ -203,6 +203,7 @@ async fn a_conversation_is_driven_from_acp_and_from_the_server_alike() {
         attachments: Vec::new(),
         steer: false,
         ask_every_tool: false,
+        author: None,
         ocr_model: None,
         mentioned_connectors: Vec::new(),
         traceparent: None,

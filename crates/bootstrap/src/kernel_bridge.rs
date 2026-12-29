@@ -204,7 +204,10 @@ pub fn spawn_question_bridge(
                         }
                         let (answer_tx, answer_rx) = oneshot::channel::<String>();
                         let req = QuestionRequest {
-                            id: uuid::Uuid::new_v4().to_string(),
+                            // Named for the approval, as the session's journal
+                            // names its call: a decision made on another
+                            // surface finds it (SL-SPEC-004 TUI-28).
+                            id: format!("approval:{}", approval.approval_id),
                             questions: vec![Question {
                                 prompt,
                                 options: vec!["yes".to_string(), "no".to_string()],

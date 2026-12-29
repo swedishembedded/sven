@@ -136,6 +136,12 @@ pub enum ControlCommand {
         /// other host.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         ask_every_tool: bool,
+        /// The name of the person who wrote this input when it is not the
+        /// conversation's owner (someone it is shared with): a surface shows
+        /// the message as theirs (SL-SPEC-004 TUI-28). Absent for the owner,
+        /// and from an older server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        author: Option<String>,
         /// The model the person prefers for reading scanned pages
         /// (`document_convert` without a model named), as their service
         /// holds it: it holds from this turn on. Absent leaves the session's
@@ -935,6 +941,7 @@ mod tests {
             attachments: Vec::new(),
             steer: false,
             ask_every_tool: false,
+            author: None,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
             traceparent: None,
@@ -969,6 +976,7 @@ mod tests {
             attachments: Vec::new(),
             steer: false,
             ask_every_tool: false,
+            author: None,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
             traceparent: None,
@@ -1014,6 +1022,7 @@ mod tests {
             attachments: Vec::new(),
             steer: false,
             ask_every_tool: false,
+            author: None,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
             traceparent: None,
@@ -1067,6 +1076,7 @@ mod tests {
             attachments: Vec::new(),
             steer: false,
             ask_every_tool: false,
+            author: None,
             ocr_model: None,
             mentioned_connectors: Vec::new(),
             traceparent: None,
@@ -1112,6 +1122,7 @@ mod tests {
             parsed,
             ControlCommand::SendInput {
                 ask_every_tool: true,
+                author: None,
                 ..
             }
         ));
@@ -1633,6 +1644,7 @@ mod tests {
                 attachments: Vec::new(),
                 steer: false,
                 ask_every_tool: false,
+                author: None,
                 ocr_model: None,
                 mentioned_connectors: Vec::new(),
                 traceparent: None,

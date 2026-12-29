@@ -236,6 +236,7 @@ impl Server {
                     attachments: Vec::new(),
                     steer: false,
                     ask_every_tool: false,
+                    author: None,
                     ocr_model: None,
                     mentioned_connectors: Vec::new(),
                     traceparent: None,

@@ -71,6 +71,11 @@ pub(crate) struct SessionRecordings {
     /// The journals of the sessions not recorded, for `/share`.
     ready: Arc<Mutex<HashMap<Uuid, sven_journal::Journal>>>,
     started: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+    /// Where each recording sends what a person does on another surface,
+    /// and the end the terminal takes it from (SL-SPEC-004 TUI-28).
+    elsewhere: tokio::sync::mpsc::UnboundedSender<sven_remote::recorder::Elsewhere>,
+    taken_elsewhere:
+        Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<sven_remote::recorder::Elsewhere>>>,
 }
 
 /// What a recording needs besides its session and journal.
@@ -82,6 +87,7 @@ struct Recorder {
     directory: PathBuf,
     journal_root: PathBuf,
     recordings: Arc<Mutex<HashMap<Uuid, Option<Recording>>>>,
+    elsewhere: tokio::sync::mpsc::UnboundedSender<sven_remote::recorder::Elsewhere>,
 }
 
 impl Recorder {
@@ -99,6 +105,7 @@ impl Recorder {
             origin: self.origin,
             title: None,
             labels: self.labels.clone(),
+            elsewhere: Some(self.elsewhere.clone()),
         };
         match Recording::start(start).await {
             Ok(recording) => {
@@ -128,6 +135,7 @@ impl SessionRecordings {
         journal_root: PathBuf,
         armed: bool,
     ) -> Self {
+        let (elsewhere, taken) = tokio::sync::mpsc::unbounded_channel();
         Self {
             login,
             origin,
@@ -138,7 +146,20 @@ impl SessionRecordings {
             recordings: Arc::default(),
             ready: Arc::default(),
             started: Arc::default(),
+            elsewhere,
+            taken_elsewhere: Mutex::new(Some(taken)),
         }
+    }
+
+    /// What a person does on another surface for the sessions recorded,
+    /// for the terminal to carry out; given once.
+    pub(crate) fn take_elsewhere(
+        &self,
+    ) -> Option<tokio::sync::mpsc::UnboundedReceiver<sven_remote::recorder::Elsewhere>> {
+        self.taken_elsewhere
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     fn recorder(&self) -> Recorder {
@@ -149,6 +170,7 @@ impl SessionRecordings {
             directory: self.directory.clone(),
             journal_root: self.journal_root.clone(),
             recordings: Arc::clone(&self.recordings),
+            elsewhere: self.elsewhere.clone(),
         }
     }
 

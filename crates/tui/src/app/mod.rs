@@ -42,6 +42,9 @@ mod demo_shots;
 pub(crate) mod dispatch;
 pub(crate) mod dispatch_chat;
 pub(crate) mod dispatch_input;
+pub mod elsewhere;
+#[cfg(test)]
+mod elsewhere_tests;
 pub(crate) mod file_dialog;
 #[cfg(test)]
 mod file_dialog_tests;
@@ -190,6 +193,10 @@ pub struct AppOptions {
     /// A conversation of the server to start attached to (`sven rc attach
     /// --tui`): the first session is it, as when the library opens it.
     pub open_server_conversation: Option<crate::app::service_conversations::ServiceConversation>,
+    /// What a person does on another surface for the sessions this terminal
+    /// records (SL-SPEC-004 TUI-28); none without recording.
+    pub from_elsewhere:
+        Option<tokio::sync::mpsc::UnboundedReceiver<crate::app::elsewhere::FromElsewhere>>,
 }
 
 /// A block of text for the pager, with an address the person can copy with
@@ -267,6 +274,9 @@ pub struct App {
     /// See [`AppOptions::service_conversations`].
     pub(crate) service_conversations:
         Option<crate::app::service_conversations::SharedServiceConversations>,
+    /// See [`AppOptions::from_elsewhere`].
+    pub(crate) from_elsewhere:
+        Option<tokio::sync::mpsc::UnboundedReceiver<crate::app::elsewhere::FromElsewhere>>,
     pub(crate) session: crate::state::SessionState,
     pub(crate) command_registry: Arc<CommandRegistry>,
     pub(crate) completion_manager: CompletionManager,

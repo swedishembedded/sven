@@ -14,6 +14,7 @@ fn input(session: Uuid, text: &str, answer: &str) -> Observed {
         attachments: Vec::new(),
         steer: false,
         ask_every_tool: false,
+        author: None,
         ocr_model: None,
         mentioned_connectors: Vec::new(),
         traceparent: None,

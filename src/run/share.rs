@@ -52,6 +52,7 @@ pub(crate) async fn share_session(session: &str) -> anyhow::Result<()> {
         origin: "imported",
         labels: meta.as_ref().map(|m| m.labels.clone()).unwrap_or_default(),
         title: meta.map(|m| m.title),
+        elsewhere: None,
     })
     .await?;
     recording.finish_import().await?;

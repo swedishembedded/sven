@@ -36,6 +36,7 @@ impl App {
         let (toast_tx, mut toast_rx) = mpsc::channel::<crate::ui::toast::Toast>(32);
         let (notice_tx, mut notice_rx) = mpsc::channel::<Notice>(8);
         let (withdrawn_tx, mut withdrawn_rx) = mpsc::channel::<String>(8);
+        let mut from_elsewhere = self.from_elsewhere.take();
         let (voice_tx, mut voice_rx) = mpsc::channel::<crate::voice::VoiceEvent>(64);
         self.voice.tx = Some(voice_tx);
         self.question_withdrawn_tx = Some(withdrawn_tx);
@@ -323,6 +324,10 @@ impl App {
                     self.handle_question_request(req);
                     Woke::Message
                 }
+                Some(done) = next_from_elsewhere(&mut from_elsewhere) => {
+                    self.take_from_elsewhere(done);
+                    Woke::Message
+                }
                 Some(id) = withdrawn_rx.recv() => {
                     self.withdraw_question(&id);
                     Woke::Message
@@ -533,6 +538,16 @@ async fn mcp_event_consumer(
             }
         };
         let _ = toast_tx.send(toast).await;
+    }
+}
+
+/// The next action of another surface, or never without recording.
+async fn next_from_elsewhere(
+    from: &mut Option<tokio::sync::mpsc::UnboundedReceiver<crate::app::elsewhere::FromElsewhere>>,
+) -> Option<crate::app::elsewhere::FromElsewhere> {
+    match from {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
     }
 }
 

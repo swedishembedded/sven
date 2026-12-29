@@ -76,6 +76,22 @@ pub(crate) fn insert_dictation(buffer: &mut String, cursor: &mut usize, text: &s
     *cursor = at + inserted.len();
 }
 
+/// Puts `text` at the end of `buffer`, as a paragraph of its own when the
+/// buffer holds text, and the cursor after it.
+pub(crate) fn append_paragraph(buffer: &mut String, cursor: &mut usize, text: &str) {
+    let text = text.trim();
+    if text.is_empty() {
+        return;
+    }
+    let kept = buffer.trim_end().len();
+    buffer.truncate(kept);
+    if !buffer.is_empty() {
+        buffer.push_str("\n\n");
+    }
+    buffer.push_str(text);
+    *cursor = buffer.len();
+}
+
 // ── InputState ────────────────────────────────────────────────────────────────
 
 /// Capacity of the per-session message history ring.

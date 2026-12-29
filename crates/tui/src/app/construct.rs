@@ -209,6 +209,7 @@ impl App {
             presence_activity: opts.presence_activity,
             attach_service: opts.attach_service,
             service_conversations: opts.service_conversations,
+            from_elsewhere: opts.from_elsewhere,
             no_color: opts.no_color,
             in_tmux: opts.in_tmux,
             #[cfg(test)]

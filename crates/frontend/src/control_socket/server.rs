@@ -264,6 +264,7 @@ impl Shared {
                 attachments,
                 steer,
                 ask_every_tool,
+                author: _,
                 ocr_model,
                 mentioned_connectors,
                 traceparent: _,

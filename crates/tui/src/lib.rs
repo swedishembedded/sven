@@ -34,6 +34,7 @@ mod windows;
 pub use app::attach_service::{
     AttachService, ServiceChoice, ServiceChoices, ServiceContent, SharedAttachService,
 };
+pub use app::elsewhere::FromElsewhere;
 pub use app::restore::WindowsStart;
 pub use app::service_conversations::{
     ServiceConversation, ServiceConversations, SharedServiceConversations, SERVER_ORIGIN,

@@ -493,6 +493,16 @@ on answers, as in the web app. The terminal keeps no file of it; it is
 renamed, labelled, forked and deleted in the web app. `sven rc attach --tui
 <id>` opens a conversation of the server the same way.
 
+A session the terminal records on the server (`sven rc share`, or a terminal
+signed in with recording on) takes messages from the web app and other
+surfaces too. A message written there waits in the terminal's input box, as
+"Name wrote: text" when someone the conversation is shared with wrote it;
+press `Enter` to send it to the agent. The terminal does not send it by
+itself, because the agent runs with the terminal's permissions, and only a
+turn you start here has them. A decision on a tool call made there answers
+the approval in the terminal, and an answer to the agent's question answers
+it. The session's journal records all of it, as it records what you type.
+
 Changing the model or mode with `/model` or `/mode` affects only the current
 session, and takes effect on the next message you send.
 

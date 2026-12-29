@@ -326,6 +326,7 @@ pub(crate) async fn run_tui(
         attach_service: None,
         service_conversations: None,
         open_server_conversation: server,
+        from_elsewhere: None,
         // no-color.org: present and not empty turns colour off.
         no_color: std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
         // A copy passes through tmux to the terminal only in tmux's form.
@@ -354,6 +355,16 @@ pub(crate) async fn run_tui(
         sven_control::presence::Surface::Tui,
     ));
     // The picker offers the signed-in server's items (SL-SPEC-012 ATT-2).
+    // What a person does on another surface for a recorded session reaches
+    // the terminal (SL-SPEC-004 TUI-28).
+    #[cfg(feature = "network")]
+    let opts = AppOptions {
+        from_elsewhere: recordings
+            .as_ref()
+            .and_then(super::recording::SessionRecordings::take_elsewhere)
+            .map(forward_elsewhere),
+        ..opts
+    };
     #[cfg(feature = "network")]
     let opts = AppOptions {
         attach_service: super::attach_items::signed_in(),
@@ -398,4 +409,50 @@ fn terminal_loop_hosting() -> Option<sven_frontend::loop_hosting::LoopHosting> {
     Some(sven_frontend::loop_hosting::LoopHosting(
         std::sync::Arc::new(move |seed| sven_remote::host::open_local(seed, store.clone())),
     ))
+}
+
+/// The recorder's actions from another surface, as the terminal takes them.
+#[cfg(feature = "network")]
+fn forward_elsewhere(
+    mut from: tokio::sync::mpsc::UnboundedReceiver<sven_remote::recorder::Elsewhere>,
+) -> tokio::sync::mpsc::UnboundedReceiver<sven_tui::FromElsewhere> {
+    use sven_remote::recorder::Elsewhere;
+    let (to, taken) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(done) = from.recv().await {
+            let done = match done {
+                Elsewhere::Message {
+                    session,
+                    text,
+                    author,
+                } => sven_tui::FromElsewhere::Message {
+                    session: session.to_string(),
+                    text,
+                    author,
+                },
+                Elsewhere::Decision {
+                    session,
+                    call_id,
+                    approved,
+                } => sven_tui::FromElsewhere::Decision {
+                    session: session.to_string(),
+                    call_id,
+                    approved,
+                },
+                Elsewhere::Answer {
+                    session,
+                    id,
+                    answer,
+                } => sven_tui::FromElsewhere::Answer {
+                    session: session.to_string(),
+                    id,
+                    answer,
+                },
+            };
+            if to.send(done).is_err() {
+                return;
+            }
+        }
+    });
+    taken
 }

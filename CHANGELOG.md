@@ -60,6 +60,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   person's computer alike, with the built-in prompt and project context kept. The language name comes from a fixed
   table (`sv`: Swedish); an unknown, malformed or English tag adds nothing and no text of the request reaches the
   prompt. The host says `reply-language` among its capabilities.
+- A session the terminal records takes messages, decisions on tool calls and answers to the agent's questions from
+  the web app and other surfaces: the recorder hands them to the terminal (`sven_remote::recorder::Elsewhere`), which
+  puts a message in the session's input box (named "Name wrote: text" for a co-writer) for the person at the terminal
+  to send, since only a turn started at the terminal has its permissions, and answers the approval or question a
+  decision or answer names. The control command `send_input` takes an optional `author`. An approval question
+  of the agent now has the id `approval:<approval id>`, as the journal names it (SL-SPEC-004 TUI-28).
 - The chat's transcript, each box of a long tool result and its input box are text areas of the window system, as
   every other view's text is, so selecting by dragging, by double and triple click, and by keys (`v`, `V` and the
   motions in the vim profile, `Shift` with the arrows in the cua profile) works in the chat as it does in any pane. A

@@ -35,6 +35,7 @@ fn message(session_id: Uuid, text: &str) -> ControlCommand {
         attachments: Vec::new(),
         steer: true,
         ask_every_tool: false,
+        author: None,
         ocr_model: None,
         mentioned_connectors: Vec::new(),
         traceparent: None,
