@@ -30,3 +30,18 @@ fixtures pin it.
   dropping a configured MCP server's tools. One test per finding kind.
 - Retire `SVEN_MOCK_RESPONSES` together with the CLI tests' harness that
   uses it (`model.mock_responses_file` is the setting).
+
+## Known race: tools a call activates follow the order the calls finished
+
+When a call succeeds and its tool activates others (`ToolRegistry::activations`,
+e.g. the discovery tool's `tools load`), `ToolExecutor` emits
+`Event::ToolsActivated` inside the call's spawned task, after the tool ran
+(`crates/executors/src/tool.rs`, the success branch). Two such calls in one reply
+therefore add their tools to `Context::active_tools` in the order they finished,
+not the order of the calls, so the offered tool list (and the cached prefix of the
+next request) depends on scheduling. Calls of tools the model had not loaded are
+not affected: their activation is emitted before the task starts, in call order.
+Being fixed (2026-12-29): the same set of tools stays activated (a refused,
+denied or waiting call activates nothing it does not today), only the order
+becomes the order of the calls, and a call that waits for approval does not hold
+back the others' results.
