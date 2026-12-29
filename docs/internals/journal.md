@@ -75,6 +75,7 @@ from, which end with the recall index (below).
 | `reviewed` | `path`, `sha256` (when known): the person marked a file the conversation changed as reviewed, recorded by the surface they used (`SessionController::mark_reviewed`); a note, not a decision |
 | `run_ended` | `run`, `conclusion` (`completed`, `failed`, `cancelled`, `superseded`, `stopped`), `outcome`, `reason`; `trajectory`, `audit` (additive: the run's records a server keeps as stored payloads, each `digest` and `bytes`; `cut`, with `total_bytes` and `kept_bytes`, only in entries of releases that cut a long record) |
 | `thread_forked` | `thread`, `from_thread`, `after` (the last parent entry the thread keeps) |
+| `thread_opened` | `thread`, `parent`, `what` (`agent` or `step`), `opened_by` (a short title: the subagent's task description, or the step with its item), and, additive, `run`, `step`, `item`, `attempt` for a step, `call` (the parent's tool call) for a subagent. It is the first entry of a nested thread, written on that thread. It names no state: a reader takes it from the step's `attempt_ended` or the call's `tool_result`. An older reader skips the entry and still reads the thread |
 | `settings_changed` | `model` and `mode` as they stand after the change; `by`, the person, when a person changed them |
 | `turn_ended` | `stopped` (written only when true: the answer was stopped before it ended) and `partial`, the words a stopped answer had written that no filed reply holds; its `answer_id` names the answer that ended |
 
@@ -136,8 +137,9 @@ entry bodies, so the journal is the record of that stream's completed parts:
 | `Error`, `EventsDropped` | `diagnostic_flag` |
 | `ModelChanged`, `ModeChanged` | `settings_changed`, with both settings as they stand |
 | `TurnComplete`, `Aborted` | `turn_ended` (an aborted turn's partial text in `partial`) |
+| the events of a run's kernel session while a step with a context of its own takes its turns (`agent`, `predict`, `delegate` steps) | on the thread of that step execution, `step-<run>-<step>[-<item>]` (shortened with a digest past 96 characters), opened by a `thread_opened` (`what: step`) written before its first entry; its repair and retry turns continue it, and a subagent of the step's agent is a child of that thread. The thread `main` holds none of them; the run's own entries (`step_started`, `attempt_ended`, `gate_verdict`, `run_ended`) stay where the run writes. A journal written before this wrote the turns on `main`, and still reads |
 | `Harness` | `run_started`, `run_continued`, `step_started`, `attempt_ended`, `gate_verdict`, `artifact_published`, `run_ended` (a `superseded` harness event is a `run_ended` with conclusion `superseded`), or `run_progress` (a carried or uncertain task, a person's decision on it, among others) |
-| `SubagentStarted`, `SubagentEvent` | on the delegated agent's own thread `agent-<handle>`: a `thread_forked` naming the writer's thread as parent and keeping none of it, its prompt as a user `message`, its words as an assistant `message` when it calls a tool or ends, each `tool_call` and `tool_result`, and a failure as an `error` flag |
+| `SubagentStarted`, `SubagentEvent` | on the delegated agent's own thread `agent-<handle>`: a `thread_opened` (`what: agent`) naming the writer's thread as parent, its prompt as a user `message`, its words as an assistant `message` when it calls a tool or ends, each `tool_call` and `tool_result`, and a failure as an `error` flag |
 
 Deltas, `TextComplete`, `ToolCallStarted` (the reply carries the call),
 progress, token usage (but for what a request says changed of its prompt), sampling records, waiting notices, the context budget

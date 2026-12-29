@@ -85,7 +85,14 @@ struct Expect {
     /// `pane_facts`.
     #[serde(default)]
     pane: Option<serde_json::Map<String, serde_json::Value>>,
+    /// (thread, what, title, state, tool calls, last line) of each nested
+    /// thread, in the order they were opened.
+    #[serde(default)]
+    threads: Option<Vec<ThreadFacts>>,
 }
+
+/// (thread, what, title, state, tool calls, last line) of a nested thread.
+type ThreadFacts = (String, String, String, String, u32, Option<String>);
 
 #[derive(Deserialize)]
 struct ActionsExpect {
@@ -278,6 +285,23 @@ fn check(path: &Path) {
             .map(|r| (r.depth, r.label, r.state))
             .collect();
         assert_eq!(&got, want, "{name}: work");
+    }
+    if let Some(want) = &e.threads {
+        let got: Vec<_> = snap
+            .threads
+            .iter()
+            .map(|t| {
+                (
+                    t.thread.clone(),
+                    label(t.what),
+                    t.title.clone(),
+                    label(t.state),
+                    t.tool_calls,
+                    t.last_line.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(&got, want, "{name}: threads");
     }
     if let Some(want) = &e.changes {
         let got: Vec<(String, bool)> = changed_files(&snap)

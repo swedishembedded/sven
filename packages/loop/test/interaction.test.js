@@ -68,6 +68,13 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
     if (want.work) {
       assert.deepEqual(model.workTree().map((r) => [r.depth, r.label, r.state]), want.work, "work");
     }
+    if (want.threads) {
+      assert.deepEqual(
+        snap.threads.map((t) => [t.thread, t.what, t.title, t.state, t.tool_calls, t.last_line ?? null]),
+        want.threads,
+        "threads",
+      );
+    }
     if (want.changes) {
       assert.deepEqual(model.changedFiles().map((f) => [f.path, f.reviewed]), want.changes, "changes");
     }

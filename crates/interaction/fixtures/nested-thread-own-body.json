@@ -1,0 +1,238 @@
+{
+  "description": "SL-SPEC-014 NST-1, NST-4: an own body of two items has a thread for each item, and a subagent of a step's agent has a thread whose parent is the step's thread. The finished item is done, the one that goes on is running.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "Run the loop."
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "work",
+            "primitive": "agent",
+            "attempt": 1,
+            "item": "a"
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "thread_opened",
+            "thread": "step-r1-work-a",
+            "parent": "main",
+            "what": "step",
+            "opened_by": "work (a)",
+            "run": "r1",
+            "step": "work",
+            "attempt": 1,
+            "item": "a"
+          },
+          "thread": "step-r1-work-a"
+        },
+        {
+          "seq": 5,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "Work on a."
+            }
+          },
+          "thread": "step-r1-work-a"
+        },
+        {
+          "seq": 6,
+          "body": {
+            "kind": "tool_call",
+            "call_id": "t1",
+            "tool": "task",
+            "arguments": {
+              "form": "inline",
+              "text": "{}"
+            }
+          },
+          "thread": "step-r1-work-a"
+        },
+        {
+          "seq": 7,
+          "body": {
+            "kind": "thread_opened",
+            "thread": "agent-h1",
+            "parent": "step-r1-work-a",
+            "what": "agent",
+            "opened_by": "look at a",
+            "call": "t1"
+          },
+          "thread": "agent-h1"
+        },
+        {
+          "seq": 8,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "Look at a."
+            }
+          },
+          "thread": "agent-h1"
+        },
+        {
+          "seq": 9,
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "a is fine."
+            }
+          },
+          "thread": "agent-h1"
+        },
+        {
+          "seq": 10,
+          "body": {
+            "kind": "tool_result",
+            "call_id": "t1",
+            "tool": "task",
+            "is_error": false,
+            "output": {
+              "form": "inline",
+              "text": "a is fine."
+            }
+          },
+          "thread": "step-r1-work-a"
+        },
+        {
+          "seq": 11,
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "a is done."
+            }
+          },
+          "thread": "step-r1-work-a"
+        },
+        {
+          "seq": 12,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "work",
+            "outcome": "completed",
+            "item": "a"
+          }
+        },
+        {
+          "seq": 13,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "work",
+            "primitive": "agent",
+            "attempt": 1,
+            "item": "b"
+          }
+        },
+        {
+          "seq": 14,
+          "body": {
+            "kind": "thread_opened",
+            "thread": "step-r1-work-b",
+            "parent": "main",
+            "what": "step",
+            "opened_by": "work (b)",
+            "run": "r1",
+            "step": "work",
+            "attempt": 1,
+            "item": "b"
+          },
+          "thread": "step-r1-work-b"
+        },
+        {
+          "seq": 15,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "Work on b."
+            }
+          },
+          "thread": "step-r1-work-b"
+        },
+        {
+          "seq": 16,
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Looking at b."
+            }
+          },
+          "thread": "step-r1-work-b"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "Run the loop.",
+        "complete"
+      ]
+    ],
+    "threads": [
+      [
+        "step-r1-work-a",
+        "step",
+        "work (a)",
+        "done",
+        1,
+        "a is done."
+      ],
+      [
+        "agent-h1",
+        "agent",
+        "look at a",
+        "done",
+        0,
+        "a is fine."
+      ],
+      [
+        "step-r1-work-b",
+        "step",
+        "work (b)",
+        "running",
+        0,
+        "Looking at b."
+      ]
+    ]
+  }
+}

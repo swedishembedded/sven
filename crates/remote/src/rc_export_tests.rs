@@ -133,6 +133,57 @@ fn recorded(root: &Path) -> (Uuid, String, String) {
     (id, sha256(long.as_bytes()), sha256(record.as_bytes()))
 }
 
+/// A turn, then a loop run whose step took its turns on a nested thread, and
+/// a subagent of the conversation's own turn; the run has its record too.
+fn recorded_with_threads(root: &Path) -> Uuid {
+    let id = Uuid::new_v4();
+    let journal = Journal::open(root, &id.to_string(), Writer::host("run")).unwrap();
+    let step = journal.on_thread("step-r1-fix");
+    let body = |value: Value| -> Body { serde_json::from_value(value).unwrap() };
+    let record = json!({"schema_version": "ATIF-v1.7", "session_id": "s",
+        "agent": {"name": "sven", "version": "10"},
+        "steps": [{"step_id": 1, "source": "user", "message": "the step's turns again"}]})
+    .to_string();
+    let end = Body::RunEnded {
+        run: "r1".into(),
+        conclusion: RunConclusion::Completed,
+        outcome: None,
+        reason: None,
+        trajectory: Some(RunRecord {
+            digest: journal.keep(record.as_bytes()).unwrap(),
+            bytes: record.len() as u64,
+            cut: None,
+        }),
+        audit: None,
+    };
+    journal.record(Body::message(Role::User, "fix it")).unwrap();
+    journal
+        .record(Body::message(Role::Assistant, "Starting."))
+        .unwrap();
+    journal
+        .record(body(
+            json!({"kind": "run_started", "run": "r1", "plan_digest": "p", "input_digest": "i"}),
+        ))
+        .unwrap();
+    step.record(body(
+        json!({"kind": "thread_opened", "thread": "step-r1-fix", "parent": "main",
+        "what": "step", "opened_by": "fix", "run": "r1", "step": "fix", "attempt": 1}),
+    ))
+    .unwrap();
+    step.record(Body::message(Role::User, "Fix the build."))
+        .unwrap();
+    step.record(Body::message(Role::Assistant, "Fixed."))
+        .unwrap();
+    journal
+        .record(body(
+            json!({"kind": "gate_verdict", "run": "r1", "step": "fix", "gate": "tests",
+            "passed": true, "exit_code": 0}),
+        ))
+        .unwrap();
+    journal.record(end).unwrap();
+    id
+}
+
 fn serving(id: Uuid, held: Held) -> (Server, Arc<Mutex<Held>>) {
     let held = Arc::new(Mutex::new(held));
     let state = Arc::clone(&held);
@@ -293,4 +344,55 @@ async fn an_older_server_is_said_to_have_no_export() {
     assert!(error
         .downcast_ref::<crate::client::ExportUnavailable>()
         .is_some());
+}
+
+/// SL-SPEC-014 NST-6, SL-SPEC-009 EXP-4: a step's turns are in the directory
+/// of its nested thread once, and the run's directory holds what is not a turn.
+#[tokio::test]
+async fn a_nested_thread_has_its_directory_and_its_turns_are_in_no_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("server");
+    let id = recorded_with_threads(&root);
+    let (server, _held) = serving(
+        id,
+        Held {
+            root,
+            ..Held::default()
+        },
+    );
+    let out = dir.path().join("out");
+
+    let made = run(&server, &out).await.unwrap();
+
+    let exported = &made.conversations[&id];
+    assert_eq!(
+        (exported.threads, exported.runs),
+        (2, 1),
+        "main and the step's thread"
+    );
+    let place = out.join(id.to_string());
+    let text = |thread: &str| {
+        parsed(&place.join(format!("threads/{thread}/trajectory.json")))["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["message"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        text("main"),
+        ["fix it", "Starting."],
+        "main holds no entry of the separate agent"
+    );
+    assert_eq!(text("step-r1-fix"), ["Fix the build.", "Fixed."]);
+    let run_dir = place.join("runs/r1");
+    assert!(
+        !run_dir.join("trajectory.json").exists(),
+        "the run's record would hold the step's turns a second time"
+    );
+    assert!(
+        run_dir.join("summary.json").exists(),
+        "what is not a turn stays"
+    );
+    assert!(exported.gaps.is_empty(), "{:?}", exported.gaps);
 }

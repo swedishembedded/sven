@@ -27,6 +27,7 @@ use sven_vocab::{NoticeFrom, ResultRecord, SessionEvent, SubagentUpdate};
 
 use crate::body::{
     AttemptOutcome, Body, Content, ContextCause, DiagnosticKind, Environment, Role, RunConclusion,
+    ThreadWhat,
 };
 use crate::kept::KeptOutput;
 
@@ -53,6 +54,18 @@ fn served(event: &SessionEvent) -> Option<&ServedPrompt> {
     };
     let served = breakdown.as_ref()?.served.as_ref()?;
     (served.system.is_some() || served.tools.is_some()).then_some(served)
+}
+
+/// The longest title a nested thread is opened with: readers take a longer
+/// text as not given.
+const MAX_TITLE: usize = 120;
+
+/// The title of a thread opened by `description`, or by `fallback` when the
+/// description says nothing.
+fn title_of(description: &str, fallback: &str) -> String {
+    let line = description.lines().find(|l| !l.trim().is_empty());
+    let text = line.map_or(fallback, str::trim);
+    text.chars().take(MAX_TITLE).collect()
 }
 
 /// The thread a delegated agent's turns go to.
@@ -164,9 +177,9 @@ impl EventFold {
 
     /// The entries `event` adds to the journal, in order, of a writer on
     /// `thread`; none for a live stream event. A delegated agent's turns go
-    /// to a thread of their own, opened by a `thread_forked` entry that names
-    /// `thread` as its parent and keeps none of it (the agent does not see
-    /// the conversation that delegated to it).
+    /// to a thread of their own, opened by a `thread_opened` entry that names
+    /// `thread` as its parent (the agent does not see the conversation that
+    /// delegated to it).
     pub fn observe(&mut self, event: &SessionEvent, thread: &str) -> Vec<Folded> {
         let on = |thread: &str, bodies: Vec<Body>| -> Vec<Folded> {
             bodies
@@ -179,19 +192,29 @@ impl EventFold {
         };
         match event {
             SessionEvent::SubagentStarted {
-                handle_id, prompt, ..
+                call_id,
+                handle_id,
+                description,
+                prompt,
+                ..
             } => {
                 let child = delegated_thread(handle_id);
                 self.delegated
                     .insert(handle_id.clone(), DelegatedTurn::default());
-                let fork = Body::ThreadForked {
+                let opened = Body::ThreadOpened {
                     thread: child.clone(),
-                    from_thread: thread.to_string(),
-                    after: None,
+                    parent: thread.to_string(),
+                    what: ThreadWhat::Agent,
+                    opened_by: title_of(description, call_id),
+                    run: None,
+                    step: None,
+                    item: None,
+                    attempt: None,
+                    call: Some(call_id.clone()),
                 };
                 on(
                     &child,
-                    vec![fork, Body::message(Role::User, prompt.clone())],
+                    vec![opened, Body::message(Role::User, prompt.clone())],
                 )
             }
             SessionEvent::SubagentEvent {

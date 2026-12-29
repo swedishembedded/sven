@@ -434,6 +434,58 @@ pub struct Activity {
     pub doing: Option<String>,
 }
 
+/// Where a nested thread's work stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadState {
+    Running,
+    Done,
+    Failed,
+}
+
+/// A thread of a separate agent's turns: a loop step that has a context of
+/// its own, or a subagent (SL-SPEC-014 NST-2, NST-5). A surface shows it as
+/// one folded card where it was opened, and opens it as the thread's own
+/// snapshot ([`crate::Model::new`] with the thread's name).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NestedThread {
+    pub thread: String,
+    /// The thread it was opened from.
+    pub parent: String,
+    pub what: sven_journal::ThreadWhat,
+    /// What opened it, as the entry says: the card's title.
+    pub title: String,
+    /// For a step: the run, the step, the item of a for-each and the
+    /// attempt that opened it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<u64>,
+    /// For a subagent: the tool call that started it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
+    /// How many messages the shown thread held when this one opened: the
+    /// card is placed after them. Only for a thread opened from the thread
+    /// shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_message: Option<usize>,
+    pub state: ThreadState,
+    pub tool_calls: u32,
+    /// When the thread opened and when it last wrote, in milliseconds. Not
+    /// known for a thread derived from live frames.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_at_ms: Option<u64>,
+    /// The last line the agent said on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_line: Option<String>,
+}
+
 /// The snapshot of one conversation thread.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -446,6 +498,10 @@ pub struct Snapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<GoalView>,
     pub runs: Vec<RunView>,
+    /// Every nested thread of the conversation, in the order they were
+    /// opened (NST-2). The thread shown has none of their entries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub threads: Vec<NestedThread>,
     /// The plan the conversation holds, when it holds one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<PlanView>,

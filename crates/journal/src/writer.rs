@@ -515,6 +515,32 @@ impl Journal {
         event: &SessionEvent,
         complete: impl FnOnce(&mut Vec<Folded>),
     ) -> std::io::Result<Vec<Entry>> {
+        self.record_event_on(None, event, complete)
+    }
+
+    /// [`Self::record_event_with`] for an event of another thread than the
+    /// one this handle writes to: `thread` is where the event's own entries
+    /// go, and the parent of a thread that the event opens. A separate
+    /// agent's turns in a loop step are written so (SL-SPEC-014 NST-1).
+    ///
+    /// # Errors
+    ///
+    /// As [`JournalFile::append`].
+    pub fn record_event_in(
+        &self,
+        thread: &str,
+        event: &SessionEvent,
+        complete: impl FnOnce(&mut Vec<Folded>),
+    ) -> std::io::Result<Vec<Entry>> {
+        self.record_event_on(Some(thread), event, complete)
+    }
+
+    fn record_event_on(
+        &self,
+        on: Option<&str>,
+        event: &SessionEvent,
+        complete: impl FnOnce(&mut Vec<Folded>),
+    ) -> std::io::Result<Vec<Entry>> {
         // The output of a long command is on disk before the result that
         // names it is written, and nothing else waits for it.
         if let SessionEvent::ResultShown {
@@ -527,7 +553,7 @@ impl Journal {
             }
         }
         let mut shared = self.lock();
-        let thread = self.thread();
+        let thread = on.map_or_else(|| self.thread(), str::to_string);
         let answer = self.answer_after(Some(event));
         let person = matches!(
             event,

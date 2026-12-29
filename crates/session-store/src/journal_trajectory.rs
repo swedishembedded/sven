@@ -24,10 +24,12 @@
 //! that also runs in a browser; this is the export that keeps what a model
 //! was sent, marks forks and names what is missing.
 //!
-//! The agents of a loop run work beside the conversation's own agent, on the
-//! same thread, and have a trajectory of their own (the run's record). Their
-//! entries are left out: written by a host while a run is in progress and
-//! naming no answer, which every entry of the conversation's own turns does.
+//! The agents of a loop run that has a context of its own work on threads of
+//! their own (SL-SPEC-014 NST-1), which are trajectories like any other. In a
+//! journal written before that, they worked beside the conversation's own
+//! agent on `main`, and their entries are left out: written by a host while a
+//! run is in progress and naming no answer, which every entry of the
+//! conversation's own turns does.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -168,8 +170,18 @@ pub fn thread_trajectory(
     Ok(Some(facts.finish(entries, thread)))
 }
 
-/// The numbers of the entries the agents of loop runs wrote.
+/// The numbers of the entries the agents of loop runs wrote on a thread that
+/// no entry opened (SL-SPEC-014 NST-8): a journal written before nested
+/// threads has them between the conversation's own turns on `main`. The
+/// entries of a nested thread are that thread's turns, and are kept.
 fn entries_of_runs(entries: &[Entry]) -> HashSet<u64> {
+    let nested: HashSet<&str> = entries
+        .iter()
+        .filter_map(|e| match &e.body {
+            Body::ThreadOpened { thread, .. } => Some(thread.as_str()),
+            _ => None,
+        })
+        .collect();
     let mut running = BTreeSet::new();
     let mut of_runs = HashSet::new();
     for entry in entries {
@@ -182,7 +194,8 @@ fn entries_of_runs(entries: &[Entry]) -> HashSet<u64> {
             }
             _ if !running.is_empty()
                 && entry.answer_id.is_none()
-                && entry.writer.kind == WriterKind::Host =>
+                && entry.writer.kind == WriterKind::Host
+                && !nested.contains(entry.thread.as_str()) =>
             {
                 of_runs.insert(entry.seq);
             }

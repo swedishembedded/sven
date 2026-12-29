@@ -26,6 +26,7 @@ mod frames;
 mod loop_entries;
 mod notes;
 mod parts;
+mod threads;
 
 use std::collections::{HashMap, HashSet};
 
@@ -72,6 +73,8 @@ pub struct Model {
     /// Turns of a session without answer ids, counted by the person's
     /// messages, so each turn's answer has a key of its own.
     turn: u64,
+    /// The last entry, of any thread, that nested threads took note of.
+    threads_seq: u64,
 }
 
 impl Model {
@@ -89,6 +92,7 @@ impl Model {
             replies: HashMap::new(),
             ended: HashSet::new(),
             turn: 0,
+            threads_seq: 0,
         }
     }
 
@@ -106,6 +110,7 @@ impl Model {
     /// Applies journal entries, each once by its sequence number.
     pub fn apply_entries(&mut self, entries: &[Entry]) {
         for entry in entries {
+            self.track_threads(entry);
             if entry.seq <= self.snapshot.seq || entry.thread != self.snapshot.thread {
                 continue;
             }
@@ -122,6 +127,7 @@ impl Model {
             if self.source == Source::Events {
                 let thread = self.snapshot.thread.clone();
                 for folded in self.fold.observe(&frame.event, &thread) {
+                    self.note_thread_entry(&folded.thread, &folded.body, None);
                     if folded.thread == thread {
                         self.snapshot.seq += 1;
                         let seq = self.snapshot.seq;

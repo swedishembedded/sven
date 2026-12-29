@@ -1,0 +1,155 @@
+{
+  "description": "SL-SPEC-014 NST-1, NST-5: a loop with one step that has a context of its own. The separate agent's turns are a thread, shown as one folded card with its title, state, tool calls and last line; the thread main holds none of them.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "Run the loop."
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Starting the loop."
+            }
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "turn_ended"
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "p1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 5,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "work",
+            "primitive": "agent",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 6,
+          "body": {
+            "kind": "thread_opened",
+            "thread": "step-r1-work",
+            "parent": "main",
+            "what": "step",
+            "opened_by": "work",
+            "run": "r1",
+            "step": "work",
+            "attempt": 1
+          },
+          "thread": "step-r1-work"
+        },
+        {
+          "seq": 7,
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "Do the work."
+            }
+          },
+          "thread": "step-r1-work"
+        },
+        {
+          "seq": 8,
+          "body": {
+            "kind": "tool_call",
+            "call_id": "c1",
+            "tool": "shell",
+            "arguments": {
+              "form": "inline",
+              "text": "{}"
+            }
+          },
+          "thread": "step-r1-work"
+        },
+        {
+          "seq": 9,
+          "body": {
+            "kind": "tool_result",
+            "call_id": "c1",
+            "tool": "shell",
+            "is_error": false,
+            "output": {
+              "form": "inline",
+              "text": "ok"
+            }
+          },
+          "thread": "step-r1-work"
+        },
+        {
+          "seq": 10,
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "The work is done."
+            }
+          },
+          "thread": "step-r1-work"
+        },
+        {
+          "seq": 11,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "work",
+            "outcome": "completed"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "Run the loop.",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Starting the loop.",
+        "complete"
+      ]
+    ],
+    "threads": [
+      [
+        "step-r1-work",
+        "step",
+        "work",
+        "done",
+        1,
+        "The work is done."
+      ]
+    ]
+  }
+}

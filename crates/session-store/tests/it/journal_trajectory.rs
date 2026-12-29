@@ -9,7 +9,8 @@
 // info@swedishembedded.com.
 //! Spec: a thread of a journal is an ATIF trajectory that says what the model
 //! saw and did, when, and with which prompt and tools; it marks what a fork
-//! took over, leaves out what a loop run's own agents did, names each gap,
+//! took over, leaves out what a loop run's agents did on `main` before nested threads
+//! (a journal written earlier), keeps a nested thread's turns, names each gap,
 //! and is the same document each time it is made.
 
 use atif::{StepOrigin, TraceStep};
@@ -362,6 +363,61 @@ fn a_delegated_agent_has_its_own_and_a_loop_runs_agents_are_left_out() {
         ]
     );
     assert_eq!(delegated.gaps[0].kind, GapKind::NoRequestContext);
+}
+
+#[test]
+fn a_nested_step_thread_is_a_trajectory_of_its_own_and_main_has_none_of_it() {
+    let recorded = Recorded::new();
+    recorded.journal.answering(Some("answer-1".into()));
+    person(&recorded.journal, "run the loop");
+    recorded.events([reply("", "Started.", &[])]);
+    // The run's agent writes as the host, naming no answer, while the run
+    // goes: on a thread of its own it is not left out (NST-6).
+    let run = recorded.journal.on_thread("main");
+    run.record(Body::RunStarted {
+        run: "r1".into(),
+        plan_digest: "p".into(),
+        bundle_digest: None,
+        input_digest: "i".into(),
+    })
+    .unwrap();
+    let step = recorded.journal.on_thread("step-r1-work");
+    step.record(Body::ThreadOpened {
+        thread: "step-r1-work".into(),
+        parent: "main".into(),
+        what: sven_journal::ThreadWhat::Step,
+        opened_by: "work".into(),
+        run: Some("r1".into()),
+        step: Some("work".into()),
+        item: None,
+        attempt: Some(1),
+        call: None,
+    })
+    .unwrap();
+    step.record(Body::message(Role::User, "Do the work."))
+        .unwrap();
+    step.record_event(&reply("", "The work is done.", &[]))
+        .unwrap();
+
+    let main = recorded.thread("main").unwrap();
+    assert_eq!(
+        told(&main),
+        [
+            (StepOrigin::User, "run the loop".into()),
+            (StepOrigin::Agent, "Started.".into()),
+        ],
+        "main holds no turn of the separate agent"
+    );
+    let entries = read(recorded.dir.path(), CONVERSATION).unwrap();
+    assert_eq!(threads(&entries), ["main", "step-r1-work"]);
+    let nested = recorded.thread("step-r1-work").unwrap();
+    assert_eq!(
+        told(&nested),
+        [
+            (StepOrigin::User, "Do the work.".into()),
+            (StepOrigin::Agent, "The work is done.".into()),
+        ]
+    );
 }
 
 #[test]

@@ -52,6 +52,7 @@ mod harness_item_checkpoints;
 mod harness_item_conversations;
 mod harness_journal;
 mod harness_loop_templates;
+mod harness_nested_threads;
 mod harness_outline;
 mod harness_package_skills;
 mod harness_person_gate;

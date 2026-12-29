@@ -115,6 +115,16 @@ pub enum Access {
     Write,
 }
 
+/// What a nested thread is (NST-2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadWhat {
+    /// A subagent's thread.
+    Agent,
+    /// The thread of a loop step that has a context of its own.
+    Step,
+}
+
 /// How an attempt of a step execution ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -562,6 +572,34 @@ pub enum Body {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<EntryId>,
     },
+    /// A nested thread opened (SL-SPEC-014 NST-2): a thread of a separate
+    /// agent's turns, written on the new thread as its first entry. The
+    /// same entry opens a subagent's thread and the thread of a loop step
+    /// that has a context of its own, so every nested thread is found one
+    /// way. It names no state: a reader takes that from the entries it
+    /// already has (the step's attempt ended, the call's result).
+    ThreadOpened {
+        thread: String,
+        /// The thread it was opened from.
+        parent: String,
+        what: ThreadWhat,
+        /// What opened it, as a person reads it: the subagent's task, or the
+        /// step (and its item).
+        opened_by: String,
+        /// For a step: the run, the step, the item of a for-each and the
+        /// attempt that opened it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attempt: Option<u64>,
+        /// For a subagent: the tool call of its parent that started it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<String>,
+    },
     /// The conversation's settings after a change: the model it answers
     /// with and its mode, as they stand, and who changed them when a person
     /// did (SL-SPEC-004 JNL-19).
@@ -636,6 +674,7 @@ impl Body {
             Self::DiagnosticFlag { .. } => "diagnostic_flag",
             Self::RunEnded { .. } => "run_ended",
             Self::ThreadForked { .. } => "thread_forked",
+            Self::ThreadOpened { .. } => "thread_opened",
             Self::SettingsChanged { .. } => "settings_changed",
             Self::TurnEnded { .. } => "turn_ended",
             Self::Unknown => "unknown",

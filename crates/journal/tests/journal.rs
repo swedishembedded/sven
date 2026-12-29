@@ -15,8 +15,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use sven_journal::{
-    chat, read, Body, ChatItem, Content, Entry, EntryId, Journal, Role, Writer, INLINE_LIMIT,
-    MAIN_THREAD,
+    chat, read, Body, ChatItem, Content, Entry, EntryId, Journal, Role, ThreadWhat, Writer,
+    INLINE_LIMIT, MAIN_THREAD,
 };
 use sven_vocab::goal::{Goal, GoalStatus, GoalUpdate};
 use sven_vocab::harness::HarnessEvent;
@@ -477,16 +477,39 @@ fn a_delegated_agents_turns_go_to_their_own_thread_linked_to_the_parent() {
     }
 
     let entries = read(dir.path(), CONVERSATION).unwrap();
-    let fork = entries.iter().find_map(|e| match &e.body {
-        Body::ThreadForked {
+    let opened = entries.iter().find_map(|e| match &e.body {
+        Body::ThreadOpened {
             thread,
-            from_thread,
-            after,
-        } => Some((thread.clone(), from_thread.clone(), after.clone())),
+            parent,
+            what,
+            opened_by,
+            call,
+            ..
+        } => Some((
+            thread.clone(),
+            parent.clone(),
+            *what,
+            opened_by.clone(),
+            call.clone(),
+        )),
         _ => None,
     });
-    let (thread, parent, after) = fork.expect("the delegated agent's thread is opened");
-    assert_eq!((parent.as_str(), after), (MAIN_THREAD, None));
+    let (thread, parent, what, opened_by, call) =
+        opened.expect("the delegated agent's thread is opened by a thread_opened entry (NST-2)");
+    assert_eq!(parent, MAIN_THREAD);
+    assert_eq!(what, ThreadWhat::Agent);
+    assert_eq!(opened_by, "look", "the title is the task's description");
+    assert_eq!(
+        call.as_deref(),
+        Some("task-1"),
+        "the tool call that opened it"
+    );
+    assert!(
+        !entries
+            .iter()
+            .any(|e| matches!(e.body, Body::ThreadForked { .. })),
+        "a delegated agent's thread is no fork: it keeps none of its parent"
+    );
     let delegated: Vec<String> = chat(&entries, &thread)
         .iter()
         .map(|item| match item {
@@ -617,4 +640,64 @@ fn the_objects_a_result_names_are_kept_with_it() {
         panic!("{:?}", entries[0].body)
     };
     assert_eq!(entities, &vec![entity]);
+}
+
+#[test]
+fn an_event_is_written_on_the_thread_the_caller_names_and_a_subagent_there_is_its_child() {
+    use sven_vocab::SubagentUpdate;
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    for event in [
+        SessionEvent::SubagentStarted {
+            call_id: "task-1".into(),
+            handle_id: "h1".into(),
+            description: "look".into(),
+            prompt: "find the bug".into(),
+            workdir: None,
+        },
+        SessionEvent::SubagentEvent {
+            call_id: "task-1".into(),
+            handle_id: "h1".into(),
+            update: SubagentUpdate::Finished {
+                final_text: "done".into(),
+            },
+        },
+    ] {
+        journal.record_event_in("step-a", &event, |_| {}).unwrap();
+    }
+    let entries = read(dir.path(), CONVERSATION).unwrap();
+    let parent = entries.iter().find_map(|e| match &e.body {
+        Body::ThreadOpened { parent, .. } => Some(parent.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        parent.as_deref(),
+        Some("step-a"),
+        "a subagent that a step's agent starts is a child of the step's thread (NST-4)"
+    );
+    assert!(
+        entries.iter().all(|e| e.thread != "step-a"),
+        "only the subagent's own thread is written to: {entries:?}"
+    );
+}
+
+#[test]
+fn a_thread_opened_entry_reads_back_and_an_older_reader_skips_it() {
+    let body = Body::ThreadOpened {
+        thread: "step-1".into(),
+        parent: MAIN_THREAD.into(),
+        what: ThreadWhat::Step,
+        opened_by: "Refactor".into(),
+        run: Some("r1".into()),
+        step: Some("refactor".into()),
+        item: Some("a.rs".into()),
+        attempt: Some(1),
+        call: None,
+    };
+    let json = serde_json::to_value(&body).unwrap();
+    assert_eq!(json["kind"], "thread_opened");
+    assert_eq!(json["what"], "step");
+    assert_eq!(json["opened_by"], "Refactor");
+    assert!(json.get("call").is_none(), "an absent fact is not written");
+    assert_eq!(serde_json::from_value::<Body>(json).unwrap(), body);
 }

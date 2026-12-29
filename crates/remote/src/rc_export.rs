@@ -14,6 +14,8 @@
 //! <out>/<conversation>/threads/<thread>/trajectory.json
 //!                                       images/...
 //! <out>/<conversation>/runs/<run>/trajectory.json     the run's own record
+//!                                                     (none when its steps took
+//!                                                     their turns on nested threads)
 //!                                 summary.json        how its gates ended
 //!                                 feedback.json       what a person decided
 //!                                 audit.jsonl
@@ -43,7 +45,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sven_control::export::{ExportedConversation, ExportedRun};
-use sven_journal::{Body, Content, Entry, JournalReader, RunConclusion};
+use sven_journal::{Body, Content, Entry, JournalReader, RunConclusion, ThreadWhat};
 use sven_roots::{AtomicFile, Durability};
 use sven_session_store::journal_trajectory::{thread_trajectory, threads, Gap};
 use sven_session_store::LongOutputs;
@@ -357,28 +359,30 @@ impl Making {
     }
 
     /// Writes the directory of a run, or answers why there is none.
+    ///
+    /// The turns of a run whose steps took them on nested threads are in
+    /// those threads' directories (SL-SPEC-014 NST-6); its own trajectory
+    /// would hold each of them a second time, so the run's directory keeps
+    /// only what is not a turn.
     fn make_run(&self, end: &RunEnd<'_>) -> anyhow::Result<Option<&'static str>> {
         // A run id is the host's word: it names a directory only as an id.
         if !sven_journal::is_conversation_id(end.run) {
             return Ok(Some("run_id_not_usable"));
         }
-        if end.trajectory.cut.is_some() {
-            return Ok(Some("record_cut"));
-        }
-        let Some(bytes) = self.record(end.trajectory)? else {
-            return Ok(Some("content_not_received"));
+        let in_threads = self.turns_are_in_threads(end.run);
+        let trajectory = if in_threads {
+            None
+        } else {
+            match self.run_trajectory(end)? {
+                Ok(document) => Some(document),
+                Err(gap) => return Ok(Some(gap)),
+            }
         };
-        let Ok(mut document) = serde_json::from_slice::<Value>(&bytes) else {
-            return Ok(Some("content_damaged"));
-        };
-        self.state_origin(
-            &mut document,
-            json!({"thread": null, "run": end.run, "head": end.seq,
-                "form": "recorded", "source_sha256": end.trajectory.digest, "gaps": []}),
-        );
         let dir = self.dir.join("runs").join(end.run);
         private_dir(&dir)?;
-        write_json(&dir.join("trajectory.json"), &document)?;
+        if let Some(document) = trajectory {
+            write_json(&dir.join("trajectory.json"), &document)?;
+        }
         if let Some(summary) = self.summary(end.run) {
             write_json(&dir.join("summary.json"), &summary)?;
         }
@@ -391,6 +395,35 @@ impl Making {
             }
         }
         Ok(None)
+    }
+
+    /// Whether a step of `run` took its turns on a nested thread of this
+    /// journal.
+    fn turns_are_in_threads(&self, run: &str) -> bool {
+        self.entries.iter().any(|e| {
+            matches!(&e.body, Body::ThreadOpened { run: Some(of), what: ThreadWhat::Step, .. }
+                if of == run)
+        })
+    }
+
+    /// The run's own record as a document, or the gap that says why it is
+    /// not there.
+    fn run_trajectory(&self, end: &RunEnd<'_>) -> anyhow::Result<Result<Value, &'static str>> {
+        if end.trajectory.cut.is_some() {
+            return Ok(Err("record_cut"));
+        }
+        let Some(bytes) = self.record(end.trajectory)? else {
+            return Ok(Err("content_not_received"));
+        };
+        let Ok(mut document) = serde_json::from_slice::<Value>(&bytes) else {
+            return Ok(Err("content_damaged"));
+        };
+        self.state_origin(
+            &mut document,
+            json!({"thread": null, "run": end.run, "head": end.seq,
+                "form": "recorded", "source_sha256": end.trajectory.digest, "gaps": []}),
+        );
+        Ok(Ok(document))
     }
 
     fn record(&self, record: &sven_journal::RunRecord) -> std::io::Result<Option<Vec<u8>>> {

@@ -293,8 +293,32 @@ export interface LoopPane {
   menu: Availability[];
 }
 
+/** A thread of a separate agent's turns: a loop step with a context of its own, or a subagent (NST-2, NST-5). */
+export interface NestedThread {
+  thread: string;
+  parent: string;
+  what: "agent" | "step";
+  /** What opened it, as the entry says: the card's title. */
+  title: string;
+  run?: string;
+  step?: string;
+  item?: string;
+  attempt?: number;
+  /** For a subagent, the tool call that started it. */
+  call?: string;
+  /** Messages the shown thread held when it opened, for a thread opened from it. */
+  after_message?: number;
+  state: "running" | "done" | "failed";
+  tool_calls: number;
+  opened_at_ms?: number;
+  last_at_ms?: number;
+  last_line?: string;
+}
+
 /** The snapshot of one conversation; its full shape is sven's `Snapshot`. */
 export interface Snapshot {
+  /** Every nested thread of the conversation, in the order they were opened; absent when there is none. */
+  threads?: NestedThread[];
   thread: string;
   seq: number;
   messages: { key: string; role: string; answer_id?: string; state: string; parts: unknown[] }[];
