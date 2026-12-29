@@ -223,15 +223,21 @@ impl RuntimeBuilder {
         // ── Decisions ─────────────────────────────────────────────────────────
         let decision = crate::decision_ranker::runtime_for(&self.config).await?;
 
-        // ── Initialise model provider ─────────────────────────────────────────
+        // ── Model provider and MCP servers ───────────────────────────────────
+        // Resolved together: the servers connect while the model is probed, so
+        // a session that waits for them (tools listed in full) waits only for
+        // the longer of the two.
         let model_cfg = self
             .model_cfg_override
             .clone()
             .unwrap_or(self.config.model.clone());
-        let model = self.model_provider(&model_cfg).await?;
-
-        // ── MCP setup ────────────────────────────────────────────────────────
-        let (mcp_manager, mcp_event_rx) = self.connect_servers().await?;
+        let resolving = Self::resolve_model(
+            self.model_provider_override.take(),
+            self.runtime_ctx.trace.clone(),
+            model_cfg.clone(),
+        );
+        let (model, (mcp_manager, mcp_event_rx, servers_settled)) =
+            tokio::try_join!(resolving, self.connect_servers())?;
 
         // ── Build tool registry ───────────────────────────────────────────────
         // Seed the mode lock from the interactive mode so in-session `/mode`
@@ -346,13 +352,16 @@ impl RuntimeBuilder {
             self.park_questions,
         );
 
-        let (deferred, skill_ranker) = crate::decision_ranker::session_rankers(
+        let (mut deferred, skill_ranker) = crate::decision_ranker::session_rankers(
             &self.config,
             &runtime,
             &mode_lock,
             &decision,
             decision_notices,
         );
+        if let Some(deferred) = &mut deferred {
+            deferred.settled.clone_from(&servers_settled);
+        }
         let discovery_index = deferred.as_ref().map(|d| d.index.clone());
         crate::registry::complete(
             &mut tool_registry,
@@ -374,6 +383,7 @@ impl RuntimeBuilder {
             &self.config.tools.preload,
             self.config.agent.orchestration == crate::config::Orchestration::Plan,
             AgentMode::from_name(&self.mode).unwrap_or(AgentMode::Agent),
+            servers_settled.is_some(),
         );
 
         if let Some(requester) = self.permission_requester {
@@ -395,6 +405,9 @@ impl RuntimeBuilder {
         // Clone for the RuntimeHandle before the registry is moved into the
         // ToolExecutor below (frontends reach it for MCP tool hot-swap).
         let tool_registry_for_handle = Arc::clone(&tool_registry);
+        if let Some(settled) = &servers_settled {
+            settled.bind(&tool_registry, &self.config.tools.preload);
+        }
 
         // `tool_event_rx` is forwarded onto the kernel's `ObservationSink` once
         // one exists - see the `spawn_tool_event_forwarder` call below, after

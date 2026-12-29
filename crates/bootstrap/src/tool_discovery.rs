@@ -33,6 +33,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
+use crate::mcp_settle::ServersSettled;
 use sven_hsm::ToolCapability;
 use sven_tool_api::{ApprovalPolicy, Tool, ToolCall, ToolOutput};
 use sven_tool_registry::{
@@ -86,6 +87,10 @@ pub struct ToolDiscoveryTool {
     /// name given to `help` is answered with its whole guidance (the system
     /// prompt carries a lead, `sven_turn::server_instructions`).
     servers: Option<SharedServerInstructions>,
+    /// Set when the session started without waiting for its tool servers:
+    /// every action waits until they answered (or their bound passed) so its
+    /// answer is made from the tools there are at the time of the call.
+    settled: Option<Arc<ServersSettled>>,
 }
 
 impl ToolDiscoveryTool {
@@ -100,7 +105,15 @@ impl ToolDiscoveryTool {
             index: DiscoveryIndex::default(),
             skills: None,
             servers: None,
+            settled: None,
         }
+    }
+
+    /// Waits for the session's tool servers before it answers.
+    #[must_use]
+    pub fn with_settled(mut self, settled: Arc<ServersSettled>) -> Self {
+        self.settled = Some(settled);
+        self
     }
 
     /// Answers `help` on a connected MCP server's name with its guidance.
@@ -458,6 +471,11 @@ impl Tool for ToolDiscoveryTool {
         if let Some(refusal) = self.unknown_argument(call) {
             return ToolOutput::err(&call.id, refusal);
         }
+        if let Some(settled) = &self.settled {
+            if let Err(e) = settled.wait().await {
+                return ToolOutput::err(&call.id, format!("{e:#}"));
+            }
+        }
         match str_arg(call, "action") {
             Some("search") => self.search(call).await,
             Some("load") => self.load(call).await,
@@ -531,7 +549,8 @@ fn problems(unknown: &[String], not_loadable: &[String]) -> Option<String> {
 ///
 /// `ranker` replaces [`Bm25Ranker`] for `search` when given; `index` is the
 /// description [`fix_index`] sets once the registry is complete; `skills`
-/// are the ones the `skill` tool serves, so their names are redirected there.
+/// are the ones the `skill` tool serves, so their names are redirected there;
+/// `settled` is given when the session did not wait for its tool servers.
 pub fn enable(
     registry: &mut ToolRegistry,
     mode: Arc<Mutex<AgentMode>>,
@@ -539,10 +558,14 @@ pub fn enable(
     index: DiscoveryIndex,
     skills: Option<SharedSkills>,
     servers: SharedServerInstructions,
+    settled: Option<Arc<ServersSettled>>,
 ) {
     let mut tool = ToolDiscoveryTool::new(registry, mode)
         .with_index(index)
         .with_server_instructions(servers);
+    if let Some(settled) = settled {
+        tool = tool.with_settled(settled);
+    }
     if let Some(ranker) = ranker {
         tool = tool.with_ranker(ranker);
     }
@@ -567,6 +590,7 @@ pub(crate) fn preload(
     configured: &[String],
     orchestration: bool,
     mode: AgentMode,
+    servers_pending: bool,
 ) -> Vec<String> {
     let mut names = configured.to_vec();
     if orchestration && registry.get("plan_tasks").is_some() {
@@ -574,7 +598,9 @@ pub(crate) fn preload(
     }
     let mut warnings = Vec::new();
     let unknown = registry.set_preload(&names);
-    if !unknown.is_empty() {
+    // A name that no tool has yet may be a tool of a server that has not
+    // loaded: it is preloaded when the servers have ([`crate::mcp_settle`]).
+    if !unknown.is_empty() && !servers_pending {
         warnings.push(format!(
             "tools.preload names tools this session does not have (unknown or disabled); skipped: {}",
             unknown.join(", ")
@@ -600,17 +626,23 @@ pub(crate) fn preload(
 }
 
 /// What the discovery tool's description adds to its own text: how loading
-/// works and which tools are not loaded, the shorter the more there are. `None`
-/// when `registry` defers nothing in `mode`.
+/// works and which built-in tools are not loaded, the shorter the more there
+/// are, and one line for the tools of connected servers. Those are not
+/// listed: which servers have loaded when the description is fixed varies
+/// from session to session and from start to start, and the description must
+/// be the same before and after they load (SL-SPEC-012 RSP-12). A model finds
+/// them with `search` and `list`. `None` when `registry` is not deferred.
 #[must_use]
 pub fn index_listing(registry: &ToolRegistry, mode: AgentMode) -> Option<String> {
     if registry.disclosure() != Disclosure::Deferred || registry.get(DISCOVERY_TOOL).is_none() {
         return None;
     }
-    let tools = registry.catalog().deferred_descriptors(mode);
-    if tools.is_empty() {
-        return None;
-    }
+    let tools: Vec<_> = registry
+        .catalog()
+        .deferred_descriptors(mode)
+        .into_iter()
+        .filter(|tool| !tool.mcp)
+        .collect();
     let mut out = String::from(
         "Load a tool (action=load with names) before you call it; from your next step it is \
          in your tool list and you call it directly. A built-in tool does its job with nothing \
@@ -639,6 +671,10 @@ pub fn index_listing(registry: &ToolRegistry, mode: AgentMode) -> Option<String>
         }
         out.push('\n');
     }
+    out.push_str(
+        "\nTools of connected tool servers are not listed here: find them with action=search \
+         or action=list.\n",
+    );
     Some(out)
 }
 
@@ -698,14 +734,20 @@ mod preload_tests {
         let mut registry = ToolRegistry::new();
         registry.register(AgentOnly);
         let names = vec!["builder".to_string()];
-        assert!(preload(&registry, &names, false, AgentMode::Agent).is_empty());
-        let warnings = preload(&registry, &names, false, AgentMode::Research);
+        assert!(preload(&registry, &names, false, AgentMode::Agent, false).is_empty());
+        let warnings = preload(&registry, &names, false, AgentMode::Research, false);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(
             warnings[0].contains("builder") && warnings[0].contains("research"),
             "{warnings:?}"
         );
-        let unknown = preload(&registry, &["nope".to_string()], false, AgentMode::Agent);
+        let unknown = preload(
+            &registry,
+            &["nope".to_string()],
+            false,
+            AgentMode::Agent,
+            false,
+        );
         assert!(
             unknown.len() == 1 && unknown[0].contains("nope"),
             "{unknown:?}"

@@ -42,6 +42,7 @@ pub mod inbox;
 mod instruction_wiring;
 pub mod kernel_bridge;
 pub mod loop_tool;
+mod mcp_settle;
 mod mcp_setup;
 pub mod memory_stores;
 mod mode_policy;

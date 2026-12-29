@@ -90,6 +90,7 @@ fn session() -> ToolRegistry {
         DiscoveryIndex::default(),
         Some(skills),
         servers,
+        None,
     );
     registry
 }
@@ -227,11 +228,16 @@ async fn a_search_names_the_skills_that_match_with_the_call_that_loads_them() {
     );
 }
 
-/// The index of a session with `count` tools to load, named `server__tool_<n>`.
-fn index_of(count: usize) -> String {
+/// The index of a session with `count` built-in tools to load, named
+/// `server__tool_<n>`, and `servers` tools of connected servers.
+fn index_with(count: usize, servers: usize) -> String {
     let mut registry = ToolRegistry::new();
     for n in 0..count {
         let name: &'static str = Box::leak(format!("server__tool_{n}").into_boxed_str());
+        registry.register(Named(name, false));
+    }
+    for n in 0..servers {
+        let name: &'static str = Box::leak(format!("notes__tool_{n}").into_boxed_str());
         registry.register(Named(name, true));
     }
     enable(
@@ -241,8 +247,24 @@ fn index_of(count: usize) -> String {
         DiscoveryIndex::default(),
         None,
         SharedServerInstructions::default(),
+        None,
     );
     index_listing(&registry, AgentMode::Agent).expect("an index")
+}
+
+fn index_of(count: usize) -> String {
+    index_with(count, 0)
+}
+
+/// Spec (SL-SPEC-012 RSP-12): the description does not depend on which tool
+/// servers have loaded, so it is the same before and after they do.
+#[test]
+fn the_index_is_the_same_before_and_after_the_tool_servers_load() {
+    let before = index_with(3, 0);
+    let after = index_with(3, 50);
+    assert_eq!(before, after);
+    assert!(!after.contains("notes__tool_0"), "{after}");
+    assert!(after.contains("tool servers"), "{after}");
 }
 
 #[test]
@@ -256,7 +278,11 @@ fn one_tool_more_shortens_the_index_and_never_hides_the_names() {
     for count in [INLINE_INDEX_LIMIT + 1, NAMED_INDEX_LIMIT] {
         let named = index_of(count);
         assert!(!named.contains("Searches notes"), "{named}");
-        let names = named.rsplit("Not loaded: ").next().expect("the names");
+        let names = named
+            .rsplit("Not loaded: ")
+            .next()
+            .and_then(|rest| rest.lines().next())
+            .expect("the names");
         assert_eq!(names.trim_end().split(", ").count(), count, "{named}");
         assert!(names.contains(&format!("server__tool_{}", count - 1)));
     }
@@ -264,7 +290,7 @@ fn one_tool_more_shortens_the_index_and_never_hides_the_names() {
     let counted = index_of(NAMED_INDEX_LIMIT + 1);
     assert!(!counted.contains("server__tool_0"), "{counted}");
     assert!(
-        counted.contains(&format!("mcp {}", NAMED_INDEX_LIMIT + 1)),
+        counted.contains(&format!("{} tools are not loaded", NAMED_INDEX_LIMIT + 1)),
         "{counted}"
     );
 }

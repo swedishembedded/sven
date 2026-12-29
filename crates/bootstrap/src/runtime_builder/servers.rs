@@ -19,20 +19,23 @@ use tokio::sync::mpsc;
 
 use super::RuntimeBuilder;
 use crate::context::BuiltinTools;
+use crate::mcp_settle::ServersSettled;
 
 impl RuntimeBuilder {
     /// The provider `config` describes: an injected one (see
     /// `with_model_provider`) wins over the config-constructed one, which is
     /// how metering and gateway wrappers get between the kernel and the model.
-    pub(super) async fn model_provider(
-        &mut self,
-        config: &ModelConfig,
+    /// Owns what it needs, so it runs beside [`Self::connect_servers`].
+    pub(super) async fn resolve_model(
+        injected: Option<Arc<dyn sven_model::ModelProvider>>,
+        trace: sven_turn::trace::TurnTrace,
+        config: ModelConfig,
     ) -> anyhow::Result<Arc<dyn sven_model::ModelProvider>> {
-        if let Some(provider) = self.model_provider_override.take() {
+        if let Some(provider) = injected {
             return Ok(provider);
         }
-        let span = self.runtime_ctx.trace.open(Stage::ModelProbe);
-        let probed = crate::model_provider::probed(config).await;
+        let span = trace.open(Stage::ModelProbe);
+        let probed = crate::model_provider::probed(&config).await;
         span.finish(Outcome::of(&probed));
         probed
     }
@@ -40,10 +43,22 @@ impl RuntimeBuilder {
     /// Connects the configured MCP servers, then adds the skills the signed-in
     /// server offers (once per session) and binds the configured origins to
     /// every skill the session holds.
+    ///
+    /// A session that discloses its tools on request does not wait for the
+    /// servers: it gets the barrier its discovery tool waits on instead
+    /// ([`ServersSettled`]), so its first turn starts at once.
     pub(super) async fn connect_servers(
         &mut self,
-    ) -> anyhow::Result<(Arc<McpManager>, mpsc::Receiver<McpEvent>)> {
+    ) -> anyhow::Result<(
+        Arc<McpManager>,
+        mpsc::Receiver<McpEvent>,
+        Option<Arc<ServersSettled>>,
+    )> {
         let reused_mcp = self.shared_mcp_manager.is_some();
+        let deferred = self.config.tools.disclosure.mode
+            == sven_tool_registry::Disclosure::Deferred
+            && !self.runtime_ctx.no_tools
+            && self.wait_for_mcp_tools_ms.is_some();
         let (manager, events) = crate::mcp_setup::connect(crate::mcp_setup::McpSetup {
             shared: self.shared_mcp_manager.take(),
             no_builtin_tools: self.builtin_tools == BuiltinTools::None
@@ -51,6 +66,7 @@ impl RuntimeBuilder {
             servers: &self.config.mcp_servers,
             allow_interactive_oauth: self.allow_interactive_oauth,
             wait_for_tools_ms: self.wait_for_mcp_tools_ms,
+            defer_wait: deferred,
             trace: &self.runtime_ctx.trace,
         })
         .await?;
@@ -65,9 +81,32 @@ impl RuntimeBuilder {
             })
             .flatten();
         let skills = (&self.runtime_ctx.skills, &self.config.skills);
-        crate::connectors::settle_skills(&manager, skills, served.as_ref()).await;
+        let settled = self
+            .wait_for_mcp_tools_ms
+            .filter(|_| deferred)
+            .map(|bound| {
+                ServersSettled::new(Arc::clone(&manager), &self.config.mcp_servers, bound)
+            });
+        match (&settled, served) {
+            // The server that serves the skills may not have answered yet:
+            // they join when the servers settled; the skill tool reads the
+            // list as it is when it is asked.
+            (Some(settled), Some(served)) => {
+                crate::connectors::settle_skills(&manager, skills, None).await;
+                let (settled, manager) = (Arc::clone(settled), Arc::clone(&manager));
+                let (skills, config) = (skills.0.clone(), self.config.skills.clone());
+                tokio::spawn(async move {
+                    let _ = settled.wait().await;
+                    crate::connectors::settle_skills(&manager, (&skills, &config), Some(&served))
+                        .await;
+                });
+            }
+            (_, served) => {
+                crate::connectors::settle_skills(&manager, skills, served.as_ref()).await;
+            }
+        }
         crate::connectors::settle_agents(&self.runtime_ctx.agents, &self.config.skills);
         span.finish(Outcome::Ok);
-        Ok((manager, events))
+        Ok((manager, events, settled))
     }
 }

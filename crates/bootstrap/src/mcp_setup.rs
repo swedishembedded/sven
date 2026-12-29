@@ -30,6 +30,10 @@ pub(crate) struct McpSetup<'a> {
     pub allow_interactive_oauth: bool,
     /// Wait up to this long for every server to answer.
     pub wait_for_tools_ms: Option<u64>,
+    /// Do not wait here, nor check the required servers: the session's
+    /// discovery tool does both when it is first used
+    /// ([`crate::mcp_settle::ServersSettled`]).
+    pub defer_wait: bool,
     /// The session's trace: the connecting and the waiting are its stages.
     pub trace: &'a TurnTrace,
 }
@@ -74,6 +78,9 @@ pub(crate) async fn connect(
             mcp_manager.start_background_tasks();
             span.finish(Outcome::Ok);
 
+            if setup.defer_wait {
+                return Ok((mcp_manager, mcp_event_rx));
+            }
             let span = setup.trace.open(Stage::McpWait);
             let has_enabled_servers = setup.servers.values().any(|c| c.enabled);
             if let (Some(timeout_ms), true) = (setup.wait_for_tools_ms, has_enabled_servers) {
@@ -99,7 +106,7 @@ pub(crate) async fn connect(
 
 /// Waits for every server marked required to connect and offer a tool,
 /// each within its own timeout, and fails naming the first that did not.
-async fn require_servers(
+pub(crate) async fn require_servers(
     manager: &Arc<McpManager>,
     servers: &HashMap<String, sven_mcp_client::McpServerConfig>,
 ) -> anyhow::Result<()> {
@@ -176,6 +183,7 @@ mod tests {
             servers,
             allow_interactive_oauth: false,
             wait_for_tools_ms: None,
+            defer_wait: false,
             trace,
         }
     }

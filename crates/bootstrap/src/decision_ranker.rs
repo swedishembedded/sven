@@ -455,6 +455,7 @@ pub(crate) fn session_rankers(
             ranker: for_session(decision, notices.clone()),
             index: Default::default(),
             servers: runtime.server_instructions.clone(),
+            settled: None,
         });
     (deferred, for_point(RoutingPoint::SKILLS, decision, notices))
 }

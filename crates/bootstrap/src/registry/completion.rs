@@ -26,6 +26,9 @@ pub(crate) struct DeferredDisclosure {
     pub index: crate::tool_discovery::DiscoveryIndex,
     /// The connected MCP servers' guidance its `help` answers.
     pub servers: sven_turn::server_instructions::SharedServerInstructions,
+    /// Set when the session did not wait for its tool servers: what the
+    /// discovery tool waits on before it answers.
+    pub settled: Option<Arc<crate::mcp_settle::ServersSettled>>,
 }
 
 /// What is added to or taken from a registry once the built-in tools are in
@@ -80,6 +83,7 @@ pub(crate) fn complete(registry: &mut ToolRegistry, completion: Completion<'_>) 
             deferred.index,
             Some(completion.skills.clone()),
             deferred.servers,
+            deferred.settled,
         );
     }
     if let (Some(ranker), true) = (completion.skill_ranker, registry.get("skill").is_some()) {

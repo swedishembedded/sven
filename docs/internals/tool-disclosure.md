@@ -61,7 +61,16 @@ instead of "Loaded", and `search` and `list` show only what is still to load.
 
 **The index**, part of the `tools` tool's own description, fixed once when the
 session's registry is complete (after the name policy and the preloads), for
-the session's starting mode. The system prompt names no tool: a tool, and what
+the session's starting mode. It lists the built-in tools that are not loaded and
+never the tools of tool servers: which servers have loaded when the index is
+fixed differs between starts, and the description must be the same before and
+after they load. One line says that server tools are found with `search` or
+`list`. A session that starts without waiting for its tool servers
+(`wait_for_mcp_tools_ms` set, deferred disclosure) has every action of `tools`
+wait until the servers answered or the bound passed
+(`sven_bootstrap::mcp_settle::ServersSettled`); the waiter puts the servers'
+tools into the registry, so the answer is made from the tools at the time of
+the call. The system prompt names no tool: a tool, and what
 there is to load, reach the model only through the tool list.
 
 ```
@@ -172,7 +181,9 @@ after the core tools, in the order named, and ahead of every tool the model
 loads later, so the cache-order rule above holds. They are not listed under
 "Not loaded" and not withheld. A core tool named is a no-op; a name that is not
 registered (misspelt, or removed by `tools.disabled`) is reported once as a
-warning and skipped. The preloaded set is configuration, not kernel session
+warning and skipped. When the session did not wait for its tool servers, a name
+that no tool has yet is not reported: it is preloaded when the servers have
+answered, and a name still unknown then is skipped. The preloaded set is configuration, not kernel session
 state: it is applied on top of `active_tools` when the list is built.
 `agent.orchestration: plan` preloads `plan_tasks` the same way; when to use
 it is in its own description, which the model reads only while it has it.
