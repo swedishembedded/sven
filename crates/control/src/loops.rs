@@ -38,8 +38,8 @@ pub const LOOPS_CAPABILITY: &str = "loops";
 
 /// What a host that holds a loop in the conversation adds (SL-SPEC-014
 /// PRO-2): it takes [`LoopAction::Open`], [`LoopAction::Fill`],
-/// [`LoopAction::Rerun`], [`LoopAction::Close`] and a [`LoopAction::Start`]
-/// with no revision. A host without it refuses them as unknown and records
+/// [`LoopAction::Rerun`], [`LoopAction::Close`], [`LoopAction::Save`],
+/// [`LoopAction::Library`] and a [`LoopAction::Start`] with no revision. A host without it refuses them as unknown and records
 /// the refusal; a surface shows the plan read-only for it (PRO-3).
 pub const CONVERSATION_LOOPS_CAPABILITY: &str = "conversation-loops";
 
@@ -175,6 +175,30 @@ pub enum LoopAction {
     /// Remove the loop from the conversation. Refused while a run has not
     /// ended.
     Close,
+    /// A person saves the held plan through the host's library (SAV-1,
+    /// SAV-3, SAV-7), with the checks of the `loop` tool's `save`: `name`
+    /// defaults to the plan's source (or its own name with `as_new`), and a
+    /// `template` carries no filled value and is refused while a step still
+    /// holds one as a literal, unless `keep_literals`. The accepted outcome's
+    /// `result` is `{"saved": "<where it is kept>"}`.
+    Save {
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        as_new: bool,
+        #[serde(default)]
+        template: bool,
+        #[serde(default)]
+        keep_literals: bool,
+    },
+    /// List the saved loops and templates the conversation may read (PRO-9)
+    /// whose name or description match `query`. The accepted outcome's
+    /// `result` is `{"loops": [{name, description, origin, inputs}]}`:
+    /// never conversation data.
+    Library {
+        #[serde(default)]
+        query: Option<String>,
+    },
     /// An action a later release adds: refused, recorded as refused.
     #[serde(other)]
     Unknown,
@@ -236,7 +260,25 @@ impl LoopAction {
             Self::Fill { .. } => "loop.fill",
             Self::Rerun { .. } => "loop.rerun",
             Self::Close => "loop.close",
+            Self::Save { .. } => "loop.save",
+            Self::Library { .. } => "loop.library",
             Self::Unknown => "loop.unknown",
+        }
+    }
+
+    /// The capability a host must say to take the action: only the actions
+    /// of a conversation's own loop need one beyond [`LOOPS_CAPABILITY`].
+    #[must_use]
+    pub fn capability(&self) -> &'static str {
+        match self {
+            Self::Open { .. }
+            | Self::Fill { .. }
+            | Self::Rerun { .. }
+            | Self::Close
+            | Self::Save { .. }
+            | Self::Library { .. } => CONVERSATION_LOOPS_CAPABILITY,
+            Self::Start { revision, .. } if revision.is_empty() => CONVERSATION_LOOPS_CAPABILITY,
+            _ => LOOPS_CAPABILITY,
         }
     }
 
@@ -251,7 +293,8 @@ impl LoopAction {
             // names the digest of the plan it saw.
             Self::Start { revision, .. } if revision.is_empty() => &["revision_digest"],
             Self::Start { .. } | Self::Open { .. } | Self::Unknown => &[],
-            Self::Fill { .. } | Self::Close => &["revision_digest"],
+            Self::Fill { .. } | Self::Close | Self::Save { .. } => &["revision_digest"],
+            Self::Library { .. } => &[],
             // Against the run, or the last one when it ended.
             Self::Rerun { .. } => &["run"],
             Self::Pause | Self::Resume | Self::Cancel | Self::AnswerGate { .. } => &["run"],
@@ -440,6 +483,37 @@ mod tests {
         ));
         assert_eq!(close.action.command(), "loop.close");
         assert_eq!(close.action.needs(), ["revision_digest"]);
+    }
+
+    /// A person's save and the library listing, as a server sends them, and
+    /// the capability each needs.
+    #[test]
+    fn save_and_library_parse_and_need_the_conversation_loops_capability() {
+        let save = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"s1",
+            "against":{{"revision_digest":"d"}},"action":"save","template":true,"name":"tidy"}}"#
+        ));
+        assert_eq!(
+            save.action,
+            LoopAction::Save {
+                name: Some("tidy".into()),
+                as_new: false,
+                template: true,
+                keep_literals: false,
+            }
+        );
+        assert_eq!(save.action.command(), "loop.save");
+        assert_eq!(save.action.needs(), ["revision_digest"]);
+        let library = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"l1","action":"library"}}"#
+        ));
+        assert_eq!(library.action, LoopAction::Library { query: None });
+        assert_eq!(library.action.command(), "loop.library");
+        assert_eq!(library.action.needs(), [] as [&str; 0]);
+        for action in [&save.action, &library.action] {
+            assert_eq!(action.capability(), CONVERSATION_LOOPS_CAPABILITY);
+        }
+        assert_eq!(LoopAction::Pause.capability(), LOOPS_CAPABILITY);
     }
 
     /// An action of a later release still parses, so the host can record it

@@ -181,7 +181,7 @@ impl SessionActor {
         self.loops.block.set(block);
     }
 
-    async fn held_plan(&mut self) -> Option<Held> {
+    pub(super) async fn held_plan(&mut self) -> Option<Held> {
         let revision = self.loops.revision()?;
         let mut held = held_of(&revision);
         held.run_active = self.loops.active();
@@ -205,7 +205,7 @@ impl SessionActor {
     }
 
     /// `read` of the conversation's record as the interaction model folds it.
-    async fn snapshot_of<T: Send + 'static>(
+    pub(super) async fn snapshot_of<T: Send + 'static>(
         &mut self,
         read: impl FnOnce(&sven_interaction::Snapshot) -> T + Send + 'static,
     ) -> Option<T> {

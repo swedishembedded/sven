@@ -77,6 +77,9 @@ pub struct LoopOutcome {
     /// The state the command left (accepted), or the state as it is
     /// (refused): what a command refused as stale should be made against.
     pub state: LoopState,
+    /// What a command that answers with data says (`save`, `library`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
     /// The outcome's journal entry.
     pub entry: EntryId,
 }
@@ -191,13 +194,14 @@ impl HostLink {
     ) -> anyhow::Result<Option<LoopOutcome>> {
         let entries = self.raw_journal(session.to_string()).await?;
         Ok(entries.into_iter().find_map(|entry| {
-            let (outcome, reason, state) = match entry.typed_body() {
+            let (outcome, reason, state, result) = match entry.typed_body() {
                 Body::CommandAccepted {
                     request_id,
                     command,
                     state,
+                    result,
                 } if request_id == request && command.starts_with("loop.") => {
-                    (LoopDecision::Accepted, None, state)
+                    (LoopDecision::Accepted, None, state, result)
                 }
                 Body::CommandRefused {
                     request_id,
@@ -205,7 +209,7 @@ impl HostLink {
                     reason,
                     state,
                 } if request_id == request && command.starts_with("loop.") => {
-                    (LoopDecision::Refused, Some(reason), state)
+                    (LoopDecision::Refused, Some(reason), state, None)
                 }
                 _ => return None,
             };
@@ -213,6 +217,7 @@ impl HostLink {
                 outcome,
                 reason,
                 state: state.unwrap_or_default(),
+                result,
                 entry: EntryId {
                     conversation: entry.conversation,
                     seq: entry.seq,

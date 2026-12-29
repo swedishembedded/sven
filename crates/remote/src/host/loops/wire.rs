@@ -178,3 +178,45 @@ impl SessionActor {
         }
     }
 }
+
+impl SessionActor {
+    /// The library this conversation's loops are kept in and listed from:
+    /// the project's `.agents/loops` or the person's own directory (SAV-4).
+    fn loop_library(&self) -> Result<sven_bootstrap::loop_tool::DirectoryLibrary, String> {
+        let dir = self.conversation_dir().map_err(|e| format!("{e:#}"))?;
+        Ok(sven_bootstrap::loop_tool::DirectoryLibrary::new(
+            Some(dir),
+            sven_roots::home_dir(),
+        ))
+    }
+
+    /// A person's save of the held plan (SAV-1, SAV-3, SAV-7): the checks of
+    /// the `loop` tool's `save`, answering where it was kept.
+    pub(super) async fn save_plan(
+        &mut self,
+        request: &sven_bootstrap::loop_tool::SaveRequest,
+    ) -> Result<String, String> {
+        let held = self
+            .held_plan()
+            .await
+            .ok_or("this conversation holds no plan to save")?;
+        let fills = if request.template {
+            self.snapshot_of(sven_interaction::fill_values)
+                .await
+                .unwrap_or_default()
+        } else {
+            BTreeMap::new()
+        };
+        let library = self.loop_library()?;
+        sven_bootstrap::loop_tool::save_plan(&library, &held, &fills, request).await
+    }
+
+    /// The saved loops and templates that match `query` (PRO-9).
+    pub(super) async fn list_library(
+        &self,
+        query: &str,
+    ) -> Result<Vec<sven_bootstrap::loop_tool::LibraryEntry>, String> {
+        use sven_bootstrap::loop_tool::LoopLibrary;
+        self.loop_library()?.list(query).await
+    }
+}

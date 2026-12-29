@@ -521,6 +521,10 @@ pub enum Body {
         /// The state the command left, for a command that changes a loop.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         state: Option<CommandState>,
+        /// What a command that answers with data says (a loop `save`: where
+        /// it was kept; `library`: the saved loops), never conversation data.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<Value>,
     },
     /// A command was refused.
     CommandRefused {

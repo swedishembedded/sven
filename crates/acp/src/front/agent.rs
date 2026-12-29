@@ -168,6 +168,10 @@ impl agent_client_protocol::Agent for HostFront {
             super::EXTENSIONS_META_KEY.into(),
             serde_json::json!(super::ADVERTISED_EXTENSIONS),
         );
+        meta.insert(
+            super::CAPABILITIES_META_KEY.into(),
+            serde_json::json!(super::ADVERTISED_CAPABILITIES),
+        );
         let methods = if self.sign_in.is_some() {
             vec![AuthMethod::Agent(
                 AuthMethodAgent::new(SIGN_IN_METHOD, "Sign in to sven")

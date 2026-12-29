@@ -362,7 +362,30 @@ impl SessionActor {
             run.settle().await;
         }
         let outcome = match self.loops.check(&command) {
-            Ok(()) => self.carry_out(command.action.clone(), &journal).await,
+            Ok(()) => match command.action.clone() {
+                // These two answer with data; the rest only take effect.
+                LoopAction::Save {
+                    name,
+                    as_new,
+                    template,
+                    keep_literals,
+                } => {
+                    let request = sven_bootstrap::loop_tool::SaveRequest {
+                        name,
+                        as_new,
+                        template,
+                        keep_literals,
+                    };
+                    self.save_plan(&request)
+                        .await
+                        .map(|saved| Some(serde_json::json!({ "saved": saved })))
+                }
+                LoopAction::Library { query } => self
+                    .list_library(query.as_deref().unwrap_or_default())
+                    .await
+                    .map(|loops| Some(serde_json::json!({ "loops": loops }))),
+                action => self.carry_out(action, &journal).await.map(|()| None),
+            },
             Err(stale) => Err(stale),
         };
         let state = Some(self.loops.state());
@@ -376,12 +399,13 @@ impl SessionActor {
                 "refused"
             }
         );
-        let answer = outcome.clone();
+        let answer = outcome.clone().map(|_| ());
         let body = match outcome {
-            Ok(()) => Body::CommandAccepted {
+            Ok(result) => Body::CommandAccepted {
                 request_id: request_id.clone(),
                 command: name,
                 state,
+                result,
             },
             Err(reason) => Body::CommandRefused {
                 request_id: request_id.clone(),

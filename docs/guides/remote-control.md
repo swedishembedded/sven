@@ -793,6 +793,8 @@ A host that also says `conversation-loops` holds a loop in the conversation and 
 | `fill` | a person gives the input `field` the `value` before the start (`source` is `person` unless named); checked against the field's declaration | `revision_digest` |
 | `rerun` | runs the step `step` again as a new attempt; the earlier attempts stay in the record. The run that rests (Blocked, paused or ended) is continued by a run that carries every step it completed except this one; with `with_stale` the steps that read its results run again too, without it they are carried and the pane marks them stale. A step with `effect: external` runs again only with `confirm`; refused while a goal is active, for a step that does not exist and for one item of a for-each | `run` (the last one when it ended) |
 | `close` | removes the loop from the conversation; refused while a run has not ended | `revision_digest` |
+| `save` | a person keeps the held plan in the host's library with the checks of the `loop` tool's `save`: `name` (the plan's source, or its own name with `as_new`), `template` (no filled value is kept, and a step that still holds one as a literal refuses the save and names it, unless `keep_literals`); a new revision of an existing name, earlier ones stay. The accepted entry's `result` is `{"saved": "<where>"}` | `revision_digest` |
+| `library` | lists the saved loops and templates the conversation may read, for `query` (name or description; all when absent). The accepted entry's `result` is `{"loops": [{name, description, origin, inputs: [{name, description, type}]}]}`, at most 200: never conversation data | nothing |
 
 A host without the capability refuses these as unknown actions and records the refusal; a client then shows the plan read-only ("Update sven on this computer to run loops here."). The same actions go over ACP in `sven/loop/command`.
 
@@ -800,6 +802,7 @@ Every command carries a `request_id`: one the conversation's journal holds
 an outcome for has no second effect, after a restart too. A command whose
 `against` names a run, revision, step execution, attempt or item (of a
 repeated step) that is not the current one is refused. Each outcome is a journal entry, `command_accepted`
+(with a `result` for `save` and `library`)
 or `command_refused` (with its reason), and both carry `state`: the run, the
 revision digest, the step execution, attempt and item as the command left them,
 so a refused sender knows what to make its command against. An action this

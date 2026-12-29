@@ -1004,7 +1004,7 @@ continuation of the run that rests, so no earlier attempt is lost:
 
 The commands `open`, `start` (with no revision, the plan the conversation
 holds), `fill` (an input before the start; a running run's variables are the
-model's), `rerun`, `close` and `resolve` (for a Blocked step: `redo`, `done`,
+model's), `rerun`, `close`, `save`, `library` and `resolve` (for a Blocked step: `redo`, `done`,
 `skip`) reach a host that lists the capability `conversation-loops`, over the
 remote-control wire and over ACP (`_sven/loop/command`). Each carries the state
 it was made against and is refused when that state has passed.

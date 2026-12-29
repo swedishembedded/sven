@@ -11,6 +11,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- **control**, **remote**, **acp**, **bootstrap**: a client of a host that says `conversation-loops` saves the held plan
+  (`save {name?, as_new, template, keep_literals?}`, the `loop` tool's checks, one code path) and lists the saved loops
+  and templates (`library {query?}`: names, descriptions and inputs, never conversation data), on the wire and in ACP
+  `sven/loop/command`; the answer is the accepted outcome's new `result`. ACP's `initialize` lists
+  `conversation-loops` in `_meta["sven.capabilities"]`. `LoopLibrary` gains `list`.
 - **control**, **remote**: a server that hands the host a conversation can state the language of its replies
   (`new_session`'s `reply_language`, a BCP 47 tag such as `sv`). The host adds one fixed instruction in English to the
   system prompt of that conversation, for the whole of it (a restart, a resume or a move keeps it), hosted and on a

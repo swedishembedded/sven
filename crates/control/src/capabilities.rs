@@ -41,7 +41,7 @@
 /// [`ControlCommand::LoopCommand`](crate::ControlCommand::LoopCommand) ([`crate::loops`]);
 /// `conversation-loops` ([`crate::loops::CONVERSATION_LOOPS_CAPABILITY`]), it
 /// holds a loop in the conversation and takes `open`, `start` of the held plan,
-/// `fill`, `rerun` and `close`; `artifact-versions`, the files its loop runs publish are declared with
+/// `fill`, `rerun`, `close`, `save` and `library`; `artifact-versions`, the files its loop runs publish are declared with
 /// their `path` and producing step and kept as versions the server numbers
 /// after verifying them, and its runs' artifact inputs are fetched by
 /// version id ([`remote::conversation_artifact_endpoint`](crate::remote::conversation_artifact_endpoint)); `catalog`, `invoke`

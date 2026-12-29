@@ -9,7 +9,7 @@
 
 //! Spec (SL-SPEC-014 PRO-2, PRO-3, RER-1 to RER-3, RER-6): the wire actions
 //! of `conversation-loops`: `open`, `start` of the held plan, `fill`,
-//! `rerun` and `close`. Each has one effect for one request id and is
+//! `rerun`, `close`, `save` and `library`. Each has one effect for one request id and is
 //! refused against a state that has passed; `rerun` keeps the earlier
 //! attempt, marks the steps that read its results stale, and asks for the
 //! person's confirmation when the step has an outside effect.
@@ -510,4 +510,130 @@ async fn an_action_this_host_does_not_know_is_refused_and_recorded() {
     let (ok, why, _) = until_outcome(&root, id, "r1").await;
     task.abort();
     assert!(!ok && why.contains("does not know"), "{why}");
+}
+
+/// A plan whose step names the value its input is filled with.
+const LITERAL: &str = r#"api_version: "2"
+name: literal
+description: Review one module
+agent: { context: conversation }
+inputs:
+  topic: { type: string, description: "The module to review" }
+workflow:
+  - name: review
+    task: "Review the payments module."
+"#;
+
+fn save(session: Uuid, request: &str, d: &str, template: bool, keep: bool) -> SessionCommand {
+    cmd(
+        session,
+        request,
+        on(d),
+        LoopAction::Save {
+            name: Some("kept".into()),
+            as_new: false,
+            template,
+            keep_literals: keep,
+        },
+    )
+}
+
+fn result_of(entries: &[sven_journal::Entry], id: &str) -> Option<serde_json::Value> {
+    entries.iter().find_map(|e| match &e.body {
+        Body::CommandAccepted {
+            request_id, result, ..
+        } if request_id == id => result.clone(),
+        _ => None,
+    })
+}
+
+#[tokio::test]
+async fn a_persons_save_keeps_the_held_plan_once_and_the_library_lists_it() {
+    let dir = tempfile::tempdir().unwrap();
+    // The project's library exists: sven never creates `.agents` (SAV-4).
+    std::fs::create_dir(dir.path().join(".agents")).unwrap();
+    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+    let d = digest(LITERAL);
+
+    commands.send(open(id, "r1", LITERAL)).await.unwrap();
+    for _ in 0..2 {
+        commands.send(save(id, "r2", &d, false, false)).await.unwrap();
+    }
+    commands
+        .send(cmd(
+            id,
+            "r3",
+            LoopState::default(),
+            LoopAction::Library {
+                query: Some("kept".into()),
+            },
+        ))
+        .await
+        .unwrap();
+    let (ok, why, entries) = until_outcome(&root, id, "r3").await;
+    task.abort();
+
+    assert!(ok, "{why}");
+    let saved = dir.path().join(".agents/loops/kept/harness.yaml");
+    assert_eq!(std::fs::read_to_string(saved).unwrap(), LITERAL);
+    let accepted = entries
+        .iter()
+        .filter(|e| matches!(&e.body, Body::CommandAccepted { request_id, .. } if request_id == "r2"))
+        .count();
+    assert_eq!(accepted, 1, "one effect for one request id");
+    let listed = result_of(&entries, "r3").unwrap();
+    let loops = listed["loops"].as_array().unwrap();
+    let kept = loops.iter().find(|l| l["name"] == "kept").expect("listed");
+    assert_eq!(kept["description"], "Review one module");
+    assert_eq!(kept["inputs"][0]["name"], "topic");
+    assert!(
+        !listed.to_string().contains("payments"),
+        "a listing holds names, descriptions and inputs, never a plan's steps"
+    );
+}
+
+#[tokio::test]
+async fn a_template_save_over_the_wire_is_refused_while_a_step_holds_a_filled_value() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".agents")).unwrap();
+    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+    let d = digest(LITERAL);
+
+    commands.send(open(id, "r1", LITERAL)).await.unwrap();
+    commands
+        .send(cmd(
+            id,
+            "r2",
+            on(&d),
+            LoopAction::Fill {
+                field: "topic".into(),
+                value: json!("payments"),
+                source: sven_vocab::loop_plan::ValueSource::Person,
+            },
+        ))
+        .await
+        .unwrap();
+    commands.send(save(id, "r3", &d, true, false)).await.unwrap();
+    // A save made against another revision is refused too.
+    commands
+        .send(save(id, "r4", "not-the-digest", false, false))
+        .await
+        .unwrap();
+    commands.send(save(id, "r5", &d, true, true)).await.unwrap();
+    let (ok, _, entries) = until_outcome(&root, id, "r5").await;
+    task.abort();
+
+    let (accepted, why) = outcome_of(&entries, "r3").unwrap();
+    assert!(!accepted && why.contains("payments") && why.contains("review"), "{why}");
+    let (accepted, _) = outcome_of(&entries, "r4").unwrap();
+    assert!(!accepted);
+    assert!(ok, "the person can keep the literal");
+    let template = std::fs::read_to_string(dir.path().join(".agents/loops/kept/harness.yaml")).unwrap();
+    assert!(template.contains("payments"), "{template}");
 }

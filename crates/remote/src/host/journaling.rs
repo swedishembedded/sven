@@ -72,6 +72,7 @@ impl SessionActor {
                 request_id,
                 command,
                 state: None,
+                result: None,
             },
             Some(reason) => sven_journal::Body::CommandRefused {
                 request_id,

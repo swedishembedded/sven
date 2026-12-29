@@ -12,7 +12,7 @@
 //! argument and what to do (CAP-1), and a call that does not compile
 //! changes nothing: the host is asked only with a revision that compiled.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 use sven_harness_spec::plan_author::{
@@ -22,7 +22,7 @@ use sven_harness_spec::plan_template;
 use sven_harness_spec::{edit::apply_edits, edit::EditOp, edit::EditRefusal, HarnessBundle};
 use sven_vocab::loop_plan::{ChangedBy, ValueSource};
 
-use super::{bundle_of, text, Change, ChangeKind, Control, Held, LoopTool, PreFill};
+use super::{bundle_of, text, Change, ChangeKind, Control, Held, LoopLibrary, LoopTool, PreFill};
 
 fn by_of(turn: Turn) -> ChangedBy {
     match turn {
@@ -363,22 +363,62 @@ pub(super) async fn save(tool: &LoopTool, args: &Value) -> Result<String, String
         .held()
         .await
         .ok_or("`save`: the conversation has no plan to save")?;
-    let as_new = args.get("as_new").and_then(Value::as_bool) == Some(true);
-    let name = match (text(args, "name"), &held.source) {
-        (Some(name), _) => name,
-        (None, Some(source)) if !as_new => source.clone(),
-        (None, _) => slug(&plan_name(&held.bundle)),
-    };
     let library = tool
         .library
         .as_ref()
         .ok_or("`save`: this session has nowhere to keep a loop")?;
-    if args.get("template").and_then(Value::as_bool) != Some(true) {
+    let request = SaveRequest {
+        name: text(args, "name"),
+        as_new: args.get("as_new").and_then(Value::as_bool) == Some(true),
+        template: args.get("template").and_then(Value::as_bool) == Some(true),
+        keep_literals: args.get("keep_literals").and_then(Value::as_bool) == Some(true),
+    };
+    let fills = if request.template {
+        port.fills().await
+    } else {
+        BTreeMap::new()
+    };
+    save_plan(library.as_ref(), &held, &fills, &request).await
+}
+
+/// What a save asks (`save` of the tool, `save` of the wire).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SaveRequest {
+    /// The name to save under; the plan's source or its own name when absent.
+    pub name: Option<String>,
+    /// Save as a new loop even though the plan came from a saved one.
+    pub as_new: bool,
+    /// Save as a template (SAV-7).
+    pub template: bool,
+    /// Keep literals that equal a filled value in a template.
+    pub keep_literals: bool,
+}
+
+/// Saves the held plan through the library port: the one set of checks of
+/// SAV-1, SAV-3 and SAV-7 for the model's `save` and a person's wire `save`.
+/// `fills` are the values given to the plan's fields; a template checks
+/// against them and carries none.
+///
+/// # Errors
+///
+/// Why nothing was saved.
+pub async fn save_plan(
+    library: &dyn LoopLibrary,
+    held: &Held,
+    fills: &BTreeMap<String, Value>,
+    request: &SaveRequest,
+) -> Result<String, String> {
+    let name = match (&request.name, &held.source) {
+        (Some(name), _) => name.clone(),
+        (None, Some(source)) if !request.as_new => source.clone(),
+        (None, _) => slug(&plan_name(&held.bundle)),
+    };
+    if !request.template {
         return library.save(&name, &held.bundle).await;
     }
     // A template is a new loop: it never overwrites the one it came from
     // (SAV-8), carries no filled value and no conversation data (SAV-7).
-    let name = match (&held.source, text(args, "name")) {
+    let name = match (&held.source, &request.name) {
         (Some(source), None) if *source == name => format!("{name}-template"),
         _ => name,
     };
@@ -387,8 +427,7 @@ pub(super) async fn save(tool: &LoopTool, args: &Value) -> Result<String, String
             "`name`: `{name}` is the loop this plan came from; a template is a new loop, give it another name"
         ));
     }
-    let keep = args.get("keep_literals").and_then(Value::as_bool) == Some(true);
-    let template = plan_template::template_of(&held.bundle, &port.fills().await, keep)
+    let template = plan_template::template_of(&held.bundle, fills, request.keep_literals)
         .map_err(|p| format!("`template`: not saved as a template.\n{}", plain(&p)))?;
     library.save(&name, &template).await
 }

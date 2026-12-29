@@ -14,12 +14,44 @@
 use std::path::PathBuf;
 
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use sven_harness_spec::HarnessBundle;
 
-/// Keeps a plan as a saved loop. Finding the loops a session may read is
-/// discovery's work, as it is today.
+/// One saved loop or template as a surface lists it (PRO-9): what it is
+/// called, what it is for and what it asks for. Never conversation data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryEntry {
+    pub name: String,
+    pub description: String,
+    /// Where it is kept: `project`, `user`, `system` or `built-in`.
+    pub origin: String,
+    pub inputs: Vec<LibraryInput>,
+}
+
+/// An input a saved loop declares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryInput {
+    pub name: String,
+    pub description: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+/// The most entries one listing holds.
+pub const LIBRARY_LIST_MAX: usize = 200;
+
+/// Lists and keeps saved loops (PRO-9).
 #[async_trait]
 pub trait LoopLibrary: Send + Sync + std::fmt::Debug {
+    /// The saved loops and templates this session may read whose name or
+    /// description match `query` (all of them when it is blank), at most
+    /// [`LIBRARY_LIST_MAX`].
+    ///
+    /// # Errors
+    ///
+    /// Why they could not be listed.
+    async fn list(&self, query: &str) -> Result<Vec<LibraryEntry>, String>;
+
     /// Saves `bundle` under `name` as a new revision of it; earlier
     /// revisions stay (SAV-3). Answers where it is kept, in words.
     ///
@@ -80,6 +112,13 @@ pub fn check_name(name: &str) -> Result<(), String> {
 
 #[async_trait]
 impl LoopLibrary for DirectoryLibrary {
+    async fn list(&self, query: &str) -> Result<Vec<LibraryEntry>, String> {
+        let (project, query) = (self.project.clone(), query.to_string());
+        tokio::task::spawn_blocking(move || listed(project.as_deref(), &query))
+            .await
+            .map_err(|e| e.to_string())
+    }
+
     async fn save(&self, name: &str, bundle: &HarnessBundle) -> Result<String, String> {
         check_name(name)?;
         let dir = self.loops_dir()?.join(name);
@@ -88,6 +127,60 @@ impl LoopLibrary for DirectoryLibrary {
             .await
             .map_err(|e| e.to_string())?
     }
+}
+
+fn listed(project: Option<&std::path::Path>, query: &str) -> Vec<LibraryEntry> {
+    let loops = crate::catalog::discover(project, false).loops;
+    let candidates: Vec<_> = loops.iter().map(sven_workspace::loop_candidate).collect();
+    let generation = sven_catalog::resolve(candidates, &sven_catalog::Facts::default(), 0);
+    let found: Vec<_> = if query.trim().is_empty() {
+        generation.of_kind(sven_catalog::Kind::Loop).collect()
+    } else {
+        sven_catalog::search(&generation, sven_catalog::Kind::Loop, query)
+    };
+    found
+        .iter()
+        .take(LIBRARY_LIST_MAX)
+        .map(|entry| LibraryEntry {
+            name: entry.path.clone(),
+            description: entry.description.clone(),
+            origin: entry.origin.as_str().to_string(),
+            inputs: loops
+                .iter()
+                .rev()
+                .find(|l| l.name == entry.path && l.origin.catalog() == entry.origin)
+                .and_then(sven_workspace::LoopInfo::document)
+                .map(|document| declared_inputs(&document))
+                .unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// The inputs a harness document declares, read without compiling it.
+fn declared_inputs(document: &str) -> Vec<LibraryInput> {
+    let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(document) else {
+        return Vec::new();
+    };
+    let Some(inputs) = value.get("inputs").and_then(serde_yaml::Value::as_mapping) else {
+        return Vec::new();
+    };
+    let text = |declared: &serde_yaml::Value, key: &str| {
+        declared
+            .get(key)
+            .and_then(serde_yaml::Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    inputs
+        .iter()
+        .filter_map(|(name, declared)| {
+            Some(LibraryInput {
+                name: name.as_str()?.to_string(),
+                description: text(declared, "description"),
+                kind: text(declared, "type"),
+            })
+        })
+        .collect()
 }
 
 fn keep(dir: &std::path::Path, bundle: &HarnessBundle) -> Result<String, String> {
@@ -147,6 +240,27 @@ mod tests {
         );
         let same = library.save("mine", &bundle("name: b\n")).await.unwrap();
         assert!(same.contains("already"), "{same}");
+    }
+
+    #[tokio::test]
+    async fn a_listing_names_each_saved_loop_with_its_description_and_inputs() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir(project.path().join(".agents")).unwrap();
+        let library = DirectoryLibrary::new(Some(project.path().into()), None);
+        let document = "name: tidy\ndescription: Tidy the module\ninputs:\n  module: { type: string, description: \"Which module\" }\n";
+        library.save("tidy", &bundle(document)).await.unwrap();
+        let all = library.list("").await.unwrap();
+        let tidy = all.iter().find(|e| e.name == "tidy").expect("listed");
+        assert_eq!(tidy.description, "Tidy the module");
+        assert_eq!(
+            tidy.inputs,
+            [LibraryInput {
+                name: "module".into(),
+                description: "Which module".into(),
+                kind: "string".into()
+            }]
+        );
+        assert!(library.list("zzz-no-such-loop").await.unwrap().is_empty());
     }
 
     #[tokio::test]
