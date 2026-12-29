@@ -1063,7 +1063,9 @@ fn row_actions(state: RowState, stale: bool) -> Vec<Availability> {
     let yes = |a| availability(a, true, "");
     match state {
         RowState::Pending | RowState::WaitingForValues => vec![yes(Action::ChangePlan)],
-        RowState::Running | RowState::Checking | RowState::Repairing => vec![yes(Action::Steer)],
+        // A check is a command: only a model's turn has something to stop.
+        RowState::Checking => vec![yes(Action::Steer)],
+        RowState::Running | RowState::Repairing => vec![yes(Action::Steer), yes(Action::StopStep)],
         RowState::Blocked => vec![
             yes(Action::Retry),
             yes(Action::ResolveDone),

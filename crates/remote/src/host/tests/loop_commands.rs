@@ -21,6 +21,7 @@ mod continuation;
 mod conversation;
 mod package;
 mod records;
+mod stop;
 mod tool;
 mod wire;
 

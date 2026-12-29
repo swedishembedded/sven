@@ -13,6 +13,7 @@
 use serde_json::Value;
 use sven_hsm::{Context, Event, Reaction};
 use sven_vocab::goal::bounded;
+use sven_vocab::loop_calls::STOPPED_BY_YOU;
 use sven_vocab::loop_plan::PromptKind;
 use sven_vocab::Resolution;
 
@@ -122,6 +123,10 @@ impl HarnessMachine {
         let Some(turn) = run.conv.take() else {
             return self.fail_now(run, "side_effect_failed", error, ctx);
         };
+        if run.stopping {
+            let step = turn.step.clone();
+            return self.block_stopped(run, &step, error, ctx);
+        }
         if self.restarts_interrupted(error) {
             // The host restarted (or paused hard) in the turn: the step's
             // turns are in the thread, so it goes on, not from nothing
@@ -217,6 +222,39 @@ impl HarnessMachine {
         run.pausing = true;
         run.store(ctx);
         Reaction::handled()
+    }
+
+    /// The person stopped the step whose turn is in flight (UNB-3): when that
+    /// turn ends, however it ends, the step rests Blocked. A stop with no
+    /// conversation turn in flight (a command runs, the run rests) changes
+    /// nothing; there is no turn to end.
+    pub(in crate::machine) fn on_loop_stop(
+        &mut self,
+        state: HarnessState,
+        ctx: &mut Context,
+    ) -> Reaction<HarnessState> {
+        let mut run = self.run_state(ctx);
+        if state != HarnessState::WaitingForModel || run.conv.is_none() {
+            return Reaction::Ignored;
+        }
+        run.stopping = true;
+        run.store(ctx);
+        Reaction::handled()
+    }
+
+    /// The turn the person's stop was waiting for ended: the step is Blocked
+    /// as "stopped by you". What the turn said or reported decides nothing.
+    pub(super) fn block_stopped(
+        &mut self,
+        run: &mut HarnessRunState,
+        step: &str,
+        evidence: &str,
+        ctx: &mut Context,
+    ) -> Reaction<HarnessState> {
+        run.stopping = false;
+        // The person's stop is the silence they asked for.
+        run.pausing = false;
+        self.block_step(run, step, STOPPED_BY_YOU, evidence, &[], ctx)
     }
 
     /// Rests the run at the step the walk points at.

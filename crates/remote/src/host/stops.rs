@@ -74,7 +74,7 @@ impl SessionActor {
         }
     }
 
-    async fn stop_running(&mut self) {
+    pub(super) async fn stop_running(&mut self) {
         if self.working {
             self.answers.stop();
         }

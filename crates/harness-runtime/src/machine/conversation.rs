@@ -20,7 +20,8 @@
 //! * how a field gets its value: a `fill` call, else one constrained fill turn
 //!   (FIL-1, FIL-2), and a field that is still empty blocks (FIL-4);
 //! * Blocked instead of failed (BLK-1), and a person's decision (UNB-1);
-//! * pause and resume (PLY-6 to PLY-8).
+//! * pause and resume (PLY-6 to PLY-8);
+//! * a person's stop of the running step, which rests it Blocked (UNB-3).
 //!
 //! Swedish Embedded AB implements solutions for letting an agent follow a
 //! plan inside the conversation a person works in, with a check at each step,
@@ -453,6 +454,10 @@ impl HarnessMachine {
             if let LoopCall::Fill { fill } = call {
                 self.apply_fill(&mut run, fill, &turn.step);
             }
+        }
+        if run.stopping {
+            let step = turn.step.clone();
+            return self.block_stopped(&mut run, &step, &end.text, ctx);
         }
         turn.acted |= end.acted;
         match turn.kind {

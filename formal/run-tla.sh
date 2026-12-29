@@ -88,6 +88,7 @@ suite=(
   "LoopDriver|LoopDriverOriginIgnored.cfg|violates:LoopTurnsHaveNoAuthority|a machine that ignores a turn's origin lets a loop prompt start, cancel or unblock the loop"
   "LoopDriver|LoopDriverDedupInMemory.cfg|violates:OneEffectPerRequest|request ids kept in memory only: a repeated command acts twice after a restart"
   "LoopDriver|LoopDriverBlockedAfterThree.cfg|violates:BlockedAtOnce|the session goal's parameter for a step: the first blocked verdict does not block it"
+  "LoopDriver|LoopDriverStopPauses.cfg|violates:BlockedAtOnce|a person's \"Stop here\" taken as a pause: the loop is Paused and the step is not Blocked as stopped by you"
   "LoopDriver|LoopDriverInvalidIsDone.cfg|violates:MessageStepNeedsAVerdict|an answer that is not a valid verdict counted as done"
   "LoopDriver|LoopDriverAskForever.cfg|violates:LoopSettles|a machine that asks for ever never settles a step"
   "ChildLifetime|ChildLifetime.cfg|pass|everything a run starts ends once its agent has, however its processes detach or are killed, short of its own keeper killed outright"

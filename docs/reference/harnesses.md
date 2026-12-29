@@ -978,6 +978,14 @@ everything from that and from its own checks, never from the text:
   sends a `resume` prompt for a step that was in the middle of its turns, and
   goes on at the next step otherwise. A host that restarts in a turn finds the
   turn interrupted and sends the same resume prompt.
+* `harness.loop.stop` is a person's "Stop here" (UNB-3). It marks the step whose
+  conversation turn is in flight; the host ends that turn, and when it has ended,
+  however it ended (what the model said or reported in it decides nothing), the
+  run rests in `Blocked` with the reason `stopped by you`. It is not a pause: no
+  resume goes on, and `redo`, `done` and `skip` decide as for any Blocked step.
+  A stop with no conversation turn in flight (a command runs, the run rests)
+  changes nothing. A turn that a loop prompt started cannot stop a step: the
+  `loop` tool refuses `stop` and `stop_step` there like `cancel` and `resolve`.
 
 **Who takes the turns.** The host gives the run a `ConversationTurns` (`HarnessRun::with_conversation_turns`);
 a run without one blocks at its first conversation step with the reason. In the SDK,
@@ -1018,7 +1026,7 @@ continuation of the run that rests, so no earlier attempt is lost:
 The commands `open`, `start` (with no revision, the plan the conversation
 holds), `fill` (an input before the start; a running run's variables are the
 model's), `rerun`, `close`, `save`, `library` and `resolve` (for a Blocked step: `redo`, `done`,
-`skip`) reach a host that lists the capability `conversation-loops`, over the
+`skip`) and `stop_step` (the running step, which then rests Blocked as "stopped by you") reach a host that lists the capability `conversation-loops`, over the
 remote-control wire and over ACP (`_sven/loop/command`). Each carries the state
 it was made against and is refused when that state has passed.
 

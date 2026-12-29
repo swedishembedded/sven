@@ -368,6 +368,9 @@ impl Machine for HarnessMachine {
             if name == sven_vocab::loop_calls::LOOP_PAUSE_SIGNAL && !state.is_terminal() {
                 return self.on_loop_pause(state, ctx);
             }
+            if name == sven_vocab::loop_calls::LOOP_STOP_SIGNAL && !state.is_terminal() {
+                return self.on_loop_stop(state, ctx);
+            }
         }
         let reaction = match state {
             HarnessState::Root => Reaction::Ignored,

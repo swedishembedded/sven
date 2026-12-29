@@ -91,6 +91,19 @@ impl HarnessSteering {
         )
     }
 
+    /// A person's "Stop here" (SL-SPEC-014 UNB-3): the step whose conversation
+    /// turn is in flight rests Blocked as "stopped by you" when that turn
+    /// ends. The caller ends the turn itself; this is the run's half. A stop
+    /// that finds no such turn changes nothing. `false`, and nothing was
+    /// handed over, when the run is not executing or its queue is full.
+    #[must_use]
+    pub fn stop_step(&self) -> bool {
+        self.signal(
+            sven_vocab::loop_calls::LOOP_STOP_SIGNAL,
+            serde_json::json!({}),
+        )
+    }
+
     /// Tells the run that its loop has a new revision (SL-SPEC-002 RUN-3):
     /// the task that runs is not cut short, and the run ends superseded at
     /// the next step between tasks, leaving its state

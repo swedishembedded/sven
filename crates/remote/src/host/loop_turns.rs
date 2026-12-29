@@ -25,6 +25,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use sven_bootstrap::ConversationTurns;
 use sven_vocab::loop_calls::{loop_prompt_notice, TurnEnd, PERSON_WROTE};
+use sven_vocab::loop_plan::MessageOrigin;
 use sven_vocab::{Notice, TurnRequest};
 use tokio::sync::{mpsc, oneshot};
 
@@ -42,6 +43,8 @@ pub(super) struct LoopTurnRequest {
 /// The turn the session is taking for the loop, until its end.
 pub(super) struct InFlight {
     reply: oneshot::Sender<Result<TurnEnd, String>>,
+    /// The step the prompt of this turn names (the task, as the plan does).
+    step: String,
     /// The model's words since its last tool call.
     text: String,
     acted: bool,
@@ -107,6 +110,10 @@ impl SessionActor {
     /// told when it ends, after the person's queued messages.
     pub(super) async fn loop_turn_requested(&mut self, request: LoopTurnRequest) {
         let LoopTurnRequest { notice, reply } = request;
+        let step = match &notice.origin {
+            Some(MessageOrigin::Loop { step, .. }) => step.clone(),
+            _ => String::new(),
+        };
         if self.loop_turn.is_some() || self.loop_turn_next.is_some() {
             let _ = reply.send(Err(
                 "the loop asked for a turn while one was in flight".into()
@@ -115,12 +122,18 @@ impl SessionActor {
         }
         self.loop_turn_next = Some(InFlight {
             reply,
+            step,
             text: String::new(),
             acted: false,
             failure: None,
         });
         self.notice(notice, NoticeTurn::Now { answer_id: None })
             .await;
+    }
+
+    /// The step whose loop prompt the running turn answers, while one runs.
+    pub(super) fn loop_turn_step(&self) -> Option<&str> {
+        self.loop_turn.as_ref().map(|turn| turn.step.as_str())
     }
 
     /// Watches the session's events for the loop's turn: what the model said
@@ -149,7 +162,10 @@ impl SessionActor {
             return;
         };
         let calls = self.loops.desk.end_turn();
-        if stopped {
+        // A person's "Stop here" ends the turn too, but blocks the step
+        // instead of pausing the loop (UNB-3).
+        let step_stopped = self.loops.take_step_stop();
+        if stopped && !step_stopped {
             self.loops.pause_run();
         }
         let outcome = match turn.failure {

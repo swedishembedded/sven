@@ -38,7 +38,7 @@ pub const LOOPS_CAPABILITY: &str = "loops";
 
 /// What a host that holds a loop in the conversation adds (SL-SPEC-014
 /// PRO-2): it takes [`LoopAction::Open`], [`LoopAction::Fill`],
-/// [`LoopAction::Rerun`], [`LoopAction::KeepStale`], [`LoopAction::Close`], [`LoopAction::Save`],
+/// [`LoopAction::Rerun`], [`LoopAction::KeepStale`], [`LoopAction::StopStep`], [`LoopAction::Close`], [`LoopAction::Save`],
 /// [`LoopAction::Library`] and a [`LoopAction::Start`] with no revision. A host without it refuses them as unknown and records
 /// the refusal; a surface shows the plan read-only for it (PRO-3).
 pub const CONVERSATION_LOOPS_CAPABILITY: &str = "conversation-loops";
@@ -177,6 +177,12 @@ pub enum LoopAction {
     /// outcome's `result` is `{"kept_stale": "<step>"}`, which is what the
     /// journal records of it.
     KeepStale { step: String },
+    /// A person stops the running step from its row ("Stop here", UNB-3):
+    /// the turn in flight ends and the step rests Blocked with the reason
+    /// "stopped by you". Not a pause: the loop waits for a person's decision
+    /// as for any Blocked step. Refused unless `step` is the one that runs
+    /// and is taking a turn of the conversation.
+    StopStep { step: String },
     /// Remove the loop from the conversation. Refused while a run has not
     /// ended.
     Close,
@@ -265,6 +271,7 @@ impl LoopAction {
             Self::Fill { .. } => "loop.fill",
             Self::Rerun { .. } => "loop.rerun",
             Self::KeepStale { .. } => "loop.keep_stale",
+            Self::StopStep { .. } => "loop.stop_step",
             Self::Close => "loop.close",
             Self::Save { .. } => "loop.save",
             Self::Library { .. } => "loop.library",
@@ -281,6 +288,7 @@ impl LoopAction {
             | Self::Fill { .. }
             | Self::Rerun { .. }
             | Self::KeepStale { .. }
+            | Self::StopStep { .. }
             | Self::Close
             | Self::Save { .. }
             | Self::Library { .. } => CONVERSATION_LOOPS_CAPABILITY,
@@ -305,7 +313,7 @@ impl LoopAction {
             }
             Self::Library { .. } => &[],
             // Against the run, or the last one when it ended.
-            Self::Rerun { .. } => &["run"],
+            Self::Rerun { .. } | Self::StopStep { .. } => &["run"],
             Self::Pause | Self::Resume | Self::Cancel | Self::AnswerGate { .. } => &["run"],
             // A decision on an interrupted task names the step the run waits
             // at (and its item), so it never lands on another one; the attempt
@@ -542,6 +550,25 @@ mod tests {
         assert_eq!(keep.action.command(), "loop.keep_stale");
         assert_eq!(keep.action.needs(), ["revision_digest"]);
         assert_eq!(keep.action.capability(), CONVERSATION_LOOPS_CAPABILITY);
+    }
+
+    /// "Stop here" (UNB-3): the step named, against the run, and the
+    /// conversation-loops capability.
+    #[test]
+    fn stop_step_names_a_step_against_the_run_and_needs_the_capability() {
+        let stop = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"p1",
+            "against":{{"run":"run-1"}},"action":"stop_step","step":"build"}}"#
+        ));
+        assert_eq!(
+            stop.action,
+            LoopAction::StopStep {
+                step: "build".into()
+            }
+        );
+        assert_eq!(stop.action.command(), "loop.stop_step");
+        assert_eq!(stop.action.needs(), ["run"]);
+        assert_eq!(stop.action.capability(), CONVERSATION_LOOPS_CAPABILITY);
     }
 
     /// An action of a later release still parses, so the host can record it

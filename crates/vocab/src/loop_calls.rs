@@ -36,6 +36,15 @@ pub const LOOP_PAUSE_SIGNAL: &str = "harness.loop.pause";
 /// The internal signal that lets a paused run go on (PLY-8).
 pub const LOOP_RESUME_SIGNAL: &str = "harness.loop.resume";
 
+/// The internal signal of a person's "Stop here" (UNB-3): the step whose turn
+/// is in flight rests Blocked when that turn ends. The host ends the turn;
+/// the machine decides what the end means. Not a pause: the loop does not go
+/// on until the person decides.
+pub const LOOP_STOP_SIGNAL: &str = "harness.loop.stop";
+
+/// Why a step that a person stopped is Blocked (UNB-3).
+pub const STOPPED_BY_YOU: &str = "stopped by you";
+
 /// The most characters of one string of a verdict (the bound of a goal
 /// report's field).
 pub const MAX_VERDICT_CHARS: usize = 2_000;

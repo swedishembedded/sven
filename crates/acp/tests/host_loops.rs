@@ -463,6 +463,17 @@ async fn an_editor_holds_fills_starts_and_closes_the_conversations_loop_over_acp
         .unwrap();
     assert_eq!(library["outcome"], "accepted", "{library}");
     assert!(library["result"]["loops"].is_array(), "{library}");
+    // "Stop here" is an action of the same command: refused, with the state,
+    // when no run of the plan is running.
+    let stop = call(
+        "o3c",
+        json!({"run": "run-1"}),
+        json!({"action": "stop_step", "step": "ask"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stop["outcome"], "refused", "{stop}");
+    assert_eq!(stop["state"]["revision_digest"], held);
     let closed = call(
         "o4",
         json!({"revision_digest": held}),

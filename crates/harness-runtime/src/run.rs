@@ -338,6 +338,10 @@ pub struct HarnessRunState {
     /// A person paused the loop: it rests at its next boundary (PLY-6).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pausing: bool,
+    /// A person stopped the step whose turn is in flight: the step rests
+    /// Blocked when the turn ends (UNB-3).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopping: bool,
     /// How many times each task has started, by task and item: the attempt
     /// a loop prompt names.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

@@ -103,6 +103,8 @@ pub enum Action {
     Rerun,
     /// Leave a stale step as it is (RER-2).
     KeepStale,
+    /// Stop the running step: it rests Blocked as "stopped by you" (UNB-3).
+    StopStep,
     /// Give a field its value (FLD-7).
     Fill,
     /// Remove the loop from the conversation.

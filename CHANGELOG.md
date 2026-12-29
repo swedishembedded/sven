@@ -11,6 +11,15 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- **control**, **remote**, **acp**, **harness-runtime**, **interaction**, **machines**: a person can stop the step of a
+  conversation loop that runs ("Stop here"). A client of a host that says `conversation-loops` sends `stop_step {step}`
+  (against the run, one effect per request id, also over ACP `sven/loop/command`): the turn in flight ends and the step
+  rests Blocked with the reason "stopped by you", and Try again, Mark done and Skip decide as for any Blocked step. It
+  is not a pause. A stop is refused when the step is not taking a turn of the conversation. The loop pane's Running
+  and Repairing rows offer the new action `stop_step`; the engine takes the signal `harness.loop.stop`; a turn that a
+  loop prompt started is refused it (`stop`, `stop_step` of the `loop` tool). `formal/tla/LoopDriver.tla` models it
+  (`LoopDriverStopPauses.cfg` shows the counterexample of taking it for a pause).
+
 - **control**, **remote**, **acp**, **bootstrap**, **interaction**: a client of a host that says `conversation-loops` can
   leave a stale step as it is (`keep_stale {step}`): the host records it as the accepted command's `result`
   (`{"kept_stale": step}`) and the loop pane stops showing the stale mark until a step that step reads runs again.

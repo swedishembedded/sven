@@ -39,7 +39,11 @@
 \*       across a restart.
 \*   BlockedAtOnce -- the first `blocked` verdict makes the step Blocked, in
 \*       the same state, and a Blocked step leaves the loop Blocked (no
-\*       prompt follows: see NoPromptWhenNotDue).
+\*       prompt follows: see NoPromptWhenNotDue). A person's "Stop here" of
+\*       the running message step (UNB-3) does the same: the step is Blocked,
+\*       "stopped by you", and the loop rests there. It is not a pause. A
+\*       stop that finds no turn of a message step in flight changes
+\*       nothing, and the model's own call of it is refused by origin.
 \*   MessageStepNeedsAVerdict -- a message step without checks is Completed
 \*       only after a valid `done` verdict or a person's "mark done"; an
 \*       answer that is not valid changes no state of the step.
@@ -69,8 +73,10 @@
 \*   BoundedAsks -- TRUE: three answers with no valid verdict, or the end of
 \*       the step's turn budget, block the step. FALSE: the machine asks for
 \*       ever.
-\*   PersonStops -- TRUE: the person (and the model) can pause or cancel.
-\*       FALSE only for the liveness claim.
+\*   StopBlocks -- TRUE: a person's "Stop here" blocks the step. FALSE: it
+\*       pauses the loop, the step as it was.
+\*   PersonStops -- TRUE: the person (and the model) can pause, cancel or
+\*       stop a step. FALSE only for the liveness claim.
 \*
 \* Swedish Embedded AB implements solutions for agents that follow a plan
 \* with a check at each step while a person watches and steers, for its
@@ -81,7 +87,7 @@ EXTENDS Naturals, FiniteSets
 
 CONSTANTS ExclusiveTurns, PersonFirst, ReportChecked, RestartKeepsProgress,
           OrderChecked, OriginChecked, DedupDurable, ValidatedVerdict,
-          BoundedAsks, PersonStops,
+          BoundedAsks, PersonStops, StopBlocks,
           BlockedAfter,  \* the policy parameter, at least 1
           MaxReq,        \* request ids of the person's commands
           MaxMsgs,       \* messages of the person over a behaviour
@@ -93,7 +99,7 @@ Kind == [i \in Steps |-> IF i = 2 THEN "cmd" ELSE "msg"]
 Settled == {"Completed", "Skipped"}
 Reqs == 1..MaxReq
 Kinds == {"start", "pause", "resume", "cancel", "tryAgain", "markDone", "skip",
-          "rerun"}
+          "rerun", "stopStep"}
 RepairMax == 1
 AskMax == 3     \* a verdict turn and two asks again
 
@@ -170,8 +176,11 @@ Candidates ==
     THEN IF FirstOpen = 0 THEN {} ELSE {FirstOpen}
     ELSE {i \in Steps : st[i] \in {"Pending", "Running"}}
 
+RunningStep == IF FirstOpen # 0 /\ st[FirstOpen] = "Running" THEN FirstOpen ELSE 0
+
 AnyBlocked == \E i \in Steps : st[i] = "Blocked"
 BlockedStep == CHOOSE i \in Steps : st[i] = "Blocked"
+AnyBlockedNext == \E i \in Steps : st'[i] = "Blocked"
 
 \* The command's effect on the loop, as one relation for the person's
 \* commands (by request id) and for the model's calls of the same names.
@@ -180,6 +189,8 @@ Applicable(k) ==
       [] k = "pause"    -> loop = "Running"
       [] k = "resume"   -> loop = "Paused" /\ ~goalActive
       [] k = "cancel"   -> loop \in {"Running", "Paused", "Blocked"}
+      [] k = "stopStep" -> /\ loop = "Running" /\ "loop" \in flight
+                           /\ RunningStep # 0 /\ Kind[RunningStep] = "msg"
       [] k = "tryAgain" -> loop = "Blocked" /\ AnyBlocked
       [] k = "markDone" -> loop = "Blocked" /\ AnyBlocked
       [] k = "skip"     -> loop = "Blocked" /\ AnyBlocked
@@ -197,6 +208,12 @@ Effect(k) ==
                          /\ UNCHANGED <<st, how, retries, reruns>>
       [] k = "cancel" -> loop' = "Cancelled"
                          /\ UNCHANGED <<st, how, retries, reruns>>
+      [] k = "stopStep" ->
+            \* The turn in flight winds down; what it says decides nothing.
+            IF StopBlocks
+            THEN /\ st' = [st EXCEPT ![RunningStep] = "Blocked"]
+                 /\ loop' = "Blocked" /\ UNCHANGED <<how, retries, reruns>>
+            ELSE /\ loop' = "Paused" /\ UNCHANGED <<st, how, retries, reruns>>
       [] k = "tryAgain" ->
             /\ st' = [st EXCEPT ![BlockedStep] = "Pending"]
             /\ how' = [how EXCEPT ![BlockedStep] = "none"]
@@ -234,7 +251,7 @@ PersonMsg ==
 
 Send(r, k) ==
     /\ req[r] = "none"
-    /\ PersonStops \/ k \notin {"pause", "cancel"}
+    /\ PersonStops \/ k \notin {"pause", "cancel", "stopStep"}
     /\ req' = [req EXCEPT ![r] = k]
     /\ UNCHANGED <<loop, st, how, ph, fails, turns, bcount, repairs, reported,
                    flight, personWaits, goalActive, attempts, reruns, retries,
@@ -245,15 +262,19 @@ Deliver(r) ==
     /\ req[r] # "none" /\ delivered[r] < 2
     /\ delivered' = [delivered EXCEPT ![r] = @ + 1]
     /\ IF r \in seen
-       THEN UNCHANGED <<loop, st, how, retries, reruns, seen, effects>>
+       THEN UNCHANGED <<loop, st, how, retries, reruns, seen, effects, lateBlock>>
        ELSE /\ seen' = seen \cup {r}
             /\ IF Applicable(req[r])
                THEN /\ Effect(req[r])
                     /\ effects' = [effects EXCEPT ![r] = @ + 1]
-               ELSE UNCHANGED <<loop, st, how, retries, reruns, effects>>
+                    \* A stop that leaves its step anything but Blocked, or
+                    \* the loop anything but Blocked, blocked it late.
+                    /\ lateBlock' = (lateBlock \/ (req[r] = "stopStep"
+                                    /\ (loop' # "Blocked" \/ ~AnyBlockedNext)))
+               ELSE UNCHANGED <<loop, st, how, retries, reruns, effects, lateBlock>>
     /\ UNCHANGED <<ph, fails, turns, bcount, repairs, reported, flight,
                    personWaits, goalActive, attempts, req, restarts, msgs,
-                   badPrompt, badAuth, lateBlock, outOfOrder>>
+                   badPrompt, badAuth, outOfOrder>>
 
 \* The session's goal: refused while a loop drives the thread, and a loop
 \* does not start while a goal does.
@@ -424,7 +445,7 @@ ModelStartOrResume(o, k) ==
 
 ModelCancelOrUnblock(o, k) ==
     /\ o \in flight /\ o # "goal"
-    /\ k \in {"cancel", "tryAgain", "markDone", "skip"}
+    /\ k \in {"cancel", "tryAgain", "markDone", "skip", "stopStep"}
     /\ MayDecide(o) /\ Applicable(k) /\ Effect(k) /\ Called(o)
     /\ UNCHANGED <<ph, fails, turns, bcount, repairs, reported, flight,
                    personWaits, goalActive, attempts, req, delivered, seen,
@@ -438,8 +459,6 @@ ModelEditProtected(o) ==
                    flight, personWaits, goalActive, attempts, reruns, retries,
                    req, delivered, seen, effects, restarts, msgs, badPrompt,
                    lateBlock, outOfOrder>>
-
-RunningStep == IF FirstOpen # 0 /\ st[FirstOpen] = "Running" THEN FirstOpen ELSE 0
 
 \* `loop report` with `done` and its evidence.
 ModelReportDone(o) ==
@@ -497,7 +516,7 @@ Next ==
     \/ \E o \in {"person", "loop"} : ModelPause(o) \/ ModelEditProtected(o)
                                      \/ ModelReportDone(o)
     \/ \E o \in {"person", "loop"}, k \in {"start", "resume"} : ModelStartOrResume(o, k)
-    \/ \E o \in {"person", "loop"}, k \in {"cancel", "tryAgain", "markDone", "skip"} :
+    \/ \E o \in {"person", "loop"}, k \in {"cancel", "tryAgain", "markDone", "skip", "stopStep"} :
           ModelCancelOrUnblock(o, k)
     \/ ModelReportBlocked \/ ModelAnswersInvalid
 

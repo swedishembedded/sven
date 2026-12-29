@@ -307,6 +307,12 @@ impl LoopRun {
         self.steering.resolve(task, decision, by)
     }
 
+    /// A person's "Stop here": the step whose turn is in flight rests Blocked
+    /// when the turn ends.
+    pub(super) fn stop_step(&self) -> bool {
+        self.steering.stop_step()
+    }
+
     fn shared(&self) -> std::sync::MutexGuard<'_, Shared> {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }

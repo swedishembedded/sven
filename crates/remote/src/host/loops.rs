@@ -47,6 +47,7 @@ use crate::sessions::{KeptLoop, KeptRun};
 
 mod package;
 pub(super) mod revise;
+mod stop;
 mod wire;
 
 /// A conversation's loop on this host.
@@ -91,6 +92,9 @@ pub(super) struct LoopHost {
     /// How many revisions the journal holds an entry for, read from it when
     /// the first is filed.
     revision_count: Option<u64>,
+    /// A person's "Stop here" is ending the loop's turn in flight: that end
+    /// blocks the step and must not pause the loop (`stop.rs`).
+    stopping_step: bool,
 }
 
 /// A revision of a loop as the host holds it: its bundle and digest, the
@@ -167,6 +171,7 @@ impl LoopHost {
             turns_rx,
             wrote: Arc::default(),
             revision_count: None,
+            stopping_step: false,
             calls,
             calls_rx,
             prefills: None,
@@ -202,6 +207,12 @@ impl LoopHost {
 
     pub(super) fn revision(&self) -> Option<Arc<Revision>> {
         self.revisions.get(self.id)
+    }
+
+    /// Whether a person's "Stop here" was ending the turn that just ended,
+    /// and forgets it.
+    pub(super) fn take_step_stop(&mut self) -> bool {
+        std::mem::take(&mut self.stopping_step)
     }
 
     /// Pauses the run, when one is running (a person's stop of its turn).
@@ -602,6 +613,7 @@ impl SessionActor {
                 _ => Err("no run of this loop has to end".into()),
             },
             LoopAction::Edit { ops } => self.edit(ops, active, journal).await,
+            LoopAction::StopStep { step } => self.stop_step(&step, active).await,
             LoopAction::Resolve { task, decision, by } => match (&self.loops.run, active) {
                 (Some(run), Some(Status::Running))
                     if run.harness().plan().task_digests.contains_key(&task) =>

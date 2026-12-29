@@ -232,7 +232,8 @@
       },
       "actions": {
         "build": [
-          "steer"
+          "steer",
+          "stop_step"
         ]
       }
     }

@@ -39,10 +39,20 @@ pub const LOOP_REFUSAL: &str = "not applied: this turn was started by the loop's
                                 do this, so report what you need and the person decides";
 
 /// Actions of the `loop` tool that start, resume, cancel, close, unblock,
-/// run again or save a loop: the person's (SL-SPEC-014 11.4). `run` is the
-/// action of the tool that starts a saved loop.
+/// run again, stop a step or save a loop: the person's (SL-SPEC-014 11.4).
+/// `run` is the action of the tool that starts a saved loop.
 const LOOP_PERSON_ACTIONS: &[&str] = &[
-    "run", "start", "resume", "cancel", "close", "unblock", "resolve", "rerun", "save",
+    "run",
+    "start",
+    "resume",
+    "cancel",
+    "close",
+    "unblock",
+    "resolve",
+    "rerun",
+    "stop",
+    "stop_step",
+    "save",
 ];
 /// What `control` may be asked to do by the model itself: stop itself.
 const LOOP_CONTROL_OWN: &[&str] = &["pause"];
@@ -158,7 +168,7 @@ mod tests {
 
     /// Spec (SL-SPEC-014 11.4, AUT-1): a turn that a loop prompt started is
     /// refused the person-only tools, and every call of the `loop` tool that
-    /// starts, resumes, cancels, closes, unblocks, reruns or saves. It may
+    /// starts, resumes, cancels, closes, unblocks, reruns, stops a step or saves. It may
     /// read, edit unprotected steps, fill, report and pause.
     #[test]
     fn a_loop_turn_is_refused_what_only_a_person_may_do() {
@@ -182,6 +192,11 @@ mod tests {
             json!({"action": "control", "do": "resume"}),
             json!({"action": "control", "do": "rerun", "step": "a"}),
             json!({"action": "control", "do": "cancel"}),
+            // "Stop here" blocks the running step: the person's (UNB-3).
+            json!({"action": "stop", "step": "a"}),
+            json!({"action": "stop_step", "step": "a"}),
+            json!({"action": "control", "do": "stop", "step": "a"}),
+            json!({"action": "control", "do": "stop_step", "step": "a"}),
             // Fail closed: a control call that names nothing known.
             json!({"action": "control"}),
             json!({"action": "control", "do": "something-new"}),

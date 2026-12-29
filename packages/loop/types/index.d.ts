@@ -213,7 +213,7 @@ export interface Capabilities {
 export type Action =
   | "discuss" | "steer" | "change_goal" | "clear_goal" | "mark_goal_met" | "change_plan" | "pause" | "resume"
   | "approve" | "reject" | "block" | "answer" | "resolve_done" | "resolve_redo" | "resolve_skip" | "retry"
-  | "start" | "rerun" | "keep_stale" | "fill" | "close" | "save" | "save_new" | "cancel" | "fork" | "open";
+  | "start" | "rerun" | "keep_stale" | "stop_step" | "fill" | "close" | "save" | "save_new" | "cancel" | "fork" | "open";
 
 export interface Availability {
   action: Action;
