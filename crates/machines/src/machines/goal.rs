@@ -24,7 +24,7 @@
 //! 2. A goal without a check completes when the model reports it complete,
 //!    and is marked unverified.
 //! 3. A blocker the model reports ends the goal only once the same blocker
-//!    was reported on [`BLOCKED_AFTER`] consecutive turns: one report is
+//!    was reported on [`BLOCKED_AFTER`](sven_vocab::goal::BLOCKED_AFTER) consecutive turns: one report is
 //!    often a step the model gets past itself, and one turn without the
 //!    report starts the count again.
 //! 4. [`IDLE_AFTER`] consecutive turns with no action at all block the goal
