@@ -9,6 +9,7 @@ pub mod expansion;
 pub mod fuzzy;
 pub mod index;
 pub mod matches;
+pub mod pending;
 pub mod policy;
 pub mod refusal;
 pub mod registry;
@@ -18,6 +19,7 @@ pub use descriptor::{capability_label, ToolDescriptor};
 pub use expansion::Expansion;
 pub use index::FieldWeights;
 pub use matches::{present_matches, RELATED_NAMES};
+pub use pending::PendingTools;
 pub use policy::{NamePolicy, ToolPolicy};
 pub use registry::disclosure::{
     Disclosure, OfferedTools, ToolCatalog, ToolOffer, CORE_TOOLS, DISCOVERY_TOOL,

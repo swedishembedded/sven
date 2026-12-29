@@ -18,6 +18,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   toast. The project scan and the journal open run on blocking workers. The slash menu's commands of the servers'
   prompts are read again when a server's tools change.
 
+### Fixed
+
+- **bootstrap**: with tools disclosed on request, a call of a tool that the tool servers have not loaded yet waits for
+  them, as the discovery tool does, and then runs. A name that no server offers is refused as unknown, as before. A
+  built-in tool never waits.
+
 ### Added
 
 - **journal**, **interaction**, **remote**, **sdk**: a nested thread of a conversation is opened by a `thread_opened` entry

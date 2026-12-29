@@ -92,6 +92,9 @@ pub struct ToolRegistry {
     /// Calls whose arguments the model garbled beyond repair, with the reason
     /// each is not run; see [`ToolRegistry::refuse_unparsed`].
     refused: std::sync::Mutex<crate::refusal::Refused>,
+    /// Tool servers that had not answered when the session started; see
+    /// [`ToolRegistry::set_pending`].
+    pending: std::sync::OnceLock<Arc<dyn crate::PendingTools>>,
     /// Shared so the TUI can hold a clone for chat rendering without owning the registry.
     display_registry: Arc<RwLock<ToolDisplayRegistry>>,
     /// Optional permission requester wired up by the ACP server layer.
@@ -116,6 +119,7 @@ impl ToolRegistry {
             preloaded: Arc::default(),
             loaded: Arc::default(),
             refused: std::sync::Mutex::default(),
+            pending: std::sync::OnceLock::new(),
             display_registry: Arc::new(RwLock::new(ToolDisplayRegistry::new())),
             permission_requester: None,
             name_policy: crate::NamePolicy::default(),
@@ -184,6 +188,31 @@ impl ToolRegistry {
         }
         if let Ok(mut disp) = self.display_registry.write() {
             disp.register_arc(name, arc as Arc<dyn sven_tool_api::tool::ToolDisplay>);
+        }
+    }
+
+    /// Names the tools that join after the session started, so a call of a
+    /// name not registered yet waits for them ([`Self::settle_for`]). Set
+    /// once; a second call changes nothing.
+    pub fn set_pending(&self, pending: Arc<dyn crate::PendingTools>) {
+        let _ = self.pending.set(pending);
+    }
+
+    /// Waits, when the tool `name` is not registered and tools are still on
+    /// their way, until they joined. A registered name (a built-in tool
+    /// among them) never waits. The call is then looked up as usual: a name
+    /// that is still unknown is refused as before.
+    ///
+    /// # Errors
+    ///
+    /// The reason the pending tools cannot be had.
+    pub async fn settle_for(&self, name: &str) -> Result<(), String> {
+        if self.get(name).is_some() {
+            return Ok(());
+        }
+        match self.pending.get() {
+            Some(pending) => pending.settle().await,
+            None => Ok(()),
         }
     }
 

@@ -70,8 +70,12 @@ after they load. One line says that server tools are found with `search` or
 wait until the servers answered or the bound passed
 (`sven_bootstrap::mcp_settle::ServersSettled`); the waiter puts the servers'
 tools into the registry, so the answer is made from the tools at the time of
-the call. The system prompt names no tool: a tool, and what
-there is to load, reach the model only through the tool list.
+the call. A call of a tool name that the registry does not hold yet waits in
+the same way (`ToolRegistry::settle_for`, set by the builder through
+`PendingTools`); if the tool exists after the wait it runs, otherwise the call
+is refused as an unknown tool. A built-in tool never waits. The system prompt
+names no tool: a tool, and what there is to load, reach the model only through
+the tool list.
 
 ```
 Find and load tools missing from your tool list. search: ranked by a query.

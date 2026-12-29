@@ -100,3 +100,10 @@ impl ServersSettled {
         required
     }
 }
+
+#[async_trait::async_trait]
+impl sven_tool_registry::PendingTools for ServersSettled {
+    async fn settle(&self) -> Result<(), String> {
+        self.wait().await.map_err(|error| format!("{error:#}"))
+    }
+}

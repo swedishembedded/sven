@@ -300,6 +300,19 @@ impl EffectExecutor for ToolExecutor {
             return;
         }
 
+        // A name the registry does not hold yet may be a tool of a server
+        // that is still loading: wait for it, then go on as for any call. A
+        // name that is still unknown is refused by the registry as before.
+        if let Err(reason) = self.registry.settle_for(&name).await {
+            let _ = sink
+                .emit(Event::ToolFailed {
+                    call_id,
+                    error: reason,
+                })
+                .await;
+            return;
+        }
+
         // Second-line capability check (defence-in-depth).
         if !self.allowed_capabilities.is_empty() && !self.allowed_capabilities.contains(&capability)
         {
@@ -919,6 +932,107 @@ mod tests {
         };
         let kind = answer_kind(&mut exec, effect).await;
         assert_eq!(kind, "ToolSucceeded");
+        assert!(ran.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    // ── tools that are still loading (RSP-12) ────────────────────────────────
+
+    /// Tools that join the registry when the test lets them: `settle` says
+    /// it is waiting, waits for the release, and then registers the marker
+    /// tool (or nothing, for a server that has no such tool).
+    struct Joining {
+        registry: std::sync::Weak<ToolRegistry>,
+        ran: Arc<std::sync::atomic::AtomicBool>,
+        offers_marker: bool,
+        waiting: Arc<std::sync::atomic::AtomicBool>,
+        release: Arc<tokio::sync::Notify>,
+    }
+
+    #[async_trait::async_trait]
+    impl sven_tool_registry::PendingTools for Joining {
+        async fn settle(&self) -> Result<(), String> {
+            self.waiting
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            self.release.notified().await;
+            if let (Some(registry), true) = (self.registry.upgrade(), self.offers_marker) {
+                registry.replace_mcp_tools(vec![Arc::new(MarkerTool(Arc::clone(&self.ran)))]);
+            }
+            Ok(())
+        }
+    }
+
+    /// Calls `name` on an executor whose registry has `Joining` tools
+    /// pending, released once the call waits for them. Returns what the call
+    /// answered, whether the marker tool ran before the release, and whether
+    /// it ran at all.
+    async fn call_while_loading(name: &str, offers_marker: bool) -> (String, bool, bool) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let ran = Arc::new(AtomicBool::new(false));
+        let waiting = Arc::new(AtomicBool::new(false));
+        let release = Arc::new(tokio::sync::Notify::new());
+        let registry = Arc::new(ToolRegistry::new());
+        registry.set_pending(Arc::new(Joining {
+            registry: Arc::downgrade(&registry),
+            ran: Arc::clone(&ran),
+            offers_marker,
+            waiting: Arc::clone(&waiting),
+            release: Arc::clone(&release),
+        }));
+        let mut exec = ToolExecutor::unrestricted(registry);
+        let effect = Effect::CallTool {
+            call_id: ToolCallId::new(),
+            name: name.into(),
+            capability: ToolCapability::ReadFile,
+            args: serde_json::Value::Null,
+        };
+        let releasing = async {
+            while !waiting.load(Ordering::SeqCst) {
+                tokio::task::yield_now().await;
+            }
+            let ran_before = ran.load(Ordering::SeqCst);
+            release.notify_one();
+            (ran_before, true)
+        };
+        let (kind, (ran_before, waited)) = tokio::join!(answer_kind(&mut exec, effect), releasing);
+        (kind, ran_before, waited && ran.load(Ordering::SeqCst))
+    }
+
+    #[tokio::test]
+    async fn a_call_of_a_tool_that_is_still_loading_waits_for_it_and_runs() {
+        let (kind, ran_before_release, ran) = call_while_loading("marker", true).await;
+        assert_eq!(kind, "ToolSucceeded");
+        assert!(!ran_before_release, "the call waited for the servers");
+        assert!(ran);
+    }
+
+    #[tokio::test]
+    async fn a_call_of_a_name_no_loaded_server_offers_is_refused_after_the_wait() {
+        let (kind, _, ran) = call_while_loading("marker", false).await;
+        assert_eq!(kind, "ToolFailed");
+        assert!(!ran);
+    }
+
+    #[tokio::test]
+    async fn a_call_of_a_registered_tool_never_waits() {
+        struct NeverSettles;
+        #[async_trait::async_trait]
+        impl sven_tool_registry::PendingTools for NeverSettles {
+            async fn settle(&self) -> Result<(), String> {
+                panic!("a registered tool does not wait for the servers");
+            }
+        }
+        let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut registry = ToolRegistry::new();
+        registry.register(MarkerTool(Arc::clone(&ran)));
+        registry.set_pending(Arc::new(NeverSettles));
+        let mut exec = ToolExecutor::unrestricted(Arc::new(registry));
+        let effect = Effect::CallTool {
+            call_id: ToolCallId::new(),
+            name: "marker".into(),
+            capability: ToolCapability::ReadFile,
+            args: serde_json::Value::Null,
+        };
+        assert_eq!(answer_kind(&mut exec, effect).await, "ToolSucceeded");
         assert!(ran.load(std::sync::atomic::Ordering::SeqCst));
     }
 

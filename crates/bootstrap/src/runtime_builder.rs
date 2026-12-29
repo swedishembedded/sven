@@ -407,6 +407,8 @@ impl RuntimeBuilder {
         let tool_registry_for_handle = Arc::clone(&tool_registry);
         if let Some(settled) = &servers_settled {
             settled.bind(&tool_registry, &self.config.tools.preload);
+            tool_registry
+                .set_pending(Arc::clone(settled) as Arc<dyn sven_tool_registry::PendingTools>);
         }
 
         // `tool_event_rx` is forwarded onto the kernel's `ObservationSink` once
