@@ -73,6 +73,7 @@ mod questions;
 mod router;
 mod services;
 mod session_command;
+mod session_state;
 use session_command::SessionCommand;
 mod slash;
 mod steering;
@@ -844,28 +845,6 @@ impl SessionActor {
             self.release_held().await;
             self.tell_held_notices().await;
         }
-    }
-
-    async fn state(&mut self, state: SessionState) {
-        if state != SessionState::Running {
-            self.journal_due().await;
-        }
-        self.working = state == SessionState::Running;
-        // What is in flight is kept from a turn's start to its end.
-        if !self.closed {
-            if self.working {
-                self.context.sessions.note_turn(self.id);
-            } else {
-                self.context.sessions.note_settled(self.id);
-            }
-        }
-        self.activity.set_working(self.working);
-        self.note_jobs_running();
-        self.send(ControlEvent::SessionState {
-            session_id: self.id,
-            state,
-        })
-        .await;
     }
 }
 
