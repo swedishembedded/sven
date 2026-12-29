@@ -19,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sven_vocab::{OutputCut, SessionEvent};
 
 use crate::body::{Body, Content, ContextCause, Environment, Role};
-use crate::chat::thread_entries;
+use crate::chat::{shown_entries, thread_entries};
 use crate::entry::{Entry, Writer, WriterKind, MAIN_THREAD};
 use crate::fold::{EventFold, Folded};
 use crate::id::EntryId;
@@ -273,7 +273,8 @@ impl Journal {
 
     /// Forks the thread this handle writes to after its first `keep`
     /// conversation entries (the person's and the model's messages, tool
-    /// calls and tool results, as the thread reads them, its parent's
+    /// calls and tool results, as the thread shows them ([`shown_entries`]:
+    /// replaced versions and withdrawn entries left out, its parent's
     /// included), writes the `thread_forked` entry that opens the new thread,
     /// and moves this handle and every clone of it there. The new thread is
     /// named `t<n>`, `n` the number of that entry, so no two are alike.
@@ -287,7 +288,7 @@ impl Journal {
         let mut shared = self.lock();
         let parent = self.thread();
         let entries = shared.file.entries()?;
-        let conversational: Vec<&Entry> = thread_entries(&entries, &parent)
+        let conversational: Vec<&Entry> = shown_entries(&entries, &parent)
             .into_iter()
             .filter(|e| {
                 matches!(
@@ -749,6 +750,9 @@ fn close_segment(entries: &[Entry], thread: &str, body: &mut Body) {
         .unwrap_or(1);
     segment.get_or_insert(highest + 1);
     if refs.is_empty() {
+        // What the summary stands for is what the thread shows: a replaced
+        // version is no part of the conversation any more.
+        let read = shown_entries(entries, thread);
         let since = read
             .iter()
             .rposition(|e| is_compaction(&e.body))

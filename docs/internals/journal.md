@@ -172,15 +172,11 @@ and the kernel's transition trace are live stream only and are never entries
 - **An edited conversation.** `resubmit` (edit and resubmit, regenerate,
   branch from an earlier message) is given the conversation the next turn
   sees. When it does not continue the conversation so far, the controller
-  forks the journal's thread after the messages both share
-  (`Journal::fork`): a `thread_forked` entry opens thread `t<n>` (`n` its own
-  number), and the session's journal, every build's event stream included,
-  goes on there. Every clone of a `Journal` writes to the same thread, so a
-  fork moves them all. The parent thread is not changed. The first entry
-after the fork is a `version_started` that names the entry the new version
-replaces: the person's message that was edited (`edit`), or sent again as it
+  writes a `version_started` on the journal's current thread, and the turn
+  goes on there; the thread is not forked, so every view that folds it sees
+  the new version. The entry names the entry the new version replaces: the person's message that was edited (`edit`), or sent again as it
 was or whose answer was taken back (`regenerate`; for an answer, the first
-entry of that answer). The fork is made without it when the journal does not
+entry of that answer). Nothing is written when the journal does not
 hold what the history does. The terminal's removal of messages writes no
 `entries_withdrawn` yet: a surface that names the entries of the messages it
 removes writes them.
@@ -458,7 +454,12 @@ entry, and flags on that thread are never analysed.
 messages in order, each tool call with its result, each question with its
 answer, and where the history was compacted. A forked thread reads its parent
 up to the entry it was forked after, then its own entries; the parent is not
-changed by the fork.
+changed by the fork. `shown_entries(entries, thread)` is the entries `chat`
+reads: the thread's entries without the conversation entries a later
+`version_started` replaced (from its `from_entry` on) or an
+`entries_withdrawn` names, as the interaction model folds them. The ATIF
+trajectory of a conversation and `Journal::fork`'s count of entries to keep
+use it too; a reader of every entry (recall, the raw export) does not.
 
 What every surface draws (messages, runs, what waits for the person, the
 actions offered) is the interaction model's projection of the entries and the

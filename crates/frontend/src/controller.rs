@@ -356,7 +356,7 @@ impl SessionController {
         mode: Option<AgentMode>,
         model: Option<ModelConfig>,
     ) -> Result<(), SubmitError> {
-        self.journal_fork(&messages, &text).await;
+        self.journal_version(&messages, &text).await;
         let target = self.spec.with_changes(mode, model);
         if self.spec.needs_rebuild_for(&target) {
             self.rebuild_with(target, messages)
@@ -453,9 +453,9 @@ impl SessionController {
 
     /// Records that the surface edited the conversation: `messages` does not
     /// continue it (a message was edited, a reply is regenerated, the
-    /// conversation branches from an earlier point), so the journal's thread
-    /// forks and the new one says what it replaces ([`crate::resubmit`]).
-    async fn journal_fork(&self, messages: &[Message], text: &str) {
+    /// conversation branches from an earlier point), so the journal says on the
+    /// conversation's thread which entry the new version replaces ([`crate::resubmit`]).
+    async fn journal_version(&self, messages: &[Message], text: &str) {
         let Some(journal) = &self.options.journal else {
             return;
         };
@@ -948,7 +948,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_edited_conversation_goes_on_in_a_forked_thread_of_its_journal() {
+    async fn an_edited_conversation_goes_on_in_a_new_version_on_the_same_thread() {
         let (dir, options, mut rx) = journaled("hello");
         let spec = SessionSpec::for_mode(AgentMode::Agent, model("a"));
         let (mut session, _mcp) = SessionController::open(options, spec, vec![])
@@ -973,36 +973,33 @@ mod tests {
         turn(&mut rx).await;
 
         let entries = sven_journal::read(dir.path(), "c1").unwrap();
-        let fork = entries
-            .iter()
-            .find_map(|e| match &e.body {
-                sven_journal::Body::ThreadForked {
-                    thread,
-                    from_thread,
-                    ..
-                } => Some((thread.clone(), from_thread.clone())),
-                _ => None,
-            })
-            .expect("a fork");
-        assert_eq!(fork.1, sven_journal::MAIN_THREAD);
+        assert!(
+            !entries
+                .iter()
+                .any(|e| matches!(e.body, sven_journal::Body::ThreadForked { .. })),
+            "an edit does not fork the thread"
+        );
+        assert!(
+            entries.iter().any(|e| e.thread == sven_journal::MAIN_THREAD
+                && matches!(e.body, sven_journal::Body::VersionStarted { .. })),
+            "the version starts on the conversation's own thread"
+        );
         assert_eq!(
             journal_chat(dir.path(), sven_journal::MAIN_THREAD),
             [
                 "User: one",
                 "Assistant: hello",
-                "User: two",
-                "Assistant: hello"
-            ],
-            "the conversation before the edit is unchanged"
-        );
-        assert_eq!(
-            journal_chat(dir.path(), &fork.0),
-            [
-                "User: one",
-                "Assistant: hello",
                 "User: two, edited",
                 "Assistant: hello"
-            ]
+            ],
+            "the conversation shows the new version only"
+        );
+        let mut model = sven_interaction::Model::main(sven_interaction::Source::Record);
+        model.apply_entries(&entries);
+        assert_eq!(
+            model.snapshot().messages.len(),
+            4,
+            "every surface folding the thread sees the same conversation"
         );
     }
 

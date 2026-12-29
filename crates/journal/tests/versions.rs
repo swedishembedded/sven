@@ -189,3 +189,95 @@ fn the_kinds_are_read_back_and_a_later_kind_beside_them_is_still_skipped() {
     let raw = serde_json::json!({"kind": "version_started_v2", "from_entry": "x"});
     assert_eq!(serde_json::from_value::<Body>(raw).unwrap(), Body::Unknown);
 }
+
+/// The text of each message `shown_entries` shows on `thread`.
+fn shown_texts(root: &Path, thread: &str) -> Vec<String> {
+    let entries = read(root, CONVERSATION).unwrap();
+    sven_journal::shown_entries(&entries, thread)
+        .into_iter()
+        .filter_map(|e| match &e.body {
+            Body::Message {
+                content: sven_journal::Content::Inline { text },
+                ..
+            } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn say(journal: &Journal, role: Role, text: &str) {
+    journal.record(Body::message(role, text)).unwrap();
+}
+
+fn start(journal: &Journal, from: u64, cause: VersionCause) {
+    journal
+        .record(Body::VersionStarted {
+            from_entry: id(from),
+            cause,
+        })
+        .unwrap();
+}
+
+#[test]
+fn an_edit_shows_the_new_version_in_place_of_the_replaced_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    say(&journal, Role::User, "one");
+    say(&journal, Role::Assistant, "1");
+    say(&journal, Role::User, "two");
+    say(&journal, Role::Assistant, "2");
+    start(&journal, 3, VersionCause::Edit);
+    say(&journal, Role::User, "two, edited");
+    say(&journal, Role::Assistant, "2b");
+    assert_eq!(
+        shown_texts(dir.path(), "main"),
+        ["one", "1", "two, edited", "2b"]
+    );
+}
+
+#[test]
+fn a_regeneration_and_a_retry_replace_the_answer_and_keep_the_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    say(&journal, Role::User, "one");
+    say(&journal, Role::Assistant, "first try");
+    start(&journal, 2, VersionCause::Regenerate);
+    say(&journal, Role::Assistant, "second try");
+    start(&journal, 4, VersionCause::Retry);
+    say(&journal, Role::Assistant, "third try");
+    assert_eq!(shown_texts(dir.path(), "main"), ["one", "third try"]);
+}
+
+#[test]
+fn withdrawn_entries_are_left_out_and_the_rest_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    say(&journal, Role::User, "one");
+    say(&journal, Role::Assistant, "1");
+    say(&journal, Role::User, "two");
+    say(&journal, Role::Assistant, "2");
+    journal
+        .record(Body::EntriesWithdrawn {
+            from_entry: id(3),
+            to_entry: id(4),
+        })
+        .unwrap();
+    say(&journal, Role::User, "three");
+    assert_eq!(shown_texts(dir.path(), "main"), ["one", "1", "three"]);
+}
+
+#[test]
+fn a_branch_keeps_what_its_parent_showed_when_it_was_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = open(dir.path());
+    say(&journal, Role::User, "one");
+    say(&journal, Role::Assistant, "1");
+    start(&journal, 2, VersionCause::Regenerate);
+    say(&journal, Role::Assistant, "1b");
+    let branch = journal.fork(2).unwrap();
+    say(&journal, Role::User, "on the branch");
+    assert_eq!(
+        shown_texts(dir.path(), &branch),
+        ["one", "1b", "on the branch"]
+    );
+}

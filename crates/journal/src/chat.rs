@@ -86,13 +86,66 @@ fn read_thread<'a>(entries: &'a [Entry], thread: &str, depth: usize) -> Vec<&'a 
     read
 }
 
-/// The chat of `thread`.
+/// The entries `thread` shows: [`thread_entries`] without what a later
+/// `version_started` replaced (the entries from its `from_entry` on) and
+/// without the range an `entries_withdrawn` names (ADR 0013). It folds the
+/// two the way the interaction model does, in the order the thread reads, so
+/// an edit, a regeneration or a retry leaves exactly the new version, and
+/// the same entries are shown here as in every other view.
+///
+/// Only the entries of the conversation itself are taken out (messages, tool
+/// calls and results, questions, compactions, ends of turns); settings,
+/// notes and diagnostics stay, and so do the two entries that do the
+/// replacing. A reader that needs every entry (an audit, the raw file) uses
+/// [`thread_entries`] or the entries as read.
+#[must_use]
+pub fn shown_entries<'a>(entries: &'a [Entry], thread: &str) -> Vec<&'a Entry> {
+    let mut shown: Vec<&Entry> = Vec::new();
+    for entry in thread_entries(entries, thread) {
+        match &entry.body {
+            Body::VersionStarted { from_entry, .. }
+                if from_entry.conversation == entry.conversation =>
+            {
+                let from = from_entry.seq;
+                shown.retain(|e| e.seq < from || !is_conversational(&e.body));
+            }
+            Body::EntriesWithdrawn {
+                from_entry,
+                to_entry,
+            } if from_entry.conversation == entry.conversation
+                && to_entry.conversation == entry.conversation =>
+            {
+                let (from, to) = (from_entry.seq, to_entry.seq);
+                shown.retain(|e| !(from <= e.seq && e.seq <= to && is_conversational(&e.body)));
+            }
+            _ => {}
+        }
+        shown.push(entry);
+    }
+    shown
+}
+
+/// Whether the entry belongs to the conversation a version replaces.
+fn is_conversational(body: &Body) -> bool {
+    matches!(
+        body,
+        Body::Message { .. }
+            | Body::ToolCall { .. }
+            | Body::ToolResult { .. }
+            | Body::QuestionAsked { .. }
+            | Body::QuestionAnswered { .. }
+            | Body::ContextTransition { .. }
+            | Body::TurnEnded { .. }
+    )
+}
+
+/// The chat of `thread`, as [`shown_entries`] shows it.
 #[must_use]
 pub fn chat(entries: &[Entry], thread: &str) -> Vec<ChatItem> {
     let mut items = Vec::new();
     let mut calls: HashMap<&str, usize> = HashMap::new();
     let mut questions: HashMap<&str, usize> = HashMap::new();
-    for entry in thread_entries(entries, thread) {
+    for entry in shown_entries(entries, thread) {
         match &entry.body {
             Body::Message {
                 role,

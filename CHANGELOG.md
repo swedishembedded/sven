@@ -76,6 +76,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- **frontend**, **journal**: an edit, regenerate or retry in the terminal no longer forks the journal's thread. It
+  writes `version_started` on the conversation's thread and goes on there, so every other view of the conversation
+  (a server's reader, another terminal, an editor) shows the new version and what follows. `shown_entries` applies
+  `version_started` and `entries_withdrawn` for readers that rebuild a conversation; the chat, the ATIF trajectory and
+  the entries a fork keeps use it.
 - **remote**: a hosted session that opened without waiting for its tool servers has the move offer's tools offered in
   full once the servers answered and serve them. The system prompt is fixed at the build, so it still says nothing of
   the offer in that case; the tools are found with the discovery tool until then.

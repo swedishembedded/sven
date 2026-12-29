@@ -69,7 +69,7 @@ pub use body::{
     Environment, RecordCut, RepositoryUse, Role, RunConclusion, RunRecord, ThreadWhat,
     VersionCause, INLINE_LIMIT,
 };
-pub use chat::{chat, thread_entries, ChatItem, ToolOutcome};
+pub use chat::{chat, shown_entries, thread_entries, ChatItem, ToolOutcome};
 pub use due::DueResults;
 pub use entry::{Entry, Writer, WriterKind, MAIN_THREAD};
 pub use flags::{flag_for, SYSTEM_RUN_FAILURES};

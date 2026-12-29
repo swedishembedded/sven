@@ -38,7 +38,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sven_journal::{
-    thread_entries, Body, Content, ContextCause, DiagnosticKind, Entry, Kept, Role, WriterKind,
+    shown_entries, Body, Content, ContextCause, DiagnosticKind, Entry, Kept, Role, WriterKind,
     MAIN_THREAD,
 };
 use sven_model::manifest::tool_digest;
@@ -158,7 +158,7 @@ pub fn thread_trajectory(
 ) -> std::io::Result<Option<ThreadTrajectory>> {
     let of_runs = entries_of_runs(entries);
     let mut facts = Facts::default();
-    for entry in thread_entries(entries, thread) {
+    for entry in shown_entries(entries, thread) {
         if of_runs.contains(&entry.seq) {
             continue;
         }

@@ -129,6 +129,10 @@ loop step's goal (`goal_met` with a run and step) is the step's, not a card.
 
 ### Ids and times
 
+An edit, a regenerate or a retry from the terminal is a `version_started` on
+the conversation's own thread followed by the new messages, so this model
+shows the new version without any other thread being read.
+
 A message the record holds names its first journal entry: `entry` (the
 number) and `entry_id` (`<conversation>#<number>`, as `EntryId` spells it),
 the ids a surface gives to edit, regenerate or fork from the message. The

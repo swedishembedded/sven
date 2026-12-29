@@ -102,10 +102,16 @@ starts at, its cause and whether it is the chosen one; the chosen version is
 the latest. Choosing another version is a later step. An `entries_withdrawn`
 removes the messages in its range from the shown conversation.
 
-**Where sven writes them.** The terminal's edit and rerun already fork the
-journal's thread (`thread_forked`); the fork stays, and `version_started` is
-the first entry after it on the new thread, so a reader of the journal alone
-sees why it forked. A server that keeps conversations writes the kinds for the
+**Where sven writes them.** The terminal's edit, regenerate and retry write
+`version_started` on the conversation's own thread and go on there; the
+edited text is the next `message`. They do not fork the thread: the model
+folds the conversation's thread only, so a fork would leave every other view
+(a server's reader, another terminal, an editor) with the old version and none
+of what follows. `thread_forked` stays for real branches (a conversation
+forked into a new one, nested threads). A reader that shows or rebuilds a
+conversation applies the two kinds as the model does
+(`sven_journal::shown_entries`); one that needs every entry (an audit, the
+file itself) reads them all. A server that keeps conversations writes the kinds for the
 edits it decides, as a fact like any other it decides; a host that replaces
 its history on such an edit writes nothing, because it does not know the
 cause.
