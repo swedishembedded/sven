@@ -104,6 +104,9 @@ pub struct ToolExecutor {
     /// Append a note to the result of a call that repeats an earlier call of
     /// the run and gets the same result. See [`Self::with_repeat_notes`].
     repeat_notes: bool,
+    /// How many tool calls this executor was given: the next call's position,
+    /// which orders the tools a call loads (`Event::ToolsActivated::order`).
+    calls_given: u64,
 }
 
 impl ToolExecutor {
@@ -125,6 +128,7 @@ impl ToolExecutor {
             chunks: None,
             instructions: None,
             repeat_notes: true,
+            calls_given: 0,
         }
     }
 
@@ -228,6 +232,7 @@ impl ToolExecutor {
             chunks: None,
             instructions: None,
             repeat_notes: true,
+            calls_given: 0,
         }
     }
 }
@@ -285,6 +290,9 @@ impl EffectExecutor for ToolExecutor {
         else {
             return;
         };
+        // The kernel gives one reply's calls in the order of the calls.
+        self.calls_given += 1;
+        let order = self.calls_given;
 
         if self.no_tools {
             let _ = sink
@@ -360,6 +368,7 @@ impl EffectExecutor for ToolExecutor {
             let _ = sink
                 .emit(Event::ToolsActivated {
                     names: vec![name.clone()],
+                    order,
                 })
                 .await;
             unloaded::refusal(&self.registry, &name, &args, unreadable)
@@ -654,7 +663,12 @@ impl EffectExecutor for ToolExecutor {
                 // triggers already offers what the call loaded.
                 let activated = registry.activations(&tool_call);
                 if !activated.is_empty() {
-                    let _ = sink.emit(Event::ToolsActivated { names: activated }).await;
+                    let _ = sink
+                        .emit(Event::ToolsActivated {
+                            names: activated,
+                            order,
+                        })
+                        .await;
                 }
                 if let Some(instructions) = &instructions {
                     let touched = instructions.paths_of_call(&tool_call.args);

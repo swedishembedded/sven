@@ -11,6 +11,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- **executors**, **hsm**: the tools that the calls of one reply load (the discovery tool's `tools load`) are offered in
+  the order of the calls, not the order the calls finished, so the tool list and its cached prefix no longer depend on
+  scheduling. `Event::ToolsActivated` carries the call's position (`order`, default `0` for older recordings and
+  snapshots); tools offered in an earlier request never move, and a call that waits holds back no other call's result.
 - A session that starts without waiting for its tool servers (tools disclosed on request, as every hosted session) is
   told the guidance of each server that answers after its system prompt was built: once, on the newest message of the
   next request, and kept there in every later request, so the prompt's prefix stays as it was for the cache

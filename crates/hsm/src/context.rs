@@ -113,6 +113,13 @@ pub struct Context {
     /// machine emits (see [`Context::stamp_request`]).
     #[serde(default)]
     pub active_tools: Vec<String>,
+    /// For the tools of [`Context::active_tools`] that a numbered call loaded
+    /// since the last model request, the number of that call. Lets a call that
+    /// finishes late place its tools before those of a later call of the same
+    /// reply, never before a tool already offered
+    /// ([`Context::activate_tools_of_call`]).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    active_tool_orders: HashMap<String, u64>,
     /// Ids of the skills, subagents and knowledge documents whose activation
     /// condition has held, in the order they were activated.
     ///
@@ -245,6 +252,38 @@ impl Context {
         self.active_tools.len() - before
     }
 
+    /// [`Context::activate_tools`] for the tools call number `order` loaded
+    /// (`0`: no call, so after the tools already there).
+    ///
+    /// Calls of one reply finish in any order, so a numbered call's new tools
+    /// go before those that a later-numbered call loaded since the last model
+    /// request, which a call that finished first already added. Tools offered
+    /// in an earlier request never move: the provider's cached prefix of the
+    /// tool list stays valid.
+    pub fn activate_tools_of_call(&mut self, names: &[String], order: u64) -> usize {
+        if order == 0 {
+            return self.activate_tools(names);
+        }
+        let before = self.active_tools.len();
+        let mut at = self
+            .active_tools
+            .iter()
+            .position(|tool| {
+                self.active_tool_orders
+                    .get(tool)
+                    .is_some_and(|o| *o > order)
+            })
+            .unwrap_or(before);
+        for name in names {
+            if !self.active_tools.contains(name) {
+                self.active_tools.insert(at, name.clone());
+                self.active_tool_orders.insert(name.clone(), order);
+                at += 1;
+            }
+        }
+        self.active_tools.len() - before
+    }
+
     /// Adds `ids` to [`Context::active_instructions`], after the ones already
     /// there. An id already present keeps its place. Returns how many were
     /// new.
@@ -263,14 +302,17 @@ impl Context {
     /// ([`Context::active_tools`]), the active instructions
     /// ([`Context::active_instructions`]) and the label of the `state` the
     /// request was emitted in, so whoever executes the request does not reach
-    /// into the context. Any other effect is left as it is.
-    pub fn stamp_request(&self, effect: &mut Effect, state: &str) {
+    /// into the context. Any other effect is left as it is. The tools stamped
+    /// are now offered, so their order is fixed
+    /// ([`Context::activate_tools_of_call`]).
+    pub fn stamp_request(&mut self, effect: &mut Effect, state: &str) {
         let Effect::CallLlm { request } = effect else {
             return;
         };
         if !sven_vocab::TurnRequest::is_turn(request) {
             return;
         }
+        self.active_tool_orders.clear();
         if let Some(object) = request.as_object_mut() {
             object.insert(
                 sven_vocab::turn::ACTIVE_TOOLS_KEY.to_string(),

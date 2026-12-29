@@ -165,6 +165,14 @@ pub enum Event {
         /// The tools to add, in the order they were asked for. Names already
         /// loaded are ignored.
         names: Vec<String>,
+        /// The position of the call that asked for them among the tool calls
+        /// its executor was given, `0` when no call asked (a mention). Calls
+        /// of one reply finish in any order; the tools they load are offered
+        /// in the order of this number, after every tool offered in an
+        /// earlier request
+        /// ([`crate::Context::activate_tools_of_call`]).
+        #[serde(default)]
+        order: u64,
     },
 
     /// Skills, subagents or knowledge documents whose activation condition

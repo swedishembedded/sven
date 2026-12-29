@@ -175,6 +175,7 @@ async fn a_mention_appends_to_the_loaded_tools_and_a_later_load_follows_it() {
     // The model loads `task` afterwards: it goes after the mentioned tools.
     rt.post(Event::ToolsActivated {
         names: vec!["task".into()],
+        order: 0,
     })
     .await;
     ask(&rt, &seen, "and now?").await;

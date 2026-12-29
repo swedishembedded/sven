@@ -31,7 +31,7 @@ fixtures pin it.
 - Retire `SVEN_MOCK_RESPONSES` together with the CLI tests' harness that
   uses it (`model.mock_responses_file` is the setting).
 
-## Known race: tools a call activates follow the order the calls finished
+## Fixed race: tools a call activates followed the order the calls finished
 
 When a call succeeds and its tool activates others (`ToolRegistry::activations`,
 e.g. the discovery tool's `tools load`), `ToolExecutor` emits
@@ -41,7 +41,9 @@ therefore add their tools to `Context::active_tools` in the order they finished,
 not the order of the calls, so the offered tool list (and the cached prefix of the
 next request) depends on scheduling. Calls of tools the model had not loaded are
 not affected: their activation is emitted before the task starts, in call order.
-Being fixed (2026-12-29): the same set of tools stays activated (a refused,
-denied or waiting call activates nothing it does not today), only the order
-becomes the order of the calls, and a call that waits for approval does not hold
-back the others' results.
+Fixed (2026-12-29): `Event::ToolsActivated` carries the call's position among the
+calls its executor was given (`order`, default `0`); `Context::activate_tools_of_call`
+places a late call's tools before those a later call of the same reply added since
+the last model request (`stamp_request` forgets the numbers, so offered tools never
+move). Results are emitted as before; the set of activated tools is unchanged.
+Tests: `crates/executors/tests/it/activation_order.rs`, `crates/hsm/tests/it/active_tools.rs`.

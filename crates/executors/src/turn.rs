@@ -399,6 +399,7 @@ impl EffectExecutor for TurnExecutor {
             let _ = sink
                 .emit(Event::ToolsActivated {
                     names: planned.activate,
+                    order: 0,
                 })
                 .await;
         }

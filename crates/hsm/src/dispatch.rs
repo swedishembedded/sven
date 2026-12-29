@@ -260,8 +260,8 @@ impl<M: Machine> Hsm<M> {
         // Session state the kernel owns, applied before any machine sees the
         // event so a machine that reacts to it already reads the new value.
         match event {
-            Event::ToolsActivated { names } => {
-                ctx.activate_tools(names);
+            Event::ToolsActivated { names, order } => {
+                ctx.activate_tools_of_call(names, *order);
             }
             Event::InstructionsActivated { ids } => {
                 ctx.activate_instructions(ids);

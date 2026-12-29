@@ -193,6 +193,9 @@ a tool's private state:
 
 - `Hsm::dispatch` applies `Event::ToolsActivated` to the context ahead of the
   machine, so every machine has it with no code of its own.
+- The event carries the position of the call that asked (`order`), so the tools
+  the calls of one reply load are offered in the order of the calls whichever
+  finishes first; tools already offered in a request never move.
 - A **snapshot** holds the context, so a resumed agent is offered the same
   definitions in the same order. A **replay** of the recorded events rebuilds
   it.

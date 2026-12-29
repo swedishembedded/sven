@@ -13,6 +13,7 @@
 //! ends when the runtime has nothing left to do, never because a loaded host
 //! ran it slowly.
 
+mod activation_order;
 mod cache_gate;
 mod compact_on_demand;
 mod context_assembly;

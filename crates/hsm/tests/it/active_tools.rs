@@ -63,6 +63,14 @@ fn asker() -> Hsm<Asker> {
 fn activated(names: &[&str]) -> Event {
     Event::ToolsActivated {
         names: names.iter().map(|n| (*n).to_string()).collect(),
+        order: 0,
+    }
+}
+
+fn activated_by_call(order: u64, names: &[&str]) -> Event {
+    Event::ToolsActivated {
+        names: names.iter().map(|n| (*n).to_string()).collect(),
+        order,
     }
 }
 
@@ -140,4 +148,34 @@ fn replaying_the_recorded_events_rebuilds_the_set() {
     ];
     let (_, ctx) = replay(|| Asker(MachineId::new()), &events);
     assert_eq!(ctx.active_tools, ["memory", "system"]);
+}
+
+#[test]
+fn tools_of_calls_that_finish_out_of_order_are_offered_in_the_order_of_the_calls() {
+    let mut hsm = asker();
+    let mut ctx = Context::new();
+    hsm.init(&mut ctx);
+
+    hsm.dispatch(&activated(&["earlier"]), &mut ctx);
+    hsm.dispatch(&activated_by_call(3, &["third"]), &mut ctx);
+    hsm.dispatch(&activated_by_call(2, &["second", "third"]), &mut ctx);
+    hsm.dispatch(&activated_by_call(1, &["first"]), &mut ctx);
+
+    assert_eq!(ctx.active_tools, ["earlier", "first", "second", "third"]);
+}
+
+#[test]
+fn a_tool_offered_in_a_request_never_moves_for_a_later_call() {
+    let mut hsm = asker();
+    let mut ctx = Context::new();
+    hsm.init(&mut ctx);
+    hsm.dispatch(&activated_by_call(5, &["offered"]), &mut ctx);
+    let out = hsm.dispatch(&Event::user_message("go"), &mut ctx);
+    assert_eq!(stamped(&out.effects), ["offered"]);
+
+    // A call numbered lower than the one that loaded `offered`, finishing
+    // after the request: its tool is appended.
+    hsm.dispatch(&activated_by_call(4, &["late"]), &mut ctx);
+
+    assert_eq!(ctx.active_tools, ["offered", "late"]);
 }
