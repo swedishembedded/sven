@@ -146,6 +146,7 @@ impl Model {
                 let key = self.answer_key(answer);
                 self.end_answer(&key, stopped);
             }
+            SessionEvent::Error(text) => self.error_in_flight(answer, text),
             SessionEvent::ModelChanged(model) => self.snapshot.settings.model = Some(model.clone()),
             SessionEvent::ModeChanged(mode) => self.snapshot.settings.mode = Some(mode.to_string()),
             SessionEvent::TitleGenerated(title) => {

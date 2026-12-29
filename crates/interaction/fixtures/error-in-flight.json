@@ -1,0 +1,24 @@
+{
+  "description": "IM-10: an error the live stream reports while an answer is in flight shows at once, marked in flight; the journal's entry for it settles the mark and adds no second error.",
+  "source": "record",
+  "steps": [
+    {
+      "frames": [
+        { "answer_id": "a1", "event": { "Error": "the model timed out" } },
+        { "answer_id": "a1", "event": { "Error": "transient: rate limited" } }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": { "kind": "diagnostic_flag", "flag": "error", "detail": "the model timed out" }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "notes": ["error: the model timed out", "error (in flight): transient: rate limited"]
+  }
+}

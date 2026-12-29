@@ -23,4 +23,39 @@ impl Model {
             .parts
             .push(part);
     }
+
+    /// A live frame reported `text` as an error of `answer`: it shows at
+    /// once, marked live until the journal records it.
+    pub(super) fn error_in_flight(&mut self, answer: Option<&str>, text: &str) {
+        self.note(
+            answer,
+            Part::Error {
+                text: text.to_string(),
+                live: true,
+            },
+        );
+    }
+
+    /// The journal recorded `text` as an error of `answer`: it settles the
+    /// error a frame showed (the first live one with the same text), else it
+    /// is added.
+    pub(super) fn error_recorded(&mut self, answer: Option<&str>, text: &str) {
+        let key = self.answer_key(answer);
+        let live = self.find_message(&key, Role::Assistant).and_then(|m| {
+            m.parts.iter_mut().find_map(|p| match p {
+                Part::Error { text: t, live } if *live && t == text => Some(live),
+                _ => None,
+            })
+        });
+        match live {
+            Some(live) => *live = false,
+            None => self.note(
+                answer,
+                Part::Error {
+                    text: text.to_string(),
+                    live: false,
+                },
+            ),
+        }
+    }
 }

@@ -150,7 +150,8 @@ fn run(model: &mut Model, steps: &[Step]) {
 fn note(part: &sven_interaction::snapshot::Part) -> Option<String> {
     use sven_interaction::snapshot::Part;
     Some(match part {
-        Part::Error { text } => format!("error: {text}"),
+        Part::Error { text, live: true } => format!("error (in flight): {text}"),
+        Part::Error { text, .. } => format!("error: {text}"),
         Part::Compaction {
             tokens_before,
             tokens_after,

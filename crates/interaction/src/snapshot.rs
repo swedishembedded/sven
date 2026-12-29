@@ -166,8 +166,16 @@ pub enum Part {
     },
     /// One tool call.
     Tool(ToolCall),
-    /// A recoverable error the session reported.
-    Error { text: String },
+    /// A recoverable error the session reported. A text that begins with
+    /// `transient: ` is a failed model request that is asked again; the
+    /// surface decides whether to keep showing it once the model answers.
+    Error {
+        text: String,
+        /// Only a live frame has shown it so far; the journal's entry for
+        /// it replaces the mark. The error of an answer in flight.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        live: bool,
+    },
     /// The context was compacted: the tokens it held before and after, and
     /// the notes the conversation continues from, when there are any.
     Compaction {

@@ -228,7 +228,7 @@ fn shown(snapshot: &Snapshot, asked: &HashSet<String>) -> Vec<ShownMessage> {
                             }));
                         }
                     }
-                    Part::Error { text } => parts.push(json!({ "type": "error", "message": text })),
+                    Part::Error { text, .. } => parts.push(json!({ "type": "error", "message": text })),
                     _ => {}
                 }
             }

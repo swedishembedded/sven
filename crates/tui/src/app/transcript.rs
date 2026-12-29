@@ -61,7 +61,7 @@ pub(crate) fn segments_from_snapshot(snapshot: &Snapshot) -> Vec<ChatSegment> {
                                 )));
                             }
                         }
-                        Part::Error { text } => out.push(ChatSegment::Error(text.clone())),
+                        Part::Error { text, .. } => out.push(ChatSegment::Error(text.clone())),
                         Part::Compaction {
                             tokens_before,
                             tokens_after,

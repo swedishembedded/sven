@@ -88,6 +88,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - **interaction**: a message names the journal entry that recorded it (`Message.entry_id`, `<conversation>#<seq>`, and
   `Snapshot.conversation`), and a tool call carries `started_ms` and `duration_ms`, from its entries or from the new
   optional `Frame.at_ms` a host stamps on live frames. All additive; `packages/loop` types follow.
+- **interaction**: an error a live frame reports shows at once as an `error` part marked `live`, and the journal's entry
+  for it clears the mark without adding a second part.
 - **journal**, **interaction**, **remote**, **sdk**: a nested thread of a conversation is opened by a `thread_opened` entry
   (`what: agent | step`, `parent`, `opened_by`, and for a step `run`, `step`, `item`, `attempt`). A step with a context of
   its own (`agent`, `predict`, `delegate`) takes its turns on `step-<run>-<step>[-<item>]`; the interaction model lists

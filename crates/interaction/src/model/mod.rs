@@ -481,12 +481,7 @@ impl Model {
                 flag: sven_journal::DiagnosticKind::Error,
                 detail,
                 ..
-            } => self.note(
-                answer,
-                Part::Error {
-                    text: detail.clone(),
-                },
-            ),
+            } => self.error_recorded(answer, detail),
             Body::ContextTransition {
                 cause:
                     sven_journal::ContextCause::Compaction {

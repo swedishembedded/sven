@@ -88,7 +88,7 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
     }
     if (want.notes) {
       const note = (p) =>
-        p.type === "error" ? `error: ${p.text}`
+        p.type === "error" ? `error${p.live ? " (in flight)" : ""}: ${p.text}`
         : p.type === "compaction" ? `compaction: ${p.tokens_before} -> ${p.tokens_after}`
         : p.type === "todos" ? `todos: ${p.items.map((i) => `${i.content} (${i.status})`).join(", ")}`
         : p.type === "delegated" ? `delegated: ${p.to} ${p.task} ${p.status}`

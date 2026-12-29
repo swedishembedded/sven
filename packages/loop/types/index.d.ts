@@ -420,6 +420,13 @@ export interface ToolCallPart {
   step?: unknown;
 }
 
+/** The `error` part of a message; `live` while only a live frame has shown it. A text that begins `transient: ` is a request asked again. */
+export interface ErrorPart {
+  type: "error";
+  text: string;
+  live?: boolean;
+}
+
 /** The snapshot of one conversation; its full shape is sven's `Snapshot`. */
 export interface Snapshot {
   /** The conversation the entries applied belong to. */

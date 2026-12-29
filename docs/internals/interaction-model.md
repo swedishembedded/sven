@@ -104,7 +104,11 @@ transcript shows besides them: `error` (a recoverable error the session
 reported), `compaction` (tokens before and after, strategy, tool round, the
 notes the conversation continues from), `todos` (the agent's task list as it
 stood then) and `delegated` (work handed to another agent and how it ended).
-A note keeps its place: words that arrive later go after it. Errors and
+A note keeps its place: words that arrive later go after it. An `error` that
+only a live frame has shown is marked `live` (an error of an answer in
+flight); the journal's entry for it clears the mark and adds no second part. A
+text that begins with `transient: ` is a failed request that is asked again,
+and stays in the part for the surface to keep or drop. Errors and
 compactions come from the record as well as from live frames; the task list
 and delegated work only from live frames, since the record does not keep
 them. The terminal's transcript built from the model equals the one it
