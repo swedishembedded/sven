@@ -38,6 +38,7 @@ mod document_models;
 #[cfg(feature = "document")]
 pub mod document_worker;
 mod evidence_share;
+mod guided;
 pub mod inbox;
 mod instruction_wiring;
 pub mod kernel_bridge;

@@ -18,7 +18,7 @@ use sven_tools_agent::SkillTool;
 use sven_turn::server_instructions::SharedServerInstructions;
 use sven_vocab::AgentMode;
 
-use super::guided::{guided_tools, Served};
+use crate::guided::{guided_tools, Served};
 
 /// The discovery tool of a session whose tool definitions are deferred.
 pub(crate) struct DeferredDisclosure {
@@ -62,7 +62,7 @@ pub(crate) struct Completion<'a> {
 /// Registers MCP and caller-supplied tools, enables deferred disclosure and
 /// applies the `tools.disabled` / `tools.only` name policy last, so a disabled
 /// name is gone whoever registered it. A deferred session starts with the
-/// tools its servers' guidance names loaded ([`super::guided`]).
+/// tools its servers' guidance names loaded ([`crate::guided`]).
 pub(crate) fn complete(registry: &mut ToolRegistry, completion: Completion<'_>) {
     let compact = completion.profile == crate::RunProfile::Compact;
     let mcp_names: Vec<String> = completion

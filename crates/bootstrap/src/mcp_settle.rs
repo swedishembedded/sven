@@ -33,7 +33,7 @@ use sven_tool_registry::ToolRegistry;
 use sven_turn::server_instructions::SharedServerInstructions;
 use tokio::sync::watch;
 
-use crate::registry::{guided_tools, Served};
+use crate::guided::{guided_tools, Served};
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 

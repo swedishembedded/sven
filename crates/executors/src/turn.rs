@@ -96,6 +96,7 @@ mod models;
 mod outcomes;
 mod overflow;
 mod replies;
+mod request_notes;
 mod segments;
 
 pub use limits::CompactionConfig;
@@ -470,21 +471,7 @@ impl EffectExecutor for TurnExecutor {
             }
             None => (messages, None),
         };
-        // Last, on the copy that goes out: the stored thread never holds the
-        // notice; the requests carry every notice they ever sent, so each
-        // begins with the whole previous one.
-        if let Some(block) = &self.loop_block {
-            block.apply(&mut messages);
-        }
-        if let Some(guidance) = &mut self.late_guidance {
-            guidance.apply(&thread_id.to_string(), &mut messages);
-        }
-        if let Some(budget) = &self.time_budget {
-            self.time_notices
-                .entry(thread_id.to_string())
-                .or_default()
-                .apply(budget, &mut messages);
-        }
+        self.put_notes(&thread_id, &mut messages);
 
         let no_room = |prompt: usize, budget: usize| {
             format!(

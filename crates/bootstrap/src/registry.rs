@@ -54,9 +54,7 @@ mod completion;
 mod detached;
 mod documents;
 mod evidence;
-mod guided;
 pub(crate) use completion::{complete, Completion, DeferredDisclosure};
-pub(crate) use guided::{guided_tools, Served};
 pub use detached::{build_cli_tool_registry, detached_tool_registry};
 
 // ── Integration tool providers ────────────────────────────────────────────────
