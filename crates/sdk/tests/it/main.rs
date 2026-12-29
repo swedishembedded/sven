@@ -101,6 +101,7 @@ mod sampling_contract;
 mod search;
 mod seat;
 mod served_prompt;
+mod server_tool_calls;
 mod skill_proposals;
 mod skill_record;
 mod state_version;

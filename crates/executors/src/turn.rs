@@ -347,7 +347,10 @@ impl EffectExecutor for TurnExecutor {
             });
             obs.emit(UiEvent::ToolCallFinished {
                 call_id: call.call_id,
-                tool_name: call.tool_name,
+                tool_name: self
+                    .tools
+                    .offered_name(&call.tool_name)
+                    .unwrap_or(call.tool_name),
                 output: call.answer,
                 is_error: true,
                 images: Vec::new(),
@@ -600,12 +603,20 @@ impl EffectExecutor for TurnExecutor {
         // belongs to, so a run's record survives a lagging observation stream.
         let request_store = Arc::clone(&self.store);
         let request_thread = thread_id.clone();
+        let tools = Arc::clone(&self.tools);
         let forwarder = sven_rt::spawn(async move {
             let mut requests = sven_vocab::RequestFold::default();
             while let Some(mut ev) = rx.recv().await {
                 if let UiEvent::TextDelta(delta) = &ev {
                     if let Ok(mut buf) = partial_text_fwd.lock() {
                         buf.push_str(delta);
+                    }
+                }
+                // Observers are told of the tool that is called, as the gate
+                // is (see `conclude_turn`), not of a server's name for it.
+                if let UiEvent::ToolCallStarted(call) = &mut ev {
+                    if let Some(name) = tools.offered_name(&call.name) {
+                        call.name = name;
                     }
                 }
                 if let UiEvent::TokenUsage {

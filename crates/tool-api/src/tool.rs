@@ -59,6 +59,13 @@ pub trait Tool: sven_rt::MaybeSend + sven_rt::MaybeSync {
     fn is_mcp(&self) -> bool {
         false
     }
+    /// What the connected server this tool comes from calls it, which is the
+    /// name the server's own guidance uses. `None`, the default, for a tool
+    /// that comes from no server. A call by this name is a call of this tool
+    /// when no other server has one of the same name.
+    fn served_name(&self) -> Option<&str> {
+        None
+    }
     /// The kernel-level capability bucket this tool exercises: the widest
     /// effect any call of it can have (MCP tools: `NetworkAccess`).
     ///

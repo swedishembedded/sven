@@ -146,6 +146,30 @@ Under `--approval manual` the refused call is asked about first, as any call to
 that tool would be; the person approves a call that then fails. A model that
 only calls tools it was given definitions for never produces one.
 
+## A server's own name for its tool
+
+The tool `notes__search` of the server `connectors` is
+`connectors-notes__search` here. The server's guidance knows nothing of the
+prefix, so a model that follows it calls `notes__search`. When that name is no
+tool of the session and exactly one connected server has a tool it calls so
+(`Tool::served_name`; the end of a name is not enough), the turn executor
+proposes the call to the kernel as the real tool
+(`ToolRegistry::offered_name`). This happens before the gate, never after it:
+the capability, the permission policy, `tools.disabled` and `tools.only`, the
+approval a person gives, the audit, the journal and what an observer is told of
+the call are those of `connectors-notes__search`, and what a call by that name
+may not do, this one may not either. The conversation keeps the name the model
+wrote, and the result ends with the name the call ran under.
+
+- Two servers with a tool of that name: nothing runs, and the answer gives both
+  names.
+- A name in `tools.disabled` is never resolved: a server's tool does not stand
+  in for the one the operator took out.
+- A built-in tool has one name, so there is nothing to resolve.
+
+A call to a name that is no tool is answered about the name, even when its
+arguments cannot be read: better arguments would not help it.
+
 ## Where the loaded set lives
 
 `sven_hsm::Context::active_tools` is kernel state, not a machine's field and not

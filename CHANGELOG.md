@@ -250,6 +250,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - The loop package's message destinations are the running step and the discussion. `change_loop` and its label are gone from
   `MESSAGE_DESTINATIONS`, `MessageDestinationValue` and the `MessageDestination` component: a change of the plan is an
   edit, never a destination of a message.
+- A call by the name a connected server gives its own tool runs as that tool: `notes__search` as
+  `connectors-notes__search`, when no other server has a tool of that name (then both names are given and none runs). It
+  was refused with the right name, which cost a step for each call that a server's guidance led to. The gate, the
+  approval, the audit and every surface see the real tool, and the result says under which name it ran. A name in
+  `tools.disabled` is never resolved. `Tool::served_name` (new, with a default) is what a tool's server calls it.
+- A call to a name that is no tool is answered about the name, not about its arguments, when those cannot be read either.
 - A connected server's tool description reaches the model whole, where it was cut at 500 characters (half a sentence, and
   the server's own guidance on when to use the tool and how to read on lost). `tools` action=help shows it whole too; the
   one-line summary in the index of tools not loaded is unchanged. A server is not trusted, so one bound stays, at 10,000

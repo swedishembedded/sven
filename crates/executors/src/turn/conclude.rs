@@ -112,6 +112,17 @@ impl TurnExecutor {
             return;
         }
 
+        // A call by a connected server's own name for its tool is proposed as
+        // the tool it means, so the gate, the person asked and the audit judge
+        // and name the real one. The reply above keeps what the model wrote.
+        let tool_calls: Vec<sven_tool_api::ToolCall> = tool_calls
+            .into_iter()
+            .map(|call| match self.tools.offered_name(&call.name) {
+                Some(name) => sven_tool_api::ToolCall { name, ..call },
+                None => call,
+            })
+            .collect();
+
         // Annotate each tool call with its capability and register call_id → thread.
         // Uses the non-async helper to avoid holding any guard across an await.
         let proposed = register_calls(

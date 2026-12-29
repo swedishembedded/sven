@@ -161,6 +161,9 @@ impl Tool for McpTool {
     fn is_mcp(&self) -> bool {
         true
     }
+    fn served_name(&self) -> Option<&str> {
+        Some(&self.original_name)
+    }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::NetworkAccess
     }

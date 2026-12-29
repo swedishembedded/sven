@@ -101,8 +101,9 @@ impl ThreadStore {
     /// The kernel names a call by an id it minted, and only the registry
     /// knows the model's id for it; a machine's record of `proposed` calls
     /// outlives the session, so each is paired with the open call of the same
-    /// function and arguments. A call whose arguments could not be read was
-    /// proposed with none (`null`), and is paired with one that cannot be
+    /// function and arguments (the model may have written the name a connected
+    /// server gives the function). A call whose arguments could not be read
+    /// was proposed with none (`null`), and is paired with one that cannot be
     /// read. Two identical calls pair in either order, which is
     /// indistinguishable to everyone.
     #[must_use]
@@ -115,7 +116,7 @@ impl ThreadStore {
         let mut recovered = HashMap::new();
         for call in proposed {
             let found = open.iter().position(|(_, function)| {
-                function.name == call.name
+                names_tool(&function.name, &call.name)
                     && read_arguments(&function.arguments).unwrap_or_default() == call.args
             });
             if let Some(found) = found {
@@ -124,6 +125,13 @@ impl ThreadStore {
             }
         }
         recovered
+    }
+
+    /// The name the model wrote for the call it identified as `call_id` in
+    /// thread `id`, which can be a server's own name for the tool that ran.
+    #[must_use]
+    pub fn written_name(&self, id: &str, call_id: &str) -> Option<&str> {
+        Some(self.written_call(id, call_id)?.name.as_str())
     }
 
     /// The call the model identified as `call_id` in thread `id`, as it wrote
@@ -142,4 +150,22 @@ impl ThreadStore {
                 _ => None,
             })
     }
+}
+
+/// Whether `written`, a name in the conversation, can be what the proposed
+/// tool `tool` was called by: its name, or the part of it a connected server
+/// gave it. The server need not be connected to tell.
+fn names_tool(written: &str, tool: &str) -> bool {
+    let sayable: String = written
+        .chars()
+        .map(|c| match c {
+            '_' | '-' => c,
+            c if c.is_ascii_alphanumeric() => c,
+            _ => '_',
+        })
+        .collect();
+    written == tool
+        || tool
+            .strip_suffix(&sayable)
+            .is_some_and(|server| server.len() > 1 && server.ends_with('-'))
 }

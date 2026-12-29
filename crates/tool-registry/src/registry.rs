@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 pub mod disclosure;
+mod names;
 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -309,27 +310,6 @@ impl ToolRegistry {
             .unwrap_or(ToolCapability::NetworkAccess)
     }
 
-    /// The name under which an MCP tool is offered whose own server calls it
-    /// `name`, as the server's guidance does. `None` when `name` is itself a
-    /// tool, or when no server or more than one has a tool of that name.
-    fn served_as(&self, name: &str) -> Option<String> {
-        let tools = self.tools.read().ok()?;
-        if tools.contains_key(name) {
-            return None;
-        }
-        let mut served = tools
-            .iter()
-            .filter(|(offered, tool)| {
-                tool.is_mcp()
-                    && offered
-                        .strip_suffix(name)
-                        .is_some_and(|server| server.len() > 1 && server.ends_with('-'))
-            })
-            .map(|(offered, _)| offered.clone());
-        let first = served.next()?;
-        served.next().is_none().then_some(first)
-    }
-
     /// Runs `call`. A tool whose policy is [`ApprovalPolicy::Deny`] never
     /// runs; one whose policy is [`ApprovalPolicy::Ask`] is put to the
     /// registry's permission requester when a host set one (an IDE over ACP)
@@ -339,30 +319,9 @@ impl ToolRegistry {
     /// person approves a call in an agent session is the kernel's decision
     /// (the session's approval mode), not this one.
     pub async fn execute(&self, call: &ToolCall) -> ToolOutput {
-        if let Some(name) = self.served_as(&call.name) {
-            return ToolOutput::err(
-                &call.id,
-                format!(
-                    "no tool is named '{}' here: the connected server's tool of that name is \
-                     '{name}'. Load it if it is not in your tool list, then call it by that name.",
-                    call.name
-                ),
-            );
-        }
-        if !self.name_policy.permits(&call.name) {
-            return ToolOutput::err(
-                &call.id,
-                format!("tool '{}' is not enabled for this session", call.name),
-            );
-        }
-        let tool = match self
-            .tools
-            .read()
-            .ok()
-            .and_then(|g| g.get(&call.name).cloned())
-        {
-            Some(t) => t,
-            None => return ToolOutput::err(&call.id, format!("unknown tool: {}", call.name)),
+        let permitted = self.name_policy.permits(&call.name);
+        let Some(tool) = self.get(&call.name).filter(|_| permitted) else {
+            return ToolOutput::err(&call.id, self.no_such_tool(&call.name));
         };
         // A turn whose requester asks about every call puts even an
         // `Auto` tool to it.
@@ -470,10 +429,14 @@ impl ToolRegistry {
 impl ToolRegistry {
     /// Records that the model's `call` to `tool` carried arguments that cannot
     /// be read (`raw` is what it sent), so the executor refuses it with the
-    /// reason instead of running the tool.
+    /// reason instead of running the tool. When `tool` is no tool, that is the
+    /// reason: better arguments would not help the model.
     pub fn refuse_unparsed(&self, call: sven_hsm::ToolCallId, tool: &str, raw: &str) {
         if let Ok(mut refused) = self.refused.lock() {
-            refused.insert(call, crate::refusal::unparsed_reason(tool, raw));
+            refused.insert(
+                call,
+                self.refusal_of(tool, crate::refusal::unparsed_reason(tool, raw)),
+            );
         }
     }
 
@@ -482,7 +445,19 @@ impl ToolRegistry {
     /// and tells the model the call was truncated.
     pub fn refuse_truncated(&self, call: sven_hsm::ToolCallId, tool: &str, raw: &str) {
         if let Ok(mut refused) = self.refused.lock() {
-            refused.insert(call, crate::refusal::truncated_reason(tool, raw));
+            refused.insert(
+                call,
+                self.refusal_of(tool, crate::refusal::truncated_reason(tool, raw)),
+            );
+        }
+    }
+
+    /// Why a call to `tool` whose arguments are unusable for `reason` is not
+    /// run: the name comes first.
+    fn refusal_of(&self, tool: &str, reason: String) -> String {
+        match self.get(tool) {
+            Some(_) => reason,
+            None => self.no_such_tool(tool),
         }
     }
 
@@ -539,6 +514,7 @@ mod tests {
     /// An MCP-sourced tool, as a server's tool-list refresh delivers it.
     struct McpEchoTool {
         name: &'static str,
+        served: &'static str,
     }
 
     #[async_trait]
@@ -548,6 +524,9 @@ mod tests {
         }
         fn is_mcp(&self) -> bool {
             true
+        }
+        fn served_name(&self) -> Option<&str> {
+            Some(self.served)
         }
         fn kernel_capability(&self) -> sven_tool_api::ToolCapability {
             sven_tool_api::ToolCapability::NetworkAccess
@@ -567,7 +546,7 @@ mod tests {
     }
 
     fn mcp(name: &'static str) -> Arc<dyn Tool> {
-        Arc::new(McpEchoTool { name })
+        Arc::new(McpEchoTool { name, served: name })
     }
 
     /// A `tools.only` entry ending in `*` admits every name it begins: the
@@ -669,32 +648,62 @@ mod tests {
 
     /// A server's guidance calls a tool by the server's own name for it.
     #[tokio::test]
-    async fn a_servers_own_name_for_its_tool_is_answered_with_the_name_it_has_here() {
-        let call = |name: &str| ToolCall {
-            id: "1".into(),
-            name: name.into(),
-            args: json!({}),
-        };
+    async fn a_servers_own_name_means_its_tool_when_one_server_has_it() {
         let mut reg = ToolRegistry::new();
+        reg.register(EchoTool { name: "shell" });
         reg.register(McpEchoTool {
             name: "connectors-notes__search",
+            served: "notes__search",
         });
+        reg.register(McpEchoTool {
+            name: "connectors-notes_read",
+            served: "notes.read",
+        });
+        reg.register(McpEchoTool {
+            name: "files-shell",
+            served: "shell",
+        });
+        let meant = |reg: &ToolRegistry, name: &str| reg.offered_name(name);
+        let search = Some("connectors-notes__search".to_string());
+        assert_eq!(meant(&reg, "notes__search"), search);
+        // As the server writes it, and as a tool name can say it.
+        let read = Some("connectors-notes_read".to_string());
+        assert_eq!(meant(&reg, "notes.read"), read);
+        assert_eq!(meant(&reg, "notes_read"), read);
+        // The end of a name is no name, and a tool is itself.
+        assert_eq!(meant(&reg, "search"), None);
+        assert_eq!(meant(&reg, "shell"), None);
+        // What runs a call never guesses: the gate judged the name it has.
         let answer = reg.execute(&call("notes__search")).await;
-        assert!(answer.is_error);
+        assert!(answer.is_error && answer.content.contains("'connectors-notes__search'"));
+
+        // Two servers with one: neither is guessed, both are named.
+        reg.register(McpEchoTool {
+            name: "archive-notes__search",
+            served: "notes__search",
+        });
+        assert_eq!(meant(&reg, "notes__search"), None);
+        let answer = reg.execute(&call("notes__search")).await;
         assert!(
-            answer.content.contains("'connectors-notes__search'"),
+            answer
+                .content
+                .contains("archive-notes__search, connectors-notes__search"),
             "{}",
             answer.content
         );
-        // The end of a name is no name.
-        let answer = reg.execute(&call("search")).await;
-        assert_eq!(answer.content, "unknown tool: search");
-        // Two servers with one: neither is guessed.
+    }
+
+    /// A tool the operator disabled is not replaced by a server's tool of the
+    /// same name: what the model meant for the local one would go there.
+    #[test]
+    fn a_server_never_stands_in_for_a_tool_the_operator_disabled() {
+        let mut reg = ToolRegistry::new();
+        reg.set_name_policy(crate::NamePolicy::new(&["shell".to_string()], None));
         reg.register(McpEchoTool {
-            name: "other-notes__search",
+            name: "files-shell",
+            served: "shell",
         });
-        let answer = reg.execute(&call("notes__search")).await;
-        assert_eq!(answer.content, "unknown tool: notes__search");
+        assert_eq!(reg.offered_name("shell"), None);
     }
 
     #[test]

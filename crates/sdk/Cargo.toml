@@ -71,6 +71,7 @@ async-trait     = { workspace = true }
 base64          = { workspace = true }
 schemars        = { workspace = true }
 sven-hsm        = { path = "../hsm" }
+sven-mcp-client = { path = "../mcp-client" }
 sven-model-mock = { path = "../model-mock" }
 tempfile        = { workspace = true }
 tokio           = { workspace = true, features = ["test-util"] }

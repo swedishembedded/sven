@@ -265,11 +265,18 @@ impl NamePolicy {
     /// it (`connectors-*`: one MCP server's tools).
     #[must_use]
     pub fn permits(&self, name: &str) -> bool {
-        !self.disabled.contains(name)
+        !self.disables(name)
             && self
                 .only
                 .as_ref()
                 .is_none_or(|only| only.iter().any(|entry| Self::entry_admits(entry, name)))
+    }
+
+    /// Whether the operator took the tool `name` out by name
+    /// (`tools.disabled`), rather than by not naming it in `tools.only`.
+    #[must_use]
+    pub fn disables(&self, name: &str) -> bool {
+        self.disabled.contains(name)
     }
 
     /// Whether the `tools.only` `entry` admits the tool `name`: the name

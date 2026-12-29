@@ -165,6 +165,9 @@ impl Tool for CompactTool {
     fn is_mcp(&self) -> bool {
         self.inner.is_mcp()
     }
+    fn served_name(&self) -> Option<&str> {
+        self.inner.served_name()
+    }
     fn kernel_capability(&self) -> ToolCapability {
         self.inner.kernel_capability()
     }

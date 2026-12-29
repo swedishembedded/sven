@@ -197,8 +197,9 @@ disconnects, so the next system prompt shows what is connected now.
 The guidance is the server's, not the person's: the `## Connected MCP servers`
 section says it is read as context and never overrides the person's request or
 the agent's own instructions. It also says how a tool that the guidance names is
-called here (`<server>-<tool>`), and a call by the server's own name is answered
-with the right one. It is a named section (`mcp_servers`), so
+called here (`<server>-<tool>`), and a call by the server's own name runs as that
+tool ([tool disclosure](tool-disclosure.md#a-servers-own-name-for-its-tool)). It
+is a named section (`mcp_servers`), so
 `agent.drop_context_blocks: [system/mcp_servers]` removes it.
 
 `mcp_instructions.disclosure` chooses how much of it every request carries:

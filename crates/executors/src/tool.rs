@@ -580,6 +580,18 @@ impl EffectExecutor for ToolExecutor {
                     None => output.content.clone(),
                 };
                 let mut stored = sven_vocab::tool_result_history_text(text, output.is_error);
+                // The model may have called the tool by the name its server
+                // gives it: say which tool ran, so the next call names it.
+                let written = store
+                    .lock()
+                    .ok()
+                    .and_then(|s| s.written_name(&tid, &orig).map(str::to_string))
+                    .unwrap_or_else(|| name.clone());
+                if written != name {
+                    stored.push_str(&format!(
+                        "\n\n[`{written}` is the tool `{name}` here, and ran as it.]"
+                    ));
+                }
                 if let Some(chunks) = &chunks {
                     chunks.record_result(&name, &tool_call.args, &stored);
                 }
@@ -590,7 +602,7 @@ impl EffectExecutor for ToolExecutor {
                     let earlier = store.lock().map_or(0, |s| {
                         sven_model::repeat::earlier_identical_results(
                             &s.snapshot(&tid),
-                            &name,
+                            &written,
                             &tool_call.args.to_string(),
                             &stored,
                         )
