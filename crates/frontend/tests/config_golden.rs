@@ -11,10 +11,8 @@
 //! warning the load logged. A change to how a file is read, defaulted,
 //! expanded or reported shows up here as a diff against that record.
 //!
-//! `--bless` as a command-line argument (`make generate/config/golden`)
-//! rewrites the records; review the diff before keeping it. This is a
-//! `harness = false` binary so that switch is a real flag; the libtest
-//! arguments `cargo test` forwards are ignored.
+//! `make generate/config/golden` rewrites the records (the ignored test
+//! `write_the_golden_records`); review the diff before keeping it.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -84,10 +82,14 @@ fn fixtures() -> Vec<PathBuf> {
     files
 }
 
+/// The process environment, which each test of this binary sets for the
+/// whole of its run: held while it runs, so two never share it (the runner
+/// starts each test in a process of its own; `cargo test` may not).
+static ENVIRONMENT: Mutex<()> = Mutex::new(());
+
 /// Only the fixture is read: no user, system or project configuration, no
 /// model detected from a running server or a stored key, and the variables the fixtures
-/// expand set to known values. One test in this binary, so the process
-/// environment it sets is its own.
+/// expand set to known values. Called with [`ENVIRONMENT`] held.
 fn isolate_environment(home: &Path) {
     std::env::set_var("HOME", home);
     std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
@@ -101,24 +103,38 @@ fn isolate_environment(home: &Path) {
     std::env::set_var("SVEN_GOLDEN_MODEL", "openrouter/auto");
 }
 
-fn main() {
-    let bless = std::env::args().skip(1).any(|arg| arg == "--bless");
-    every_config_fixture_loads_as_recorded(bless);
-}
-
-fn every_config_fixture_loads_as_recorded(bless: bool) {
+/// Every fixture with the configuration it loads as, in an isolated
+/// environment.
+fn load_every_fixture() -> Vec<(PathBuf, Value)> {
+    let _environment = ENVIRONMENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let home = tempfile::tempdir().expect("a temporary home");
     isolate_environment(home.path());
+    fixtures()
+        .into_iter()
+        .map(|fixture| {
+            let loaded = load_fixture(&fixture);
+            (fixture, loaded)
+        })
+        .collect()
+}
 
+#[test]
+#[ignore = "writes the golden records (make generate/config/golden)"]
+fn write_the_golden_records() {
+    for (fixture, loaded) in load_every_fixture() {
+        let text = serde_json::to_string_pretty(&loaded).expect("json") + "\n";
+        std::fs::write(fixture.with_extension("golden.json"), text)
+            .expect("write the golden record");
+    }
+}
+
+#[test]
+fn every_config_fixture_loads_as_recorded() {
     let mut mismatched = Vec::new();
-    for fixture in fixtures() {
-        let loaded = load_fixture(&fixture);
+    for (fixture, loaded) in load_every_fixture() {
         let golden = fixture.with_extension("golden.json");
-        if bless {
-            let text = serde_json::to_string_pretty(&loaded).expect("json") + "\n";
-            std::fs::write(&golden, text).expect("write the golden record");
-            continue;
-        }
         let recorded: Value = serde_json::from_str(
             &std::fs::read_to_string(&golden)
                 .unwrap_or_else(|e| panic!("{}: {e}", golden.display())),

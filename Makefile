@@ -1021,7 +1021,7 @@ generate/config:
 ## generate/config/golden - rewrite the golden records of the configuration fixtures (review the diff)
 ##   The frontend's config_golden test (test/crate/sven-frontend) only checks them.
 generate/config/golden:
-	$(CARGO) test $(LOCKED) --jobs $(HARNESS_JOBS) -p sven-frontend --test config_golden -- --bless
+	$(CARGO) test $(LOCKED) --jobs $(HARNESS_JOBS) -p sven-frontend --test config_golden -- --ignored --exact write_the_golden_records
 
 ## generate/docs - lists the documentation generators; rewrites nothing
 generate/docs:

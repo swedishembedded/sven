@@ -60,8 +60,3 @@ tempfile = { workspace = true }
 sven-model-mock = { path = "../model-mock" }
 sven-test-support = { path = "../test-support" }
 futures = { workspace = true }
-
-# A plain binary, so `--bless` is a real command-line flag (see the file).
-[[test]]
-name    = "config_golden"
-harness = false
