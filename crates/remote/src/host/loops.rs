@@ -688,6 +688,11 @@ impl SessionActor {
                     _ => Err("the step execution is not taking goal controls now".into()),
                 }
             }
+            // These answer with data and are carried out by `run_command`
+            // before it reaches here.
+            LoopAction::Save { .. } | LoopAction::KeepStale { .. } | LoopAction::Library { .. } => {
+                Err("this loop action answers with data and is carried out elsewhere".into())
+            }
             LoopAction::Unknown => Err("this host does not know that loop action".into()),
         }
     }
