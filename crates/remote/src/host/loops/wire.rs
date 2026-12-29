@@ -180,9 +180,27 @@ pub(in crate::host) trait Wiring: Revising {
                     (run.harness().clone(), run.earlier_runs().to_vec()),
                     run.last_checkpoint(),
                 );
-                if left.is_none() {
+                let Some(left_state) = left.as_ref() else {
                     return Err("the run kept no state to continue from".into());
+                };
+                // The continuation is built (and discarded) before the paused
+                // run is cancelled: when it cannot be built, the run stays as
+                // it was and the person is told why.
+                let revision = self
+                    .loops()
+                    .revision()
+                    .ok_or("this conversation holds no loop")?;
+                if self.loops().keeper.is_none() {
+                    return Err("this conversation keeps no loop run to continue".into());
                 }
+                self.harness_of(&revision)
+                    .and_then(|harness| {
+                        harness
+                            .continuation_redoing(&previous.0, left_state, &previous.1, &redo)
+                            .map(drop)
+                            .map_err(Into::into)
+                    })
+                    .map_err(|e| format!("the step cannot be run again: {e:#}"))?;
                 if run.status() == Status::Paused {
                     run.cancel().await;
                 }
@@ -213,10 +231,12 @@ pub(in crate::host) trait Wiring: Revising {
             .held_plan()
             .await
             .ok_or("this conversation holds no plan to save")?;
+        // A template is checked against the values the conversation holds; if
+        // they cannot be read the check cannot run, and nothing is saved.
         let fills = if request.template {
-            self.snapshot_of(sven_interaction::fill_values)
+            self.snapshot_of(sven_interaction::template_fills)
                 .await
-                .unwrap_or_default()
+                .ok_or("the values the plan holds could not be read, so the template cannot be checked against them; nothing was saved")??
         } else {
             BTreeMap::new()
         };
@@ -276,19 +296,23 @@ pub(in crate::host) trait Wiring: Revising {
         Some(held)
     }
 
-    /// `read` of the conversation's record as the interaction model folds it.
+    /// `read` of the conversation's record as the interaction model folds it;
+    /// `None` when the record cannot be read (never an empty record in its
+    /// place).
     async fn snapshot_of<T: Send + 'static>(
         &mut self,
         read: impl for<'a> FnOnce(&'a sven_interaction::Snapshot) -> T + Send + 'static,
     ) -> Option<T> {
         let journal = self.journal().await?;
         tokio::task::spawn_blocking(move || {
+            let entries = journal.entries().ok()?;
             let mut model = Model::main(Source::Record);
-            model.apply_entries(&journal.entries().unwrap_or_default());
-            read(model.snapshot())
+            model.apply_entries(&entries);
+            Some(read(model.snapshot()))
         })
         .await
         .ok()
+        .flatten()
     }
 }
 

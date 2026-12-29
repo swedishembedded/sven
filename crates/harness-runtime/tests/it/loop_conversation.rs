@@ -675,6 +675,45 @@ fn a_turn_that_fails_for_a_reason_outside_the_step_blocks_the_loop() {
         .contains("no credit"));
 }
 
+/// Spec VRD-3: the machine reads the turn's end itself. An end it cannot read
+/// blocks the step with the reason; it is never ignored, which would leave the
+/// run waiting for a turn that has already happened.
+#[test]
+fn a_turn_end_that_cannot_be_read_blocks_the_step_with_a_reason() {
+    let mut run = Run::begin();
+    let fx = run
+        .send(signal(LOOP_TURN_SIGNAL, json!({"text": 7})))
+        .effects
+        .clone();
+    assert!(fx.is_empty(), "{fx:?}");
+    assert_eq!(run.state, HarnessState::Blocked);
+    assert!(run.run_state()["blocked"]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("could not be read"));
+}
+
+/// Spec VRD-3: a report that is not a valid verdict when the machine reads it
+/// again (here a `continue`, which only a verdict turn has) is no report.
+#[test]
+fn a_report_that_is_not_a_valid_verdict_is_no_report() {
+    let mut run = Run::begin();
+    let invalid = LoopCall::Report {
+        verdict: Verdict {
+            status: AnswerStatus::Continue,
+            evidence: "more to do".into(),
+            obstacle: String::new(),
+            needs: Vec::new(),
+        },
+    };
+    run.send(ended("working", true, vec![invalid]));
+    assert_eq!(
+        run.only_ask(),
+        turn("confirm", "list", None),
+        "no valid call: the verdict turn follows"
+    );
+}
+
 #[test]
 fn a_restart_in_a_turn_resumes_with_a_resume_prompt_for_the_same_step() {
     let mut run = Run::begin();

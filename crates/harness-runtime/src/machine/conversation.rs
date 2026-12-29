@@ -423,9 +423,6 @@ impl HarnessMachine {
         ctx: &mut Context,
     ) -> Reaction<HarnessState> {
         let mut run = self.run_state(ctx);
-        let Some(end) = serde_json::from_value::<TurnEnd>(payload.clone()).ok() else {
-            return Reaction::Ignored;
-        };
         if state != HarnessState::WaitingForModel
             || run.awaiting != Some(Waiting::Model)
             || run.conv.is_none()
@@ -434,6 +431,19 @@ impl HarnessMachine {
         }
         let Some(mut turn) = run.conv.take() else {
             return Reaction::Ignored;
+        };
+        // A report of the turn's end that cannot be read blocks the step with
+        // the reason: the turn happened, and ignoring its end would leave the
+        // run waiting for it for good.
+        let end = match serde_json::from_value::<TurnEnd>(payload.clone()) {
+            Ok(end) => end,
+            Err(why) => {
+                run.awaiting = None;
+                run.inflight = None;
+                let reason = format!("the end of the turn could not be read: {why}");
+                let step = turn.step.clone();
+                return self.block_step(&mut run, &step, &reason, &reason, &[], ctx);
+            }
         };
         let Some(step) = self.plan().step(&turn.step).cloned().or_else(|| {
             (turn.step == INPUTS).then(|| PlanStep {
@@ -481,8 +491,13 @@ impl HarnessMachine {
         end: &TurnEnd,
         ctx: &mut Context,
     ) -> Reaction<HarnessState> {
+        // The desk checked each report when the model made it; the machine
+        // checks it again, as it reads the turn's end (VRD-3): a report that
+        // is not a valid verdict is no report.
         let report = end.calls.iter().find_map(|call| match call {
-            LoopCall::Report { verdict } => Some(verdict.clone()),
+            LoopCall::Report { verdict } => serde_json::to_value(verdict)
+                .ok()
+                .and_then(|value| Verdict::parse(&value, false).ok()),
             LoopCall::Fill { .. } => None,
         });
         if turn.policy.is_none() {

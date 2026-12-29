@@ -122,8 +122,8 @@ impl LoopSeat for SessionActor {
         self.model.clone()
     }
 
-    async fn stop_running(&mut self) {
-        SessionActor::stop_running(self).await;
+    async fn stop_running(&mut self) -> bool {
+        SessionActor::stop_running(self).await
     }
 
     async fn start_loop_turn(&mut self, notice: Notice) {

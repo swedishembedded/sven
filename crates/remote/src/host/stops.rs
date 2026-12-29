@@ -34,7 +34,8 @@ impl SessionActor {
     /// the turn running).
     pub(super) async fn stop(&mut self, target: Option<String>) {
         let Some(target) = target else {
-            return self.stop_running().await;
+            self.stop_running().await;
+            return;
         };
         let running = if self.working {
             self.turn.get().answer_id
@@ -51,7 +52,9 @@ impl SessionActor {
                 .chain(self.queued.iter().map(|queued| queued.answer_id.as_deref())),
         );
         match reach {
-            StopOf::Turn => self.stop_running().await,
+            StopOf::Turn => {
+                self.stop_running().await;
+            }
             StopOf::Steer => {
                 self.steering
                     .retain(|steer| steer.answer_id.as_deref() != Some(&target));
@@ -74,13 +77,16 @@ impl SessionActor {
         }
     }
 
-    pub(super) async fn stop_running(&mut self) {
-        if self.working {
+    /// Stops the running turn; whether one was running to be aborted.
+    pub(super) async fn stop_running(&mut self) -> bool {
+        let aborting = self.working;
+        if aborting {
             self.answers.stop();
         }
         if let Some(controller) = &self.controller {
             controller.cancel().await;
         }
+        aborting
     }
 
     /// A message the person stopped before its turn: never answered, and

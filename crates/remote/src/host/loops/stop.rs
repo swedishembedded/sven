@@ -58,8 +58,13 @@ pub(in crate::host) trait Stopping: LoopSeat {
         if !run.stop_step() {
             return Err("the run is not taking stops now".into());
         }
+        // Marked first, so the turn's end that the abort causes is read as
+        // the person's stop of the step; cleared when no turn was there to
+        // abort, or the mark would block the step at the end of a later turn.
         self.loops_mut().stopping_step = true;
-        self.stop_running().await;
+        if !self.stop_running().await {
+            self.loops_mut().stopping_step = false;
+        }
         Ok(())
     }
 }

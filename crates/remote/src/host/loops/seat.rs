@@ -99,8 +99,8 @@ pub(in crate::host) trait LoopSeat: Send {
     fn chosen_model_name(&self) -> Option<String>;
 
     /// Stops the turn that runs in the conversation, as the person's stop
-    /// key does.
-    async fn stop_running(&mut self);
+    /// key does. Whether there was a turn to abort.
+    async fn stop_running(&mut self) -> bool;
 
     /// The loop's prompt goes to the conversation as the host's words and
     /// starts a turn; a prompt that arrives while a turn runs is held and
