@@ -43,7 +43,8 @@ impl Tool for Deploy {
         serde_json::json!({
             "type": "object",
             "properties": {"env": {"type": "string"}},
-            "required": ["env"]
+            "required": ["env"],
+            "additionalProperties": false
         })
     }
     fn default_policy(&self) -> ToolApprovalPolicy {
@@ -231,6 +232,19 @@ async fn a_schema_invalid_call_is_recorded_with_a_typed_violation_and_still_reac
         json.contains("deployed"),
         "the call was not blocked by the check"
     );
+}
+
+/// The definition the model is offered has the intent, whatever the tool's own
+/// schema says of parameters it does not name.
+#[tokio::test]
+async fn the_intent_a_call_is_offered_to_state_is_no_violation() {
+    let scripts = vec![
+        calls("d1", "deploy", r#"{"env":"prod","intent":"ship it"}"#),
+        says_ok(),
+    ];
+    let agent = run(&engine(scripts, ApprovalPolicy::default(), Host::Refuses)).await;
+    let decisions = gate_decisions(&agent);
+    assert!(decisions.is_empty(), "{decisions:?}");
 }
 
 #[tokio::test]

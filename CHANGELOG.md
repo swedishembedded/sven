@@ -412,6 +412,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - A tool call whose arguments could not be read (broken JSON, or cut off at the output limit) and that waited for an
   approval while the agent was suspended is answered with the reason after it is resumed and approved, as it is without a
   suspension. It ran with no arguments at all.
+- A call that states its `intent` is no longer recorded in the trajectory as breaking the schema of a tool that takes no
+  other parameters than its own: the arguments are checked against the definition the model was offered.
 - The tool `tools` takes `regex` in `action=list`, like `skill` does: only the tools whose name or description matches
   are listed, the page says it is filtered and how many match, and an invalid pattern is refused with its reason. An
   argument the tool does not have is refused by name; it was ignored, so a model that passed `regex` got page 1 of all

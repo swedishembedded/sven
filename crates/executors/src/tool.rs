@@ -232,7 +232,7 @@ impl ToolExecutor {
     }
 }
 
-/// Checks `call`'s arguments against the parameter schema its tool declares
+/// Checks `call`'s arguments against the parameter schema the model is offered
 /// and, when they disagree, files the violations with the call's gate
 /// decision. A call the gate never asked anyone about is given the decision
 /// that describes it: the policy allowed it.
@@ -243,10 +243,10 @@ fn note_argument_violations(
     capability: ToolCapability,
     call: &ToolCall,
 ) {
-    let Some(tool) = registry.get(&call.name) else {
+    let Some(offered) = registry.catalog().definition(&call.name) else {
         return;
     };
-    let violations = argument_violations(&tool.parameters_schema(), &call.args);
+    let violations = argument_violations(&offered.parameters, &call.args);
     if violations.is_empty() {
         return;
     }
