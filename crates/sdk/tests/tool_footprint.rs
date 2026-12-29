@@ -51,15 +51,18 @@ use sven_turn::ledger::schema_tokens;
 /// SL-SPEC-011 SUB-2), and from 5 860 when no tool cut an answer unsaid
 /// (`shell` says where the whole output is kept and to pipe long commands,
 /// `web_fetch` took `offset`, ~68 together), and from 5 930 when `tools` list
-/// took a `regex` (~10).
-const CODING_CEILING: u32 = 5_940;
+/// took a `regex` (~10), and from 5 940 when every session got the `loop`
+/// tool that a conversation's loop is read, built and answered with
+/// (SL-SPEC-014 P-18, ~620).
+const CODING_CEILING: u32 = 6_560;
 /// Estimated tokens of every definition `Toolset::research()` offers. Raised
 /// from 2 390 for the same two goal tools, from 2 680 for the same growth of
 /// `task`, from 2 850 for the same intent, from 3 070 for the same
 /// advice moved out of the system prompt, and from 3 095 for the same
 /// sub-agent policy, and from 3 250 for the same session role, and from 3 285
-/// for the same shell notice and `web_fetch` offset.
-const RESEARCH_CEILING: u32 = 3_330;
+/// for the same shell notice and `web_fetch` offset, and from 3 330 for the
+/// same `loop` tool (SL-SPEC-014 P-18, ~620).
+const RESEARCH_CEILING: u32 = 3_945;
 
 /// The definitions the model was offered on its first request.
 async fn offered(toolset: Toolset, home: &std::path::Path) -> Vec<ToolSchema> {

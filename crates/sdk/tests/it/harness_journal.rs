@@ -68,12 +68,22 @@ async fn a_journaled_run_records_its_run_its_steps_and_its_messages() {
     );
     assert!(started < step && step < ended, "in order: {kinds:?}");
     assert!(kinds.contains(&"attempt_ended"), "{kinds:?}");
-    assert!(
-        chat(&entries, MAIN_THREAD).iter().any(|item| matches!(item,
+    // A step's own turns are a nested thread of the conversation
+    // (SL-SPEC-014 NST-1); the main thread holds none of them.
+    let step_thread = entries
+        .iter()
+        .find_map(|e| match &e.body {
+            sven_sdk::journal::Body::ThreadOpened { thread, .. } => Some(thread.clone()),
+            _ => None,
+        })
+        .expect("the step's thread is opened");
+    let replied = |thread: &str| {
+        chat(&entries, thread).iter().any(|item| matches!(item,
             ChatItem::Message { role: Role::Assistant, content: Content::Inline { text }, .. }
-                if text == "resilience")),
-        "the step's reply is in the chat: {kinds:?}"
-    );
+                if text == "resilience"))
+    };
+    assert!(replied(&step_thread), "the step's reply is in its thread: {kinds:?}");
+    assert!(!replied(MAIN_THREAD), "and not in the main thread: {kinds:?}");
 }
 
 const SWEEP: &str = r#"

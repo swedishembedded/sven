@@ -217,7 +217,7 @@ fn skipping_a_check_holder_or_an_unreadable_edit_is_not_allowed() {
     let st = standing(&protected, &none, Turn::Person);
     let skipped = edited(
         &bundle,
-        &[json!({"op": "change", "step": "test", "with": "when: \"false\""})],
+        &[json!({"op": "change", "step": "test", "with": "when: tasks.list.output"})],
     );
     assert_eq!(
         judge(&bundle, &skipped, &BTreeSet::new(), &st)
