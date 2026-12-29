@@ -3,7 +3,7 @@ name: explore
 description: Procedure to learn an unknown repository fast. Use it when a person gives you a project you have not seen, or a downloaded checkout, before you change anything.
 translations:
   sv:
-    description: "Arbetssätt för att snabbt lära känna ett okänt kodförråd. Använd det när en person ger dig ett projekt som du inte har sett, eller en nedladdad utcheckning, innan du ändrar något."
+    description: "Arbetssätt för att snabbt lära känna ett okänt kodförråd. Använd det när en person ger dig ett projekt som du inte har sett, eller en nedladdad arbetskopia, innan du ändrar något."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB
