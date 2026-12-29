@@ -20,6 +20,9 @@ import { LAYOUT, layoutPlan } from "./layout.js";
 
 export { LAYOUT, layoutPlan };
 
+// Every word the components draw has an English default. A host in another
+// language gives its own words in the `labels` prop of the component; what it
+// leaves out stays English.
 const STATUS_LABELS = {
   pending: "Pending",
   running: "Running",
@@ -29,12 +32,12 @@ const STATUS_LABELS = {
   stopped: "Stopped",
 };
 
-/** A node's or run's status as a badge. */
-export function StatusBadge({ status = "pending" }) {
+/** A node's or run's status as a badge. `labels` names the statuses. */
+export function StatusBadge({ status = "pending", labels }) {
   return h(
     "span",
     { className: `sven-loop-badge sven-loop-status-${status}`, "data-status": status },
-    STATUS_LABELS[status] ?? status,
+    labels?.[status] ?? STATUS_LABELS[status] ?? status,
   );
 }
 
@@ -50,9 +53,13 @@ const changeOf = (diff, id) => {
  * none), `diff` a revision diff to mark added and changed tasks, `selected`
  * the selected node id. `expanded` lists the open loops; without it the
  * graph keeps that state itself. `onSelect(id)` and `onToggle(id)` report
- * clicks.
+ * clicks. `labels` gives the graph's words in the host's language:
+ * `status` (by status), `kinds` (by node kind), `start` and `end` (each
+ * `{ name, detail }`), `closed`, `attempt(n)` and `done(n)`.
  */
-export function LoopGraph({ view, runState, diff, selected, expanded, onSelect, onToggle }) {
+export function LoopGraph({ view, runState, diff, selected, expanded, onSelect, onToggle, labels = {} }) {
+  const statusLabel = (status) => labels.status?.[status] ?? STATUS_LABELS[status] ?? status;
+  const words = { ...labels, ends: { $start: labels.start, $success: labels.end } };
   const [ownExpanded, setOwnExpanded] = useState([]);
   const open = expanded ?? ownExpanded;
   const layout = layoutPlan(view, { expanded: open });
@@ -79,11 +86,11 @@ export function LoopGraph({ view, runState, diff, selected, expanded, onSelect, 
     const status = statusOf(node.id);
     const children = [
       h("rect", { key: "box", className: "sven-loop-box", width: node.width, height: node.height, rx: 8 }),
-      h("text", { key: "name", className: "sven-loop-name", x: 12, y: 22 }, END_NAMES[node.id]?.name ?? node.id),
+      h("text", { key: "name", className: "sven-loop-name", x: 12, y: 22 }, words.ends[node.id]?.name ?? END_NAMES[node.id]?.name ?? node.id),
       h(
         "text",
         { key: "detail", className: "sven-loop-detail", x: 12, y: 42 },
-        detail(node, state, STATUS_LABELS[status] ?? status),
+        detail(node, state, statusLabel(status), words),
       ),
       ...node.chips.map((chip, index) =>
         h(
@@ -96,7 +103,7 @@ export function LoopGraph({ view, runState, diff, selected, expanded, onSelect, 
             cy: 14,
             r: 5,
           },
-          h("title", null, `${chip}: ${STATUS_LABELS[statusOf(chip)]}`),
+          h("title", null, `${chip}: ${statusLabel(statusOf(chip))}`),
         ),
       ),
     ];
@@ -168,13 +175,13 @@ const END_NAMES = {
 };
 
 /** The second line of a node: its kind and what the run did there. */
-function detail(node, state, statusLabel) {
-  const parts = [END_NAMES[node.id]?.detail ?? node.kind.replace("_", " ")];
-  if (node.loop && node.collapsed) parts.push("closed");
+function detail(node, state, statusLabel, labels) {
+  const parts = [labels.ends[node.id]?.detail ?? END_NAMES[node.id]?.detail ?? labels.kinds?.[node.kind] ?? node.kind.replace("_", " ")];
+  if (node.loop && node.collapsed) parts.push(labels.closed ?? "closed");
   if (state) {
     parts.push(statusLabel);
-    if (state.attempts > 1) parts.push(`attempt ${state.attempts}`);
-    if (state.items_completed) parts.push(`${state.items_completed} done`);
+    if (state.attempts > 1) parts.push(labels.attempt?.(state.attempts) ?? `attempt ${state.attempts}`);
+    if (state.items_completed) parts.push(labels.done?.(state.items_completed) ?? `${state.items_completed} done`);
     if (state.item) parts.push(state.item);
   }
   return parts.join(" · ");
@@ -183,24 +190,27 @@ function detail(node, state, statusLabel) {
 /**
  * What one node is: its kind, where it is written, its digest, its
  * definition and what the run did there. `change` marks it added or
- * changed by a revision.
+ * changed by a revision. `labels` gives the words in the host's language:
+ * `nothing`, the row names `kind`, `path`, `digest`, `attempts`, `item`,
+ * `itemsDone`, `reason` and `change`, the status words as `status`, and the
+ * kinds of change as `changes` (`added`, `changed`).
  */
-export function NodeInspector({ node, state, change }) {
-  if (!node) return h("div", { className: "sven-loop-inspector sven-loop-empty" }, "Nothing selected");
+export function NodeInspector({ node, state, change, labels = {} }) {
+  if (!node) return h("div", { className: "sven-loop-inspector sven-loop-empty" }, labels.nothing ?? "Nothing selected");
   const rows = [
-    ["Kind", node.kind],
-    ["Path", node.source?.path],
-    ["Digest", node.digest?.slice(0, 12)],
-    ["Attempts", state?.attempts || undefined],
-    ["Item", state?.item],
-    ["Items done", state?.items_completed || undefined],
-    ["Reason", state?.reason],
-    ["Change", change],
+    [labels.kind ?? "Kind", node.kind],
+    [labels.path ?? "Path", node.source?.path],
+    [labels.digest ?? "Digest", node.digest?.slice(0, 12)],
+    [labels.attempts ?? "Attempts", state?.attempts || undefined],
+    [labels.item ?? "Item", state?.item],
+    [labels.itemsDone ?? "Items done", state?.items_completed || undefined],
+    [labels.reason ?? "Reason", state?.reason],
+    [labels.change ?? "Change", change === undefined ? undefined : (labels.changes?.[change] ?? change)],
   ].filter(([, value]) => value !== undefined && value !== null && value !== "");
   return h(
     "section",
     { className: "sven-loop-inspector", "data-node": node.id },
-    h("header", null, h("h3", null, node.id), h(StatusBadge, { status: state?.status ?? "pending" })),
+    h("header", null, h("h3", null, node.id), h(StatusBadge, { status: state?.status ?? "pending", labels: labels.status })),
     h(
       "dl",
       null,
@@ -217,8 +227,12 @@ const CHANGE_KINDS = [
   ["unchanged", "Unchanged"],
 ];
 
-/** The difference between two revisions, task by task; `onSelect(id)` on a click. */
-export function RevisionDiffView({ diff, onSelect }) {
+/**
+ * The difference between two revisions, task by task; `onSelect(id)` on a
+ * click. `labels` names the groups (`added`, `removed`, `changed`,
+ * `unchanged`) and `heading(label, count)` writes a group's heading.
+ */
+export function RevisionDiffView({ diff, onSelect, labels = {} }) {
   return h(
     "section",
     { className: "sven-loop-diff" },
@@ -226,7 +240,7 @@ export function RevisionDiffView({ diff, onSelect }) {
       h(
         "div",
         { key: kind, className: `sven-loop-diff-${kind}` },
-        h("h4", null, `${label} (${diff[kind].length})`),
+        h("h4", null, labels.heading?.(labels[kind] ?? label, diff[kind].length) ?? `${labels[kind] ?? label} (${diff[kind].length})`),
         h(
           "ul",
           null,

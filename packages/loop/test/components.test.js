@@ -157,3 +157,23 @@ test("Preact renders the same components, and they report what a person does", a
   assert.deepEqual(chosen, ["running_step"]);
   await window.happyDOM.close();
 });
+
+test("a host gives the words of the components, and what it leaves out stays English", () => {
+  const html = (element) => renderToString(element);
+  const named = html(createElement(components.StatusBadge, { status: "passed", labels: { passed: "Klar" } }));
+  assert.match(named, />Klar</);
+  assert.match(html(createElement(components.StatusBadge, { status: "failed", labels: { passed: "Klar" } })), />Failed</);
+
+  const graph = html(
+    createElement(components.LoopGraph, { view, runState, labels: { status: { pending: "x:väntar", running: "x:körs", passed: "x:klar", failed: "x:fel", retrying: "x:igen", stopped: "x:stopp" }, attempt: (n) => `försök ${n}`, start: { name: "Början", detail: "körningen börjar" } } }),
+  );
+  assert.match(graph, /Början/);
+  assert.match(graph, /körningen börjar/);
+  assert.match(graph, /x:/);
+  assert.doesNotMatch(graph, /Pending|Failed|Retrying/);
+
+  const inspector = html(createElement(components.NodeInspector, { labels: { nothing: "Inget valt" } }));
+  assert.match(inspector, /Inget valt/);
+  const diff = html(createElement(components.RevisionDiffView, { diff: { added: ["plan"] }, labels: { added: "Tillagda", heading: (label, count) => `${label}: ${count}` } }));
+  assert.match(diff, /Tillagda: 1/);
+});

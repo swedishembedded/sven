@@ -79,11 +79,16 @@ React and Preact: a Preact application resolves `react` to `preact/compat`
 
 | Component | Props |
 |---|---|
-| `LoopGraph` | `view`, `runState?`, `diff?`, `selected?`, `expanded?` (open loops; kept internally without it), `onSelect(id)`, `onToggle(id)` |
-| `NodeInspector` | `node`, `state?`, `change?` |
-| `StatusBadge` | `status` |
-| `RevisionDiffView` | `diff`, `onSelect(id)` |
+| `LoopGraph` | `view`, `runState?`, `diff?`, `selected?`, `expanded?` (open loops; kept internally without it), `onSelect(id)`, `onToggle(id)`, `labels?` |
+| `NodeInspector` | `node`, `state?`, `change?`, `labels?` |
+| `StatusBadge` | `status`, `labels?` |
+| `RevisionDiffView` | `diff`, `onSelect(id)`, `labels?` |
 | `MessageDestination` | `value` (`running_step`, `discussion`), `running`, `onChange(value)`, `name?`, `labels?` |
+
+Every word the components draw is English by default. A host in another
+language gives its own words in `labels` (the types name them: `GraphLabels`,
+`InspectorLabels`, `DiffLabels`, `StatusLabels`); what it leaves out stays
+English.
 
 `layoutPlan(view, {expanded})` is the graph's layout as data, for a client
 that draws it itself.
