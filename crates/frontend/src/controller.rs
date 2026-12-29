@@ -356,7 +356,7 @@ impl SessionController {
         mode: Option<AgentMode>,
         model: Option<ModelConfig>,
     ) -> Result<(), SubmitError> {
-        self.journal_fork(&messages).await;
+        self.journal_fork(&messages, &text).await;
         let target = self.spec.with_changes(mode, model);
         if self.spec.needs_rebuild_for(&target) {
             self.rebuild_with(target, messages)
@@ -451,32 +451,20 @@ impl SessionController {
         crate::journal::record_body(journal, body).await;
     }
 
-    /// Forks the journal's thread when the surface edited the conversation:
-    /// `messages` does not continue it (a message was edited, a reply is
-    /// regenerated, the conversation branches from an earlier point). The
-    /// new thread keeps the messages both share; the session's journal, and
-    /// every build's event stream, goes on there. System messages are not
-    /// conversation entries, and a message is compared by its role and
-    /// content alone.
-    async fn journal_fork(&self, messages: &[Message]) {
+    /// Records that the surface edited the conversation: `messages` does not
+    /// continue it (a message was edited, a reply is regenerated, the
+    /// conversation branches from an earlier point), so the journal's thread
+    /// forks and the new one says what it replaces ([`crate::resubmit`]).
+    async fn journal_fork(&self, messages: &[Message], text: &str) {
         let Some(journal) = &self.options.journal else {
             return;
         };
-        let said = |m: &&Message| m.role != sven_model::Role::System;
-        let key = |m: &Message| serde_json::to_value((&m.role, &m.content)).ok();
-        let history: Vec<Message> = self.history();
-        let before: Vec<&Message> = history.iter().filter(said).collect();
-        let after: Vec<&Message> = messages.iter().filter(said).collect();
-        let kept = before
-            .iter()
-            .zip(&after)
-            .take_while(|(a, b)| key(a) == key(b))
-            .count();
-        if kept == before.len() {
-            return;
-        }
-        let journal = journal.clone();
-        crate::journal::record(move || journal.fork(kept).map(drop)).await;
+        let (journal, history) = (journal.clone(), self.history());
+        let (messages, text) = (messages.to_vec(), text.to_string());
+        crate::journal::record(move || {
+            crate::resubmit::record_resubmit(&journal, &history, &messages, &text)
+        })
+        .await;
     }
 
     /// Steers the turn in flight with the person's `text` (and the files at

@@ -176,7 +176,14 @@ and the kernel's transition trace are live stream only and are never entries
   (`Journal::fork`): a `thread_forked` entry opens thread `t<n>` (`n` its own
   number), and the session's journal, every build's event stream included,
   goes on there. Every clone of a `Journal` writes to the same thread, so a
-  fork moves them all. The parent thread is not changed.
+  fork moves them all. The parent thread is not changed. The first entry
+after the fork is a `version_started` that names the entry the new version
+replaces: the person's message that was edited (`edit`), or sent again as it
+was or whose answer was taken back (`regenerate`; for an answer, the first
+entry of that answer). The fork is made without it when the journal does not
+hold what the history does. The terminal's removal of messages writes no
+`entries_withdrawn` yet: a surface that names the entries of the messages it
+removes writes them.
 - **Questions and approvals.** The controller records every question and
   approval its session puts to whoever answers, as it passes between the
   kernel and that answerer: the kernel's gates (a question the agent asks, an

@@ -90,6 +90,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   (`from_entry`, `to_entry`), offered by the host capability `journal-versions`
   ([ADR 0013](docs/adr/0013-journal-versions.md)). A journal refuses an entry that names an entry of another
   conversation, one that is not before it, or a range that runs backwards. A reader that does not know them skips them.
+- **frontend**: an edit, a rerun or a regeneration of a message that forks the journal's thread now starts the new thread
+  with a `version_started` entry naming the entry it replaces and why (`edit` or `regenerate`), so a reader of the
+  journal alone sees what the new version replaced.
 - **interaction**: the model folds `version_started` and `entries_withdrawn`: the shown conversation is the latest
   version, the message where versions diverge lists them (`Message.versions`: `entry`, `cause`, `chosen`), and a
   withdrawn range is not shown. All additive; `packages/loop` types follow, with shared fixtures for edit, regenerate,

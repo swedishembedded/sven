@@ -59,6 +59,7 @@ pub mod queue;
 #[cfg(test)]
 mod recall_tests;
 mod reporting;
+mod resubmit;
 pub mod segment;
 mod session_options;
 pub mod settings;
