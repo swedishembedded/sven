@@ -36,10 +36,8 @@ fn a_pane_says_it_is_loading_until_the_journal_is_read() {
 fn a_running_step_offers_a_message_only_where_the_host_takes_steering() {
     use sven_interaction::actions::Action;
     use sven_journal::{Entry, Writer, MAIN_THREAD};
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../fixtures/loop-running-for-each.json"
-    ))
-    .unwrap();
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/loop-running-for-each.json")).unwrap();
     let mut model = Model::main(Source::Record);
     for step in fixture["steps"].as_array().unwrap() {
         let entries: Vec<Entry> = step["entries"]
