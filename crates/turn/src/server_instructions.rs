@@ -47,8 +47,36 @@ pub struct ServerInstructions {
 /// The connected servers' instructions, shared by a session: a server that
 /// connects later, or reconnects with other guidance, is in the next system
 /// prompt and the next help.
+#[derive(Debug, Clone)]
+pub struct SharedServerInstructions {
+    servers: Arc<RwLock<Vec<ServerInstructions>>>,
+    /// Counts the changes of `servers`, so a holder can wait for one.
+    changes: Arc<tokio::sync::watch::Sender<u64>>,
+    /// What the system prompt told, once it was built.
+    told: Arc<RwLock<Telling>>,
+}
+
+/// What the system prompt said of the servers' guidance when it was built.
 #[derive(Debug, Clone, Default)]
-pub struct SharedServerInstructions(Arc<RwLock<Vec<ServerInstructions>>>);
+pub(crate) enum Telling {
+    /// The prompt is not built yet.
+    #[default]
+    NotYet,
+    /// The prompt leaves the servers' guidance out on purpose.
+    Off,
+    /// The prompt told these servers, in this disclosure.
+    Told(std::collections::BTreeSet<String>, ListingDisclosure),
+}
+
+impl Default for SharedServerInstructions {
+    fn default() -> Self {
+        Self {
+            servers: Arc::default(),
+            changes: Arc::new(tokio::sync::watch::channel(0).0),
+            told: Arc::default(),
+        }
+    }
+}
 
 impl SharedServerInstructions {
     /// Replaces what is held with `servers`, in name order; a server with no
@@ -56,13 +84,47 @@ impl SharedServerInstructions {
     pub fn set(&self, mut servers: Vec<ServerInstructions>) {
         servers.retain(|s| !s.text.trim().is_empty());
         servers.sort_by(|a, b| a.server.cmp(&b.server));
-        *self.0.write().unwrap_or_else(PoisonError::into_inner) = servers;
+        *self.servers.write().unwrap_or_else(PoisonError::into_inner) = servers;
+        self.changes.send_modify(|n| *n += 1);
     }
 
     /// Every server's instructions, in name order.
     #[must_use]
     pub fn get(&self) -> Vec<ServerInstructions> {
-        self.0
+        self.servers
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Returns once what is held satisfies `wanted`: at once when it does
+    /// now, else at the change that makes it so.
+    pub async fn until(&self, wanted: impl Fn(&[ServerInstructions]) -> bool) {
+        let mut changes = self.changes.subscribe();
+        while !wanted(&self.get()) {
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// The system prompt was built now and tells `told`, the servers it
+    /// read, in `disclosure`; a server that answers later is told by
+    /// [`crate::LateGuidance`].
+    pub fn told_in_prompt(&self, told: &[ServerInstructions], disclosure: ListingDisclosure) {
+        let told = told.iter().map(|s| s.server.clone()).collect();
+        *self.told.write().unwrap_or_else(PoisonError::into_inner) =
+            Telling::Told(told, disclosure);
+    }
+
+    /// The system prompt was built now and leaves the servers' guidance out
+    /// on purpose: none is added later either.
+    pub fn not_told_in_prompt(&self) {
+        *self.told.write().unwrap_or_else(PoisonError::into_inner) = Telling::Off;
+    }
+
+    pub(crate) fn telling(&self) -> Telling {
+        self.told
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -72,7 +134,7 @@ impl SharedServerInstructions {
     /// connected and gave some.
     #[must_use]
     pub fn of(&self, server: &str) -> Option<String> {
-        self.0
+        self.servers
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()

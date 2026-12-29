@@ -26,6 +26,7 @@ use tokio::sync::mpsc;
 
 use super::{run_kernel_session_task, AgentRequest, SessionLaunch};
 use crate::controller::ProviderFactory;
+use sven_turn::server_instructions::SharedServerInstructions;
 
 /// A tool server whose `initialize` is answered only after [`Self::release`],
 /// and that says when the request reached it.
@@ -37,6 +38,11 @@ struct HeldServer {
 
 impl HeldServer {
     fn start() -> Self {
+        Self::guiding(None)
+    }
+
+    /// A held server that answers `initialize` with `guidance`, when given.
+    fn guiding(guidance: Option<&'static str>) -> Self {
         let gate = Arc::new((Mutex::new(false), Condvar::new()));
         let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
         let (held, arrived_tx) = (Arc::clone(&gate), Mutex::new(arrived_tx));
@@ -49,11 +55,15 @@ impl HeldServer {
                     let _open = opened
                         .wait_while(open.lock().unwrap(), |open| !*open)
                         .unwrap();
-                    Some(json!({
+                    let mut answer = json!({
                         "protocolVersion": "2025-11-25",
                         "capabilities": { "tools": {} },
                         "serverInfo": { "name": "held", "version": "1" },
-                    }))
+                    });
+                    if let Some(guidance) = guidance {
+                        answer["instructions"] = json!(guidance);
+                    }
+                    Some(answer)
                 }
                 "tools/list" => Some(json!({ "tools": [{
                     "name": "ping",
@@ -140,16 +150,33 @@ fn recording_model() -> (ProviderFactory, Seen) {
 /// Starts the session task with `config`, sends one message at once, as a
 /// terminal does before its session is ready, and returns the events.
 fn start_and_send(config: Arc<Config>, factory: ProviderFactory) -> mpsc::Receiver<AgentEvent> {
+    let (to, events) = start_session(config, factory, Vec::new(), None);
+    to.try_send(AgentRequest::Submit {
+        content: "go".into(),
+        model_override: None,
+        mode_override: None,
+    })
+    .unwrap();
+    events
+}
+
+/// Starts the session task with `config` (and `history` loaded first) and
+/// returns where to send messages and the events.
+fn start_session(
+    config: Arc<Config>,
+    factory: ProviderFactory,
+    history: Vec<sven_model::Message>,
+    guidance: Option<SharedServerInstructions>,
+) -> (mpsc::Sender<AgentRequest>, mpsc::Receiver<AgentEvent>) {
     let (request_tx, request_rx) = mpsc::channel(16);
+    if !history.is_empty() {
+        request_tx
+            .try_send(AgentRequest::LoadHistory(history))
+            .unwrap();
+    }
     let (event_tx, event_rx) = mpsc::channel(256);
     let (question_tx, _questions) = mpsc::channel(16);
-    request_tx
-        .try_send(AgentRequest::Submit {
-            content: "go".into(),
-            model_override: None,
-            mode_override: None,
-        })
-        .unwrap();
+    let sender = request_tx.clone();
     tokio::spawn(async move {
         // The sender lives as long as the task, as the terminal's does.
         let _keep = request_tx;
@@ -169,13 +196,16 @@ fn start_and_send(config: Arc<Config>, factory: ProviderFactory) -> mpsc::Receiv
             SharedSkills::empty(),
             SharedAgents::empty(),
             None,
-            SessionLaunch::default(),
+            SessionLaunch {
+                server_instructions: guidance,
+                ..SessionLaunch::default()
+            },
             Some(factory),
             None,
         )
         .await;
     });
-    event_rx
+    (sender, event_rx)
 }
 
 async fn until_turn_complete(events: &mut mpsc::Receiver<AgentEvent>) {
@@ -226,4 +256,109 @@ async fn a_server_that_misses_the_bound_does_not_hold_the_first_message() {
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
     assert!(!offers_held_tool(&seen[0]), "{:?}", seen[0].tools);
+}
+
+const GUIDANCE: &str = "Ask held-ping before you answer about the weather.";
+
+/// How often the request shows the late server's guidance.
+fn told(request: &CompletionRequest) -> usize {
+    serde_json::to_string(&request.messages)
+        .unwrap()
+        .matches(GUIDANCE)
+        .count()
+}
+
+/// Where in the request the guidance is: the index of the message.
+fn told_at(request: &CompletionRequest) -> Option<usize> {
+    request
+        .messages
+        .iter()
+        .position(|m| serde_json::to_string(m).unwrap().contains(GUIDANCE))
+}
+
+/// The configuration of `held` with tools disclosed on request, as every
+/// hosted session: the session does not wait for its tool servers.
+fn deferred(held: &HeldServer) -> Arc<Config> {
+    let mut config = (*held.config()).clone();
+    config.tools.disclosure.mode = sven_bootstrap::Disclosure::Deferred;
+    Arc::new(config)
+}
+
+/// Sends `text` and waits for its turn to end.
+async fn say(to: &mpsc::Sender<AgentRequest>, events: &mut mpsc::Receiver<AgentEvent>, text: &str) {
+    to.send(AgentRequest::Submit {
+        content: text.into(),
+        model_override: None,
+        mode_override: None,
+    })
+    .await
+    .unwrap();
+    until_turn_complete(events).await;
+}
+
+/// Returns once the session's store holds the guidance of `held`: from
+/// then on, the next request is made with it.
+async fn guidance_held(store: &SharedServerInstructions) {
+    store
+        .until(|servers| servers.iter().any(|s| s.text.contains(GUIDANCE)))
+        .await;
+}
+
+/// A server that answers after the system prompt was built is described to
+/// the model once, on the next request, and in the same place after that;
+/// before it answers, no request names it. Through the real session: the
+/// prompt built by bootstrap, the note put on by the turn executor.
+#[tokio::test(flavor = "multi_thread")]
+async fn guidance_of_a_server_that_answers_after_the_prompt_reaches_the_model_once() {
+    let held = HeldServer::guiding(Some(GUIDANCE));
+    let store = SharedServerInstructions::default();
+    let (factory, seen) = recording_model();
+    let (to, mut events) = start_session(deferred(&held), factory, Vec::new(), Some(store.clone()));
+
+    // The first message is answered while the server is still held.
+    say(&to, &mut events, "go").await;
+    held.initialize_arrived().await;
+    assert_eq!(seen.lock().unwrap().len(), 1, "the session did not wait");
+    assert_eq!(told(&seen.lock().unwrap()[0]), 0, "nothing to tell yet");
+
+    held.release();
+    guidance_held(&store).await;
+    say(&to, &mut events, "and now").await;
+    say(&to, &mut events, "and once more").await;
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(told(&seen[1]), 1, "told once, on the next request");
+    assert_eq!(told(&seen[2]), 1, "not told again");
+    assert_eq!(told_at(&seen[2]), told_at(&seen[1]), "kept where it was");
+    // What was told is the request's, not the person's: no event of the
+    // session carries it as a message of theirs.
+    drop(seen);
+    while let Ok(event) = events.try_recv() {
+        assert!(!format!("{event:?}").contains(GUIDANCE), "{event:?}");
+    }
+}
+
+/// A conversation closed and opened again with its history: its new session
+/// tells the guidance exactly once in every request, by its prompt or by the
+/// note, never twice and never not at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_opened_again_is_told_the_guidance_once() {
+    let held = HeldServer::guiding(Some(GUIDANCE));
+    held.release();
+    let store = SharedServerInstructions::default();
+    let history = vec![
+        sven_model::Message::user("what is the weather"),
+        sven_model::Message::assistant("I will look."),
+    ];
+    let (factory, seen) = recording_model();
+    let (to, mut events) = start_session(deferred(&held), factory, history, Some(store.clone()));
+    guidance_held(&store).await;
+    say(&to, &mut events, "and now").await;
+    say(&to, &mut events, "and once more").await;
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    for request in seen.iter() {
+        assert_eq!(told(request), 1, "told once: {:?}", request.messages);
+    }
 }

@@ -53,6 +53,7 @@ impl TurnExecutor {
             time_budget: None,
             loop_block: None,
             time_notices: std::collections::HashMap::new(),
+            late_guidance: None,
             attachment_root: None,
             segments: segments::Segments::default(),
             mentions: None,
@@ -157,6 +158,18 @@ impl TurnExecutor {
     #[must_use]
     pub fn with_time_budget(mut self, budget: Option<sven_turn::TimeBudget>) -> Self {
         self.time_budget = budget;
+        self
+    }
+
+    /// Tells the model the guidance of each server that answered after the
+    /// system prompt was built, once, where the prefix stays as it was
+    /// ([`sven_turn::LateGuidance`]).
+    #[must_use]
+    pub fn with_late_guidance(
+        mut self,
+        servers: Option<sven_turn::server_instructions::SharedServerInstructions>,
+    ) -> Self {
+        self.late_guidance = servers.map(sven_turn::LateGuidance::new);
         self
     }
 

@@ -23,6 +23,9 @@ mod evidence_kind;
 mod fork;
 pub mod instruction_index;
 pub mod instructions;
+mod late_guidance;
+#[cfg(test)]
+mod late_guidance_tests;
 pub mod ledger;
 mod ledger_recorder;
 mod loop_block;
@@ -50,6 +53,7 @@ pub use compact::{emergency_compact, todo_block};
 pub use fork::{
     apply_summary, estimate_tokens, plan_fork, ForkPlan, COMPACTION_PROMPT, FORK_MARGIN_TOKENS,
 };
+pub use late_guidance::LateGuidance;
 pub use loop_block::SharedLoopBlock;
 pub use oneshot::complete_text;
 pub use prompts::system_prompt;

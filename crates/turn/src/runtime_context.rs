@@ -158,6 +158,11 @@ impl AgentRuntimeContext {
         if self.dropped_sections.is_empty() {
             return Some(composed);
         }
+        // A prompt without the servers' section tells none of them, and none
+        // is told late either.
+        if self.dropped_sections.iter().any(|s| s == "mcp_servers") {
+            self.server_instructions.not_told_in_prompt();
+        }
         Some(composed.without(&self.dropped_sections)).filter(|kept| !kept.text.is_empty())
     }
 
@@ -165,8 +170,11 @@ impl AgentRuntimeContext {
         let servers = self.server_instructions.get();
         if self.no_system {
             let told: &[_] = if self.keep_server_guidance {
+                self.server_instructions
+                    .told_in_prompt(&servers, self.disclosure.servers);
                 &servers
             } else {
+                self.server_instructions.not_told_in_prompt();
                 &[]
             };
             return compose_override(
@@ -175,6 +183,8 @@ impl AgentRuntimeContext {
                 self.append_system_prompt.as_deref(),
             );
         }
+        self.server_instructions
+            .told_in_prompt(&servers, self.disclosure.servers);
         let ctx = PromptContext {
             project_root: self.project_root.as_deref(),
             scratch_dir: self.scratch_dir.as_deref(),

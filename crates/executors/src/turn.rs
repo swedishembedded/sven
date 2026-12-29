@@ -187,6 +187,8 @@ pub struct TurnExecutor {
     loop_block: Option<sven_turn::SharedLoopBlock>,
     /// Per thread, the time notices its requests carried (kept append-only).
     time_notices: std::collections::HashMap<String, sven_turn::NoticeReplay>,
+    /// The guidance of servers that answered after the prompt was built.
+    late_guidance: Option<sven_turn::LateGuidance>,
     /// What a request's `attachments` are relative to: the project root.
     attachment_root: Option<std::path::PathBuf>,
     /// What each thread sent last, to tell where a segment ends.
@@ -473,6 +475,9 @@ impl EffectExecutor for TurnExecutor {
         // begins with the whole previous one.
         if let Some(block) = &self.loop_block {
             block.apply(&mut messages);
+        }
+        if let Some(guidance) = &mut self.late_guidance {
+            guidance.apply(&thread_id.to_string(), &mut messages);
         }
         if let Some(budget) = &self.time_budget {
             self.time_notices

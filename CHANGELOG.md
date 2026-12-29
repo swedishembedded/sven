@@ -9,6 +9,14 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Fixed
+
+- A session that starts without waiting for its tool servers (tools disclosed on request, as every hosted session) is
+  told the guidance of each server that answers after its system prompt was built: once, on the newest message of the
+  next request, and kept there in every later request, so the prompt's prefix stays as it was for the cache
+  (`sven_turn::LateGuidance`). Before, a server that answered late was never described to the model. A prompt that leaves
+  the servers' guidance out on purpose gets none of it late either.
+
 ### Changed
 
 - **tui**, **frontend**: the terminal draws its first frame and takes keys before its session is built. The model, the

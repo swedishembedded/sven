@@ -64,6 +64,9 @@ pub struct RuntimeContext {
     pub no_system: bool,
     /// See [`sven_turn::AgentRuntimeContext::keep_server_guidance`].
     pub keep_server_guidance: bool,
+    /// The store of the servers' guidance the session reads, when its surface
+    /// holds one (to show it, or to wait for it); else the session makes one.
+    pub server_instructions: Option<sven_turn::server_instructions::SharedServerInstructions>,
     /// Suppress tool availability entirely (from `--no-tools`): no tool
     /// schemas are sent to the model and any tool call is refused.
     pub no_tools: bool,
@@ -211,6 +214,7 @@ impl RuntimeContext {
             tool_prompt_notes: Vec::new(),
             no_system: false,
             keep_server_guidance: false,
+            server_instructions: None,
             no_tools: false,
             time_budget: None,
             loop_block: None,
@@ -294,6 +298,7 @@ impl RuntimeContext {
             document_budget: self.document_budget.clone(),
             no_system: self.no_system,
             keep_server_guidance: self.keep_server_guidance,
+            server_instructions: self.server_instructions.clone().unwrap_or_default(),
             no_tools: self.no_tools,
             ..AgentRuntimeContext::default()
         }

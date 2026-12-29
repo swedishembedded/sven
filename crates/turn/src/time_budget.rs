@@ -95,7 +95,7 @@ impl NoticeReplay {
     }
 }
 
-fn fingerprint(message: &Message) -> u64 {
+pub(crate) fn fingerprint(message: &Message) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(message)

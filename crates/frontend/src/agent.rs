@@ -137,6 +137,9 @@ pub struct SessionLaunch {
     /// holds its conversation's loop itself (SL-SPEC-014 TRM-8). Its
     /// `conversation_loop` is then the host's.
     pub loop_hosting: Option<crate::loop_hosting::LoopHosting>,
+    /// The store of the servers' guidance the session reads, when the
+    /// surface holds one; else the session makes its own.
+    pub server_instructions: Option<sven_turn::server_instructions::SharedServerInstructions>,
 }
 
 /// Shares a conversation, named by its id, with the server the person is
@@ -316,6 +319,7 @@ pub(crate) async fn run_kernel_session_task(
         }
     };
     runtime.append_system_prompt = launch.append_system_prompt;
+    runtime.server_instructions = launch.server_instructions;
     runtime.time_budget = launch.run_timeout.map(sven_turn::TimeBudget::starting_now);
     let title_limits = config.agent.turn_limits();
     let mut options = SessionOptions::new(config, runtime, tx.clone());

@@ -167,6 +167,9 @@ pub(crate) struct ExecutorParts {
     pub time_budget: Option<sven_turn::TimeBudget>,
     /// What the host says about the conversation's loop on each request.
     pub loop_block: Option<sven_turn::SharedLoopBlock>,
+    /// The servers' guidance the system prompt read; what answers later is
+    /// told on the next request.
+    pub server_guidance: Option<sven_turn::server_instructions::SharedServerInstructions>,
     /// Holds the session's model requests to the host's budget.
     pub usage_gate: Option<Arc<dyn sven_executors::UsageGate>>,
     /// Takes the turns of a harness run's `conversation` steps.
@@ -228,6 +231,7 @@ pub(crate) fn compose(
     .with_instructions(Some(parts.instructions.activator()))
     .with_time_budget(parts.time_budget)
     .with_loop_block(parts.loop_block)
+    .with_late_guidance(parts.server_guidance)
     .with_usage_gate(parts.usage_gate)
     .with_conversation_turns(parts.conversation_turns)
     .with_attachment_root(parts.instructions.project_root.clone());

@@ -520,6 +520,7 @@ impl RuntimeBuilder {
                 reconcile_capabilities: harness_session,
                 time_budget: self.runtime_ctx.time_budget,
                 loop_block: self.runtime_ctx.loop_block.clone(),
+                server_guidance: Some(runtime.server_instructions.clone()),
                 usage_gate: self.runtime_ctx.usage_gate.clone(),
                 conversation_turns: self.runtime_ctx.conversation_turns.clone(),
                 mentioned_tools: runtime.mentioned_tools.clone(),
