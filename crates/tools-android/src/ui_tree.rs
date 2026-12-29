@@ -96,7 +96,7 @@ pub const MATCH_THRESHOLD: f64 = 0.5;
 #[must_use]
 pub fn parse(xml: &str) -> Vec<Element> {
     use quick_xml::events::Event;
-    use quick_xml::Reader;
+    use quick_xml::{Reader, XmlVersion};
 
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
@@ -117,7 +117,7 @@ pub fn parse(xml: &str) -> Vec<Element> {
                     Event::Empty(e) => (e, false),
                     _ => unreachable!("matched Start or Empty above"),
                 };
-                if e.name().as_ref() != b"node" {
+                if e.name().0 != "node" {
                     buf.clear();
                     continue;
                 }
@@ -137,15 +137,18 @@ pub fn parse(xml: &str) -> Vec<Element> {
                     parent: stack.last().copied(),
                 };
                 for attr in e.attributes().flatten() {
-                    let value = attr.unescape_value().unwrap_or_default().into_owned();
-                    match attr.key.as_ref() {
-                        b"text" => el.text = value,
-                        b"content-desc" => el.desc = value,
-                        b"resource-id" => el.resource_id = value,
-                        b"class" => el.class = value,
-                        b"clickable" => el.clickable = value == "true",
-                        b"enabled" => el.enabled = value == "true",
-                        b"bounds" => {
+                    let value = attr
+                        .normalized_value(XmlVersion::Implicit1_0)
+                        .unwrap_or_default()
+                        .into_owned();
+                    match attr.key.0 {
+                        "text" => el.text = value,
+                        "content-desc" => el.desc = value,
+                        "resource-id" => el.resource_id = value,
+                        "class" => el.class = value,
+                        "clickable" => el.clickable = value == "true",
+                        "enabled" => el.enabled = value == "true",
+                        "bounds" => {
                             if let Some(b) = parse_bounds(&value) {
                                 el.bounds = b;
                             }
@@ -158,7 +161,7 @@ pub fn parse(xml: &str) -> Vec<Element> {
                     stack.push(out.len() - 1);
                 }
             }
-            Ok(Event::End(e)) if e.name().as_ref() == b"node" => {
+            Ok(Event::End(e)) if e.name().0 == "node" => {
                 stack.pop();
             }
             _ => {}

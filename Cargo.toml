@@ -116,7 +116,7 @@ libc         = "0.2"
 fs4          = "0.13"
 walkdir      = "2"
 tempfile     = "3"
-rusqlite     = { version = "0.31", features = ["bundled"] }
+rusqlite     = { version = "0.44", features = ["bundled"] }
 serde_yaml   = "0.9"
 anyhow       = "1"
 thiserror    = "1"
@@ -140,12 +140,12 @@ uuid         = { version = "1", features = ["v4", "serde"] }
 chrono       = { version = "0.4", features = ["serde"] }
 dirs         = "5"
 regex        = "1"
-quick-xml    = "0.38"
+quick-xml    = "0.43"
 sha2         = "0.10"
 shellexpand  = "3"
 hex          = "0.4"
 subtle       = "2.6"
-lru          = "0.12"
+lru          = "0.19"
 pulldown-cmark = "0.12"
 ratatui      = "0.30"
 # use-dev-tty: the default input source loses keys that arrive with a window

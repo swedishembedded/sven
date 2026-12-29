@@ -34,6 +34,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   for the tool servers before its first request, as a headless run does; a server that did not answer is named in a
   toast. The project scan and the journal open run on blocking workers. The slash menu's commands of the servers'
   prompts are read again when a server's tools change.
+- **Dependencies**: libraries with a security advisory are at versions without it: rusqlite 0.44 (SQLite itself is newer
+  with it), quick-xml 0.43, lru 0.19 and zbus 5.19.1.
 
 ### Fixed
 
