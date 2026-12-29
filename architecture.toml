@@ -701,11 +701,5 @@ lines = 1022
 path = "crates/machines/src/machines/loop_core.rs"
 lines = 844
 [[allow.large_file]]
-path = "crates/sdk/src/harness/run.rs"
-lines = 805
-[[allow.large_file]]
 path = "crates/harness-runtime/tests/it/loop_conversation.rs"
 lines = 828
-[[allow.large_file]]
-path = "crates/tui/src/app/view_host.rs"
-lines = 1232

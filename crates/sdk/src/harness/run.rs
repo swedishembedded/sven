@@ -67,9 +67,9 @@ pub struct HarnessRun {
     pub(super) events: super::run_journal::RunEvents,
     /// Where the run records its journal, when it was given one.
     pub(super) journal: Option<sven_journal::Journal>,
-    trace_tx: broadcast::Sender<TraceRecord>,
+    pub(super) trace_tx: broadcast::Sender<TraceRecord>,
     /// The checkpoint of a run stopped by a bound, after [`Self::execute`].
-    checkpoint: Option<HarnessCheckpoint>,
+    pub(super) checkpoint: Option<HarnessCheckpoint>,
     pub(super) executed: bool,
     /// The input log, when recording is on (see `record.rs`).
     pub(super) recorder: Option<Recorder>,
@@ -217,35 +217,6 @@ impl HarnessRun {
             None => HarnessRunData::from_parts((*self.plan).clone(), self.inputs.clone()),
         };
         Ok(data)
-    }
-
-    /// Subscribes to the session events the run's kernel publishes.
-    pub fn events(&self) -> broadcast::Receiver<SessionEvent> {
-        self.events.subscribe()
-    }
-
-    /// The id this run's events are published under. A resumed run keeps
-    /// the id its checkpoint carried, so its two episodes' events read as
-    /// one run's.
-    #[must_use]
-    pub fn run_id(&self) -> &str {
-        &self.run_id
-    }
-
-    /// Subscribes to the run's structured lifecycle trace: one record per
-    /// completed step, retry, child, join and failure, in order. A resumed
-    /// run's stream continues after the records its checkpoint carried.
-    pub fn subscribe_trace(&self) -> broadcast::Receiver<TraceRecord> {
-        self.trace_tx.subscribe()
-    }
-
-    /// The checkpoint of a run that a bound stopped, after
-    /// [`Self::execute`].
-    ///
-    /// [`super::Harness::resume`] continues it under the same program.
-    #[must_use]
-    pub fn checkpoint(&self) -> Option<HarnessCheckpoint> {
-        self.checkpoint.clone()
     }
 
     /// [`Self::execute`] without its journal (`run_journal.rs`).
