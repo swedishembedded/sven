@@ -231,7 +231,7 @@ fn without_a_discovery_tool_nothing_is_withheld() {
 fn a_call_held_back_is_reported_once() {
     let reg = registry(Disclosure::Deferred);
     let call = sven_hsm::ToolCallId::new();
-    reg.hold_back(call);
+    reg.hold_back(&[call]);
     assert!(reg.take_held_back(call));
     assert!(!reg.take_held_back(call));
 }

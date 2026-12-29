@@ -66,6 +66,18 @@ pub trait Tool: sven_rt::MaybeSend + sven_rt::MaybeSync {
     fn served_name(&self) -> Option<&str> {
         None
     }
+    /// Whether the connected server this tool comes from marks it as one that
+    /// only reads or that destroys nothing. `false`, the default, without
+    /// such a mark, and for a tool that comes from no server.
+    ///
+    /// The mark is the word of a server, which is not trusted. It decides one
+    /// thing: whether a model that calls the tool without having seen its
+    /// definition gets the call run, or the definition first. It never
+    /// decides whether a call is permitted or whether a person is asked;
+    /// those follow [`Self::call_capability`] and the session's policy.
+    fn marked_harmless(&self) -> bool {
+        false
+    }
     /// The kernel-level capability bucket this tool exercises: the widest
     /// effect any call of it can have (MCP tools: `NetworkAccess`).
     ///

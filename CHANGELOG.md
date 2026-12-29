@@ -255,6 +255,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   was refused with the right name, which cost a step for each call that a server's guidance led to. The gate, the
   approval, the audit and every surface see the real tool, and the result says under which name it ran. A name in
   `tools.disabled` is never resolved. `Tool::served_name` (new, with a default) is what a tool's server calls it.
+- A call to a tool that is not loaded no longer costs a step to load it. It runs when its arguments fit the tool's schema
+  and the tool's server marks it `readOnlyHint: true` or `destructiveHint: false`; any other is answered with the tool's
+  definition (at most 8,000 characters of it) instead of the advice to load it. Either way the tool is loaded from the
+  next step. The mark decides only that: the gate judges the call first, by the tool's own name and capability, and does
+  not know the mark. Built-in tools carry none, so they are always shown first. `Tool::marked_harmless` (new, with a
+  default) carries the mark.
 - A call to a name that is no tool is answered about the name, not about its arguments, when those cannot be read either.
 - A connected server's tool description reaches the model whole, where it was cut at 500 characters (half a sentence, and
   the server's own guidance on when to use the tool and how to read on lost). `tools` action=help shows it whole too; the

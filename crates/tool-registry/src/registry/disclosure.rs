@@ -122,8 +122,8 @@ pub struct OfferedTools {
     /// The definitions to send, in the order to send them.
     pub schemas: Vec<ToolSchema>,
     /// Tools the mode has but the request does not offer because they are
-    /// deferred and not loaded; sorted by name. A call to one of these is
-    /// answered with an instruction to load it.
+    /// deferred and not loaded; sorted by name. What becomes of a call to one
+    /// of these is the tool executor's to say.
     pub withheld: Vec<String>,
 }
 
@@ -194,6 +194,9 @@ const HELD_BACK_CAPACITY: usize = 256;
 pub(crate) struct HeldBack {
     calls: HashSet<ToolCallId>,
     order: VecDeque<ToolCallId>,
+    /// The tools whose definition an answer to a call of the newest reply
+    /// already carries.
+    defined: HashSet<String>,
 }
 
 impl ToolRegistry {
@@ -406,13 +409,17 @@ impl ToolRegistry {
             .unwrap_or_default()
     }
 
-    /// Records that the model called `call` without having loaded its tool.
-    pub fn hold_back(&self, call: ToolCallId) {
+    /// Records that in one reply the model made `calls` without having loaded
+    /// their tools.
+    pub fn hold_back(&self, calls: &[ToolCallId]) {
         let Ok(mut held) = self.held_back.lock() else {
             return;
         };
-        if held.calls.insert(call) {
-            held.order.push_back(call);
+        held.defined.clear();
+        for call in calls {
+            if held.calls.insert(*call) {
+                held.order.push_back(*call);
+            }
         }
         while held.order.len() > HELD_BACK_CAPACITY {
             if let Some(oldest) = held.order.pop_front() {
@@ -431,6 +438,15 @@ impl ToolRegistry {
             held.order.retain(|id| *id != call);
         }
         was_held
+    }
+
+    /// Whether the definition of `tool` was not yet given in answer to a held
+    /// back call of the same reply, noting that it is now: the answer is
+    /// `true` once a reply.
+    pub fn first_definition(&self, tool: &str) -> bool {
+        self.held_back
+            .lock()
+            .map_or(true, |mut held| held.defined.insert(tool.to_string()))
     }
 }
 

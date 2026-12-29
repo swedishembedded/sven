@@ -16,20 +16,32 @@
 //! answers a bad argument in its own words, and the violations go into the
 //! trajectory beside the gate's decision.
 
+use std::borrow::Cow;
+
 use atif::ArgumentViolation;
 use serde_json::Value;
+use sven_vocab::loop_calls::TURN_ORIGIN_ARG;
 
-/// Every way `args` breaks `schema`, ordered by path, rule and message.
+/// Every way `args` breaks `schema`, ordered by path, rule and message. The
+/// stamp the machine adds to a call (`TURN_ORIGIN_ARG`) is no argument of the
+/// model's, so no schema is asked about it.
 ///
 /// A schema that is not itself a valid JSON Schema yields nothing: the check
 /// cannot say the arguments are wrong against a yardstick that is broken.
 pub(crate) fn argument_violations(schema: &Value, args: &Value) -> Vec<ArgumentViolation> {
+    checked(schema, args).unwrap_or_default()
+}
+
+/// [`argument_violations`], or `None` when `schema` is no valid schema: for a
+/// caller that acts on arguments being right, not only on their being wrong.
+pub(crate) fn checked(schema: &Value, args: &Value) -> Option<Vec<ArgumentViolation>> {
     let Ok(validator) = jsonschema::validator_for(schema) else {
         tracing::debug!("tool parameter schema does not compile; arguments not checked");
-        return Vec::new();
+        return None;
     };
+    let proposed = proposed(args);
     let mut violations: Vec<ArgumentViolation> = validator
-        .iter_errors(args)
+        .iter_errors(&proposed)
         .map(|error| ArgumentViolation {
             path: error.instance_path().to_string(),
             rule: error.kind().keyword().to_string(),
@@ -37,7 +49,19 @@ pub(crate) fn argument_violations(schema: &Value, args: &Value) -> Vec<ArgumentV
         })
         .collect();
     violations.sort_by(|a, b| (&a.path, &a.rule, &a.message).cmp(&(&b.path, &b.rule, &b.message)));
-    violations
+    Some(violations)
+}
+
+/// `args` as the model proposed them.
+fn proposed(args: &Value) -> Cow<'_, Value> {
+    if args.get(TURN_ORIGIN_ARG).is_none() {
+        return Cow::Borrowed(args);
+    }
+    let mut args = args.clone();
+    if let Some(object) = args.as_object_mut() {
+        object.remove(TURN_ORIGIN_ARG);
+    }
+    Cow::Owned(args)
 }
 
 #[cfg(test)]
@@ -55,6 +79,17 @@ mod tests {
             },
             "required": ["command"]
         })
+    }
+
+    #[test]
+    fn the_machines_stamp_is_no_argument_of_the_model() {
+        let closed = json!({"type": "object", "additionalProperties": false});
+        let stamped = json!({TURN_ORIGIN_ARG: "model"});
+        assert_eq!(checked(&closed, &stamped), Some(Vec::new()));
+        assert_eq!(
+            checked(&closed, &json!({"other": 1})).map(|v| v.len()),
+            Some(1)
+        );
     }
 
     #[test]
@@ -94,5 +129,6 @@ mod tests {
     #[test]
     fn a_schema_that_does_not_compile_checks_nothing() {
         assert!(argument_violations(&json!({"type": 12}), &json!({})).is_empty());
+        assert_eq!(checked(&json!({"type": 12}), &json!({})), None);
     }
 }

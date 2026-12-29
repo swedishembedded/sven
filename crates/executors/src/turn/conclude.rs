@@ -134,10 +134,13 @@ impl TurnExecutor {
 
         // A call to a tool the model was never given the definition of is
         // still proposed, gated and audited like any other; the tool executor
-        // then answers it with an instruction to load the tool.
-        for call in proposed.iter().filter(|c| withheld_tools.contains(&c.name)) {
-            self.tools.hold_back(call.call_id);
-        }
+        // then runs it or answers it with the definition (`crate::unloaded`).
+        let unseen: Vec<_> = proposed
+            .iter()
+            .filter(|c| withheld_tools.contains(&c.name))
+            .map(|c| c.call_id)
+            .collect();
+        self.tools.hold_back(&unseen);
 
         // A call whose arguments cannot be read is refused with the reason
         // rather than run.

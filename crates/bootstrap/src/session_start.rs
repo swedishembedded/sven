@@ -22,7 +22,7 @@ use sven_hsm::submachine::ErasedMachine;
 use sven_hsm::{Context, Principal, Snapshot, ToolCallId};
 use sven_machines::machines::loop_core::LoopState;
 use sven_model::Message;
-use sven_tool_registry::ToolRegistry;
+use sven_tool_registry::{ToolOffer, ToolRegistry};
 use sven_turn::AgentRuntimeContext;
 use sven_vocab::AgentMode;
 
@@ -88,6 +88,7 @@ pub(crate) fn seed_conversation(
     if let Some(snapshot) = seed.snapshot {
         let turn = LoopState::load(&snapshot.context);
         calls.extend(store.recover_open_calls(thread, turn.proposed.values()));
+        hold_back_unseen(&turn, &snapshot.context, tool_registry);
         refuse_unreadable(&turn, &store, &calls, tool_registry);
     }
     (Arc::new(Mutex::new(store)), Arc::new(Mutex::new(calls)))
@@ -110,6 +111,24 @@ fn refuse_unreadable(
             .map_or("", |function| function.arguments.as_str());
         tool_registry.refuse_unparsed(call.call_id, &call.name, written);
     }
+}
+
+/// Holds the calls of the resumed `turn` to what they were held to when the
+/// model made them: one that waited for a person's approval, of a tool the
+/// model was not given the definition of, is still not run unseen.
+fn hold_back_unseen(turn: &LoopState, context: &Context, tool_registry: &ToolRegistry) {
+    let offered = tool_registry.offer(&ToolOffer {
+        names: &turn.tools,
+        all_tools_mode: &turn.all_tools_mode,
+        active: &context.active_tools,
+    });
+    let unseen: Vec<ToolCallId> = turn
+        .proposed
+        .values()
+        .filter(|call| offered.withheld.contains(&call.name))
+        .map(|call| call.call_id)
+        .collect();
+    tool_registry.hold_back(&unseen);
 }
 
 /// What the kernel context is built from besides the snapshot.

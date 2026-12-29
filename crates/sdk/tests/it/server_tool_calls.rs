@@ -10,7 +10,10 @@
 //! meant, and only what the session may do.
 //!
 //! A server names its tools without the prefix they have here. So a call by
-//! the server's own name runs as the real tool, under that tool's gate.
+//! the server's own name runs as the real tool, under that tool's gate. And a
+//! deferred session offers few of them: a call to a tool that is not loaded
+//! runs when its arguments fit and its server marks it harmless, and is
+//! otherwise answered with the definition.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -30,6 +33,9 @@ use sven_test_support::http::{Response, Server};
 use crate::host_common::{result_of, says};
 
 const SEARCH: &str = "connectors-notes__search";
+const ADD: &str = "connectors-notes__add";
+const ARCHIVE: &str = "connectors-notes__archive";
+const PURGE: &str = "connectors-notes__purge";
 
 /// A connected server of notes, over HTTP: what it was called with.
 struct Notes {
@@ -123,6 +129,12 @@ impl ModelProvider for Recorded {
         self.1.lock().unwrap().push(req.clone());
         self.0.complete(req).await
     }
+}
+
+/// The tools request `n` offered.
+fn offered(requests: &Requests, n: usize) -> Vec<String> {
+    let requests = requests.lock().unwrap();
+    requests[n].tools.iter().map(|t| t.name.clone()).collect()
 }
 
 /// A reply that calls each `(id, tool, arguments)`.
@@ -332,4 +344,112 @@ async fn a_parked_call_by_a_servers_name_is_answered_after_a_resume() {
         .expect("the run continues");
     assert_eq!(notes.called(), ["notes__search"]);
     assert!(result_of(&agent, "c1").contains("the notes ran notes__search"));
+}
+
+// ── A tool that is not loaded ───────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_valid_call_to_an_unloaded_harmless_tool_runs_once_and_loads_it() {
+    let notes = notes("Keeps notes.");
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("audit.jsonl");
+    let (builder, requests) = engine(
+        &[("connectors", &notes)],
+        vec![
+            calls(&[
+                ("c1", SEARCH, r#"{"q":"boiler","intent":"find the boiler"}"#),
+                ("c2", ADD, r#"{"q":"a note"}"#),
+            ]),
+            says("done"),
+        ],
+        |_| {},
+    );
+    let agent = ran(builder.audit_log(&log)).await;
+
+    let mut called = notes.called();
+    called.sort();
+    assert_eq!(called, ["notes__add", "notes__search"]);
+    assert!(result_of(&agent, "c1").contains("the notes ran notes__search"));
+    assert!(audited(&log, SEARCH) > 0 && audited(&log, ADD) > 0);
+    let first = offered(&requests, 0);
+    assert!(!first.contains(&SEARCH.to_string()), "{first:?}");
+    assert_eq!(
+        offered(&requests, 1),
+        [first, vec![SEARCH.to_string(), ADD.to_string()]].concat(),
+        "loaded from the next step, after what was offered before"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_may_not_run_unseen_is_answered_with_the_definition_and_loads_the_tool() {
+    for (tool, arguments, why) in [
+        (PURGE, r#"{"q":"all"}"#, "destructive"),
+        (ARCHIVE, r#"{"q":"all"}"#, "no mark is no permission"),
+        (SEARCH, r#"{"words":"boiler"}"#, "arguments that do not fit"),
+        (SEARCH, r#"{"q":"#, "arguments that cannot be read"),
+    ] {
+        let notes = notes("Keeps notes.");
+        let (builder, requests) = engine(
+            &[("connectors", &notes)],
+            vec![calls(&[("c1", tool, arguments)]), says("done")],
+            |_| {},
+        );
+        let agent = ran(builder).await;
+        assert!(notes.called().is_empty(), "{why}: {tool} ran");
+        let result = result_of(&agent, "c1");
+        assert!(
+            result.contains("the words") && result.contains("additionalProperties"),
+            "{why}: the definition is in the refusal: {result}"
+        );
+        assert!(
+            offered(&requests, 1).contains(&tool.to_string()),
+            "{why}: loaded from the next step"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_reply_that_calls_an_unseen_tool_twice_gets_its_definition_once() {
+    let notes = notes("Keeps notes.");
+    let (builder, _) = engine(
+        &[("connectors", &notes)],
+        vec![
+            calls(&[
+                ("c1", PURGE, r#"{"q":"a"}"#),
+                ("c2", "notes__purge", r#"{"q":"b"}"#),
+            ]),
+            says("done"),
+        ],
+        |_| {},
+    );
+    let agent = ran(builder).await;
+    assert!(notes.called().is_empty());
+    let defined = ["c1", "c2"]
+        .iter()
+        .filter(|id| result_of(&agent, id).contains("additionalProperties"))
+        .count();
+    assert_eq!(defined, 1);
+}
+
+/// The person approves a call hours later, in another process: the tool is
+/// still one the model never saw, so it is still not run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parked_call_to_an_unseen_tool_is_held_to_the_same_rule_after_a_resume() {
+    let notes = notes("Keeps notes.");
+    let build = |scripts| {
+        let (builder, requests) = engine(&[("connectors", &notes)], scripts, |_| {});
+        (parking(builder), requests)
+    };
+    let (engine, _) = build(vec![calls(&[("c1", "notes__purge", r#"{"q":"all"}"#)])]);
+    let (approval, state) = parked(&engine).await;
+    let (engine, requests) = build(vec![says("done")]);
+    let mut agent = engine.resume(state).expect("resumes");
+    agent
+        .decide(approval, Decision::Approve)
+        .await
+        .expect("the run continues");
+
+    assert!(notes.called().is_empty(), "a destructive tool ran unseen");
+    assert!(result_of(&agent, "c1").contains("additionalProperties"));
+    assert!(offered(&requests, 0).contains(&PURGE.to_string()));
 }

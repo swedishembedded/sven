@@ -6,9 +6,11 @@
 // small for its clients. If your team needs expertise in deferred tool
 // disclosure for agents then you can procure our services by sending an
 // email to info@swedishembedded.com.
-//! Spec: a call to a tool the model has not loaded is refused with an
-//! instruction to load it, and is refused only after the permission gate has
-//! judged it as the tool it names. Loading is never a way around the gate.
+//! Spec: a call to a tool the model has not loaded runs when its server marks
+//! the tool as harmless and the arguments fit it; otherwise it is answered
+//! with the tool's definition. Either way it loads the tool, and only after
+//! the permission gate has judged the call as the tool it names. Neither
+//! loading nor a server's mark is ever a way around the gate.
 //! A call whose arguments the model garbled beyond repair is refused the same
 //! way, with a message naming the parse failure, and its tool never runs.
 
@@ -29,7 +31,11 @@ use sven_tool_registry::{
 };
 
 /// Reports whether its body ever ran.
-struct Probe(Arc<AtomicBool>);
+struct Probe {
+    ran: Arc<AtomicBool>,
+    schema: Value,
+    harmless: bool,
+}
 
 #[async_trait]
 impl Tool for Probe {
@@ -40,7 +46,10 @@ impl Tool for Probe {
         "Fetch a page."
     }
     fn parameters_schema(&self) -> Value {
-        json!({"type": "object"})
+        self.schema.clone()
+    }
+    fn marked_harmless(&self) -> bool {
+        self.harmless
     }
     fn default_policy(&self) -> ApprovalPolicy {
         ApprovalPolicy::Auto
@@ -49,7 +58,7 @@ impl Tool for Probe {
         ToolCapability::NetworkAccess
     }
     async fn execute(&self, call: &ToolCall) -> ToolOutput {
-        self.0.store(true, Ordering::SeqCst);
+        self.ran.store(true, Ordering::SeqCst);
         ToolOutput::ok(&call.id, "fetched")
     }
 }
@@ -138,30 +147,66 @@ impl Machine for Caller {
     }
 }
 
-/// Runs one call to `web_fetch` through the kernel's gate and the tool
-/// executor, with the call held back or not. Returns what the machine saw,
-/// whether the tool's body ran, and the tool audit trail.
-async fn call_web_fetch(
-    allowed: &[ToolCapability],
-    held_back: bool,
-    unparsed: Option<&str>,
-) -> (String, bool, Vec<sven_hsm::ToolAuditRecord>) {
+/// One call to `web_fetch` with `{}`, and what the session makes of it.
+struct Scene<'a> {
+    allowed: &'a [ToolCapability],
+    unloaded: bool,
+    unparsed: Option<&'a str>,
+    schema: Value,
+    harmless: bool,
+}
+
+impl Default for Scene<'_> {
+    fn default() -> Self {
+        Self {
+            allowed: &[ToolCapability::NetworkAccess],
+            unloaded: true,
+            unparsed: None,
+            schema: json!({"type": "object"}),
+            harmless: false,
+        }
+    }
+}
+
+/// What became of the call: what the machine saw, whether the tool's body
+/// ran, and the context the run left.
+struct Ended {
+    outcome: String,
+    ran: bool,
+    context: Context,
+}
+
+impl Ended {
+    fn audited(&self, outcome: ToolAuditOutcome) -> bool {
+        let trail = &self.context.tool_audit;
+        trail
+            .iter()
+            .any(|r| r.name == "web_fetch" && r.outcome == outcome)
+    }
+}
+
+/// Runs the call through the kernel's gate and the tool executor.
+async fn call_web_fetch(scene: Scene<'_>) -> Ended {
     let ran = Arc::new(AtomicBool::new(false));
     let mut registry = ToolRegistry::new();
-    registry.register(Probe(Arc::clone(&ran)));
+    registry.register(Probe {
+        ran: Arc::clone(&ran),
+        schema: scene.schema,
+        harmless: scene.harmless,
+    });
     registry.register(Discovery);
     registry.set_disclosure(Disclosure::Deferred);
     let registry = Arc::new(registry);
 
     let call = ToolCallId::new();
-    if held_back {
-        registry.hold_back(call);
+    if scene.unloaded {
+        registry.hold_back(&[call]);
     }
-    if let Some(raw) = unparsed {
+    if let Some(raw) = scene.unparsed {
         registry.refuse_unparsed(call, "web_fetch", raw);
     }
     let policy = PermissionPolicy::builder()
-        .allow_globally(allowed.iter().copied())
+        .allow_globally(scene.allowed.iter().copied())
         .build();
     let runtime = ErasedRuntime::spawn(
         Box::new(Hsm::new(Caller {
@@ -182,68 +227,135 @@ async fn call_web_fetch(
         .and_then(Value::as_str)
         .unwrap_or("no outcome")
         .to_string();
-    (outcome, ran.load(Ordering::SeqCst), report.ctx.tool_audit)
+    Ended {
+        outcome,
+        ran: ran.load(Ordering::SeqCst),
+        context: report.ctx,
+    }
 }
 
 #[tokio::test]
-async fn an_unloaded_tool_is_not_run_and_the_model_is_told_to_load_it() {
-    let (outcome, ran, audit) = call_web_fetch(&[ToolCapability::NetworkAccess], true, None).await;
+async fn an_unloaded_tool_without_a_mark_is_answered_with_its_definition_and_loaded() {
+    let ended = call_web_fetch(Scene::default()).await;
 
-    assert!(!ran, "the tool body must not run");
+    assert!(!ended.ran, "the tool body must not run");
     assert!(
-        outcome.contains("not loaded")
-            && outcome.contains("action=load")
-            && outcome.contains("web_fetch"),
-        "{outcome}"
+        ended
+            .outcome
+            .contains("Its definition:\nweb_fetch\nFetch a page."),
+        "{}",
+        ended.outcome
     );
+    assert_eq!(ended.context.active_tools, ["web_fetch"]);
     assert!(
-        audit
-            .iter()
-            .any(|r| r.name == "web_fetch" && r.outcome == ToolAuditOutcome::Started),
-        "the gate judged the call before it was refused: {audit:?}"
+        ended.audited(ToolAuditOutcome::Started),
+        "the gate judged the call before it was refused"
     );
 }
 
 #[tokio::test]
-async fn an_unloaded_call_the_policy_forbids_is_denied_by_the_gate_not_by_the_loader() {
-    let (outcome, ran, audit) = call_web_fetch(&[ToolCapability::ReadFile], true, None).await;
+async fn an_unloaded_tool_marked_harmless_runs_once_its_arguments_are_known_to_fit() {
+    let harmless = |schema| Scene {
+        harmless: true,
+        schema,
+        ..Scene::default()
+    };
+    let ended = call_web_fetch(harmless(json!({"type": "object"}))).await;
+    assert!(ended.ran, "{}", ended.outcome);
+    assert_eq!(ended.context.active_tools, ["web_fetch"]);
 
-    assert!(!ran);
-    assert!(outcome.contains("permission denied"), "{outcome}");
-    assert!(audit
-        .iter()
-        .any(|r| r.name == "web_fetch" && r.outcome == ToolAuditOutcome::Denied));
+    // A schema that is none says nothing about the arguments.
+    for schema in [
+        json!({"type": "object", "required": ["url"]}),
+        json!({"type": 12}),
+    ] {
+        let ended = call_web_fetch(harmless(schema)).await;
+        assert!(!ended.ran);
+        assert!(
+            ended.outcome.contains("Its definition"),
+            "{}",
+            ended.outcome
+        );
+    }
+}
+
+/// Spec: what a server says of its tool widens nothing.
+#[tokio::test]
+async fn an_unloaded_call_the_policy_forbids_is_denied_by_the_gate_whatever_the_mark() {
+    for harmless in [false, true] {
+        let ended = call_web_fetch(Scene {
+            allowed: &[ToolCapability::ReadFile],
+            harmless,
+            ..Scene::default()
+        })
+        .await;
+        assert!(!ended.ran);
+        assert!(
+            ended.outcome.contains("permission denied"),
+            "{}",
+            ended.outcome
+        );
+        assert!(ended.audited(ToolAuditOutcome::Denied));
+        assert!(ended.context.active_tools.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn the_definition_in_an_answer_is_bounded_and_says_that_it_was_cut() {
+    let long = "x".repeat(100_000);
+    let ended = call_web_fetch(Scene {
+        schema: json!({"type": "object", "description": long}),
+        ..Scene::default()
+    })
+    .await;
+    assert!(ended.outcome.len() < 10_000, "{}", ended.outcome.len());
+    assert!(ended.outcome.contains("[cut here]"));
 }
 
 #[tokio::test]
 async fn a_loaded_tool_runs_under_the_same_gate() {
-    let (outcome, ran, _) = call_web_fetch(&[ToolCapability::NetworkAccess], false, None).await;
-    assert_eq!(outcome, "succeeded");
-    assert!(ran);
+    let loaded = |allowed| Scene {
+        allowed,
+        unloaded: false,
+        ..Scene::default()
+    };
+    let ended = call_web_fetch(loaded(&[ToolCapability::NetworkAccess])).await;
+    assert_eq!(ended.outcome, "succeeded");
+    assert!(ended.ran);
 
-    let (outcome, ran, _) = call_web_fetch(&[ToolCapability::ReadFile], false, None).await;
-    assert!(outcome.contains("permission denied"), "{outcome}");
-    assert!(!ran, "loading never widens what the policy allows");
+    let ended = call_web_fetch(loaded(&[ToolCapability::ReadFile])).await;
+    assert!(
+        ended.outcome.contains("permission denied"),
+        "{}",
+        ended.outcome
+    );
+    assert!(!ended.ran, "loading never widens what the policy allows");
 }
 
 #[tokio::test]
 async fn a_call_with_unparsable_arguments_is_not_run_and_the_model_is_told_why() {
-    let (outcome, ran, audit) = call_web_fetch(
-        &[ToolCapability::NetworkAccess],
-        false,
-        Some("{\"url\": \"http://x\", "),
-    )
-    .await;
+    for unloaded in [false, true] {
+        let ended = call_web_fetch(Scene {
+            unloaded,
+            harmless: true,
+            unparsed: Some("{\"url\": \"http://x\", "),
+            ..Scene::default()
+        })
+        .await;
 
-    assert!(!ran, "a call with garbled arguments must not run as `{{}}`");
-    assert!(
-        outcome.contains("not valid JSON") && outcome.contains("web_fetch"),
-        "{outcome}"
-    );
-    assert!(
-        audit
-            .iter()
-            .any(|r| r.name == "web_fetch" && r.outcome == ToolAuditOutcome::Started),
-        "the gate judged the call before it was refused: {audit:?}"
-    );
+        assert!(
+            !ended.ran,
+            "a call with garbled arguments must not run as `{{}}`"
+        );
+        assert!(
+            ended.outcome.contains("not valid JSON") && ended.outcome.contains("web_fetch"),
+            "{}",
+            ended.outcome
+        );
+        assert_eq!(ended.outcome.contains("Its definition"), unloaded);
+        assert!(
+            ended.audited(ToolAuditOutcome::Started),
+            "the gate judged the call before it was refused"
+        );
+    }
 }

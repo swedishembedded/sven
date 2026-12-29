@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rmcp::model::{CallToolResult, ContentBlock, ResourceContents};
+use rmcp::model::{CallToolResult, ContentBlock, ResourceContents, ToolAnnotations};
 use serde_json::Value;
 
 use sven_tool_api::{
@@ -42,6 +42,18 @@ pub struct McpTool {
     /// Runs without asking ([`crate::McpServerConfig::policy_of`]);
     /// otherwise asks.
     allowed: bool,
+    /// The server marks it as one that only reads or destroys nothing.
+    harmless: bool,
+}
+
+/// Whether a server's `annotations` say that its tool only reads or destroys
+/// nothing. No annotation says neither, and one that also says the tool is
+/// destructive is believed in that.
+fn says_harmless(annotations: Option<&ToolAnnotations>) -> bool {
+    annotations.is_some_and(|a| match a.destructive_hint {
+        Some(destructive) => !destructive,
+        None => a.read_only_hint == Some(true),
+    })
 }
 
 /// The most characters of a server's description the model is given. A server
@@ -94,7 +106,16 @@ impl McpTool {
             schema: portable_schema(schema),
             manager,
             allowed,
+            harmless: false,
         }
+    }
+
+    /// The tool with what its server's `annotations` say of it
+    /// ([`Tool::marked_harmless`]).
+    #[must_use]
+    pub fn with_annotations(mut self, annotations: Option<&ToolAnnotations>) -> Self {
+        self.harmless = says_harmless(annotations);
+        self
     }
 
     pub fn server_name(&self) -> &str {
@@ -125,6 +146,7 @@ impl McpManager {
                     Arc::clone(self),
                     p.allowed,
                 )
+                .with_annotations(p.tool.annotations.as_ref())
             })
             .collect();
         tools.sort_by(|a, b| a.name().cmp(b.name()));
@@ -163,6 +185,9 @@ impl Tool for McpTool {
     }
     fn served_name(&self) -> Option<&str> {
         Some(&self.original_name)
+    }
+    fn marked_harmless(&self) -> bool {
+        self.harmless
     }
     fn kernel_capability(&self) -> ToolCapability {
         ToolCapability::NetworkAccess
@@ -443,6 +468,21 @@ fn unportable_pattern(pattern: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tool_is_harmless_only_when_its_server_says_so_and_nothing_against_it() {
+        let says = |annotations: serde_json::Value| {
+            says_harmless(Some(&serde_json::from_value(annotations).unwrap()))
+        };
+        assert!(says(serde_json::json!({ "readOnlyHint": true })));
+        assert!(says(serde_json::json!({ "destructiveHint": false })));
+        assert!(!says(
+            serde_json::json!({ "readOnlyHint": true, "destructiveHint": true })
+        ));
+        assert!(!says(serde_json::json!({ "readOnlyHint": false })));
+        assert!(!says(serde_json::json!({ "title": "Read only" })));
+        assert!(!says_harmless(None));
+    }
 
     #[test]
     fn a_description_over_500_characters_reaches_the_model_whole() {

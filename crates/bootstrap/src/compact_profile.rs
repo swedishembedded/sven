@@ -168,6 +168,9 @@ impl Tool for CompactTool {
     fn served_name(&self) -> Option<&str> {
         self.inner.served_name()
     }
+    fn marked_harmless(&self) -> bool {
+        self.inner.marked_harmless()
+    }
     fn kernel_capability(&self) -> ToolCapability {
         self.inner.kernel_capability()
     }

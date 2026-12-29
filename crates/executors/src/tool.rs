@@ -35,10 +35,11 @@ const DEFAULT_TOOL_TIMEOUT: Duration = Duration::from_secs(600);
 use crate::argument_check::argument_violations;
 use crate::chunks::ChunkSession;
 use crate::thread_store::ThreadStore;
+use crate::unloaded;
 use atif::{GateAuthority, GateDecision, GateOutcome};
 use sven_model::Message;
 use sven_tool_api::call_records::CallRecorder;
-use sven_tool_registry::{ToolCall, ToolOutput, ToolRegistry, DISCOVERY_TOOL};
+use sven_tool_registry::{ToolCall, ToolOutput, ToolRegistry};
 use sven_turn::instructions::Activator;
 
 /// The calls a tool runs on someone's behalf, registered under the turn
@@ -245,12 +246,7 @@ fn note_argument_violations(
     let Some(tool) = registry.get(&call.name) else {
         return;
     };
-    // The machine's origin stamp is not an argument of the model's.
-    let mut args = call.args.clone();
-    if let Some(object) = args.as_object_mut() {
-        object.remove(sven_vocab::loop_calls::TURN_ORIGIN_ARG);
-    }
-    let violations = argument_violations(&tool.parameters_schema(), &args);
+    let violations = argument_violations(&tool.parameters_schema(), &call.args);
     if violations.is_empty() {
         return;
     }
@@ -352,31 +348,26 @@ impl EffectExecutor for ToolExecutor {
             }
         }
 
-        // Passed the gate, so it was permitted and audited as the tool it
-        // names; what is left is that the model has not loaded the tool.
-        if self.registry.take_held_back(call_id) {
+        // The call passed the gate as the tool it names, so it is permitted
+        // and audited as that tool. What is left is whether it can run as the
+        // model sent it: arguments garbled beyond repair are not run on `{}`,
+        // which would act on something the model never asked for.
+        let unreadable = self.registry.take_refusal(call_id);
+        let refused = if self.registry.take_held_back(call_id) {
+            // The model called a tool it was not given the definition of,
+            // which tells that it needs it: loaded from the next step on,
+            // whatever comes of this call, by the event that records a load.
             let _ = sink
-                .emit(Event::ToolFailed {
-                    call_id,
-                    error: format!(
-                        "tool '{name}' is not loaded, so it was not run. Call `{DISCOVERY_TOOL}` \
-                         with action=load and names=[\"{name}\"], then call it again."
-                    ),
+                .emit(Event::ToolsActivated {
+                    names: vec![name.clone()],
                 })
                 .await;
-            return;
-        }
-
-        // The call passed the gate as the tool it names, but the model's
-        // arguments were garbled beyond repair: running the tool on `{}` would
-        // act on something it never asked for, so tell it instead.
-        if let Some(reason) = self.registry.take_refusal(call_id) {
-            let _ = sink
-                .emit(Event::ToolFailed {
-                    call_id,
-                    error: reason,
-                })
-                .await;
+            unloaded::refusal(&self.registry, &name, &args, unreadable)
+        } else {
+            unreadable
+        };
+        if let Some(error) = refused {
+            let _ = sink.emit(Event::ToolFailed { call_id, error }).await;
             return;
         }
 

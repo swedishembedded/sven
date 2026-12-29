@@ -149,7 +149,7 @@ async fn a_loaded_tool_joins_the_next_request_after_the_core_tools() {
 }
 
 #[tokio::test]
-async fn a_call_to_a_tool_that_was_never_loaded_is_refused_with_the_way_to_load_it() {
+async fn a_call_to_a_built_in_tool_that_was_never_loaded_is_answered_with_its_definition() {
     let (engine, provider) = engine(
         true,
         vec![
@@ -163,11 +163,13 @@ async fn a_call_to_a_tool_that_was_never_loaded_is_refused_with_the_way_to_load_
         .await
         .expect("a reply");
 
-    let seen = format!("{:?}", last_request(&provider).messages);
+    let request = last_request(&provider);
+    let seen = format!("{:?}", request.messages);
     assert!(
-        seen.contains("is not loaded") && seen.contains("action=load"),
-        "the model must be told how to proceed: {seen}"
+        seen.contains("Its definition:\\nweb_fetch"),
+        "the model is shown the tool it called: {seen}"
     );
+    assert!(names(&request.tools).contains(&"web_fetch"));
 }
 
 #[tokio::test]

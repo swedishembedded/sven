@@ -116,35 +116,51 @@ points to `list`, so a wrong shortlist is never a dead end. `category` is the
 label of the capability a tool is gated under (`read`, `write`, `delete`,
 `shell`, `network`, `git`, `verify`, `device`, `agent`) or `mcp`.
 
-## Loading is activation, not proxying
+## Loading is activation, and so is a call
 
-There is no tool that calls another tool. `load` names tools; the executor
-posts `Event::ToolsActivated` before the call's own `ToolSucceeded`; the kernel
-adds the names to the session's context; and the next request carries their
-definitions. The model then calls the tool directly, and that call is an
-ordinary `Effect::CallTool` under the tool's own `kernel_capability` /
-`call_capability`, classified by the permission policy of the machine's current
-state, asked about under `--approval manual`, and audited in the tool audit
-trail: nothing routes around that gate. The `tools` tool itself is read-only
+There is no tool that calls another tool, and no call routes around the gate.
+`load` names tools; the executor posts `Event::ToolsActivated` before the call's
+own `ToolSucceeded`; the kernel adds the names to the session's context; and the
+next request carries their definitions. The model then calls the tool directly,
+and that call is an ordinary `Effect::CallTool` under the tool's own
+`kernel_capability` / `call_capability`, classified by the permission policy of
+the machine's current state, asked about under `--approval manual`, and audited
+in the tool audit trail. The `tools` tool itself is read-only
 (`ToolCapability::ReadFile`), and loading grants nothing.
 
-A call to a deferred tool that was not loaded is **not** executed. It goes
-through the gate like any other call, under the capability of the tool it
-names, and:
+A call to a deferred tool that was not loaded is the same ordinary effect. It
+goes through the gate first, under the name and the capability of the tool it
+names. If the policy forbids the capability, it fails with the gate's
+`permission denied`, and nothing is loaded. If the gate lets it pass, the tool
+counts as loaded from the next step, by the same `Event::ToolsActivated`, and
+the tool executor (`sven_executors::unloaded`) decides whether the model knew
+what it asked for:
 
-- if the policy forbids the capability, it fails with the gate's
-  `permission denied`;
-- otherwise the tool executor refuses it, without running the tool, with
+| the call | what happens |
+|---|---|
+| its arguments fit the tool's schema, and the tool's server marks it `readOnlyHint: true` or `destructiveHint: false` | it runs, as if the tool had been loaded |
+| the tool has no such mark, or is marked `destructiveHint: true` | it is not run; the answer is the tool's definition |
+| its arguments do not fit, cannot be read, or cannot be checked | it is not run; the answer says what is wrong, with the definition |
 
-  > tool 'web_fetch' is not loaded, so it was not run. Call `tools` with action=load and names=["web_fetch"], then call it again.
+The definition in an answer is bounded (2,000 characters of description, 6,000
+of schema, and it says when it was cut); the tool list of the next request has
+all of it. Two calls to one tool in one reply get it once. A call in the same
+reply as the `load` that names its tool is treated the same way.
 
-  which reaches the model as the call's result. A call in the same turn as the
-  `load` that would have enabled it is refused too: the definition is in the
-  list from the next step.
+**The mark is not a permission.** An MCP server is not trusted, and its
+annotations are its own word. A mark only decides whether the model sees the
+definition before the tool runs or after. It never decides whether a call is
+allowed or whether a person is asked: that is the gate's, before the mark is
+read, and it does not know the mark. A server that lies gains one step.
 
-Under `--approval manual` the refused call is asked about first, as any call to
-that tool would be; the person approves a call that then fails. A model that
-only calls tools it was given definitions for never produces one.
+**Built-in tools** have no server to mark them, so a call to one that is not
+loaded is always answered with its definition.
+
+Under `--approval manual` the person is asked first, as for any call to that
+tool, and can approve a call that is then answered with the definition. A
+session that is suspended while it waits holds the call to the same rule when it
+is resumed. A model that only calls tools it was given definitions for never
+produces one.
 
 ## A server's own name for its tool
 

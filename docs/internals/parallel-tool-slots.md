@@ -81,9 +81,10 @@ answered with `ToolFailed`, and calls that need a person's approval wait for it
 Before spawning, `ToolExecutor` fails the call at once (with `ToolFailed`) when
 tools are disabled for the session (`--no-tools`), when its capability is not in
 the executor's allow-list, when its registered tool exercises a different
-capability than the call was authorized as (harness `tool` steps), or when the
-model has not loaded the tool under deferred disclosure (the error tells it to
-call the discovery tool with `action=load`).
+capability than the call was authorized as (harness `tool` steps), when its
+arguments could not be read, or when the model has not loaded the tool under
+deferred disclosure and the call may not run unseen (the error carries the
+tool's definition, see [tool disclosure](tool-disclosure.md)).
 
 Every other `CallTool` effect is spawned on its own tokio task
 (spawn-and-forget), so the kernel's consumer loop returns immediately and all
