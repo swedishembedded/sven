@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [12.0.0] - 2026-12-29
+
 ### Fixed
 
 - **executors**, **hsm**: the tools that the calls of one reply load (the discovery tool's `tools load`) are offered in
