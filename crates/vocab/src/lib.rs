@@ -810,4 +810,8 @@ pub enum SessionEvent {
         /// What happened.
         event: crate::harness::HarnessEvent,
     },
+    /// A fact of the conversation's loop, told as it is journaled to a
+    /// surface in the host's own process (SL-SPEC-014 TRM-1): the accepted
+    /// revision with its outline, a value a field got, the loop's removal.
+    LoopFact(crate::loop_plan::LoopFact),
 }

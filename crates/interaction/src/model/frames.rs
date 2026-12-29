@@ -162,6 +162,7 @@ impl Model {
                 }
             }
             SessionEvent::EventsDropped { .. } => self.snapshot.stale = true,
+            SessionEvent::LoopFact(fact) => self.apply_loop_fact(fact),
             _ => {}
         }
     }

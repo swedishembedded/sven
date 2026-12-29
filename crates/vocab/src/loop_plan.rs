@@ -202,3 +202,41 @@ pub enum VerdictStatus {
     #[serde(other)]
     Unknown,
 }
+
+/// A fact of the conversation's loop, told to a surface that lives in the
+/// host's own process as it is journaled (a terminal): what the journal's
+/// `loop_revision_accepted` and `loop_filled` entries say, and that the loop
+/// was removed. A surface that reads the journal never needs it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "fact", rename_all = "snake_case")]
+pub enum LoopFact {
+    /// A revision of the plan was accepted.
+    Revision {
+        loop_id: String,
+        revision: u64,
+        digest: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<ChangedBy>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outline: Option<LoopOutline>,
+        /// The revision's text, when the journal holds it inline.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bundle: Option<String>,
+        /// The saved loop or template the plan was written from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+        /// The digest of the source's revision it was written from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_digest: Option<String>,
+    },
+    /// A field got its value before the start.
+    Filled {
+        field: String,
+        value: String,
+        source: ValueSource,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        found_at: Option<String>,
+    },
+    /// The loop was removed from the conversation.
+    Closed,
+}

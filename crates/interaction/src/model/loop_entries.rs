@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 
 use sven_journal::Body;
-use sven_vocab::loop_plan::{ChangedBy, LoopOutline, OutlineStep, VerdictStatus};
+use sven_vocab::loop_plan::{ChangedBy, LoopFact, LoopOutline, OutlineStep, VerdictStatus};
 
 use super::parts::shown;
 use super::Model;
@@ -29,6 +29,53 @@ fn of_task(step: &str, task: &str) -> bool {
 }
 
 impl Model {
+    /// A fact of the loop told by a host in this process: the same as the
+    /// journal entry it stands for, or the loop's removal.
+    pub(super) fn apply_loop_fact(&mut self, fact: &LoopFact) {
+        let body = match fact {
+            LoopFact::Revision {
+                loop_id,
+                revision,
+                digest,
+                by,
+                outline,
+                bundle,
+                source,
+                source_digest,
+            } => Body::LoopRevisionAccepted {
+                loop_id: loop_id.clone(),
+                revision: *revision,
+                digest: digest.clone(),
+                previous_digest: None,
+                by: *by,
+                operations: Vec::new(),
+                bundle: bundle.clone().map(sven_journal::Content::text),
+                outline: outline.clone(),
+                source: source.clone(),
+                source_digest: source_digest.clone(),
+            },
+            LoopFact::Filled {
+                field,
+                value,
+                source,
+                found_at,
+            } => Body::LoopFilled {
+                field: field.clone(),
+                value: sven_journal::Content::text(value.clone()),
+                source: *source,
+                found_at: found_at.clone(),
+                run: None,
+                step: None,
+            },
+            LoopFact::Closed => {
+                self.snapshot.plan = None;
+                self.snapshot.fills.clear();
+                return;
+            }
+        };
+        self.apply_loop_entry(None, &body);
+    }
+
     /// Applies a loop entry; `answer` is the answer the entry was written in.
     pub(super) fn apply_loop_entry(&mut self, answer: Option<&str>, body: &Body) {
         match body {
