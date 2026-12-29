@@ -51,4 +51,4 @@ pub use pane::{loop_pane, LoopPane, LoopState, PaneRow, RowState};
 pub use snapshot::Snapshot;
 pub use summary::{summary, Summary};
 pub use work::{attention_detail, work_tree, WorkKind, WorkRow};
-pub use yaml::{fill_values, loop_yaml};
+pub use yaml::{fill_values, loop_yaml, template_fills};

@@ -207,6 +207,35 @@ fn a_persons_turn_needs_approval_to_remove_or_weaken_but_not_to_reword() {
     );
 }
 
+/// Spec EDT-4: skipping or disabling a protected check holder weakens it,
+/// whatever key does it; an edit that cannot be read is never allowed.
+#[test]
+fn skipping_a_check_holder_or_an_unreadable_edit_is_not_allowed() {
+    let bundle = plan();
+    let none = BTreeSet::new();
+    let protected = sets(&["wrap"]);
+    let st = standing(&protected, &none, Turn::Person);
+    let skipped = edited(
+        &bundle,
+        &[json!({"op": "change", "step": "test", "with": "when: \"false\""})],
+    );
+    assert_eq!(
+        judge(&bundle, &skipped, &BTreeSet::new(), &st)
+            .needs_approval
+            .len(),
+        1,
+        "a `when` on a command step needs the person"
+    );
+    let unreadable = HarnessBundle {
+        document: "a: [unclosed".into(),
+        ..bundle.clone()
+    };
+    for (before, after) in [(&bundle, &unreadable), (&unreadable, &bundle)] {
+        let verdict = judge(before, after, &BTreeSet::new(), &st);
+        assert_eq!(verdict.refused.len(), 1, "{verdict:?}");
+    }
+}
+
 #[test]
 fn a_step_that_started_cannot_be_changed_by_anyone() {
     let bundle = plan();
@@ -397,4 +426,72 @@ fn the_leftover_literals_name_the_step_the_field_and_the_literal() {
     assert!(leftover_literals(&bundle, &BTreeMap::new())
         .unwrap()
         .is_empty());
+}
+
+/// Spec SAV-7 rule 2: the check covers the whole document except the names:
+/// a description, an enum, a variable's default, the agent's system text and
+/// an object key, and a number or a boolean that equals a filled value.
+#[test]
+fn a_filled_value_is_found_anywhere_in_the_document_but_in_a_name() {
+    let document = r#"
+name: ParseCtx-refactor
+description: "Refactors ParseCtx"
+agent: { system: "You work on ParseCtx." }
+inputs:
+  instruction: { type: string, description: "What to do", default: "Move ParseCtx" }
+  mode: { type: string, enum: [ParseCtx, other] }
+  port: { type: number }
+  strict: { type: boolean }
+variables:
+  note: { type: string, default: "see ParseCtx" }
+workflow:
+  - name: ParseCtx-step
+    task: "Check the port 8080 in strict mode: true"
+    env: { ParseCtx: "1" }
+"#;
+    let bundle = HarnessBundle {
+        document: document.into(),
+        ..HarnessBundle::default()
+    };
+    let fills = BTreeMap::from([
+        ("instruction".to_string(), json!("Move ParseCtx")),
+        ("mode".to_string(), json!("ParseCtx")),
+        ("port".to_string(), json!(8080)),
+        ("strict".to_string(), json!(true)),
+    ]);
+    let found = leftover_literals(&bundle, &fills).unwrap();
+    let at = |place: &str, field: &str| {
+        found
+            .iter()
+            .any(|l: &Leftover| l.step == place && l.field == field)
+    };
+    assert!(at("description", "mode"), "{found:?}");
+    assert!(at("agent.system", "mode"), "{found:?}");
+    assert!(at("inputs.mode.enum.0", "mode"), "{found:?}");
+    assert!(at("variables.note.default", "mode") || at("variables.note.default", "instruction"));
+    assert!(at("ParseCtx-step", "mode"), "an object key: {found:?}");
+    assert!(at("ParseCtx-step", "port"), "a number: {found:?}");
+    assert!(at("ParseCtx-step", "strict"), "a boolean: {found:?}");
+    assert!(
+        !found.iter().any(|l| l.step == "name"),
+        "a name is never a leftover: {found:?}"
+    );
+    assert!(
+        !found
+            .iter()
+            .any(|l| l.step == "inputs.instruction.default" && l.field == "instruction"),
+        "the filled value itself is the value, not a leftover"
+    );
+}
+
+/// Spec SAV-7: a plan that imports files or carries a package cannot be
+/// checked, so it is not saved as a template.
+#[test]
+fn a_plan_with_imports_or_resources_is_not_saved_as_a_template() {
+    let mut bundle = compose(SPECIFIC).unwrap();
+    bundle
+        .imports
+        .insert("more.yaml".into(), "name: more".into());
+    let problems = template_of(&bundle, &BTreeMap::new(), true).unwrap_err();
+    assert!(describe(&problems).contains("imports"), "{problems:?}");
 }

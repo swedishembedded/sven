@@ -13,7 +13,7 @@
 //! services by sending an email to info@swedishembedded.com.
 
 use sven_harness_spec::HarnessBundle;
-use sven_interaction::{loop_yaml, Model, Source};
+use sven_interaction::{fill_values, loop_yaml, template_fills, Model, Source};
 use sven_journal::{Body, Content, Entry, Writer, MAIN_THREAD};
 use sven_vocab::loop_plan::ValueSource;
 
@@ -110,6 +110,12 @@ fn nothing_is_copied_without_a_loop_without_its_text_or_with_a_value_kept_elsewh
         ),
     ]);
     assert!(loop_yaml(kept.snapshot()).unwrap_err().contains("topic"));
+    // A template is checked against every value, so a value the record
+    // keeps elsewhere is a refusal, not a field the check leaves out.
+    assert!(fill_values(kept.snapshot()).contains_key("topic"));
+    assert!(template_fills(kept.snapshot())
+        .unwrap_err()
+        .contains("topic"));
     let broken = model(&[revision(1, Some(Content::text("name: x\nworkflow: []\n")))]);
     assert!(loop_yaml(broken.snapshot()).is_err());
 }

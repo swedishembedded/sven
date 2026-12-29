@@ -22,19 +22,36 @@ use sven_harness_spec::HarnessBundle;
 use crate::snapshot::Snapshot;
 
 /// The values the fields of the plan hold, read from the record. A value the
-/// record keeps elsewhere is left out.
+/// record keeps elsewhere is included as the record shows it (a placeholder
+/// that names its size), so that its field is never missing from the answer;
+/// [`template_fills`] is what a check against the values uses.
 #[must_use]
 pub fn fill_values(snapshot: &Snapshot) -> BTreeMap<String, Value> {
     snapshot
         .fills
         .iter()
-        .filter(|(_, fill)| !fill.kept)
         .map(|(name, fill)| {
             let value = serde_json::from_str(&fill.value)
                 .unwrap_or_else(|_| Value::String(fill.value.clone()));
             (name.clone(), value)
         })
         .collect()
+}
+
+/// The values a template is checked against (SAV-7): every field's value.
+///
+/// # Errors
+///
+/// A value is kept elsewhere in the record, so it cannot be compared with the
+/// plan's text: a check that skipped it would pass what it must refuse, so
+/// the template is not saved.
+pub fn template_fills(snapshot: &Snapshot) -> Result<BTreeMap<String, Value>, String> {
+    if let Some((name, _)) = snapshot.fills.iter().find(|(_, f)| f.kept) {
+        return Err(format!(
+            "the value of `{name}` is kept elsewhere in the record, so the template cannot be checked against it and is not saved"
+        ));
+    }
+    Ok(fill_values(snapshot))
 }
 
 /// The plan's document of the conversation's loop: its current revision,

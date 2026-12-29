@@ -40,17 +40,27 @@ pub const MAX_STEPS: usize = 200;
 /// The bound on model turns a plan gets when it names none.
 const DEFAULT_MODEL_TURNS: u64 = 500;
 
-/// The keys of a step that make it a check or weaken one (EDT-4): its
-/// command, its checks, its repairs and what bounds them.
-const CHECK_KEYS: &[&str] = &[
-    "command",
-    "verify",
-    "repair",
-    "corrections",
-    "goal",
-    "effect",
-    "retry",
-];
+/// The keys of a step whose change does not weaken a check it holds (EDT-4):
+/// its name and the prose of its prompt. A change to any other key (its
+/// command, checks, repairs, bounds, `when` that skips it, or one added later)
+/// is taken to weaken the step: an allowlist, so what is not known fails
+/// closed.
+const SAFE_KEYS: &[&str] = &["name", "task", "description"];
+
+/// Whether `after` weakens the checks `before` holds: any key outside
+/// [`SAFE_KEYS`], in either, differs (a body is not part of the step itself).
+fn weakens_checks(before: &Value, after: &Value) -> bool {
+    let (before, after) = (own(before), own(after));
+    let keys = |task: &Value| -> BTreeSet<String> {
+        task.as_object()
+            .map(|map| map.keys().cloned().collect())
+            .unwrap_or_default()
+    };
+    keys(&before)
+        .union(&keys(&after))
+        .filter(|key| !SAFE_KEYS.contains(&key.as_str()))
+        .any(|key| before.get(key) != after.get(key))
+}
 
 /// A problem with a call: the argument it is about and what to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -493,14 +503,32 @@ pub fn judge(
     standing: &Standing<'_>,
 ) -> Judgement {
     let mut verdict = Judgement::default();
-    let (Ok(old), Ok(new)) = (
+    // An edit is judged on both documents; one that cannot be read cannot be
+    // judged, so nothing is allowed (never an empty judgement).
+    let (old, new) = match (
         parse(&before.document, "document"),
         parse(&after.document, "document"),
-    ) else {
-        return verdict;
+    ) {
+        (Ok(old), Ok(new)) => (old, new),
+        (old, new) => {
+            for (which, parsed) in [("before", old), ("after", new)] {
+                if let Err(problem) = parsed {
+                    verdict.refused.push(Problem::new(
+                        "ops",
+                        format!(
+                            "the plan {which} the edit could not be read, so the edit cannot be judged and nothing changed ({})",
+                            problem.message
+                        ),
+                    ));
+                }
+            }
+            return verdict;
+        }
     };
-    let new_tasks: BTreeMap<&str, &Value> =
-        tasks(&new).into_iter().map(|(n, t, _)| (n, t)).collect();
+    let new_tasks: BTreeMap<&str, (&Value, Option<&str>)> = tasks(&new)
+        .into_iter()
+        .map(|(n, t, parent)| (n, (t, parent)))
+        .collect();
     if new_tasks.len() > MAX_STEPS {
         verdict.refused.push(Problem::new(
             "ops",
@@ -510,11 +538,16 @@ pub fn judge(
             ),
         ));
     }
-    for (name, task, _) in tasks(&old) {
-        let kept = new_tasks.get(name);
+    for (name, task, parent) in tasks(&old) {
+        let kept = new_tasks.get(name).map(|(t, _)| *t);
         let removed = kept.is_none();
         let changed = kept.is_some_and(|k| own(k) != own(task));
-        let moved = moved.contains(name);
+        // Into or out of a for-each (or another one) is a move too: the
+        // for-each's own `when` and source decide whether the step runs.
+        let moved = moved.contains(name)
+            || new_tasks
+                .get(name)
+                .is_some_and(|(_, new_parent)| *new_parent != parent);
         if !(removed || changed || moved) {
             continue;
         }
@@ -538,10 +571,7 @@ pub fn judge(
         if !(standing.protected.contains(name) || is_check_holder(task)) {
             continue;
         }
-        let weakens = removed
-            || CHECK_KEYS
-                .iter()
-                .any(|k| kept.is_some_and(|n| n.get(*k) != task.get(*k)));
+        let weakens = removed || kept.is_some_and(|n| weakens_checks(task, n));
         if standing.turn == Turn::Loop {
             verdict.refused.push(Problem::new(
                 "ops",
