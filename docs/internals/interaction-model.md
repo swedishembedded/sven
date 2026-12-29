@@ -120,7 +120,7 @@ Three more parts are cards, placed in the answer where they happened:
 
 | Part | Holds | Changes in place |
 |---|---|---|
-| `approval` | `call_id`, `tool`, `capability`, `state` (`asked`, `approved`, `refused`), `by` | the decision entry updates the card that asked, wherever it sits; a decision with no question in the record adds a decided card |
+| `approval` | `call_id`, `tool`, `capability`, `state` (`asked`, `approved`, `refused`), `by`, `connector`, `data_sharing` | the decision entry updates the card that asked, wherever it sits; a decision with no question in the record adds a decided card |
 | `question` | `id`, `questions`, `link`, `state` (`asked`, `answered`), `answer` | the answer updates the card; a live question frame and its entry make one card, by `id` |
 | `goal` | `event` (`set`, `changed`, `cleared`, `met`, `given_up`), the `goal` as it stood (none when cleared), `note` (the change's note, or why it was given up) | never: each change is a card of its own |
 
@@ -173,13 +173,27 @@ snapshot.
 - A late live frame of a message taken out does not bring it back. A reference
   to another conversation changes nothing.
 
+### What a server adds
+
+A server that keeps the conversation records facts a host does not know ([ADR
+0014](../adr/0014-journal-facts-of-a-server.md)), and the model folds them:
+
+| Fact | In the snapshot |
+|---|---|
+| who wrote a person's message when it is not the owner (`message.by`, an opaque reference the server resolves) | `Message.author` |
+| the names of the attached files and what the message names (`files`, `mentions`) | `Message.files`, `Message.mentions` |
+| the mode when an answer began (`settings_changed`) | `Message.mode` of an assistant message |
+| the connected service of a call, and the model that would get the person's data with what was allowed (`approval_details`) | `connector` and `data_sharing` of the approval card; a later entry replaces the fields it names |
+| a move between places (`conversation_moved`) | a message of the role `note` with the part `moved` (`from`, `to`, `initiator`, `goal_cleared`, `at_ms`), never part of an answer |
+| how full the context window was after a turn (`turn_ended.context`) | `Snapshot.context` (`used`, `window`), also from the requests of a session that runs in this process |
+
 ### Not recorded
 
 The model shows only what the journal and the frames carry. Not recorded, so
-not shown: who wrote a person's message or an attachment (an entry names only
-its writer, a host or a server), a choice of another version than the latest,
-and the usage of a message from the record (usage comes from live frames
-only).
+not shown: a choice of another version than the latest, the usage of a message
+from the record (usage comes from live frames only), the amount a person was
+charged (money stays with the server that keeps the ledger), and the
+breakdown of where a request's tokens went (a live frame carries it).
 
 ## Fixtures
 

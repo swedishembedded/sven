@@ -83,6 +83,9 @@ fn said(text: &str) -> Body {
         reasoning: None,
         attachments: Vec::new(),
         origin: None,
+        by: None,
+        files: Vec::new(),
+        mentions: Vec::new(),
     }
 }
 

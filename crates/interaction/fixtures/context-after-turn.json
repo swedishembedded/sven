@@ -1,0 +1,45 @@
+{
+  "description": "ADR 0014: the record of a turn's end says how full the context window was; a surface that reads the record shows it without having seen the requests, and a turn that says nothing leaves the last report.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": { "kind": "message", "role": "user", "content": { "form": "inline", "text": "hi" } }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": { "kind": "message", "role": "assistant", "content": { "form": "inline", "text": "hello" } }
+        },
+        {
+          "seq": 3,
+          "answer": "a1",
+          "body": { "kind": "turn_ended", "context": { "used": 1200, "window": 8000 } }
+        },
+        {
+          "seq": 4,
+          "answer": "a2",
+          "body": { "kind": "message", "role": "user", "content": { "form": "inline", "text": "more" } }
+        },
+        {
+          "seq": 5,
+          "answer": "a2",
+          "body": { "kind": "message", "role": "assistant", "content": { "form": "inline", "text": "ok" } }
+        },
+        { "seq": 6, "answer": "a2", "body": { "kind": "turn_ended" } }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      ["user", "hi", "complete"],
+      ["assistant", "hello", "complete"],
+      ["user", "more", "complete"],
+      ["assistant", "ok", "complete"]
+    ],
+    "context": [1200, 8000]
+  }
+}

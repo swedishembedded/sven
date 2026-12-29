@@ -277,6 +277,11 @@ editing, rerun, retry and removal of messages (`version_started`,
 `entries_withdrawn`: [the journal](../internals/journal.md)), and a server
 appends them to its journal only when the host says so.
 
+A host that says `journal-facts` keeps what a server adds to a person's
+message (`by`, `files`, `mentions`) and takes the entries `approval_details`
+and `conversation_moved` when the server appends them; a server sends them
+to no other host ([ADR 0014](../adr/0014-journal-facts-of-a-server.md)).
+
 A server may say which model the person prefers for reading scanned pages
 (`ocr_model` on `send_input`). From that turn on, `document_convert` reads
 with it whenever the call names no model, ahead of `ocr.model` in the

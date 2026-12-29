@@ -74,6 +74,16 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
         "versions",
       );
     }
+    if (want.facts) {
+      assert.deepEqual(
+        snap.messages
+          .filter((m) => m.author || m.files?.length || m.mentions?.length || m.mode)
+          .map((m) => [m.role, m.author ?? null, m.files ?? [], m.mentions ?? [], m.mode ?? null]),
+        want.facts,
+        "facts",
+      );
+    }
+    if (want.context) assert.deepEqual(snap.context ? [snap.context.used, snap.context.window ?? null] : null, want.context, "context");
     if (want.timing) {
       const calls = snap.messages.flatMap((m) => m.parts).filter((p) => p.type === "tool");
       assert.deepEqual(calls.map((c) => [c.call_id, c.started_ms ?? null, c.duration_ms ?? null]), want.timing, "timing");
@@ -100,10 +110,11 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
         p.type === "error" ? `error${p.live ? " (in flight)" : ""}: ${p.text}`
         : p.type === "compaction" ? `compaction: ${p.tokens_before} -> ${p.tokens_after}`
         : p.type === "todos" ? `todos: ${p.items.map((i) => `${i.content} (${i.status})`).join(", ")}`
-        : p.type === "approval" ? `approval: ${p.tool} ${p.state}${p.by ? ` by ${p.by}` : ""}`
+        : p.type === "approval" ? `approval: ${p.tool} ${p.state}${p.by ? ` by ${p.by}` : ""}${p.connector ? ` via ${p.connector.service}/${p.connector.account}/${p.connector.tool}${p.connector.asks ? " (asks)" : ""}` : ""}${p.data_sharing ? ` sharing with ${p.data_sharing.model}${p.data_sharing.allowed ? ` (${p.data_sharing.allowed})` : ""}` : ""}`
         : p.type === "question" ? `question: ${p.id} ${p.state}${p.answer != null ? `: ${p.answer}` : ""}`
         : p.type === "goal" ? `goal: ${p.event} ${p.goal?.objective ?? "-"}`
         : p.type === "delegated" ? `delegated: ${p.to} ${p.task} ${p.status}`
+        : p.type === "moved" ? `moved: ${p.from ?? "-"} -> ${p.to} by ${p.initiator}${p.goal_cleared ? " (goal cleared)" : ""}`
         : null;
       assert.deepEqual(snap.messages.flatMap((m) => m.parts).map(note).filter((n) => n !== null), want.notes, "notes");
     }

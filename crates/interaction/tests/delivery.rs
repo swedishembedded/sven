@@ -102,6 +102,9 @@ fn conversation() -> Vec<(Vec<Entry>, Vec<Frame>)> {
                         reasoning: Some(Content::text("plan")),
                         attachments: Vec::new(),
                         origin: None,
+                        by: None,
+                        files: Vec::new(),
+                        mentions: Vec::new(),
                     },
                 ),
                 entry(
@@ -160,6 +163,7 @@ fn conversation() -> Vec<(Vec<Entry>, Vec<Frame>)> {
                     Body::TurnEnded {
                         stopped: false,
                         partial: None,
+                        context: None,
                     },
                 ),
                 entry(7, "a2", message(Role::User, "write it up")),
@@ -198,6 +202,7 @@ fn conversation() -> Vec<(Vec<Entry>, Vec<Frame>)> {
                 Body::TurnEnded {
                     stopped: true,
                     partial: Some(Content::text("Writing the ")),
+                    context: None,
                 },
             )],
             vec![],
@@ -231,6 +236,7 @@ fn conversation() -> Vec<(Vec<Entry>, Vec<Frame>)> {
                     Body::TurnEnded {
                         stopped: false,
                         partial: None,
+                        context: None,
                     },
                 ),
             ],
@@ -257,6 +263,7 @@ fn conversation() -> Vec<(Vec<Entry>, Vec<Frame>)> {
                     Body::TurnEnded {
                         stopped: false,
                         partial: None,
+                        context: None,
                     },
                 ),
             ],

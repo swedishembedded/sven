@@ -242,6 +242,7 @@ mod tests {
             Body::TurnEnded {
                 stopped: false,
                 partial: None,
+                context: None,
             },
         );
         assert_eq!(

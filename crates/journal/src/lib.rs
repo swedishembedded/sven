@@ -53,6 +53,7 @@ mod fold;
 mod id;
 mod kept;
 mod live;
+mod offered;
 mod outputs;
 mod raw;
 mod reader;
@@ -65,9 +66,9 @@ mod store;
 mod writer;
 
 pub use body::{
-    Access, ArtifactUse, AttemptOutcome, Body, CommandState, Content, ContextCause, DiagnosticKind,
-    Environment, RecordCut, RepositoryUse, Role, RunConclusion, RunRecord, ThreadWhat,
-    VersionCause, INLINE_LIMIT,
+    Access, ArtifactUse, AttemptOutcome, Body, CommandState, ConnectorCall, Content, ContextCause,
+    ContextUse, DataSharing, DiagnosticKind, Environment, MoveInitiator, RecordCut, RepositoryUse,
+    Role, RunConclusion, RunRecord, SharingReach, ThreadWhat, VersionCause, INLINE_LIMIT,
 };
 pub use chat::{chat, shown_entries, thread_entries, ChatItem, ToolOutcome};
 pub use due::DueResults;

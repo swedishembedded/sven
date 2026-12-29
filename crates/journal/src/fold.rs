@@ -16,7 +16,7 @@
 //! The fold keeps the little state it needs to classify (what the model was
 //! shown of a call until the call finishes, the goal as it last stood).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use sven_vocab::goal::{Goal, GoalStatus};
@@ -26,10 +26,11 @@ use sven_vocab::served_prompt::ServedPrompt;
 use sven_vocab::{NoticeFrom, ResultRecord, SessionEvent, SubagentUpdate};
 
 use crate::body::{
-    AttemptOutcome, Body, Content, ContextCause, DiagnosticKind, Environment, Role, RunConclusion,
-    ThreadWhat,
+    AttemptOutcome, Body, Content, ContextCause, ContextUse, DiagnosticKind, Environment, Role,
+    RunConclusion, ThreadWhat,
 };
 use crate::kept::KeptOutput;
+use crate::offered::Offered;
 
 /// One entry body the fold derived, and the thread it belongs to.
 #[derive(Debug, Clone, PartialEq)]
@@ -89,54 +90,8 @@ pub struct EventFold {
     settings: (Option<String>, Option<String>),
     /// What the last request was sent with.
     offered: Offered,
-}
-
-/// What a thread's requests are sent with beside its messages, put together
-/// from what each request says changed.
-#[derive(Debug, Default)]
-struct Offered {
-    system: Vec<String>,
-    /// The digests of the tools offered, in order.
-    tools: Vec<String>,
-    /// Every definition seen, by its digest.
-    definitions: HashMap<String, serde_json::Value>,
-}
-
-impl Offered {
-    /// Takes what `served` says changed.
-    fn take(&mut self, served: &ServedPrompt) {
-        if let Some(system) = &served.system {
-            self.system.clone_from(system);
-        }
-        if let Some(tools) = &served.tools {
-            // A thread defines each tool once. Its first request defines all
-            // it offers, also where this fold saw them on an earlier build.
-            let mut seen = HashSet::new();
-            let offered: Vec<&String> = tools.iter().filter(|d| seen.insert(*d)).collect();
-            let all = offered.len() == served.tool_definitions.len();
-            let defined: Vec<String> = offered
-                .into_iter()
-                .filter(|d| all || !self.definitions.contains_key(*d))
-                .cloned()
-                .collect();
-            self.definitions
-                .extend(defined.into_iter().zip(served.tool_definitions.clone()));
-            self.tools.clone_from(tools);
-        }
-    }
-
-    fn body(&self, model: Option<String>) -> Body {
-        let tools: Vec<&serde_json::Value> = self
-            .tools
-            .iter()
-            .filter_map(|digest| self.definitions.get(digest))
-            .collect();
-        Body::RequestContext {
-            model,
-            system: self.system.iter().map(Content::text).collect(),
-            tools: Content::text(serde_json::json!(tools).to_string()),
-        }
-    }
+    /// How full the context window was after the last request that said.
+    context: Option<ContextUse>,
 }
 
 impl EventFold {
@@ -242,6 +197,9 @@ impl EventFold {
                 reasoning: (!reasoning.is_empty()).then(|| Content::text(reasoning)),
                 attachments: Vec::new(),
                 origin: None,
+                by: None,
+                files: Vec::new(),
+                mentions: Vec::new(),
             })
         };
         match update {
@@ -325,10 +283,12 @@ impl EventFold {
             SessionEvent::TurnComplete => vec![Body::TurnEnded {
                 stopped: false,
                 partial: None,
+                context: self.context,
             }],
             SessionEvent::Aborted { partial_text } => vec![Body::TurnEnded {
                 stopped: true,
                 partial: (!partial_text.is_empty()).then(|| Content::text(partial_text.clone())),
+                context: self.context,
             }],
             SessionEvent::Notice(notice) => {
                 let role = match notice.from {
@@ -351,6 +311,9 @@ impl EventFold {
                             .then(|| Content::text(reply.reasoning.clone())),
                         attachments: Vec::new(),
                         origin: None,
+                        by: None,
+                        files: Vec::new(),
+                        mentions: Vec::new(),
                     });
                 }
                 bodies.extend(reply.calls.iter().map(|call| Body::ToolCall {
@@ -437,7 +400,33 @@ impl EventFold {
                     refs: Vec::new(),
                 }]
             }
-            SessionEvent::TokenUsage { breakdown, .. } => {
+            SessionEvent::TokenUsage {
+                input,
+                output,
+                cache_read,
+                max_tokens,
+                breakdown,
+                ..
+            } => {
+                // A request that reported its counters says how full the
+                // window is: what it read and what it wrote. A report of
+                // output alone adds to the last one; the usage that only
+                // carries a breakdown says nothing.
+                let read = u64::from(*input) + u64::from(*cache_read);
+                let written = u64::from(*output);
+                if read > 0 || written > 0 {
+                    let before = self.context.unwrap_or(ContextUse {
+                        used: 0,
+                        window: None,
+                    });
+                    self.context = Some(ContextUse {
+                        used: if read > 0 { read } else { before.used } + written,
+                        window: u64::try_from(*max_tokens)
+                            .ok()
+                            .filter(|w| *w > 0)
+                            .or(before.window),
+                    });
+                }
                 let Some(served) = served(event) else {
                     return Vec::new();
                 };

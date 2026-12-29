@@ -90,6 +90,14 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- **journal**, **control**, **interaction**: the journal records what a server decides about a conversation, all additive
+  ([ADR 0014](docs/adr/0014-journal-facts-of-a-server.md)): a message's `by` (an opaque reference to its writer when it
+  is not the owner), `files` (attached file names) and `mentions`; `approval_details` (the connected service of a call
+  and the model that would get the person's data); `conversation_moved`; and `context` (`used`, `window`) on
+  `turn_ended`, which the writer fills from the requests' token counts. Offered by the host capability `journal-facts`.
+  The interaction model folds them into `Message.author`, `files`, `mentions` and `mode` (the mode in force when an
+  answer began), the approval card's `connector` and `data_sharing`, the `moved` note and `Snapshot.context`, with
+  shared fixtures run natively and through the package.
 - **journal**, **control**: the journal records editing, rerun, retry and removal of messages with two append-only entry
   kinds, `version_started` (`from_entry`, `cause`: `edit`, `regenerate` or `retry`) and `entries_withdrawn`
   (`from_entry`, `to_entry`), offered by the host capability `journal-versions`

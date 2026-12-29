@@ -431,6 +431,9 @@ fn what_is_not_there_is_said_where_it_is_missing() {
             reasoning: None,
             attachments: vec![Content::text("data:image/png;base64,iVBORw0KGgo=")],
             origin: None,
+            by: None,
+            files: Vec::new(),
+            mentions: Vec::new(),
         })
         .unwrap();
     recorded.events([

@@ -259,6 +259,9 @@ impl Model {
                 role: Role::User,
                 content,
                 attachments,
+                by,
+                files,
+                mentions,
                 ..
             } => {
                 if answer.is_none() {
@@ -271,6 +274,9 @@ impl Model {
                 message.state = MessageState::Complete;
                 message.attachments = attachments.len();
                 message.media = attachments.iter().map(Attachment::of).collect();
+                message.author.clone_from(by);
+                message.files.clone_from(files);
+                message.mentions.clone_from(mentions);
                 message.parts = vec![Part::Text {
                     reply: 0,
                     text: shown(content),
@@ -287,8 +293,12 @@ impl Model {
                 let reply = replies.committed;
                 replies.committed += 1;
                 let conversation = self.snapshot.conversation.clone();
+                let mode = self.snapshot.settings.mode.clone();
                 let message = self.message(&key, Role::Assistant, answer, MessageState::Streaming);
                 first_entry(message, seq, conversation.as_deref());
+                if message.mode.is_none() {
+                    message.mode = mode;
+                }
                 if let Some(reasoning) = reasoning {
                     set_words(message, reply, true, &shown(reasoning));
                 }
@@ -321,6 +331,10 @@ impl Model {
                     usage: None,
                     origin: origin.clone(),
                     versions: Vec::new(),
+                    author: None,
+                    files: Vec::new(),
+                    mentions: Vec::new(),
+                    mode: None,
                 });
             }
             Body::ToolCall {
@@ -434,7 +448,14 @@ impl Model {
                     step: step.clone(),
                 });
             }
-            Body::TurnEnded { stopped, partial } => {
+            Body::TurnEnded {
+                stopped,
+                partial,
+                context,
+            } => {
+                if context.is_some() {
+                    self.snapshot.context = *context;
+                }
                 self.end_answer(&key, *stopped);
                 if let (true, Some(partial)) = (*stopped, partial) {
                     let reply = self.replies.get(&key).map_or(0, |r| r.committed);
@@ -457,6 +478,12 @@ impl Model {
                 }
                 self.replies.remove(&key);
             }
+            Body::ConversationMoved {
+                from,
+                to,
+                initiator,
+                goal_cleared,
+            } => self.moved(seq, answer, from.as_deref(), to, *initiator, *goal_cleared),
             Body::VersionStarted { from_entry, cause } => self.version_started(from_entry, *cause),
             Body::EntriesWithdrawn {
                 from_entry,
@@ -603,20 +630,7 @@ impl Model {
                 let at = answer_at.unwrap_or(self.snapshot.messages.len());
                 self.snapshot.messages.insert(
                     at,
-                    Message {
-                        key: wanted,
-                        role,
-                        answer_id: answer.map(str::to_string),
-                        entry: None,
-                        entry_id: None,
-                        state,
-                        parts: Vec::new(),
-                        attachments: 0,
-                        media: Vec::new(),
-                        usage: None,
-                        origin: None,
-                        versions: Vec::new(),
-                    },
+                    Message::blank(wanted, role, answer.map(str::to_string), state),
                 );
                 at
             }

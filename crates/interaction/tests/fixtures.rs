@@ -96,6 +96,13 @@ struct Expect {
     /// version as (entry, cause, chosen).
     #[serde(default)]
     versions: Option<Vec<(String, String, Vec<(u64, Option<String>, bool)>)>>,
+    /// (role, author, files, mentions, mode) of each message that has any of
+    /// them.
+    #[serde(default)]
+    facts: Option<Vec<FactsExpect>>,
+    /// (tokens used, window) of the conversation's context.
+    #[serde(default)]
+    context: Option<(u64, Option<u64>)>,
     #[serde(default)]
     actions: Vec<ActionsExpect>,
     #[serde(default)]
@@ -114,6 +121,14 @@ struct Expect {
 type ThreadFacts = (String, String, String, String, u32, Option<String>);
 /// (call id, action, title, intent, media types) of a tool call.
 type CallExpect = (String, String, String, Option<String>, Vec<Option<String>>);
+/// (role, author, files, mentions, mode) of a message.
+type FactsExpect = (
+    String,
+    Option<String>,
+    Vec<String>,
+    Vec<String>,
+    Option<String>,
+);
 /// (role, input, output, cache read, cost) of a message's usage.
 type UsageExpect = (String, u64, u64, u64, Option<f64>);
 
@@ -172,15 +187,42 @@ fn note(part: &sven_interaction::snapshot::Part) -> Option<String> {
         Part::Approval {
             tool,
             state,
-            by: None,
+            by,
+            connector,
+            data_sharing,
             ..
-        } => format!("approval: {tool} {}", label(state)),
-        Part::Approval {
-            tool,
-            state,
-            by: Some(by),
+        } => {
+            let mut line = format!("approval: {tool} {}", label(state));
+            if let Some(by) = by {
+                line.push_str(&format!(" by {by}"));
+            }
+            if let Some(c) = connector {
+                let asks = if c.asks { " (asks)" } else { "" };
+                line.push_str(&format!(
+                    " via {}/{}/{}{asks}",
+                    c.service, c.account, c.tool
+                ));
+            }
+            if let Some(d) = data_sharing {
+                line.push_str(&format!(" sharing with {}", d.model));
+                if let Some(allowed) = d.allowed {
+                    line.push_str(&format!(" ({})", label(allowed)));
+                }
+            }
+            line
+        }
+        Part::Moved {
+            from,
+            to,
+            initiator,
+            goal_cleared,
             ..
-        } => format!("approval: {tool} {} by {by}", label(state)),
+        } => format!(
+            "moved: {} -> {to} by {}{}",
+            from.as_deref().unwrap_or("-"),
+            label(initiator),
+            if *goal_cleared { " (goal cleared)" } else { "" }
+        ),
         Part::Question {
             id,
             state,
@@ -410,6 +452,32 @@ fn check(path: &Path) {
             })
             .collect();
         assert_eq!(&got, want, "{name}: versions");
+    }
+    if let Some(want) = &e.facts {
+        let got: Vec<FactsExpect> = snap
+            .messages
+            .iter()
+            .filter(|m| {
+                m.author.is_some()
+                    || !m.files.is_empty()
+                    || !m.mentions.is_empty()
+                    || m.mode.is_some()
+            })
+            .map(|m| {
+                (
+                    label(m.role),
+                    m.author.clone(),
+                    m.files.clone(),
+                    m.mentions.clone(),
+                    m.mode.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(&got, want, "{name}: facts");
+    }
+    if let Some(want) = &e.context {
+        let got = snap.context.map(|c| (c.used, c.window));
+        assert_eq!(got.as_ref(), Some(want), "{name}: context");
     }
     if let Some(want) = &e.timing {
         use sven_interaction::snapshot::Part;

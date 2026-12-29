@@ -22,8 +22,9 @@ use sven_vocab::{FailureOrigin, FileVersion, OutputCut};
 
 use crate::id::EntryId;
 pub use crate::shapes::{
-    Access, ArtifactUse, AttemptOutcome, CommandState, ContextCause, DiagnosticKind, Environment,
-    RecordCut, RepositoryUse, RunConclusion, RunRecord, ThreadWhat, VersionCause,
+    Access, ArtifactUse, AttemptOutcome, CommandState, ConnectorCall, ContextCause, ContextUse,
+    DataSharing, DiagnosticKind, Environment, MoveInitiator, RecordCut, RepositoryUse,
+    RunConclusion, RunRecord, SharingReach, ThreadWhat, VersionCause,
 };
 
 /// Content up to this many bytes is kept in the entry; longer content is
@@ -95,6 +96,21 @@ pub enum Body {
         /// prompt that a loop wrote (JRN-2). Absent in older entries.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<MessageOrigin>,
+        /// Who wrote a person's words when it is not the conversation's
+        /// owner (a co-writer of a shared conversation): an opaque reference
+        /// the server that keeps the conversation resolves for display,
+        /// never an address or a name (ADR 0014). Absent: the owner.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+        /// The names of the files the person attached, in order. The
+        /// content of a file is the server's to keep; `attachments` holds
+        /// only the images and sounds the model was shown.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
+        /// What the message names or points at (an app, an item, a file of
+        /// another conversation), each as the label a surface shows.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mentions: Vec<String>,
     },
     /// What a command wrote whose call has no result that holds it: it ran
     /// in the background, or was cut off. Written when the command ended.
@@ -149,6 +165,18 @@ pub enum Body {
         call_id: String,
         tool: String,
         capability: String,
+    },
+    /// What a server knows of a call that waits for approval or was decided,
+    /// that the host does not (ADR 0014): the connected service it belongs
+    /// to, and that it sends the person's data to a model they must allow.
+    /// A server writes it beside the host's `approval_asked`; the later
+    /// entry of a call updates the fields it names.
+    ApprovalDetails {
+        call_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        connector: Option<ConnectorCall>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data_sharing: Option<DataSharing>,
     },
     /// A person approved or refused a call.
     ApprovalAnswered {
@@ -474,6 +502,25 @@ pub enum Body {
         stopped: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         partial: Option<Content>,
+        /// How full the model's context window is after the turn (ADR
+        /// 0014); absent when no request reported it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<ContextUse>,
+    },
+    /// The conversation moved to another place (a computer, an environment,
+    /// the server's own): a line of the transcript that the server that
+    /// decides the move writes (ADR 0014).
+    ConversationMoved {
+        /// The place it was in, as a person reads it; absent when it had
+        /// none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+        /// The place it moved to.
+        to: String,
+        initiator: MoveInitiator,
+        /// A standing goal was left behind.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        goal_cleared: bool,
     },
     /// The conversation continues in a new version from `from_entry` on
     /// (ADR 0013): the person's message being edited, or the first entry of
@@ -505,6 +552,9 @@ impl Body {
             reasoning: None,
             attachments: Vec::new(),
             origin: None,
+            by: None,
+            files: Vec::new(),
+            mentions: Vec::new(),
         }
     }
 
@@ -518,6 +568,7 @@ impl Body {
             Self::ToolResult { .. } => "tool_result",
             Self::CommandOutput { .. } => "command_output",
             Self::ApprovalAsked { .. } => "approval_asked",
+            Self::ApprovalDetails { .. } => "approval_details",
             Self::ApprovalAnswered { .. } => "approval_answered",
             Self::QuestionAsked { .. } => "question_asked",
             Self::QuestionAnswered { .. } => "question_answered",
@@ -546,6 +597,7 @@ impl Body {
             Self::ThreadOpened { .. } => "thread_opened",
             Self::SettingsChanged { .. } => "settings_changed",
             Self::TurnEnded { .. } => "turn_ended",
+            Self::ConversationMoved { .. } => "conversation_moved",
             Self::VersionStarted { .. } => "version_started",
             Self::EntriesWithdrawn { .. } => "entries_withdrawn",
             Self::Unknown => "unknown",

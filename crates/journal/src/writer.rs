@@ -645,15 +645,18 @@ impl Journal {
         Ok(flags)
     }
 
-    /// Whether `event` adds anything to the journal or ends the answer its
-    /// entries name, without recording it: lets an async caller skip a
-    /// blocking hop for a delta.
+    /// Whether `event` adds anything to the journal, ends the answer its
+    /// entries name or changes what the next entry says (a request's token
+    /// counts give the context use the turn's end records), without
+    /// recording it: lets an async caller skip a blocking hop for a delta.
     #[must_use]
     pub fn journals(event: &SessionEvent) -> bool {
         !EventFold::is_live_only(event)
             || matches!(
                 event,
-                SessionEvent::TurnComplete | SessionEvent::Aborted { .. }
+                SessionEvent::TurnComplete
+                    | SessionEvent::Aborted { .. }
+                    | SessionEvent::TokenUsage { .. }
             )
     }
 

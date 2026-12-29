@@ -1,0 +1,42 @@
+{
+  "description": "ADR 0014: a move between places is a line of the transcript of its own, written by the server that decides the move; it is never part of an answer, and says who asked and whether a goal was left behind.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": { "kind": "message", "role": "user", "content": { "form": "inline", "text": "hi" } }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": { "kind": "message", "role": "assistant", "content": { "form": "inline", "text": "hello" } }
+        },
+        { "seq": 3, "answer": "a1", "body": { "kind": "turn_ended" } },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "conversation_moved",
+            "from": "This computer",
+            "to": "Cloud",
+            "initiator": "agent",
+            "goal_cleared": true
+          }
+        },
+        { "seq": 5, "body": { "kind": "conversation_moved", "to": "Laptop", "initiator": "person" } }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      ["user", "hi", "complete"],
+      ["assistant", "hello", "complete"],
+      ["note", "", "complete"],
+      ["note", "", "complete"]
+    ],
+    "notes": ["moved: This computer -> Cloud by agent (goal cleared)", "moved: - -> Laptop by person"],
+    "ids": [["user", 1, "c1#1"], ["assistant", 2, "c1#2"], ["note", 4, "c1#4"], ["note", 5, "c1#5"]]
+  }
+}

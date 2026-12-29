@@ -599,7 +599,8 @@ fn the_end_of_a_turn_and_a_change_of_model_or_mode_are_entries() {
             },
             Body::TurnEnded {
                 stopped: true,
-                partial: Some(Content::text("Half an ans"))
+                partial: Some(Content::text("Half an ans")),
+                context: None,
             },
         ]
     );

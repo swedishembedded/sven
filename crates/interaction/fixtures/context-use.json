@@ -1,0 +1,35 @@
+{
+  "description": "ADR 0014: how full the model's context window is, from the requests of a session that runs in this process: a request reads its input and the provider's cache and writes its output, a report of output alone adds to the last, and the window is the model's own.",
+  "source": "events",
+  "steps": [
+    { "sent": { "answer": null, "text": "hi" } },
+    {
+      "frames": [
+        {
+          "event": {
+            "TokenUsage": {
+              "input": 100, "output": 20, "cache_read": 40, "cache_write": 0,
+              "cache_read_total": 40, "cache_write_total": 0,
+              "max_tokens": 200000, "max_output_tokens": 0, "cost_usd": null
+            }
+          }
+        },
+        {
+          "event": {
+            "TokenUsage": {
+              "input": 0, "output": 10, "cache_read": 0, "cache_write": 0,
+              "cache_read_total": 40, "cache_write_total": 0,
+              "max_tokens": 0, "max_output_tokens": 0, "cost_usd": null
+            }
+          }
+        },
+        { "event": { "ReplyFiled": { "text": "hello", "reasoning": "", "calls": [], "finish": "stop" } } },
+        { "event": "TurnComplete" }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [["user", "hi", "complete"], ["assistant", "hello", "complete"]],
+    "context": [170, 200000]
+  }
+}

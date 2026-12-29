@@ -1,0 +1,54 @@
+{
+  "description": "ADR 0014: who wrote a person's message (an opaque reference, absent for the owner), the names of its files, what it names, and the mode the conversation was in when an answer began; read from the record, never from a text.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        { "seq": 1, "body": { "kind": "settings_changed", "mode": "plan" } },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": { "form": "inline", "text": "explain this" },
+            "by": "person:9f3",
+            "files": ["spec.pdf", "notes.txt"],
+            "mentions": ["Calendar", "Release plan"]
+          }
+        },
+        {
+          "seq": 3,
+          "answer": "a1",
+          "body": { "kind": "message", "role": "assistant", "content": { "form": "inline", "text": "Here is a plan." } }
+        },
+        { "seq": 4, "answer": "a1", "body": { "kind": "turn_ended" } },
+        {
+          "seq": 5,
+          "answer": "a2",
+          "body": { "kind": "message", "role": "user", "content": { "form": "inline", "text": "thanks" } }
+        },
+        { "seq": 6, "body": { "kind": "settings_changed", "mode": "agent" } },
+        {
+          "seq": 7,
+          "answer": "a2",
+          "body": { "kind": "message", "role": "assistant", "content": { "form": "inline", "text": "You are welcome." } }
+        },
+        { "seq": 8, "answer": "a2", "body": { "kind": "turn_ended" } }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      ["user", "explain this", "complete"],
+      ["assistant", "Here is a plan.", "complete"],
+      ["user", "thanks", "complete"],
+      ["assistant", "You are welcome.", "complete"]
+    ],
+    "facts": [
+      ["user", "person:9f3", ["spec.pdf", "notes.txt"], ["Calendar", "Release plan"], null],
+      ["assistant", null, [], [], "plan"],
+      ["assistant", null, [], [], "agent"]
+    ]
+  }
+}

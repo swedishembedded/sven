@@ -48,6 +48,9 @@ fn a_loop_prompt_is_a_host_message_that_names_run_step_attempt_and_kind() {
         reasoning: None,
         attachments: Vec::new(),
         origin: Some(origin),
+        by: None,
+        files: Vec::new(),
+        mentions: Vec::new(),
     };
     let wire = serde_json::to_value(&body).unwrap();
     assert_eq!(

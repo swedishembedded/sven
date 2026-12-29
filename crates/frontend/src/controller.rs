@@ -447,6 +447,9 @@ impl SessionController {
             reasoning: None,
             attachments,
             origin: None,
+            by: None,
+            files: Vec::new(),
+            mentions: Vec::new(),
         };
         crate::journal::record_body(journal, body).await;
     }

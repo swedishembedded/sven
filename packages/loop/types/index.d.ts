@@ -436,6 +436,23 @@ export interface ApprovalPart {
   capability: string;
   state: "asked" | "approved" | "refused";
   by?: string;
+  /** The call is one of a service the person connected, as the server that keeps the conversation looked it up. */
+  connector?: { service: string; account: string; tool: string; asks: boolean };
+  /** The call sends the person's data to a model they must allow; `allowed` once they decided to allow it. */
+  data_sharing?: { model: string; allowed?: "once" | "always" | "unknown" };
+}
+
+/** The conversation moved to another place: a line of the transcript. */
+export interface MovedPart {
+  type: "moved";
+  /** The place it was in; absent when it had none. */
+  from?: string;
+  to: string;
+  initiator: "person" | "agent" | "unknown";
+  /** A standing goal was left behind. */
+  goal_cleared?: boolean;
+  /** When the entry was written, in milliseconds since the Unix epoch, when known. */
+  at_ms?: number;
 }
 
 /** A question the agent asked the person, and the answer once given. */
@@ -478,7 +495,17 @@ export interface Snapshot {
     usage?: Usage;
     /** Where the conversation diverged at this message: each version that started here, oldest first, the latest chosen. Absent when none did. */
     versions?: { entry: number; cause?: "edit" | "regenerate" | "retry" | "unknown"; chosen: boolean }[];
+    /** Who wrote a person's words when it is not the conversation's owner: an opaque reference the server resolves for display. */
+    author?: string;
+    /** The names of the files the person attached, in order. */
+    files?: string[];
+    /** What the message names or points at, each as a surface shows it. */
+    mentions?: string[];
+    /** The conversation's mode when an answer began (`plan` is shown as a plan to approve). */
+    mode?: string;
   }[];
+  /** How full the model's context window was after the last turn that reported it. */
+  context?: { used: number; window?: number };
   attention: ({ kind: string } & Record<string, unknown>)[];
   stale: boolean;
   [field: string]: unknown;

@@ -1,0 +1,53 @@
+{
+  "description": "ADR 0014: a server's details of a call (the connected service it belongs to, the model that would get the person's data, and what the person allowed) go on the approval card that asked, wherever it sits; a later entry replaces the fields it names and keeps the others; details that come before the question make the card the question then fills.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": { "kind": "approval_asked", "call_id": "c1", "tool": "create_issue", "capability": "network" }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "approval_details",
+            "call_id": "c1",
+            "connector": { "service": "Tracker", "account": "ana", "tool": "create_issue", "asks": true }
+          }
+        },
+        {
+          "seq": 3,
+          "body": { "kind": "approval_details", "call_id": "c1", "data_sharing": { "model": "p/m2" } }
+        },
+        { "seq": 4, "body": { "kind": "approval_answered", "call_id": "c1", "approved": true, "by": "ana" } },
+        {
+          "seq": 5,
+          "body": {
+            "kind": "approval_details",
+            "call_id": "c1",
+            "data_sharing": { "model": "p/m2", "allowed": "always" }
+          }
+        },
+        {
+          "seq": 6,
+          "answer": "a1",
+          "body": { "kind": "approval_details", "call_id": "c2", "data_sharing": { "model": "p/m3" } }
+        },
+        {
+          "seq": 7,
+          "answer": "a1",
+          "body": { "kind": "approval_asked", "call_id": "c2", "tool": "shell", "capability": "write" }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "notes": [
+      "approval: create_issue approved by ana via Tracker/ana/create_issue (asks) sharing with p/m2 (always)",
+      "approval: shell asked sharing with p/m3"
+    ],
+    "attention": ["approval:c2"]
+  }
+}

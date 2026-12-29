@@ -12,11 +12,13 @@
 //! asked, wherever it sits, so a surface draws one card with its state and
 //! never joins two entries itself.
 
-use sven_journal::Body;
+use sven_journal::{Body, ConnectorCall, DataSharing};
 
-use super::parts::{goal_view, shown};
+use super::parts::{first_entry, goal_view, shown};
 use super::Model;
-use crate::snapshot::{ApprovalState, GoalEvent, Part, QuestionState};
+use crate::snapshot::{
+    ApprovalState, GoalEvent, Message, MessageState, MoveInitiator, Part, QuestionState, Role,
+};
 
 impl Model {
     /// The card side of an entry: approvals, questions and goals. The rest
@@ -29,11 +31,17 @@ impl Model {
                 tool,
                 capability,
             } => self.approval_asked(answer, call_id, tool, capability),
+            Body::ApprovalDetails {
+                call_id,
+                connector,
+                data_sharing,
+            } => self.approval_details(answer, call_id, connector.as_ref(), data_sharing.as_ref()),
             Body::ApprovalAnswered {
                 call_id,
                 approved,
                 by,
             } => self.approval_answered(answer, call_id, *approved, by.as_deref()),
+
             Body::QuestionAsked {
                 id,
                 questions,
@@ -75,6 +83,35 @@ impl Model {
         }
     }
 
+    /// The conversation moved: a line of its own in the transcript, a
+    /// message of the record's note, never part of an answer.
+    pub(super) fn moved(
+        &mut self,
+        seq: u64,
+        answer: Option<&str>,
+        from: Option<&str>,
+        to: &str,
+        initiator: MoveInitiator,
+        goal_cleared: bool,
+    ) {
+        let conversation = self.snapshot.conversation.clone();
+        let mut line = Message::blank(
+            format!("entry:{seq}"),
+            Role::Note,
+            answer.map(str::to_string),
+            MessageState::Complete,
+        );
+        first_entry(&mut line, seq, conversation.as_deref());
+        line.parts.push(Part::Moved {
+            from: from.map(str::to_string),
+            to: to.to_string(),
+            initiator,
+            goal_cleared,
+            at_ms: self.at_ms,
+        });
+        self.snapshot.messages.push(line);
+    }
+
     /// The latest card of the conversation that `is` picks.
     fn card(&mut self, is: impl Fn(&Part) -> bool) -> Option<&mut Part> {
         self.snapshot
@@ -85,10 +122,22 @@ impl Model {
     }
 
     fn approval_asked(&mut self, answer: Option<&str>, id: &str, tool: &str, capability: &str) {
-        if self
-            .card(|p| matches!(p, Part::Approval { call_id, .. } if call_id == id))
-            .is_none()
+        let card = self.card(|p| matches!(p, Part::Approval { call_id, .. } if call_id == id));
+        if let Some(Part::Approval {
+            tool: card_tool,
+            capability: card_capability,
+            ..
+        }) = card
         {
+            // A card that a server's details made before the host's question
+            // arrived takes what the question names.
+            if card_tool.is_empty() {
+                *card_tool = tool.to_string();
+            }
+            if card_capability.is_empty() {
+                *card_capability = capability.to_string();
+            }
+        } else {
             self.note(
                 answer,
                 Part::Approval {
@@ -97,9 +146,55 @@ impl Model {
                     capability: capability.to_string(),
                     state: ApprovalState::Asked,
                     by: None,
+                    connector: None,
+                    data_sharing: None,
                 },
             );
         }
+    }
+
+    /// What the server knows of the call (ADR 0014) goes on its card, wherever
+    /// the card sits: a later entry replaces the fields it names and keeps
+    /// the others. A record that never showed the question gets a card that
+    /// names the call's tool when the call is known.
+    fn approval_details(
+        &mut self,
+        answer: Option<&str>,
+        id: &str,
+        connector: Option<&ConnectorCall>,
+        data_sharing: Option<&DataSharing>,
+    ) {
+        let card = self.card(|p| matches!(p, Part::Approval { call_id, .. } if call_id == id));
+        if let Some(Part::Approval {
+            connector: card_connector,
+            data_sharing: card_sharing,
+            ..
+        }) = card
+        {
+            if connector.is_some() {
+                *card_connector = connector.cloned();
+            }
+            if data_sharing.is_some() {
+                *card_sharing = data_sharing.cloned();
+            }
+            return;
+        }
+        let tool = self
+            .find_call(id)
+            .map(|c| c.tool.clone())
+            .unwrap_or_default();
+        self.note(
+            answer,
+            Part::Approval {
+                call_id: id.to_string(),
+                tool,
+                capability: String::new(),
+                state: ApprovalState::Asked,
+                by: None,
+                connector: connector.cloned(),
+                data_sharing: data_sharing.cloned(),
+            },
+        );
     }
 
     fn approval_answered(
@@ -134,6 +229,8 @@ impl Model {
                 capability: String::new(),
                 state: decided,
                 by: by.map(str::to_string),
+                connector: None,
+                data_sharing: None,
             },
         );
     }

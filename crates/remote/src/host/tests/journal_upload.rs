@@ -472,6 +472,9 @@ async fn stored_content_goes_before_the_entry_that_names_it() {
             reasoning: None,
             attachments: Vec::new(),
             origin: None,
+            by: None,
+            files: Vec::new(),
+            mentions: Vec::new(),
         })
         .unwrap();
     let journals = super::journals::Journals::new(root, client, run);

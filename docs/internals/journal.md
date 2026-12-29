@@ -77,7 +77,9 @@ from, which end with the recall index (below).
 | `thread_forked` | `thread`, `from_thread`, `after` (the last parent entry the thread keeps) |
 | `thread_opened` | `thread`, `parent`, `what` (`agent` or `step`), `opened_by` (a short title: the subagent's task description, or the step with its item), and, additive, `run`, `step`, `item`, `attempt` for a step, `call` (the parent's tool call) for a subagent. It is the first entry of a nested thread, written on that thread. It names no state: a reader takes it from the step's `attempt_ended` or the call's `tool_result`. An older reader skips the entry and still reads the thread |
 | `settings_changed` | `model` and `mode` as they stand after the change; `by`, the person, when a person changed them |
-| `turn_ended` | `stopped` (written only when true: the answer was stopped before it ended) and `partial`, the words a stopped answer had written that no filed reply holds; its `answer_id` names the answer that ended |
+| `turn_ended` | `stopped` (written only when true: the answer was stopped before it ended), `partial`, the words a stopped answer had written that no filed reply holds, and `context` (`used`, `window`: how full the model's context window was after the turn, when a request reported it; ADR 0014); its `answer_id` names the answer that ended |
+| `approval_details` | `call_id`, `connector` (`service`, `account`, `tool`, `asks`) and `data_sharing` (`model`, `allowed`: `once` or `always`), both optional: what a server knows of a call that waits for approval or was decided; a later entry replaces the fields it names (ADR 0014) |
+| `conversation_moved` | `from` (absent when the conversation had no place), `to`, `initiator` (`person` or `agent`) and `goal_cleared` (written only when true): a line of the transcript that a server writes when it moves a conversation (ADR 0014) |
 | `version_started` | `from_entry` (the entry the new version replaces from: the person's message being edited, or the first entry of the answer being replaced; an entry id of this conversation, earlier than this entry) and `cause` (`edit`, `regenerate`, `retry`; a later cause reads as `unknown`). The edited text is the next `message` entry. See [ADR 0013](../adr/0013-journal-versions.md) |
 | `entries_withdrawn` | `from_entry` and `to_entry`: the entries between them, both included, are no longer part of the conversation a person reads; they stay in the journal. Both are entry ids of this conversation, earlier than this entry, and `from_entry` is not after `to_entry`. See [ADR 0013](../adr/0013-journal-versions.md) |
 
@@ -90,6 +92,14 @@ names an entry of another conversation, an entry that is not before it, or a
 range that runs backwards. A host says it writes them with the capability
 `journal-versions`; a reader that does not know them skips them and shows
 every message ([the interaction model](interaction-model.md) folds them).
+
+A server adds facts that a host does not know with three optional fields of
+`message` (`by`, an opaque reference to a co-writer of a shared conversation
+that the server resolves for display and never an address or a name; `files`,
+the names of the files the person attached; `mentions`, what the message
+names) and the kinds `approval_details` and `conversation_moved` ([ADR
+0014](../adr/0014-journal-facts-of-a-server.md)). A host says it keeps them
+with the capability `journal-facts`; a server sends them to no other host.
 
 The artifact versions a step read as inputs (`artifacts_used`, additive, empty
 when none) name the run's `input`, the `version` id and the `digest` the run

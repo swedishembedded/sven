@@ -112,6 +112,9 @@ fn recorded(root: &std::path::Path, long: usize) -> (Uuid, Vec<String>) {
             reasoning: None,
             attachments: vec![Content::text(image)],
             origin: None,
+            by: None,
+            files: Vec::new(),
+            mentions: Vec::new(),
         })
         .unwrap();
     // No two parts alike, so parts out of place change the digest.

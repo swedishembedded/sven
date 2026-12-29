@@ -386,6 +386,9 @@ fn stored_content_is_read_back_by_its_digest() {
             reasoning: None,
             attachments: Vec::new(),
             origin: None,
+            by: None,
+            files: Vec::new(),
+            mentions: Vec::new(),
         })
         .unwrap();
     let Body::Message {

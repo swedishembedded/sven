@@ -11,12 +11,14 @@
 //! answer, a call, a run, a step execution and attempt), never by a name or
 //! a text, so two equal names or texts are never confused (SL-SPEC-004 IM-3).
 
+mod message;
+
 use std::collections::BTreeMap;
 
+pub use message::{Attachment, Message, Usage, VersionView};
 use serde::{Deserialize, Serialize};
-use sven_journal::Content;
-pub use sven_journal::{Role, VersionCause};
-use sven_vocab::loop_plan::{ChangedBy, LoopOutline, MessageOrigin, ValueSource, VerdictStatus};
+pub use sven_journal::{ConnectorCall, ContextUse, DataSharing, MoveInitiator, Role, VersionCause};
+use sven_vocab::loop_plan::{ChangedBy, LoopOutline, ValueSource, VerdictStatus};
 
 /// How far a message has arrived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,128 +30,6 @@ pub enum MessageState {
     Complete,
     /// The answer was stopped before it ended.
     Stopped,
-}
-
-/// One message of the conversation: a person's words, or a whole answer
-/// with every reply and tool call in it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Message {
-    /// Stable within the snapshot: `answer:<id>:<role>` for a message of an
-    /// answer, `entry:<seq>` for one the record names only by its entry.
-    pub key: String,
-    pub role: Role,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub answer_id: Option<String>,
-    /// The first journal entry of the message, once one is recorded.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub entry: Option<u64>,
-    /// That entry's id in the journal (`<conversation>#<seq>`, the form
-    /// `sven_journal::EntryId` spells): what a surface names to edit,
-    /// regenerate or fork from the message. Absent until an entry is
-    /// recorded, and for a model fed from frames alone, which does not know
-    /// the conversation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub entry_id: Option<String>,
-    pub state: MessageState,
-    pub parts: Vec<Part>,
-    /// How many images or sounds came with it.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub attachments: usize,
-    /// What came with it, one per attachment, as the record keeps it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub media: Vec<Attachment>,
-    /// What the answer's model requests used and cost, summed; known from
-    /// the live frames the model has seen (the journal holds no usage).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage: Option<Usage>,
-    /// Where it came from when it is not a person's words: a loop's prompt,
-    /// which a surface draws as a step line (JRN-4).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub origin: Option<MessageOrigin>,
-    /// Where the conversation diverged at this message (ADR 0013): every
-    /// version that started here, in the order they began, with the first
-    /// entry of each, why it began and which one is shown (the latest).
-    /// Empty for a message that no edit, rerun or retry replaced.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub versions: Vec<VersionView>,
-}
-
-/// One version of the conversation from a message on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VersionView {
-    /// The first journal entry of the version's first message.
-    pub entry: u64,
-    /// Why the version began; absent for the version the conversation
-    /// started with.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cause: Option<VersionCause>,
-    /// Whether this is the version the snapshot shows.
-    pub chosen: bool,
-}
-
-fn is_zero(n: &usize) -> bool {
-    *n == 0
-}
-
-impl Message {
-    /// The message's text: its text parts, joined.
-    #[must_use]
-    pub fn text(&self) -> String {
-        self.parts
-            .iter()
-            .filter_map(|p| match p {
-                Part::Text { text, .. } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n")
-    }
-}
-
-/// An image or a sound that came with a message or a tool result.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Attachment {
-    /// The data URL it is, inline, or where the record keeps it (always by
-    /// digest for what the journal recorded).
-    pub content: Content,
-    /// Its media type (`image/png`) when the content names it: an inline
-    /// data URL does; one kept by digest does not.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub media_type: Option<String>,
-}
-
-impl Attachment {
-    /// An attachment of `content`, its media type read from the data URL
-    /// when the content is one.
-    #[must_use]
-    pub fn of(content: &Content) -> Self {
-        let media_type = match content {
-            Content::Inline { text } => text
-                .strip_prefix("data:")
-                .and_then(|rest| rest.split([';', ',']).next())
-                .filter(|t| !t.is_empty())
-                .map(str::to_string),
-            _ => None,
-        };
-        Self {
-            content: content.clone(),
-            media_type,
-        }
-    }
-}
-
-/// What model requests used and cost: tokens, and dollars when the provider
-/// reports them. Counters the provider did not report are zero.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Usage {
-    pub input: u64,
-    pub output: u64,
-    #[serde(default)]
-    pub cache_read: u64,
-    #[serde(default)]
-    pub cache_write: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cost_usd: Option<f64>,
 }
 
 /// A tool call in words, as every surface shows it: what it did, its
@@ -220,6 +100,29 @@ pub enum Part {
         /// The person who decided, when the record names one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
+        /// The call is one of a service the person connected, when the
+        /// server that keeps the conversation said so (ADR 0014).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        connector: Option<ConnectorCall>,
+        /// The call sends the person's data to a model they must allow,
+        /// and what they allowed once they decided (ADR 0014).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data_sharing: Option<DataSharing>,
+    },
+    /// The conversation moved to another place (ADR 0014): a line of the
+    /// transcript, after the answer that was last shown.
+    Moved {
+        /// The place it was in; none when it had none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+        to: String,
+        initiator: MoveInitiator,
+        /// A standing goal was left behind.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        goal_cleared: bool,
+        /// When the entry was written, in milliseconds, when it is known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_ms: Option<u64>,
     },
     /// A question the agent asked the person, and the answer once given.
     Question {
@@ -760,6 +663,10 @@ pub struct Snapshot {
     pub attention: Vec<Attention>,
     pub artifacts: Vec<ArtifactView>,
     pub settings: Settings,
+    /// How full the model's context window was after the last turn that
+    /// reported it (ADR 0014).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextUse>,
     pub connection: Connection,
     pub commands: BTreeMap<String, CommandView>,
     pub activity: Activity,

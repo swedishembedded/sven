@@ -651,6 +651,7 @@ mod tests {
             Body::TurnEnded {
                 stopped: false,
                 partial: None,
+                context: None,
             },
         );
         let (control, _) = crate::journal_follow::over_http::serve(id, journal).await;

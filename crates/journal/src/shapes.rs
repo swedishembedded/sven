@@ -187,6 +187,68 @@ pub enum VersionCause {
     Unknown,
 }
 
+/// A tool call of a service the person connected to a server, as that server
+/// looked it up (ADR 0014): which service and account, the tool by the
+/// service's own name, and whether the person's setting for the tool asks
+/// about each call, so that no automatic approval answers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorCall {
+    pub service: String,
+    pub account: String,
+    pub tool: String,
+    #[serde(default)]
+    pub asks: bool,
+}
+
+/// For how long the person allowed a call that sends their data to a model
+/// they had not allowed (ADR 0014).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SharingReach {
+    /// This call only.
+    Once,
+    /// The model is allowed from now on.
+    Always,
+    #[serde(other)]
+    Unknown,
+}
+
+/// A call that needs a model to which the person has not allowed sharing
+/// their data: the question is theirs alone (ADR 0014).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DataSharing {
+    /// The model the data would go to.
+    pub model: String,
+    /// What the person allowed, once they decided; absent while the call
+    /// waits and when they refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<SharingReach>,
+}
+
+/// How much of the model's context window the conversation fills after a
+/// turn: what the next request reads (ADR 0014).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextUse {
+    /// Tokens the next request reads: the last request's input, with what
+    /// came from the provider's cache, and the reply it produced.
+    pub used: u64,
+    /// The model's context window in tokens, when it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u64>,
+}
+
+/// Who moved a conversation to another place (ADR 0014).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveInitiator {
+    /// The person asked for it.
+    Person,
+    /// The agent suggested it and the person agreed.
+    Agent,
+    #[serde(other)]
+    Unknown,
+}
+
 fn is_zero_round(round: &u32) -> bool {
     *round == 0
 }
