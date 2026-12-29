@@ -160,3 +160,35 @@ fn a_waiting_call_is_asked_and_withdrawn_once_decided_anywhere() {
         }))
         .is_empty());
 }
+
+/// Spec (IM-10): a turn another surface started is a running turn of an open
+/// conversation, until its end; a steer is not a turn of its own.
+#[test]
+fn a_turn_started_elsewhere_runs_until_it_ends() {
+    let mut watch = Watch::default();
+    let s = Uuid::new_v4();
+    watch.open(s);
+    assert!(!watch.turn_runs(s));
+    watch.observe(input(s, "from the phone", "a1"));
+    assert!(watch.turn_runs(s));
+    watch.observe(event(s, SessionEvent::TurnComplete, "a1"));
+    assert!(!watch.turn_runs(s));
+}
+
+#[test]
+fn a_turn_in_a_conversation_the_client_did_not_open_is_not_tracked() {
+    let mut watch = Watch::default();
+    let s = Uuid::new_v4();
+    watch.observe(input(s, "elsewhere", "a1"));
+    assert!(!watch.turn_runs(s));
+}
+
+#[test]
+fn a_late_event_of_an_ended_turn_does_not_make_it_run_again() {
+    let mut watch = Watch::default();
+    let s = Uuid::new_v4();
+    watch.open(s);
+    watch.observe(event(s, SessionEvent::TurnComplete, "a1"));
+    watch.observe(event(s, SessionEvent::TextDelta("late".into()), "a1"));
+    assert!(!watch.turn_runs(s));
+}

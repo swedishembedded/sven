@@ -54,6 +54,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   and templates (`library {query?}`: names, descriptions and inputs, never conversation data), on the wire and in ACP
   `sven/loop/command`; the answer is the accepted outcome's new `result`. ACP's `initialize` lists
   `conversation-loops` in `_meta["sven.capabilities"]`. `LoopLibrary` gains `list`.
+- **interaction**: the conversation snapshot carries what a client needs to draw a transcript from the model alone
+  (SL-SPEC-004 IM-9, IM-10): `Message.media` (what came with a message, each with its media type when its content names
+  it), `Message.usage` (tokens and cost of the answer's requests, summed from the live usage events),
+  `ToolCall.description` (action, title, category and intent, the words the terminal shows, now one function,
+  `sven_interaction::describe`, which the host also uses) and `ToolCall.media` (the pictures a result returned). All are
+  additive and absent when empty; the wasm package's types and the shared fixtures cover them.
 - **control**, **remote**: a server that hands the host a conversation can state the language of its replies
   (`new_session`'s `reply_language`, a BCP 47 tag such as `sv`). The host adds one fixed instruction in English to the
   system prompt of that conversation, for the whole of it (a restart, a resume or a move keeps it), hosted and on a

@@ -77,6 +77,15 @@ struct Expect {
     /// (path, reviewed) of each changed file, in order.
     #[serde(default)]
     changes: Option<Vec<(String, bool)>>,
+    /// (role, media types) of each message that came with attachments.
+    #[serde(default)]
+    media: Option<Vec<(String, Vec<Option<String>>)>>,
+    /// (call id, action, title, intent, media types) of each tool call.
+    #[serde(default)]
+    calls: Option<Vec<CallExpect>>,
+    /// (role, input, output, cache read, cost) of each message with usage.
+    #[serde(default)]
+    usage: Option<Vec<UsageExpect>>,
     #[serde(default)]
     actions: Vec<ActionsExpect>,
     #[serde(default)]
@@ -93,6 +102,10 @@ struct Expect {
 
 /// (thread, what, title, state, tool calls, last line) of a nested thread.
 type ThreadFacts = (String, String, String, String, u32, Option<String>);
+/// (call id, action, title, intent, media types) of a tool call.
+type CallExpect = (String, String, String, Option<String>, Vec<Option<String>>);
+/// (role, input, output, cache read, cost) of a message's usage.
+type UsageExpect = (String, u64, u64, u64, Option<f64>);
 
 #[derive(Deserialize)]
 struct ActionsExpect {
@@ -297,6 +310,54 @@ fn check(path: &Path) {
             .map(|m| (label(m.role), m.text(), label(m.state)))
             .collect();
         assert_eq!(&got, want, "{name}: messages");
+    }
+    if let Some(want) = &e.media {
+        let got: Vec<(String, Vec<Option<String>>)> = snap
+            .messages
+            .iter()
+            .filter(|m| !m.media.is_empty())
+            .map(|m| {
+                (
+                    label(m.role),
+                    m.media.iter().map(|a| a.media_type.clone()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(&got, want, "{name}: media");
+    }
+    if let Some(want) = &e.calls {
+        use sven_interaction::snapshot::Part;
+        let got: Vec<_> = snap
+            .messages
+            .iter()
+            .flat_map(|m| m.parts.iter())
+            .filter_map(|p| match p {
+                Part::Tool(c) => {
+                    let d = c.description.clone().expect("a described call");
+                    Some((
+                        c.call_id.clone(),
+                        d.action,
+                        d.title,
+                        d.intent,
+                        c.media.iter().map(|a| a.media_type.clone()).collect(),
+                    ))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(&got, want, "{name}: calls");
+    }
+    if let Some(want) = &e.usage {
+        let got: Vec<_> = snap
+            .messages
+            .iter()
+            .filter_map(|m| {
+                m.usage
+                    .as_ref()
+                    .map(|u| (label(m.role), u.input, u.output, u.cache_read, u.cost_usd))
+            })
+            .collect();
+        assert_eq!(&got, want, "{name}: usage");
     }
     if let Some(want) = &e.summary {
         assert_eq!(&summary(&snap).text, want, "{name}: summary");

@@ -166,9 +166,11 @@ pub(super) fn tool_part<'m>(
             tool: tool.to_string(),
             reply,
             arguments: String::new(),
+            description: None,
             status: ToolStatus::Running,
             output: None,
             progress: None,
+            media: Vec::new(),
             entities: Vec::new(),
             step,
         }));
@@ -181,4 +183,10 @@ pub(super) fn tool_part<'m>(
         }
         _ => unreachable!("the position was found as a tool part"),
     }
+}
+
+/// The JSON a call's recorded arguments hold; null when they are kept
+/// elsewhere or are not JSON.
+pub(super) fn arguments_value(arguments: &str) -> serde_json::Value {
+    serde_json::from_str(arguments).unwrap_or(serde_json::Value::Null)
 }

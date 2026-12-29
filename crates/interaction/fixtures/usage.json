@@ -1,0 +1,49 @@
+{
+  "description": "IM-1: the usage and cost of an answer's model requests are summed on its message; counters never reported stay zero and an all-zero event is ignored.",
+  "source": "events",
+  "steps": [
+    { "sent": { "answer": null, "text": "hi" } },
+    {
+      "frames": [
+        {
+          "event": {
+            "TokenUsage": {
+              "input": 100, "output": 0, "cache_read": 40, "cache_write": 0,
+              "cache_read_total": 40, "cache_write_total": 0,
+              "max_tokens": 0, "max_output_tokens": 0, "cost_usd": null
+            }
+          }
+        },
+        { "event": { "TextDelta": "hello" } },
+        {
+          "event": {
+            "TokenUsage": {
+              "input": 0, "output": 20, "cache_read": 0, "cache_write": 0,
+              "cache_read_total": 40, "cache_write_total": 0,
+              "max_tokens": 0, "max_output_tokens": 0, "cost_usd": 0.5
+            }
+          }
+        },
+        {
+          "event": {
+            "TokenUsage": {
+              "input": 0, "output": 0, "cache_read": 0, "cache_write": 0,
+              "cache_read_total": 40, "cache_write_total": 0,
+              "max_tokens": 0, "max_output_tokens": 0, "cost_usd": null
+            }
+          }
+        },
+        {
+          "event": {
+            "ReplyFiled": { "text": "hello", "reasoning": "", "calls": [], "finish": "stop" }
+          }
+        },
+        { "event": "TurnComplete" }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [["user", "hi", "complete"], ["assistant", "hello", "complete"]],
+    "usage": [["assistant", 100, 20, 40, 0.5]]
+  }
+}

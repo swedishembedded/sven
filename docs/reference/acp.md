@@ -156,12 +156,16 @@ answers the server's model catalogue as its own interface presents it;
 `sven/set_model` `{sessionId, model}` names the model the session's next
 messages go with, which the server keeps as the conversation's model, as
 when the person picks it in its own interface.
-`sven/conversation/steer` `{sessionId, text}` (answered `{}`) sends the text
-into the turn this client started and is still waiting on, as the person's
-steering message: the server hands it to the host, the turn takes it at its
-next safe point and records it as a message of the conversation; with no such
-turn the request is an error, and a server that does not steer refuses it as a
-message to a busy conversation. The `initialize` response lists the extension
+`sven/conversation/steer` `{sessionId, text, requestId?}` (answered
+`{requestId}`) sends the text into the turn that runs in the conversation, as
+the person's steering message, whichever surface started the turn, so long as
+the client has the conversation open (loaded or created): the server hands it
+to the host, the turn takes it at its next safe point and records it as a
+message of the conversation. `requestId` names the steer so a retry steers
+once; the front makes one when the client names none, and returns it. With no
+turn running the request is an error, and a server that does not steer
+refuses it as a message to a busy conversation.
+The `initialize` response lists the extension
 requests the front answers, by wire name, in `_meta["sven.extensions"]`
 (`_sven/conversation/steer`, `_sven/conversation/archive` and `_sven/conversation/unarchive`, the two attach requests and the loop and journal
 requests below).

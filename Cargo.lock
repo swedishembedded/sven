@@ -5490,6 +5490,7 @@ dependencies = [
  "serde_json",
  "sven-harness-spec",
  "sven-journal",
+ "sven-tool-api",
  "sven-vocab",
 ]
 

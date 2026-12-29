@@ -382,26 +382,36 @@ impl agent_client_protocol::Agent for HostFront {
                 struct Params {
                     session_id: Uuid,
                     text: String,
+                    /// The steer's identity, so a retry steers once; made
+                    /// here when the client names none.
+                    request_id: Option<Uuid>,
                 }
                 let params: Params = serde_json::from_str(args.params.get())
                     .map_err(|e| Error::invalid_params().data(e.to_string()))?;
                 if params.text.trim().is_empty() {
                     return Err(Error::invalid_params().data("a steer needs text"));
                 }
-                if !self
-                    .shared
-                    .borrow()
-                    .running
-                    .contains_key(&params.session_id)
-                {
+                // Any turn of a conversation the client has open, whichever
+                // surface started it.
+                let runs = {
+                    let shared = self.shared.borrow();
+                    shared.running.contains_key(&params.session_id)
+                        || shared.watch.turn_runs(params.session_id)
+                };
+                if !runs {
                     return Err(Error::invalid_request().data("no turn runs in this session"));
                 }
+                let request_id = params.request_id.unwrap_or_else(Uuid::new_v4);
                 self.host()?
                     .server()
-                    .steer_conversation(params.session_id, &params.text, Uuid::new_v4())
+                    .steer_conversation(params.session_id, &params.text, request_id)
                     .await
                     .map_err(|e| super::refusal::error_of(&e))?;
-                return done();
+                let raw = serde_json::value::to_raw_value(
+                    &serde_json::json!({ "requestId": request_id }),
+                )
+                .map_err(|e| Error::internal_error().data(e.to_string()))?;
+                return Ok(ExtResponse::new(raw.into()));
             }
             super::VOICE_START_METHOD => {
                 let params: super::voice::StartParams =

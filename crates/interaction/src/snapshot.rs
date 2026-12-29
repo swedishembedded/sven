@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use sven_journal::Content;
 pub use sven_journal::Role;
 use sven_vocab::loop_plan::{ChangedBy, LoopOutline, MessageOrigin, ValueSource, VerdictStatus};
 
@@ -47,6 +48,13 @@ pub struct Message {
     /// How many images or sounds came with it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub attachments: usize,
+    /// What came with it, one per attachment, as the record keeps it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<Attachment>,
+    /// What the answer's model requests used and cost, summed; known from
+    /// the live frames the model has seen (the journal holds no usage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
     /// Where it came from when it is not a person's words: a loop's prompt,
     /// which a surface draws as a step line (JRN-4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -70,6 +78,67 @@ impl Message {
             .collect::<Vec<_>>()
             .join("\n\n")
     }
+}
+
+/// An image or a sound that came with a message or a tool result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    /// The data URL it is, inline, or where the record keeps it (always by
+    /// digest for what the journal recorded).
+    pub content: Content,
+    /// Its media type (`image/png`) when the content names it: an inline
+    /// data URL does; one kept by digest does not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_type: Option<String>,
+}
+
+impl Attachment {
+    /// An attachment of `content`, its media type read from the data URL
+    /// when the content is one.
+    #[must_use]
+    pub fn of(content: &Content) -> Self {
+        let media_type = match content {
+            Content::Inline { text } => text
+                .strip_prefix("data:")
+                .and_then(|rest| rest.split([';', ',']).next())
+                .filter(|t| !t.is_empty())
+                .map(str::to_string),
+            _ => None,
+        };
+        Self {
+            content: content.clone(),
+            media_type,
+        }
+    }
+}
+
+/// What model requests used and cost: tokens, and dollars when the provider
+/// reports them. Counters the provider did not report are zero.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    pub input: u64,
+    pub output: u64,
+    #[serde(default)]
+    pub cache_read: u64,
+    #[serde(default)]
+    pub cache_write: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+}
+
+/// A tool call in words, as every surface shows it: what it did, its
+/// one-line title, its category and what the model said it is for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolDescription {
+    /// The tool's name as words ("Read file").
+    pub action: String,
+    /// The tool's one-line summary of the arguments; a command shows itself.
+    pub title: String,
+    /// `file`, `shell`, `search`, `web` or `system`.
+    pub category: String,
+    /// The few words the model gave the call (`sven_vocab::intent`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<String>,
 }
 
 /// One part of a message.
@@ -124,12 +193,18 @@ pub struct ToolCall {
     pub tool: String,
     pub reply: u32,
     pub arguments: String,
+    /// The call in words, once its arguments are known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Box<ToolDescription>>,
     pub status: ToolStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
     /// The latest progress the running tool reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<String>,
+    /// The pictures the result returned.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<Attachment>,
     /// Typed objects the result names (ENT-1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entities: Vec<sven_vocab::EntityRef>,

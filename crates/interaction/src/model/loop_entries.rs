@@ -184,7 +184,10 @@ fn same_step(a: &OutlineStep, b: &OutlineStep) -> bool {
         && a.reads_fields == b.reads_fields
         && a.sets_fields == b.sets_fields
         && a.reads_steps == b.reads_steps
-        && a.body.iter().map(|s| &s.name).eq(b.body.iter().map(|s| &s.name))
+        && a.body
+            .iter()
+            .map(|s| &s.name)
+            .eq(b.body.iter().map(|s| &s.name))
 }
 
 fn find_step<'a>(steps: &'a [OutlineStep], name: &str) -> Option<&'a OutlineStep> {

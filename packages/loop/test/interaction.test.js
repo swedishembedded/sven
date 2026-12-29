@@ -46,6 +46,25 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
     if (want.messages) {
       assert.deepEqual(snap.messages.map((m) => [m.role, text(m), m.state]), want.messages, "messages");
     }
+    if (want.media) {
+      const types = (list) => list.map((a) => a.media_type ?? null);
+      assert.deepEqual(snap.messages.filter((m) => m.media?.length).map((m) => [m.role, types(m.media)]), want.media, "media");
+    }
+    if (want.calls) {
+      const calls = snap.messages.flatMap((m) => m.parts).filter((p) => p.type === "tool");
+      assert.deepEqual(
+        calls.map((c) => [c.call_id, c.description.action, c.description.title, c.description.intent ?? null, (c.media ?? []).map((a) => a.media_type ?? null)]),
+        want.calls,
+        "calls",
+      );
+    }
+    if (want.usage) {
+      assert.deepEqual(
+        snap.messages.filter((m) => m.usage).map((m) => [m.role, m.usage.input, m.usage.output, m.usage.cache_read, m.usage.cost_usd ?? null]),
+        want.usage,
+        "usage",
+      );
+    }
     if (want.summary) assert.equal(model.summary().text, want.summary, "summary");
     if (want.attention) {
       const ids = model.entities().filter((e) => ["approval", "question", "review", "uncertain"].includes(e.kind));

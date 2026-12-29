@@ -373,13 +373,63 @@ export interface NestedThread {
   last_line?: string;
 }
 
+/** An image or a sound that came with a message or a tool result. */
+export interface Attachment {
+  /** The data URL (`form: "inline"`) or where the record keeps it (`form: "stored"`, by digest). */
+  content: { form: "inline"; text: string } | { form: "stored"; digest: string; bytes: number } | { form: "artifact"; id: string; version?: string };
+  /** Present when the content names it (an inline data URL does). */
+  media_type?: string;
+}
+
+/** Tokens and cost of an answer's model requests, summed. Absent counters are zero. */
+export interface Usage {
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  cost_usd?: number;
+}
+
+/** A tool call in words, as every surface shows it. */
+export interface ToolDescription {
+  action: string;
+  title: string;
+  category: string;
+  intent?: string;
+}
+
+/** The `tool` part of a message. */
+export interface ToolCallPart {
+  type: "tool";
+  call_id: string;
+  tool: string;
+  reply: number;
+  arguments: string;
+  description?: ToolDescription;
+  status: "running" | "succeeded" | "failed";
+  output?: string;
+  progress?: string;
+  media?: Attachment[];
+  entities?: unknown[];
+  step?: unknown;
+}
+
 /** The snapshot of one conversation; its full shape is sven's `Snapshot`. */
 export interface Snapshot {
   /** Every nested thread of the conversation, in the order they were opened; absent when there is none. */
   threads?: NestedThread[];
   thread: string;
   seq: number;
-  messages: { key: string; role: string; answer_id?: string; state: string; parts: unknown[] }[];
+  messages: {
+    key: string;
+    role: string;
+    answer_id?: string;
+    state: string;
+    parts: unknown[];
+    attachments?: number;
+    media?: Attachment[];
+    usage?: Usage;
+  }[];
   attention: ({ kind: string } & Record<string, unknown>)[];
   stale: boolean;
   [field: string]: unknown;

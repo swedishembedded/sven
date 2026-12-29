@@ -1,0 +1,42 @@
+{
+  "description": "IM-1: a tool call carries its description (action, title, category, intent) from its arguments, and the pictures its result returned.",
+  "source": "events",
+  "steps": [
+    { "sent": { "answer": null, "text": "list and show" } },
+    {
+      "frames": [
+        {
+          "event": {
+            "ToolCallStarted": {
+              "id": "c1",
+              "name": "shell",
+              "args": { "intent": "List the files", "shell_command": "ls -la\necho done" }
+            }
+          }
+        },
+        {
+          "event": {
+            "ToolCallStarted": { "id": "c2", "name": "read_file", "args": { "path": "/work/a/main.rs" } }
+          }
+        },
+        {
+          "event": {
+            "ToolCallFinished": {
+              "call_id": "c2",
+              "tool_name": "read_file",
+              "output": "image",
+              "is_error": false,
+              "images": [{ "media_type": "image/png", "data": "AAAA" }]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      ["c1", "Shell", "ls -la", "List the files", []],
+      ["c2", "Read file", "a/main.rs", null, ["image/png"]]
+    ]
+  }
+}

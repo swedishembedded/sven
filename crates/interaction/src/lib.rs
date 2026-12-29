@@ -29,6 +29,7 @@
 pub mod actions;
 pub mod block;
 pub mod changes;
+pub mod describe;
 pub mod entities;
 pub mod frame;
 pub mod model;

@@ -33,12 +33,13 @@ use std::collections::{HashMap, HashSet};
 
 use sven_journal::{Body, Entry, EventFold, MAIN_THREAD};
 
+use crate::describe::describe;
 use crate::frame::{Frame, PartTracker};
 use crate::snapshot::{
-    ArtifactView, Attention, CommandStatus, CommandView, Connection, Message, MessageState, Part,
-    Role, RunView, Snapshot, StepView, ToolCall, ToolStatus,
+    ArtifactView, Attachment, Attention, CommandStatus, CommandView, Connection, Message,
+    MessageState, Part, Role, RunView, Snapshot, StepView, ToolCall, ToolStatus,
 };
-use parts::{goal_view, message_key, of_result, set_words, shown, tool_part};
+use parts::{arguments_value, goal_view, message_key, of_result, set_words, shown, tool_part};
 
 /// Where the model's entries come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,6 +256,7 @@ impl Model {
                 message.entry.get_or_insert(seq);
                 message.state = MessageState::Complete;
                 message.attachments = attachments.len();
+                message.media = attachments.iter().map(Attachment::of).collect();
                 message.parts = vec![Part::Text {
                     reply: 0,
                     text: shown(content),
@@ -295,6 +297,8 @@ impl Model {
                         complete: true,
                     }],
                     attachments: 0,
+                    media: Vec::new(),
+                    usage: None,
                     origin: origin.clone(),
                 });
             }
@@ -313,6 +317,8 @@ impl Model {
                 message.entry.get_or_insert(seq);
                 let call = tool_part(message, call_id, tool, reply, step);
                 call.arguments = shown(arguments);
+                call.description =
+                    Some(Box::new(describe(tool, &arguments_value(&call.arguments))));
             }
             Body::ToolResult {
                 call_id,
@@ -320,9 +326,11 @@ impl Model {
                 output,
                 shown: returned,
                 entities,
+                images,
                 ..
             } => {
                 if let Some(call) = self.find_call(call_id) {
+                    call.media = images.iter().map(Attachment::of).collect();
                     call.entities.clone_from(entities);
                     call.status = if *is_error {
                         ToolStatus::Failed
@@ -564,6 +572,8 @@ impl Model {
                         state,
                         parts: Vec::new(),
                         attachments: 0,
+                        media: Vec::new(),
+                        usage: None,
                         origin: None,
                     },
                 );

@@ -8,12 +8,22 @@
 // services by sending an email to info@swedishembedded.com.
 //! What a live frame shows before its entry is recorded.
 
-use sven_vocab::{SessionEvent, SubagentUpdate, TodoStatus};
+use sven_journal::Content;
+use sven_vocab::{SessionEvent, SubagentUpdate, TodoStatus, ToolImage};
 
 use super::parts::{place_words, tool_part};
 use super::{Model, Source};
+use crate::describe::describe;
 use crate::frame::Frame;
-use crate::snapshot::{Agent, AgentState, MessageState, Part, Role, ToolStatus};
+use crate::snapshot::{Agent, AgentState, Attachment, MessageState, Part, Role, ToolStatus, Usage};
+
+/// A picture of a live result: the data URL the journal will keep by digest.
+fn live_image(image: &ToolImage) -> Attachment {
+    Attachment::of(&Content::text(format!(
+        "data:{};base64,{}",
+        image.media_type, image.data
+    )))
+}
 
 impl Model {
     pub(super) fn apply_frame(&mut self, frame: &Frame) {
@@ -71,6 +81,7 @@ impl Model {
                 if part.arguments.is_empty() {
                     part.arguments = call.args.to_string();
                 }
+                part.description = Some(Box::new(describe(&call.name, &call.args)));
             }
             SessionEvent::ToolProgress { call_id, message } => {
                 if let Some(call) = self.find_call(call_id) {
@@ -83,9 +94,13 @@ impl Model {
                 call_id,
                 output,
                 is_error,
+                images,
                 ..
             } => {
                 if let Some(call) = self.find_call(call_id) {
+                    if call.media.is_empty() {
+                        call.media = images.iter().map(live_image).collect();
+                    }
                     call.status = if *is_error {
                         ToolStatus::Failed
                     } else {
@@ -95,6 +110,32 @@ impl Model {
                     call.progress = None;
                 }
                 self.snapshot.activity.doing = None;
+            }
+            SessionEvent::TokenUsage {
+                input,
+                output,
+                cache_read,
+                cache_write,
+                cost_usd,
+                ..
+            } => {
+                let reported = [input, output, cache_read, cache_write]
+                    .iter()
+                    .any(|n| **n > 0)
+                    || cost_usd.is_some();
+                if reported {
+                    let key = self.answer_key(answer);
+                    let message =
+                        self.message(&key, Role::Assistant, answer, MessageState::Streaming);
+                    let usage = message.usage.get_or_insert_with(Usage::default);
+                    usage.input += u64::from(*input);
+                    usage.output += u64::from(*output);
+                    usage.cache_read += u64::from(*cache_read);
+                    usage.cache_write += u64::from(*cache_write);
+                    if let Some(cost) = cost_usd {
+                        *usage.cost_usd.get_or_insert(0.0) += cost;
+                    }
+                }
             }
             SessionEvent::TurnComplete | SessionEvent::Aborted { .. } => {
                 let stopped = matches!(frame.event, SessionEvent::Aborted { .. });

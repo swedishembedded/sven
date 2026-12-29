@@ -93,6 +93,9 @@ pub(crate) struct Watch {
     ended: VecDeque<(String, Ending)>,
     /// Calls waiting for a decision, per session.
     waiting: HashMap<Uuid, HashSet<String>>,
+    /// The turns seen running in sessions the client opened, by answer,
+    /// whichever surface started them.
+    running: HashMap<Uuid, HashSet<String>>,
 }
 
 impl Watch {
@@ -139,6 +142,22 @@ impl Watch {
             .collect()
     }
 
+    /// Whether a turn runs in `session`, an open one, that this client has
+    /// seen begin: one any surface started.
+    #[must_use]
+    pub(crate) fn turn_runs(&self, session: Uuid) -> bool {
+        self.running.get(&session).is_some_and(|a| !a.is_empty())
+    }
+
+    fn turn_began(&mut self, session: Uuid, answer: &str) {
+        if self.open.contains(&session) && !self.ended.iter().any(|(id, _)| id == answer) {
+            self.running
+                .entry(session)
+                .or_default()
+                .insert(answer.to_string());
+        }
+    }
+
     /// How turn `answer` ended, if it has.
     #[must_use]
     pub(crate) fn ending(&self, answer: &str) -> Option<Ending> {
@@ -166,9 +185,13 @@ impl Watch {
                 session_id,
                 text,
                 answer_id,
+                steer,
                 ..
             } => {
                 let mut out = self.appeared(session_id);
+                if let (false, Some(answer)) = (steer, &answer_id) {
+                    self.turn_began(session_id, answer);
+                }
                 if !self.open.contains(&session_id) {
                     return out;
                 }
@@ -225,6 +248,14 @@ impl Watch {
                     }
                     // A turn that ended leaves nothing waiting.
                     self.waiting.remove(&session_id);
+                    if let Some(answers) = self.running.get_mut(&session_id) {
+                        answers.remove(answer);
+                        if answers.is_empty() {
+                            self.running.remove(&session_id);
+                        }
+                    }
+                } else if let Some(answer) = &answer_id {
+                    self.turn_began(session_id, answer);
                 }
                 if !self.open.contains(&session_id) {
                     return self.appeared(session_id);

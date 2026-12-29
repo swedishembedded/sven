@@ -1,0 +1,27 @@
+{
+  "description": "IM-1: what a person attached to a message is in the model, one item per attachment, with its media type when the content names it.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": { "form": "inline", "text": "what is this?" },
+            "attachments": [
+              { "form": "inline", "text": "data:image/png;base64,AAAA" },
+              { "form": "stored", "digest": "0123abcd", "bytes": 10 }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [["user", "what is this?", "complete"]],
+    "media": [["user", ["image/png", null]]]
+  }
+}
