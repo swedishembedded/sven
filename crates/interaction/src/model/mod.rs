@@ -29,6 +29,7 @@ mod notes;
 mod parts;
 mod runs;
 mod threads;
+mod versions;
 
 use std::collections::{HashMap, HashSet};
 
@@ -41,6 +42,7 @@ use crate::snapshot::{
     MessageState, Part, Role, RunView, Snapshot, StepView, ToolCall, ToolStatus,
 };
 use parts::{elapsed, first_entry, goal_view, message_key, of_result, set_words, shown, tool_part};
+use versions::Versions;
 
 /// Where the model's entries come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +71,8 @@ pub struct Model {
     tracker: PartTracker,
     fold: EventFold,
     replies: HashMap<String, AnswerReplies>,
+    /// Where the conversation diverged into versions (ADR 0013).
+    versions: Versions,
     /// Answers that ended: a late frame of one changes nothing.
     ended: HashSet<String>,
     /// Turns of a session without answer ids, counted by the person's
@@ -94,6 +98,7 @@ impl Model {
             tracker: PartTracker::default(),
             fold: EventFold::default(),
             replies: HashMap::new(),
+            versions: Versions::default(),
             ended: HashSet::new(),
             turn: 0,
             threads_seq: 0,
@@ -124,7 +129,9 @@ impl Model {
                 self.snapshot.conversation = Some(entry.conversation.clone());
             }
             self.at_ms = Some(entry.at_ms);
+            self.versions.applying = Some(entry.seq);
             self.apply_body(entry.seq, entry.answer_id.as_deref(), &entry.body);
+            self.versions.applying = None;
             self.at_ms = None;
         }
     }
@@ -152,6 +159,7 @@ impl Model {
                 }
             }
         }
+        self.drop_what_is_gone();
     }
 
     /// The person sent `text` from this surface. With [`Source::Events`] it
@@ -312,6 +320,7 @@ impl Model {
                     media: Vec::new(),
                     usage: None,
                     origin: origin.clone(),
+                    versions: Vec::new(),
                 });
             }
             Body::ToolCall {
@@ -431,6 +440,7 @@ impl Model {
                     let reply = self.replies.get(&key).map_or(0, |r| r.committed);
                     let message =
                         self.message(&key, Role::Assistant, answer, MessageState::Stopped);
+                    let message_key = message.key.clone();
                     set_words(message, reply, false, &shown(partial));
                     // The record files the words a stop cut off at the end of
                     // the turn, after every card and call recorded before it:
@@ -443,9 +453,15 @@ impl Model {
                         let words = message.parts.remove(cut);
                         message.parts.push(words);
                     }
+                    self.touched(&message_key);
                 }
                 self.replies.remove(&key);
             }
+            Body::VersionStarted { from_entry, cause } => self.version_started(from_entry, *cause),
+            Body::EntriesWithdrawn {
+                from_entry,
+                to_entry,
+            } => self.entries_withdrawn(from_entry, to_entry),
             Body::Reviewed { path, .. } => self.reviewed(path),
             Body::SettingsChanged { model, mode, .. } => {
                 if model.is_some() {
@@ -524,6 +540,7 @@ impl Model {
         } else if let Some(replies) = self.replies.get_mut(&key) {
             replies.open = true;
         }
+        self.version_begins(seq);
     }
 
     // --- helpers -----------------------------------------------------------
@@ -598,6 +615,7 @@ impl Model {
                         media: Vec::new(),
                         usage: None,
                         origin: None,
+                        versions: Vec::new(),
                     },
                 );
                 at

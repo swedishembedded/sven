@@ -1,0 +1,136 @@
+{
+  "description": "ADR 0013: the messages whose first entry is in a withdrawn range are no longer shown; the turns around them are.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "first"
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "One."
+            }
+          }
+        },
+        {
+          "seq": 3,
+          "answer": "a1",
+          "body": {
+            "kind": "turn_ended"
+          }
+        },
+        {
+          "seq": 4,
+          "answer": "a2",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "second"
+            }
+          }
+        },
+        {
+          "seq": 5,
+          "answer": "a2",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Two."
+            }
+          }
+        },
+        {
+          "seq": 6,
+          "answer": "a2",
+          "body": {
+            "kind": "turn_ended"
+          }
+        },
+        {
+          "seq": 7,
+          "answer": "a3",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "third"
+            }
+          }
+        },
+        {
+          "seq": 8,
+          "answer": "a3",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Three."
+            }
+          }
+        },
+        {
+          "seq": 9,
+          "answer": "a3",
+          "body": {
+            "kind": "turn_ended"
+          }
+        },
+        {
+          "seq": 10,
+          "body": {
+            "kind": "entries_withdrawn",
+            "from_entry": "c1#4",
+            "to_entry": "c1#6"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "first",
+        "complete"
+      ],
+      [
+        "assistant",
+        "One.",
+        "complete"
+      ],
+      [
+        "user",
+        "third",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Three.",
+        "complete"
+      ]
+    ],
+    "versions": []
+  }
+}

@@ -19,9 +19,10 @@ impl Model {
         } else {
             MessageState::Streaming
         };
-        self.message(&key, Role::Assistant, answer, state)
-            .parts
-            .push(part);
+        let message = self.message(&key, Role::Assistant, answer, state);
+        message.parts.push(part);
+        let message_key = message.key.clone();
+        self.touched(&message_key);
     }
 
     /// A live frame reported `text` as an error of `answer`: it shows at

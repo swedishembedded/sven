@@ -1,0 +1,113 @@
+{
+  "description": "ADR 0013: an edited message starts a new version from its entry; the shown conversation is the new version, and the message where the versions diverge lists the earlier one with its entry and the new one as chosen.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "list files"
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Listing."
+            }
+          }
+        },
+        {
+          "seq": 3,
+          "answer": "a1",
+          "body": {
+            "kind": "turn_ended"
+          }
+        },
+        {
+          "seq": 4,
+          "answer": "a2",
+          "body": {
+            "kind": "version_started",
+            "from_entry": "c1#1",
+            "cause": "edit"
+          }
+        },
+        {
+          "seq": 5,
+          "answer": "a2",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "list all files"
+            }
+          }
+        },
+        {
+          "seq": 6,
+          "answer": "a2",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Listing all."
+            }
+          }
+        },
+        {
+          "seq": 7,
+          "answer": "a2",
+          "body": {
+            "kind": "turn_ended"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "list all files",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Listing all.",
+        "complete"
+      ]
+    ],
+    "versions": [
+      [
+        "user",
+        "list all files",
+        [
+          [
+            1,
+            null,
+            false
+          ],
+          [
+            5,
+            "edit",
+            true
+          ]
+        ]
+      ]
+    ]
+  }
+}

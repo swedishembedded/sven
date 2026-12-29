@@ -476,6 +476,8 @@ export interface Snapshot {
     attachments?: number;
     media?: Attachment[];
     usage?: Usage;
+    /** Where the conversation diverged at this message: each version that started here, oldest first, the latest chosen. Absent when none did. */
+    versions?: { entry: number; cause?: "edit" | "regenerate" | "retry" | "unknown"; chosen: boolean }[];
   }[];
   attention: ({ kind: string } & Record<string, unknown>)[];
   stale: boolean;

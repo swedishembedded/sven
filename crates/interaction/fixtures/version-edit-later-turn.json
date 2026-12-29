@@ -1,0 +1,154 @@
+{
+  "description": "ADR 0013: an edit of a later message leaves the turns before it as they were and lists the versions on the edited message only.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "hello"
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Hi."
+            }
+          }
+        },
+        {
+          "seq": 3,
+          "answer": "a1",
+          "body": {
+            "kind": "turn_ended"
+          }
+        },
+        {
+          "seq": 4,
+          "answer": "a2",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "wrnog"
+            }
+          }
+        },
+        {
+          "seq": 5,
+          "answer": "a2",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Huh?"
+            }
+          }
+        },
+        {
+          "seq": 6,
+          "answer": "a2",
+          "body": {
+            "kind": "turn_ended"
+          }
+        },
+        {
+          "seq": 7,
+          "answer": "a3",
+          "body": {
+            "kind": "version_started",
+            "from_entry": "c1#4",
+            "cause": "edit"
+          }
+        },
+        {
+          "seq": 8,
+          "answer": "a3",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "wrong"
+            }
+          }
+        },
+        {
+          "seq": 9,
+          "answer": "a3",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Right."
+            }
+          }
+        },
+        {
+          "seq": 10,
+          "answer": "a3",
+          "body": {
+            "kind": "turn_ended"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "hello",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Hi.",
+        "complete"
+      ],
+      [
+        "user",
+        "wrong",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Right.",
+        "complete"
+      ]
+    ],
+    "versions": [
+      [
+        "user",
+        "wrong",
+        [
+          [
+            4,
+            null,
+            false
+          ],
+          [
+            8,
+            "edit",
+            true
+          ]
+        ]
+      ]
+    ]
+  }
+}

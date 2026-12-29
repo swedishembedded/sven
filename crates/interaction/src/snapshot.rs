@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use sven_journal::Content;
-pub use sven_journal::Role;
+pub use sven_journal::{Role, VersionCause};
 use sven_vocab::loop_plan::{ChangedBy, LoopOutline, MessageOrigin, ValueSource, VerdictStatus};
 
 /// How far a message has arrived.
@@ -66,6 +66,25 @@ pub struct Message {
     /// which a surface draws as a step line (JRN-4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<MessageOrigin>,
+    /// Where the conversation diverged at this message (ADR 0013): every
+    /// version that started here, in the order they began, with the first
+    /// entry of each, why it began and which one is shown (the latest).
+    /// Empty for a message that no edit, rerun or retry replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<VersionView>,
+}
+
+/// One version of the conversation from a message on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionView {
+    /// The first journal entry of the version's first message.
+    pub entry: u64,
+    /// Why the version began; absent for the version the conversation
+    /// started with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<VersionCause>,
+    /// Whether this is the version the snapshot shows.
+    pub chosen: bool,
 }
 
 fn is_zero(n: &usize) -> bool {

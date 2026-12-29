@@ -92,6 +92,10 @@ struct Expect {
     /// (call id, started ms, duration ms) of each tool call.
     #[serde(default)]
     timing: Option<Vec<(String, Option<u64>, Option<u64>)>>,
+    /// (role, text, versions) of each message that lists versions, each
+    /// version as (entry, cause, chosen).
+    #[serde(default)]
+    versions: Option<Vec<(String, String, Vec<(u64, Option<String>, bool)>)>>,
     #[serde(default)]
     actions: Vec<ActionsExpect>,
     #[serde(default)]
@@ -390,6 +394,22 @@ fn check(path: &Path) {
             .filter_map(|m| Some((label(m.role), m.entry?, m.entry_id.clone()?)))
             .collect();
         assert_eq!(&got, want, "{name}: ids");
+    }
+    if let Some(want) = &e.versions {
+        let got: Vec<_> = snap
+            .messages
+            .iter()
+            .filter(|m| !m.versions.is_empty())
+            .map(|m| {
+                let versions = m
+                    .versions
+                    .iter()
+                    .map(|v| (v.entry, v.cause.map(label), v.chosen))
+                    .collect();
+                (label(m.role), m.text(), versions)
+            })
+            .collect();
+        assert_eq!(&got, want, "{name}: versions");
     }
     if let Some(want) = &e.timing {
         use sven_interaction::snapshot::Part;

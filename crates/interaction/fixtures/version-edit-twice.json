@@ -1,0 +1,158 @@
+{
+  "description": "ADR 0013: a message edited again lists every version that started at its place, oldest first, with the latest chosen; what the first edit replaced is not listed twice.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "one"
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "A"
+            }
+          }
+        },
+        {
+          "seq": 3,
+          "answer": "a1",
+          "body": {
+            "kind": "turn_ended"
+          }
+        },
+        {
+          "seq": 4,
+          "answer": "a2",
+          "body": {
+            "kind": "version_started",
+            "from_entry": "c1#1",
+            "cause": "edit"
+          }
+        },
+        {
+          "seq": 5,
+          "answer": "a2",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "two"
+            }
+          }
+        },
+        {
+          "seq": 6,
+          "answer": "a2",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "B"
+            }
+          }
+        },
+        {
+          "seq": 7,
+          "answer": "a2",
+          "body": {
+            "kind": "turn_ended"
+          }
+        },
+        {
+          "seq": 8,
+          "answer": "a3",
+          "body": {
+            "kind": "version_started",
+            "from_entry": "c1#5",
+            "cause": "edit"
+          }
+        },
+        {
+          "seq": 9,
+          "answer": "a3",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "three"
+            }
+          }
+        },
+        {
+          "seq": 10,
+          "answer": "a3",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "C"
+            }
+          }
+        },
+        {
+          "seq": 11,
+          "answer": "a3",
+          "body": {
+            "kind": "turn_ended"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "three",
+        "complete"
+      ],
+      [
+        "assistant",
+        "C",
+        "complete"
+      ]
+    ],
+    "versions": [
+      [
+        "user",
+        "three",
+        [
+          [
+            1,
+            null,
+            false
+          ],
+          [
+            5,
+            "edit",
+            false
+          ],
+          [
+            9,
+            "edit",
+            true
+          ]
+        ]
+      ]
+    ]
+  }
+}

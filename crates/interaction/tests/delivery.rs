@@ -12,7 +12,7 @@
 
 use sven_interaction::frame::PartTracker;
 use sven_interaction::{Frame, Model, Snapshot, Source};
-use sven_journal::{Body, Content, Entry, Role, Writer, MAIN_THREAD};
+use sven_journal::{Body, Content, Entry, EntryId, Role, VersionCause, Writer, MAIN_THREAD};
 use sven_vocab::reply::{ReplyFinish, SampledCall, SampledReply};
 use sven_vocab::{SessionEvent, ToolCall};
 
@@ -202,7 +202,79 @@ fn conversation() -> Vec<(Vec<Entry>, Vec<Frame>)> {
             )],
             vec![],
         ),
+        // The person edits "write it up" (entry 7): a new version from there,
+        // whose answer starts to arrive before its entries.
+        (
+            vec![
+                entry(
+                    11,
+                    "a3",
+                    Body::VersionStarted {
+                        from_entry: id(7),
+                        cause: VersionCause::Edit,
+                    },
+                ),
+                entry(12, "a3", message(Role::User, "write it up in md")),
+            ],
+            vec![
+                stamp("a3", SessionEvent::TextDelta("Writing ".into())),
+                stamp("a3", SessionEvent::TextDelta("it.".into())),
+                stamp("a3", filed("Writing it.", "", &[])),
+            ],
+        ),
+        (
+            vec![
+                entry(13, "a3", message(Role::Assistant, "Writing it.")),
+                entry(
+                    14,
+                    "a3",
+                    Body::TurnEnded {
+                        stopped: false,
+                        partial: None,
+                    },
+                ),
+            ],
+            vec![stamp("a3", SessionEvent::TurnComplete)],
+        ),
+        // The person asks for that answer again (entry 13).
+        (
+            vec![entry(
+                15,
+                "a4",
+                Body::VersionStarted {
+                    from_entry: id(13),
+                    cause: VersionCause::Regenerate,
+                },
+            )],
+            vec![],
+        ),
+        (
+            vec![
+                entry(16, "a4", message(Role::Assistant, "Written.")),
+                entry(
+                    17,
+                    "a4",
+                    Body::TurnEnded {
+                        stopped: false,
+                        partial: None,
+                    },
+                ),
+            ],
+            vec![
+                stamp("a4", SessionEvent::TextDelta("Writ".into())),
+                stamp("a4", SessionEvent::TextDelta("ten.".into())),
+                stamp("a4", filed("Written.", "", &[])),
+                stamp("a4", SessionEvent::TurnComplete),
+            ],
+        ),
     ]
+}
+
+fn id(seq: u64) -> EntryId {
+    EntryId {
+        conversation: "c1".into(),
+        seq,
+    }
 }
 
 /// What a person sees: everything but the bookkeeping of what arrived.
@@ -263,6 +335,56 @@ fn every_order_of_delivery_ends_in_the_snapshot_of_an_unbroken_one() {
             "seed {seed}: the snapshot differs from an unbroken delivery"
         );
     }
+}
+
+/// The edit and the regenerate of the conversation show the latest version,
+/// and the messages where the versions diverge list the others.
+#[test]
+fn the_edit_and_the_regenerate_show_the_latest_versions_and_list_the_others() {
+    let mut model = Model::main(Source::Record);
+    for (entries, frames) in conversation() {
+        model.apply_frames(&frames);
+        model.apply_entries(&entries);
+    }
+    let messages = &model.snapshot().messages;
+    let shown: Vec<(String, String)> = messages
+        .iter()
+        .map(|m| (format!("{:?}", m.role), m.text()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("User", "look"),
+            (
+                "Assistant",
+                "Let me look.
+
+One directory."
+            ),
+            ("User", "write it up in md"),
+            ("Assistant", "Written."),
+        ]
+        .map(|(role, text)| (role.to_string(), text.to_string()))
+    );
+    let versions = |at: usize| -> Vec<(u64, Option<VersionCause>, bool)> {
+        messages[at]
+            .versions
+            .iter()
+            .map(|v| (v.entry, v.cause, v.chosen))
+            .collect()
+    };
+    assert!(versions(0).is_empty() && versions(1).is_empty());
+    assert_eq!(
+        versions(2),
+        [(7, None, false), (12, Some(VersionCause::Edit), true)]
+    );
+    assert_eq!(
+        versions(3),
+        [
+            (13, None, false),
+            (16, Some(VersionCause::Regenerate), true)
+        ]
+    );
 }
 
 /// A card shows what it can hold: of an output kept elsewhere, the part the

@@ -1,0 +1,101 @@
+{
+  "description": "ADR 0013: a regenerated answer starts a new version from the first entry of the answer it replaces; the person's message stays and the new answer lists both versions.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "what is rust"
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "First answer."
+            }
+          }
+        },
+        {
+          "seq": 3,
+          "answer": "a1",
+          "body": {
+            "kind": "turn_ended"
+          }
+        },
+        {
+          "seq": 4,
+          "answer": "a2",
+          "body": {
+            "kind": "version_started",
+            "from_entry": "c1#2",
+            "cause": "regenerate"
+          }
+        },
+        {
+          "seq": 5,
+          "answer": "a2",
+          "body": {
+            "kind": "message",
+            "role": "assistant",
+            "content": {
+              "form": "inline",
+              "text": "Second answer."
+            }
+          }
+        },
+        {
+          "seq": 6,
+          "answer": "a2",
+          "body": {
+            "kind": "turn_ended"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "messages": [
+      [
+        "user",
+        "what is rust",
+        "complete"
+      ],
+      [
+        "assistant",
+        "Second answer.",
+        "complete"
+      ]
+    ],
+    "versions": [
+      [
+        "assistant",
+        "Second answer.",
+        [
+          [
+            2,
+            null,
+            false
+          ],
+          [
+            5,
+            "regenerate",
+            true
+          ]
+        ]
+      ]
+    ]
+  }
+}

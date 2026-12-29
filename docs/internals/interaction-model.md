@@ -144,12 +144,38 @@ result; from live frames they are the `at_ms` a host stamps on a frame
 has none; the model never guesses one. The call's title is
 `description.title`.
 
+### Versions and withdrawn entries
+
+Editing, rerun, retry and removal are entries too ([ADR
+0013](../adr/0013-journal-versions.md)), and the model folds them in the order
+of their numbers, so every delivery order of the frames gives the same
+snapshot.
+
+- `version_started { from_entry, cause }` takes the messages whose first
+  entry is `from_entry` or later out of the shown conversation: they are an
+  earlier version. The next entry that begins a message begins the new
+  version. A message that only a note or the end of a turn shows counts from
+  the first entry that showed something of it.
+- The message where the versions diverge lists them in `versions`:
+  `{ entry, cause, chosen }` for each, oldest first, `entry` the first entry
+  of the version, `cause` why it began (`edit`, `regenerate`, `retry`; absent
+  for the version the conversation started with), and `chosen` true for the
+  one shown, always the latest. A message no version replaced has no
+  `versions`. A second edit at the same place adds to the same list; what an
+  earlier version held, including its own versions, is not listed.
+- `entries_withdrawn { from_entry, to_entry }` takes the messages whose first
+  entry is in the range out of the shown conversation. The entries stay in the
+  journal.
+- A late live frame of a message taken out does not bring it back. A reference
+  to another conversation changes nothing.
+
 ### Not recorded
 
 The model shows only what the journal and the frames carry. Not recorded, so
 not shown: who wrote a person's message or an attachment (an entry names only
-its writer, a host or a server), versions or branches of a message, and the
-usage of a message from the record (usage comes from live frames only).
+its writer, a host or a server), a choice of another version than the latest,
+and the usage of a message from the record (usage comes from live frames
+only).
 
 ## Fixtures
 
