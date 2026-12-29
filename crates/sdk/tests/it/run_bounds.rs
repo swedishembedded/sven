@@ -19,7 +19,7 @@ use futures::StreamExt;
 use sven_model::{CompletionRequest, ModelProvider, ResponseEvent, ResponseStream};
 use sven_model_mock::ScriptedMockProvider;
 use sven_sdk::config::Config;
-use sven_sdk::{CancelToken, Engine, RunConclusion, RunOptions, Toolset};
+use sven_sdk::{CancelToken, Engine, RunConclusion, RunOptions, SessionEvent, Toolset};
 
 fn says(text: &str) -> Vec<ResponseEvent> {
     vec![ResponseEvent::TextDelta(text.into()), ResponseEvent::Done]
@@ -58,9 +58,12 @@ impl ModelProvider for Silent {
     }
 }
 
-/// A model whose answer reports its usage and then never closes its stream,
-/// as a server that sends the usage frame ahead of a closing one that is late.
-struct UsageBeforeEnd;
+/// A model whose answer reports its usage before its stream ends, as a server
+/// that sends the usage frame ahead of the closing one does. The closing frame
+/// is sent once `closing` is notified: after the run has observed the usage.
+struct UsageBeforeEnd {
+    closing: Arc<tokio::sync::Notify>,
+}
 
 #[async_trait::async_trait]
 impl ModelProvider for UsageBeforeEnd {
@@ -81,8 +84,12 @@ impl ModelProvider for UsageBeforeEnd {
                 cost_usd: None,
             }),
         ]);
-        // The closing frame never arrives: only the budget can end the run.
-        Ok(answer.chain(futures::stream::pending()).boxed())
+        let closing = Arc::clone(&self.closing);
+        let end = futures::stream::once(async move {
+            closing.notified().await;
+            Ok(ResponseEvent::Done)
+        });
+        Ok(answer.chain(end).boxed())
     }
 }
 
@@ -196,7 +203,26 @@ async fn a_spent_output_budget_ends_the_run() {
 /// ends. A trainer pairs the answered request with that step.
 #[tokio::test]
 async fn the_reply_that_spends_the_output_budget_is_recorded() {
-    let mut agent = engine(Arc::new(UsageBeforeEnd)).agent("agent");
+    let closing = Arc::new(tokio::sync::Notify::new());
+    let mut agent = engine(Arc::new(UsageBeforeEnd {
+        closing: Arc::clone(&closing),
+    }))
+    .agent("agent");
+    // The response ends only after the run has published its usage frame, so
+    // a run that stopped on that frame (before the closing record) would cut
+    // the reply. A gap in the stream releases it too: it never hangs.
+    let mut events = agent.events();
+    tokio::spawn(async move {
+        while let Some(observed) = events.recv().await {
+            if matches!(
+                observed.event,
+                SessionEvent::TokenUsage { output: 600, .. } | SessionEvent::EventsDropped { .. }
+            ) {
+                closing.notify_one();
+                return;
+            }
+        }
+    });
     let outcome = tokio::time::timeout(
         Duration::from_secs(20),
         agent.send_with("answer", RunOptions::new().max_output_tokens(500)),
