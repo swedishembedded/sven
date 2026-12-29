@@ -377,17 +377,24 @@ impl TraceJournal {
         if !opened.insert(thread.to_string()) {
             return Ok(None);
         }
+        // The engine names a lowered step `<task>__<part>`; the entry names
+        // the authored task, which is what a plan's rows are matched by.
+        let task = at
+            .step
+            .split_once("__")
+            .map_or(at.step.as_str(), |(task, _)| task)
+            .to_string();
         let title = at
             .item
             .as_ref()
-            .map_or_else(|| at.step.clone(), |item| format!("{} ({item})", at.step));
+            .map_or_else(|| task.clone(), |item| format!("{task} ({item})"));
         Ok(Some(Body::ThreadOpened {
             thread: thread.to_string(),
             parent: parent.to_string(),
             what: ThreadWhat::Step,
             opened_by: title.chars().take(MAX_TITLE).collect(),
             run: Some(self.run_id.clone()),
-            step: Some(at.step.clone()),
+            step: Some(task),
             item: at.item.clone(),
             attempt: at.attempt,
             call: None,
