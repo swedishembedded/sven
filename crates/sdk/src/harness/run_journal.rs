@@ -58,9 +58,15 @@ struct RunJournal {
     /// Unbounded so a slow disk never holds the run up or drops an entry;
     /// only events the journal keeps are queued (no deltas, no progress), so
     /// it grows with what the journal will hold anyway.
-    queue: mpsc::UnboundedSender<SessionEvent>,
+    queue: mpsc::UnboundedSender<Queued>,
     trace: Arc<TraceJournal>,
 }
+
+/// An event waiting for the journal, with the step execution that published
+/// it: the thread it is filed on is decided when it is published, not when
+/// the writer reaches it, so a late event of step N never lands on step N+1's
+/// thread or on the main one.
+type Queued = (SessionEvent, Option<TurnAt>);
 
 impl Default for RunEvents {
     fn default() -> Self {
@@ -94,7 +100,8 @@ impl RunEvents {
     pub(crate) fn send(&self, event: SessionEvent) {
         if let Some(journal) = &self.journal {
             if Journal::journals(&event) {
-                let _ = journal.queue.send(event.clone());
+                let at = journal.trace.current_turn();
+                let _ = journal.queue.send((event.clone(), at));
             }
         }
         let _ = self.live.send(event);
@@ -172,6 +179,10 @@ struct TraceJournal {
     /// The run's end is held back for its host to write.
     hold_end: bool,
     cursor: Mutex<Cursor>,
+    /// The step execution whose separate agent is taking turns now: a copy of
+    /// the cursor's, kept apart so that publishing an event never waits for
+    /// the journal write that holds the cursor.
+    turn: Mutex<Option<TurnAt>>,
 }
 
 #[derive(Default)]
@@ -218,17 +229,21 @@ fn is_run_event(event: &SessionEvent) -> bool {
     )
 }
 
-/// The name of the thread of one step execution: made from the run, the step
-/// and the item, and plain enough to be a directory (NST-1). A name that
-/// would be too long keeps the start of it and the digest of all of it.
+/// The name of the thread of one step execution: made from the run, the
+/// step and the item, and plain enough to be a directory (NST-1). Each part is
+/// escaped (a character that is not a letter or a digit becomes `_` and its
+/// byte in hex), so the `-` between parts occurs in no part and two step
+/// executions never share a name: `a-b` with item `c` differs from `a` with
+/// item `b-c`. A name that would be too long keeps the start of it and the
+/// digest of all of it.
 fn step_thread(run: &str, at: &TurnAt) -> String {
     let plain = |text: &str| -> String {
-        text.chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '_' {
-                    c
+        text.bytes()
+            .map(|b| {
+                if b.is_ascii_alphanumeric() {
+                    char::from(b).to_string()
                 } else {
-                    '-'
+                    format!("_{b:02x}")
                 }
             })
             .collect()
@@ -281,6 +296,14 @@ impl TraceJournal {
         self.cursor.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The step execution the turns being published belong to.
+    fn current_turn(&self) -> Option<TurnAt> {
+        self.turn
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// The records of `ctx`'s trace not journaled yet, with their indices;
     /// `None` when there are none. Cheap when there are none: it runs on
     /// every dispatch.
@@ -301,21 +324,18 @@ impl TraceJournal {
     }
 
     /// Writes an event of the run's kernel session. The turns of a step's
-    /// separate agent go to the thread of that step execution, which a
-    /// `thread_opened` entry opens at its first (NST-1, NST-2); what is not
-    /// a turn stays on the thread the run's journal writes to.
-    fn record_turn(&self, event: &SessionEvent) -> std::io::Result<()> {
-        let at = if is_run_event(event) {
-            None
-        } else {
-            self.lock().turn.clone()
-        };
+    /// separate agent go to the thread of the step execution `at` that
+    /// published them, which a `thread_opened` entry opens at its first
+    /// (NST-1, NST-2); what is not a turn stays on the thread the run's
+    /// journal writes to.
+    fn record_turn(&self, event: &SessionEvent, at: Option<TurnAt>) -> std::io::Result<()> {
+        let at = at.filter(|_| !is_run_event(event));
         let Some(at) = at else {
             return self.journal.record_event(event).map(drop);
         };
         let thread = step_thread(&self.run_id, &at);
         let parent = self.journal.thread();
-        let opening = self.opens(&thread, &parent, &at);
+        let opening = self.opens(&thread, &parent, &at)?;
         self.journal
             .record_event_in(&thread, event, |folded| {
                 if let Some(opened) = opening {
@@ -333,27 +353,35 @@ impl TraceJournal {
 
     /// The `thread_opened` entry of `thread` when it is not opened yet. It
     /// counts as opened now: the caller writes it with the turn that follows.
-    fn opens(&self, thread: &str, parent: &str, at: &TurnAt) -> Option<Body> {
+    ///
+    /// # Errors
+    ///
+    /// The journal cannot be read: whether the thread is opened is not known,
+    /// and opening it again would file a second `thread_opened`, so nothing is
+    /// written for this event (fail closed).
+    fn opens(&self, thread: &str, parent: &str, at: &TurnAt) -> std::io::Result<Option<Body>> {
         let mut cursor = self.lock();
-        let opened = cursor.opened.get_or_insert_with(|| {
-            self.journal
-                .entries()
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|e| match e.body {
-                    Body::ThreadOpened { thread, .. } => Some(thread),
-                    _ => None,
-                })
-                .collect()
-        });
+        if cursor.opened.is_none() {
+            cursor.opened = Some(
+                self.journal
+                    .entries()?
+                    .into_iter()
+                    .filter_map(|e| match e.body {
+                        Body::ThreadOpened { thread, .. } => Some(thread),
+                        _ => None,
+                    })
+                    .collect(),
+            );
+        }
+        let opened = cursor.opened.get_or_insert_with(HashSet::new);
         if !opened.insert(thread.to_string()) {
-            return None;
+            return Ok(None);
         }
         let title = at
             .item
             .as_ref()
             .map_or_else(|| at.step.clone(), |item| format!("{} ({item})", at.step));
-        Some(Body::ThreadOpened {
+        Ok(Some(Body::ThreadOpened {
             thread: thread.to_string(),
             parent: parent.to_string(),
             what: ThreadWhat::Step,
@@ -363,7 +391,7 @@ impl TraceJournal {
             item: at.item.clone(),
             attempt: at.attempt,
             call: None,
-        })
+        }))
     }
 
     /// Appends `records`, each once: one an earlier append wrote is skipped.
@@ -380,6 +408,7 @@ impl TraceJournal {
                 now.duration_since(previous).as_millis() as u64
             });
             cursor.follow(&record);
+            *self.turn.lock().unwrap_or_else(PoisonError::into_inner) = cursor.turn.clone();
             let event = SessionEvent::Harness {
                 run_id: self.run_id.clone(),
                 event: harness_event(&record, duration_ms),
@@ -472,12 +501,13 @@ impl HarnessRun {
         let Some(journal) = self.journal.clone() else {
             return self.execute_unjournaled(bounds).await;
         };
-        let (queue, mut queued) = mpsc::unbounded_channel::<SessionEvent>();
+        let (queue, mut queued) = mpsc::unbounded_channel::<Queued>();
         let trace = Arc::new(TraceJournal {
             journal,
             run_id: self.run_id.clone(),
             hold_end: self.events.hold_end,
             cursor: Mutex::default(),
+            turn: Mutex::default(),
         });
         self.events.journal = Some(RunJournal {
             queue,
@@ -485,9 +515,9 @@ impl HarnessRun {
         });
         let turns = Arc::clone(&trace);
         let writer = tokio::spawn(async move {
-            while let Some(event) = queued.recv().await {
+            while let Some((event, at)) = queued.recv().await {
                 let turns = Arc::clone(&turns);
-                blocking(move || turns.record_turn(&event)).await;
+                blocking(move || turns.record_turn(&event, at)).await;
             }
         });
         let result = self.execute_unjournaled(bounds).await;
@@ -498,5 +528,44 @@ impl HarnessRun {
             tracing::warn!("the run's journal writer stopped: {e}");
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(step: &str, item: Option<&str>) -> TurnAt {
+        TurnAt {
+            step: step.into(),
+            item: item.map(str::to_string),
+            attempt: None,
+        }
+    }
+
+    /// Spec NST-1: one thread per step execution, so no two executions share
+    /// a name, whatever characters their steps and items hold.
+    #[test]
+    fn two_step_executions_never_share_a_thread_name() {
+        let names = [
+            step_thread("r1", &at("a-b", Some("c"))),
+            step_thread("r1", &at("a", Some("b-c"))),
+            step_thread("r1", &at("a b", None)),
+            step_thread("r1", &at("a-b", None)),
+            step_thread("r1", &at("a_b", None)),
+            step_thread("r1", &at("a", Some("b"))),
+            step_thread("r2", &at("a", Some("b"))),
+        ];
+        let distinct: HashSet<&String> = names.iter().collect();
+        assert_eq!(distinct.len(), names.len(), "{names:?}");
+        assert!(names.iter().all(|n| n
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')));
+        let long = step_thread("r1", &at(&"x".repeat(300), None));
+        assert!(long.len() <= STEP_THREAD_MAX);
+        assert_ne!(
+            long,
+            step_thread("r1", &at(&format!("{}y", "x".repeat(300)), None))
+        );
     }
 }

@@ -397,13 +397,42 @@ impl Making {
         Ok(None)
     }
 
-    /// Whether a step of `run` took its turns on a nested thread of this
-    /// journal.
+    /// Whether every turn of `run` is on a nested thread of this journal: a
+    /// step of a separate agent that started with no thread opened for it
+    /// took its turns on the main thread (a run resumed from an older
+    /// journal), and the run's own record is kept for those.
     fn turns_are_in_threads(&self, run: &str) -> bool {
-        self.entries.iter().any(|e| {
-            matches!(&e.body, Body::ThreadOpened { run: Some(of), what: ThreadWhat::Step, .. }
-                if of == run)
-        })
+        // The primitives whose turns a separate agent takes (the writer's
+        // list in the sdk's run journal).
+        const TURN_PRIMITIVES: [&str; 3] = ["agent", "predict", "delegate"];
+        let mut opened = std::collections::HashSet::new();
+        for entry in &self.entries {
+            if let Body::ThreadOpened {
+                run: Some(of),
+                what: ThreadWhat::Step,
+                step: Some(step),
+                item,
+                ..
+            } = &entry.body
+            {
+                if of == run {
+                    opened.insert((step.as_str(), item.as_deref()));
+                }
+            }
+        }
+        !opened.is_empty()
+            && self.entries.iter().all(|entry| match &entry.body {
+                Body::StepStarted {
+                    run: of,
+                    step,
+                    primitive,
+                    item,
+                    ..
+                } if of == run && TURN_PRIMITIVES.contains(&primitive.as_str()) => {
+                    opened.contains(&(step.as_str(), item.as_deref()))
+                }
+                _ => true,
+            })
     }
 
     /// The run's own record as a document, or the gap that says why it is
