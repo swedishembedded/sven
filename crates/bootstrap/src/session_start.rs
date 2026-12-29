@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use sven_executors::ThreadStore;
 use sven_hsm::submachine::ErasedMachine;
 use sven_hsm::{Context, Principal, Snapshot, ToolCallId};
+use sven_machines::machines::loop_core::LoopState;
 use sven_model::Message;
 use sven_tool_registry::ToolRegistry;
 use sven_turn::AgentRuntimeContext;
@@ -79,10 +80,30 @@ pub(crate) fn seed_conversation(
     }
     let mut calls = HashMap::new();
     if let Some(snapshot) = seed.snapshot {
-        let proposed = sven_machines::machines::loop_core::LoopState::load(&snapshot.context);
-        calls.extend(store.recover_open_calls(thread, proposed.proposed.values()));
+        let turn = LoopState::load(&snapshot.context);
+        calls.extend(store.recover_open_calls(thread, turn.proposed.values()));
+        refuse_unreadable(&turn, &store, &calls, tool_registry);
     }
     (Arc::new(Mutex::new(store)), Arc::new(Mutex::new(calls)))
+}
+
+/// Refuses the calls of the resumed `turn` whose arguments could not be read
+/// (garbled, or cut off at the output limit), as when the model made them. The
+/// kernel's record of such a call has no arguments (`null`), which no readable
+/// call has; one that waited for a person's approval must not run on that.
+fn refuse_unreadable(
+    turn: &LoopState,
+    store: &ThreadStore,
+    calls: &HashMap<ToolCallId, (String, String)>,
+    tool_registry: &ToolRegistry,
+) {
+    for call in turn.proposed.values().filter(|call| call.args.is_null()) {
+        let written = calls
+            .get(&call.call_id)
+            .and_then(|(thread, id)| store.written_call(thread, id))
+            .map_or("", |function| function.arguments.as_str());
+        tool_registry.refuse_unparsed(call.call_id, &call.name, written);
+    }
 }
 
 /// What the kernel context is built from besides the snapshot.

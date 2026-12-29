@@ -90,18 +90,24 @@ impl std::fmt::Display for ArgError {
 impl std::error::Error for ArgError {}
 
 impl SampledCall {
-    /// The arguments to run the tool with. An empty text is a call with no
-    /// arguments (`{}`), which some servers send for a tool without
-    /// parameters; anything else must be a JSON object.
+    /// The arguments to run the tool with ([`read_arguments`]).
     pub fn arguments(&self) -> Result<Value, ArgError> {
-        if self.arguments.trim().is_empty() {
-            return Ok(Value::Object(serde_json::Map::new()));
-        }
-        match serde_json::from_str::<Value>(&self.arguments) {
-            Ok(v @ Value::Object(_)) => Ok(v),
-            Ok(_) => Err(ArgError::NotObject),
-            Err(e) => Err(ArgError::NotJson(e.to_string())),
-        }
+        read_arguments(&self.arguments)
+    }
+}
+
+/// The arguments that `text`, a call's argument text as the model wrote it,
+/// stands for. An empty text is a call with no arguments (`{}`), which some
+/// servers send for a tool without parameters; anything else must be a JSON
+/// object.
+pub fn read_arguments(text: &str) -> Result<Value, ArgError> {
+    if text.trim().is_empty() {
+        return Ok(Value::Object(serde_json::Map::new()));
+    }
+    match serde_json::from_str::<Value>(text) {
+        Ok(v @ Value::Object(_)) => Ok(v),
+        Ok(_) => Err(ArgError::NotObject),
+        Err(e) => Err(ArgError::NotJson(e.to_string())),
     }
 }
 

@@ -22,6 +22,7 @@ use sven_tool_registry::ToolRegistry;
 
 use sven_model::{Message, MessageContent, PromptSections, Role, ToolSchema};
 use sven_turn::prompts::ComposedPrompt;
+use sven_vocab::reply::read_arguments;
 use sven_vocab::{CompactionRecord, RequestRecord, RewriteRecord};
 
 /// Stable string identifier for a conversation thread (e.g. `"intake"`).
@@ -45,10 +46,8 @@ pub struct ThreadStore {
     /// compaction can carry it through verbatim.
     todos: Vec<sven_vocab::TodoItem>,
     /// The model's raw argument text, by call id, for tool calls whose
-    /// arguments were not valid JSON. The thread holds such a call with `{}`
-    /// arguments - history is replayed to providers, and a malformed string
-    /// there would be rejected by some - so this is where the original text
-    /// is kept for whoever records the run.
+    /// arguments could not be read. The thread holds the same text; kept here
+    /// too so that whoever records the run knows which calls they are.
     unparsed_arguments: HashMap<String, String>,
     /// Every compaction applied to any thread, oldest first.
     compactions: Vec<CompactionRecord>,
@@ -335,8 +334,10 @@ impl ThreadStore {
     /// The kernel names a call by an id it minted, and only the registry
     /// knows the model's id for it; a machine's record of `proposed` calls
     /// outlives the session, so each is paired with the open call of the same
-    /// function and arguments. Two identical calls pair in either order,
-    /// which is indistinguishable to everyone.
+    /// function and arguments. A call whose arguments could not be read was
+    /// proposed with none (`null`), and is paired with one that cannot be
+    /// read. Two identical calls pair in either order, which is
+    /// indistinguishable to everyone.
     #[must_use]
     pub fn recover_open_calls<'a>(
         &self,
@@ -348,8 +349,7 @@ impl ThreadStore {
         for call in proposed {
             let found = open.iter().position(|(_, function)| {
                 function.name == call.name
-                    && serde_json::from_str::<serde_json::Value>(&function.arguments)
-                        .is_ok_and(|args| args == call.args)
+                    && read_arguments(&function.arguments).unwrap_or_default() == call.args
             });
             if let Some(found) = found {
                 let (model_id, _) = open.swap_remove(found);
@@ -357,6 +357,23 @@ impl ThreadStore {
             }
         }
         recovered
+    }
+
+    /// The call the model identified as `call_id` in thread `id`, as it wrote
+    /// it.
+    #[must_use]
+    pub fn written_call(&self, id: &str, call_id: &str) -> Option<&sven_model::FunctionCall> {
+        self.threads
+            .get(id)?
+            .iter()
+            .rev()
+            .find_map(|m| match &m.content {
+                MessageContent::ToolCall {
+                    tool_call_id,
+                    function,
+                } if tool_call_id == call_id => Some(function),
+                _ => None,
+            })
     }
 
     /// Keeps the raw argument text of tool calls the model garbled beyond

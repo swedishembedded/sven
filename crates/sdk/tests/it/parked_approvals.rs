@@ -39,8 +39,17 @@ async fn parked_and_restarted(
     after: Vec<Vec<ResponseEvent>>,
     ran: &Arc<AtomicUsize>,
 ) -> (RunOutcome, Agent) {
+    parked_on(deploys("d1"), after, ran).await
+}
+
+/// [`parked_and_restarted`], with `reply` as the reply that calls `deploy`.
+async fn parked_on(
+    reply: Vec<ResponseEvent>,
+    after: Vec<Vec<ResponseEvent>>,
+    ran: &Arc<AtomicUsize>,
+) -> (RunOutcome, Agent) {
     let first = Arc::new(AtomicUsize::new(0));
-    let mut agent = parking_engine(vec![deploys("d1")], &first).agent("agent");
+    let mut agent = parking_engine(vec![reply], &first).agent("agent");
     let outcome = tokio::time::timeout(std::time::Duration::from_secs(20), agent.send("ship it"))
         .await
         .expect("a parked run returns at once")
@@ -126,4 +135,42 @@ async fn only_the_parked_approval_can_be_decided() {
         "decided once"
     );
     assert_eq!(ran.load(Ordering::SeqCst), 1);
+}
+
+/// A person can approve a call without seeing that its arguments never
+/// arrived whole. Nobody asked for what would run without them, in this
+/// process or the next.
+#[tokio::test]
+async fn a_parked_call_whose_arguments_cannot_be_read_never_runs_after_a_resume() {
+    let garbled = |end: ResponseEvent| {
+        vec![
+            ResponseEvent::ToolCall {
+                index: 0,
+                id: "d1".into(),
+                name: "deploy".into(),
+                arguments: r#"{"env":"pr"#.into(),
+            },
+            end,
+        ]
+    };
+    for (reply, why) in [
+        (garbled(ResponseEvent::Done), "broken"),
+        (garbled(ResponseEvent::MaxTokens), "cut off"),
+    ] {
+        let ran = Arc::new(AtomicUsize::new(0));
+        let (outcome, mut agent) = parked_on(reply, vec![says("not deployed")], &ran).await;
+        let approval = outcome.approval.expect("parked");
+        let decided = agent
+            .decide(approval.id, Decision::Approve)
+            .await
+            .expect("the run continues");
+
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "{why}: it ran");
+        assert_eq!(decided.reply, "not deployed");
+        let answer = result_of(&agent, "d1");
+        assert!(
+            answer.contains("cannot be read") && answer.contains(r#"{\"env\":\"pr"#),
+            "{why}: the model is told what arrived: {answer}"
+        );
+    }
 }
