@@ -10,6 +10,7 @@ mod agent;
 mod app;
 mod chat;
 mod commands;
+mod file_diff;
 mod input;
 mod input_wrap;
 mod keymap;

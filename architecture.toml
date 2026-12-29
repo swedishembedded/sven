@@ -651,6 +651,7 @@ order = [
     "flows", # flows that drive the App: submitting input, adding an MCP server
 ]
 [module_tiers.sven-tui.modules]
+file_diff = "state"
 agent = "state"
 commands = "state"
 input = "state"

@@ -16,31 +16,9 @@ use ratatui::{
     widgets::{Clear, Paragraph, Widget},
 };
 
+pub(crate) use crate::file_diff::{FileDiff, Hunk};
 use crate::theme::{BAR_AGENT, BAR_ERROR, BAR_USER, TEXT, TEXT_DIM};
 use crate::width_utils::{cut_path, truncate_to_width_exact};
-
-/// One hunk of a file's diff.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Hunk {
-    /// The first line of the hunk in the new file.
-    pub start: usize,
-    /// How many lines of the new file it covers.
-    pub len: usize,
-    /// The `@@` line, then its lines as the diff writes them.
-    pub lines: Vec<String>,
-}
-
-/// One changed file as the view shows it.
-#[derive(Debug, Clone)]
-pub(crate) struct FileDiff {
-    pub path: String,
-    pub added: usize,
-    pub removed: usize,
-    pub reviewed: bool,
-    pub hunks: Vec<Hunk>,
-    /// Why there is no diff to show, when there is none.
-    pub note: Option<String>,
-}
 
 /// The view while it is open.
 #[derive(Debug, Clone, Default)]

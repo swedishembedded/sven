@@ -181,7 +181,7 @@ impl Eq for Entry {}
 /// The answer to a [`Load`].
 #[derive(Debug, Clone)]
 pub(crate) enum Loaded {
-    Changes(Vec<crate::ui::changes_view::FileDiff>),
+    Changes(Vec<crate::file_diff::FileDiff>),
     Library(Vec<sven_session_store::UnifiedSessionEntry>),
     /// The account's conversations on the server, or why they could not be
     /// listed (TUI-26).
