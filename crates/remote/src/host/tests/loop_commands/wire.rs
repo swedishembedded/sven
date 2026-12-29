@@ -637,3 +637,78 @@ async fn a_template_save_over_the_wire_is_refused_while_a_step_holds_a_filled_va
     let template = std::fs::read_to_string(dir.path().join(".agents/loops/kept/harness.yaml")).unwrap();
     assert!(template.contains("payments"), "{template}");
 }
+
+/// Spec (SL-SPEC-014 SAV-1): a plan saved as a loop is that loop from then
+/// on, so the pane offers no update until the plan differs from it; a later
+/// edit makes it differ, and then "Update" and "Save as a new loop" show.
+#[tokio::test]
+async fn a_save_makes_the_plan_that_loop_and_an_edit_makes_it_differ() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".agents")).unwrap();
+    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+    let d = digest(LITERAL);
+
+    commands.send(open(id, "r1", LITERAL)).await.unwrap();
+    commands.send(save(id, "r2", &d, false, false)).await.unwrap();
+    let (ok, why, entries) = until_outcome(&root, id, "r2").await;
+    assert!(ok, "{why}");
+    let saved = pane(&entries).expect("a pane");
+    assert_eq!(saved.source.as_deref(), Some("kept"));
+    assert!(!saved.differs_from_source);
+
+    commands
+        .send(cmd(
+            id,
+            "r3",
+            on(&d),
+            LoopAction::Edit {
+                ops: vec![json!({"op": "set", "path": "tasks.review.task",
+                                 "value": "Review the billing module."})],
+            },
+        ))
+        .await
+        .unwrap();
+    let (ok, why, entries) = until_outcome(&root, id, "r3").await;
+    task.abort();
+    assert!(ok, "{why}");
+    let edited = pane(&entries).expect("a pane");
+    assert_eq!(edited.source.as_deref(), Some("kept"));
+    assert!(edited.differs_from_source, "the edit made it differ");
+}
+
+/// Spec (SL-SPEC-014 RER-2): "Leave it" is accepted for a step of the plan
+/// and recorded as the accepted command's result, which is where the pane
+/// reads it from; a step the plan does not have is refused.
+#[tokio::test]
+async fn leaving_a_stale_step_is_recorded_and_an_unknown_step_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+    let d = digest(WIRE);
+    let keep = |request: &str, step: &str| {
+        cmd(
+            id,
+            request,
+            on(&d),
+            LoopAction::KeepStale { step: step.into() },
+        )
+    };
+
+    commands.send(open(id, "r1", WIRE)).await.unwrap();
+    commands.send(keep("r2", "one")).await.unwrap();
+    commands.send(keep("r3", "nope")).await.unwrap();
+    let (_, _, entries) = until_outcome(&root, id, "r3").await;
+    task.abort();
+
+    assert_eq!(
+        result_of(&entries, "r2"),
+        Some(json!({"kept_stale": "one"}))
+    );
+    let (accepted, why) = outcome_of(&entries, "r3").unwrap();
+    assert!(!accepted && why.contains("nope"), "{why}");
+}

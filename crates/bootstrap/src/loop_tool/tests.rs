@@ -29,6 +29,7 @@ struct State {
     accepted: Vec<Change>,
     fills: Vec<PreFill>,
     controls: Vec<Control>,
+    saved: Vec<String>,
     values: std::collections::BTreeMap<String, Value>,
 }
 
@@ -107,6 +108,11 @@ impl ConversationLoop for Memory {
     async fn control(&self, control: Control) -> Result<String, String> {
         self.state.lock().unwrap().controls.push(control);
         Ok("done".into())
+    }
+
+    async fn saved(&self, name: &str) -> Result<(), String> {
+        self.state.lock().unwrap().saved.push(name.to_string());
+        Ok(())
     }
 
     fn desk(&self) -> Option<Arc<sven_harness_runtime::LoopDesk>> {
@@ -499,6 +505,11 @@ async fn save_keeps_the_plan_in_the_library_under_its_source_or_a_new_name() {
         .path()
         .join(".agents/loops/refactor/harness.yaml")
         .is_file());
+    // Each save made the plan that loop (SAV-1: "Update <name>" follows).
+    assert_eq!(
+        memory.state.lock().unwrap().saved,
+        ["each-item", "refactor"]
+    );
     open_loop_turn(&memory);
     assert!(run(&tool, json!({"action": "save"})).await.0);
 }
@@ -606,6 +617,10 @@ async fn an_agent_makes_a_specific_loop_generic_and_saves_it_as_a_template() {
     .compile()
     .is_ok());
     assert!(!project.path().join(".agents/loops/cleanup").exists());
+    assert!(
+        memory.state.lock().unwrap().saved.is_empty(),
+        "a template is not the plan's source"
+    );
 
     // A name of the source is refused.
     let (error, text) = run(

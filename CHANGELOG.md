@@ -11,6 +11,15 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- **control**, **remote**, **acp**, **bootstrap**, **interaction**: a client of a host that says `conversation-loops` can
+  leave a stale step as it is (`keep_stale {step}`): the host records it as the accepted command's `result`
+  (`{"kept_stale": step}`) and the loop pane stops showing the stale mark until a step that step reads runs again.
+  A plan saved as a loop (the `loop` tool's `save`, the wire's `save`) is that loop from then on: the pane's `source`
+  names it and `differs_from_source` says when an edit made it differ (new journal field `source_digest` on
+  `loop_revision_accepted`; the menu has `save_new`). The loop pane also carries the states Checking and Repairing,
+  the time a step took, who last changed it, its whole prompt and `done` text, its checks with their verdicts, its
+  attempts, "sven is writing the plan" while the model builds it in the turn in flight, and a loading state
+  (`Conversation.loading`). The loop package gains `templateOf`, the check a service runs before it saves a template.
 - **control**, **remote**, **acp**, **bootstrap**: a client of a host that says `conversation-loops` saves the held plan
   (`save {name?, as_new, template, keep_literals?}`, the `loop` tool's checks, one code path) and lists the saved loops
   and templates (`library {query?}`: names, descriptions and inputs, never conversation data), on the wire and in ACP

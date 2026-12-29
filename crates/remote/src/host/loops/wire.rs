@@ -191,7 +191,8 @@ impl SessionActor {
     }
 
     /// A person's save of the held plan (SAV-1, SAV-3, SAV-7): the checks of
-    /// the `loop` tool's `save`, answering where it was kept.
+    /// the `loop` tool's `save`, answering where it was kept. A plan saved as
+    /// a loop is that loop from then on.
     pub(super) async fn save_plan(
         &mut self,
         request: &sven_bootstrap::loop_tool::SaveRequest,
@@ -208,7 +209,28 @@ impl SessionActor {
             BTreeMap::new()
         };
         let library = self.loop_library()?;
-        sven_bootstrap::loop_tool::save_plan(&library, &held, &fills, request).await
+        let saved =
+            sven_bootstrap::loop_tool::save_plan(&library, &held, &fills, request).await?;
+        if !saved.template {
+            self.mark_saved(&saved.name, sven_vocab::loop_plan::ChangedBy::Person)
+                .await?;
+        }
+        Ok(saved.kept)
+    }
+
+    /// "Leave it" (RER-2): the stale mark of `step` goes. The answer is what
+    /// the journal records of the accepted command; the pane reads it from
+    /// there.
+    pub(super) fn keep_stale(&self, step: &str) -> Result<serde_json::Value, String> {
+        let held = self
+            .loops
+            .revision()
+            .ok_or("this conversation holds no loop")?;
+        let plan = held.bundle.compile().map_err(|e| e.to_string())?.plan;
+        if !plan.task_digests.contains_key(step) {
+            return Err(format!("the loop has no step `{step}`"));
+        }
+        Ok(serde_json::json!({ "kept_stale": step }))
     }
 
     /// The saved loops and templates that match `query` (PRO-9).

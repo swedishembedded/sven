@@ -22,6 +22,7 @@ use sven_bootstrap::loop_tool::{Change, ChangeKind, Control, ConversationLoop, H
 use sven_control::loops::{LoopAction, LoopCommand, LoopState};
 use sven_interaction::{loop_pane, Capabilities, LoopPane, Model, Source};
 use sven_journal::{Body, Content};
+use sven_vocab::loop_plan::ChangedBy;
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
@@ -38,6 +39,7 @@ pub(super) enum HostCall {
     Accept(Change, oneshot::Sender<Result<String, String>>),
     Fill(PreFill, oneshot::Sender<Result<(), String>>),
     Control(Control, oneshot::Sender<Result<String, String>>),
+    Saved(String, oneshot::Sender<Result<(), String>>),
 }
 
 /// Hands the session's own loop host the calls its agent makes.
@@ -123,6 +125,11 @@ impl ConversationLoop for ConversationLoops {
         self.ask(|reply| HostCall::Control(control, reply)).await?
     }
 
+    async fn saved(&self, name: &str) -> Result<(), String> {
+        self.ask(|reply| HostCall::Saved(name.to_string(), reply))
+            .await?
+    }
+
     fn desk(&self) -> Option<Arc<sven_harness_runtime::LoopDesk>> {
         Some(Arc::clone(&self.desk))
     }
@@ -162,6 +169,11 @@ impl SessionActor {
             }
             HostCall::Control(control, reply) => {
                 let _ = reply.send(self.control_loop(control).await);
+            }
+            HostCall::Saved(name, reply) => {
+                let _ = reply.send(
+                    self.mark_saved(&name, ChangedBy::ModelInPersonTurn).await,
+                );
             }
         }
     }

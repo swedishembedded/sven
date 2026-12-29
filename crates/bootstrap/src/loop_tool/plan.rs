@@ -378,7 +378,25 @@ pub(super) async fn save(tool: &LoopTool, args: &Value) -> Result<String, String
     } else {
         BTreeMap::new()
     };
-    save_plan(library.as_ref(), &held, &fills, &request).await
+    let saved = save_plan(library.as_ref(), &held, &fills, &request).await?;
+    // A plan saved as a loop is that loop from now on (SAV-1): "Update
+    // <name>" is offered while it differs from it. A template is a new
+    // loop that is not the plan.
+    if !saved.template {
+        port.saved(&saved.name).await?;
+    }
+    Ok(saved.kept)
+}
+
+/// What a save did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    /// The name it was saved under.
+    pub name: String,
+    /// Where it is kept, in words.
+    pub kept: String,
+    /// It was saved as a template.
+    pub template: bool,
 }
 
 /// What a save asks (`save` of the tool, `save` of the wire).
@@ -407,14 +425,19 @@ pub async fn save_plan(
     held: &Held,
     fills: &BTreeMap<String, Value>,
     request: &SaveRequest,
-) -> Result<String, String> {
+) -> Result<Saved, String> {
     let name = match (&request.name, &held.source) {
         (Some(name), _) => name.clone(),
         (None, Some(source)) if !request.as_new => source.clone(),
         (None, _) => slug(&plan_name(&held.bundle)),
     };
     if !request.template {
-        return library.save(&name, &held.bundle).await;
+        let kept = library.save(&name, &held.bundle).await?;
+        return Ok(Saved {
+            name,
+            kept,
+            template: false,
+        });
     }
     // A template is a new loop: it never overwrites the one it came from
     // (SAV-8), carries no filled value and no conversation data (SAV-7).
@@ -429,7 +452,12 @@ pub async fn save_plan(
     }
     let template = plan_template::template_of(&held.bundle, fills, request.keep_literals)
         .map_err(|p| format!("`template`: not saved as a template.\n{}", plain(&p)))?;
-    library.save(&name, &template).await
+    let kept = library.save(&name, &template).await?;
+    Ok(Saved {
+        name,
+        kept,
+        template: true,
+    })
 }
 
 fn plan_name(bundle: &HarnessBundle) -> String {

@@ -102,6 +102,10 @@ pub(super) struct Revision {
     pub(super) digest: String,
     pub(super) protected: BTreeSet<String>,
     pub(super) source: Option<String>,
+    /// The digest of the source's revision this plan was written from or
+    /// saved as: the plan differs from its source when its own digest is
+    /// another (SAV-1).
+    pub(super) source_digest: Option<String>,
 }
 
 impl Revision {
@@ -112,6 +116,7 @@ impl Revision {
             bundle,
             protected: BTreeSet::new(),
             source: None,
+            source_digest: None,
         }
     }
 
@@ -380,6 +385,7 @@ impl SessionActor {
                         .await
                         .map(|saved| Some(serde_json::json!({ "saved": saved })))
                 }
+                LoopAction::KeepStale { step } => self.keep_stale(&step).map(Some),
                 LoopAction::Library { query } => self
                     .list_library(query.as_deref().unwrap_or_default())
                     .await
@@ -720,5 +726,6 @@ fn compiled(text: &str, digest: Option<&str>) -> Result<Revision, String> {
         digest: computed,
         protected: BTreeSet::new(),
         source: None,
+        source_digest: None,
     })
 }

@@ -38,7 +38,7 @@ pub const LOOPS_CAPABILITY: &str = "loops";
 
 /// What a host that holds a loop in the conversation adds (SL-SPEC-014
 /// PRO-2): it takes [`LoopAction::Open`], [`LoopAction::Fill`],
-/// [`LoopAction::Rerun`], [`LoopAction::Close`], [`LoopAction::Save`],
+/// [`LoopAction::Rerun`], [`LoopAction::KeepStale`], [`LoopAction::Close`], [`LoopAction::Save`],
 /// [`LoopAction::Library`] and a [`LoopAction::Start`] with no revision. A host without it refuses them as unknown and records
 /// the refusal; a surface shows the plan read-only for it (PRO-3).
 pub const CONVERSATION_LOOPS_CAPABILITY: &str = "conversation-loops";
@@ -172,6 +172,11 @@ pub enum LoopAction {
         #[serde(default)]
         confirm: bool,
     },
+    /// Leave a stale step as it is (RER-2 "Leave it"): its stale mark goes
+    /// and comes back only when a step it reads runs again. The accepted
+    /// outcome's `result` is `{"kept_stale": "<step>"}`, which is what the
+    /// journal records of it.
+    KeepStale { step: String },
     /// Remove the loop from the conversation. Refused while a run has not
     /// ended.
     Close,
@@ -259,6 +264,7 @@ impl LoopAction {
             Self::Open { .. } => "loop.open",
             Self::Fill { .. } => "loop.fill",
             Self::Rerun { .. } => "loop.rerun",
+            Self::KeepStale { .. } => "loop.keep_stale",
             Self::Close => "loop.close",
             Self::Save { .. } => "loop.save",
             Self::Library { .. } => "loop.library",
@@ -274,6 +280,7 @@ impl LoopAction {
             Self::Open { .. }
             | Self::Fill { .. }
             | Self::Rerun { .. }
+            | Self::KeepStale { .. }
             | Self::Close
             | Self::Save { .. }
             | Self::Library { .. } => CONVERSATION_LOOPS_CAPABILITY,
@@ -293,7 +300,9 @@ impl LoopAction {
             // names the digest of the plan it saw.
             Self::Start { revision, .. } if revision.is_empty() => &["revision_digest"],
             Self::Start { .. } | Self::Open { .. } | Self::Unknown => &[],
-            Self::Fill { .. } | Self::Close | Self::Save { .. } => &["revision_digest"],
+            Self::Fill { .. } | Self::Close | Self::Save { .. } | Self::KeepStale { .. } => {
+                &["revision_digest"]
+            }
             Self::Library { .. } => &[],
             // Against the run, or the last one when it ended.
             Self::Rerun { .. } => &["run"],
@@ -514,6 +523,25 @@ mod tests {
             assert_eq!(action.capability(), CONVERSATION_LOOPS_CAPABILITY);
         }
         assert_eq!(LoopAction::Pause.capability(), LOOPS_CAPABILITY);
+    }
+
+    /// "Leave it" (RER-2): a step named, against the plan's revision, and the
+    /// conversation-loops capability.
+    #[test]
+    fn keep_stale_names_a_step_against_the_plan_and_needs_the_capability() {
+        let keep = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"k1",
+            "against":{{"revision_digest":"d"}},"action":"keep_stale","step":"check"}}"#
+        ));
+        assert_eq!(
+            keep.action,
+            LoopAction::KeepStale {
+                step: "check".into()
+            }
+        );
+        assert_eq!(keep.action.command(), "loop.keep_stale");
+        assert_eq!(keep.action.needs(), ["revision_digest"]);
+        assert_eq!(keep.action.capability(), CONVERSATION_LOOPS_CAPABILITY);
     }
 
     /// An action of a later release still parses, so the host can record it

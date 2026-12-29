@@ -134,6 +134,17 @@ pub trait ConversationLoop: Send + Sync + std::fmt::Debug {
         Err(NOT_HERE.into())
     }
 
+    /// The held plan was saved as the loop `name` (not as a template): it is
+    /// the plan's source from now on, so a pane offers "Update <name>" while
+    /// the plan differs from it (SAV-1). The plan itself does not change.
+    ///
+    /// # Errors
+    ///
+    /// Why the host cannot note it.
+    async fn saved(&self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     /// A loop drives the conversation: its run has not ended (running,
     /// paused or Blocked). A thread has one driver (DRV-2).
     fn drives(&self) -> bool {

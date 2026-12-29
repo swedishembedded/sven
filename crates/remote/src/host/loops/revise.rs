@@ -95,6 +95,52 @@ impl SessionActor {
         if previous.as_deref() == Some(accepted.digest.as_str()) {
             return;
         }
+        self.file_revision(journal, accepted, previous, operations, by)
+            .await;
+    }
+
+    /// Notes that the held plan was saved as the loop `name` (SAV-1): it is
+    /// the plan's source from now on and matches it. The plan is unchanged,
+    /// so the revision is filed again with the same digest: the pane keeps
+    /// its authors and its run, and reads the new source.
+    pub(in crate::host) async fn mark_saved(
+        &mut self,
+        name: &str,
+        by: ChangedBy,
+    ) -> Result<(), String> {
+        let journal = self
+            .journal()
+            .await
+            .ok_or("the conversation has no journal")?;
+        let held = self
+            .loops
+            .revision()
+            .ok_or("this conversation holds no plan")?;
+        let saved = Revision {
+            source: Some(name.to_string()),
+            source_digest: Some(held.digest.clone()),
+            ..(*held).clone()
+        };
+        self.loops.revisions.set(self.id, saved.clone());
+        self.file_revision(
+            &journal,
+            &saved,
+            Some(held.digest.clone()),
+            vec![format!("save as {name}")],
+            by,
+        )
+        .await;
+        Ok(())
+    }
+
+    async fn file_revision(
+        &mut self,
+        journal: &Journal,
+        accepted: &Revision,
+        previous: Option<String>,
+        operations: Vec<String>,
+        by: ChangedBy,
+    ) {
         let number = match self.loops.revision_count {
             Some(count) => count + 1,
             None => {
@@ -135,6 +181,7 @@ impl SessionActor {
             bundle,
             outline,
             source: accepted.source.clone(),
+            source_digest: accepted.source_digest.clone(),
         };
         let journal = journal.clone();
         if !matches!(
@@ -272,11 +319,19 @@ impl SessionActor {
                 from_source: change.from_source,
             },
         );
+        // A plan written from a saved loop matches it; one edited from it no
+        // longer does, but still names the revision it came from.
+        let source_digest = match (&change.source, change.from_source) {
+            (Some(_), true) => Some(digest.clone()),
+            (Some(_), false) => held.as_ref().and_then(|h| h.source_digest.clone()),
+            (None, _) => None,
+        };
         let accepted = Revision {
             bundle,
             digest,
             protected,
             source: change.source,
+            source_digest,
         };
         let previous = held.map(|h| h.digest.clone());
         self.loops.revisions.set(self.id, accepted.clone());

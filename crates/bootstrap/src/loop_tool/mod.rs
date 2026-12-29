@@ -40,7 +40,7 @@ mod schema;
 pub use library::{
     check_name, DirectoryLibrary, LibraryEntry, LibraryInput, LoopLibrary, LIBRARY_LIST_MAX,
 };
-pub use plan::{save_plan, SaveRequest};
+pub use plan::{save_plan, SaveRequest, Saved};
 pub use port::{Change, ChangeKind, Control, ConversationLoop, Held, PreFill};
 
 /// A session's `loop` tool, once its tools are known: only the skills it can
