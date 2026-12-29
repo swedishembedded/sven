@@ -236,6 +236,23 @@ impl ToolRegistry {
         unknown
     }
 
+    /// Adds `names` to the tools the session starts with loaded, those that
+    /// are registered, not core and not preloaded yet. For tools that join
+    /// after the session started (tool servers that load later): the ones
+    /// preloaded already stay as they are.
+    pub fn add_preload(&self, names: &[String]) {
+        let mut preload = self.preload();
+        for name in names {
+            let Some(tool) = self.get(name) else { continue };
+            if !is_core(tool.as_ref()) && !preload.contains(name) {
+                preload.push(name.clone());
+            }
+        }
+        if let Ok(mut guard) = self.preloaded.write() {
+            *guard = preload;
+        }
+    }
+
     fn preload(&self) -> Vec<String> {
         self.preloaded.read().map(|p| p.clone()).unwrap_or_default()
     }

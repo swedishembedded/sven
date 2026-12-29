@@ -46,12 +46,38 @@ impl McpManager {
         })
     }
 
+    /// Marks every server of `names` as connecting before its task runs, so
+    /// a waiter that looks first never takes "no server yet" for "every
+    /// server answered".
+    pub(super) async fn mark_connecting(&self, names: &[String]) {
+        let mut servers = self.servers.write().await;
+        for name in names {
+            let state = servers.entry(name.clone()).or_default();
+            if matches!(state.health.status, crate::ServerStatus::Initializing) {
+                state.health.status = crate::ServerStatus::Connecting;
+            }
+        }
+    }
+
     /// Waits until [`Self::every_server_answered`], at most `timeout`; false
     /// when the time ran out first. It wakes when a server's state moves, so
     /// the last server answering releases it at that moment.
     pub async fn wait_until_answered(&self, timeout: Duration) -> bool {
         self.wait_until(timeout, || self.every_server_answered())
             .await
+    }
+
+    /// Waits until [`Self::every_server_answered`], within `bound` of the
+    /// start of [`Self::connect_all`] (the whole bound when it has not begun):
+    /// every server has its time from the same start, so the servers load in
+    /// parallel and a session that asks late waits only for what is left of
+    /// it. False when the bound passed first; the servers that did not answer
+    /// are dropped from the start and their tools join when they load.
+    pub async fn wait_until_settled(&self, bound: Duration) -> bool {
+        let left = self.started.get().map_or(bound, |start| {
+            bound.saturating_sub(tokio::time::Instant::now().saturating_duration_since(*start))
+        });
+        self.wait_until_answered(left).await
     }
 
     /// Waits until the connected server `server` lists at least one tool, at

@@ -113,6 +113,9 @@ pub struct McpManager {
     changed_rx: Mutex<Option<mpsc::Receiver<(String, ListChanged)>>>,
     /// The identities of tool calls to servers with a call scope.
     call_ids: crate::call_identity::CallCounter,
+    /// When [`Self::connect_all`] began: the start of the bound within which
+    /// the servers are waited for ([`Self::wait_until_settled`]).
+    started: std::sync::OnceLock<tokio::time::Instant>,
 }
 
 impl McpManager {
@@ -154,6 +157,7 @@ impl McpManager {
             changed_tx,
             changed_rx: Mutex::new(Some(changed_rx)),
             call_ids: crate::call_identity::CallCounter::default(),
+            started: std::sync::OnceLock::new(),
         })
     }
 
@@ -248,6 +252,8 @@ impl McpManager {
             .filter(|(_, c)| c.enabled)
             .map(|(n, _)| n.clone())
             .collect();
+        let _ = self.started.set(tokio::time::Instant::now());
+        self.mark_connecting(&names).await;
         for name in names {
             let this = Arc::clone(self);
             tokio::spawn(async move {
