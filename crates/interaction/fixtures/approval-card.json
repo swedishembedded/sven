@@ -1,0 +1,28 @@
+{
+  "description": "IM-9: an approval is a card in the answer that asked, decided in place by the later entry that names who decided; the card that asked is the card that shows the decision.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": { "kind": "approval_asked", "call_id": "c1", "tool": "shell", "capability": "write" }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": { "kind": "approval_asked", "call_id": "c2", "tool": "web_fetch", "capability": "network" }
+        },
+        {
+          "seq": 3,
+          "body": { "kind": "approval_answered", "call_id": "c1", "approved": true, "by": "ana" }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "notes": ["approval: shell approved by ana", "approval: web_fetch asked"],
+    "attention": ["approval:c2"]
+  }
+}

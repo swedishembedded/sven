@@ -1,0 +1,59 @@
+{
+  "description": "IM-9: the goal's changes are cards in the answers where they happened, each with the goal as it stood then; a goal of a loop step is the step's, not a card.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": {
+            "kind": "goal_set",
+            "goal": { "id": "g1", "objective": "make the build green", "status": "active", "turns_used": 0, "max_turns": null }
+          }
+        },
+        {
+          "seq": 2,
+          "answer": "a2",
+          "body": {
+            "kind": "goal_changed",
+            "goal": { "id": "g1", "objective": "make the build green", "status": "paused", "turns_used": 2, "max_turns": null },
+            "note": "paused by the person"
+          }
+        },
+        {
+          "seq": 3,
+          "answer": "a3",
+          "body": {
+            "kind": "goal_met",
+            "goal": { "id": "g1", "objective": "make the build green", "status": "completed", "turns_used": 3, "max_turns": null },
+            "by": "ana"
+          }
+        },
+        {
+          "seq": 4,
+          "answer": "a3",
+          "body": {
+            "kind": "goal_met",
+            "goal": { "id": "g2", "objective": "tidy the step", "status": "completed", "turns_used": 1, "max_turns": null },
+            "run": "r1",
+            "step": "tidy"
+          }
+        },
+        {
+          "seq": 5,
+          "answer": "a4",
+          "body": { "kind": "goal_cleared", "goal_id": "g1" }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "notes": [
+      "goal: set make the build green",
+      "goal: changed make the build green",
+      "goal: met make the build green",
+      "goal: cleared -"
+    ]
+  }
+}

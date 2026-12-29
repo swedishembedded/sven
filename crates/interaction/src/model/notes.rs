@@ -43,7 +43,7 @@ impl Model {
         let key = self.answer_key(answer);
         let live = self.find_message(&key, Role::Assistant).and_then(|m| {
             m.parts.iter_mut().find_map(|p| match p {
-                Part::Error { text: t, live } if *live && t == text => Some(live),
+                Part::Error { text: t, live } if *live && t.as_str() == text => Some(live),
                 _ => None,
             })
         });

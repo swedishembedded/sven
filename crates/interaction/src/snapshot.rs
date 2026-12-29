@@ -188,6 +188,43 @@ pub enum Part {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary: Option<String>,
     },
+    /// A tool call that waited for a person's approval, and what became of
+    /// it. Decided in place: the card that asked is the card that shows the
+    /// decision.
+    Approval {
+        call_id: String,
+        tool: String,
+        /// What the call needs; empty when the record shows only the
+        /// decision.
+        capability: String,
+        state: ApprovalState,
+        /// The person who decided, when the record names one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
+    /// A question the agent asked the person, and the answer once given.
+    Question {
+        id: String,
+        questions: Vec<String>,
+        /// The page the question asks the person to open, when it does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link: Option<String>,
+        state: QuestionState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answer: Option<String>,
+    },
+    /// The conversation's goal was set, changed, cleared, met or given up,
+    /// as it stood then. A loop step's goal is the step's, not a card.
+    Goal {
+        event: GoalEvent,
+        /// The goal then; none when it was cleared.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        goal: Option<GoalView>,
+        /// What the record says of the change: the note, or the reason the
+        /// goal was given up.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
     /// The agent's task list as it stood then.
     Todos { items: Vec<sven_vocab::TodoItem> },
     /// Work delegated to another agent, and how it ended.
@@ -199,6 +236,34 @@ pub enum Part {
         status: String,
         preview: String,
     },
+}
+
+/// Where an approval card stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalState {
+    Asked,
+    Approved,
+    Refused,
+}
+
+/// Where a question card stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionState {
+    Asked,
+    Answered,
+}
+
+/// What happened to the goal at a goal card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalEvent {
+    Set,
+    Changed,
+    Cleared,
+    Met,
+    GivenUp,
 }
 
 /// A tool call and what became of it.

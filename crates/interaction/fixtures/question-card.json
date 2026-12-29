@@ -1,0 +1,36 @@
+{
+  "description": "IM-9: a question the agent asks is a card in its answer, shown from the live frame and settled by the record without a second card; the answer, when given, is on the same card.",
+  "source": "record",
+  "steps": [
+    {
+      "frames": [
+        {
+          "answer_id": "a1",
+          "event": { "Question": { "id": "q1", "questions": ["Which branch?"] } }
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": { "kind": "question_asked", "id": "q1", "questions": ["Which branch?"] }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": { "kind": "question_asked", "id": "q2", "questions": ["Run the tests?"] }
+        },
+        {
+          "seq": 3,
+          "body": { "kind": "question_answered", "id": "q1", "answer": { "form": "inline", "text": "main" } }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "notes": ["question: q1 answered: main", "question: q2 asked"],
+    "attention": ["question:q2"]
+  }
+}

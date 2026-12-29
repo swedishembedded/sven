@@ -22,6 +22,7 @@
 //!   changes nothing and a gap marks the snapshot stale;
 //! * messages are matched by their answer, never by their text.
 
+mod cards;
 mod frames;
 mod loop_entries;
 mod notes;
@@ -236,6 +237,7 @@ impl Model {
     // --- entries -----------------------------------------------------------
 
     fn apply_body(&mut self, seq: u64, answer: Option<&str>, body: &Body) {
+        self.card_entry(answer, body);
         let key = self.answer_key(answer);
         let in_reply = matches!(
             body,
@@ -430,6 +432,17 @@ impl Model {
                     let message =
                         self.message(&key, Role::Assistant, answer, MessageState::Stopped);
                     set_words(message, reply, false, &shown(partial));
+                    // The record files the words a stop cut off at the end of
+                    // the turn, after every card and call recorded before it:
+                    // they go there, whatever order the live words came in.
+                    let cut = message
+                        .parts
+                        .iter()
+                        .position(|p| matches!(p, Part::Text { reply: r, .. } if *r == reply));
+                    if let Some(cut) = cut {
+                        let words = message.parts.remove(cut);
+                        message.parts.push(words);
+                    }
                 }
                 self.replies.remove(&key);
             }

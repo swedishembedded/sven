@@ -147,6 +147,14 @@ impl Model {
                 self.end_answer(&key, stopped);
             }
             SessionEvent::Error(text) => self.error_in_flight(answer, text),
+            SessionEvent::Question {
+                id,
+                questions,
+                link,
+            } => self.question_asked(answer, id, questions, link.as_ref().map(|l| l.url.as_str())),
+            SessionEvent::QuestionAnswer { id, answer: said } => {
+                self.question_answered(answer, id, said);
+            }
             SessionEvent::ModelChanged(model) => self.snapshot.settings.model = Some(model.clone()),
             SessionEvent::ModeChanged(mode) => self.snapshot.settings.mode = Some(mode.to_string()),
             SessionEvent::TitleGenerated(title) => {

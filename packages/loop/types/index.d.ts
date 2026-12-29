@@ -427,6 +427,35 @@ export interface ErrorPart {
   live?: boolean;
 }
 
+/** A tool call that waited for approval; decided in place. */
+export interface ApprovalPart {
+  type: "approval";
+  call_id: string;
+  tool: string;
+  /** Empty when the record shows only the decision. */
+  capability: string;
+  state: "asked" | "approved" | "refused";
+  by?: string;
+}
+
+/** A question the agent asked the person, and the answer once given. */
+export interface QuestionPart {
+  type: "question";
+  id: string;
+  questions: string[];
+  link?: string;
+  state: "asked" | "answered";
+  answer?: string;
+}
+
+/** The goal as it stood when it was set, changed, cleared, met or given up. */
+export interface GoalPart {
+  type: "goal";
+  event: "set" | "changed" | "cleared" | "met" | "given_up";
+  goal?: { objective: string; status: string; by?: string; met_by_person?: boolean };
+  note?: string;
+}
+
 /** The snapshot of one conversation; its full shape is sven's `Snapshot`. */
 export interface Snapshot {
   /** The conversation the entries applied belong to. */

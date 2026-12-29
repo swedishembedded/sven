@@ -90,6 +90,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   optional `Frame.at_ms` a host stamps on live frames. All additive; `packages/loop` types follow.
 - **interaction**: an error a live frame reports shows at once as an `error` part marked `live`, and the journal's entry
   for it clears the mark without adding a second part.
+- **interaction**: approvals, questions and goal changes are `approval`, `question` and `goal` parts of the answer
+  where they happened. A decision or an answer updates the card that asked, by call id or question id, and a live
+  question frame and its entry make one card. All additive.
 - **journal**, **interaction**, **remote**, **sdk**: a nested thread of a conversation is opened by a `thread_opened` entry
   (`what: agent | step`, `parent`, `opened_by`, and for a step `run`, `step`, `item`, `attempt`). A step with a context of
   its own (`agent`, `predict`, `delegate`) takes its turns on `step-<run>-<step>[-<item>]`; the interaction model lists

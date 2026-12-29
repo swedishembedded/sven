@@ -114,6 +114,19 @@ and delegated work only from live frames, since the record does not keep
 them. The terminal's transcript built from the model equals the one it
 builds from events (`crates/tui/src/app/transcript.rs`, IM-10).
 
+### Cards
+
+Three more parts are cards, placed in the answer where they happened:
+
+| Part | Holds | Changes in place |
+|---|---|---|
+| `approval` | `call_id`, `tool`, `capability`, `state` (`asked`, `approved`, `refused`), `by` | the decision entry updates the card that asked, wherever it sits; a decision with no question in the record adds a decided card |
+| `question` | `id`, `questions`, `link`, `state` (`asked`, `answered`), `answer` | the answer updates the card; a live question frame and its entry make one card, by `id` |
+| `goal` | `event` (`set`, `changed`, `cleared`, `met`, `given_up`), the `goal` as it stood (none when cleared), `note` (the change's note, or why it was given up) | never: each change is a card of its own |
+
+`attention` still lists what waits; the card is what the transcript shows. A
+loop step's goal (`goal_met` with a run and step) is the step's, not a card.
+
 ### Ids and times
 
 A message the record holds names its first journal entry: `entry` (the
@@ -130,6 +143,13 @@ result; from live frames they are the `at_ms` a host stamps on a frame
 (`Frame::at_ms`), used only where no entry gave a time. A call with no time
 has none; the model never guesses one. The call's title is
 `description.title`.
+
+### Not recorded
+
+The model shows only what the journal and the frames carry. Not recorded, so
+not shown: who wrote a person's message or an attachment (an entry names only
+its writer, a host or a server), versions or branches of a message, and the
+usage of a message from the record (usage comes from live frames only).
 
 ## Fixtures
 

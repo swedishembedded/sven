@@ -165,6 +165,35 @@ fn note(part: &sven_interaction::snapshot::Part) -> Option<String> {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        Part::Approval {
+            tool,
+            state,
+            by: None,
+            ..
+        } => format!("approval: {tool} {}", label(state)),
+        Part::Approval {
+            tool,
+            state,
+            by: Some(by),
+            ..
+        } => format!("approval: {tool} {} by {by}", label(state)),
+        Part::Question {
+            id,
+            state,
+            answer: None,
+            ..
+        } => format!("question: {id} {}", label(state)),
+        Part::Question {
+            id,
+            state,
+            answer: Some(answer),
+            ..
+        } => format!("question: {id} {}: {answer}", label(state)),
+        Part::Goal { event, goal, .. } => format!(
+            "goal: {} {}",
+            label(event),
+            goal.as_ref().map_or("-", |g| g.objective.as_str())
+        ),
         Part::Delegated {
             to, task, status, ..
         } => format!("delegated: {to} {task} {status}"),

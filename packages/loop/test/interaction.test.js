@@ -91,6 +91,9 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
         p.type === "error" ? `error${p.live ? " (in flight)" : ""}: ${p.text}`
         : p.type === "compaction" ? `compaction: ${p.tokens_before} -> ${p.tokens_after}`
         : p.type === "todos" ? `todos: ${p.items.map((i) => `${i.content} (${i.status})`).join(", ")}`
+        : p.type === "approval" ? `approval: ${p.tool} ${p.state}${p.by ? ` by ${p.by}` : ""}`
+        : p.type === "question" ? `question: ${p.id} ${p.state}${p.answer != null ? `: ${p.answer}` : ""}`
+        : p.type === "goal" ? `goal: ${p.event} ${p.goal?.objective ?? "-"}`
         : p.type === "delegated" ? `delegated: ${p.to} ${p.task} ${p.status}`
         : null;
       assert.deepEqual(snap.messages.flatMap((m) => m.parts).map(note).filter((n) => n !== null), want.notes, "notes");
