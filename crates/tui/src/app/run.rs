@@ -12,11 +12,11 @@ use crossterm::event::EventStream;
 use futures::StreamExt;
 use ratatui::{layout::Rect, DefaultTerminal};
 use sven_machines::AgentEvent;
-use sven_mcp_client::{McpEvent, McpManager};
+use sven_mcp_client::{McpEvent, McpManager, ServerStatus};
 use sven_model::Message;
 use sven_tools_agent::QuestionRequest;
 use sven_tui_nvim::NvimBridge;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::ui::FocusPane;
 use crate::{
@@ -84,6 +84,7 @@ impl App {
             }
         });
 
+        let mut session_ready: Option<oneshot::Receiver<SessionReady>> = None;
         if let Some(task) = self.agent_task.take().or(server) {
             // A conversation running elsewhere: its agent is not started here.
             tokio::spawn(task(submit_rx, event_tx, question_tx.clone()));
@@ -97,10 +98,7 @@ impl App {
             let shared_agents_task = self.shared_agents.clone();
             let mut launch = self.launch.clone();
             launch.conversation = Some(self.sessions.active_id.as_str().to_string());
-            let (mcp_tx, mcp_rx) = tokio::sync::oneshot::channel::<(
-                Arc<McpManager>,
-                tokio::sync::mpsc::Receiver<sven_mcp_client::McpEvent>,
-            )>();
+            let (mcp_tx, mcp_rx) = oneshot::channel::<SessionReady>();
             tokio::spawn(async move {
                 kernel_session_task(
                     cfg,
@@ -118,21 +116,10 @@ impl App {
                 )
                 .await;
             });
-            // Receive the McpManager and event receiver from the agent task.
-            if let Ok((mgr, mcp_event_rx)) = mcp_rx.await {
-                let prompts = crate::commands::mcp::discover_mcp_prompt_infos(&mgr).await;
-                self.prompt_commands.set(prompts);
-                self.mcp_manager = Some(Arc::clone(&mgr));
-                self.rebuild_commands();
-                // Spawn a background task to forward MCP events as TUI toasts.
-                if let (Some(toast_tx), Some(notice_tx)) = (&self.toast_tx, &self.notice_tx) {
-                    let (toast_tx, notice_tx) = (toast_tx.clone(), notice_tx.clone());
-                    let agent_tx = submit_tx.clone();
-                    tokio::spawn(async move {
-                        mcp_event_consumer(mcp_event_rx, toast_tx, notice_tx, agent_tx).await;
-                    });
-                }
-            }
+            // The manager arrives in the loop below, when the session is
+            // ready: the first frame and the keys never wait for it (RSP-11).
+            self.startup.session_pending = true;
+            session_ready = Some(mcp_rx);
         }
 
         if !self.chat.segments().is_empty() {
@@ -321,6 +308,11 @@ impl App {
                 }
                 Some((session_id, agent_event)) = self.recv_agent_event() => {
                     if self.take_agent_batch(session_id, agent_event) { break; }
+                    Woke::Message
+                }
+                // The session is built: its tool servers and their events.
+                ready = once_from(&mut session_ready) => {
+                    self.session_built(ready.ok(), &submit_tx);
                     Woke::Message
                 }
                 Some(answer) = answers.recv() => {
@@ -522,6 +514,8 @@ fn draws_after(woke: Woke, ticking: bool) -> bool {
 /// server's refreshed list (or a server that just connected or signed in)
 /// reaches the live session, held to its `tools.only` / `tools.disabled`.
 async fn mcp_event_consumer(
+    manager: Arc<McpManager>,
+    answers_tx: mpsc::UnboundedSender<crate::app::view_host::Answer>,
     mut rx: mpsc::Receiver<McpEvent>,
     toast_tx: mpsc::Sender<crate::ui::toast::Toast>,
     notice_tx: mpsc::Sender<Notice>,
@@ -531,6 +525,10 @@ async fn mcp_event_consumer(
     while let Some(event) = rx.recv().await {
         if matches!(event, McpEvent::ToolsChanged) {
             let _ = agent_tx.send(AgentRequest::RefreshMcpTools).await;
+            // The slash menu follows the servers' prompts (RSP-12).
+            let _ = answers_tx.send(crate::app::view_host::Answer::McpPrompts(
+                manager.prompts().await,
+            ));
         }
         // A sign-in link is shown whole, to copy, whatever the browser did.
         if let McpEvent::SignInLink { server, url } = &event {
@@ -554,6 +552,120 @@ async fn mcp_event_consumer(
             }
         };
         let _ = toast_tx.send(toast).await;
+    }
+}
+
+/// What the session task hands over when the session is built.
+pub(crate) type SessionReady = (Arc<McpManager>, mpsc::Receiver<McpEvent>);
+
+/// What a oneshot slot delivers, once: its value, or an error when the
+/// sender went without sending. An empty slot never completes, so it is
+/// safe in a `select!` that runs again after the slot was taken.
+async fn once_from<T>(
+    slot: &mut Option<oneshot::Receiver<T>>,
+) -> Result<T, oneshot::error::RecvError> {
+    let Some(receiver) = slot.as_mut() else {
+        return std::future::pending().await;
+    };
+    let delivered = receiver.await;
+    *slot = None;
+    delivered
+}
+
+impl App {
+    /// The session task built the session (`ready`), or ended without one
+    /// (`None`; it said why as an event). Starts what needs its manager: the
+    /// toasts of its events, the prompt commands, and the naming of a server
+    /// that has not answered when the bound passes (RSP-11, RSP-12).
+    pub(crate) fn session_built(
+        &mut self,
+        ready: Option<SessionReady>,
+        agent_tx: &mpsc::Sender<AgentRequest>,
+    ) {
+        self.startup.session_pending = false;
+        let Some((manager, events)) = ready else {
+            return;
+        };
+        self.mcp_manager = Some(Arc::clone(&manager));
+        let answers_tx = self.background.answers_tx();
+        let discover = Arc::clone(&manager);
+        let first = answers_tx.clone();
+        tokio::spawn(async move {
+            let _ = first.send(crate::app::view_host::Answer::McpPrompts(
+                discover.prompts().await,
+            ));
+        });
+        if let Some(toast_tx) = self.toast_tx.clone() {
+            let waiting = Arc::clone(&manager);
+            tokio::spawn(async move {
+                name_slow_servers(&waiting, &toast_tx).await;
+            });
+        }
+        if let (Some(toast_tx), Some(notice_tx)) = (&self.toast_tx, &self.notice_tx) {
+            let (toast_tx, notice_tx) = (toast_tx.clone(), notice_tx.clone());
+            let agent_tx = agent_tx.clone();
+            tokio::spawn(async move {
+                mcp_event_consumer(manager, answers_tx, events, toast_tx, notice_tx, agent_tx)
+                    .await;
+            });
+        }
+    }
+
+    /// The MCP prompts the servers offer now: the slash menu's commands.
+    pub(crate) fn set_mcp_prompts(&mut self, prompts: Vec<sven_mcp_client::McpPromptInfo>) {
+        let Some(manager) = self.mcp_manager.clone() else {
+            return;
+        };
+        self.prompt_commands.set(
+            prompts
+                .into_iter()
+                .map(|info| {
+                    let command = crate::commands::mcp::McpPromptCommand::from_info(
+                        info.clone(),
+                        Arc::clone(&manager),
+                    );
+                    (info, command)
+                })
+                .collect(),
+        );
+        self.rebuild_commands();
+    }
+}
+
+/// Waits until every tool server answered, at most the bound headless runs
+/// wait, then names those that did not in a toast: their tools join when
+/// they answer (RSP-12).
+async fn name_slow_servers(
+    manager: &Arc<McpManager>,
+    toasts: &mpsc::Sender<crate::ui::toast::Toast>,
+) {
+    let bound = std::time::Duration::from_millis(sven_frontend::MCP_TOOLS_WAIT_MS);
+    if manager.wait_until_answered(bound).await {
+        return;
+    }
+    let slow: Vec<String> = manager
+        .server_statuses()
+        .await
+        .into_iter()
+        .filter(|s| {
+            matches!(
+                s.status,
+                ServerStatus::Initializing | ServerStatus::Connecting
+            )
+        })
+        .map(|s| s.name)
+        .collect();
+    if !slow.is_empty() {
+        let _ = toasts
+            .send(crate::ui::toast::Toast::warning(format!(
+                "MCP server {} did not answer in {} s; its tools join when it does",
+                slow.iter()
+                    .map(|n| format!("'{n}'"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                bound.as_secs()
+            )))
+            .await;
     }
 }
 

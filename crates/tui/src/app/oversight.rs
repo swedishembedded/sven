@@ -23,6 +23,9 @@ impl App {
     /// spinner: something waits for the person, a loop runs or is paused, or
     /// the connection is lost.
     pub(crate) fn status_summary(&self) -> Option<String> {
+        if let Some(text) = self.startup.status(self.agent.busy) {
+            return Some(text);
+        }
         let snapshot = self.active_snapshot()?;
         let summary = sven_interaction::summary(snapshot);
         // The loop's own segment (TRM-3), unless something else waits for the

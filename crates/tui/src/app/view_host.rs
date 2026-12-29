@@ -61,6 +61,9 @@ pub(crate) enum Answer {
         generation: u64,
         answer: Result<crate::app::attach_service::ServiceChoices, String>,
     },
+    /// The prompts the tool servers offer now, for the slash menu. Sent by
+    /// workers that [`Background`] does not count.
+    McpPrompts(Vec<sven_mcp_client::McpPromptInfo>),
     /// The statuses of the MCP servers, for the inspector.
     McpStatuses(Vec<sven_mcp_client::ServerStatusSummary>),
     /// The text of Neovim's buffer, read for `why`.
@@ -353,6 +356,10 @@ impl App {
 
     /// Takes one answer of the work done off the drawing task.
     pub(crate) fn receive_background(&mut self, answer: Answer) -> bool {
+        if let Answer::McpPrompts(prompts) = answer {
+            self.set_mcp_prompts(prompts);
+            return false;
+        }
         self.background.outstanding = self.background.outstanding.saturating_sub(1);
         match answer {
             Answer::Loaded {
@@ -383,6 +390,7 @@ impl App {
                 self.picker_service_listed(generation, answer)
             }
             Answer::Read { generation, answer } => self.references_read(generation, answer),
+            Answer::McpPrompts(_) => {}
             Answer::McpStatuses(statuses) => self.open_mcp_inspector(&statuses),
             Answer::NvimBuffer { why, content } => return self.nvim_buffer_read(why, content),
             Answer::Library(outcome) => {

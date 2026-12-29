@@ -4,6 +4,20 @@ The terminal interface, sessions, slash commands and the keys that drive them.
 
 ## The TUI in depth
 
+### Start-up
+
+The terminal draws and takes keys at once. The model, the tool (MCP) servers and
+the project's context load in the background, and the status bar says
+"Starting: model and tool servers" until they are ready. You can type, and send
+a message, at once: the message is shown as sent and waits, so it is processed
+after the loading ends and not before. When the tools are listed in full, the
+first model request has the tools of every server that answered within 20
+seconds; with deferred disclosure the first request starts at once, and the
+discovery tool waits for the servers. A server that did not answer in 20 seconds
+is named in a toast, and its tools join when it answers. The slash menu shows
+the commands of the servers' prompts as soon as the servers offer them, and
+again when they change.
+
 ### Layout
 
 The TUI has a status bar and, below it, one or more panes. A pane holds a view:

@@ -163,24 +163,6 @@ fn bind_arguments(defs: &[McpPromptArgInfo], tokens: &[String]) -> HashMap<Strin
     bound
 }
 
-// ── Discovery ─────────────────────────────────────────────────────────────────
-
-/// The prompts the servers offer, each with its command, so a caller can
-/// make it a catalog candidate (SL-SPEC-011 D-04).
-pub async fn discover_mcp_prompt_infos(
-    manager: &Arc<McpManager>,
-) -> Vec<(McpPromptInfo, McpPromptCommand)> {
-    manager
-        .prompts()
-        .await
-        .into_iter()
-        .map(|info| {
-            let cmd = McpPromptCommand::from_info(info.clone(), Arc::clone(manager));
-            (info, cmd)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

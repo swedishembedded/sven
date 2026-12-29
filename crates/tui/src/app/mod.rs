@@ -78,6 +78,8 @@ pub(crate) mod result_box;
 #[cfg(test)]
 mod result_box_tests;
 pub(crate) mod run;
+pub(crate) mod startup;
+pub(crate) use startup::Startup;
 pub(crate) mod select_keys;
 #[cfg(test)]
 mod selection_tests;
@@ -90,6 +92,8 @@ pub(crate) mod session_subagents;
 pub(crate) mod session_trajectory;
 #[cfg(test)]
 mod snapshot_tests;
+#[cfg(test)]
+mod startup_tests;
 #[cfg(test)]
 mod sync_handlers_tests;
 pub(crate) mod tabs;
@@ -278,6 +282,8 @@ pub struct App {
     /// See [`AppOptions::service_conversations`].
     pub(crate) service_conversations:
         Option<crate::app::service_conversations::SharedServiceConversations>,
+    /// What the session build still holds back (RSP-11).
+    pub(crate) startup: Startup,
     /// See [`AppOptions::from_elsewhere`].
     pub(crate) from_elsewhere:
         Option<tokio::sync::mpsc::UnboundedReceiver<crate::app::elsewhere::FromElsewhere>>,

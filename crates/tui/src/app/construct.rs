@@ -20,7 +20,7 @@ use crate::{
         queue_state::QueueState,
         session_manager::{SessionEntry, SessionManager},
         ui_state::UiState,
-        App, AppOptions,
+        App, AppOptions, Startup,
     },
     chat::segment::ChatSegment,
     commands::CompletionManager,
@@ -210,6 +210,7 @@ impl App {
             attach_service: opts.attach_service,
             service_conversations: opts.service_conversations,
             from_elsewhere: opts.from_elsewhere,
+            startup: Startup::default(),
             no_color: opts.no_color,
             in_tmux: opts.in_tmux,
             #[cfg(test)]

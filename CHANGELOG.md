@@ -9,6 +9,15 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Changed
+
+- **tui**, **frontend**: the terminal draws its first frame and takes keys before its session is built. The model, the
+  tool servers and the project's context load in the background; the status bar says "Starting" while they load, and a
+  message sent meanwhile waits and goes to the agent once. With tools listed in full the session waits up to 20 seconds
+  for the tool servers before its first request, as a headless run does; a server that did not answer is named in a
+  toast. The project scan and the journal open run on blocking workers. The slash menu's commands of the servers'
+  prompts are read again when a server's tools change.
+
 ### Added
 
 - **journal**, **interaction**, **remote**, **sdk**: a nested thread of a conversation is opened by a `thread_opened` entry
