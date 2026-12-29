@@ -4,9 +4,8 @@
 //! The committed JSON Schema of the plan view is exactly the one its types
 //! produce, so a client that reads the schema reads what sven writes.
 //!
-//! `--bless` as a command-line argument (`make generate/harness/plan-view-schema`)
-//! rewrites the file. This is a `harness = false` binary so that switch is a
-//! real flag; the libtest arguments `cargo test` forwards are ignored.
+//! `make generate/harness/plan-view-schema` rewrites the file (the ignored
+//! test `write_the_plan_view_schema`).
 //!
 //! Swedish Embedded AB implements reviewable, declarative agent workflows for
 //! its clients. If your team needs expertise in stable interfaces between an
@@ -17,22 +16,27 @@ use std::path::PathBuf;
 
 use sven_harness_spec::plan_view::{PlanView, PLAN_VIEW_SCHEMA};
 
-fn main() {
-    let bless = std::env::args().skip(1).any(|arg| arg == "--bless");
-    let generated = serde_json::to_string_pretty(&schemars::schema_for!(PlanView))
-        .expect("the schema serializes")
-        + "\n";
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema/plan-view.schema.json");
-    if bless {
-        std::fs::write(&path, &generated).expect("write the schema");
-        println!("wrote {}", path.display());
-    } else {
-        assert_eq!(
-            PLAN_VIEW_SCHEMA,
-            generated,
-            "{} is stale: run `make generate/harness/plan-view-schema`",
-            path.display()
-        );
-        println!("plan_view_schema: the committed schema matches the types");
-    }
+fn generated() -> String {
+    serde_json::to_string_pretty(&schemars::schema_for!(PlanView)).expect("the schema serializes")
+        + "\n"
+}
+
+fn path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema/plan-view.schema.json")
+}
+
+#[test]
+fn the_committed_schema_matches_the_types() {
+    assert_eq!(
+        PLAN_VIEW_SCHEMA,
+        generated(),
+        "{} is stale: run `make generate/harness/plan-view-schema`",
+        path().display()
+    );
+}
+
+#[test]
+#[ignore = "writes the schema (make generate/harness/plan-view-schema)"]
+fn write_the_plan_view_schema() {
+    std::fs::write(path(), generated()).expect("write the schema");
 }

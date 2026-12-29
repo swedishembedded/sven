@@ -1039,7 +1039,7 @@ generate/harness:
 ## generate/harness/plan-view-schema - rewrite crates/harness-spec/schema/plan-view.schema.json from the plan-view types
 ##   The harness-spec plan_view_schema test (test/crate/sven-harness-spec) only checks it.
 generate/harness/plan-view-schema:
-	$(CARGO) test $(LOCKED) -p sven-harness-spec --test plan_view_schema -- --bless
+	$(CARGO) test $(LOCKED) -p sven-harness-spec --test plan_view_schema -- --ignored --exact write_the_plan_view_schema
 
 ## generate/roadmap - lists the roadmap generators; rewrites nothing
 generate/roadmap:
