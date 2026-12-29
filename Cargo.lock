@@ -5394,6 +5394,7 @@ dependencies = [
  "sven-roots",
  "sven-session-model",
  "sven-session-store",
+ "sven-test-support",
  "sven-tool-api",
  "sven-tool-registry",
  "sven-tools-agent",

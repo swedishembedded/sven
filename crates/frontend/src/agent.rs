@@ -297,22 +297,46 @@ pub(crate) async fn run_kernel_session_task(
 ) {
     // Reuses the caller's already-discovered skills/agents (the TUI discovers
     // them once at startup) instead of re-walking the search hierarchy here.
-    let mut runtime = RuntimeContext::auto_detect_with(
-        sven_workspace::find_project_root().ok(),
-        shared_skills,
-        shared_agents,
-    );
+    // The scan runs programs (`git`) and reads the disk, so it runs on a
+    // blocking worker: no task of the surface's runtime waits for it
+    // (SL-SPEC-012 RSP-11).
+    let mut runtime = match tokio::task::spawn_blocking(move || {
+        RuntimeContext::auto_detect_with(
+            sven_workspace::find_project_root().ok(),
+            shared_skills,
+            shared_agents,
+        )
+    })
+    .await
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            end_with_error(&tx, format!("the project's context could not be read: {e}")).await;
+            return;
+        }
+    };
     runtime.append_system_prompt = launch.append_system_prompt;
     runtime.time_budget = launch.run_timeout.map(sven_turn::TimeBudget::starting_now);
     let title_limits = config.agent.turn_limits();
     let mut options = SessionOptions::new(config, runtime, tx.clone());
     options.decoding = launch.decoding;
     options.conversation_loop = launch.conversation_loop;
-    options.journal = launch
-        .journal_root
-        .as_deref()
-        .zip(launch.conversation.as_deref())
-        .and_then(|(root, conversation)| crate::journal::open_in(root, conversation));
+    // A session opens in the background of its surface, so the first turn
+    // is made with the tools of every server that answers within the bound.
+    // With deferred disclosure the discovery tool waits instead, and the
+    // first turn starts at once (SL-SPEC-012 RSP-12).
+    options.wait_for_mcp_tools_ms = (options.config.tools.disclosure.mode
+        != sven_tool_registry::Disclosure::Deferred)
+        .then_some(crate::MCP_TOOLS_WAIT_MS);
+    options.journal = match launch.journal_root.clone().zip(launch.conversation.clone()) {
+        Some((root, conversation)) => {
+            tokio::task::spawn_blocking(move || crate::journal::open_in(&root, &conversation))
+                .await
+                .ok()
+                .flatten()
+        }
+        None => None,
+    };
     // The conversation's loop is held by a host of its own, when the
     // surface has one and the conversation has a journal to keep it in. The
     // session's events pass the host on the way to the surface.
@@ -610,6 +634,9 @@ fn observed_by(
     });
     sink
 }
+
+#[cfg(test)]
+mod startup_tests;
 
 #[cfg(test)]
 mod tests {
