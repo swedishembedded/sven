@@ -1,6 +1,9 @@
 ---
 name: zephyr
 description: Procedures for Zephyr RTOS projects - read a west workspace, explain configuration and build logs, build, test, simulate and reach hardware safely. Use it for any question about a Zephyr application, board, Kconfig, devicetree, sysbuild or Twister.
+translations:
+  sv:
+    description: "Arbetssätt för Zephyr RTOS-projekt: läs en west-arbetsyta, förklara konfiguration och byggloggar, bygg, testa, simulera och nå hårdvara på ett säkert sätt. Använd det för alla frågor om en Zephyr-applikation, ett kort, Kconfig, devicetree, sysbuild eller Twister."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB

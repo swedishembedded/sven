@@ -1,6 +1,9 @@
 ---
 name: zephyr/device
 description: Reach real hardware - flash, erase, debug - only with a device lease and a person's approval. Use it when a person asks to program or debug a board.
+translations:
+  sv:
+    description: "Nå verklig hårdvara (flasha, radera, felsök) bara med ett enhetslån och en persons godkännande. Använd det när en person ber dig programmera eller felsöka ett kort."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB

@@ -163,6 +163,7 @@ you do not need to declare them in the frontmatter.  Just create the directory.
 | `description` | string | **yes** | Trigger phrases and use-cases. The model matches this against the user's request. |
 | `name` | string | no | Human-readable label shown in the UI. Defaults to the directory name. |
 | `version` | string | no | Semver version string for your own tracking. |
+| `translations` | map | no | The description in other languages, for a person's screen: `translations: { sv: { description: "..." } }`, keyed by language tag. The English `description` stays required, and it is the one the model reads. Sven ignores this key; a product that lists skills may show it. |
 | `sven.always` | bool | no | Always include this skill's metadata in the system prompt, regardless of the token budget. Useful for a project-wide coding-style skill. Default: `false`. |
 | `sven.requires_bins` | list | no | Skip this skill if any of the listed binaries are absent from `PATH` (e.g. `[docker, kubectl]`). |
 | `sven.requires_env` | list | no | Skip this skill if any of the listed environment variables is unset or empty (e.g. `[AWS_PROFILE]`). |

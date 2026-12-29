@@ -1,5 +1,8 @@
 ---
 description: Build a Zephyr application for a board and record the result
+translations:
+  sv:
+    description: "Bygg en Zephyr-applikation för ett kort och spara resultatet"
 license: Apache-2.0
 author: Swedish Embedded AB
 sven:

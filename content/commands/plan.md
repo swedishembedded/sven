@@ -1,5 +1,8 @@
 ---
 description: Plan a change as ordered, verifiable steps
+translations:
+  sv:
+    description: "Planera en ändring som ordnade steg som går att verifiera"
 license: Apache-2.0
 author: Swedish Embedded AB
 sven:

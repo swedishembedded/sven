@@ -1,6 +1,9 @@
 ---
 name: review
 description: Procedure for a code review of a change. Use it to find defects in a diff, a commit or a set of files, and to report each defect with its evidence. Do not use it to write new code.
+translations:
+  sv:
+    description: "Arbetssätt för kodgranskning av en ändring. Använd det för att hitta fel i en diff, en commit eller en uppsättning filer, och för att rapportera varje fel med sitt bevis. Använd det inte för att skriva ny kod."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB

@@ -1,6 +1,9 @@
 ---
 name: cra
 description: Navigate the EU Cyber Resilience Act (Regulation (EU) 2024/2847) and map a product's evidence to its requirements. Use it to scope a product, list missing evidence or draft a gap analysis. It never gives a conformity decision.
+translations:
+  sv:
+    description: "Hitta rätt i EU:s cyberresiliensförordning (förordning (EU) 2024/2847) och koppla en produkts bevis till dess krav. Använd det för att avgränsa en produkt, lista bevis som saknas eller ta fram ett utkast till en gapanalys. Det ger aldrig ett beslut om överensstämmelse."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB

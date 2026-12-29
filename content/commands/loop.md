@@ -1,5 +1,8 @@
 ---
 description: Make a loop of what we just did, or run a saved loop
+translations:
+  sv:
+    description: "Gör en loop av det vi just gjorde, eller kör en sparad loop"
 license: Apache-2.0
 author: Swedish Embedded AB
 sven:

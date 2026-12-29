@@ -1,6 +1,9 @@
 ---
 name: plan
 description: Procedure to turn a goal into an ordered, verifiable plan of changes. Use it before a change that touches more than one file or one behaviour.
+translations:
+  sv:
+    description: "Arbetssätt för att göra om ett mål till en ordnad plan av ändringar som går att verifiera. Använd det före en ändring som rör mer än en fil eller mer än ett beteende."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB

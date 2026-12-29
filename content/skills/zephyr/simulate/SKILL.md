@@ -1,6 +1,9 @@
 ---
 name: zephyr/simulate
 description: Run a Zephyr build in the vemu emulator and record the result as simulation evidence. Use it when a person asks to boot or test firmware without hardware.
+translations:
+  sv:
+    description: "Kör ett Zephyr-bygge i emulatorn vemu och spara resultatet som simuleringsbevis. Använd det när en person ber dig starta eller testa fast programvara utan hårdvara."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB

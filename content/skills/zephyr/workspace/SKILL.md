@@ -1,6 +1,9 @@
 ---
 name: zephyr/workspace
 description: Read a west workspace - the manifest, imports, project revisions, modules and the application root. Use it to inventory a Zephyr project and its pinned dependencies.
+translations:
+  sv:
+    description: "Läs en west-arbetsyta: manifestet, importerna, projektens revisioner, modulerna och applikationens rot. Använd det för att inventera ett Zephyr-projekt och dess låsta beroenden."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB

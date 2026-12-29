@@ -1,5 +1,8 @@
 ---
 description: "Map this repository: layout, build, tests, rules"
+translations:
+  sv:
+    description: "Kartlägg det här kodförrådet: struktur, bygge, tester och regler"
 license: Apache-2.0
 author: Swedish Embedded AB
 sven:

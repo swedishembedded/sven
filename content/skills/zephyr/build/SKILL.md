@@ -1,6 +1,9 @@
 ---
 name: zephyr/build
 description: Build a Zephyr application for a board and record the result. Use it when a person asks to build, rebuild or reproduce a build.
+translations:
+  sv:
+    description: "Bygg en Zephyr-applikation för ett kort och spara resultatet. Använd det när en person ber dig bygga, bygga om eller återskapa ett bygge."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB

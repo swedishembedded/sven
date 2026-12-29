@@ -1,6 +1,9 @@
 ---
 name: loops
 description: "Work through a process step by step with checks: make a plan of steps (a loop), run it in this conversation, change it, save it. Use when the person wants a process followed in order, the same steps done for each of many items, a loop made of what was just done, or a saved loop run."
+translations:
+  sv:
+    description: "Arbeta igenom en process steg för steg med kontroller: gör en plan av steg (en loop), kör den i den här konversationen, ändra den och spara den. Använd det när personen vill att en process följs i ordning, att samma steg görs för vart och ett av många objekt, att en loop görs av det som just gjordes, eller att en sparad loop körs."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB

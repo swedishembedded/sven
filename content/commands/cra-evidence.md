@@ -1,5 +1,8 @@
 ---
 description: Inventory a product's evidence against the Cyber Resilience Act
+translations:
+  sv:
+    description: "Inventera en produkts bevis mot cyberresiliensförordningen (CRA)"
 license: Apache-2.0
 author: Swedish Embedded AB
 sven:

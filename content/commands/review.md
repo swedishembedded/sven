@@ -1,5 +1,8 @@
 ---
 description: Review a change for defects, with evidence for each
+translations:
+  sv:
+    description: "Granska en ändring efter fel, med bevis för vart och ett"
 license: Apache-2.0
 author: Swedish Embedded AB
 sven:

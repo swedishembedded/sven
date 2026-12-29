@@ -1,6 +1,9 @@
 ---
 name: zephyr/test
 description: Run Twister and report what ran, what was skipped and what passed. Use it to test a Zephyr project on native_sim, an emulator or a board.
+translations:
+  sv:
+    description: "Kör Twister och rapportera vad som kördes, vad som hoppades över och vad som blev godkänt. Använd det för att testa ett Zephyr-projekt på native_sim, en emulator eller ett kort."
 version: 1.0.0
 license: Apache-2.0
 author: Swedish Embedded AB
