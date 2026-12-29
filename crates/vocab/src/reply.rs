@@ -99,16 +99,35 @@ impl SampledCall {
 /// The arguments that `text`, a call's argument text as the model wrote it,
 /// stands for. An empty text is a call with no arguments (`{}`), which some
 /// servers send for a tool without parameters; anything else must be a JSON
-/// object.
+/// object. Two slips of a model leave no doubt about the object, and are read:
+/// closing marks after its end, its own markup among them, and an object that
+/// is written as a JSON string.
 pub fn read_arguments(text: &str) -> Result<Value, ArgError> {
     if text.trim().is_empty() {
         return Ok(Value::Object(serde_json::Map::new()));
     }
-    match serde_json::from_str::<Value>(text) {
-        Ok(v @ Value::Object(_)) => Ok(v),
-        Ok(_) => Err(ArgError::NotObject),
-        Err(e) => Err(ArgError::NotJson(e.to_string())),
+    match whole_value(text)? {
+        Value::String(inner) => match whole_value(&inner) {
+            Ok(v @ Value::Object(_)) => Ok(v),
+            _ => Err(ArgError::NotObject),
+        },
+        v @ Value::Object(_) => Ok(v),
+        _ => Err(ArgError::NotObject),
     }
+}
+
+/// The JSON value `text` holds, when nothing but closing marks follows it.
+fn whole_value(text: &str) -> Result<Value, ArgError> {
+    let mut values = serde_json::Deserializer::from_str(text).into_iter::<Value>();
+    if let Some(Ok(value)) = values.next() {
+        let rest = text[values.byte_offset()..].replace("</tool_call>", "");
+        let closes = |c: char| c.is_whitespace() || matches!(c, '}' | ']' | '"');
+        if rest.chars().all(closes) {
+            return Ok(value);
+        }
+    }
+    // Said as a parser of the whole text says it.
+    serde_json::from_str(text).map_err(|e| ArgError::NotJson(e.to_string()))
 }
 
 /// A model's reply, kept exactly as it arrived.
@@ -165,5 +184,45 @@ impl PartialEq for SampledReply {
             && self.sampled.as_deref().map(RawValue::get)
                 == other.sampled.as_deref().map(RawValue::get)
             && self.finish == other.finish
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_whole_object_is_read_whatever_closing_marks_follow_it() {
+        let meant = Ok(json!({"a": [1, "}"]}));
+        for text in [
+            r#"{"a": [1, "}"]}"#,
+            r#"{"a": [1, "}"]}}"#,
+            "{\"a\": [1, \"}\"]}}\n</tool_call>",
+            r#""{\"a\": [1, \"}\"]}""#,
+            r#""{\"a\": [1, \"}\"]}}" }"#,
+        ] {
+            assert_eq!(read_arguments(text), meant, "{text}");
+        }
+        assert_eq!(read_arguments(" "), Ok(json!({})));
+    }
+
+    #[test]
+    fn what_leaves_a_doubt_is_not_read() {
+        for text in [
+            r#"{"a": 1} {"a": 2}"#,
+            r#"{"a": 1} and more"#,
+            r#"{"a": 1"#,
+            r#"{"a": "1}"#,
+        ] {
+            assert!(
+                matches!(read_arguments(text), Err(ArgError::NotJson(_))),
+                "{text}"
+            );
+        }
+        for text in ["[1]", "7", r#""ls -l""#, r#""[1]""#] {
+            assert_eq!(read_arguments(text), Err(ArgError::NotObject), "{text}");
+        }
     }
 }

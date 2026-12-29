@@ -15,6 +15,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   connected servers that the model has already. Models asked it what a connected knowledge service holds, read "no tool
   matches" and gave up. Its description says the same.
 
+### Fixed
+
+- A tool call whose arguments are one whole JSON object followed by closing marks (`}`, `]`, `"`, `</tool_call>`), or an
+  object written as a JSON string, runs. It was refused as no JSON, and a model that made the slip often made it again.
+  What can be read in two ways is refused as before, and the record of the reply keeps the text as it arrived.
+
 ### Security
 
 - **remote**, **sdk**, **bootstrap**: a hosted session's loops run no programs. A session whose tools leave out the
