@@ -210,9 +210,16 @@ fn two_edits_from_one_revision_one_applies_and_the_other_is_refused_then_applies
         "the refusal names the revision to apply again on"
     );
 
-    let again = apply_edits(&current, &second, Some(&named)).expect("applied again on the current revision");
-    assert!(again.document.contains("Plan it well."), "the first edit is kept");
-    assert!(again.document.contains("attempts: 3"), "the second edit is made");
+    let again = apply_edits(&current, &second, Some(&named))
+        .expect("applied again on the current revision");
+    assert!(
+        again.document.contains("Plan it well."),
+        "the first edit is kept"
+    );
+    assert!(
+        again.document.contains("attempts: 3"),
+        "the second edit is made"
+    );
 }
 
 #[test]
@@ -267,12 +274,16 @@ fn a_surface_removes_moves_and_inserts_steps_of_a_for_each_body_by_name() {
         ["plan", "sweep", "lint"]
     );
     assert_eq!(
-        names(&done(r#"[{"op": "move", "task": "lint", "before": "tidy"}]"#)),
+        names(&done(
+            r#"[{"op": "move", "task": "lint", "before": "tidy"}]"#
+        )),
         ["plan", "sweep", "lint", "tidy"]
     );
     // Into the body.
     assert_eq!(
-        names(&done(r#"[{"op": "move", "task": "plan", "into": "sweep"}]"#)),
+        names(&done(
+            r#"[{"op": "move", "task": "plan", "into": "sweep"}]"#
+        )),
         ["sweep", "tidy", "lint", "plan"]
     );
     // A new step at the end of the body, and one beside a step of it.

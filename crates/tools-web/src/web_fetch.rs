@@ -311,10 +311,7 @@ mod tests {
 
         let first = fetch_url(&url, 0, 1000, false).await.unwrap();
         assert!(first.starts_with(&page[..1000]), "{first}");
-        assert!(
-            first.contains("part of a page of 2700 bytes"),
-            "{first}"
-        );
+        assert!(first.contains("part of a page of 2700 bytes"), "{first}");
         assert!(
             first.contains(&format!("web_fetch(url={url:?}, offset=1000)")),
             "{first}"

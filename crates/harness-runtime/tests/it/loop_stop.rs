@@ -24,7 +24,10 @@ use crate::loop_conversation::{
 #[test]
 fn a_stop_while_a_turn_runs_blocks_the_step_as_stopped_by_you_and_try_again_goes_on() {
     let mut run = Run::begin();
-    let fx = run.send(signal(LOOP_STOP_SIGNAL, json!({}))).effects.clone();
+    let fx = run
+        .send(signal(LOOP_STOP_SIGNAL, json!({})))
+        .effects
+        .clone();
     assert!(
         fx.is_empty(),
         "the host ends the turn; the machine sends nothing: {fx:?}"
@@ -33,7 +36,11 @@ fn a_stop_while_a_turn_runs_blocks_the_step_as_stopped_by_you_and_try_again_goes
     // The aborted turn ends. Its words, and a report the model made in the
     // same breath, decide nothing: no verdict turn follows.
     let fx = run
-        .send(ended("partway", true, vec![done("finished before the stop")]))
+        .send(ended(
+            "partway",
+            true,
+            vec![done("finished before the stop")],
+        ))
         .effects
         .clone();
     assert!(fx.is_empty(), "{fx:?}");
@@ -64,7 +71,10 @@ fn a_stop_is_one_effect_and_a_turn_that_failed_after_it_is_still_stopped_by_you(
     assert_eq!(run.state, HarnessState::Blocked);
     assert_eq!(run.run_state()["blocked"]["reason"], "stopped by you");
     // Stopping a step that already rests Blocked changes nothing.
-    let fx = run.send(signal(LOOP_STOP_SIGNAL, json!({}))).effects.clone();
+    let fx = run
+        .send(signal(LOOP_STOP_SIGNAL, json!({})))
+        .effects
+        .clone();
     assert!(fx.is_empty(), "{fx:?}");
     assert_eq!(run.state, HarnessState::Blocked);
 }
@@ -73,7 +83,10 @@ fn a_stop_is_one_effect_and_a_turn_that_failed_after_it_is_still_stopped_by_you(
 fn a_stop_while_a_command_runs_changes_nothing() {
     let mut run = Run::begin();
     let test = walk_to_first_test(&mut run);
-    let fx = run.send(signal(LOOP_STOP_SIGNAL, json!({}))).effects.clone();
+    let fx = run
+        .send(signal(LOOP_STOP_SIGNAL, json!({})))
+        .effects
+        .clone();
     assert!(fx.is_empty(), "{fx:?}");
     assert_eq!(run.state, HarnessState::WaitingForTool);
     run.send(command_result(call_of(&test), 0));

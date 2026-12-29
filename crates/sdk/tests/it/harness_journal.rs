@@ -78,12 +78,20 @@ async fn a_journaled_run_records_its_run_its_steps_and_its_messages() {
         })
         .expect("the step's thread is opened");
     let replied = |thread: &str| {
-        chat(&entries, thread).iter().any(|item| matches!(item,
+        chat(&entries, thread).iter().any(|item| {
+            matches!(item,
             ChatItem::Message { role: Role::Assistant, content: Content::Inline { text }, .. }
-                if text == "resilience"))
+                if text == "resilience")
+        })
     };
-    assert!(replied(&step_thread), "the step's reply is in its thread: {kinds:?}");
-    assert!(!replied(MAIN_THREAD), "and not in the main thread: {kinds:?}");
+    assert!(
+        replied(&step_thread),
+        "the step's reply is in its thread: {kinds:?}"
+    );
+    assert!(
+        !replied(MAIN_THREAD),
+        "and not in the main thread: {kinds:?}"
+    );
 }
 
 const SWEEP: &str = r#"

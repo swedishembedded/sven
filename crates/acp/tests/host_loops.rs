@@ -100,7 +100,10 @@ impl Editor {
                     .await
                     .unwrap();
                 let meta = hello.meta.unwrap();
-                let _ = hello_tx.send((meta["sven.extensions"].clone(), meta["sven.capabilities"].clone()));
+                let _ = hello_tx.send((
+                    meta["sven.extensions"].clone(),
+                    meta["sven.capabilities"].clone(),
+                ));
                 let conn = Arc::new(conn);
                 while let Some((method, params, reply)) = calls_rx.recv().await {
                     let conn = Arc::clone(&conn);
@@ -119,7 +122,8 @@ impl Editor {
                 }
             });
         });
-        let (extensions, capabilities) = tokio::time::timeout(HANG, hello_rx).await.unwrap().unwrap();
+        let (extensions, capabilities) =
+            tokio::time::timeout(HANG, hello_rx).await.unwrap().unwrap();
         Self {
             calls,
             recorder,
@@ -406,7 +410,11 @@ async fn an_editor_holds_fills_starts_and_closes_the_conversations_loop_over_acp
     // The initialization answer names the capability, so a client gates its
     // loop controls on it and never on a version (PRO-5a).
     assert!(
-        editor.capabilities.as_array().unwrap().contains(&json!("conversation-loops")),
+        editor
+            .capabilities
+            .as_array()
+            .unwrap()
+            .contains(&json!("conversation-loops")),
         "{}",
         editor.capabilities
     );

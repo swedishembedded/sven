@@ -133,8 +133,7 @@ pub const ADVERTISED_EXTENSIONS: [&str; 9] = [
 pub const CAPABILITIES_META_KEY: &str = "sven.capabilities";
 /// What [`CAPABILITIES_META_KEY`] lists: the capabilities of the loop
 /// requests this front relays.
-pub const ADVERTISED_CAPABILITIES: [&str; 1] =
-    [sven_control::loops::CONVERSATION_LOOPS_CAPABILITY];
+pub const ADVERTISED_CAPABILITIES: [&str; 1] = [sven_control::loops::CONVERSATION_LOOPS_CAPABILITY];
 /// Request: answer a session's next messages with this model
 /// (`{sessionId, model}`); the server keeps it as the conversation's model.
 pub const SET_MODEL_METHOD: &str = "sven/set_model";

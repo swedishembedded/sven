@@ -132,7 +132,11 @@ pub fn apply_edits(bundle: &str, ops: &str, base: Option<String>) -> Result<Stri
 ///
 /// `bundle` or `fills` is not JSON of its kind.
 #[wasm_bindgen(js_name = templateOf)]
-pub fn template_of(bundle: &str, fills: &str, keep_literals: Option<bool>) -> Result<String, JsError> {
+pub fn template_of(
+    bundle: &str,
+    fills: &str,
+    keep_literals: Option<bool>,
+) -> Result<String, JsError> {
     let bundle: HarnessBundle = parse("a bundle", bundle)?;
     let fills: std::collections::BTreeMap<String, serde_json::Value> =
         parse("a map of field values", fills)?;
@@ -159,7 +163,9 @@ pub fn template_of(bundle: &str, fills: &str, keep_literals: Option<bool>) -> Re
         }
     }
     Ok(match plan_template::template_of(&bundle, &fills, true) {
-        Ok(template) => text(&json!({"ok": true, "document": template.document, "bundle": template})),
+        Ok(template) => {
+            text(&json!({"ok": true, "document": template.document, "bundle": template}))
+        }
         Err(found) => problems(found),
     })
 }

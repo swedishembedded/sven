@@ -124,9 +124,18 @@ pub(super) fn header(pane: &LoopPane) -> String {
     let control = if h.main.available {
         format!("[{}]", h.main.label)
     } else {
-        format!("[{}: {}]", h.main.label, h.main.reason.clone().unwrap_or_default())
+        format!(
+            "[{}: {}]",
+            h.main.label,
+            h.main.reason.clone().unwrap_or_default()
+        )
     };
-    format!("{} · {} · {at} · {} · {control}", h.name, loop_word(h.state), h.caption)
+    format!(
+        "{} · {} · {at} · {} · {control}",
+        h.name,
+        loop_word(h.state),
+        h.caption
+    )
 }
 
 /// Where a value came from, in the word a chip shows.
@@ -152,7 +161,11 @@ pub(super) fn values(pane: &LoopPane) -> String {
         .map(|f| match &f.state {
             FieldState::Filled { value, source, .. } => {
                 let short: String = value.chars().take(24).collect();
-                let more = if value.chars().count() > 24 { "…" } else { "" };
+                let more = if value.chars().count() > 24 {
+                    "…"
+                } else {
+                    ""
+                };
                 format!("{}={short}{more} ({})", f.name, source_word(*source))
             }
             FieldState::Waiting { who } => format!("{} · {who}", f.name),
@@ -248,9 +261,16 @@ pub(super) fn save(template: bool) -> LoopAction {
 
 /// The availability of `action` for `row`, or why not.
 pub(super) fn offered(row: &PaneRow, action: Do) -> Result<(), String> {
-    match row.actions.iter().find(|a: &&Availability| a.action == action) {
+    match row
+        .actions
+        .iter()
+        .find(|a: &&Availability| a.action == action)
+    {
         Some(a) if a.available => Ok(()),
-        Some(a) => Err(a.reason.clone().unwrap_or_else(|| "not available now".into())),
+        Some(a) => Err(a
+            .reason
+            .clone()
+            .unwrap_or_else(|| "not available now".into())),
         None => Err("not offered for the selected step".into()),
     }
 }

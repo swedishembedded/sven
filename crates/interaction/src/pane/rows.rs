@@ -33,7 +33,9 @@ pub(crate) fn is_check_step(step: &str) -> bool {
 fn check_index(step: &str) -> Option<usize> {
     let part = step.split_once("__")?.1;
     let digits = part.strip_prefix('v')?;
-    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+    let end = digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(digits.len());
     if end == 0 || !digits[end..].starts_with('_') {
         return None;
     }
@@ -43,10 +45,7 @@ fn check_index(step: &str) -> Option<usize> {
 /// Whether a journal step is the work of a task: the task's own step or its
 /// `work` part, not a check, a skip or a rollback.
 fn is_work_step(step: &str, task: &str) -> bool {
-    step == task
-        || step
-            .strip_prefix(task)
-            .is_some_and(|rest| rest == "__work")
+    step == task || step.strip_prefix(task).is_some_and(|rest| rest == "__work")
 }
 
 /// Room for the steps of one run when positions order steps across runs.
@@ -317,15 +316,20 @@ impl<'a> Ctx<'a> {
             return RowState::Checking;
         }
         let run = self.run.map(|r| r.run.as_str());
-        let prompt = self.snapshot.messages.iter().rev().find_map(|m| match &m.origin {
-            Some(MessageOrigin::Loop {
-                run: from,
-                step,
-                prompt,
-                ..
-            }) if Some(from.as_str()) == run && step == task => Some(*prompt),
-            _ => None,
-        });
+        let prompt = self
+            .snapshot
+            .messages
+            .iter()
+            .rev()
+            .find_map(|m| match &m.origin {
+                Some(MessageOrigin::Loop {
+                    run: from,
+                    step,
+                    prompt,
+                    ..
+                }) if Some(from.as_str()) == run && step == task => Some(*prompt),
+                _ => None,
+            });
         match prompt {
             Some(PromptKind::Confirm) => RowState::Checking,
             Some(PromptKind::Repair) => RowState::Repairing,

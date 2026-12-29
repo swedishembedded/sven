@@ -82,14 +82,28 @@ async fn a_model_with_strict_tools_gets_the_tool_with_strict_true() {
 #[tokio::test]
 async fn a_model_nothing_says_anything_of_gets_the_tool_without_strict() {
     let body = sent(|_| {}, "vllm", request(strict_parameters())).await;
-    assert_eq!(tool_strict(&body), None, "not reported is treated as no: {body}");
+    assert_eq!(
+        tool_strict(&body),
+        None,
+        "not reported is treated as no: {body}"
+    );
 }
 
 #[tokio::test]
 async fn a_person_can_say_yes_for_a_model_and_no_for_another() {
-    let body = sent(|c| c.strict_tools = Some(true), "vllm", request(strict_parameters())).await;
+    let body = sent(
+        |c| c.strict_tools = Some(true),
+        "vllm",
+        request(strict_parameters()),
+    )
+    .await;
     assert_eq!(tool_strict(&body), Some(&json!(true)), "{body}");
-    let body = sent(|c| c.strict_tools = Some(false), "openai", request(strict_parameters())).await;
+    let body = sent(
+        |c| c.strict_tools = Some(false),
+        "openai",
+        request(strict_parameters()),
+    )
+    .await;
     assert_eq!(tool_strict(&body), None, "{body}");
 }
 
@@ -106,7 +120,11 @@ async fn the_response_format_is_sent_at_the_level_the_fact_gives() {
     let schema = |body: &Value| body["response_format"]["json_schema"]["strict"].clone();
     let body = sent(|_| {}, "openai", request(strict_parameters())).await;
     assert_eq!(body["response_format"]["type"], "json_schema");
-    assert_eq!(schema(&body), json!(true), "a server that enforces a schema: strict");
+    assert_eq!(
+        schema(&body),
+        json!(true),
+        "a server that enforces a schema: strict"
+    );
 
     let body = sent(|_| {}, "vllm", request(strict_parameters())).await;
     assert_eq!(body["response_format"]["type"], "json_schema");
@@ -129,7 +147,10 @@ async fn the_response_format_is_sent_at_the_level_the_fact_gives() {
     assert!(body.get("response_format").is_none(), "{body}");
 
     let body = sent(|_| {}, "brain", request(strict_parameters())).await;
-    assert!(body.get("response_format").is_none(), "the brain driver gets none: {body}");
+    assert!(
+        body.get("response_format").is_none(),
+        "the brain driver gets none: {body}"
+    );
 }
 
 /// A 400 that names `strict` is asked again without it, one time, and
@@ -151,12 +172,22 @@ async fn a_400_that_names_strict_is_asked_again_without_it_and_remembered() {
     for _ in 0..2 {
         let mut req = request(strict_parameters());
         req.response_format = None;
-        let mut stream = model.complete(req).await.expect("asked again without strict");
+        let mut stream = model
+            .complete(req)
+            .await
+            .expect("asked again without strict");
         while stream.next().await.is_some() {}
     }
     let bodies: Vec<Value> = server.requests().iter().map(json_body).collect();
-    assert_eq!(bodies.len(), 3, "the refused one, its retry and the later call");
+    assert_eq!(
+        bodies.len(),
+        3,
+        "the refused one, its retry and the later call"
+    );
     assert!(tool_strict(&bodies[0]).is_some());
     assert!(tool_strict(&bodies[1]).is_none());
-    assert!(tool_strict(&bodies[2]).is_none(), "the refusal is remembered");
+    assert!(
+        tool_strict(&bodies[2]).is_none(),
+        "the refusal is remembered"
+    );
 }

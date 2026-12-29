@@ -14,7 +14,6 @@ use sven_vocab::loop_plan::{StepKind, ValueSource};
 use super::rows::Ctx;
 use super::{FieldState, PaneField};
 
-
 impl Ctx<'_> {
     pub(super) fn fields(&self) -> Vec<PaneField> {
         self.outline_fields
@@ -76,4 +75,3 @@ impl Ctx<'_> {
         }
     }
 }
-
