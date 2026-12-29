@@ -110,6 +110,23 @@ and delegated work only from live frames, since the record does not keep
 them. The terminal's transcript built from the model equals the one it
 builds from events (`crates/tui/src/app/transcript.rs`, IM-10).
 
+### Ids and times
+
+A message the record holds names its first journal entry: `entry` (the
+number) and `entry_id` (`<conversation>#<number>`, as `EntryId` spells it),
+the ids a surface gives to edit, regenerate or fork from the message. The
+snapshot's `conversation` is the conversation of the entries applied; a model
+fed from frames alone knows neither. A person's message and an assistant
+message each carry the entry that opened them; an answer's message carries its
+first entry, not its last.
+
+A tool call carries `started_ms` and `duration_ms`. From the record they are
+the times of the call's entry (written when the reply was filed) and of its
+result; from live frames they are the `at_ms` a host stamps on a frame
+(`Frame::at_ms`), used only where no entry gave a time. A call with no time
+has none; the model never guesses one. The call's title is
+`description.title`.
+
 ## Fixtures
 
 `crates/interaction/fixtures/` holds one JSON file per case: a record

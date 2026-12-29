@@ -39,7 +39,7 @@ use crate::snapshot::{
     ArtifactView, Attachment, Attention, CommandStatus, CommandView, Connection, Message,
     MessageState, Part, Role, RunView, Snapshot, StepView, ToolCall, ToolStatus,
 };
-use parts::{goal_view, message_key, of_result, set_words, shown, tool_part};
+use parts::{elapsed, first_entry, goal_view, message_key, of_result, set_words, shown, tool_part};
 
 /// Where the model's entries come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +119,9 @@ impl Model {
                 continue;
             }
             self.snapshot.seq = entry.seq;
+            if self.snapshot.conversation.is_none() {
+                self.snapshot.conversation = Some(entry.conversation.clone());
+            }
             self.at_ms = Some(entry.at_ms);
             self.apply_body(entry.seq, entry.answer_id.as_deref(), &entry.body);
             self.at_ms = None;
@@ -252,8 +255,9 @@ impl Model {
                     self.turn += 1;
                 }
                 let key = self.answer_key(answer);
+                let conversation = self.snapshot.conversation.clone();
                 let message = self.message(&key, Role::User, answer, MessageState::Complete);
-                message.entry.get_or_insert(seq);
+                first_entry(message, seq, conversation.as_deref());
                 message.state = MessageState::Complete;
                 message.attachments = attachments.len();
                 message.media = attachments.iter().map(Attachment::of).collect();
@@ -272,8 +276,9 @@ impl Model {
                 let replies = self.replies.entry(key.clone()).or_default();
                 let reply = replies.committed;
                 replies.committed += 1;
+                let conversation = self.snapshot.conversation.clone();
                 let message = self.message(&key, Role::Assistant, answer, MessageState::Streaming);
-                message.entry.get_or_insert(seq);
+                first_entry(message, seq, conversation.as_deref());
                 if let Some(reasoning) = reasoning {
                     set_words(message, reply, true, &shown(reasoning));
                 }
@@ -290,6 +295,11 @@ impl Model {
                     role: *role,
                     answer_id: answer.map(str::to_string),
                     entry: Some(seq),
+                    entry_id: self
+                        .snapshot
+                        .conversation
+                        .as_ref()
+                        .map(|c| format!("{c}#{seq}")),
                     state: MessageState::Complete,
                     parts: vec![Part::Text {
                         reply: 0,
@@ -313,12 +323,14 @@ impl Model {
                 }
                 let reply = replies.committed - 1;
                 let step = self.snapshot.running_step().cloned();
+                let at_ms = self.at_ms;
+                let conversation = self.snapshot.conversation.clone();
                 let message = self.message(&key, Role::Assistant, answer, MessageState::Streaming);
-                message.entry.get_or_insert(seq);
+                first_entry(message, seq, conversation.as_deref());
                 let call = tool_part(message, call_id, tool, reply, step);
+                call.started_ms = at_ms.or(call.started_ms);
                 call.arguments = shown(arguments);
-                call.description =
-                    Some(Box::new(describe(tool, &call.arguments_value())));
+                call.description = Some(Box::new(describe(tool, &call.arguments_value())));
             }
             Body::ToolResult {
                 call_id,
@@ -329,7 +341,9 @@ impl Model {
                 images,
                 ..
             } => {
+                let at_ms = self.at_ms;
                 if let Some(call) = self.find_call(call_id) {
+                    call.duration_ms = elapsed(call.started_ms, at_ms).or(call.duration_ms);
                     call.media = images.iter().map(Attachment::of).collect();
                     call.entities.clone_from(entities);
                     call.status = if *is_error {
@@ -569,6 +583,7 @@ impl Model {
                         role,
                         answer_id: answer.map(str::to_string),
                         entry: None,
+                        entry_id: None,
                         state,
                         parts: Vec::new(),
                         attachments: 0,

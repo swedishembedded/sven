@@ -182,6 +182,8 @@ export interface Frame {
   answer_id?: string;
   part?: number;
   offset?: number;
+  /** When the host saw the event, in milliseconds since the Unix epoch; times the calls only frames show. */
+  at_ms?: number;
   event: unknown;
 }
 
@@ -407,6 +409,10 @@ export interface ToolCallPart {
   arguments: string;
   description?: ToolDescription;
   status: "running" | "succeeded" | "failed";
+  /** Milliseconds since the Unix epoch: the call's entry, else its live frame. */
+  started_ms?: number;
+  /** From the call's entry to its result's, else between its two frames. */
+  duration_ms?: number;
   output?: string;
   progress?: string;
   media?: Attachment[];
@@ -416,6 +422,8 @@ export interface ToolCallPart {
 
 /** The snapshot of one conversation; its full shape is sven's `Snapshot`. */
 export interface Snapshot {
+  /** The conversation the entries applied belong to. */
+  conversation?: string;
   /** Every nested thread of the conversation, in the order they were opened; absent when there is none. */
   threads?: NestedThread[];
   thread: string;
@@ -424,6 +432,9 @@ export interface Snapshot {
     key: string;
     role: string;
     answer_id?: string;
+    /** The first journal entry of the message, and its id (`<conversation>#<seq>`). */
+    entry?: number;
+    entry_id?: string;
     state: string;
     parts: unknown[];
     attachments?: number;

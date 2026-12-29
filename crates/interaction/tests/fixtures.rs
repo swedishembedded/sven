@@ -86,6 +86,12 @@ struct Expect {
     /// (role, input, output, cache read, cost) of each message with usage.
     #[serde(default)]
     usage: Option<Vec<UsageExpect>>,
+    /// (role, entry number, entry id) of each message the journal recorded.
+    #[serde(default)]
+    ids: Option<Vec<(String, u64, String)>>,
+    /// (call id, started ms, duration ms) of each tool call.
+    #[serde(default)]
+    timing: Option<Vec<(String, Option<u64>, Option<u64>)>>,
     #[serde(default)]
     actions: Vec<ActionsExpect>,
     #[serde(default)]
@@ -346,6 +352,27 @@ fn check(path: &Path) {
             })
             .collect();
         assert_eq!(&got, want, "{name}: calls");
+    }
+    if let Some(want) = &e.ids {
+        let got: Vec<_> = snap
+            .messages
+            .iter()
+            .filter_map(|m| Some((label(m.role), m.entry?, m.entry_id.clone()?)))
+            .collect();
+        assert_eq!(&got, want, "{name}: ids");
+    }
+    if let Some(want) = &e.timing {
+        use sven_interaction::snapshot::Part;
+        let got: Vec<_> = snap
+            .messages
+            .iter()
+            .flat_map(|m| m.parts.iter())
+            .filter_map(|p| match p {
+                Part::Tool(c) => Some((c.call_id.clone(), c.started_ms, c.duration_ms)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(&got, want, "{name}: timing");
     }
     if let Some(want) = &e.usage {
         let got: Vec<_> = snap

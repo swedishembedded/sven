@@ -1,0 +1,53 @@
+{
+  "description": "WHL-9: a message names the journal entry that recorded it (its number and its id), so a surface can edit, regenerate or fork from it; a tool call is timed from its entry to its result's.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": { "kind": "message", "role": "user", "content": { "form": "inline", "text": "list" } }
+        },
+        {
+          "seq": 2,
+          "answer": "a1",
+          "body": { "kind": "message", "role": "assistant", "content": { "form": "inline", "text": "Listing." } }
+        },
+        {
+          "seq": 3,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_call",
+            "call_id": "c1",
+            "tool": "shell",
+            "arguments": { "form": "inline", "text": "{\"shell_command\":\"ls\"}" }
+          }
+        },
+        {
+          "seq": 6,
+          "answer": "a1",
+          "body": {
+            "kind": "tool_result",
+            "call_id": "c1",
+            "tool": "shell",
+            "is_error": false,
+            "output": { "form": "inline", "text": "a b" }
+          }
+        },
+        {
+          "seq": 7,
+          "answer": "a1",
+          "body": { "kind": "turn_ended" }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "ids": [
+      ["user", 1, "c1#1"],
+      ["assistant", 2, "c1#2"]
+    ],
+    "timing": [["c1", 1766000000003, 3]]
+  }
+}

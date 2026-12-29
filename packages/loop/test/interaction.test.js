@@ -58,6 +58,17 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
         "calls",
       );
     }
+    if (want.ids) {
+      assert.deepEqual(
+        snap.messages.filter((m) => m.entry_id).map((m) => [m.role, m.entry, m.entry_id]),
+        want.ids,
+        "ids",
+      );
+    }
+    if (want.timing) {
+      const calls = snap.messages.flatMap((m) => m.parts).filter((p) => p.type === "tool");
+      assert.deepEqual(calls.map((c) => [c.call_id, c.started_ms ?? null, c.duration_ms ?? null]), want.timing, "timing");
+    }
     if (want.usage) {
       assert.deepEqual(
         snap.messages.filter((m) => m.usage).map((m) => [m.role, m.usage.input, m.usage.output, m.usage.cache_read, m.usage.cost_usd ?? null]),

@@ -11,7 +11,7 @@
 use sven_journal::Content;
 use sven_vocab::{SessionEvent, SubagentUpdate, TodoStatus, ToolImage};
 
-use super::parts::{place_words, tool_part};
+use super::parts::{elapsed, place_words, tool_part};
 use super::{Model, Source};
 use crate::describe::describe;
 use crate::frame::Frame;
@@ -78,6 +78,7 @@ impl Model {
                 let step = self.snapshot.running_step().cloned();
                 let message = self.message(&key, Role::Assistant, answer, MessageState::Streaming);
                 let part = tool_part(message, &call.id, &call.name, reply, step);
+                part.started_ms = part.started_ms.or(frame.at_ms);
                 if part.arguments.is_empty() {
                     part.arguments = call.args.to_string();
                 }
@@ -98,6 +99,9 @@ impl Model {
                 ..
             } => {
                 if let Some(call) = self.find_call(call_id) {
+                    call.duration_ms = call
+                        .duration_ms
+                        .or_else(|| elapsed(call.started_ms, frame.at_ms));
                     if call.media.is_empty() {
                         call.media = images.iter().map(live_image).collect();
                     }

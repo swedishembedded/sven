@@ -37,6 +37,11 @@ pub struct Frame {
     /// in the reply's text or reasoning, in Unicode scalar values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offset: Option<u64>,
+    /// When the host saw the event, in milliseconds since the Unix epoch.
+    /// Absent from a host that does not say; the model then knows no time of
+    /// what only frames show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_ms: Option<u64>,
     pub event: SessionEvent,
 }
 
@@ -48,6 +53,7 @@ impl Frame {
             answer_id,
             part: None,
             offset: None,
+            at_ms: None,
             event,
         }
     }
@@ -196,6 +202,7 @@ mod tests {
             answer_id: Some("a".into()),
             part: Some(3),
             offset: Some(40),
+            at_ms: None,
             event: SessionEvent::TextDelta("w".into()),
         };
         assert_eq!(t.stamp(frame.clone()), frame);

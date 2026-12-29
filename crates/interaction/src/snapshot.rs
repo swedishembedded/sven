@@ -43,6 +43,13 @@ pub struct Message {
     /// The first journal entry of the message, once one is recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<u64>,
+    /// That entry's id in the journal (`<conversation>#<seq>`, the form
+    /// `sven_journal::EntryId` spells): what a surface names to edit,
+    /// regenerate or fork from the message. Absent until an entry is
+    /// recorded, and for a model fed from frames alone, which does not know
+    /// the conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_id: Option<String>,
     pub state: MessageState,
     pub parts: Vec<Part>,
     /// How many images or sounds came with it.
@@ -197,6 +204,15 @@ pub struct ToolCall {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<Box<ToolDescription>>,
     pub status: ToolStatus,
+    /// When the call was started, in milliseconds since the Unix epoch: the
+    /// time of its journal entry, else of its live frame, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<u64>,
+    /// How long the call took, once it finished and both times are known:
+    /// from the call's entry (written when the reply was filed) to its
+    /// result's, else between its two live frames.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
     /// The latest progress the running tool reported.
@@ -617,6 +633,10 @@ pub struct NestedThread {
 /// The snapshot of one conversation thread.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
+    /// The conversation the entries applied belong to; absent until one is
+    /// applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
     /// The thread shown.
     pub thread: String,
     /// The last journal entry applied.

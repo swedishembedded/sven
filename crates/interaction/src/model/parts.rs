@@ -44,6 +44,21 @@ pub(super) fn of_result<'a>(output: &'a Content, returned: Option<&'a Content>) 
     }
 }
 
+/// Marks `seq` as the first entry of `message`, with its journal id when the
+/// conversation is known.
+pub(super) fn first_entry(message: &mut Message, seq: u64, conversation: Option<&str>) {
+    if message.entry.is_none() {
+        message.entry = Some(seq);
+        message.entry_id = conversation.map(|c| format!("{c}#{seq}"));
+    }
+}
+
+/// The milliseconds from `start` to `end`; none unless both are known. A
+/// clock that ran backwards gives zero, never a negative time.
+pub(super) fn elapsed(start: Option<u64>, end: Option<u64>) -> Option<u64> {
+    start.zip(end).map(|(s, e)| e.saturating_sub(s))
+}
+
 pub(super) fn goal_view(goal: &Goal, by: Option<String>, met_by_person: bool) -> GoalView {
     let status = serde_json::to_value(goal.status)
         .ok()
@@ -168,6 +183,8 @@ pub(super) fn tool_part<'m>(
             arguments: String::new(),
             description: None,
             status: ToolStatus::Running,
+            started_ms: None,
+            duration_ms: None,
             output: None,
             progress: None,
             media: Vec::new(),

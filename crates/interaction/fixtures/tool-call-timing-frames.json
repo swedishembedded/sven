@@ -1,0 +1,32 @@
+{
+  "description": "IM-1: a call that only live frames show is timed by the time the host stamped on its start and its end; a frame without a time gives none.",
+  "source": "events",
+  "steps": [
+    { "sent": { "answer": null, "text": "run both" } },
+    {
+      "frames": [
+        {
+          "at_ms": 1000,
+          "event": { "ToolCallStarted": { "id": "c1", "name": "shell", "args": { "shell_command": "ls" } } }
+        },
+        {
+          "event": { "ToolCallStarted": { "id": "c2", "name": "shell", "args": { "shell_command": "pwd" } } }
+        },
+        {
+          "at_ms": 1450,
+          "event": { "ToolCallFinished": { "call_id": "c1", "tool_name": "shell", "output": "a", "is_error": false } }
+        },
+        {
+          "at_ms": 1500,
+          "event": { "ToolCallFinished": { "call_id": "c2", "tool_name": "shell", "output": "/", "is_error": false } }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "timing": [
+      ["c1", 1000, 450],
+      ["c2", null, null]
+    ]
+  }
+}
