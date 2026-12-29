@@ -227,6 +227,20 @@ pub struct StepView {
     /// The verdict the attempt ended with, once it gave one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<VerdictView>,
+    /// The journal entry that started the execution: orders executions
+    /// across runs and against other entries (a stale mark that was kept).
+    #[serde(default)]
+    pub seq: u64,
+    /// When it started, in milliseconds, when the record says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<u64>,
+    /// How long the attempt took, once it ended: what the record says, else
+    /// the time between its two entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    /// For a check's execution: whether the check passed, once it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passed: Option<bool>,
 }
 
 /// How a run stands: its lifecycle and, once ended, its conclusion
@@ -268,6 +282,11 @@ pub struct RunView {
     /// How many tasks the continuation carried over from `continues`.
     #[serde(default)]
     pub carried: usize,
+    /// When it started and ended, in milliseconds, when the record says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_ms: Option<u64>,
     /// Every step execution, in the order they started.
     pub steps: Vec<StepView>,
 }
@@ -343,6 +362,14 @@ pub struct ArtifactView {
     pub step: Option<String>,
 }
 
+/// The revision that last changed a step of the plan, and who made it
+/// (PAN-12 "by you", PAN-15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepChange {
+    pub by: ChangedBy,
+    pub revision: u64,
+}
+
 /// The plan the conversation holds, as the last accepted revision left it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanView {
@@ -363,6 +390,20 @@ pub struct PlanView {
     /// as YAML is made from (SAV-6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle: Option<String>,
+    /// The answer in which the revision was accepted: a revision of the
+    /// answer that is still being written is the model building the plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_id: Option<String>,
+    /// The saved loop or template the plan was written from or saved as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The digest of the source's revision the plan matched when it was
+    /// written from or saved as it (SAV-1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_digest: Option<String>,
+    /// Who last changed each step, by the step's name, and in which revision.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub step_changes: BTreeMap<String, StepChange>,
 }
 
 /// A value a field of the plan holds, and where it came from (FLD-13).
@@ -508,6 +549,15 @@ pub struct Snapshot {
     /// The value of each field that has one, by the field's name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fills: BTreeMap<String, FillView>,
+    /// The steps whose stale mark a person left (RER-2 "Leave it"), by the
+    /// step's name, with the entry that recorded it: the mark returns when a
+    /// step the step reads runs after that entry.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kept_stale: BTreeMap<String, u64>,
+    /// The surface is still reading the journal (the loop pane shows
+    /// "Loading the plan" instead of nothing).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loading: bool,
     pub attention: Vec<Attention>,
     pub artifacts: Vec<ArtifactView>,
     pub settings: Settings,

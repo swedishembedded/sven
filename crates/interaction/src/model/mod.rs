@@ -75,6 +75,9 @@ pub struct Model {
     turn: u64,
     /// The last entry, of any thread, that nested threads took note of.
     threads_seq: u64,
+    /// When the entry being applied was written, in milliseconds; none for
+    /// what is derived from live frames.
+    at_ms: Option<u64>,
 }
 
 impl Model {
@@ -93,6 +96,7 @@ impl Model {
             ended: HashSet::new(),
             turn: 0,
             threads_seq: 0,
+            at_ms: None,
         }
     }
 
@@ -115,8 +119,16 @@ impl Model {
                 continue;
             }
             self.snapshot.seq = entry.seq;
+            self.at_ms = Some(entry.at_ms);
             self.apply_body(entry.seq, entry.answer_id.as_deref(), &entry.body);
+            self.at_ms = None;
         }
+    }
+
+    /// The surface is still reading the journal (`true`) or has read it: the
+    /// loop pane says "Loading the plan" until then.
+    pub fn loading(&mut self, loading: bool) {
+        self.snapshot.loading = loading;
     }
 
     /// Applies live frames.
@@ -380,6 +392,8 @@ impl Model {
                         continues: None,
                         continued_by: None,
                         carried: 0,
+                        started_ms: self.at_ms,
+                        ended_ms: None,
                         steps: Vec::new(),
                     });
                 }
@@ -405,6 +419,7 @@ impl Model {
                 attempt,
                 ..
             } => {
+                let started_ms = self.at_ms;
                 if let Some(r) = self.run(run) {
                     let previous = r
                         .steps
@@ -425,6 +440,10 @@ impl Model {
                         reason: None,
                         goal: None,
                         verdict: None,
+                        seq,
+                        started_ms,
+                        duration_ms: None,
+                        passed: None,
                     });
                 }
             }
@@ -434,8 +453,10 @@ impl Model {
                 outcome,
                 item,
                 reason,
+                duration_ms,
                 ..
             } => {
+                let ended_ms = self.at_ms;
                 if let Some(r) = self.run(run) {
                     if let Some(s) = r.steps.iter_mut().rev().find(|s| {
                         &s.key.step == step
@@ -451,13 +472,18 @@ impl Model {
                             }
                         };
                         s.reason.clone_from(reason);
+                        s.duration_ms = duration_ms.or_else(|| {
+                            s.started_ms
+                                .zip(ended_ms)
+                                .map(|(from, to)| to.saturating_sub(from))
+                        });
                     }
                 }
             }
             Body::LoopRevisionAccepted { .. }
             | Body::LoopFilled { .. }
             | Body::LoopVerdict { .. } => {
-                self.apply_loop_entry(body);
+                self.apply_loop_entry(answer, body);
             }
             Body::RunProgress { run, event } => self.apply_progress(run, event),
             Body::RunEnded {
@@ -468,8 +494,12 @@ impl Model {
             } => {
                 let paused =
                     *conclusion == RunConclusion::Stopped && reason.as_deref() == Some("paused");
+                let ended_ms = self.at_ms;
                 if let Some(r) = self.run(run) {
                     r.reason.clone_from(reason);
+                    if !paused {
+                        r.ended_ms = ended_ms;
+                    }
                     if paused {
                         r.lifecycle = Lifecycle::Paused;
                     } else {
@@ -534,11 +564,22 @@ impl Model {
             Body::CommandAccepted {
                 request_id,
                 command,
+                result,
                 ..
             } => {
                 if command == "loop.close" {
                     self.snapshot.plan = None;
                     self.snapshot.fills.clear();
+                    self.snapshot.kept_stale.clear();
+                }
+                if command == "loop.keep_stale" {
+                    if let Some(step) = result
+                        .as_ref()
+                        .and_then(|r| r.get("kept_stale"))
+                        .and_then(serde_json::Value::as_str)
+                    {
+                        self.snapshot.kept_stale.insert(step.to_string(), seq);
+                    }
                 }
                 self.command(request_id, command, CommandStatus::Accepted, None);
             }
@@ -637,6 +678,23 @@ impl Model {
                 let view = goal_view(goal, by.clone(), met_by_person);
                 if let Some(s) = self.latest_step(run, step) {
                     s.goal = (change != "cleared").then_some(view);
+                }
+            }
+            HarnessEvent::GateEvaluated { step, passed, .. } => {
+                if let Some(s) = self.latest_step(run, step) {
+                    s.passed = Some(*passed);
+                }
+            }
+            HarnessEvent::Verified { ok, .. } => {
+                // The event does not name its step: it is the latest check
+                // step of the run whose verdict is not known yet.
+                if let Some(s) = self.run(run).and_then(|r| {
+                    r.steps
+                        .iter_mut()
+                        .rev()
+                        .find(|s| s.passed.is_none() && crate::pane::is_check_step(&s.key.step))
+                }) {
+                    s.passed = Some(*ok);
                 }
             }
             _ => {}

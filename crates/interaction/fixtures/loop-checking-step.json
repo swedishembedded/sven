@@ -1,0 +1,141 @@
+{
+  "description": "SL-SPEC-014 8.3, PAN-12: a step the machine asked the model to confirm is Checking; a completed message step with no checks is 'not checked'; a completed command step is not.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 1,
+            "digest": "d1",
+            "by": "person",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Plan",
+              "steps": [
+                {
+                  "name": "note",
+                  "title": "Write notes",
+                  "kind": "message",
+                  "line": "Write the notes."
+                },
+                {
+                  "name": "build",
+                  "title": "Build it",
+                  "kind": "message",
+                  "line": "Build it.",
+                  "prompt": "Build it.\nCarefully.",
+                  "done": "It builds.",
+                  "checks": [
+                    "compiles",
+                    "tests"
+                  ]
+                },
+                {
+                  "name": "ship",
+                  "title": "Ship it",
+                  "kind": "command",
+                  "line": "make ship",
+                  "prompt": "make ship"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "d1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "note__work",
+            "primitive": "agent",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "note__work",
+            "outcome": "completed",
+            "duration_ms": 2000
+          }
+        },
+        {
+          "seq": 5,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "build__work",
+            "primitive": "agent",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 6,
+          "body": {
+            "kind": "message",
+            "role": "host",
+            "content": {
+              "form": "inline",
+              "text": "go on"
+            },
+            "origin": {
+              "kind": "loop",
+              "run": "r1",
+              "step": "build",
+              "attempt": 1,
+              "turn": 2,
+              "prompt": "confirm"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "pane": {
+      "state": "running",
+      "rows": [
+        [
+          1,
+          "note",
+          "completed",
+          false
+        ],
+        [
+          2,
+          "build",
+          "checking",
+          false
+        ],
+        [
+          3,
+          "ship",
+          "pending",
+          false
+        ]
+      ],
+      "not_checked": {
+        "note": true,
+        "build": false,
+        "ship": false
+      }
+    }
+  }
+}

@@ -163,7 +163,8 @@ fn label(v: impl serde::Serialize) -> String {
 /// The loop pane as the facts a fixture pins, the same in every runner:
 /// state, caption, main control, rows (number, name, state, stale), the
 /// fields (name, filled or waiting, source or who), each for-each's counts
-/// and listed items, and each row's actions.
+/// and listed items, and each row's actions; also the header's flags, the
+/// menu, and per row the attempts, checks, author, time, prompt and done text.
 fn pane_facts(pane: &sven_interaction::LoopPane) -> serde_json::Value {
     use serde_json::json;
     let fields: Vec<_> = pane
@@ -215,7 +216,54 @@ fn pane_facts(pane: &sven_interaction::LoopPane) -> serde_json::Value {
             (r.name.clone(), json!(list))
         })
         .collect();
+    let by_row = |fact: &dyn Fn(&sven_interaction::PaneRow) -> serde_json::Value| {
+        pane.rows
+            .iter()
+            .map(|r| (r.name.clone(), fact(r)))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    let attempts = by_row(&|r| {
+        json!(r
+            .attempts
+            .iter()
+            .map(|a| json!([a.attempt, label(a.outcome), a.duration_ms, a.thread]))
+            .collect::<Vec<_>>())
+    });
+    let checks = by_row(&|r| {
+        json!(r
+            .checks
+            .iter()
+            .map(|c| json!([c.name, label(c.verdict)]))
+            .collect::<Vec<_>>())
+    });
+    let changed_by = by_row(&|r| json!(r.changed_by.map(label)));
+    let changed_in = by_row(&|r| json!(r.changed_in));
+    let time = by_row(&|r| json!(r.duration_ms));
+    let prompt = by_row(&|r| json!(r.prompt));
+    let done = by_row(&|r| json!(r.done));
+    let not_checked = by_row(&|r| json!(r.not_checked));
+    let menu: Vec<_> = pane
+        .menu
+        .iter()
+        .map(|m| json!([label(m.action), m.available]))
+        .collect();
     json!({
+        "header": {
+            "building": pane.header.building,
+            "loading": pane.header.loading,
+            "revision": pane.revision,
+            "source": pane.source,
+            "differs": pane.differs_from_source,
+        },
+        "menu": menu,
+        "attempts": attempts,
+        "checks": checks,
+        "changed_by": changed_by,
+        "changed_in": changed_in,
+        "time": time,
+        "prompt": prompt,
+        "done": done,
+        "not_checked": not_checked,
         "state": label(pane.header.state),
         "caption": pane.header.caption,
         "main": [label(pane.header.main.action), pane.header.main.label, pane.header.main.available],

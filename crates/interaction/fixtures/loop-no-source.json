@@ -1,0 +1,66 @@
+{
+  "description": "SL-SPEC-014 SAV-1: a plan with no saved source offers 'save as loop' and no 'save as a new loop'.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 1,
+            "digest": "d1",
+            "by": "person",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Plan",
+              "steps": [
+                {
+                  "name": "one",
+                  "title": "Find files",
+                  "kind": "message",
+                  "line": "List the files."
+                },
+                {
+                  "name": "two",
+                  "title": "Change them",
+                  "kind": "message",
+                  "line": "Change each file."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "pane": {
+      "header": {
+        "source": null,
+        "differs": false
+      },
+      "menu": [
+        [
+          "save",
+          true
+        ],
+        [
+          "save_new",
+          false
+        ],
+        [
+          "cancel",
+          false
+        ],
+        [
+          "close",
+          true
+        ]
+      ]
+    }
+  }
+}

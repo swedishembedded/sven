@@ -107,8 +107,10 @@ pub enum Action {
     Fill,
     /// Remove the loop from the conversation.
     Close,
-    /// Save the plan as a loop.
+    /// Save the plan as a loop, or update the saved loop it came from.
     Save,
+    /// Save the plan as a new loop although it came from a saved one.
+    SaveNew,
     Cancel,
     Fork,
     Open,

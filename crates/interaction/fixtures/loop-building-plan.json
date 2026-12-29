@@ -1,0 +1,84 @@
+{
+  "description": "SL-SPEC-014 17.2, O-09: a revision the model files in the answer that is still being written shows 'sven is writing the plan' with play enabled; each step is by sven.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "answer": "a1",
+          "body": {
+            "kind": "message",
+            "role": "user",
+            "content": {
+              "form": "inline",
+              "text": "Plan it"
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 1,
+            "digest": "d1",
+            "by": "model_in_person_turn",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Plan",
+              "steps": [
+                {
+                  "name": "one",
+                  "title": "Find files",
+                  "kind": "message",
+                  "line": "List the files."
+                },
+                {
+                  "name": "two",
+                  "title": "Change them",
+                  "kind": "message",
+                  "line": "Change each file."
+                }
+              ]
+            }
+          },
+          "answer": "a1"
+        }
+      ]
+    },
+    {
+      "frames": [
+        {
+          "event": {
+            "TextDelta": "Writing"
+          },
+          "answer_id": "a1",
+          "part": 0,
+          "offset": 0
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "pane": {
+      "state": "ready",
+      "caption": "sven is writing the plan",
+      "main": [
+        "start",
+        "Play",
+        true
+      ],
+      "header": {
+        "building": true,
+        "loading": false
+      },
+      "changed_by": {
+        "one": "model_in_person_turn",
+        "two": "model_in_person_turn"
+      }
+    }
+  }
+}

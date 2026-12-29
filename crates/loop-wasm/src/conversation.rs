@@ -167,6 +167,12 @@ impl Conversation {
         sven_interaction::loop_yaml(self.0.snapshot()).map_err(|e| JsError::new(&e))
     }
 
+    /// The client is still reading the conversation's journal (`true`) or has
+    /// read it: the loop pane says "Loading the plan" until then.
+    pub fn loading(&mut self, loading: bool) {
+        self.0.loading(loading);
+    }
+
     /// The person marked `path` reviewed in this client.
     pub fn reviewed(&mut self, path: &str) {
         self.0.reviewed(path);

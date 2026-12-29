@@ -44,6 +44,7 @@ fn revision(seq: u64, text: Option<Content>) -> Entry {
             bundle: text,
             outline: None,
             source: None,
+            source_digest: None,
         },
     )
 }

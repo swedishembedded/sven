@@ -1,0 +1,103 @@
+{
+  "description": "SL-SPEC-014 SAV-1: a plan opened from a saved loop and then edited differs from its source: the menu offers update and save as a new loop; a plan with no source offers save as loop only.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 1,
+            "digest": "d1",
+            "by": "person",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Plan",
+              "steps": [
+                {
+                  "name": "one",
+                  "title": "Find files",
+                  "kind": "message",
+                  "line": "List the files."
+                },
+                {
+                  "name": "two",
+                  "title": "Change them",
+                  "kind": "message",
+                  "line": "Change each file."
+                }
+              ]
+            },
+            "source": "refactor",
+            "source_digest": "d1"
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 2,
+            "digest": "d2",
+            "by": "person",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Plan",
+              "steps": [
+                {
+                  "name": "one",
+                  "title": "Find files",
+                  "kind": "message",
+                  "line": "List the files."
+                },
+                {
+                  "name": "two",
+                  "title": "Change them",
+                  "kind": "message",
+                  "line": "Change each file, carefully.",
+                  "prompt": "Change each file, carefully.\nKeep the tests green."
+                }
+              ]
+            },
+            "source": "refactor",
+            "source_digest": "d1",
+            "previous_digest": "d1"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "pane": {
+      "header": {
+        "source": "refactor",
+        "differs": true,
+        "revision": 2
+      },
+      "menu": [
+        [
+          "save",
+          true
+        ],
+        [
+          "save_new",
+          true
+        ],
+        [
+          "cancel",
+          false
+        ],
+        [
+          "close",
+          true
+        ]
+      ]
+    }
+  }
+}

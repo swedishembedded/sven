@@ -119,6 +119,19 @@ fn step(
             .unwrap_or("")
             .to_string(),
     };
+    let prompt = match kind {
+        StepKind::Command => match definition.get("command") {
+            Some(Value::Array(argv)) => argv
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" "),
+            Some(Value::String(script)) => script.clone(),
+            _ => String::new(),
+        },
+        StepKind::ForEach | StepKind::Unknown => String::new(),
+        StepKind::Message => text("task").unwrap_or_default().to_string(),
+    };
     let mut reads_fields: Vec<String> = granted(&definition, &["read"]);
     let mut sets_fields: Vec<String> = granted(&definition, &["write", "required"]);
     // The list a for-each runs over is read when it begins.
@@ -152,6 +165,8 @@ fn step(
         title: text("description").unwrap_or(&node.id).to_string(),
         kind,
         line,
+        prompt,
+        done: text("done").unwrap_or_default().to_string(),
         protected: false,
         context,
         checks: node

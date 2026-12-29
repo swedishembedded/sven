@@ -1,0 +1,240 @@
+{
+  "description": "SL-SPEC-014 8.3, PAN-12: a step whose check failed and whose model was asked to repair it is Repairing; the row lists its checks with their verdicts, its attempts, the time it took, the whole prompt and the done text.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 1,
+            "digest": "d1",
+            "by": "person",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Plan",
+              "steps": [
+                {
+                  "name": "build",
+                  "title": "Build it",
+                  "kind": "message",
+                  "line": "Build it.",
+                  "prompt": "Build it.\nCarefully.",
+                  "done": "It builds.",
+                  "checks": [
+                    "compiles",
+                    "tests"
+                  ]
+                },
+                {
+                  "name": "ship",
+                  "title": "Ship it",
+                  "kind": "command",
+                  "line": "make ship",
+                  "prompt": "make ship"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "run_started",
+            "run": "r1",
+            "plan_digest": "d1",
+            "input_digest": "i1"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "build__work",
+            "primitive": "agent",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 4,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "build__work",
+            "outcome": "completed",
+            "duration_ms": 4000
+          }
+        },
+        {
+          "seq": 5,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "build__v0_command_a1",
+            "primitive": "gate",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 6,
+          "body": {
+            "kind": "run_progress",
+            "run": "r1",
+            "event": {
+              "event": "gate_evaluated",
+              "step": "build__v0_command_a1",
+              "passed": true,
+              "kind": "passed",
+              "exit_code": 0
+            }
+          }
+        },
+        {
+          "seq": 7,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "build__v0_command_a1",
+            "outcome": "completed",
+            "duration_ms": 1000
+          }
+        },
+        {
+          "seq": 8,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "build__v1_command_a1",
+            "primitive": "gate",
+            "attempt": 1
+          }
+        },
+        {
+          "seq": 9,
+          "body": {
+            "kind": "run_progress",
+            "run": "r1",
+            "event": {
+              "event": "gate_evaluated",
+              "step": "build__v1_command_a1",
+              "passed": false,
+              "kind": "failed",
+              "exit_code": 1
+            }
+          }
+        },
+        {
+          "seq": 10,
+          "body": {
+            "kind": "attempt_ended",
+            "run": "r1",
+            "step": "build__v1_command_a1",
+            "outcome": "completed",
+            "duration_ms": 500
+          }
+        },
+        {
+          "seq": 11,
+          "body": {
+            "kind": "message",
+            "role": "host",
+            "content": {
+              "form": "inline",
+              "text": "go on"
+            },
+            "origin": {
+              "kind": "loop",
+              "run": "r1",
+              "step": "build",
+              "attempt": 1,
+              "turn": 2,
+              "prompt": "repair"
+            }
+          }
+        },
+        {
+          "seq": 12,
+          "body": {
+            "kind": "step_started",
+            "run": "r1",
+            "step": "build__work",
+            "primitive": "agent",
+            "attempt": 2
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "pane": {
+      "state": "running",
+      "caption": "Build it",
+      "rows": [
+        [
+          1,
+          "build",
+          "repairing",
+          false
+        ],
+        [
+          2,
+          "ship",
+          "pending",
+          false
+        ]
+      ],
+      "attempts": {
+        "build": [
+          [
+            1,
+            "completed",
+            4000,
+            null
+          ],
+          [
+            2,
+            "running",
+            null,
+            null
+          ]
+        ],
+        "ship": []
+      },
+      "checks": {
+        "build": [
+          [
+            "compiles",
+            "passed"
+          ],
+          [
+            "tests",
+            "failed"
+          ]
+        ],
+        "ship": []
+      },
+      "time": {
+        "build": 5500,
+        "ship": null
+      },
+      "prompt": {
+        "build": "Build it.\nCarefully.",
+        "ship": "make ship"
+      },
+      "done": {
+        "build": "It builds.",
+        "ship": ""
+      },
+      "actions": {
+        "build": [
+          "steer"
+        ]
+      }
+    }
+  }
+}

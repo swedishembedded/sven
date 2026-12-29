@@ -18,7 +18,9 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use sven_vocab::loop_plan::{OutlineField, OutlineStep, StepKind, ValueSource};
+use sven_vocab::loop_plan::{
+    ChangedBy, MessageOrigin, OutlineField, OutlineStep, PromptKind, StepKind, ValueSource,
+};
 
 use crate::actions::{Action, Availability, Capabilities};
 use crate::snapshot::{
@@ -51,10 +53,50 @@ pub enum RowState {
     /// A field the step reads has no value yet.
     WaitingForValues,
     Running,
+    /// Its checks run, or the machine asked the model to confirm (8.3).
+    Checking,
+    /// A check failed and the model is fixing what it reported (8.3).
+    Repairing,
     Blocked,
     Completed,
     Failed,
     Skipped,
+}
+
+/// What a check of a step says (PAN-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckVerdict {
+    /// It did not run yet.
+    Pending,
+    Running,
+    Passed,
+    Failed,
+}
+
+/// A check of a step with its last verdict.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckRow {
+    pub name: String,
+    pub verdict: CheckVerdict,
+}
+
+/// One attempt of a step: what became of it, and where to open it (PAN-12).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttemptRow {
+    /// From 1.
+    pub attempt: u64,
+    pub outcome: StepStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<VerdictView>,
+    /// The nested thread of the attempt, for a step with a context of its
+    /// own: open it with [`crate::Model::new`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
 }
 
 /// A button: the action, its label, and whether it works now and why not.
@@ -95,6 +137,12 @@ pub struct PaneRow {
     pub kind: StepKind,
     /// The grey line under the title.
     pub line: String,
+    /// The whole prompt or command (PAN-12).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub prompt: String,
+    /// The `done` text (PAN-12).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub done: String,
     pub state: RowState,
     /// The latest attempt, from 1; 0 before the first.
     pub attempt: u64,
@@ -104,6 +152,27 @@ pub struct PaneRow {
     /// The step's own verdict, once it gave one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<VerdictView>,
+    /// A Completed step that nothing checked: no check passed and no command
+    /// decided it ("done, not checked").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_checked: bool,
+    /// The step's checks, each with its last verdict.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckRow>,
+    /// Every attempt, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attempts: Vec<AttemptRow>,
+    /// The time the step took, all attempts and checks together; for a
+    /// for-each, all its items' steps together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    /// Who last changed the step and in which revision of the plan: "by you"
+    /// for a person, "by sven" for the model. A surface highlights a row
+    /// whose `changed_in` is the pane's `revision` (PAN-15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_by: Option<ChangedBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_in: Option<u64>,
     /// For a for-each: the steps of its body, once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub body: Vec<PaneRow>,
@@ -156,12 +225,34 @@ pub struct PaneHeader {
     pub current: Option<usize>,
     pub caption: String,
     pub main: Control,
+    /// The model is writing the plan in the turn in flight (the revisions
+    /// arrive while it works, O-09).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub building: bool,
+    /// The journal is still being read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loading: bool,
+    /// How long the latest run took, from its start to its end or now-known
+    /// last entry; none when the record has no times.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
 }
 
 /// The loop pane.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoopPane {
     pub header: PaneHeader,
+    /// The revision of the plan the pane shows.
+    pub revision: u64,
+    /// Who made it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<ChangedBy>,
+    /// The saved loop the plan was written from or saved as: "Update <name>".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The plan has a source and is not the revision of it (SAV-1, computed).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub differs_from_source: bool,
     pub rows: Vec<PaneRow>,
     pub fields: Vec<PaneField>,
     /// The header's menu: save, close, stop the run.
@@ -188,7 +279,9 @@ fn availability(action: Action, ok: bool, reason: &str) -> Availability {
 /// The pane for the conversation's loop; none when it has no plan.
 #[must_use]
 pub fn loop_pane(snapshot: &Snapshot, caps: Capabilities) -> Option<LoopPane> {
-    let plan = snapshot.plan.as_ref()?;
+    let Some(plan) = snapshot.plan.as_ref() else {
+        return snapshot.loading.then(loading_pane);
+    };
     let outline = plan.outline.clone().unwrap_or_default();
     let name = if outline.name.is_empty() {
         plan.loop_id.clone()
@@ -231,8 +324,12 @@ pub fn loop_pane(snapshot: &Snapshot, caps: Capabilities) -> Option<LoopPane> {
         LoopState::Completed => Some(steps),
         _ => blocked_at
             .or_else(|| {
-                rows.iter()
-                    .position(|r| matches!(r.state, RowState::Running))
+                rows.iter().position(|r| {
+                    matches!(
+                        r.state,
+                        RowState::Running | RowState::Checking | RowState::Repairing
+                    )
+                })
             })
             .or_else(|| {
                 rows.iter()
@@ -246,7 +343,13 @@ pub fn loop_pane(snapshot: &Snapshot, caps: Capabilities) -> Option<LoopPane> {
         .filter(|f| f.required && matches!(f.state, FieldState::Waiting { .. }))
         .count();
     let at = current.unwrap_or(steps);
+    let building = state == LoopState::Ready && is_building(snapshot, plan);
+    let elapsed_ms = run.and_then(|r| r.started_ms.zip(r.ended_ms)).map(|(from, to)| to.saturating_sub(from));
     let (caption, main) = match state {
+        LoopState::Ready if building => (
+            "sven is writing the plan".to_string(),
+            control(Action::Start, "Play", steps > 0, "The plan has no steps"),
+        ),
         LoopState::Ready => (
             format!(
                 "{steps} {} · {values_to_find} {} to find",
@@ -276,7 +379,14 @@ pub fn loop_pane(snapshot: &Snapshot, caps: Capabilities) -> Option<LoopPane> {
             ),
         ),
         LoopState::Completed => (
-            format!("Done · {steps} {}", plural(steps, "step", "steps")),
+            match elapsed_ms.filter(|ms| *ms >= 1000) {
+                Some(ms) => format!(
+                    "Done · {steps} {} · {}",
+                    plural(steps, "step", "steps"),
+                    duration_words(ms)
+                ),
+                None => format!("Done · {steps} {}", plural(steps, "step", "steps")),
+            },
             control(Action::Start, "Run again", true, ""),
         ),
         LoopState::Cancelled => (
@@ -288,8 +398,21 @@ pub fn loop_pane(snapshot: &Snapshot, caps: Capabilities) -> Option<LoopPane> {
         state,
         LoopState::Ready | LoopState::Completed | LoopState::Cancelled
     );
+    let differs_from_source =
+        plan.source.is_some() && plan.source_digest.as_deref() != Some(plan.digest.as_str());
+    // SAV-1: "Save as loop" without a source; "Update" and "Save as a new
+    // loop" when the plan has one and differs from it.
     let mut menu = vec![
-        availability(Action::Save, true, ""),
+        availability(
+            Action::Save,
+            plan.source.is_none() || differs_from_source,
+            "The plan is the saved loop",
+        ),
+        availability(
+            Action::SaveNew,
+            plan.source.is_some() && differs_from_source,
+            "The plan has no saved loop to differ from",
+        ),
         availability(Action::Cancel, !ended, "No run is active"),
         availability(Action::Close, ended, "A run has not ended"),
     ];
@@ -317,11 +440,94 @@ pub fn loop_pane(snapshot: &Snapshot, caps: Capabilities) -> Option<LoopPane> {
             current,
             caption,
             main,
+            building,
+            loading: snapshot.loading,
+            elapsed_ms,
         },
+        revision: plan.revision,
+        by: plan.by,
+        source: plan.source.clone(),
+        differs_from_source,
         rows,
         fields,
         menu,
     })
+}
+
+/// The pane of a conversation whose journal is still being read: a surface
+/// that knows the conversation holds a loop sets [`Snapshot::loading`].
+fn loading_pane() -> LoopPane {
+    LoopPane {
+        header: PaneHeader {
+            name: String::new(),
+            state: LoopState::Ready,
+            steps: 0,
+            current: None,
+            caption: "Loading the plan".to_string(),
+            main: control(Action::Start, "Play", false, "Loading the plan"),
+            building: false,
+            loading: true,
+            elapsed_ms: None,
+        },
+        revision: 0,
+        by: None,
+        source: None,
+        differs_from_source: false,
+        rows: Vec::new(),
+        fields: Vec::new(),
+        menu: Vec::new(),
+    }
+}
+
+/// Whether the model is writing the plan in the answer in flight: the
+/// revision came from the model, in the answer that is still being written.
+fn is_building(snapshot: &Snapshot, plan: &crate::snapshot::PlanView) -> bool {
+    snapshot.activity.working
+        && matches!(
+            plan.by,
+            Some(ChangedBy::ModelInPersonTurn | ChangedBy::ModelInLoopTurn)
+        )
+        && plan.answer_id == snapshot.activity.answer_id
+}
+
+/// A time in words, from whole seconds up: "45 s", "14 min", "2 h 5 min".
+fn duration_words(ms: u64) -> String {
+    let seconds = ms / 1000;
+    match seconds {
+        0..=59 => format!("{seconds} s"),
+        60..=3599 => format!("{} min", seconds / 60),
+        _ => match (seconds / 3600, seconds % 3600 / 60) {
+            (h, 0) => format!("{h} h"),
+            (h, m) => format!("{h} h {m} min"),
+        },
+    }
+}
+
+/// Whether a journal step is a check of a task: the engine names the steps
+/// of a check `<task>__v<index>_<kind>_a<attempt>`.
+#[must_use]
+pub(crate) fn is_check_step(step: &str) -> bool {
+    check_index(step).is_some()
+}
+
+/// The index of the check a journal step belongs to.
+fn check_index(step: &str) -> Option<usize> {
+    let part = step.split_once("__")?.1;
+    let digits = part.strip_prefix('v')?;
+    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+    if end == 0 || !digits[end..].starts_with('_') {
+        return None;
+    }
+    digits[..end].parse().ok()
+}
+
+/// Whether a journal step is the work of a task: the task's own step or its
+/// `work` part, not a check, a skip or a rollback.
+fn is_work_step(step: &str, task: &str) -> bool {
+    step == task
+        || step
+            .strip_prefix(task)
+            .is_some_and(|rest| rest == "__work")
 }
 
 fn plural<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
@@ -442,6 +648,21 @@ impl<'a> Ctx<'a> {
             .max()
     }
 
+    /// The journal entry at which the step, or for a for-each its body, last
+    /// started.
+    fn last_start_of(&self, name: &str) -> Option<u64> {
+        let names: Vec<&str> = match self.outline_steps.iter().find(|s| s.name == name) {
+            Some(s) if s.kind == StepKind::ForEach => {
+                s.body.iter().map(|b| b.name.as_str()).collect()
+            }
+            _ => vec![name],
+        };
+        names
+            .into_iter()
+            .flat_map(|n| self.executions(n).map(|(_, s)| s.seq))
+            .max()
+    }
+
     /// The steps that are Completed and stale (RER-2): a step they read from
     /// ran again since they completed, or is itself stale. Only a mark; the
     /// machine does not run them by itself.
@@ -481,9 +702,15 @@ impl<'a> Ctx<'a> {
                 let Some(own) = self.last_run_of(&step.name) else {
                     continue;
                 };
+                // A mark the person left stays away until a step this one
+                // reads ran after that (RER-2 "Leave it").
+                let kept = self.snapshot.kept_stale.get(&step.name).copied();
                 let older = depends_on(step).into_iter().any(|dep| {
-                    self.last_run_of(dep).is_some_and(|at| at > own)
-                        || stale.iter().any(|s| s == dep)
+                    let reran = self.last_run_of(dep).is_some_and(|at| at > own)
+                        && kept.map_or(true, |kept| {
+                            self.last_start_of(dep).is_some_and(|seq| seq > kept)
+                        });
+                    reran || stale.iter().any(|s| s == dep)
                 });
                 if older {
                     stale.push(step.name.clone());
@@ -502,6 +729,9 @@ impl<'a> Ctx<'a> {
             .collect();
         let views: Vec<&StepView> = own.iter().map(|(_, s)| *s).collect();
         let mut state = self.state_of(&views, step);
+        if state == RowState::Running {
+            state = self.phase(&step.name, &views);
+        }
         let body: Vec<PaneRow> = step
             .body
             .iter()
@@ -528,22 +758,135 @@ impl<'a> Ctx<'a> {
         };
         let latest = own.last().map(|(_, s)| *s);
         let stale = state == RowState::Completed && marked_stale;
+        let checks = self.checks(step, &views);
+        let change = self
+            .snapshot
+            .plan
+            .as_ref()
+            .and_then(|p| p.step_changes.get(&step.name));
         PaneRow {
             number,
             name: step.name.clone(),
             title: step.title.clone(),
             kind: step.kind,
             line: step.line.clone(),
+            prompt: step.prompt.clone(),
+            done: step.done.clone(),
             attempt: own.iter().map(|(_, s)| s.key.attempt).max().unwrap_or(0),
             stale,
             protected: step.protected,
             verdict: latest.and_then(|s| s.verdict.clone()),
+            not_checked: state == RowState::Completed
+                && step.kind != StepKind::Command
+                && step.checks.is_empty(),
+            attempts: self.attempts(&step.name, &own),
+            duration_ms: self.time_of(step),
+            changed_by: change.map(|c| c.by),
+            changed_in: change.map(|c| c.revision),
+            checks,
             actions: row_actions(state, stale),
             state,
             body,
             items,
             counts,
         }
+    }
+
+    /// The state of a step that runs now (8.3): Checking while its checks
+    /// run or the model was asked to confirm, Repairing while the model fixes
+    /// what a check found, else Running.
+    fn phase(&self, task: &str, views: &[&StepView]) -> RowState {
+        if views
+            .last()
+            .is_some_and(|s| s.status == StepStatus::Running && is_check_step(&s.key.step))
+        {
+            return RowState::Checking;
+        }
+        let run = self.run.map(|r| r.run.as_str());
+        let prompt = self.snapshot.messages.iter().rev().find_map(|m| match &m.origin {
+            Some(MessageOrigin::Loop {
+                run: from,
+                step,
+                prompt,
+                ..
+            }) if Some(from.as_str()) == run && step == task => Some(*prompt),
+            _ => None,
+        });
+        match prompt {
+            Some(PromptKind::Confirm) => RowState::Checking,
+            Some(PromptKind::Repair) => RowState::Repairing,
+            _ => RowState::Running,
+        }
+    }
+
+    /// The checks of a step with the verdict of the latest execution of
+    /// each: the engine numbers them in the order the step lists them.
+    fn checks(&self, step: &OutlineStep, views: &[&StepView]) -> Vec<CheckRow> {
+        step.checks
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let latest = views
+                    .iter()
+                    .rev()
+                    .find(|s| check_index(&s.key.step) == Some(i));
+                let verdict = match latest {
+                    None => CheckVerdict::Pending,
+                    Some(s) => match (s.passed, s.status) {
+                        (Some(true), _) => CheckVerdict::Passed,
+                        (Some(false), _) => CheckVerdict::Failed,
+                        (None, StepStatus::Running) => CheckVerdict::Running,
+                        (None, StepStatus::Failed) => CheckVerdict::Failed,
+                        (None, _) => CheckVerdict::Pending,
+                    },
+                };
+                CheckRow {
+                    name: name.clone(),
+                    verdict,
+                }
+            })
+            .collect()
+    }
+
+    /// Every attempt of a step's own work, oldest first.
+    fn attempts(&self, task: &str, own: &[(usize, &StepView)]) -> Vec<AttemptRow> {
+        own.iter()
+            .map(|(_, s)| *s)
+            .filter(|s| is_work_step(&s.key.step, task))
+            .map(|s| AttemptRow {
+                attempt: s.key.attempt,
+                outcome: s.status,
+                duration_ms: s.duration_ms,
+                reason: s.reason.clone(),
+                verdict: s.verdict.clone(),
+                thread: self
+                    .snapshot
+                    .threads
+                    .iter()
+                    .find(|t| {
+                        t.run.as_deref() == Some(s.key.run.as_str())
+                            && t.item == s.key.item
+                            && t.attempt == Some(s.key.attempt)
+                            && t.step.as_deref().is_some_and(|n| self.task_of(n) == task)
+                    })
+                    .map(|t| t.thread.clone()),
+            })
+            .collect()
+    }
+
+    /// The time a step took: every execution of it, and for a for-each of
+    /// its body's steps, added up. None when the record has no times.
+    fn time_of(&self, step: &OutlineStep) -> Option<u64> {
+        let names: Vec<&str> = if step.kind == StepKind::ForEach {
+            step.body.iter().map(|b| b.name.as_str()).collect()
+        } else {
+            vec![step.name.as_str()]
+        };
+        names
+            .into_iter()
+            .flat_map(|n| self.executions(n))
+            .filter_map(|(_, s)| s.duration_ms)
+            .reduce(|a, b| a + b)
     }
 
     /// A row of a for-each's body, once: the shape of an item, in the state
@@ -557,10 +900,28 @@ impl<'a> Ctx<'a> {
             title: step.title.clone(),
             kind: step.kind,
             line: step.line.clone(),
+            prompt: step.prompt.clone(),
+            done: step.done.clone(),
             attempt: views.iter().map(|s| s.key.attempt).max().unwrap_or(0),
             stale: false,
             protected: step.protected,
             verdict: None,
+            not_checked: false,
+            checks: Vec::new(),
+            attempts: Vec::new(),
+            duration_ms: None,
+            changed_by: self
+                .snapshot
+                .plan
+                .as_ref()
+                .and_then(|p| p.step_changes.get(&step.name))
+                .map(|c| c.by),
+            changed_in: self
+                .snapshot
+                .plan
+                .as_ref()
+                .and_then(|p| p.step_changes.get(&step.name))
+                .map(|c| c.revision),
             body: Vec::new(),
             items: Vec::new(),
             counts: None,
@@ -702,7 +1063,7 @@ fn row_actions(state: RowState, stale: bool) -> Vec<Availability> {
     let yes = |a| availability(a, true, "");
     match state {
         RowState::Pending | RowState::WaitingForValues => vec![yes(Action::ChangePlan)],
-        RowState::Running => vec![yes(Action::Steer)],
+        RowState::Running | RowState::Checking | RowState::Repairing => vec![yes(Action::Steer)],
         RowState::Blocked => vec![
             yes(Action::Retry),
             yes(Action::ResolveDone),

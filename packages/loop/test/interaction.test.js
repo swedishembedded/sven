@@ -81,6 +81,7 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
     if (want.pane) {
       const pane = model.loopPane(fixture.capabilities);
       assert.ok(pane, "the conversation has a plan but no pane");
+      const byRow = (fact) => Object.fromEntries(pane.rows.map((r) => [r.name, fact(r)]));
       const facts = {
         state: pane.header.state,
         caption: pane.header.caption,
@@ -90,6 +91,22 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
         counts: Object.fromEntries(pane.rows.filter((r) => r.counts).map((r) => [r.name, [r.counts.total, r.counts.done, r.counts.running, r.counts.blocked, r.counts.failed]])),
         items: Object.fromEntries(pane.rows.filter((r) => r.items?.length).map((r) => [r.name, r.items.map((i) => [i.id, i.state])])),
         actions: Object.fromEntries(pane.rows.map((r) => [r.name, r.actions.filter((a) => a.available).map((a) => a.action)])),
+        header: {
+          building: !!pane.header.building,
+          loading: !!pane.header.loading,
+          revision: pane.revision,
+          source: pane.source ?? null,
+          differs: !!pane.differs_from_source,
+        },
+        menu: pane.menu.map((m) => [m.action, m.available]),
+        attempts: byRow((r) => (r.attempts ?? []).map((a) => [a.attempt, a.outcome, a.duration_ms ?? null, a.thread ?? null])),
+        checks: byRow((r) => (r.checks ?? []).map((c) => [c.name, c.verdict])),
+        changed_by: byRow((r) => r.changed_by ?? null),
+        changed_in: byRow((r) => r.changed_in ?? null),
+        time: byRow((r) => r.duration_ms ?? null),
+        prompt: byRow((r) => r.prompt ?? ""),
+        done: byRow((r) => r.done ?? ""),
+        not_checked: byRow((r) => !!r.not_checked),
       };
       for (const [key, value] of Object.entries(want.pane)) {
         // A map (counts, items, actions) pins only the rows it names.

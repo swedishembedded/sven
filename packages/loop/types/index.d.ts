@@ -197,7 +197,7 @@ export interface Capabilities {
 export type Action =
   | "discuss" | "steer" | "change_goal" | "clear_goal" | "mark_goal_met" | "change_plan" | "pause" | "resume"
   | "approve" | "reject" | "block" | "answer" | "resolve_done" | "resolve_redo" | "resolve_skip" | "retry"
-  | "start" | "rerun" | "keep_stale" | "fill" | "close" | "save" | "cancel" | "fork" | "open";
+  | "start" | "rerun" | "keep_stale" | "fill" | "close" | "save" | "save_new" | "cancel" | "fork" | "open";
 
 export interface Availability {
   action: Action;
@@ -254,7 +254,21 @@ export interface ChangedFile {
 }
 
 export type LoopState = "ready" | "running" | "paused" | "blocked" | "completed" | "cancelled";
-export type RowState = "pending" | "waiting_for_values" | "running" | "blocked" | "completed" | "failed" | "skipped";
+export type RowState =
+  | "pending" | "waiting_for_values" | "running" | "checking" | "repairing" | "blocked" | "completed" | "failed" | "skipped";
+export type CheckVerdict = "pending" | "running" | "passed" | "failed";
+/** Who changed a plan or a step: "by you" for a person, "by sven" for the model. */
+export type ChangedBy = "person" | "model_in_person_turn" | "model_in_loop_turn" | "unknown";
+
+/** One attempt of a step; `thread` is its nested thread when the step has a context of its own. */
+export interface AttemptRow {
+  attempt: number;
+  outcome: "running" | "completed" | "failed" | "retried" | "blocked" | "skipped";
+  duration_ms?: number;
+  reason?: string;
+  verdict?: { status: "done" | "blocked"; text: string; needs?: string };
+  thread?: string;
+}
 
 export interface PaneRow {
   number: number;
@@ -262,11 +276,26 @@ export interface PaneRow {
   title: string;
   kind: "message" | "command" | "for_each" | "unknown";
   line: string;
+  /** The whole prompt or command (PAN-12). */
+  prompt?: string;
+  /** The `done` text (PAN-12). */
+  done?: string;
   state: RowState;
   attempt: number;
   stale: boolean;
   protected: boolean;
   verdict?: { status: "done" | "blocked"; text: string; needs?: string };
+  /** Completed, and nothing checked it: "done, not checked". */
+  not_checked?: boolean;
+  /** The step's checks, each with its last verdict. */
+  checks?: { name: string; verdict: CheckVerdict }[];
+  /** Every attempt, oldest first. */
+  attempts?: AttemptRow[];
+  /** The time the step took, all attempts and checks together. */
+  duration_ms?: number;
+  /** Who last changed the step, and in which revision; highlight a row whose `changed_in` is the pane's `revision` (PAN-15). */
+  changed_by?: ChangedBy;
+  changed_in?: number;
   body?: PaneRow[];
   items?: { id: string; state: RowState }[];
   counts?: { total: number; done: number; running: number; blocked: number; failed: number };
@@ -287,7 +316,20 @@ export interface LoopPane {
     current?: number;
     caption: string;
     main: { action: Action; label: string; available: boolean; reason?: string };
+    /** The model is writing the plan in the turn in flight (O-09). */
+    building?: boolean;
+    /** The journal is still being read (`Conversation.loading`). */
+    loading?: boolean;
+    /** How long the latest run took, when the record has times. */
+    elapsed_ms?: number;
   };
+  /** The revision of the plan shown, and who made it. */
+  revision: number;
+  by?: ChangedBy;
+  /** The saved loop the plan was written from or saved as ("Update <name>"). */
+  source?: string;
+  /** The plan has a source and is not its revision (SAV-1). */
+  differs_from_source?: boolean;
   rows: PaneRow[];
   fields: PaneField[];
   menu: Availability[];
@@ -336,6 +378,8 @@ export class Conversation {
   unknown(requestId: string): this;
   connection(state: Connection): this;
   refreshed(): this;
+  /** The client is still reading the journal; the pane of a conversation known to hold a loop says "Loading the plan". */
+  loading(on: boolean): this;
   snapshot(): Snapshot;
   summary(): Summary;
   entities(): Entity[];

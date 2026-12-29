@@ -178,6 +178,16 @@ export class Conversation {
     return this.#model.loopYaml();
   }
 
+  /**
+   * The client is still reading the journal (`true`) or has read it. While it
+   * reads, `loopPane` answers a pane with `header.loading` for a conversation
+   * the client knows holds a loop.
+   */
+  loading(on) {
+    this.#model.loading(on);
+    return this;
+  }
+
   /** The person marked `path` reviewed in this client. */
   reviewed(path) {
     this.#model.reviewed(path);

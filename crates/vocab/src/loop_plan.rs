@@ -61,6 +61,14 @@ pub struct OutlineStep {
     /// for-each the name of the list it runs over.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub line: String,
+    /// The whole prompt of a message step, or the whole command of a command
+    /// step (PAN-12). Empty for a for-each.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub prompt: String,
+    /// What is true when the step is done (`done`, STP-5); empty when the
+    /// step has none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub done: String,
     /// A step the model may not remove or weaken in its own turn (EDT-5).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub protected: bool,

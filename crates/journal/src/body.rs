@@ -377,6 +377,11 @@ pub enum Body {
         /// are protected (EDT-3).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
+        /// The digest of the source's revision the plan was written from or
+        /// saved as: the plan differs from its source when its own digest is
+        /// another (SAV-1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_digest: Option<String>,
     },
     /// A field of the loop got a value (FLD-13). `run` is absent for an
     /// input set before the start.

@@ -1,0 +1,165 @@
+{
+  "description": "SL-SPEC-014 PAN-12, PAN-15: the pane says who last changed each step: the step the person rewrote and the one the person added are 'by you', the step left alone stays 'by sven'; a revision filed again as a save changes no author.",
+  "source": "record",
+  "steps": [
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 1,
+            "digest": "d1",
+            "by": "model_in_person_turn",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Plan",
+              "steps": [
+                {
+                  "name": "one",
+                  "title": "Find files",
+                  "kind": "message",
+                  "line": "List the files."
+                },
+                {
+                  "name": "two",
+                  "title": "Change them",
+                  "kind": "message",
+                  "line": "Change each file."
+                }
+              ]
+            }
+          },
+          "answer": "a1"
+        },
+        {
+          "seq": 2,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 2,
+            "digest": "d2",
+            "by": "person",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Plan",
+              "steps": [
+                {
+                  "name": "one",
+                  "title": "Find files",
+                  "kind": "message",
+                  "line": "List the files."
+                },
+                {
+                  "name": "two",
+                  "title": "Change them",
+                  "kind": "message",
+                  "line": "Change each file, carefully.",
+                  "prompt": "Change each file, carefully.\nKeep the tests green."
+                },
+                {
+                  "name": "three",
+                  "title": "Check",
+                  "kind": "command",
+                  "line": "make test",
+                  "prompt": "make test"
+                }
+              ]
+            },
+            "previous_digest": "d1"
+          }
+        },
+        {
+          "seq": 3,
+          "body": {
+            "kind": "loop_revision_accepted",
+            "loop_id": "l1",
+            "revision": 3,
+            "digest": "d2",
+            "by": "person",
+            "operations": [
+              "write"
+            ],
+            "outline": {
+              "name": "Plan",
+              "steps": [
+                {
+                  "name": "one",
+                  "title": "Find files",
+                  "kind": "message",
+                  "line": "List the files."
+                },
+                {
+                  "name": "two",
+                  "title": "Change them",
+                  "kind": "message",
+                  "line": "Change each file, carefully.",
+                  "prompt": "Change each file, carefully.\nKeep the tests green."
+                },
+                {
+                  "name": "three",
+                  "title": "Check",
+                  "kind": "command",
+                  "line": "make test",
+                  "prompt": "make test"
+                }
+              ]
+            },
+            "source": "plan",
+            "source_digest": "d2",
+            "previous_digest": "d2"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "pane": {
+      "state": "ready",
+      "header": {
+        "building": false,
+        "revision": 3,
+        "source": "plan",
+        "differs": false
+      },
+      "changed_by": {
+        "one": "model_in_person_turn",
+        "two": "person",
+        "three": "person"
+      },
+      "changed_in": {
+        "one": 1,
+        "two": 2,
+        "three": 2
+      },
+      "prompt": {
+        "one": "",
+        "two": "Change each file, carefully.\nKeep the tests green.",
+        "three": "make test"
+      },
+      "menu": [
+        [
+          "save",
+          false
+        ],
+        [
+          "save_new",
+          false
+        ],
+        [
+          "cancel",
+          false
+        ],
+        [
+          "close",
+          true
+        ]
+      ]
+    }
+  }
+}
