@@ -246,7 +246,7 @@ impl Watch {
     }
 }
 
-fn runs_started(entries: &[Entry]) -> Vec<String> {
+pub(super) fn runs_started(entries: &[Entry]) -> Vec<String> {
     entries
         .iter()
         .filter_map(|e| match &e.body {
@@ -295,7 +295,7 @@ fn gate_started(entries: &[Entry], run: &str, task: &str) -> bool {
     })
 }
 
-fn refusal(entries: &[Entry], request: &str) -> Option<String> {
+pub(super) fn refusal(entries: &[Entry], request: &str) -> Option<String> {
     entries.iter().find_map(|e| match &e.body {
         Body::CommandRefused {
             request_id, reason, ..
@@ -304,7 +304,7 @@ fn refusal(entries: &[Entry], request: &str) -> Option<String> {
     })
 }
 
-fn accepted(entries: &[Entry], request: &str) -> bool {
+pub(super) fn accepted(entries: &[Entry], request: &str) -> bool {
     entries.iter().any(
         |e| matches!(&e.body, Body::CommandAccepted { request_id, .. } if request_id == request),
     )

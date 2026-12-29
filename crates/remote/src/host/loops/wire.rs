@@ -9,13 +9,14 @@
 // info@swedishembedded.com.
 //! What a conversation's loop takes over the wire beyond start, pause and
 //! edit (SL-SPEC-014 PRO-2): the values given to the plan's inputs before a
-//! start, a person's `fill`, and `rerun` of a step.
+//! start, a person's `fill`, and `rerun` and `retry` of a step.
 
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
+use sven_control::loops::LoopState;
 use sven_interaction::{Model, Source};
-use sven_journal::{Body, Journal};
+use sven_journal::{AttemptOutcome, Body, Entry, Journal};
 
 use super::super::loop_run::Status;
 use sven_vocab::loop_plan::LoopFact;
@@ -314,6 +315,123 @@ pub(in crate::host) trait Wiring: Revising {
         .ok()
         .flatten()
     }
+
+    /// Retries the step attempt `against` names (SL-SPEC-004 section 7.5):
+    /// a new attempt with the history kept, as [`Self::rerun`] runs it. Only
+    /// the step's latest attempt is retried, and only once it ended or rests
+    /// Blocked, while the run has not ended (CMD-5); the reason of a refusal
+    /// names what is current.
+    async fn retry(&mut self, against: &LoopState) -> Result<(), String> {
+        let (Some(step), Some(named)) = (against.step.as_deref(), against.attempt) else {
+            return Err("the command does not name the step and attempt it retries".into());
+        };
+        let run = self
+            .loops()
+            .run
+            .as_ref()
+            .ok_or("this loop has no run to retry a step of")?;
+        if run.status() == Status::Ended {
+            return Err("the run has ended; run the step again with a new run".into());
+        }
+        let plan = run.harness().plan();
+        if !plan.task_digests.contains_key(step) {
+            return Err(format!("the loop has no step `{step}`"));
+        }
+        if plan.no_retry.contains(step) {
+            return Err(format!(
+                "step `{step}` has an effect outside the conversation (`effect: external`); \
+                 it is run again only with the person's confirmation"
+            ));
+        }
+        let of_task = |name: &str| name == step || plan.task_of(name) == Some(step);
+        // The step the run rests Blocked at has its attempt open in the
+        // journal, and waits for this decision.
+        let blocked_here = run.blocked() && run.position().is_some_and(|(at, _)| of_task(&at));
+        let (id, item) = (run.id().to_string(), against.item.clone());
+        let journal = self
+            .journal()
+            .await
+            .ok_or("this conversation has no journal")?;
+        let run = self.loops().run.as_ref().ok_or("the run is gone")?;
+        let plan = run.harness().plan();
+        let of_task = |name: &str| name == step || plan.task_of(name) == Some(step);
+        let latest = latest_attempt(
+            &journal.entries().unwrap_or_default(),
+            &id,
+            of_task,
+            item.as_deref(),
+        )
+        .ok_or_else(|| format!("step `{step}` has no attempt in this run"))?;
+        if latest.number != named {
+            return Err(format!(
+                "attempt {named} of step `{step}` is not the latest: it is attempt {}",
+                latest.number
+            ));
+        }
+        if !latest.ended && !blocked_here {
+            return Err(format!(
+                "attempt {named} of step `{step}` has not ended: wait until it ends or rests Blocked"
+            ));
+        }
+        self.rerun(step, item, false, false).await
+    }
 }
 
 impl<T: Revising> Wiring for T {}
+
+/// Where the latest attempt of a task's step stands in a run's journal.
+#[derive(Debug, PartialEq, Eq)]
+struct Attempt {
+    number: u64,
+    ended: bool,
+}
+
+/// The latest attempt of the step executions of the task `of_task` accepts
+/// (and of `item`, when it repeats) in `run`: the one the journal started
+/// last, and whether an attempt end follows it. A task lowers to several
+/// steps; the last one started is where the task stands. An attempt no entry
+/// numbers is the first one.
+fn latest_attempt(
+    entries: &[Entry],
+    run: &str,
+    of_task: impl Fn(&str) -> bool,
+    item: Option<&str>,
+) -> Option<Attempt> {
+    let mut latest = None;
+    for entry in entries {
+        match &entry.body {
+            Body::StepStarted {
+                run: r,
+                step,
+                item: i,
+                attempt,
+                ..
+            } if r == run && of_task(step) && i.as_deref() == item => {
+                latest = Some(Attempt {
+                    number: attempt.unwrap_or(1),
+                    ended: false,
+                });
+            }
+            Body::AttemptEnded {
+                run: r,
+                step,
+                item: i,
+                outcome,
+                ..
+            } if r == run
+                && of_task(step)
+                && i.as_deref() == item
+                && matches!(
+                    outcome,
+                    AttemptOutcome::Completed | AttemptOutcome::Failed | AttemptOutcome::Skipped
+                ) =>
+            {
+                if let Some(attempt) = latest.as_mut() {
+                    attempt.ended = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    latest
+}

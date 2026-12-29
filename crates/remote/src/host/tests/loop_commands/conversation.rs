@@ -22,7 +22,7 @@ use sven_journal::{Body, Role};
 use sven_vocab::loop_plan::{MessageOrigin, PromptKind, VerdictStatus};
 use sven_vocab::Resolution;
 
-const FLOW: &str = r#"api_version: "2"
+pub(super) const FLOW: &str = r#"api_version: "2"
 name: two-steps
 agent: { context: conversation }
 execution: { limits: { steps: 50, model_turns: 30 } }
@@ -52,7 +52,7 @@ responses:
 "#;
 
 /// The same, with the first step reporting that it is blocked.
-const BLOCKED_REPLIES: &str = r#"
+pub(super) const BLOCKED_REPLIES: &str = r#"
 responses:
   - match_type: contains
     pattern: "Do the first thing"
@@ -83,7 +83,7 @@ fn command(session: Uuid, request: &str, against: LoopState, action: LoopAction)
     })
 }
 
-fn start(session: Uuid) -> SessionCommand {
+pub(super) fn start(session: Uuid) -> SessionCommand {
     command(
         session,
         "r1",
@@ -98,7 +98,7 @@ fn start(session: Uuid) -> SessionCommand {
 }
 
 /// The loop's prompts the journal holds, as (step, kind).
-fn prompts(entries: &[sven_journal::Entry]) -> Vec<(String, PromptKind)> {
+pub(super) fn prompts(entries: &[sven_journal::Entry]) -> Vec<(String, PromptKind)> {
     entries
         .iter()
         .filter_map(|e| match &e.body {
@@ -112,7 +112,7 @@ fn prompts(entries: &[sven_journal::Entry]) -> Vec<(String, PromptKind)> {
         .collect()
 }
 
-fn verdicts(entries: &[sven_journal::Entry]) -> Vec<(String, VerdictStatus)> {
+pub(super) fn verdicts(entries: &[sven_journal::Entry]) -> Vec<(String, VerdictStatus)> {
     entries
         .iter()
         .filter_map(|e| match &e.body {

@@ -315,8 +315,15 @@ impl LoopHost {
         let mut current = self.state();
         // A step is run again against the run, or against the last one when
         // it ended (RER-6).
-        if matches!(command.action, LoopAction::Rerun { .. }) {
+        if matches!(command.action, LoopAction::Rerun { .. } | LoopAction::Retry) {
             current.run = self.run.as_ref().map(|run| run.id().to_string());
+        }
+        // A retry names an attempt that may have ended, so no step is
+        // running at it; `retry` checks it against the journal.
+        if matches!(command.action, LoopAction::Retry) {
+            current.step.clone_from(&against.step);
+            current.attempt = against.attempt;
+            current.item.clone_from(&against.item);
         }
         let stale = |named: bool, same: bool| named && !same;
         if stale(against.run.is_some(), against.run == current.run)
@@ -428,7 +435,10 @@ pub(in crate::host) trait Commanding: Wiring + Stopping {
                     .list_library(query.as_deref().unwrap_or_default())
                     .await
                     .map(|loops| Some(serde_json::json!({ "loops": loops }))),
-                action => self.carry_out(action, &journal).await.map(|()| None),
+                action => self
+                    .carry_out(action, &command.against, &journal)
+                    .await
+                    .map(|()| None),
             },
             Err(stale) => Err(stale),
         };
@@ -479,7 +489,12 @@ pub(in crate::host) trait Commanding: Wiring + Stopping {
         Some(answer)
     }
 
-    async fn carry_out(&mut self, action: LoopAction, journal: &Journal) -> Result<(), String> {
+    async fn carry_out(
+        &mut self,
+        action: LoopAction,
+        against: &LoopState,
+        journal: &Journal,
+    ) -> Result<(), String> {
         let active = self.loops().run.as_ref().map(LoopRun::status);
         match action {
             LoopAction::Start {
@@ -613,6 +628,7 @@ pub(in crate::host) trait Commanding: Wiring + Stopping {
                 with_stale,
                 confirm,
             } => self.rerun(&step, item, with_stale, confirm).await,
+            LoopAction::Retry => self.retry(against).await,
             LoopAction::Pause => match (&self.loops().run, active) {
                 (Some(run), Some(Status::Running)) => {
                     run.pause();

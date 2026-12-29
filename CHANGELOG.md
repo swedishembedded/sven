@@ -66,6 +66,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   to send, since only a turn started at the terminal has its permissions, and answers the approval or question a
   decision or answer names. The control command `send_input` takes an optional `author`. An approval question
   of the agent now has the id `approval:<approval id>`, as the journal names it (SL-SPEC-004 TUI-28).
+- Loop command `retry`: a new attempt of a step with the history kept, made against the run, step and attempt (and
+  `item` of a repeated step). The host takes it only when that attempt is the step's latest and has ended or rests
+  Blocked, and the run has not ended; a stale attempt, a step still running, an ended run and a step with an outside
+  effect are refused with the reason and the refusal is journaled. A host says `loop-retry` among its capabilities when
+  it takes it (SL-SPEC-004 section 7.5, ACT-1).
 - The chat's transcript, each box of a long tool result and its input box are text areas of the window system, as
   every other view's text is, so selecting by dragging, by double and triple click, and by keys (`v`, `V` and the
   motions in the vim profile, `Shift` with the arrows in the cua profile) works in the chat as it does in any pane. A

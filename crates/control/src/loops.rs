@@ -43,6 +43,11 @@ pub const LOOPS_CAPABILITY: &str = "loops";
 /// the refusal; a surface shows the plan read-only for it (PRO-3).
 pub const CONVERSATION_LOOPS_CAPABILITY: &str = "conversation-loops";
 
+/// What a host that takes [`LoopAction::Retry`] adds (SL-SPEC-004 ACT-1): a
+/// surface offers the retry of a step only to a host that says it. A host
+/// without it refuses the action as unknown and records the refusal.
+pub const LOOP_RETRY_CAPABILITY: &str = "loop-retry";
+
 /// One loop command.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoopCommand {
@@ -183,6 +188,14 @@ pub enum LoopAction {
     /// as for any Blocked step. Refused unless `step` is the one that runs
     /// and is taking a turn of the conversation.
     StopStep { step: String },
+    /// Retry the step execution and attempt `against` names: a new attempt
+    /// with the history kept (SL-SPEC-004 section 7.5). Taken only when that
+    /// attempt is the step's latest and has ended (done, failed) or rests
+    /// Blocked, and the run has not ended; otherwise refused with the reason.
+    /// The steps that read its results are carried and marked stale. A step
+    /// with an outside effect is refused: only `rerun` with the person's
+    /// confirmation runs it again.
+    Retry,
     /// Remove the loop from the conversation. Refused while a run has not
     /// ended.
     Close,
@@ -272,6 +285,7 @@ impl LoopAction {
             Self::Rerun { .. } => "loop.rerun",
             Self::KeepStale { .. } => "loop.keep_stale",
             Self::StopStep { .. } => "loop.stop_step",
+            Self::Retry => "loop.retry",
             Self::Close => "loop.close",
             Self::Save { .. } => "loop.save",
             Self::Library { .. } => "loop.library",
@@ -320,7 +334,7 @@ impl LoopAction {
             // is not known again after a restart, and only one waits.
             Self::Resolve { .. } => &["run", "step"],
             Self::Edit { .. } => &["revision_digest"],
-            Self::Steer { .. } | Self::Goal { .. } => &["run", "step", "attempt"],
+            Self::Steer { .. } | Self::Goal { .. } | Self::Retry => &["run", "step", "attempt"],
         }
     }
 }
@@ -569,6 +583,20 @@ mod tests {
         assert_eq!(stop.action.command(), "loop.stop_step");
         assert_eq!(stop.action.needs(), ["run"]);
         assert_eq!(stop.action.capability(), CONVERSATION_LOOPS_CAPABILITY);
+    }
+
+    /// A retry names the step execution and attempt it retries, in the same
+    /// `against` a steer names.
+    #[test]
+    fn a_retry_parses_and_names_the_step_attempt_it_is_made_against() {
+        let retry = parsed(&format!(
+            r#"{{"type":"loop_command","session_id":"{SESSION}","request_id":"t1",
+            "against":{{"run":"run-1","step":"build","attempt":2,"item":"a.rs"}},"action":"retry"}}"#
+        ));
+        assert_eq!(retry.action, LoopAction::Retry);
+        assert_eq!(retry.action.command(), "loop.retry");
+        assert_eq!(retry.action.needs(), ["run", "step", "attempt"]);
+        assert_eq!(retry.against.item.as_deref(), Some("a.rs"));
     }
 
     /// An action of a later release still parses, so the host can record it
