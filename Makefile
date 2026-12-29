@@ -1030,7 +1030,7 @@ generate/docs:
 ## generate/docs/keys - rewrite docs/reference/keys.md from the terminal's key map (crates/tui/src/keymap/table.rs)
 ##   The key_reference test (test/crate/sven-tui) only checks it.
 generate/docs/keys:
-	$(CARGO) test $(LOCKED) -p sven-tui --test key_reference -- --bless
+	$(CARGO) test $(LOCKED) -p sven-tui --test key_reference -- --ignored --exact write_the_key_reference
 
 ## generate/harness - lists the harness language generators; rewrites nothing
 generate/harness:
