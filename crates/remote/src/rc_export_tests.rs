@@ -394,5 +394,18 @@ async fn a_nested_thread_has_its_directory_and_its_turns_are_in_no_other() {
         run_dir.join("summary.json").exists(),
         "what is not a turn stays"
     );
-    assert!(exported.gaps.is_empty(), "{:?}", exported.gaps);
+    // The fixture records no request context, which every thread reports;
+    // nothing else is missing.
+    let kinds: Vec<(&str, &str)> = exported
+        .gaps
+        .iter()
+        .map(|g| (g["in"].as_str().unwrap(), g["kind"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("threads/main", "no_request_context"),
+            ("threads/step-r1-fix", "no_request_context"),
+        ]
+    );
 }

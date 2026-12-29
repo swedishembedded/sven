@@ -519,6 +519,7 @@ description: Review one module
 agent: { context: conversation }
 inputs:
   topic: { type: string, description: "The module to review" }
+execution: { limits: { model_turns: 20 } }
 workflow:
   - name: review
     task: "Review the payments module."
