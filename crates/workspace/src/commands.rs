@@ -92,7 +92,7 @@ fn scan_commands_dir(dir: &Path, source: &str, origin: SkillOrigin) -> Vec<Skill
 
 /// Discover user-invocable commands from the standard `commands/` directories.
 ///
-/// Uses the same ancestor-walk strategy as [`discover_skills`] but scans
+/// Uses the same ancestor-walk strategy as [`discover_skills`](crate::discover_skills) but scans
 /// `commands/` subdirectories instead of `skills/`.  Each `.md` file found
 /// inside a `commands/` directory becomes one slash command whose name is the
 /// file path relative to the commands root with the `.md` extension removed.
