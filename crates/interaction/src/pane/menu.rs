@@ -73,6 +73,23 @@ pub(super) fn require_update(main: &mut Control, menu: &mut [Availability], rows
     }
 }
 
+/// The message a host that takes no steering cannot carry: a row offers no
+/// message to its step there, and says why (STR-6).
+pub(super) const NO_STEER: &str = "this host takes no message to a running step";
+
+/// Marks every row's `steer` unavailable, a for-each's body included.
+pub(super) fn without_steer(rows: &mut [PaneRow]) {
+    for row in rows {
+        for a in &mut row.actions {
+            if a.action == Action::Steer {
+                a.available = false;
+                a.reason = Some(NO_STEER.to_string());
+            }
+        }
+        without_steer(&mut row.body);
+    }
+}
+
 /// The actions of a row, shown only when available (PAN-13).
 pub(super) fn row_actions(state: RowState, stale: bool) -> Vec<Availability> {
     let yes = |a| availability(a, true, "");

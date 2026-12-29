@@ -340,6 +340,9 @@ pub fn loop_pane(snapshot: &Snapshot, caps: Capabilities) -> Option<LoopPane> {
     let mut menu = menu::plan_menu(plan, differs_from_source, ended);
     let mut rows = rows;
     let mut main = main;
+    if !caps.steer {
+        menu::without_steer(&mut rows);
+    }
     if !caps.conversation_loops {
         menu::require_update(&mut main, &mut menu, &mut rows);
     }
