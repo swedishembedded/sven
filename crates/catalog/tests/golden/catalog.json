@@ -148,7 +148,7 @@
       "runs_remotely": false
     }
   ],
-  "comment": "SL-SPEC-011 VER-1: one input, one answer, checked natively (crates/catalog/tests/golden.rs) and through WebAssembly (packages/loop/test/catalog.test.js). `expected` is written by `cargo test -p sven-catalog --test golden -- --bless` and reviewed like code.",
+  "comment": "SL-SPEC-011 VER-1: one input, one answer, checked natively (crates/catalog/tests/golden.rs) and through WebAssembly (packages/loop/test/catalog.test.js). `expected` is written by `cargo test -p sven-catalog --test golden -- --ignored --exact write_the_golden_answer` and reviewed like code.",
   "expected": {
     "admissions": [
       {

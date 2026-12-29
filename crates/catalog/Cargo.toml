@@ -10,8 +10,3 @@ serde      = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
-
-# A plain binary: it takes `-- --bless` to write the fixture's answer again.
-[[test]]
-name    = "golden"
-harness = false

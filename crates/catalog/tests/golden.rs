@@ -6,9 +6,9 @@
 //! against the same `expected` (`packages/loop/test/catalog.test.js`), so the
 //! terminal, the browser and the editor compute the same catalog.
 //!
-//! `cargo test -p sven-catalog --test golden -- --bless` writes `expected`
-//! from this build; review the change like code. A plain binary, so it takes
-//! that argument.
+//! `cargo test -p sven-catalog --test golden -- --ignored --exact
+//! write_the_golden_answer` writes `expected` from this build; review the
+//! change like code.
 
 use serde_json::{json, Value};
 use sven_catalog::{admit, menu, resolve, Candidate, Facts, Kind, Requester};
@@ -57,27 +57,28 @@ fn answer(fixture: &Value) -> Value {
     json!({"menus": menus, "admissions": admissions})
 }
 
-fn main() {
-    the_catalog_gives_its_golden_answer(std::env::args().skip(1).any(|arg| arg == "--bless"));
-    println!("the catalog gives its golden answer");
+fn fixture() -> Value {
+    serde_json::from_str(&std::fs::read_to_string(FIXTURE).unwrap()).unwrap()
 }
 
-fn the_catalog_gives_its_golden_answer(bless: bool) {
-    let mut fixture: Value =
-        serde_json::from_str(&std::fs::read_to_string(FIXTURE).unwrap()).unwrap();
-    let computed = answer(&fixture);
-    if bless {
-        fixture["expected"] = computed;
-        std::fs::write(
-            FIXTURE,
-            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
-        )
-        .unwrap();
-        return;
-    }
+#[test]
+fn the_catalog_gives_its_golden_answer() {
+    let fixture = fixture();
     assert!(
         !fixture["expected"].is_null(),
-        "the fixture has no expected answer: run it with -- --bless and review it"
+        "the fixture has no expected answer: write it (write_the_golden_answer) and review it"
     );
-    assert_eq!(computed, fixture["expected"]);
+    assert_eq!(answer(&fixture), fixture["expected"]);
+}
+
+#[test]
+#[ignore = "writes the fixture's expected answer"]
+fn write_the_golden_answer() {
+    let mut fixture = fixture();
+    fixture["expected"] = answer(&fixture);
+    std::fs::write(
+        FIXTURE,
+        serde_json::to_string_pretty(&fixture).unwrap() + "\n",
+    )
+    .unwrap();
 }
