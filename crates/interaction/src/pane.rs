@@ -707,7 +707,7 @@ impl<'a> Ctx<'a> {
                 let kept = self.snapshot.kept_stale.get(&step.name).copied();
                 let older = depends_on(step).into_iter().any(|dep| {
                     let reran = self.last_run_of(dep).is_some_and(|at| at > own)
-                        && kept.map_or(true, |kept| {
+                        && kept.is_none_or(|kept| {
                             self.last_start_of(dep).is_some_and(|seq| seq > kept)
                         });
                     reran || stale.iter().any(|s| s == dep)
