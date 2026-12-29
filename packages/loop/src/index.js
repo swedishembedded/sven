@@ -44,6 +44,17 @@ export const planView = (bundle) => json(wasm.planView(JSON.stringify(bundle)));
 export const applyEdits = (bundle, ops, base) =>
   json(wasm.applyEdits(JSON.stringify(bundle), JSON.stringify(ops), base ?? undefined));
 
+/**
+ * A bundle as a template (SL-SPEC-014 SAV-7): `fills` maps each field to the
+ * value it holds, `keepLiterals` says the person wants a leftover literal to
+ * stay. `{ok: true, document, bundle}` with no value filled;
+ * `{ok: false, refused: [{step, field, literal}]}` while a step still holds a
+ * literal that equals a filled value (offer "Make generic"); or
+ * `{ok: false, errors}`. The check a service runs before it saves a template.
+ */
+export const templateOf = (bundle, fills, keepLiterals) =>
+  json(wasm.templateOf(JSON.stringify(bundle), JSON.stringify(fills ?? {}), keepLiterals ?? undefined));
+
 /** The value at a key path of a document, or all of it. */
 export const readPart = (document, path) => json(wasm.readPart(document, path ?? undefined));
 

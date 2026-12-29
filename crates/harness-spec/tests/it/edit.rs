@@ -223,3 +223,63 @@ fn a_part_is_read_by_the_path_an_edit_names() {
     assert_eq!(error.path, "gates.nosuch");
     assert!(error.message.contains("lint") && error.message.contains("test"));
 }
+
+const LOOPED: &str = r#"api_version: "2"
+name: looped
+execution:
+  limits: { model_turns: 20 }
+workflow:
+  - name: plan
+    task: Plan the change.
+  - name: sweep
+    for_each: { source: { json: { file: files.json, pointer: /items } }, id: path }
+    do:
+      - name: tidy
+        task: "Tidy {{ item.path }}."
+      - name: lint
+        task: "Lint {{ item.path }}."
+"#;
+
+fn names(document: &str) -> Vec<String> {
+    document
+        .lines()
+        .filter_map(|l| l.trim_start().strip_prefix("- name: "))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Spec (SL-SPEC-014 PAN-13, PAN-14): the paths a surface sends. A step is
+/// removed by `tasks.<name>` and moved by its plain name, wherever it is
+/// written, and a step is added to a for-each's body with `into` (or `after` a
+/// step of the body), so a pane that is not running can edit every step.
+#[test]
+fn a_surface_removes_moves_and_inserts_steps_of_a_for_each_body_by_name() {
+    let base = bundle(LOOPED);
+    let done = |json: &str| {
+        apply_edits(&base, &ops(json), None)
+            .unwrap_or_else(|e| panic!("refused: {e:?}"))
+            .document
+    };
+    assert_eq!(
+        names(&done(r#"[{"op": "remove", "path": "tasks.tidy"}]"#)),
+        ["plan", "sweep", "lint"]
+    );
+    assert_eq!(
+        names(&done(r#"[{"op": "move", "task": "lint", "before": "tidy"}]"#)),
+        ["plan", "sweep", "lint", "tidy"]
+    );
+    // Into the body.
+    assert_eq!(
+        names(&done(r#"[{"op": "move", "task": "plan", "into": "sweep"}]"#)),
+        ["sweep", "tidy", "lint", "plan"]
+    );
+    // A new step at the end of the body, and one beside a step of it.
+    let added = done(
+        r#"[{"op": "insert", "task": {"name": "commit", "task": "Commit {{ item.path }}."}, "into": "sweep"},
+            {"op": "insert", "task": {"name": "test", "task": "Test {{ item.path }}."}, "after": "tidy"}]"#,
+    );
+    assert_eq!(
+        names(&added),
+        ["plan", "sweep", "tidy", "test", "lint", "commit"]
+    );
+}

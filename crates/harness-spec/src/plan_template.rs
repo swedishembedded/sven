@@ -120,6 +120,48 @@ fn literals(value: &Value) -> Vec<String> {
 /// The shortest literal that is taken for a filled value (SAV-7).
 const MIN_LITERAL: usize = 3;
 
+/// A literal that a step still holds although it is the value of a field
+/// (SAV-7 rule 2).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Leftover {
+    /// The task that holds it.
+    pub step: String,
+    /// The field whose value it is.
+    pub field: String,
+    pub literal: String,
+}
+
+/// Every literal that equals a filled value in the prompt, command or check
+/// of a task, each with its step: what a template is refused for, and what
+/// "Make generic" is asked to replace.
+///
+/// # Errors
+///
+/// The plan's document does not parse.
+pub fn leftover_literals(
+    bundle: &HarnessBundle,
+    fills: &BTreeMap<String, Value>,
+) -> Result<Vec<Leftover>, Problem> {
+    let document = parse(&bundle.document, "document")?;
+    let mut found = Vec::new();
+    for (step, task, _) in tasks(&document) {
+        let mut leaves = Vec::new();
+        string_leaves(task, &mut leaves);
+        for (field, value) in fills {
+            for literal in literals(value) {
+                if leaves.iter().any(|leaf| leaf.contains(&literal)) {
+                    found.push(Leftover {
+                        step: step.to_string(),
+                        field: field.clone(),
+                        literal,
+                    });
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// The plan as a template (SAV-7): no value filled. An input keeps its
 /// declaration, type, description and default; a default that came from a
 /// fill (it equals the filled value) is dropped. It is refused while a step's
@@ -137,27 +179,22 @@ pub fn template_of(
     keep_literals: bool,
 ) -> Result<HarnessBundle, Vec<Problem>> {
     let mut document = parse(&bundle.document, "document").map_err(|p| vec![p])?;
-    let mut problems = Vec::new();
     if !keep_literals {
-        for (step, task, _) in tasks(&document) {
-            let mut leaves = Vec::new();
-            string_leaves(task, &mut leaves);
-            for (field, value) in fills {
-                for literal in literals(value) {
-                    if leaves.iter().any(|leaf| leaf.contains(&literal)) {
-                        problems.push(Problem::new(
-                            format!("step `{step}`"),
-                            format!(
-                                "holds the literal `{literal}`, the value of `{field}`; make it generic: name the input in the prompt ({{{{ inputs.{field} }}}}), or say the literal is to stay"
-                            ),
-                        ));
-                    }
-                }
-            }
+        let problems: Vec<Problem> = leftover_literals(bundle, fills)
+            .map_err(|p| vec![p])?
+            .into_iter()
+            .map(|Leftover { step, field, literal }| {
+                Problem::new(
+                    format!("step `{step}`"),
+                    format!(
+                        "holds the literal `{literal}`, the value of `{field}`; make it generic: name the input in the prompt ({{{{ inputs.{field} }}}}), or say the literal is to stay"
+                    ),
+                )
+            })
+            .collect();
+        if !problems.is_empty() {
+            return Err(problems);
         }
-    }
-    if !problems.is_empty() {
-        return Err(problems);
     }
     if let Some(inputs) = document.get_mut("inputs").and_then(Value::as_object_mut) {
         for (name, value) in fills {

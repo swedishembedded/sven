@@ -93,6 +93,22 @@ export function compile(
   bundle: Bundle,
 ): { ok: true; plan_digest: string; bundle_digest: string; task_digests: Record<string, string> } | Refused;
 export function planView(bundle: Bundle): { ok: true; view: PlanView } | Refused;
+/** A literal a step still holds although it is the value of a field (SAV-7). */
+export interface Leftover {
+  step: string;
+  field: string;
+  literal: string;
+}
+/**
+ * The bundle as a template (SAV-7): no value filled. `refused` lists each
+ * leftover literal with its step, for "Make generic"; `keepLiterals` says the
+ * person wants them to stay.
+ */
+export function templateOf(
+  bundle: Bundle,
+  fills: Record<string, unknown>,
+  keepLiterals?: boolean,
+): { ok: true; document: string; bundle: Bundle } | { ok: false; refused: Leftover[] } | Refused;
 export function applyEdits(bundle: Bundle, ops: EditOp[], base?: string): { ok: true; edited: Edited } | Refused;
 export function readPart(document: string, path?: string): { ok: true; value: unknown } | Refused;
 export function projectRun(view: PlanView, entries: JournalEntry[], run?: string): RunState;

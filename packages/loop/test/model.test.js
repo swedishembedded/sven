@@ -111,3 +111,18 @@ test("the plan-view types name every field the schema has", () => {
   const missing = [...fields].filter((field) => !new RegExp(`\\b${field}\\b`).test(types));
   assert.deepEqual(missing, []);
 });
+
+test("a template refuses a leftover literal with its step, and carries no value", () => {
+  const specific = DOCUMENT.replace("Plan the change, then list the files.", "Plan the change to parser.rs, then list the files.");
+  const fills = { target: "parser.rs" };
+  const refused = loop.templateOf(bundle(specific), fills);
+  assert.equal(refused.ok, false);
+  assert.deepEqual(refused.refused, [{ step: "plan", field: "target", literal: "parser.rs" }]);
+
+  const kept = loop.templateOf(bundle(specific), fills, true);
+  assert.equal(kept.ok, true);
+
+  const generic = loop.templateOf(bundle(), fills);
+  assert.equal(generic.ok, true);
+  assert.ok(!generic.document.includes("parser.rs"));
+});

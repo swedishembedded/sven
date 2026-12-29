@@ -626,6 +626,19 @@ stable id and never by position; every other path starts at a top-level key
 | `{"op": "move", "task", "before" \| "after" \| "into"}` | move a task, placed as for `insert` |
 | `{"op": "rename", "task", "to"}` | rename a task; every `tasks.<old>` reference in the document (template holes and condition paths) follows |
 
+What a surface sends for the steps of a plan (the loop pane's remove, move
+and add): a step is removed by its path, `{"op": "remove", "path":
+"tasks.<name>"}` (the `source.path` the plan view gives it); it is moved and
+inserted by its plain name, `{"op": "move", "task": "<name>", "before" |
+"after": "<sibling>"}`, where the sibling is a step of the same list (a
+for-each's body included); and a step is added to the end of a for-each's
+body with `{"op": "insert", "task": {...}, "into": "<for-each name>"}` or
+beside a step of that body with `after` or `before`. Moving a step into or out
+of a body is `into` or a sibling in the other list; the compiler then judges
+whether its template holes (`item.*`) are still in scope. A plan that has not
+started a task can edit it; an edit that changes a task a run started is
+refused.
+
 A task's `name` changes only by `rename`, and a whole task is replaced by
 `remove` and `insert`. Every operation is tried; each one that cannot apply is
 reported with its index and path, and when all apply the result is compiled

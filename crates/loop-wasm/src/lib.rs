@@ -22,6 +22,7 @@
 use serde::Serialize;
 use serde_json::json;
 use sven_harness_spec::edit::{self, EditError, EditOp, EditRefusal};
+use sven_harness_spec::plan_template;
 use sven_harness_spec::plan_view::{plan_view, PlanView};
 use sven_harness_spec::HarnessBundle;
 use sven_journal::Entry;
@@ -116,6 +117,50 @@ pub fn apply_edits(bundle: &str, ops: &str, base: Option<String>) -> Result<Stri
     Ok(match edit::apply_edits(&bundle, &ops, base.as_deref()) {
         Ok(edited) => text(&json!({"ok": true, "edited": edited})),
         Err(e) => refusal(e),
+    })
+}
+
+/// A bundle as a template (SAV-7): `fills` is the JSON object of the values
+/// the plan's fields hold, `keep_literals` says the person wants a leftover
+/// literal to stay. Answers `{ok: true, document, bundle}`, the bundle with no
+/// value filled; `{ok: false, refused: [{step, field, literal}]}` while a step
+/// still holds a literal that equals a filled value (the person is offered
+/// "Make generic"); or `{ok: false, errors: [{path, message}]}` for any other
+/// problem. The same check a service runs before it saves a template.
+///
+/// # Errors
+///
+/// `bundle` or `fills` is not JSON of its kind.
+#[wasm_bindgen(js_name = templateOf)]
+pub fn template_of(bundle: &str, fills: &str, keep_literals: Option<bool>) -> Result<String, JsError> {
+    let bundle: HarnessBundle = parse("a bundle", bundle)?;
+    let fills: std::collections::BTreeMap<String, serde_json::Value> =
+        parse("a map of field values", fills)?;
+    let keep = keep_literals.unwrap_or(false);
+    let problems = |problems: Vec<sven_harness_spec::plan_author::Problem>| {
+        refused(
+            problems
+                .into_iter()
+                .map(|p| EditError {
+                    op: None,
+                    path: p.argument,
+                    message: p.message,
+                })
+                .collect(),
+        )
+    };
+    if !keep {
+        match plan_template::leftover_literals(&bundle, &fills) {
+            Ok(found) if !found.is_empty() => {
+                return Ok(text(&json!({"ok": false, "refused": found})));
+            }
+            Ok(_) => {}
+            Err(p) => return Ok(problems(vec![p])),
+        }
+    }
+    Ok(match plan_template::template_of(&bundle, &fills, true) {
+        Ok(template) => text(&json!({"ok": true, "document": template.document, "bundle": template})),
+        Err(found) => problems(found),
     })
 }
 

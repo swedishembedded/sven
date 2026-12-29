@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::json;
 
 use super::*;
-use crate::plan_template::{loop_yaml, template_of};
+use crate::plan_template::{leftover_literals, loop_yaml, template_of, Leftover};
 
 const PLAN: &str = r#"
 name: refactor
@@ -379,4 +379,22 @@ fn a_template_refuses_a_leftover_literal_names_it_and_drops_every_filled_value()
     };
     let again = template_of(&reopened, &fills, false).unwrap();
     assert!(!again.document.contains("ParseCtx") && !again.document.contains("default: 7"));
+}
+
+/// Spec SAV-7 rule 2, as data: the literals a step still holds, each with its
+/// step and the field it is the value of, for a surface that offers "Make
+/// generic" (the same check as `template_of`, without its prose).
+#[test]
+fn the_leftover_literals_name_the_step_the_field_and_the_literal() {
+    let bundle = compose(SPECIFIC).unwrap();
+    let found = leftover_literals(&bundle, &filled()).unwrap();
+    assert!(
+        found.iter().any(|l: &Leftover| l.step == "work"
+            && l.field == "instruction"
+            && l.literal.contains("Move the parser state into ParseCtx")),
+        "{found:?}"
+    );
+    assert!(leftover_literals(&bundle, &BTreeMap::new())
+        .unwrap()
+        .is_empty());
 }
