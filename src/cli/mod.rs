@@ -651,6 +651,8 @@ mod tests {
         assert!(Cli::try_parse_from(["sven", "--mode", "research", "x"]).is_ok());
     }
 
+    /// `sven rc` exists only with the `network` feature.
+    #[cfg(feature = "network")]
     #[test]
     fn rc_offers_terminals_unless_told_not_to() {
         for (args, expected) in [
