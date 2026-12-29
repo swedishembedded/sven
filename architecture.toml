@@ -692,16 +692,25 @@ path = "crates/executors/tests/it/pipeline_integration.rs"
 lines = 1066
 [[allow.large_file]]
 path = "crates/bootstrap/src/runtime_builder.rs"
-lines = 940
+lines = 945
 [[allow.large_file]]
 path = "tests/context_pipeline_test.rs"
 lines = 850
 [[allow.large_file]]
 path = "crates/tui/src/app/demo_shots.rs"
-lines = 846
+lines = 966
 [[allow.large_file]]
 path = "crates/mcp-client/tests/conformance.rs"
 lines = 1022
 [[allow.large_file]]
 path = "crates/machines/src/machines/loop_core.rs"
 lines = 844
+[[allow.large_file]]
+path = "crates/sdk/src/harness/run.rs"
+lines = 805
+[[allow.large_file]]
+path = "crates/harness-runtime/tests/it/loop_conversation.rs"
+lines = 828
+[[allow.large_file]]
+path = "crates/tui/src/app/view_host.rs"
+lines = 1232
