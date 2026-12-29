@@ -367,3 +367,29 @@ async fn an_argument_the_tool_does_not_have_is_refused_by_name() {
         );
     }
 }
+
+/// A model that wants to know something asks the tool that finds tools, reads
+/// "no tool matches" and gives up. The answer says what this tool is not for
+/// and which tools of the connected servers it already has.
+#[tokio::test]
+async fn a_question_put_to_the_finder_of_tools_is_sent_to_the_tools_at_hand() {
+    let registry = session();
+    registry.set_preload(&["connectors-notes_main__search_notes".to_string()]);
+    for call in [
+        json!({"action": "search", "query": "drum speed of the winch MW-238 in rpm"}),
+        json!({"action": "search", "category": "none", "query": "drum speed"}),
+    ] {
+        let out = discover(&registry, call).await;
+        assert!(!out.is_error && out.content.contains("No tool matches"));
+        assert!(
+            out.content.contains("not information")
+                && out.content.contains("connectors-notes_main__search_notes"),
+            "{}",
+            out.content
+        );
+        assert!(!out.content.contains("get_note"), "{}", out.content);
+    }
+    let without = session();
+    let out = discover(&without, json!({"action": "search", "query": "drum speed"})).await;
+    assert!(!out.content.contains("not information"), "{}", out.content);
+}

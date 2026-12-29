@@ -62,8 +62,11 @@ pub const INLINE_INDEX_LIMIT: usize = 40;
 /// with hundreds of MCP tools does not pay for them on every request.
 pub const NAMED_INDEX_LIMIT: usize = 120;
 
+/// The most tools of connected servers that a search without a match names.
+const AT_HAND: usize = 8;
+
 /// What the discovery tool says about itself before its index is fixed.
-const DESCRIPTION: &str = "Find and load tools missing from your tool list. search: ranked by a \
+const DESCRIPTION: &str = "Find and load tools missing from your tool list; it finds no information. search: ranked by a \
      query. load: callable from your next step. list: all of them, paged, or those matching a regex. help: a definition, \
      or a connected MCP server's whole guidance by the server's name, without loading.";
 
@@ -181,6 +184,23 @@ impl ToolDiscoveryTool {
         tools
     }
 
+    /// For a search that found no tool: a model that wants to know something
+    /// asks here and gives up. What this finds, and the tools of connected
+    /// servers the model has already; empty when it has none.
+    async fn at_hand(&self) -> String {
+        let mode = *self.mode.lock().await;
+        let mut names = self.catalog.offered_server_tools(mode);
+        names.truncate(AT_HAND);
+        if names.is_empty() {
+            return String::new();
+        }
+        format!(
+            " This finds tools by what they do, not information. What a connected server holds is \
+             asked with its own tools; you can call these now: {}.",
+            names.join(", ")
+        )
+    }
+
     async fn search(&self, call: &ToolCall) -> ToolOutput {
         let Some(query) = str_arg(call, "query").filter(|q| !q.trim().is_empty()) else {
             return ToolOutput::err(
@@ -196,9 +216,10 @@ impl ToolDiscoveryTool {
         let ranked = self.ranker.rank(query, &pool).await;
         let mut out = if ranked.is_empty() {
             format!(
-                "No tool matches {query:?} among {} that are not loaded. Try other words, or \
+                "No tool matches {query:?} among {} that are not loaded.{} Try other words, or \
                  page through all of them with action=list.",
-                pool.len()
+                pool.len(),
+                self.at_hand().await
             )
         } else {
             present_matches(query, &pool, &ranked, limit)

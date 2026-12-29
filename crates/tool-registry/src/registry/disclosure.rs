@@ -605,6 +605,24 @@ impl ToolCatalog {
         is_core(tool.as_ref()) || listed(&self.preloaded) || listed(&self.loaded)
     }
 
+    /// The names of the connected servers' tools that `mode` has and the
+    /// session offers already, in the order they are offered in.
+    #[must_use]
+    pub fn offered_server_tools(&self, mode: AgentMode) -> Vec<String> {
+        let held =
+            |names: &RwLock<Vec<String>>| names.read().map(|n| n.clone()).unwrap_or_default();
+        let mut offered = held(&self.preloaded);
+        offered.extend(held(&self.loaded));
+        let mut seen = HashSet::new();
+        offered.retain(|name| {
+            seen.insert(name.clone())
+                && self
+                    .get(name)
+                    .is_some_and(|tool| tool.is_mcp() && tool.modes().contains(&mode))
+        });
+        offered
+    }
+
     /// [`Self::deferred_descriptors`] without the tools the session has
     /// loaded: what is really still to load.
     #[must_use]

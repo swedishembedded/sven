@@ -9,13 +9,18 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+### Changed
+
+- A search of the tool `tools` that finds no tool says that it finds tools and not information, and names the tools of
+  connected servers that the model has already. Models asked it what a connected knowledge service holds, read "no tool
+  matches" and gave up. Its description says the same.
+
 ### Security
 
 - **remote**, **sdk**, **bootstrap**: a hosted session's loops run no programs. A session whose tools leave out the
   shell (`ToolsConfig::runs_programs`) gets no command runner for a plan's command steps and checks or for a goal's
   check, and a hosted host no longer announces `loops`, `conversation-loops` or `loop-retry` and refuses a loop
   command with what to do. `HostOffers` gains `without_loops`.
-
 
 ## [12.0.0] - 2026-12-29
 

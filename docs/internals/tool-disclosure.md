@@ -78,7 +78,8 @@ names no tool: a tool, and what there is to load, reach the model only through
 the tool list.
 
 ```
-Find and load tools missing from your tool list. search: ranked by a query.
+Find and load tools missing from your tool list; it finds no information.
+search: ranked by a query.
 load: callable from your next step. list: all of them, paged. help: a
 definition, without loading.
 
@@ -219,6 +220,11 @@ and history, and every request after it is a prefix hit again; it also means
 `load` takes several names, so related tools are loaded in one step. Loaded
 tools are flagged as the part of the list after the stable prefix, whatever
 they are, which is how the provider places its second breakpoint.
+
+A search that finds no tool says that it finds tools and not information, and
+names up to eight tools of connected servers that the model has already: a
+model that wants to know something asks here, and "no tool matches" reads like
+"nothing is known".
 
 ## Preloading
 
