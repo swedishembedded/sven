@@ -125,6 +125,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 - **BREAKING**: the shared conversation document: the crate `sven-session-sync`, sven-wasm's `ConversationDoc` and
   `RemoteClient::sync_conversation` (SL-SPEC-004 REL-4). A server that keeps no document is read through its journal.
+- **BREAKING**: the live loop document: the crate `sven-loop-doc` (a harness bundle as a Yjs document), the
+  `LoopDoc` class of `sven-loop-wasm`, `LoopDocument` and the `loop_document` entry of `versions()` in the npm package
+  `@swedishembedded/sven-loop`, which no longer has `yjs` as a peer dependency. The record of a loop is its revisions
+  and the journal. An edit is a list of edit operations (`applyEdits`) made against a revision digest; one made on an
+  older revision is refused as stale with the current digest, and the client applies it again (SL-SPEC-014 REC-3).
 
 ### Changed
 

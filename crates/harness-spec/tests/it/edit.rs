@@ -190,6 +190,30 @@ fn a_base_that_is_not_the_current_revision_is_refused_as_stale() {
 }
 
 #[test]
+fn two_edits_from_one_revision_one_applies_and_the_other_is_refused_then_applies_again() {
+    let first = ops(r#"[{"op": "set", "path": "tasks.plan.task", "value": "Plan it well."}]"#);
+    let second = ops(r#"[{"op": "set", "path": "tasks.implement.repair.attempts", "value": 3}]"#);
+    let revision = bundle(DOC);
+    let base = revision_digest(&revision);
+
+    let accepted = apply_edits(&revision, &first, Some(&base)).expect("the first edit applies");
+    let current = bundle(&accepted.document);
+
+    let Err(EditRefusal::Stale { current: named }) = apply_edits(&revision, &second, Some(&base))
+    else {
+        panic!("the second edit, made on the older revision, must be refused as stale");
+    };
+    assert_eq!(
+        named, accepted.revision_digest,
+        "the refusal names the revision to apply again on"
+    );
+
+    let again = apply_edits(&current, &second, Some(&named)).expect("applied again on the current revision");
+    assert!(again.document.contains("Plan it well."), "the first edit is kept");
+    assert!(again.document.contains("attempts: 3"), "the second edit is made");
+}
+
+#[test]
 fn a_part_is_read_by_the_path_an_edit_names() {
     let verify = read_part(DOC, Some("tasks.implement.verify")).expect("reads");
     assert_eq!(verify, serde_json::json!(["test", "lint"]));

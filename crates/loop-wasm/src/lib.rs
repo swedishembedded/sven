@@ -12,13 +12,12 @@
 //! A graphical client never interprets a harness document itself: it asks
 //! this module, which is the same Rust code the terminal runs. Values cross
 //! as JSON text (a bundle is `{document, imports?, resources?}`, as
-//! `HarnessBundle` serializes) and updates as bytes. The npm package in
-//! `packages/loop` wraps this module with a typed JavaScript API and binds
-//! [`LoopDoc`] to a `yjs` document; use the package, not this module.
+//! `HarnessBundle` serializes). The npm package in `packages/loop` wraps this
+//! module with a typed JavaScript API; use the package, not this module.
 //!
 //! Every answer that can be a refusal is `{"ok": true, ...}` or
 //! `{"ok": false, "errors": [{path, message}, ...]}`; malformed input (JSON
-//! that is not a bundle, an update that is not one) throws.
+//! that is not a bundle) throws.
 
 use serde::Serialize;
 use serde_json::json;
@@ -59,13 +58,12 @@ fn refusal(refusal: EditRefusal) -> String {
     }
 }
 
-/// The package's versions: `{sven, loop_document, plan_view}`.
+/// The package's versions: `{sven, plan_view}`.
 #[wasm_bindgen]
 #[must_use]
 pub fn versions() -> String {
     json!({
         "sven": env!("CARGO_PKG_VERSION"),
-        "loop_document": sven_loop_doc::FORMAT,
         "plan_view": sven_harness_spec::plan_view::PLAN_VIEW_FORMAT,
     })
     .to_string()
@@ -159,108 +157,4 @@ pub fn diff_revisions(before: &str, after: &str) -> Result<String, JsError> {
     let before: PlanView = parse("a plan view", before)?;
     let after: PlanView = parse("a plan view", after)?;
     Ok(text(&sven_plan_model::diff_revisions(&before, &after)))
-}
-
-/// One replica of a live loop document (`docs/internals/loop-document.md`).
-#[wasm_bindgen]
-pub struct LoopDoc(sven_loop_doc::LoopDoc);
-
-#[wasm_bindgen]
-impl LoopDoc {
-    /// An empty replica; `client_id` must be unique among the replicas of
-    /// one document (random when left out).
-    #[wasm_bindgen(constructor)]
-    #[must_use]
-    pub fn new(client_id: Option<u32>) -> Self {
-        Self(match client_id {
-            Some(id) => sven_loop_doc::LoopDoc::with_client_id(u64::from(id)),
-            None => sven_loop_doc::LoopDoc::new(),
-        })
-    }
-
-    /// Makes the replica hold a bundle (changing only what differs) and
-    /// returns the change as an update.
-    ///
-    /// # Errors
-    ///
-    /// Not a bundle, or one the document cannot hold.
-    pub fn load(&self, bundle: &str) -> Result<Vec<u8>, JsError> {
-        let bundle: HarnessBundle = parse("a bundle", bundle)?;
-        self.0
-            .load(&bundle)
-            .map_err(|e| JsError::new(&e.to_string()))
-    }
-
-    /// Applies edit operations as document changes: `{ok, edited, update}`
-    /// (the update as an array of bytes) or every problem, changing nothing.
-    ///
-    /// # Errors
-    ///
-    /// `ops` is not a list of edit operations.
-    #[wasm_bindgen(js_name = applyEdits)]
-    pub fn apply_edits(&self, ops: &str, base: Option<String>) -> Result<String, JsError> {
-        let ops: Vec<EditOp> = parse("a list of edit operations", ops)?;
-        Ok(match self.0.apply_edits(&ops, base.as_deref()) {
-            Ok(applied) => text(&json!({
-                "ok": true,
-                "edited": applied.edited,
-                "update": applied.update,
-            })),
-            Err(e) => refusal(e),
-        })
-    }
-
-    /// Merges an update from another replica.
-    ///
-    /// # Errors
-    ///
-    /// `update` is not one.
-    #[wasm_bindgen(js_name = applyUpdate)]
-    pub fn apply_update(&self, update: &[u8]) -> Result<(), JsError> {
-        self.0
-            .apply_update(update)
-            .map_err(|e| JsError::new(&e.to_string()))
-    }
-
-    /// What this replica has that a replica with `state_vector` lacks.
-    ///
-    /// # Errors
-    ///
-    /// `state_vector` is not one.
-    pub fn diff(&self, state_vector: &[u8]) -> Result<Vec<u8>, JsError> {
-        self.0
-            .diff(state_vector)
-            .map_err(|e| JsError::new(&e.to_string()))
-    }
-
-    /// This replica's state vector.
-    #[wasm_bindgen(js_name = stateVector)]
-    #[must_use]
-    pub fn state_vector(&self) -> Vec<u8> {
-        self.0.state_vector()
-    }
-
-    /// The document as a bundle: `{bundle, errors}`.
-    #[wasm_bindgen(js_name = toBundle)]
-    #[must_use]
-    pub fn to_bundle(&self) -> String {
-        text(&self.0.to_bundle())
-    }
-
-    /// The document's text and every problem with its path:
-    /// `{document, errors}`.
-    #[must_use]
-    pub fn validate(&self) -> String {
-        text(&self.0.validate())
-    }
-
-    /// A revision: `{ok, revision: {bundle, digest, plan_digest}}` or every
-    /// problem.
-    #[must_use]
-    pub fn snapshot(&self) -> String {
-        match self.0.snapshot() {
-            Ok(revision) => text(&json!({"ok": true, "revision": revision})),
-            Err(errors) => refused(errors),
-        }
-    }
 }

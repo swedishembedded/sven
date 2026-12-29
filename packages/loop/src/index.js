@@ -12,8 +12,6 @@
 // Rust code, compiled to WebAssembly: a client never reads a harness
 // document itself. Call `init` once before anything else.
 
-import * as Y from "yjs";
-
 import initWasm, * as wasm from "../wasm/sven_loop_wasm.js";
 
 /**
@@ -33,7 +31,7 @@ export function initSync(bytes) {
 
 const json = (text) => JSON.parse(text);
 
-/** `{sven, loop_document, plan_view}`: the versions this package speaks. */
+/** `{sven, plan_view}`: the versions this package speaks. */
 export const versions = () => json(wasm.versions());
 
 /** Compiles a bundle (`{document, imports?, resources?}`). */
@@ -87,77 +85,6 @@ export const parseSkill = (text) => json(wasm.parseSkill(text));
 
 /** Where a message typed beside a loop goes (UI-5). */
 export const MESSAGE_DESTINATIONS = Object.freeze(["running_step", "discussion"]);
-
-/**
- * The live loop document held in a yjs `Y.Doc`. The binding keeps a replica
- * of sven's own mapping in step with the document: every update of the
- * document reaches it, and what it writes (a bundle, edit operations) is
- * applied to the document as one update, so the document's provider sends
- * it to the other editors as usual. Several bindings and plain yjs edits of
- * the same document all merge.
- */
-export class LoopDocument {
-  #ydoc;
-  #replica;
-  #listener;
-  #origin = Symbol("sven-loop");
-
-  /** Binds `ydoc`. `clientId` names the binding's own replica (random by default). */
-  constructor(ydoc, { clientId } = {}) {
-    this.#ydoc = ydoc;
-    this.#replica = new wasm.LoopDoc(clientId);
-    this.#replica.applyUpdate(Y.encodeStateAsUpdate(ydoc));
-    this.#listener = (update, origin) => {
-      if (origin !== this.#origin) this.#replica.applyUpdate(update);
-    };
-    ydoc.on("update", this.#listener);
-  }
-
-  #write(update) {
-    if (update.length > 0) Y.applyUpdate(this.#ydoc, update, this.#origin);
-  }
-
-  /** Makes the document hold `bundle`, changing only what differs. */
-  load(bundle) {
-    this.#write(this.#replica.load(JSON.stringify(bundle)));
-  }
-
-  /** Applies edit operations; an edit whose result does not compile changes nothing. */
-  applyEdits(ops, base) {
-    const answer = json(this.#replica.applyEdits(JSON.stringify(ops), base ?? undefined));
-    if (!answer.ok) return answer;
-    const { update, ...rest } = answer;
-    this.#write(Uint8Array.from(update));
-    return rest;
-  }
-
-  /** The document as a bundle, with what the merge left unresolved: `{bundle, errors}`. */
-  toBundle() {
-    return json(this.#replica.toBundle());
-  }
-
-  /** The document's text and every problem with its path: `{document, errors}`. */
-  validate() {
-    return json(this.#replica.validate());
-  }
-
-  /** A revision `{bundle, digest, plan_digest}`, refused while the document has problems. */
-  snapshot() {
-    return json(this.#replica.snapshot());
-  }
-
-  /** The plan view of the document as it is, or its problems. */
-  planView() {
-    const revision = this.snapshot();
-    return revision.ok ? planView(revision.revision.bundle) : revision;
-  }
-
-  /** Stops following the document and frees the replica. */
-  destroy() {
-    this.#ydoc.off("update", this.#listener);
-    this.#replica.free();
-  }
-}
 
 /**
  * One conversation's interaction model (ADR 0011): feed it the journal

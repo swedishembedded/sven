@@ -17,9 +17,8 @@ interprets a document itself:
 
 - compile and validate a bundle, with every problem at its key path;
 - the plan view (`sven-plan-view/1`) a graph is drawn from;
-- the edit operations (`set`, `remove`, `insert`, `move`, `rename`);
-- the live loop document over [yjs](https://yjs.dev), whose encoding is
-  `docs/internals/loop-document.md` in sven;
+- the edit operations (`set`, `remove`, `insert`, `move`, `rename`), applied
+  against the digest of the revision they were made on;
 - a run's journal entries projected onto the plan view's nodes, and the
   difference between two revisions;
 - presentational components for React 19 and Preact 11;
@@ -34,38 +33,33 @@ interprets a document itself:
 ## Use
 
 ```js
-import * as Y from "yjs";
-import { init, planView, projectRun, LoopDocument } from "@swedishembedded/sven-loop";
+import { init, planView, applyEdits, compile, projectRun } from "@swedishembedded/sven-loop";
 
 await init(); // fetches sven_loop_wasm_bg.wasm from beside the module
 // or: await init(bytes | response | url | WebAssembly.Module)
 
-const ydoc = new Y.Doc(); // connected to your provider as usual
-const loop = new LoopDocument(ydoc);
-loop.load({ document: yamlText }); // once, by the replica that creates the loop
-const answer = loop.applyEdits([{ op: "set", path: "tasks.implement.repair.attempts", value: 2 }]);
-// answer.ok, answer.edited.summary, or answer.errors [{path, message}]
-const { errors } = loop.validate(); // a merge can leave the live document invalid
-const view = loop.planView(); // {ok, view} of the document as it is
+const bundle = { document: yamlText };
+const base = compile(bundle).bundle_digest; // the revision the edit is made on
+const answer = applyEdits(bundle, [{ op: "set", path: "tasks.implement.repair.attempts", value: 2 }], base);
+// answer.ok, answer.edited.{document, revision_digest, summary}, or answer.errors [{path, message}]
+// A stale base is refused: answer.refusal = {refused: "stale", current}. Apply the
+// same operations again to the revision `current` names.
+const view = planView(bundle); // {ok, view}
 const state = projectRun(view.view, journalEntries); // node states of the last run
 ```
 
-`LoopDocument` keeps a replica of sven's mapping in step with the `Y.Doc`:
-every update of the document reaches it, and what it writes is applied to the
-document as one update that the provider sends on. Edits made with plain yjs
-(a text editor bound to a task's `Y.Text`) merge with it.
+There is no shared document: a loop's record is its revisions and the journal.
 
 | Function | Answer |
 |---|---|
 | `init(source?)`, `initSync(bytes)` | loads the module; call once first |
-| `versions()` | `{sven, loop_document, plan_view}` |
+| `versions()` | `{sven, plan_view}` |
 | `compile(bundle)` | `{ok, plan_digest, bundle_digest, task_digests}` or `{ok: false, errors}` |
 | `planView(bundle)` | `{ok, view}` or `{ok: false, errors}` |
 | `applyEdits(bundle, ops, base?)` | `{ok, edited}` or `{ok: false, errors, refusal?}` |
 | `readPart(document, path?)` | `{ok, value}` or the error |
 | `projectRun(view, entries, run?)` | `{run, status, reason?, nodes: {id: {status, attempts, items_completed, items_failed, item?, passed?, reason?}}}` |
 | `diffRevisions(before, after)` | `{added, removed, changed, unchanged}` task names |
-| `new LoopDocument(ydoc, {clientId?})` | `load`, `applyEdits`, `toBundle`, `validate`, `snapshot`, `planView`, `destroy` |
 
 A bundle is `{document, imports?, resources?}` as sven serializes it.
 

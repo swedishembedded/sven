@@ -108,7 +108,6 @@ navigation:
       - docs/internals/trajectories.md
       - docs/internals/journal.md
       - docs/internals/interaction-model.md
-      - docs/internals/loop-document.md
       - docs/internals/media-artifacts.md
   - title: Contributing
     pages:

@@ -4,7 +4,7 @@
 //
 // Builds the package's dist/ from src/ and the wasm-bindgen output in wasm/
 // (`make build/loop` makes that first). The JavaScript is bundled as ES
-// modules; yjs and react stay imports, so the application's one copy is
+// modules; react stays an import, so the application's one copy is
 // used (a Preact application resolves react to preact/compat).
 
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
@@ -23,7 +23,7 @@ await esbuild.build({
   format: "esm",
   platform: "neutral",
   target: "es2022",
-  external: ["yjs", "react"],
+  external: ["react"],
   legalComments: "inline",
   logLevel: "warning",
 });

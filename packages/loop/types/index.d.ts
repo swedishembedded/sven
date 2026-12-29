@@ -2,8 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type * as Y from "yjs";
-
 import type { PlanView } from "./plan-view.js";
 
 export type * from "./plan-view.js";
@@ -48,13 +46,6 @@ export interface Edited {
   text: string;
 }
 
-export interface Revision {
-  bundle: Bundle;
-  /** The bundle digest a run pins. */
-  digest: string;
-  plan_digest: string;
-}
-
 export type NodeStatus = "pending" | "running" | "passed" | "failed" | "retrying" | "stopped";
 export type RunStatus = "not_started" | "running" | "completed" | "failed" | "cancelled" | "superseded" | "stopped";
 
@@ -97,7 +88,7 @@ export type MessageDestinationValue = "running_step" | "discussion";
 
 export function init(source?: BufferSource | Response | URL | string | WebAssembly.Module): Promise<void>;
 export function initSync(bytes: BufferSource | WebAssembly.Module): void;
-export function versions(): { sven: string; loop_document: string; plan_view: string };
+export function versions(): { sven: string; plan_view: string };
 export function compile(
   bundle: Bundle,
 ): { ok: true; plan_digest: string; bundle_digest: string; task_digests: Record<string, string> } | Refused;
@@ -165,18 +156,6 @@ export function catalogMenu(generation: { number: number; entries: unknown[] }, 
 export function parseSkill(
   text: string,
 ): { ok: true; name: string | null; description: string; version: string | null; sven: Record<string, unknown> | null } | { ok: false; error: string };
-
-/** The live loop document held in a yjs `Y.Doc`. */
-export class LoopDocument {
-  constructor(ydoc: Y.Doc, options?: { clientId?: number });
-  load(bundle: Bundle): void;
-  applyEdits(ops: EditOp[], base?: string): { ok: true; edited: Edited } | Refused;
-  toBundle(): { bundle: Bundle; errors: LoopError[] };
-  validate(): { document: string; errors: LoopError[] };
-  snapshot(): { ok: true; revision: Revision } | Refused;
-  planView(): { ok: true; view: PlanView } | Refused;
-  destroy(): void;
-}
 
 // The interaction model (ADR 0011).
 
