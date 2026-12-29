@@ -87,6 +87,37 @@ async fn the_hosts_conversations_are_listed_for_its_environment_and_run() {
 }
 
 #[tokio::test]
+async fn the_archive_is_asked_for_and_each_conversation_says_if_it_is_in_it() {
+    use sven_control::remote::ArchiveView;
+    let run = Uuid::new_v4();
+    let archived = path(format!(
+        "/api/conversations?{}&archive=archived",
+        scoped(run)
+    ));
+    let (client, _server) = attached(
+        run,
+        vec![(
+            archived,
+            json(
+                200,
+                &format!(
+                    r#"{{"conversations":[{{"id":"{CONVERSATION}","title":"Old","state":"archived"}}]}}"#
+                ),
+            ),
+        )],
+    )
+    .await;
+    let page = client
+        .search_conversations(None, None, ArchiveView::Archived)
+        .await
+        .unwrap();
+    assert!(page.conversations[0].archived());
+    let plain: sven_control::remote::ConversationSummary =
+        serde_json::from_str(&format!(r#"{{"id":"{CONVERSATION}"}}"#)).unwrap();
+    assert!(!plain.archived(), "a server with no archive says nothing");
+}
+
+#[tokio::test]
 async fn a_conversation_starts_with_the_id_the_host_chose() {
     let run = Uuid::new_v4();
     let route = path(format!("/api/conversations?{}", scoped(run)));

@@ -74,6 +74,26 @@ impl RemoteClient {
             .map(drop)
     }
 
+    /// Archives conversation `id`, or takes it out of the archive: out of the
+    /// default list and kept, or back in it (SL-SPEC-014 ARC-3).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::update_conversation`].
+    pub async fn archive_conversation(&self, id: Uuid, archived: bool) -> anyhow::Result<()> {
+        let response = self
+            .http
+            .patch(self.url(&conversation(id)))
+            .bearer_auth(&self.token)
+            .timeout(REQUEST_TIMEOUT)
+            .json(&serde_json::json!({"archived": archived}))
+            .send()
+            .await?;
+        self.checked(id, response, "archiving the conversation")
+            .await
+            .map(drop)
+    }
+
     /// Says that the import of conversation `id` is complete: a local
     /// session shared after it started, hidden until now, shows from now on.
     ///

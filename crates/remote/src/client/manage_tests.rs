@@ -57,6 +57,20 @@ async fn a_rename_and_auto_approve_go_as_the_server_takes_them() {
 }
 
 #[tokio::test]
+async fn archiving_and_unarchiving_go_as_the_server_takes_them() {
+    let id: Uuid = ID.parse().unwrap();
+    let (client, server) = client(vec![(
+        format!("/api/conversations/{ID}"),
+        json(200, &format!(r#"{{"id":"{ID}","state":"archived"}}"#)),
+    )])
+    .await;
+    client.archive_conversation(id, true).await.unwrap();
+    let body: serde_json::Value =
+        serde_json::from_str(server.bodies.lock().unwrap().last().unwrap()).unwrap();
+    assert_eq!(body, serde_json::json!({"archived": true}));
+}
+
+#[tokio::test]
 async fn regenerate_and_edit_answer_the_new_turn_and_say_when_busy() {
     let id: Uuid = ID.parse().unwrap();
     let answer = Uuid::new_v4();

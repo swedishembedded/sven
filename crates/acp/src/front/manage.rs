@@ -6,6 +6,8 @@
 //!
 //! * `sven/conversation/update` `{sessionId, title?, autoApprove?}`
 //! * `sven/conversation/delete` `{sessionId}`
+//! * `sven/conversation/archive` and `sven/conversation/unarchive`
+//!   `{sessionId}`: out of the default list and kept, and back in it
 //! * `sven/conversation/regenerate` `{sessionId}` answers `{answerId}`
 //! * `sven/conversation/edit` `{sessionId, messageId, text}` answers
 //!   `{answerId}`: the person's message (by its id in the conversation's
@@ -28,6 +30,7 @@ use sven_remote::HostLink;
 use uuid::Uuid;
 
 use super::agent::Shared;
+use super::archive::{ARCHIVE_METHOD, UNARCHIVE_METHOD};
 use super::{relay, ToClient};
 
 pub const UPDATE_METHOD: &str = "sven/conversation/update";
@@ -59,6 +62,8 @@ pub(crate) async fn handle(
     if ![
         UPDATE_METHOD,
         DELETE_METHOD,
+        ARCHIVE_METHOD,
+        UNARCHIVE_METHOD,
         REGENERATE_METHOD,
         EDIT_METHOD,
         COST_METHOD,
@@ -90,6 +95,12 @@ async fn answer(
         }
         DELETE_METHOD => {
             server.delete_conversation(id).await?;
+            Ok(json!({}))
+        }
+        ARCHIVE_METHOD | UNARCHIVE_METHOD => {
+            server
+                .archive_conversation(id, method == ARCHIVE_METHOD)
+                .await?;
             Ok(json!({}))
         }
         REGENERATE_METHOD | EDIT_METHOD => {

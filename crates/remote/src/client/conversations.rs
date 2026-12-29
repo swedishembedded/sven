@@ -6,7 +6,7 @@
 //! picks from, so a local front shows what the server's interface shows.
 
 use sven_control::remote::{
-    ConversationPage, ConversationSummary, NewConversation, CONVERSATIONS_ENDPOINT,
+    ArchiveView, ConversationPage, ConversationSummary, NewConversation, CONVERSATIONS_ENDPOINT,
 };
 
 use super::errors::{refusal_error, Subject};
@@ -28,11 +28,12 @@ impl RemoteClient {
         &self,
         cursor: Option<&str>,
     ) -> anyhow::Result<ConversationPage> {
-        self.search_conversations(cursor, None).await
+        self.search_conversations(cursor, None, ArchiveView::Active)
+            .await
     }
 
     /// [`Self::list_conversations`], only those whose title contains `query`
-    /// (the server's own search, case-insensitive).
+    /// (the server's own search, case-insensitive), of the archive `view`.
     ///
     /// # Errors
     ///
@@ -41,6 +42,7 @@ impl RemoteClient {
         &self,
         cursor: Option<&str>,
         query: Option<&str>,
+        view: ArchiveView,
     ) -> anyhow::Result<ConversationPage> {
         anyhow::ensure!(self.attached.is_some(), "the host is not attached yet");
         let mut request = self
@@ -54,6 +56,10 @@ impl RemoteClient {
         }
         if let Some(query) = query.filter(|q| !q.trim().is_empty()) {
             request = request.query(&[("q", query)]);
+        }
+        // The default list is what a server without an archive answers too.
+        if view != ArchiveView::Active {
+            request = request.query(&[("archive", view.as_str())]);
         }
         let response = request.send().await?;
         if !response.status().is_success() {

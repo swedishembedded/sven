@@ -244,10 +244,11 @@ impl agent_client_protocol::Agent for HostFront {
             .and_then(|meta| meta.get("sven.q"))
             .and_then(serde_json::Value::as_str)
             .map(str::to_string);
+        let view = super::archive::view_of(args.meta.as_ref())?;
         let page = self
             .host()?
             .server()
-            .search_conversations(args.cursor.as_deref(), query.as_deref())
+            .search_conversations(args.cursor.as_deref(), query.as_deref(), view)
             .await
             .map_err(|e| super::refusal::error_of(&e))?;
         self.shared
@@ -262,12 +263,7 @@ impl agent_client_protocol::Agent for HostFront {
                 let mut meta = serde_json::Map::new();
                 meta.insert(
                     "sven.conversation".into(),
-                    serde_json::json!({
-                        "model": c.model,
-                        "running": c.running,
-                        "waitingForApproval": c.waiting_for_approval,
-                        "autoApprove": c.auto_approve,
-                    }),
+                    super::archive::conversation_meta(&c),
                 );
                 SessionInfo::new(c.id.to_string(), cwd.clone())
                     .title(c.title)

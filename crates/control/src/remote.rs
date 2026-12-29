@@ -594,6 +594,50 @@ pub struct ConversationSummary {
     /// Its calls run without asking (when the server says).
     #[serde(default)]
     pub auto_approve: Option<bool>,
+    /// `active` or `archived`, when the server says (SL-SPEC-014 ARC-1).
+    #[serde(default)]
+    pub state: Option<String>,
+}
+
+impl ConversationSummary {
+    /// Whether the person took it out of the default list. A server that
+    /// does not say has no archive: not archived.
+    #[must_use]
+    pub fn archived(&self) -> bool {
+        self.state.as_deref() == Some("archived")
+    }
+}
+
+/// Which of a person's conversations a list holds (SL-SPEC-014 ARC-14).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ArchiveView {
+    /// The default list: what is not archived.
+    #[default]
+    Active,
+    /// Only the archived ones.
+    Archived,
+    /// Both.
+    All,
+}
+
+impl ArchiveView {
+    /// The word a list is asked for with.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Archived => "archived",
+            Self::All => "all",
+        }
+    }
+
+    /// The view that `word` names.
+    #[must_use]
+    pub fn parse(word: &str) -> Option<Self> {
+        [Self::Active, Self::Archived, Self::All]
+            .into_iter()
+            .find(|view| view.as_str() == word)
+    }
 }
 
 /// A page of a host's conversations.

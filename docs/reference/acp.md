@@ -125,7 +125,7 @@ On Windows the host lives as long as the connection.
 | `initialize` | Advertises `loadSession` and `sessionCapabilities.list`; `_meta["sven.host"]` is the host's state: `{"state": "signed_out"}`, or `connected` with the server, the host's name, account, environment and working directory. Without a sign-in it offers the auth method `sven` |
 | `authenticate` (`sven`) | Signs in as `sven auth login` does, saves the sign-in, and starts the host. The client is the person's browser and keyboard: `sven/auth/open` `{url, paste}` asks it to open the sign-in page, `sven/auth/message` `{text}` carries the sign-in's lines, and with `_meta: {"paste": true}` (a browser that cannot reach this machine, as from a container or over SSH) the page shows a code that sven asks for with the request `sven/auth/code`, answered `{code}`. `_meta.server` signs in to another server. The verifier, the code exchange and the key stay in sven. Before it, the session methods answer `auth_required` |
 | `session/new` | Starts a conversation at the server on this host's environment, with an id the host chose, and opens its session |
-| `session/list` | The conversations of this host's environment at the server, latest first, paged (`cursor`); `_meta["sven.conversation"]` carries `model`, `running`, `waitingForApproval`, `autoApprove` (when the server says) |
+| `session/list` | The conversations of this host's environment at the server, latest first, paged (`cursor`); `_meta["sven.conversation"]` carries `model`, `running`, `waitingForApproval`, `autoApprove` (when the server says) and `archived`; `_meta["sven.archive"]` is `active` (the default), `all` or `archived` and says which conversations are listed |
 | `session/load` | Replays the conversation as the server holds it (its shared document) as `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk` and `tool_call` updates, and reports it from then on |
 | `session/prompt` | Posts the text (text blocks, embedded text resources as `<file uri=...>`, links to anything but a local file as `@uri`) to the server as the person's message, with a request id so a retry starts nothing twice; pictures (at most 20 MiB each) and `file://` links are uploaded to the conversation first and go with the message as its attachments. The server orders the message with messages from anywhere else and asks the host to answer. Resolves when that turn ends, after every event of the turn has been sent: `end_turn`, or `cancelled` |
 | `available_commands_update` (to the client) | The slash commands the host's sessions run, for every open conversation, when a conversation is opened |
@@ -193,7 +193,9 @@ question as text, its two options and the address in it, and works.
 What a person does to a conversation besides writing to it goes to the
 server, done as from its own interface: `sven/conversation/update`
 `{sessionId, title?, autoApprove?}`, `sven/conversation/delete`
-`{sessionId}`, `sven/conversation/regenerate` `{sessionId}` and
+`{sessionId}`, `sven/conversation/archive` and `sven/conversation/unarchive`
+`{sessionId}` (out of the default list and kept, and back in it; the state is the
+server's, a session that only lives here has none), `sven/conversation/regenerate` `{sessionId}` and
 `sven/conversation/edit` `{sessionId, messageId, text}` (each answering the
 new turn's `{answerId}`; its events follow, its message is not echoed back),
 `sven/conversation/cost` `{sessionId}` (`{chargedMicroUsd}`, a decimal

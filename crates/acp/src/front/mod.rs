@@ -55,6 +55,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 mod agent;
+mod archive;
 mod attach_items;
 mod attachments;
 mod history;
@@ -65,6 +66,7 @@ mod signin;
 mod voice;
 mod watch;
 
+pub use archive::{ARCHIVE_META_KEY, ARCHIVE_METHOD, UNARCHIVE_METHOD};
 pub use loops::{
     JOURNAL_APPENDED_METHOD, JOURNAL_ENTRY_METHOD, JOURNAL_READ_METHOD, LOOP_COMMAND_METHOD,
     LOOP_PLAN_VIEW_METHOD,
