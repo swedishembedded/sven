@@ -60,6 +60,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   `ToolCall.description` (action, title, category and intent, the words the terminal shows, now one function,
   `sven_interaction::describe`, which the host also uses) and `ToolCall.media` (the pictures a result returned). All are
   additive and absent when empty; the wasm package's types and the shared fixtures cover them.
+- **acp**: `sven/conversation/steer` steers any running turn of a conversation the client has open, whichever surface
+  started it (it refused all but the turn the client itself started), takes an optional `requestId` so a retry steers
+  once, and answers it. `docs/reference/acp.md` lists the `resolve` loop command.
 - **control**, **remote**: a server that hands the host a conversation can state the language of its replies
   (`new_session`'s `reply_language`, a BCP 47 tag such as `sv`). The host adds one fixed instruction in English to the
   system prompt of that conversation, for the whole of it (a restart, a resume or a move keeps it), hosted and on a
