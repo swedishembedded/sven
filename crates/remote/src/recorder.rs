@@ -269,6 +269,10 @@ async fn upload(
 /// broke, at most.
 const MAX_REOPEN: Duration = Duration::from_secs(30);
 
+/// The wait before the command stream is opened again after it ended, and the
+/// first one after it could not be opened.
+const FIRST_REOPEN: Duration = Duration::from_millis(500);
+
 /// Takes the server's facts for the session from the environment's command
 /// stream, appends them to the journal as written, and says how far it took
 /// the stream. A person's message, decision or answer from another surface
@@ -286,7 +290,7 @@ async fn take_facts(
     elsewhere: Option<mpsc::UnboundedSender<Elsewhere>>,
 ) {
     let mut taken = 0;
-    let mut reopen = Duration::from_millis(500);
+    let mut reopen = FIRST_REOPEN;
     loop {
         let opened = tokio::select! {
             opened = client.commands(taken) => opened,
@@ -307,7 +311,7 @@ async fn take_facts(
                 continue;
             }
         };
-        reopen = Duration::from_millis(500);
+        reopen = FIRST_REOPEN;
         loop {
             let next = tokio::select! {
                 next = commands.next() => next,
@@ -356,6 +360,13 @@ async fn take_facts(
             if let Err(e) = client.post_events(&batch).await {
                 tracing::info!("recording {session}: the server was not told how far the stream was taken: {e:#}");
             }
+        }
+        // The stream ended: opened again after a wait, as the host's own is. A
+        // server or proxy that ends every stream at once would otherwise be
+        // asked hundreds of times a second.
+        tokio::select! {
+            () = tokio::time::sleep(FIRST_REOPEN) => {}
+            () = until_stopped(&mut stopped) => return,
         }
     }
 }

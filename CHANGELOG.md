@@ -13,6 +13,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- **remote**: a shared terminal session waits before it opens the server's command stream again. It opened it at once, so a
+  server or proxy that ends every stream at once was asked hundreds of times a second, and the terminal stayed empty.
 - **sdk**: the turns of a step whose agent has a context of its own (a for-each item's body, an agent, predict or
   delegate step) are journaled on that step execution's own thread even when the host relays them after the next
   step started. On a loaded machine an item's last reply could be filed on the next item's thread; the journal now
