@@ -259,6 +259,9 @@ pub(crate) async fn run_tui(
         share_journal: None,
         conversation_loop: None,
         loop_hosting: None,
+        server_instructions: None,
+        servers_settled: None,
+        mcp_tools_wait_ms: None,
     };
     // An interactive session is local (SL-SPEC-014 LOC-1): it goes to the
     // server only when the person asks with `--share` or their own `tui.record`
