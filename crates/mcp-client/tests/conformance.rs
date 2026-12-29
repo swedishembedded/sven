@@ -12,7 +12,10 @@
 //! The stdio servers are this test binary itself, started again with
 //! `--fixture <name>` naming the server to be: a legacy one (`rmcp` 0.15,
 //! `initialize` only) and a current one (`rmcp` 3.8, `server/discover`). So
-//! the suite has its own `main` (`harness = false`).
+//! the suite has its own `main` (`harness = false`), which answers a test
+//! runner's command line as libtest does (`own_main`).
+
+mod own_main;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -953,9 +956,12 @@ async fn a_list_that_did_not_change_is_not_announced() {
 
 // ── The runner ──────────────────────────────────────────────────────────────
 
+/// One case of the suite, not yet started.
+type Case = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
 macro_rules! cases {
     ($($case:ident),* $(,)?) => {
-        vec![$((stringify!($case), Box::pin($case()) as std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>)),*]
+        vec![$((stringify!($case), Box::pin($case()) as Case)),*]
     };
 }
 
@@ -972,30 +978,18 @@ fn main() {
             other => panic!("unknown fixture {other:?}"),
         };
     }
-    let filter = args.into_iter().find(|a| !a.starts_with('-'));
+    let (filter, exact) = match own_main::asked(&args) {
+        own_main::Asked::List { ignored } => {
+            let all = runtime.block_on(async { all_cases() });
+            let names: Vec<&str> = all.iter().map(|(name, _)| *name).collect();
+            return own_main::list(&names, ignored);
+        }
+        own_main::Asked::Run { filter, exact } => (filter, exact),
+    };
     let (mut passed, mut failed) = (0, 0);
-    let all = runtime.block_on(async {
-        cases![
-            a_legacy_stdio_server_is_started_again_with_initialize_and_paged_to_the_end,
-            concurrent_calls_on_one_stdio_server_run_side_by_side,
-            every_content_type_reaches_the_agent,
-            a_call_the_server_never_answers_ends_at_the_timeout,
-            a_server_that_dies_mid_call_fails_the_call_at_once,
-            a_streamable_http_server_of_the_current_revision_lists_and_calls,
-            a_tool_the_server_adds_while_the_session_runs_reaches_it_without_a_restart,
-            a_change_made_while_the_stream_was_down_is_still_seen,
-            a_list_that_did_not_change_is_not_announced,
-            a_servers_tool_policy_decides_what_is_offered_and_what_asks,
-            a_server_behind_short_lived_tokens_never_sees_the_key_and_is_traded_again_when_refused,
-            a_401_in_a_headless_run_asks_for_a_sign_in_and_never_waits,
-            an_access_token_the_server_refuses_is_refreshed_before_the_sign_in_is_forgotten,
-            a_revoked_refresh_token_forgets_the_sign_in_and_asks_for_a_new_one,
-            a_refresh_that_cannot_reach_the_server_keeps_the_sign_in,
-            a_sign_in_that_cannot_be_read_for_want_of_the_network_does_not_open_a_browser,
-        ]
-    });
+    let all = runtime.block_on(async { all_cases() });
     for (name, case) in all {
-        if filter.as_deref().is_some_and(|f| !name.contains(f)) {
+        if !own_main::selected(name, filter.as_deref(), exact) {
             continue;
         }
         let outcome = runtime.block_on(async { tokio::spawn(case).await });
@@ -1018,4 +1012,26 @@ fn main() {
     if failed > 0 {
         std::process::exit(1);
     }
+}
+
+/// Every case, by its name; nothing runs until a case is awaited.
+fn all_cases() -> Vec<(&'static str, Case)> {
+    cases![
+        a_legacy_stdio_server_is_started_again_with_initialize_and_paged_to_the_end,
+        concurrent_calls_on_one_stdio_server_run_side_by_side,
+        every_content_type_reaches_the_agent,
+        a_call_the_server_never_answers_ends_at_the_timeout,
+        a_server_that_dies_mid_call_fails_the_call_at_once,
+        a_streamable_http_server_of_the_current_revision_lists_and_calls,
+        a_tool_the_server_adds_while_the_session_runs_reaches_it_without_a_restart,
+        a_change_made_while_the_stream_was_down_is_still_seen,
+        a_list_that_did_not_change_is_not_announced,
+        a_servers_tool_policy_decides_what_is_offered_and_what_asks,
+        a_server_behind_short_lived_tokens_never_sees_the_key_and_is_traded_again_when_refused,
+        a_401_in_a_headless_run_asks_for_a_sign_in_and_never_waits,
+        an_access_token_the_server_refuses_is_refreshed_before_the_sign_in_is_forgotten,
+        a_revoked_refresh_token_forgets_the_sign_in_and_asks_for_a_new_one,
+        a_refresh_that_cannot_reach_the_server_keeps_the_sign_in,
+        a_sign_in_that_cannot_be_read_for_want_of_the_network_does_not_open_a_browser,
+    ]
 }

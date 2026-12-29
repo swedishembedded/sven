@@ -42,7 +42,9 @@ http-body-util = "0.1"
 bytes      = "1"
 tower-service = "0.3"
 
-# Its own main: the binary is also the stdio servers it tests against.
+# Its own main: the binary is also the stdio servers it tests against. The
+# main answers a test runner's listing and runs one case as libtest does
+# (tests/own_main).
 [[test]]
 name    = "conformance"
 harness = false

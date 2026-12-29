@@ -11,7 +11,10 @@
 //! the connection as good as before.
 //!
 //! The stdio server is this binary itself, started again with `--serve`, so
-//! the suite has its own `main` (`harness = false`).
+//! the suite has its own `main` (`harness = false`), which answers a test
+//! runner's command line as libtest does (`own_main`).
+
+mod own_main;
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -138,24 +141,54 @@ async fn check(name: &str, transport: McpTransport) {
     assert_eq!(after.content.len(), MIB, "{name}: the connection goes on");
 }
 
+/// The cases: the stdio server, and the HTTP server answering in one body or
+/// as events.
+const CASES: [&str; 3] = ["stdio", "http_one_body", "http_events"];
+
 fn main() {
-    if std::env::args().any(|a| a == SERVE) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == SERVE) {
         return serve_stdio();
     }
+    let (filter, exact) = match own_main::asked(&args) {
+        own_main::Asked::List { ignored } => return own_main::list(&CASES, ignored),
+        own_main::Asked::Run { filter, exact } => (filter, exact),
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .unwrap();
-    runtime.block_on(async {
-        let stdio = McpTransport::Stdio {
-            command: std::env::current_exe().unwrap().display().to_string(),
-            args: vec![SERVE.into()],
-        };
-        check("stdio", stdio).await;
-        for (name, events) in [("http, one body", false), ("http, events", true)] {
-            let (_server, transport) = serve_http(events);
-            check(name, transport).await;
+    let mut passed = 0;
+    for case in CASES {
+        if !own_main::selected(case, filter.as_deref(), exact) {
+            continue;
         }
-    });
-    println!("\ntest result: ok. 3 passed; 0 failed");
+        runtime.block_on(async {
+            match case {
+                "stdio" => {
+                    let stdio = McpTransport::Stdio {
+                        command: std::env::current_exe().unwrap().display().to_string(),
+                        args: vec![SERVE.into()],
+                    };
+                    check("stdio", stdio).await;
+                }
+                http => {
+                    let events = http == "http_events";
+                    let (_server, transport) = serve_http(events);
+                    check(
+                        if events {
+                            "http, events"
+                        } else {
+                            "http, one body"
+                        },
+                        transport,
+                    )
+                    .await;
+                }
+            }
+        });
+        println!("test {case} ... ok");
+        passed += 1;
+    }
+    println!("\ntest result: ok. {passed} passed; 0 failed");
 }
