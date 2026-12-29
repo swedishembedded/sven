@@ -19,9 +19,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 
 use crate::app::{AgentTask, App};
-
-/// The origin the library shows for a conversation of the server.
-pub const SERVER_ORIGIN: &str = "server";
+pub use crate::views::library::SERVER_ORIGIN;
 
 /// A conversation of the account, as the server lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,11 +68,6 @@ pub(crate) fn library_entry(c: ServiceConversation) -> sven_session_store::Unifi
         origin: Some(SERVER_ORIGIN.to_string()),
         labels: Vec::new(),
     }
-}
-
-/// Whether a library entry is a conversation of the server.
-pub(crate) fn is_server_entry(entry: &sven_session_store::UnifiedSessionEntry) -> bool {
-    entry.origin.as_deref() == Some(SERVER_ORIGIN) && entry.path.as_os_str().is_empty()
 }
 
 impl App {

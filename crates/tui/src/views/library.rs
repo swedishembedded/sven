@@ -30,6 +30,14 @@ use crate::windows::view::{
     View, ViewContext,
 };
 
+/// The origin the library shows for a conversation of the server.
+pub const SERVER_ORIGIN: &str = "server";
+
+/// Whether a library entry is a conversation of the server.
+pub(crate) fn is_server_entry(entry: &UnifiedSessionEntry) -> bool {
+    entry.origin.as_deref() == Some(SERVER_ORIGIN) && entry.path.as_os_str().is_empty()
+}
+
 const HINTS: &[(Action, &str)] = &[
     (Action::SessionPickerSelect, "open"),
     (Action::LibrarySearch, "search"),
@@ -137,12 +145,12 @@ impl LibraryView {
                 self.previewed = Some(id);
                 self.preview = vec![entry.title.clone()];
                 self.preview.extend(entry.working_directory.clone());
-                if crate::app::service_conversations::is_server_entry(&entry) {
+                if is_server_entry(&entry) {
                     self.preview
                         .push("On the server: Enter attaches this terminal to it".into());
                 }
                 // A conversation of the server has no file to preview.
-                if entry.is_legacy || crate::app::service_conversations::is_server_entry(&entry) {
+                if entry.is_legacy || is_server_entry(&entry) {
                     Vec::new()
                 } else {
                     vec![Effect::Load(Load::Preview {
