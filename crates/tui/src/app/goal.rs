@@ -95,6 +95,58 @@ impl App {
         });
     }
 
+    /// A person's request of the conversation's loop (SL-SPEC-014 TRM-4): it
+    /// goes to the session's loop host, and a toast says how it ended (a
+    /// refusal gives the host's reason). Nothing here waits.
+    pub(crate) fn loop_request(&mut self, action: sven_frontend::LoopAction) {
+        use crate::ui::toast::Toast;
+        let Some(tx) = self.agent.tx.clone() else {
+            return;
+        };
+        let saved = matches!(action, sven_frontend::LoopAction::Save { .. });
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        if tx.try_send(AgentRequest::Loop { action, reply }).is_err() {
+            self.ui
+                .push_toast(Toast::error("the agent session is busy; try again"));
+            return;
+        }
+        let Some(toast_tx) = self.toast_tx.clone() else {
+            return;
+        };
+        tokio::spawn(async move {
+            let toast = match answer.await {
+                Ok(Ok(())) if saved => Some(Toast::success("saved")),
+                Ok(Ok(())) => None,
+                Ok(Err(why)) => Some(Toast::error(why)),
+                Err(_) => Some(Toast::error("the agent session has stopped")),
+            };
+            if let Some(toast) = toast {
+                let _ = toast_tx.send(toast).await;
+            }
+        });
+    }
+
+    /// The loop's main control, from where the work view is not in focus (the
+    /// palette): play, pause or play again, as the pane offers it now.
+    pub(crate) fn loop_play(&mut self) {
+        use crate::ui::toast::Toast;
+        let Some(pane) = self
+            .active_snapshot()
+            .and_then(|s| sven_interaction::loop_pane(s, crate::views::TERMINAL_CAPABILITIES))
+        else {
+            self.ui
+                .push_toast(Toast::info("this conversation holds no loop"));
+            return;
+        };
+        let main = &pane.header.main;
+        if !main.available {
+            let why = main.reason.clone().unwrap_or_else(|| "not available now".into());
+            self.ui.push_toast(Toast::info(why));
+        } else if let Some(command) = crate::views::work_loop::main_command(main.action) {
+            self.loop_request(command);
+        }
+    }
+
     /// `/goal` alone: the goal the active session last reported.
     pub(crate) fn show_goal(&mut self) {
         let goal = self

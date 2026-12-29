@@ -1635,6 +1635,12 @@ URL.
 |-----|---------|-------------|
 | `clipboard.osc52_max` | `100000` | The most bytes of text a copy sends to the terminal's clipboard (OSC 52); a larger copy is not sent, and sven says how large it was and where to read it whole |
 
+`tui.loops` sets how the terminal shows the conversation's loop:
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `loops.open` | `"auto"` | `auto` opens the work view beside the chat one time when a loop becomes ready in the conversation (never again for that conversation once you close it); `never` opens it only when you do |
+
 `tui.voice` configures [voice dictation](../guides/interactive.md#voice-dictation):
 
 | Key | Default | Description |

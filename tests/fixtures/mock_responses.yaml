@@ -17,6 +17,36 @@
 
 responses:
 
+  # ── A loop in the conversation (SL-SPEC-014): the model writes a plan of two
+  # steps; the loop's prompts name the step they are for, the first step
+  # reports done and the second reports that it is blocked.
+
+  - match_type: contains
+    pattern: "write a two step plan"
+    tool_calls:
+      - id: tc-loop-write
+        tool: loop
+        args:
+          action: write
+          document: "name: two-things\nworkflow:\n  - { name: first, task: \"Do the first thing.\" }\n  - { name: second, task: \"Do the second thing.\", done: \"The second thing is done.\" }\n"
+    after_tool_reply: "The plan is ready."
+
+  - match_type: contains
+    pattern: "Do the first thing."
+    tool_calls:
+      - id: tc-loop-first
+        tool: loop
+        args: { action: report, status: done, evidence: "the first thing is done" }
+    after_tool_reply: "First thing done."
+
+  - match_type: contains
+    pattern: "Do the second thing."
+    tool_calls:
+      - id: tc-loop-second
+        tool: loop
+        args: { action: report, status: blocked, obstacle: "a decision is needed" }
+    after_tool_reply: "The second thing waits for you."
+
   # ── Sanity / basic ──────────────────────────────────────────────────────────
 
   - match_type: equals

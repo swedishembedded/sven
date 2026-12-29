@@ -80,6 +80,11 @@ const STATE_WORDS: &[&str] = &[
     "stopped",
     "done",
     "needs you",
+    "pending",
+    "waiting",
+    "checking",
+    "repairing",
+    "skipped",
 ];
 
 fn state_style(state: &str) -> Style {
@@ -87,7 +92,7 @@ fn state_style(state: &str) -> Style {
         "needs you" => SE_YELLOW,
         "failed" | "cancelled" | "stopped" => BAR_ERROR,
         "completed" | "done" => BAR_USER,
-        "running" => BAR_AGENT,
+        "running" | "checking" | "repairing" => BAR_AGENT,
         _ => TEXT_DIM,
     })
 }

@@ -23,7 +23,13 @@ impl App {
     /// spinner: something waits for the person, a loop runs or is paused, or
     /// the connection is lost.
     pub(crate) fn status_summary(&self) -> Option<String> {
-        let summary = sven_interaction::summary(self.active_snapshot()?);
+        let snapshot = self.active_snapshot()?;
+        let summary = sven_interaction::summary(snapshot);
+        // The loop's own segment (TRM-3), unless something else waits for the
+        // person: a Blocked loop is that something.
+        if let Some(text) = loop_segment(snapshot, summary.need != Need::None) {
+            return Some(text);
+        }
         let says_more = summary.need != Need::None
             || matches!(summary.run, Some(Lifecycle::Running | Lifecycle::Paused))
             || summary.connection != Connection::Connected;
@@ -117,6 +123,27 @@ impl App {
                 "close",
             ),
         }
+    }
+}
+
+/// The status line's segment for the conversation's loop (TRM-3): `loop 3/5
+/// ▶ Refactor each file 4/12`, `⏸` when paused, and "Loop needs you" when a
+/// step is Blocked. None for a loop that is not running, and while another
+/// thing that waits for the person already says so.
+fn loop_segment(snapshot: &sven_interaction::Snapshot, other_waits: bool) -> Option<String> {
+    use sven_interaction::LoopState;
+    let pane = sven_interaction::loop_pane(snapshot, crate::views::TERMINAL_CAPABILITIES)?;
+    let h = &pane.header;
+    let at = h.current.unwrap_or(0);
+    match h.state {
+        LoopState::Blocked => Some(format!("Loop needs you: step {at}/{}", h.steps)),
+        LoopState::Running if !other_waits => {
+            Some(format!("loop {at}/{} ▶ {}", h.steps, h.caption))
+        }
+        LoopState::Paused if !other_waits => {
+            Some(format!("loop {at}/{} ⏸ {}", h.steps, h.caption))
+        }
+        _ => None,
     }
 }
 

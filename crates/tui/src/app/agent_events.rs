@@ -15,6 +15,24 @@ use crate::{
 };
 
 impl App {
+    /// A loop became ready in the conversation of the pane in focus: the
+    /// work view opens beside the chat, one time, unless the person turned
+    /// it off, closed it before, or the tab shows one (TRM-2, D-04). Focus
+    /// stays where it was.
+    async fn open_work_for_loop(&mut self, session_id: &sven_session_store::SessionId) {
+        if self.tui_config.loops.open == sven_frontend::LoopsOpen::Never
+            || !self.loop_view_opened.insert(session_id.clone())
+            || self.tab.find("work").is_some()
+        {
+            return;
+        }
+        let chat = self.chat_pane();
+        self.open_view("work").await;
+        if let Some(chat) = chat {
+            self.tab.set_focus(chat);
+        }
+    }
+
     // ── Agent event handler ───────────────────────────────────────────────────
 
     pub(crate) async fn handle_agent_event(
@@ -26,6 +44,12 @@ impl App {
             .apply_frames(&[sven_interaction::Frame::unstamped(None, event.clone())]);
         if session_id == self.sessions.active_id {
             self.recent_frames.push(&event);
+            if matches!(
+                event,
+                AgentEvent::LoopFact(sven_vocab::loop_plan::LoopFact::Revision { .. })
+            ) {
+                self.open_work_for_loop(&session_id).await;
+            }
         }
         // Route events for background sessions to their stored state.
         if session_id != self.sessions.active_id {

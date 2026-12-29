@@ -94,11 +94,6 @@ pub enum AgentRequest {
         action: sven_control::loops::LoopAction,
         reply: oneshot::Sender<Result<(), String>>,
     },
-    /// The conversation's loop as one document (SAV-6), the bytes a copy
-    /// takes.
-    LoopYaml {
-        reply: oneshot::Sender<Result<String, String>>,
-    },
     /// `/share`: share this session with the server the person is signed in
     /// to, from its first entry (SL-SPEC-004 TUI-33), through the launch's
     /// [`JournalSharer`]. `reply` gets what to tell the person, or why not.
@@ -547,18 +542,6 @@ pub(crate) async fn run_kernel_session_task(
                     let host = Arc::clone(host);
                     tokio::spawn(async move {
                         let _ = reply.send(host.command(action).await);
-                    });
-                }
-                None => {
-                    let _ = reply.send(Err(NO_LOOP_HOST.into()));
-                }
-            },
-
-            AgentRequest::LoopYaml { reply } => match &host {
-                Some(host) => {
-                    let port = host.port();
-                    tokio::spawn(async move {
-                        let _ = reply.send(port.yaml().await);
                     });
                 }
                 None => {

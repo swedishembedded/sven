@@ -476,3 +476,47 @@ fn a_signed_in_terminal_is_local_until_it_is_asked_to_share() {
         "--share records the session"
     );
 }
+
+/// SL-SPEC-014 TRM-1 to TRM-4 (SL-SPEC-004 VER-5): the model writes a plan,
+/// the work view opens by itself one time, the person plays it, the second
+/// step rests Blocked, and the person tries it again and marks it done. At
+/// 80x24, and again at a small size. No account: the loop runs on the local
+/// journal.
+#[test]
+fn a_plan_appears_the_work_view_opens_once_and_a_blocked_step_is_decided() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Screen::start(dir.path(), 24, 80);
+    s.wait_for("mock");
+
+    s.type_line("write a two step plan");
+    s.wait_for("The plan is ready.");
+    // The work view opened beside the chat without a key (TRM-2), with the
+    // plan's header and steps (TRM-1).
+    s.wait_for("two-things");
+    s.wait_for("Do the first thing");
+
+    // The person closes it: it does not open again for this conversation.
+    s.close("two-things");
+    s.type_line("hello");
+    s.wait_for("hello from sven mock agent");
+    assert_eq!(s.count("two-things"), 0, "the view stays closed");
+
+    // Play: the first step completes, the second rests Blocked (TRM-4).
+    s.send(F7);
+    s.wait_for("two-things");
+    s.send(b"p");
+    s.wait_for("needs you");
+    s.wait_for("Loop needs you");
+
+    // Try again: a second attempt, which blocks again; then mark it done.
+    s.send(b"t");
+    s.wait_for("attempt 2");
+    s.wait_for("needs you");
+    s.send(b"d");
+    s.wait_for("done");
+
+    // A small terminal draws it again.
+    s.resize(18, 60);
+    s.wait_for("two-things");
+    s.quit();
+}

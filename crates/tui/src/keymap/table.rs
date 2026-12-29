@@ -374,13 +374,14 @@ pub const ROWS: &[Row] = rows! {
     Picker "<Enter>" SessionPickerSelect Both "open it in a chat pane beside";
     Picker "e" LibraryShowHere Both "show it in the chat pane you came from";
     Picker "/" LibrarySearch Both "search titles, labels and directories";
-    Picker "f" LibraryFilter Both "the next state filter: all, needs you, active, completed";
+    Picker "f" LibraryFilter Both "the next state filter: chats, all chats, needs you, active, completed, archived";
     Picker "h" LibraryHere Both "only this directory's conversations, or all";
     Picker "<Space>" LibraryMark Both "mark or unmark it, to act on many";
     Picker "r" LibraryRename Both "rename it";
     Picker "l" LibraryLabel Both "label it, or add labels to the marked ones";
     Picker "y" LibraryFork Both "fork it: a new conversation with its history";
     Picker "d" LibraryDelete Both "delete it, or the marked ones";
+    Picker "a" LibraryArchive Both "archive it, or the marked ones; take an archived one out of the archive";
 
     // The library's bottom line, while writing in it.
     PickerText "<Esc>" ModalCancel Both "cancel";
@@ -507,6 +508,19 @@ pub const ROWS: &[Row] = rows! {
     Work "s" WorkSteer Both "steer the selected work";
     Work "x" WorkCancel Both "stop the selected work";
     Work "g" WorkGoal Both "change the goal";
+    Work "p" WorkPlay Both "play the loop, or pause it";
+    Work "t" WorkRetry Both "try the selected step again";
+    Work "d" WorkDone Both "mark the selected step done";
+    Work "n" WorkSkip Both "skip the selected step";
+    Work "R" WorkRerun Both "run the selected step again";
+    Work "f" WorkKeep Both "leave a stale step as it is";
+    Work "S" WorkStopStep Both "stop here: block the running step";
+    Work "c" WorkCopyYaml Both "copy the loop as YAML";
+    Work "a" WorkSave Both "save the loop";
+    Work "A" WorkSaveTemplate Both "save the loop as a template";
+    Work "C" WorkClose Both "remove the loop from the conversation";
+    Work "e" WorkEdit Both "change the selected step: tell sven";
+    Work "m" WorkMakeGeneric Both "ask sven to make the loop generic, to save it as a template";
     Work "<Enter>" WorkOpenAgent Both "show the selected agent's session";
 
     // The attention view.

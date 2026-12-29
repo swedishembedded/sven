@@ -139,6 +139,29 @@ the plan. The rules:
   input, so a copy with all values filled runs with `sven harness run` and asks for
   nothing. A plan that does not compile shows why and copies nothing.
 
+## In the terminal
+
+Every conversation of the terminal holds its loop itself, on its own local journal and
+with no account: nothing of it goes to a server unless you share the conversation. When
+a plan becomes ready, the work view opens beside the chat one time (`tui.loops.open:
+never` turns that off; if you close it, it does not open again for that conversation).
+It shows a header line (the loop's name, its state, the step it stands at, and the main
+control), a line of values with where each came from, and the steps with their states.
+The status line says `loop 3/5 ▶ Refactor each file` while it runs, `⏸` when paused, and
+"Loop needs you" when a step is Blocked.
+
+| Key | Does |
+|---|---|
+| `p` | play the loop, or pause it (also "Play the loop" in the palette) |
+| `t`, `d`, `n` | on a Blocked step: try again, mark done, skip |
+| `R`, `f` | run a step again; leave a stale step as it is |
+| `S` | stop here: block the step that runs |
+| `e` | change the step: tell sven what to change |
+| `c` | copy the loop as one YAML document |
+| `a`, `A` | save the loop; save it as a template |
+| `m` | ask sven to make the loop generic, when a template still holds literal values |
+| `C` | remove the loop from the conversation |
+
 ## In a client
 
 A client that attaches to the conversation through `sven rc` or the Agent Client

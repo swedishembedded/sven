@@ -249,6 +249,9 @@ pub struct App {
     /// the attention bar and the work views draw.
     pub(crate) models:
         std::collections::HashMap<sven_session_store::SessionId, sven_interaction::Model>,
+    /// The conversations whose loop opened the work view by itself once
+    /// (TRM-2): it is not opened again for them.
+    pub(crate) loop_view_opened: std::collections::HashSet<sven_session_store::SessionId>,
     /// Whether tool calls wait for the user's approval (`--approval`).
     pub(crate) approval: ApprovalMode,
     /// Taken by `run` in place of the local session, when set.

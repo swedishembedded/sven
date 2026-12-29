@@ -325,10 +325,16 @@ impl App {
         // A conversation of the server has no file here: it changes where it is kept (TUI-26).
         let touched: Vec<&crate::windows::view::Saved> = match &request {
             LibraryRequest::Rename { entry, .. } | LibraryRequest::Fork { entry } => vec![entry],
-            LibraryRequest::Label { targets, .. } | LibraryRequest::Delete { targets } => {
-                targets.iter().collect()
-            }
+            LibraryRequest::Label { targets, .. }
+            | LibraryRequest::Delete { targets }
+            | LibraryRequest::Archive { targets, .. } => targets.iter().collect(),
         };
+        // Only a conversation of a server has an archive (ARC-3): the
+        // server's list is the state.
+        if let LibraryRequest::Archive { targets, archived } = &request {
+            self.archive_on_server(targets, *archived);
+            return;
+        }
         if touched.iter().any(|t| t.path.as_os_str().is_empty()) {
             self.ui.push_toast(crate::ui::toast::Toast::info(
                 "a conversation of the server is renamed, labelled, forked and deleted in the web app",
@@ -364,6 +370,58 @@ impl App {
             .collect();
         self.background
             .spawn(move || Answer::Library(crate::app::library::carry_out(request, &open_ids)));
+    }
+
+    /// Archives the conversations of the server among `targets`, or takes
+    /// them out of the archive, and lists the server's again for the library.
+    /// A conversation that lives only here has no archive; the toast says so.
+    fn archive_on_server(&mut self, targets: &[crate::windows::view::Saved], archived: bool) {
+        use crate::ui::toast::Toast;
+        let ids: Vec<String> = targets
+            .iter()
+            .filter(|t| t.path.as_os_str().is_empty())
+            .map(|t| t.id.clone())
+            .collect();
+        let Some(server) = self.service_conversations.clone().filter(|_| !ids.is_empty()) else {
+            self.ui.push_toast(Toast::info(
+                "only a conversation of the server can be archived; this one lives here only",
+            ));
+            return;
+        };
+        let Some(toast_tx) = self.toast_tx.clone() else {
+            return;
+        };
+        let pane = self.focused_pane();
+        self.background.sent += 1;
+        let generation = self.background.sent;
+        self.background.newest.insert((pane, "service"), generation);
+        self.background.spawn_async(async move {
+            let mut failed = None;
+            for id in &ids {
+                if let Err(why) = server.archive(id, archived).await {
+                    failed = Some(why);
+                    break;
+                }
+            }
+            let toast = match &failed {
+                Some(why) => Toast::error(format!("not archived: {why}")),
+                None if archived => Toast::success("archived: it shows under all chats"),
+                None => Toast::success("out of the archive"),
+            };
+            let _ = toast_tx.send(toast).await;
+            // The server's list as it stands now: the library shows it.
+            let listed = server.list().await.map(|all| {
+                all.into_iter()
+                    .map(crate::app::service_conversations::library_entry)
+                    .collect()
+            });
+            Answer::Loaded {
+                pane,
+                kind: "service",
+                generation,
+                answer: Loaded::Service(listed),
+            }
+        });
     }
 
     /// A key map action for the view in focus, as a key in it raises (the
@@ -1067,6 +1125,7 @@ impl App {
             Action::Attach => self.open_attach_picker(),
             Action::NextLayout => self.next_layout().await,
             Action::SaveLayout => self.save_layout(),
+            Action::WorkPlay => self.loop_play(),
             _ => return self.tab_command(action).await,
         }
         self.follow_chat_focus().await;
@@ -1148,6 +1207,7 @@ impl App {
                     self.open_with(crate::views::viewer::ViewerView::document(pager));
                 }
                 Effect::Copy { text, what } => self.copy_text(&text, what),
+                Effect::Loop(request) => self.loop_request(request),
                 Effect::ShowAgent(handle) => {
                     let session = self
                         .sessions

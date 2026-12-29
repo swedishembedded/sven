@@ -29,6 +29,9 @@ pub struct ServiceConversation {
     pub id: String,
     pub title: String,
     pub updated_at: chrono::DateTime<chrono::Utc>,
+    /// The conversation is in the account's archive: out of "Chats", in "All
+    /// chats" and "Archived" (SL-SPEC-014 ARC-3).
+    pub archived: bool,
 }
 
 /// The server's conversations: listed, and attached to.
@@ -36,6 +39,9 @@ pub trait ServiceConversations: Send + Sync {
     /// The account's conversations, latest activity first. An error is a
     /// sentence for the person.
     fn list(&self) -> BoxFuture<'static, Result<Vec<ServiceConversation>, String>>;
+    /// Archives conversation `id`, or takes it out of the archive. A server
+    /// that keeps no archive says so.
+    fn archive(&self, id: &str, archived: bool) -> BoxFuture<'static, Result<(), String>>;
     /// The agent that is conversation `id` at the server; none for an id the
     /// server cannot name.
     fn attach(&self, id: &str) -> Option<AgentTask>;
@@ -51,7 +57,11 @@ pub(crate) fn library_entry(c: ServiceConversation) -> sven_session_store::Unifi
         session_id: c.id,
         path: std::path::PathBuf::new(),
         title: c.title,
-        status: sven_session_store::ChatStatus::Active,
+        status: if c.archived {
+            sven_session_store::ChatStatus::Archived
+        } else {
+            sven_session_store::ChatStatus::Active
+        },
         parent_session_id: None,
         usage: None,
         updated_at: c.updated_at,

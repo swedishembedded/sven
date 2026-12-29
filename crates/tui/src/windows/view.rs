@@ -221,6 +221,12 @@ pub(crate) enum LibraryRequest {
     Delete {
         targets: Vec<Saved>,
     },
+    /// Archive each target, or take it out of the archive: a conversation of
+    /// a server (ARC-3).
+    Archive {
+        targets: Vec<Saved>,
+        archived: bool,
+    },
 }
 
 /// What a view asks the application to do (VIEW-4). The set is closed: a
@@ -275,6 +281,8 @@ pub(crate) enum Effect {
     /// Copy `text` to the person's clipboard, and say that `what` was
     /// copied (CPY-1, CPY-4).
     Copy { text: String, what: &'static str },
+    /// A person's request of the conversation's loop (SL-SPEC-014 TRM-4).
+    Loop(sven_frontend::LoopAction),
 }
 
 /// How a view answered an action, typed text or a mouse event.

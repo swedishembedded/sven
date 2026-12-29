@@ -474,6 +474,27 @@ impl View for LibraryView {
                     });
                 }
             }
+            Action::LibraryArchive => {
+                let targets = self.targets();
+                if targets.is_empty() {
+                    return Reply::took();
+                }
+                // Archived ones leave the archive when every target is in
+                // it; otherwise the targets go in (ARC-3).
+                let archived = !targets.iter().all(|t| {
+                    self.entries.iter().any(|e| {
+                        e.session_id == t.id
+                            && e.status == sven_session_store::ChatStatus::Archived
+                    })
+                });
+                self.state.marked.clear();
+                let mut effects = vec![Effect::Library(LibraryRequest::Archive {
+                    targets,
+                    archived,
+                })];
+                effects.extend(self.preview_effects());
+                return Reply::Took(effects);
+            }
             Action::LibraryFork => {
                 if let Some(entry) = self.selected() {
                     let mut effects = vec![Effect::Library(LibraryRequest::Fork {

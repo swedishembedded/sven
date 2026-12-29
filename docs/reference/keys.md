@@ -291,13 +291,14 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `<Enter>` | ✓ | ✓ | `session_picker_select` | open it in a chat pane beside |
 | `e` | ✓ | ✓ | `library_show_here` | show it in the chat pane you came from |
 | `/` | ✓ | ✓ | `library_search` | search titles, labels and directories |
-| `f` | ✓ | ✓ | `library_filter` | the next state filter: all, needs you, active, completed |
+| `f` | ✓ | ✓ | `library_filter` | the next state filter: chats, all chats, needs you, active, completed, archived |
 | `h` | ✓ | ✓ | `library_here` | only this directory's conversations, or all |
 | `<Space>` | ✓ | ✓ | `library_mark` | mark or unmark it, to act on many |
 | `r` | ✓ | ✓ | `library_rename` | rename it |
 | `l` | ✓ | ✓ | `library_label` | label it, or add labels to the marked ones |
 | `y` | ✓ | ✓ | `library_fork` | fork it: a new conversation with its history |
 | `d` | ✓ | ✓ | `library_delete` | delete it, or the marked ones |
+| `a` | ✓ | ✓ | `library_archive` | archive it, or the marked ones; take an archived one out of the archive |
 
 ## pager
 
@@ -448,6 +449,19 @@ sequence is chords separated by spaces (`C-w k`, `g g`); a chord is `C-`,
 | `s` | ✓ | ✓ | `work_steer` | steer the selected work |
 | `x` | ✓ | ✓ | `work_cancel` | stop the selected work |
 | `g` | ✓ | ✓ | `work_goal` | change the goal |
+| `p` | ✓ | ✓ | `work_play` | play the loop, or pause it |
+| `t` | ✓ | ✓ | `work_retry` | try the selected step again |
+| `d` | ✓ | ✓ | `work_done` | mark the selected step done |
+| `n` | ✓ | ✓ | `work_skip` | skip the selected step |
+| `R` | ✓ | ✓ | `work_rerun` | run the selected step again |
+| `f` | ✓ | ✓ | `work_keep` | leave a stale step as it is |
+| `S` | ✓ | ✓ | `work_stop_step` | stop here: block the running step |
+| `c` | ✓ | ✓ | `work_copy_yaml` | copy the loop as YAML |
+| `a` | ✓ | ✓ | `work_save` | save the loop |
+| `A` | ✓ | ✓ | `work_save_template` | save the loop as a template |
+| `C` | ✓ | ✓ | `work_close` | remove the loop from the conversation |
+| `e` | ✓ | ✓ | `work_edit` | change the selected step: tell sven |
+| `m` | ✓ | ✓ | `work_make_generic` | ask sven to make the loop generic, to save it as a template |
 | `<Enter>` | ✓ | ✓ | `work_open_agent` | show the selected agent's session |
 
 ## attention

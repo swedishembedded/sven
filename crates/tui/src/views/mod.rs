@@ -20,6 +20,7 @@ pub(crate) mod chat;
 pub(crate) mod library;
 pub(crate) mod viewer;
 pub(crate) mod work;
+pub(crate) mod work_loop;
 
 #[cfg(test)]
 pub(crate) mod testing;
@@ -30,8 +31,9 @@ use crate::keymap::Scope;
 use crate::windows::registry::{Place, ViewRegistry, ViewSpec};
 
 /// What the terminal itself carries out of the model's actions: it steers
-/// and stops its own agent and controls the goal; loop commands do not
-/// reach a loop from here.
+/// and stops its own agent, controls the goal, and holds the conversation's
+/// loop on a host of its own (SL-SPEC-014 TRM-8): open, start, pause, fill,
+/// run again and close are commands to it.
 pub(crate) const TERMINAL_CAPABILITIES: Capabilities = Capabilities {
     steer: true,
     loops: false,
@@ -40,7 +42,7 @@ pub(crate) const TERMINAL_CAPABILITIES: Capabilities = Capabilities {
     // A running conversation is not forked from the terminal yet; the
     // session library forks a saved one.
     fork: false,
-    conversation_loops: false,
+    conversation_loops: true,
 };
 
 /// Every view of the terminal, by its registered name. Adding a view is one

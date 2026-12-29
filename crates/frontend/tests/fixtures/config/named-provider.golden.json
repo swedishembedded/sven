@@ -236,7 +236,10 @@
         "profile": "vim"
       },
       "labels": [],
-      "record": true,
+      "loops": {
+        "open": "auto"
+      },
+      "record": false,
       "show_thinking": false,
       "theme": "dark",
       "voice": {

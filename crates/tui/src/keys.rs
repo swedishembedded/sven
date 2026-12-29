@@ -38,6 +38,32 @@ pub enum Action {
     WorkGoal,
     /// The work view: show the selected agent's own session.
     WorkOpenAgent,
+    /// The work view: play the loop, or pause it.
+    WorkPlay,
+    /// The work view: try the selected step again.
+    WorkRetry,
+    /// The work view: mark the selected step done.
+    WorkDone,
+    /// The work view: skip the selected step.
+    WorkSkip,
+    /// The work view: run the selected step again.
+    WorkRerun,
+    /// The work view: leave a stale step as it is.
+    WorkKeep,
+    /// The work view: stop here: block the running step.
+    WorkStopStep,
+    /// The work view: copy the loop as YAML.
+    WorkCopyYaml,
+    /// The work view: save the loop.
+    WorkSave,
+    /// The work view: save the loop as a template.
+    WorkSaveTemplate,
+    /// The work view: remove the loop from the conversation.
+    WorkClose,
+    /// The work view: change the selected step: tell sven.
+    WorkEdit,
+    /// The work view: ask sven to make the loop generic, to save it as a template.
+    WorkMakeGeneric,
     /// Open the attention view: what waits for the person in every open
     /// conversation.
     OpenAttention,
@@ -336,6 +362,8 @@ pub enum Action {
     LibraryFork,
     /// The library: delete the selected or marked conversations.
     LibraryDelete,
+    /// The library: archive the conversation, or take it out of the archive.
+    LibraryArchive,
 
     // ── Mouse-originated actions ──────────────────────────────────────────────
     // These are produced by `App::mouse_to_action` and dispatched like any

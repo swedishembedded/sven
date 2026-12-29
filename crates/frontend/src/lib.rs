@@ -76,6 +76,7 @@ pub use sven_commands as commands;
 // ── Convenience re-exports ────────────────────────────────────────────────────
 
 pub use agent::{kernel_session_task, AgentRequest, SessionLaunch};
+pub use sven_control::loops::LoopAction;
 pub use context_usage::{ContextCategory, ContextInputs, ContextUsage, McpToolsUsage};
 pub use controller::{
     machine_for, AbortSlot, Gates, RequestError, SessionController, SessionOptions, SessionSpec,
@@ -90,8 +91,8 @@ pub use segment::{
     tool_result_insert_position, tool_runs, ChatSegment, ToolRun,
 };
 pub use settings::{
-    ChatConfig, ClipboardConfig, KeysConfig, Layout, Settings, TuiConfig, VoiceConfig, WindowOpen,
-    WindowsConfig,
+    ChatConfig, ClipboardConfig, KeysConfig, Layout, LoopsConfig, LoopsOpen, Settings, TuiConfig,
+    VoiceConfig, WindowOpen, WindowsConfig,
 };
 pub use sven_session_model::{SubagentActivity, SubagentState};
 pub use sven_turn::Decoding;

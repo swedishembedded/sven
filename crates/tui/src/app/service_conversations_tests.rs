@@ -37,9 +37,14 @@ impl ServiceConversations for StandIn {
                 id: "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0".into(),
                 title: "Pump firmware review".into(),
                 updated_at: chrono::Utc::now(),
+                archived: false,
             }])
         }
         .boxed()
+    }
+
+    fn archive(&self, _id: &str, _archived: bool) -> BoxFuture<'static, Result<(), String>> {
+        async { Ok(()) }.boxed()
     }
 
     fn attach(&self, id: &str) -> Option<AgentTask> {

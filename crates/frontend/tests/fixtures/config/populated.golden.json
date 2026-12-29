@@ -333,7 +333,10 @@
       "labels": [
         "bench"
       ],
-      "record": true,
+      "loops": {
+        "open": "auto"
+      },
+      "record": false,
       "show_thinking": true,
       "theme": "light",
       "voice": {

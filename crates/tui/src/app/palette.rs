@@ -70,9 +70,6 @@ impl App {
                     Do::Cancel => ("Stop the agent", PaletteRun::Action(Action::InterruptAgent)),
                     Do::ChangeGoal => ("Change the goal", PaletteRun::Command("/goal ".into())),
                     Do::ClearGoal => ("Clear the goal", PaletteRun::Command("/goal clear".into())),
-                    Do::Pause => ("Pause the loop", PaletteRun::Unavailable),
-                    Do::Resume => ("Resume the loop", PaletteRun::Unavailable),
-                    Do::ChangePlan => ("Change the loop's plan", PaletteRun::Unavailable),
                     _ => continue,
                 };
                 match (a.available, a.reason) {
@@ -89,6 +86,34 @@ impl App {
                     (false, None) => {}
                 }
             }
+        }
+        // The loop's main control (TRM-4): "Play the loop" or "Pause the
+        // loop", with the reason when it does not work now.
+        if let Some(pane) = self
+            .active_snapshot()
+            .and_then(|s| sven_interaction::loop_pane(s, TERMINAL_CAPABILITIES))
+        {
+            let main = &pane.header.main;
+            let label = match main.action {
+                Do::Pause => "Pause the loop",
+                Do::Start if pane.header.state == sven_interaction::LoopState::Ready => {
+                    "Play the loop"
+                }
+                Do::Start => "Run the loop again",
+                _ => "Play the loop",
+            };
+            out.push(match (main.available, &main.reason) {
+                (true, _) => PaletteEntry {
+                    label: label.into(),
+                    detail: String::new(),
+                    run: PaletteRun::Action(Action::WorkPlay),
+                },
+                (false, reason) => PaletteEntry {
+                    label: label.into(),
+                    detail: reason.clone().unwrap_or_default(),
+                    run: PaletteRun::Unavailable,
+                },
+            });
         }
         // The layouts, and saving the tab's own (SL-SPEC-012 LAY-6, LAY-7).
         for (name, _) in self.layout_choices() {

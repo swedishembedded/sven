@@ -258,6 +258,7 @@ pub(crate) async fn run_tui(
         observe_journal: None,
         share_journal: None,
         conversation_loop: None,
+        loop_hosting: None,
     };
     // An interactive session is local (SL-SPEC-014 LOC-1): it goes to the
     // server only when the person asks with `--share` or their own `tui.record`
@@ -292,6 +293,13 @@ pub(crate) async fn run_tui(
             ))
         }
         _ => None,
+    };
+    // Every conversation holds its loop itself, on this computer's journal and
+    // with no account (SL-SPEC-014 TRM-8).
+    #[cfg(feature = "network")]
+    let launch = sven_frontend::agent::SessionLaunch {
+        loop_hosting: terminal_loop_hosting(),
+        ..launch
     };
     #[cfg(feature = "network")]
     let launch = sven_frontend::agent::SessionLaunch {
@@ -379,4 +387,15 @@ pub(crate) async fn run_tui(
     ratatui::restore();
 
     result
+}
+
+/// The loop host each conversation of this terminal gets: kept beside the
+/// terminal's other local state, never on a server.
+#[cfg(feature = "network")]
+fn terminal_loop_hosting() -> Option<sven_frontend::loop_hosting::LoopHosting> {
+    let dir = sven_roots::data_dir()?.join("sven").join("terminal-loops");
+    let store = sven_remote::SessionStore::new(dir);
+    Some(sven_frontend::loop_hosting::LoopHosting(
+        std::sync::Arc::new(move |seed| sven_remote::host::open_local(seed, store.clone())),
+    ))
 }

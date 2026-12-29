@@ -201,6 +201,7 @@ impl App {
             tui_config,
             keymap,
             models: std::collections::HashMap::new(),
+            loop_view_opened: std::collections::HashSet::new(),
             approval: opts.approval,
             agent_task: opts.agent_task,
             launch: opts.launch,

@@ -11,6 +11,14 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- **terminal**: every conversation holds its conversation's loop on a host of its own, the one a connected computer
+  has (`sven_remote::host::open_local`, seam `sven_frontend::loop_hosting`), on the local journal and with no account.
+  The work view draws the loop pane the interaction model gives (header, values, steps, actions), opens beside the chat
+  one time when a plan becomes ready (`tui.loops.open: auto | never`, default `auto`), and takes play and pause, Try
+  again, Mark done, Skip, run again, Leave it, Stop here, copy as YAML, save and save as template, and Make generic.
+  The status line has a loop segment and the palette "Play the loop" and "Pause the loop". The library lists "Chats"
+  (archived ones left out), "All chats" and "Archived", and `a` archives or unarchives a conversation of the server
+  (SL-SPEC-014 TRM-1 to TRM-4, TRM-8, TRM-10, ARC-3).
 - **control**, **remote**, **acp**, **harness-runtime**, **interaction**, **machines**: a person can stop the step of a
   conversation loop that runs ("Stop here"). A client of a host that says `conversation-loops` sends `stop_step {step}`
   (against the run, one effect per request id, also over ACP `sven/loop/command`): the turn in flight ends and the step

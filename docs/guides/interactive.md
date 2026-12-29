@@ -478,7 +478,7 @@ latest words and what waits in it. `↑` / `↓` or `j` / `k` select, `Enter` op
 the session in a chat pane of its own beside the pane you came from (a session a
 chat pane shows already gets focus instead), `e` shows it in the chat pane you
 came from, and `Esc` or `q` closes the library. `/` searches titles, labels and
-directories, `f` steps the state filter (all, needs you, active, completed),
+directories, `f` steps the state filter (chats, all chats, needs you, active, completed, archived; "chats" leaves the archived ones of a server out) and `a` archives the conversation under the cursor, or the marked ones, or takes an archived one out of the archive,
 `h` shows only this directory's sessions. `Space` marks a session; `l` labels
 the selected one (or adds labels to the marked ones), `r` renames, `y` forks it
 into a new session with its history, and `d` deletes the selected or marked

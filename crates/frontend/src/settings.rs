@@ -63,6 +63,28 @@ pub struct TuiConfig {
     pub chat: ChatConfig,
     /// How a copy reaches the clipboard.
     pub clipboard: ClipboardConfig,
+    /// How the terminal shows the conversation's loop.
+    pub loops: LoopsConfig,
+}
+
+/// The `tui.loops:` section.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct LoopsConfig {
+    /// Whether the work view opens by itself, one time, when a loop becomes
+    /// ready in the conversation (`auto`, the default) or never (`never`).
+    pub open: LoopsOpen,
+}
+
+/// When the work view opens by itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LoopsOpen {
+    /// Once for a conversation, beside the chat, as the windows settings say.
+    #[default]
+    Auto,
+    /// Only when the person opens it.
+    Never,
 }
 
 /// The `tui.clipboard:` section.
@@ -241,11 +263,12 @@ impl Default for TuiConfig {
             show_thinking: false,
             voice: VoiceConfig::default(),
             keys: KeysConfig::default(),
-            record: true,
+            record: false,
             labels: Vec::new(),
             windows: WindowsConfig::default(),
             chat: ChatConfig::default(),
             clipboard: ClipboardConfig::default(),
+            loops: LoopsConfig::default(),
         }
     }
 }

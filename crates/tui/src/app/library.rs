@@ -109,6 +109,11 @@ pub(crate) fn carry_out(request: LibraryRequest, open: &HashSet<String>) -> Resu
                 .map(|_| format!("forked {}", entry.title))
                 .map_err(|e| e.to_string())
         }
+        // A conversation kept here has no archive: the application routes an
+        // archive to the server (ARC-3), and never reaches this.
+        LibraryRequest::Archive { .. } => {
+            Err("only a conversation of the server can be archived".into())
+        }
         LibraryRequest::Delete { targets } => {
             let mut deleted = 0;
             let mut refused = None;

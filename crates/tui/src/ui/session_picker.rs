@@ -29,11 +29,15 @@ use crate::width_utils::{cut_end, display_width};
 /// Which conversations the library shows by state.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum StateFilter {
+    /// "Chats": every conversation that is not archived.
     #[default]
-    All,
+    Chats,
+    /// "All chats": the archived ones too.
+    AllChats,
     NeedsYou,
     Active,
     Completed,
+    Archived,
 }
 
 impl StateFilter {
@@ -41,20 +45,24 @@ impl StateFilter {
     #[must_use]
     pub fn next(self) -> Self {
         match self {
-            Self::All => Self::NeedsYou,
+            Self::Chats => Self::AllChats,
+            Self::AllChats => Self::NeedsYou,
             Self::NeedsYou => Self::Active,
             Self::Active => Self::Completed,
-            Self::Completed => Self::All,
+            Self::Completed => Self::Archived,
+            Self::Archived => Self::Chats,
         }
     }
 
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Self::All => "all",
+            Self::Chats => "chats",
+            Self::AllChats => "all chats",
             Self::NeedsYou => "needs you",
             Self::Active => "active",
             Self::Completed => "completed",
+            Self::Archived => "archived",
         }
     }
 }
@@ -102,7 +110,7 @@ impl Default for SessionPickerState {
         Self {
             list_state,
             query: String::new(),
-            filter: StateFilter::All,
+            filter: StateFilter::Chats,
             here: None,
             marked: BTreeSet::new(),
             prompt: None,
@@ -128,10 +136,12 @@ pub fn state_word(entry: &UnifiedSessionEntry, needs_you: &HashSet<String>) -> &
 impl SessionPickerState {
     fn keeps(&self, e: &UnifiedSessionEntry) -> bool {
         let by_state = match self.filter {
-            StateFilter::All => true,
+            StateFilter::Chats => e.status != ChatStatus::Archived,
+            StateFilter::AllChats => true,
             StateFilter::NeedsYou => self.needs_you.contains(&e.session_id),
             StateFilter::Active => e.status == ChatStatus::Active,
-            StateFilter::Completed => e.status != ChatStatus::Active,
+            StateFilter::Completed => e.status == ChatStatus::Completed,
+            StateFilter::Archived => e.status == ChatStatus::Archived,
         };
         let by_place = self
             .here
@@ -495,13 +505,29 @@ mod tests {
         s.needs_you.insert("Harbour sensor".into());
         assert_eq!(s.shown(&entries)[0].title, "Harbour sensor");
         assert_eq!(state_word(&entries[0], &s.needs_you), "needs you");
-        s.filter = StateFilter::All;
+        s.filter = StateFilter::AllChats;
         s.here = Some("/work/harbour".into());
         assert_eq!(s.shown(&entries).len(), 1);
         s.here = None;
         assert_eq!(s.targets(&entries), ["Harbour sensor"]);
         s.marked.insert("Release notes".into());
         assert_eq!(s.targets(&entries), ["Release notes"]);
+    }
+
+    /// ARC-13: "Chats" leaves the archived out, "All chats" and "Archived"
+    /// show them.
+    #[test]
+    fn chats_leave_the_archive_out_and_all_chats_bring_it_back() {
+        let mut archived = entry("old");
+        archived.status = ChatStatus::Archived;
+        let live = entry("new");
+        let entries = vec![archived, live];
+        let mut s = SessionPickerState::default();
+        assert_eq!(s.shown(&entries).len(), 1);
+        s.filter = StateFilter::AllChats;
+        assert_eq!(s.shown(&entries).len(), 2);
+        s.filter = StateFilter::Archived;
+        assert_eq!(s.shown(&entries).len(), 1);
     }
 
     #[test]

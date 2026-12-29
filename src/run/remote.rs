@@ -122,6 +122,7 @@ pub(crate) async fn server_conversation(
         updated_at: found
             .and_then(|c| chrono::DateTime::parse_from_rfc3339(&c.updated_at).ok())
             .map_or_else(chrono::Utc::now, |t| t.with_timezone(&chrono::Utc)),
+        archived: false,
     })
 }
 

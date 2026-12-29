@@ -33,9 +33,9 @@ impl ServiceConversations for Remote {
             Ok(page
                 .conversations
                 .into_iter()
-                .filter(|c| c.state == "active")
                 .take(LISTED)
                 .map(|c| ServiceConversation {
+                    archived: c.state == "archived",
                     id: c.id.to_string(),
                     updated_at: chrono::DateTime::parse_from_rfc3339(&c.updated_at)
                         .map(|t| t.with_timezone(&chrono::Utc))
@@ -43,6 +43,19 @@ impl ServiceConversations for Remote {
                     title: c.title,
                 })
                 .collect())
+        }
+        .boxed()
+    }
+
+    fn archive(&self, id: &str, archived: bool) -> BoxFuture<'static, Result<(), String>> {
+        let client = self.0.clone();
+        let id = id.parse::<uuid::Uuid>();
+        async move {
+            let id = id.map_err(|_| "that is not a conversation of the server".to_string())?;
+            client
+                .archive_conversation(id, archived)
+                .await
+                .map_err(|e| format!("{e:#}"))
         }
         .boxed()
     }
