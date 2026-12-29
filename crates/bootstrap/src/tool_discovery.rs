@@ -577,8 +577,9 @@ pub fn enable(
 }
 
 /// Starts the session with `configured` and, under orchestration,
-/// `plan_tasks` loaded (see [`ToolRegistry::set_preload`]). Call after the
-/// name policy is set, so a disabled tool counts as unknown.
+/// `plan_tasks` loaded (see [`ToolRegistry::set_preload`]), ahead of what the
+/// registry preloads already (the tools its servers' guidance names). Call
+/// after the name policy is set, so a disabled tool counts as unknown.
 ///
 /// A configured name the session does not have is warned about once, here,
 /// and so is one the starting `mode` does not offer (it is offered once a
@@ -596,6 +597,7 @@ pub(crate) fn preload(
     if orchestration && registry.get("plan_tasks").is_some() {
         names.push("plan_tasks".to_string());
     }
+    names.extend(registry.preloaded());
     let mut warnings = Vec::new();
     let unknown = registry.set_preload(&names);
     // A name that no tool has yet may be a tool of a server that has not

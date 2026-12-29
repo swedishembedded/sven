@@ -255,6 +255,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   was refused with the right name, which cost a step for each call that a server's guidance led to. The gate, the
   approval, the audit and every surface see the real tool, and the result says under which name it ran. A name in
   `tools.disabled` is never resolved. `Tool::served_name` (new, with a default) is what a tool's server calls it.
+- The tools that a connected server's guidance names by the server's own names for them are in a deferred session's tool
+  list from the first request, at most 8 for each server, in the order the guidance names them. They were one search or
+  load away from the instruction to use them. `tools.disabled` takes one out.
 - A call to a tool that is not loaded no longer costs a step to load it. It runs when its arguments fit the tool's schema
   and the tool's server marks it `readOnlyHint: true` or `destructiveHint: false`; any other is answered with the tool's
   definition (at most 8,000 characters of it) instead of the advice to load it. Either way the tool is loaded from the

@@ -316,7 +316,7 @@ impl OpeningJob {
         let (controller, _notices) = SessionController::open(options, spec, history).await?;
         controller.follow_mcp_tools();
         if context.hosted {
-            pin_move_offer_tools(&controller, &context.config.tools.preload).await;
+            pin_move_offer_tools(&controller).await;
         }
         // A goal kept from before the session was let go (a restart, a
         // replaced conversation) comes back; an active one comes back paused.
@@ -332,8 +332,8 @@ impl OpeningJob {
     }
 }
 
-/// Has a hosted `controller`'s session start with the configured `preload`
-/// and the move offer's tools loaded, when the server serves them: the same
+/// Has a hosted `controller`'s session start with the move offer's tools
+/// loaded too, after what it preloads already, when the server serves them: the same
 /// condition that puts the offer in the prompt (`hosted::session_runtime`), so
 /// the two agree. They are among hundreds of connector tools a deferred
 /// session lists by category only, so they are offered in full from the first
@@ -343,9 +343,8 @@ impl OpeningJob {
 /// the pin is made when the servers settled, if they serve it then. The
 /// prompt is fixed at the build and so says nothing of the offer in that
 /// case; until the pin the tools are found by discovery.
-async fn pin_move_offer_tools(controller: &SessionController, preload: &[String]) {
+async fn pin_move_offer_tools(controller: &SessionController) {
     let registry = controller.tool_registry();
-    let preload = preload.to_vec();
     let mut pinning = Box::pin(async move {
         let suggest = connectors_tool(MOVE_OFFER_TOOLS[1]);
         // Returns at once when the tool is registered. A required server
@@ -355,9 +354,7 @@ async fn pin_move_offer_tools(controller: &SessionController, preload: &[String]
         if registry.get(&suggest).is_none() {
             return;
         }
-        let mut names = preload;
-        names.extend(MOVE_OFFER_TOOLS.iter().map(|tool| connectors_tool(tool)));
-        registry.set_preload(&names);
+        registry.add_preload(&MOVE_OFFER_TOOLS.map(connectors_tool));
     });
     if futures::poll!(pinning.as_mut()).is_pending() {
         tokio::spawn(pinning);

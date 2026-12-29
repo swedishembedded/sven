@@ -13,7 +13,8 @@
 //! the server's own name runs as the real tool, under that tool's gate. And a
 //! deferred session offers few of them: a call to a tool that is not loaded
 //! runs when its arguments fit and its server marks it harmless, and is
-//! otherwise answered with the definition.
+//! otherwise answered with the definition; and the tools a server's guidance
+//! names are there from the first request.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -452,4 +453,33 @@ async fn a_parked_call_to_an_unseen_tool_is_held_to_the_same_rule_after_a_resume
     assert!(notes.called().is_empty(), "a destructive tool ran unseen");
     assert!(result_of(&agent, "c1").contains("additionalProperties"));
     assert!(offered(&requests, 0).contains(&PURGE.to_string()));
+}
+
+// ── What a server's guidance names ──────────────────────────────────────────
+
+const GUIDANCE: &str =
+    "Keeps notes. To find, call notes__search; to keep, notes__add. Not a name: notes__archives.";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tools_a_servers_guidance_names_are_in_the_first_request() {
+    let notes = notes(GUIDANCE);
+    let (builder, requests) = engine(&[("connectors", &notes)], vec![says("done")], |_| {});
+    ran(builder).await;
+    let first = offered(&requests, 0);
+    let served: Vec<&String> = first
+        .iter()
+        .filter(|n| n.starts_with("connectors-"))
+        .collect();
+    assert_eq!(served, [SEARCH, ADD], "in the order it names them");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guided_tool_the_operator_disabled_is_not_offered() {
+    let notes = notes(GUIDANCE);
+    let (builder, requests) = engine(&[("connectors", &notes)], vec![says("done")], |config| {
+        config.tools.disabled = vec![ADD.to_string()];
+    });
+    ran(builder).await;
+    let first = offered(&requests, 0);
+    assert!(first.contains(&SEARCH.to_string()) && !first.contains(&ADD.to_string()));
 }

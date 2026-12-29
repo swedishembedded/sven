@@ -12,9 +12,13 @@ use std::sync::Arc;
 
 use tokio::sync::Mutex;
 
+use sven_mcp_client::McpTool;
 use sven_tool_registry::{NamePolicy, ToolRegistry};
 use sven_tools_agent::SkillTool;
+use sven_turn::server_instructions::SharedServerInstructions;
 use sven_vocab::AgentMode;
+
+use super::guided::{guided_tools, Served};
 
 /// The discovery tool of a session whose tool definitions are deferred.
 pub(crate) struct DeferredDisclosure {
@@ -25,7 +29,7 @@ pub(crate) struct DeferredDisclosure {
     /// Its description, fixed once the registry is complete.
     pub index: crate::tool_discovery::DiscoveryIndex,
     /// The connected MCP servers' guidance its `help` answers.
-    pub servers: sven_turn::server_instructions::SharedServerInstructions,
+    pub servers: SharedServerInstructions,
     /// Set when the session did not wait for its tool servers: what the
     /// discovery tool waits on before it answers.
     pub settled: Option<Arc<crate::mcp_settle::ServersSettled>>,
@@ -34,7 +38,7 @@ pub(crate) struct DeferredDisclosure {
 /// What is added to or taken from a registry once the built-in tools are in
 /// place, in the order that decides which of two same-named tools survives.
 pub(crate) struct Completion<'a> {
-    pub mcp_tools: Vec<sven_mcp_client::McpTool>,
+    pub mcp_tools: Vec<McpTool>,
     /// Caller-supplied tools go after every built-in so a name collision
     /// resolves in their favour: an application that deliberately shadows a
     /// built-in has said something, and ignoring it would be the surprising
@@ -57,7 +61,8 @@ pub(crate) struct Completion<'a> {
 
 /// Registers MCP and caller-supplied tools, enables deferred disclosure and
 /// applies the `tools.disabled` / `tools.only` name policy last, so a disabled
-/// name is gone whoever registered it.
+/// name is gone whoever registered it. A deferred session starts with the
+/// tools its servers' guidance names loaded ([`super::guided`]).
 pub(crate) fn complete(registry: &mut ToolRegistry, completion: Completion<'_>) {
     let compact = completion.profile == crate::RunProfile::Compact;
     let mcp_names: Vec<String> = completion
@@ -65,6 +70,8 @@ pub(crate) fn complete(registry: &mut ToolRegistry, completion: Completion<'_>) 
         .iter()
         .map(|t| sven_tool_api::Tool::name(t).to_string())
         .collect();
+    let mut served: Vec<Served> = completion.mcp_tools.iter().map(Served::from).collect();
+    let guidance = completion.deferred.as_ref().map(|d| d.servers.clone());
     if compact {
         crate::compact_profile::restrict(registry);
     }
@@ -96,6 +103,10 @@ pub(crate) fn complete(registry: &mut ToolRegistry, completion: Completion<'_>) 
     // Last, so a disabled name is gone whoever registered it, and held for
     // the registry's life, so an MCP refresh cannot bring one back.
     registry.set_name_policy(NamePolicy::new(completion.disabled, completion.only));
+    if let Some(servers) = guidance {
+        served.retain(|tool| registry.get(&tool.offered).is_some());
+        registry.set_preload(&guided_tools(&servers, &served));
+    }
     for warning in surface_warnings(&registry.names(), completion.only, compact, &mcp_names) {
         tracing::warn!("{warning}");
     }

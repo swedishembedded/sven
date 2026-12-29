@@ -23,6 +23,9 @@ use std::time::Duration;
 use sven_mcp_client::{McpManager, McpServerConfig};
 use sven_tool_api::Tool;
 use sven_tool_registry::ToolRegistry;
+use sven_turn::server_instructions::SharedServerInstructions;
+
+use crate::registry::{guided_tools, Served};
 
 /// The barrier "every tool server answered, or the bound passed".
 pub struct ServersSettled {
@@ -59,7 +62,8 @@ impl ServersSettled {
     /// Names the registry that takes the tools of the servers when they
     /// have answered.
     /// `preload` names the tools to start with loaded, of which those of
-    /// the servers are added then.
+    /// the servers are added then, and after them the tools that the
+    /// servers' guidance names.
     pub(crate) fn bind(&self, registry: &Arc<ToolRegistry>, preload: &[String]) {
         let _ = self.registry.set(Arc::downgrade(registry));
         let _ = self.preload.set(preload.to_vec());
@@ -84,6 +88,10 @@ impl ServersSettled {
         let required = crate::mcp_setup::require_servers(&self.manager, &self.servers).await;
         if let Some(registry) = self.registry.get().and_then(Weak::upgrade) {
             let tools = self.manager.tools().await;
+            let told = SharedServerInstructions::default();
+            told.set(crate::mcp_setup::instructions(&self.manager).await);
+            let served: Vec<Served> = tools.iter().map(Served::from).collect();
+            let guided = guided_tools(&told, &served);
             registry.replace_mcp_tools(
                 tools
                     .into_iter()
@@ -92,6 +100,7 @@ impl ServersSettled {
             );
             if answered {
                 registry.add_preload(self.preload.get().map_or(&[], Vec::as_slice));
+                registry.add_preload(&guided);
             }
         }
         if answered && required.is_ok() {

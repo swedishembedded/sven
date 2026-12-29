@@ -233,12 +233,26 @@ state: it is applied on top of `active_tools` when the list is built.
 it is in its own description, which the model reads only while it has it.
 `task` is not implied by it: the controller spawns the children itself.
 
+**The tools a server's guidance names** are preloaded too, after those. A
+connected server's guidance is in the system prompt from the first request
+([MCP servers' instructions](instruction-disclosure.md#connected-mcp-servers-instructions)),
+and telling a model to call a tool it cannot see costs it a step. A tool counts
+as named when the guidance (its first 8,000 characters) says the name the server
+itself gives the tool, exactly and as a whole word, and only the server's own
+tools count. At most 8 are loaded for a server, those it names first, in that
+order; `tools.disabled` and `tools.only` apply first. This happens once: when the
+session is built, or, when it did not wait for its tool servers, when they have
+answered, together with the servers' own names in `tools.preload`. A server that
+connects later, or changes its guidance, loads nothing. With `full`
+disclosure there is nothing to load, and without its guidance a server loads
+nothing.
+
 ## Sub-agents
 
 A `task` sub-agent is a new process with its own session: it starts with the
-core tools and nothing loaded. It does not inherit the parent's loaded tools -
-the parent's history is not in the child's prefix either, so there is nothing
-to keep warm, and a child that needs a tool loads it. It does not inherit
+core tools and what the guidance of its own MCP servers names. It does not
+inherit the parent's loaded tools - the parent's history is not in the child's
+prefix either, so there is nothing to keep warm, and a child that needs a tool loads it. It does not inherit
 `tools.preload` either (the parent passes `--no-preload`): a child cannot
 recurse and has no `plan_tasks`. It reads
 `tools.disclosure.mode` from the configuration file; the `--tool-disclosure`

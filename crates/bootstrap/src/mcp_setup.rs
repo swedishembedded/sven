@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sven_mcp_client::{McpEvent, McpManager};
+use sven_turn::server_instructions::{ServerInstructions, SharedServerInstructions};
 use sven_turn::trace::{Outcome, Stage, TurnTrace};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -122,26 +123,22 @@ pub(crate) async fn require_servers(
     Ok(())
 }
 
+/// What the servers connected to `manager` say about using them.
+pub(crate) async fn instructions(manager: &McpManager) -> Vec<ServerInstructions> {
+    let told = manager.instructions().await.into_iter();
+    told.map(|(server, text)| ServerInstructions { server, text })
+        .collect()
+}
+
 /// Fills `shared` with what the connected servers say about using them
 /// (`instructions`, `sven_turn::server_instructions`), and keeps it filled as
 /// servers connect, reconnect or go: a task follows the manager's tool changes
 /// for as long as the manager lives, holding no reference that would keep it.
 pub(crate) async fn follow_instructions(
     manager: &Arc<McpManager>,
-    shared: &sven_turn::server_instructions::SharedServerInstructions,
+    shared: &SharedServerInstructions,
 ) {
-    let set = |pairs: Vec<(String, String)>| {
-        pairs
-            .into_iter()
-            .map(
-                |(server, text)| sven_turn::server_instructions::ServerInstructions {
-                    server,
-                    text,
-                },
-            )
-            .collect()
-    };
-    shared.set(set(manager.instructions().await));
+    shared.set(instructions(manager).await);
     let mut changes = manager.tool_changes();
     let manager = Arc::downgrade(manager);
     let shared = shared.clone();
@@ -150,7 +147,7 @@ pub(crate) async fn follow_instructions(
             let Some(manager) = manager.upgrade() else {
                 break;
             };
-            shared.set(set(manager.instructions().await));
+            shared.set(instructions(&manager).await);
         }
     });
 }

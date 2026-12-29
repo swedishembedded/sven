@@ -35,6 +35,12 @@ struct HeldServer {
 impl HeldServer {
     /// A server that serves the tools `names`.
     fn start(names: &[&str]) -> Self {
+        Self::telling(names, "")
+    }
+
+    /// One that also says `guidance` about using it.
+    fn telling(names: &[&str], guidance: &str) -> Self {
+        let guidance = guidance.to_string();
         let (release, gate) = std::sync::mpsc::channel::<()>();
         let (held, listing) = std::sync::mpsc::channel::<()>();
         let (gate, held) = (Mutex::new(gate), Mutex::new(held));
@@ -58,6 +64,7 @@ impl HeldServer {
                     Some(serde_json::json!({
                         "protocolVersion": request["params"]["protocolVersion"],
                         "capabilities": { "tools": {} },
+                        "instructions": guidance,
                         "serverInfo": { "name": "held", "version": "1" },
                     }))
                 }
@@ -399,4 +406,32 @@ async fn the_move_offer_tools_are_pinned_when_the_servers_settle() {
     while !(pinned(places) && pinned(suggest)) {
         tokio::task::yield_now().await;
     }
+}
+
+/// The tools that a server's guidance names are loaded when the servers
+/// settled, for a session that opened without them, and beside the move
+/// offer's; a tool that the guidance does not name is left to discovery.
+#[tokio::test]
+async fn the_tools_a_servers_guidance_names_are_loaded_when_the_servers_settle() {
+    let dir = tempfile::tempdir().unwrap();
+    let served = ["find", "drop", "sven_places", "sven_suggest_move"];
+    let mut held = HeldServer::telling(&served, "Keeps notes. To look one up, call find.");
+    let mut actor = idle_session(dir.path(), connectors_config(&held.url), 15_000);
+    Arc::get_mut(&mut actor.context)
+        .expect("the actor's context")
+        .hosted = true;
+    let controller = actor.open_controller(mock_model()).await.expect("opens");
+    held.reached().await;
+    let registry = controller.tool_registry();
+
+    held.release();
+    let suggest = "connectors-sven_suggest_move";
+    registry.settle_for(suggest).await.expect("settled");
+    // The pin follows the settle on its own task; wait for its outcome.
+    let catalog = registry.catalog();
+    while !catalog.is_offered(suggest) {
+        tokio::task::yield_now().await;
+    }
+    assert!(catalog.is_offered("connectors-find"));
+    assert!(!catalog.is_offered("connectors-drop"));
 }

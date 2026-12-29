@@ -244,7 +244,7 @@ impl ToolRegistry {
     /// after the session started (tool servers that load later): the ones
     /// preloaded already stay as they are.
     pub fn add_preload(&self, names: &[String]) {
-        let mut preload = self.preload();
+        let mut preload = self.preloaded();
         for name in names {
             let Some(tool) = self.get(name) else { continue };
             if !is_core(tool.as_ref()) && !preload.contains(name) {
@@ -256,7 +256,10 @@ impl ToolRegistry {
         }
     }
 
-    fn preload(&self) -> Vec<String> {
+    /// The tools the session starts with loaded, in the order they are
+    /// offered in; see [`Self::set_preload`].
+    #[must_use]
+    pub fn preloaded(&self) -> Vec<String> {
         self.preloaded.read().map(|p| p.clone()).unwrap_or_default()
     }
 
@@ -339,7 +342,7 @@ impl ToolRegistry {
 
         let mut schemas: Vec<ToolSchema> =
             core.iter().map(|t| schema_of(t.as_ref(), false)).collect();
-        let preloaded = self.preload();
+        let preloaded = self.preloaded();
         let mut loaded = HashSet::new();
         for name in preloaded.iter().chain(offer.active) {
             if let Some(tool) = deferred.iter().find(|t| t.name() == name) {
