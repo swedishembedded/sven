@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The embedded list (`src/files.rs`) is exactly the files under
 //! `content/{agents,commands,loops,skills}`, sorted, each within the cap
-//! discovery applies to a definition (SL-SPEC-011 BLT-1). `-- --bless`
-//! writes the list again from the directory.
+//! discovery applies to a definition (SL-SPEC-011 BLT-1). The ignored test
+//! `write_the_list` writes the list again from the directory.
 
 use std::path::{Path, PathBuf};
 
@@ -53,8 +53,9 @@ fn on_disk() -> Vec<String> {
 fn written(files: &[String]) -> String {
     let mut out = String::from(
         "// Copyright (c) 2026 Martin Schröder <info@swedishembedded.com>\n//\n// SPDX-License-Identifier: Apache-2.0\n\n\
-         // Written by `cargo test -p sven-content --test files -- --bless` from the\n\
-         // files under `content/`; that test fails when this list is not the directory.\n\n\
+         // Written by `cargo test -p sven-content --test files -- --ignored --exact\n\
+         // write_the_list` from the files under `content/`; the test beside it fails\n\
+         // when this list is not the directory.\n\n\
          /// Every built-in file, by its path under `content/`.\n\
          #[rustfmt::skip]\n\
          pub static FILES: &[(&str, &[u8])] = &[\n",
@@ -68,25 +69,27 @@ fn written(files: &[String]) -> String {
     out
 }
 
-fn main() {
+fn list() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/files.rs")
+}
+
+#[test]
+fn the_embedded_list_is_the_content_directory() {
     let files = on_disk();
-    let list = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/files.rs");
-    if std::env::args().skip(1).any(|arg| arg == "--bless") {
-        std::fs::write(&list, written(&files)).expect("src/files.rs is writable");
-        return;
-    }
     let embedded: Vec<&str> = sven_content::FILES.iter().map(|(path, _)| *path).collect();
     assert_eq!(
         embedded, files,
-        "src/files.rs is not the content directory: run `cargo test -p sven-content --test files -- --bless`"
+        "src/files.rs is not the content directory: run `cargo test -p sven-content --test files -- --ignored --exact write_the_list`"
     );
     assert_eq!(
-        std::fs::read_to_string(&list).unwrap(),
+        std::fs::read_to_string(list()).unwrap(),
         written(&files),
-        "src/files.rs is not as the test writes it: run it with -- --bless"
+        "src/files.rs is not as the test writes it: run `cargo test -p sven-content --test files -- --ignored --exact write_the_list`"
     );
-    println!(
-        "the embedded list is the content directory ({} files)",
-        files.len()
-    );
+}
+
+#[test]
+#[ignore = "writes src/files.rs from the content directory"]
+fn write_the_list() {
+    std::fs::write(list(), written(&on_disk())).expect("src/files.rs is writable");
 }

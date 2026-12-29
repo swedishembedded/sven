@@ -12,8 +12,3 @@ sha2 = { workspace = true }
 sven-catalog   = { path = "../catalog" }
 sven-workspace = { path = "../workspace" }
 tempfile       = { workspace = true }
-
-# A plain binary: it takes `-- --bless` to write `src/files.rs` again.
-[[test]]
-name    = "files"
-harness = false

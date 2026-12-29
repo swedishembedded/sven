@@ -2,8 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Written by `cargo test -p sven-content --test files -- --bless` from the
-// files under `content/`; that test fails when this list is not the directory.
+// Written by `cargo test -p sven-content --test files -- --ignored --exact
+// write_the_list` from the files under `content/`; the test beside it fails
+// when this list is not the directory.
 
 /// Every built-in file, by its path under `content/`.
 #[rustfmt::skip]
