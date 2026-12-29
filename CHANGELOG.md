@@ -85,6 +85,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Added
 
+- **journal**, **control**: the journal records editing, rerun, retry and removal of messages with two append-only entry
+  kinds, `version_started` (`from_entry`, `cause`: `edit`, `regenerate` or `retry`) and `entries_withdrawn`
+  (`from_entry`, `to_entry`), offered by the host capability `journal-versions`
+  ([ADR 0013](docs/adr/0013-journal-versions.md)). A journal refuses an entry that names an entry of another
+  conversation, one that is not before it, or a range that runs backwards. A reader that does not know them skips them.
 - **interaction**: a message names the journal entry that recorded it (`Message.entry_id`, `<conversation>#<seq>`, and
   `Snapshot.conversation`), and a tool call carries `started_ms` and `duration_ms`, from its entries or from the new
   optional `Frame.at_ms` a host stamps on live frames. All additive; `packages/loop` types follow.

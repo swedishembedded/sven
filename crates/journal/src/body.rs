@@ -23,7 +23,7 @@ use sven_vocab::{FailureOrigin, FileVersion, OutputCut};
 use crate::id::EntryId;
 pub use crate::shapes::{
     Access, ArtifactUse, AttemptOutcome, CommandState, ContextCause, DiagnosticKind, Environment,
-    RecordCut, RepositoryUse, RunConclusion, RunRecord, ThreadWhat,
+    RecordCut, RepositoryUse, RunConclusion, RunRecord, ThreadWhat, VersionCause,
 };
 
 /// Content up to this many bytes is kept in the entry; longer content is
@@ -475,6 +475,21 @@ pub enum Body {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         partial: Option<Content>,
     },
+    /// The conversation continues in a new version from `from_entry` on
+    /// (ADR 0013): the person's message being edited, or the first entry of
+    /// the answer being replaced. The edited text is the next message
+    /// entry. Nothing is removed from the journal.
+    VersionStarted {
+        from_entry: EntryId,
+        cause: VersionCause,
+    },
+    /// The entries from `from_entry` to `to_entry`, both included, are no
+    /// longer part of the conversation a person reads (ADR 0013). They stay
+    /// in the journal.
+    EntriesWithdrawn {
+        from_entry: EntryId,
+        to_entry: EntryId,
+    },
     /// A kind a later release writes. Skipped by this one.
     #[serde(other)]
     Unknown,
@@ -531,7 +546,47 @@ impl Body {
             Self::ThreadOpened { .. } => "thread_opened",
             Self::SettingsChanged { .. } => "settings_changed",
             Self::TurnEnded { .. } => "turn_ended",
+            Self::VersionStarted { .. } => "version_started",
+            Self::EntriesWithdrawn { .. } => "entries_withdrawn",
             Self::Unknown => "unknown",
+        }
+    }
+
+    /// Whether the entries this body names can be named by the entry
+    /// `seq` of `conversation` that holds it: the same conversation, and
+    /// earlier (ADR 0013). A range runs forward.
+    ///
+    /// # Errors
+    ///
+    /// Says which reference is wrong.
+    pub fn check_refs(&self, conversation: &str, seq: u64) -> Result<(), String> {
+        let earlier = |id: &EntryId, field: &str| {
+            if id.conversation != conversation {
+                Err(format!(
+                    "{field} {id} is not of conversation {conversation}"
+                ))
+            } else if id.seq >= seq {
+                Err(format!("{field} {id} is not before entry {seq}"))
+            } else {
+                Ok(())
+            }
+        };
+        match self {
+            Self::VersionStarted { from_entry, .. } => earlier(from_entry, "from_entry"),
+            Self::EntriesWithdrawn {
+                from_entry,
+                to_entry,
+            } => {
+                earlier(from_entry, "from_entry")?;
+                earlier(to_entry, "to_entry")?;
+                if from_entry.seq > to_entry.seq {
+                    return Err(format!(
+                        "from_entry {from_entry} is after to_entry {to_entry}"
+                    ));
+                }
+                Ok(())
+            }
+            _ => Ok(()),
         }
     }
 

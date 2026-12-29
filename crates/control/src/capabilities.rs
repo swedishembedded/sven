@@ -37,7 +37,7 @@
 /// themselves ([`crate::presence`]), so the server stops counting the
 /// computer as a client it cannot see; `limits`, it keeps the limits of
 /// [`ControlCommand::SetLimits`](crate::ControlCommand::SetLimits) ([`crate::limits`]); `journal`
-/// ([`JOURNAL_CAPABILITY`]); `loops`, it takes
+/// ([`JOURNAL_CAPABILITY`]); `journal-versions` ([`JOURNAL_VERSIONS_CAPABILITY`]); `loops`, it takes
 /// [`ControlCommand::LoopCommand`](crate::ControlCommand::LoopCommand) ([`crate::loops`]);
 /// `conversation-loops` ([`crate::loops::CONVERSATION_LOOPS_CAPABILITY`]), it
 /// holds a loop in the conversation and takes `open`, `start` of the held plan,
@@ -53,7 +53,7 @@
 pub const HOST_CAPABILITIES_HEADER: &str = "x-sven-capabilities";
 /// The capabilities every host has, as [`HOST_CAPABILITIES_HEADER`] names them.
 pub const HOST_CAPABILITIES: &str =
-    "artifact-versions,ask-every-tool,cancel-tool,catalog,conversation-loops,goal-unlimited,inbox,invoke,journal,limits,loop-retry,loops,peer-notice,replace-history,reply-language,steer,stream-identity,workspace-read";
+    "artifact-versions,ask-every-tool,cancel-tool,catalog,conversation-loops,goal-unlimited,inbox,invoke,journal,journal-versions,limits,loop-retry,loops,peer-notice,replace-history,reply-language,steer,stream-identity,workspace-read";
 /// What a host that runs terminals adds to [`HOST_CAPABILITIES`].
 pub const TERMINAL_CAPABILITY: &str = "terminal";
 /// What a host that relays loopback web requests adds to [`HOST_CAPABILITIES`].
@@ -72,6 +72,14 @@ pub const DIAGNOSTICS_CAPABILITY: &str = "diagnostics";
 /// [`ControlCommand::JournalAppend`](crate::ControlCommand::JournalAppend). A
 /// server reads journal batches only from a host that says so.
 pub const JOURNAL_CAPABILITY: &str = "journal";
+
+/// Among [`HOST_CAPABILITIES`]: the host writes the journal entries that
+/// record editing, rerun, retry and removal (`version_started` and
+/// `entries_withdrawn`, ADR 0013) and takes them when a server appends them
+/// ([`ControlCommand::JournalAppend`](crate::ControlCommand::JournalAppend)).
+/// A server appends them only to a host that says so; a reader that does not
+/// know them skips them.
+pub const JOURNAL_VERSIONS_CAPABILITY: &str = "journal-versions";
 
 /// Among [`HOST_CAPABILITIES`]: every session event of an answer the host
 /// sends names its reply (`part`) and, for a text or reasoning delta, its

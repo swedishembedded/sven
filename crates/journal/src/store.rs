@@ -167,10 +167,13 @@ impl JournalFile {
             for attachment in body.attachments_mut() {
                 self.store_longer_than(attachment, 0)?;
             }
+            let seq = self.next_seq + offset as u64;
+            body.check_refs(&self.conversation, seq)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
             let entry = Entry {
                 conversation: self.conversation.clone(),
                 thread: thread.to_string(),
-                seq: self.next_seq + offset as u64,
+                seq,
                 writer: writer.clone(),
                 at_ms,
                 answer_id: answer_id.map(str::to_string),

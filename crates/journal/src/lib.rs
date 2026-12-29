@@ -67,7 +67,7 @@ mod writer;
 pub use body::{
     Access, ArtifactUse, AttemptOutcome, Body, CommandState, Content, ContextCause, DiagnosticKind,
     Environment, RecordCut, RepositoryUse, Role, RunConclusion, RunRecord, ThreadWhat,
-    INLINE_LIMIT,
+    VersionCause, INLINE_LIMIT,
 };
 pub use chat::{chat, thread_entries, ChatItem, ToolOutcome};
 pub use due::DueResults;

@@ -272,6 +272,11 @@ model](../internals/interaction-model.md)). `sven rc` says so when it
 attaches (`stream-identity`); `sven attach` and `--events` get the same
 fields from a served run's socket.
 
+A host that says `journal-versions` writes the journal entries that record
+editing, rerun, retry and removal of messages (`version_started`,
+`entries_withdrawn`: [the journal](../internals/journal.md)), and a server
+appends them to its journal only when the host says so.
+
 A server may say which model the person prefers for reading scanned pages
 (`ocr_model` on `send_input`). From that turn on, `document_convert` reads
 with it whenever the call names no model, ahead of `ocr.model` in the

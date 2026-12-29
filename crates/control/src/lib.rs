@@ -43,7 +43,8 @@ pub use reply_language::{reply_language_instruction, REPLY_LANGUAGE_CAPABILITY};
 
 pub use capabilities::{
     host_capabilities, HostOffers, HOST_CAPABILITIES, HOST_CAPABILITIES_HEADER, JOURNAL_CAPABILITY,
-    PREVIEW_CAPABILITY, STREAM_IDENTITY_CAPABILITY, TERMINAL_CAPABILITY, USAGE_CAPABILITY,
+    JOURNAL_VERSIONS_CAPABILITY, PREVIEW_CAPABILITY, STREAM_IDENTITY_CAPABILITY,
+    TERMINAL_CAPABILITY, USAGE_CAPABILITY,
 };
 
 use serde::{Deserialize, Serialize};
@@ -1069,6 +1070,7 @@ mod tests {
                 "inbox",
                 "invoke",
                 "journal",
+                "journal-versions",
                 "limits",
                 "loop-retry",
                 "loops",
@@ -1213,7 +1215,7 @@ mod tests {
         };
         assert_eq!(
             host_capabilities(all),
-            "artifact-versions,ask-every-tool,cancel-tool,catalog,conversation-loops,diagnostics,goal-unlimited,inbox,invoke,journal,limits,loop-retry,loops,peer-notice,presence,preview,replace-history,reply-language,steer,stream-identity,terminal,usage-report,workspace-read"
+            "artifact-versions,ask-every-tool,cancel-tool,catalog,conversation-loops,diagnostics,goal-unlimited,inbox,invoke,journal,journal-versions,limits,loop-retry,loops,peer-notice,presence,preview,replace-history,reply-language,steer,stream-identity,terminal,usage-report,workspace-read"
         );
         let terminal_only = HostOffers {
             terminal: true,

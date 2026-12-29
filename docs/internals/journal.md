@@ -78,6 +78,18 @@ from, which end with the recall index (below).
 | `thread_opened` | `thread`, `parent`, `what` (`agent` or `step`), `opened_by` (a short title: the subagent's task description, or the step with its item), and, additive, `run`, `step`, `item`, `attempt` for a step, `call` (the parent's tool call) for a subagent. It is the first entry of a nested thread, written on that thread. It names no state: a reader takes it from the step's `attempt_ended` or the call's `tool_result`. An older reader skips the entry and still reads the thread |
 | `settings_changed` | `model` and `mode` as they stand after the change; `by`, the person, when a person changed them |
 | `turn_ended` | `stopped` (written only when true: the answer was stopped before it ended) and `partial`, the words a stopped answer had written that no filed reply holds; its `answer_id` names the answer that ended |
+| `version_started` | `from_entry` (the entry the new version replaces from: the person's message being edited, or the first entry of the answer being replaced; an entry id of this conversation, earlier than this entry) and `cause` (`edit`, `regenerate`, `retry`; a later cause reads as `unknown`). The edited text is the next `message` entry. See [ADR 0013](../adr/0013-journal-versions.md) |
+| `entries_withdrawn` | `from_entry` and `to_entry`: the entries between them, both included, are no longer part of the conversation a person reads; they stay in the journal. Both are entry ids of this conversation, earlier than this entry, and `from_entry` is not after `to_entry`. See [ADR 0013](../adr/0013-journal-versions.md) |
+
+A journal never rewrites or deletes. Editing a message, asking for an answer
+again, retrying a failed one and removing messages are the two kinds above:
+`version_started` ends the previous version of the conversation at
+`from_entry` and the next `message` entry begins the new one;
+`entries_withdrawn` hides a range. The journal refuses to write either when it
+names an entry of another conversation, an entry that is not before it, or a
+range that runs backwards. A host says it writes them with the capability
+`journal-versions`; a reader that does not know them skips them and shows
+every message ([the interaction model](interaction-model.md) folds them).
 
 The artifact versions a step read as inputs (`artifacts_used`, additive, empty
 when none) name the run's `input`, the `version` id and the `digest` the run
