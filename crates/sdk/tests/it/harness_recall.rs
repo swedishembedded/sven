@@ -94,9 +94,9 @@ impl Tool for Probe {
 struct Scripted {
     forks: Arc<AtomicUsize>,
     probes_asked: AtomicUsize,
-    /// Told once the recall's result has reached the model: the first
-    /// probe's output was served while the journal was still late.
-    recalled: Sender<()>,
+    /// Told when it asks to recall the first probe's output: the journal,
+    /// late until then, catches up while the recall waits for it.
+    recalling: Sender<()>,
 }
 
 fn text_of(req: &CompletionRequest) -> String {
@@ -152,18 +152,17 @@ impl ModelProvider for Scripted {
             ]
         } else if text.contains("Quote the first probe") {
             if text.contains(FIRST_OUTPUT) {
-                let _ = self.recalled.send(());
                 vec![
                     ResponseEvent::TextDelta(FIRST_OUTPUT.into()),
                     ResponseEvent::Done,
                 ]
             } else if text.contains("recall-1") {
-                let _ = self.recalled.send(());
                 vec![
                     ResponseEvent::TextDelta("NOT RECALLED".into()),
                     ResponseEvent::Done,
                 ]
             } else {
+                let _ = self.recalling.send(());
                 call(
                     "recall-1",
                     "context",
@@ -198,8 +197,8 @@ async fn a_later_step_recalls_an_earlier_steps_output_by_id_after_compactions() 
 /// The journal is written beside the run, and can be late: a long output has
 /// to be on disk before the result that names it. A result the model has been
 /// shown is recalled all the same, and never said to be missing. Here the
-/// first probe's output is not on disk until the model has been served its
-/// recall.
+/// first probe's output is not on disk until the model asks to recall it, and
+/// the recall waits for it to arrive.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_result_is_recalled_although_the_journal_does_not_have_it_yet() {
     recalls_the_first_probe(true).await;
@@ -208,13 +207,15 @@ async fn a_result_is_recalled_although_the_journal_does_not_have_it_yet() {
 async fn recalls_the_first_probe(late: bool) {
     let probes = Arc::new(AtomicUsize::new(0));
     let forks = Arc::new(AtomicUsize::new(0));
-    let (recalled, journal_gate) = std::sync::mpsc::channel();
+    let (recalling, journal_gate) = std::sync::mpsc::channel();
     let journal_gate = Mutex::new(Some(journal_gate));
     let dir = tempfile::tempdir().unwrap();
     let journal = Journal::open(dir.path(), "conv", Writer::host("host")).unwrap();
     let outputs = journal.command_outputs().measuring(move |_| {
-        // The journal stays late until the model has been served the recalled
-        // output (or the run is over and the sender is gone).
+        // The journal stays late until the model asks to recall the output (or
+        // the run is over and the sender is gone). Held longer, until the
+        // recall's answer reached the model, the recall would wait for a
+        // journal that waits for it.
         if let Some(gate) = journal_gate.lock().unwrap().take() {
             let _ = gate.recv();
         }
@@ -224,7 +225,7 @@ async fn recalls_the_first_probe(late: bool) {
         .model_provider(Arc::new(Scripted {
             forks: Arc::clone(&forks),
             probes_asked: AtomicUsize::new(0),
-            recalled,
+            recalling,
         }))
         .tool(Arc::new(Probe {
             ran: Arc::clone(&probes),
@@ -239,8 +240,8 @@ async fn recalls_the_first_probe(late: bool) {
         .start(json!({}))
         .unwrap()
         .with_journal(journal);
-    // A guard only: the run ends when the recalled output reached the model
-    // and the gate opened; a run that waited for the late journal would hang.
+    // A guard only: the journal is written once the recall is asked for, and
+    // the recall waits for it (`WRITTEN_WITHIN`).
     let outcome = tokio::time::timeout(Duration::from_secs(60), run.execute(RunOptions::new()))
         .await
         .expect("the run does not wait for the late journal")
