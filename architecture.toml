@@ -698,9 +698,6 @@ lines = 945
 path = "tests/context_pipeline_test.rs"
 lines = 850
 [[allow.large_file]]
-path = "crates/tui/src/app/demo_shots.rs"
-lines = 966
-[[allow.large_file]]
 path = "crates/mcp-client/tests/conformance.rs"
 lines = 1022
 [[allow.large_file]]
