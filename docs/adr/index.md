@@ -25,3 +25,4 @@ disagree, the reference is right.
 | [ADR 0010](0010-person-gate-names-a-role.md) | Let a person gate name the role that decides, carried in its event and enforced by the host, not the engine |
 | [ADR 0011](0011-one-interaction-model.md) | Make one pure interaction model the only interpretation of a conversation for every surface, with frames that name their place in an answer, settings entries, tool entities and person gates that name their subject |
 | [ADR 0012](0012-loops-in-a-conversation.md) | Let a loop drive the conversation's own agent (`context`), rest Blocked instead of failing when a person must decide, and run a step again (`rerun`), on the one engine |
+| [ADR 0013](0013-journal-versions.md) | Record editing, rerun, retry and removal of messages as append-only journal entries (`version_started`, `entries_withdrawn`), offered by the capability `journal-versions` and folded by the interaction model |

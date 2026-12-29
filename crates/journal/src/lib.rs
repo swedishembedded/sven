@@ -58,6 +58,7 @@ mod raw;
 mod reader;
 mod rebase;
 mod select;
+mod shapes;
 mod spool;
 mod steps;
 mod store;
