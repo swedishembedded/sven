@@ -15,11 +15,9 @@ use crate::ui::FocusPane;
 use crate::{
     agent::AgentRequest,
     app::{
-        agent_conn::AgentConn, chat_state::ChatState,
-        construct::conversation_record_to_chat_segment, input_state::EditState,
-        queue_state::QueueState, session_manager::SessionEntry, App,
+        agent_conn::AgentConn, chat_state::ChatState, input_state::EditState,
+        queue_state::QueueState, App,
     },
-    chat::segment::ChatSegment,
 };
 
 impl App {
@@ -27,6 +25,7 @@ impl App {
     pub(crate) fn new_session(&mut self) {
         // Snapshot active chat into its session entry before creating the new one.
         self.save_active_to_session_entry();
+        self.background.conversation = None;
 
         // Create the session entry and make it active.
         let new_id = self.sessions.create_session("New chat");
@@ -76,8 +75,10 @@ impl App {
             return;
         }
 
-        // Save active state.
+        // Save active state; a read still going for the chat shown now is
+        // superseded (its answer would be dropped).
         self.save_active_to_session_entry();
+        self.background.conversation = None;
 
         // Swap in the target session's stored state.
         let target_chat = self
@@ -85,65 +86,17 @@ impl App {
             .get_mut(&target_id)
             .and_then(|e| e.stored_chat.take());
 
-        // If the target session has no stored chat, try to load from disk -
-        // either its native ATIF session file, or (for a not-yet-migrated
-        // session) a legacy YAML chat via the read-only importer. Also
-        // refresh session entry metadata (title, status, created_at) from
-        // the full trajectory - load_from_disk only has header approximations.
-        //
-        // The returned messages are the same trajectory's steps as LLM
-        // messages (not the display `ChatSegment`s), captured so the freshly
-        // spawned agent below can be seeded with them - without this,
-        // switching to a session whose agent has never run in this process
-        // restores the visible transcript while the model itself starts with
-        // no memory of it at all.
-        let mut loaded_messages: Option<Vec<sven_model::Message>> = None;
-        let target_chat = target_chat.or_else(|| {
-            let (chat, messages) = self.load_chat_and_history_from_disk(&target_id)?;
-            loaded_messages = Some(messages);
-            Some(chat)
-        });
-
-        // Subagent sessions get their stored_chat populated via SubagentEvent updates
-        // (ACP-based subagents).  As a fallback for legacy subagent sessions that
-        // pre-date the ACP rewrite, read the raw buffer content.  This path should
-        // rarely be needed in practice.
-        let target_chat = if target_chat.is_none() {
-            let buffer_handle = self
-                .sessions
-                .get(&target_id)
-                .and_then(|e| e.buffer_handle.clone());
-            if let Some(handle) = buffer_handle {
-                // The store is locked only for the instant of a read or a
-                // write; when it is busy this fallback finds nothing.
-                let content = self
-                    .buffer_store
-                    .try_lock()
-                    .ok()
-                    .map(|store| store.read_all(&handle).unwrap_or_default())
-                    .unwrap_or_default();
-                if !content.is_empty() {
-                    use sven_model::{Message, MessageContent, Role};
-                    let seg = ChatSegment::Message(Message {
-                        role: Role::Assistant,
-                        content: MessageContent::Text(content),
-                        reasoning: None,
-                        sampled: None,
-                    });
-                    let mut chat = ChatState::new();
-                    chat.set_segments(vec![seg]);
-                    Some(chat)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
+        // With no chat in memory the conversation is read from the store on
+        // a worker (RSP-3): the chat is a placeholder until it answers.
+        // One with nothing to read starts blank.
+        let load = if target_chat.is_none() {
+            self.conversation_request(&target_id)
         } else {
-            target_chat
+            None
         };
+        let target_chat = target_chat.unwrap_or_default();
 
-        let old_chat = std::mem::replace(&mut self.chat, target_chat.unwrap_or_default());
+        let old_chat = std::mem::replace(&mut self.chat, target_chat);
         let _ = old_chat; // already saved to session entry
 
         // Restore per-session model/mode state.
@@ -193,25 +146,13 @@ impl App {
                 self.agent.context_pct = entry.context_pct;
                 self.agent.current_tool = entry.current_tool.clone();
             }
-            // Seed the freshly spawned agent's thread with the messages just
-            // loaded from disk. Restricted to this branch (a brand new agent
-            // for a session that has never run in this process) so a live
-            // background session's already-accumulated thread is never
-            // clobbered by re-seeding it from a stale on-disk snapshot.
-            if let Some(messages) = loaded_messages.take() {
-                if !messages.is_empty() {
-                    if let Some(tx) = self.agent.tx.clone() {
-                        let _ = self
-                            .agent
-                            .outbox
-                            .send(&tx, AgentRequest::LoadHistory(messages));
-                    }
-                }
-            }
-            // Its goal comes back too, paused if it was running.
-            if let (Some(tx), Some(restore)) = (self.agent.tx.clone(), self.restore_goal_request())
-            {
-                let _ = self.agent.outbox.send(&tx, restore);
+            // Seed it with the history once it is read (restricted to this
+            // branch so a live background session's thread is never
+            // clobbered by a stale on-disk snapshot).
+            if load.is_some() {
+                self.background.unseeded.insert(target_id.clone());
+            } else {
+                self.seed_new_agent(None);
             }
         } else {
             self.agent.tx = target_tx;
@@ -264,6 +205,25 @@ impl App {
         self.source_chat_shows_active();
         self.rerender_chat();
         self.scroll_to_bottom();
+        if let Some(request) = load {
+            self.start_conversation_read(request);
+        }
+    }
+
+    /// Gives the agent just spawned for the active session its history (when
+    /// read) and its goal, paused if it was running.
+    pub(crate) fn seed_new_agent(&mut self, messages: Option<Vec<sven_model::Message>>) {
+        if let Some(messages) = messages.filter(|m| !m.is_empty()) {
+            if let Some(tx) = self.agent.tx.clone() {
+                let _ = self
+                    .agent
+                    .outbox
+                    .send(&tx, AgentRequest::LoadHistory(messages));
+            }
+        }
+        if let (Some(tx), Some(restore)) = (self.agent.tx.clone(), self.restore_goal_request()) {
+            let _ = self.agent.outbox.send(&tx, restore);
+        }
     }
 
     /// Load `target_id`'s trajectory from disk (native ATIF session file, or
@@ -271,82 +231,20 @@ impl App {
     /// entry's metadata from it, and return both the display chat and the
     /// same steps as LLM messages.
     ///
+    /// Blocks: used only by the restore of the windows before the event loop
+    /// starts. A switch of conversation reads on a worker instead
+    /// ([`Self::start_conversation_read`]).
+    ///
     /// Returns `None` when the entry is unknown or has no backing file.
-    /// Pulled out of [`Self::switch_session`] as its own method so the
-    /// disk-load-and-refresh behaviour can be unit tested without driving a
-    /// real agent spawn.
     pub(crate) fn load_chat_and_history_from_disk(
         &mut self,
         target_id: &sven_session_store::SessionId,
     ) -> Option<(ChatState, Vec<sven_model::Message>)> {
-        let entry = self.sessions.get(target_id)?;
-        let mut interrupted = None;
-        let trajectory = if let Some(path) = entry.session_path.clone() {
-            sven_session_store::load_session_from(&path)
-                .ok()
-                .map(|mut trajectory| {
-                    // A run of it cut off mid-turn: its cut-off calls are
-                    // answered as interrupted and the person is told.
-                    interrupted =
-                        sven_frontend::inflight::reopen_interrupted(&path, &mut trajectory.steps);
-                    trajectory
-                })
-        } else if let Some(legacy_path) = entry.legacy_path.clone() {
-            let doc = sven_session_store::load_chat_from(&legacy_path).ok()?;
-            Some(sven_session_store::import_legacy_chat_document(&doc))
-        } else {
-            None
-        }?;
-
-        let mut segments: Vec<crate::chat::segment::ChatSegment> =
-            sven_session_store::steps_to_conversation_records(&trajectory.steps)
-                .into_iter()
-                .filter_map(conversation_record_to_chat_segment)
-                .collect();
-        segments.extend(interrupted.map(crate::chat::segment::ChatSegment::Error));
-        let messages = sven_session_store::steps_to_messages(&trajectory.steps);
-
-        // Refresh entry metadata from the full trajectory.
-        if let Some(entry) = self.sessions.get_mut(target_id) {
-            let is_legacy = entry.is_legacy;
-            let legacy_path = entry.legacy_path.clone();
-            let refreshed =
-                SessionEntry::from_trajectory_into(&trajectory, target_id.clone(), None, is_legacy);
-            entry.title = refreshed.title;
-            entry.status = refreshed.status;
-            entry.created_at = refreshed.created_at;
-            entry.updated_at = refreshed.updated_at;
-            entry.legacy_path = legacy_path;
-            // The chat view omits copied-context steps: carry them on the
-            // entry so the next save doesn't delete them from the file.
-            entry.copied_context_steps = refreshed.copied_context_steps;
-            entry.workspace_revision = refreshed.workspace_revision;
-            // Restore persisted usage only when the entry has no live data yet
-            // (i.e. this session has never been active in this process run).
-            if entry.total_output_tokens == 0 && entry.total_cost_usd == 0.0 {
-                entry.total_context_tokens = refreshed.total_context_tokens;
-                entry.total_output_tokens = refreshed.total_output_tokens;
-                entry.total_cost_usd = refreshed.total_cost_usd;
-            }
-        }
-
-        // Restore any subagent children embedded in the trajectory. Lazy
-        // (here, not in `SessionManager::load_from_disk`) because listing
-        // reads only cheap headers, which deliberately exclude
-        // `subagent_trajectories` - loading them for every session on disk
-        // would defeat that optimisation.
-        if let Some(children) = &trajectory.subagent_trajectories {
-            crate::app::session_subagents::restore_subagent_children(
-                &mut self.sessions,
-                target_id,
-                children,
-            );
-        }
-
-        let mut chat = ChatState::new();
-        chat.set_segments(segments);
-        chat.call_results = crate::app::session_trajectory::saved_call_results(&trajectory);
-        Some((chat, messages))
+        let mut request = self.conversation_request(target_id)?;
+        // Only the files: the sub-agent buffer is the switch's fallback.
+        request.buffer = None;
+        let read = crate::app::conversation_load::read_from_store(request)?;
+        Some(self.adopt_read(target_id, read))
     }
 
     /// Snapshot the current active session's chat state into its SessionEntry.
@@ -361,8 +259,10 @@ impl App {
         // A conversation a chat pane keeps stays in memory: it is drawn
         // from here (SL-SPEC-012 ARC-6).
         let shown = self.kept_by_a_pane(&active_id);
+        let loading = self.loading_conversation();
         if let Some(entry) = self.sessions.get_mut(&active_id) {
-            entry.stored_chat = Some(self.chat.clone());
+            // A placeholder is not the conversation: it is read again.
+            entry.stored_chat = (!loading).then(|| self.chat.clone());
             entry.stored_input_buffer = Some(self.input.buffer.clone());
             entry.stored_input_cursor = Some(self.input.cursor);
             entry.stored_input_attachments = Some(self.input.attachments.clone());
@@ -483,7 +383,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::App;
+    use crate::app::{session_manager::SessionEntry, App};
     use sven_session_store::SessionId;
 
     /// Write a two-message ATIF trajectory to `path` under `session_id`,

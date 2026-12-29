@@ -129,6 +129,7 @@ impl ChatSurface for ChatColumn<'_> {
         let show_welcome = app.chat.segments().is_empty()
             && app.chat.streaming_buffer.is_empty()
             && !app.agent.busy
+            && !app.loading_conversation()
             && app.nvim.disabled;
 
         if show_welcome {
@@ -180,6 +181,18 @@ impl ChatSurface for ChatColumn<'_> {
                 },
                 layout.chat_pane,
             );
+            // The conversation is being read off this task (RSP-3).
+            if app.loading_conversation() {
+                let inner = open_pane_block("Chat", false, ascii).inner(layout.chat_pane);
+                put(
+                    buf,
+                    ratatui::widgets::Paragraph::new("Loading conversation...").style(
+                        ratatui::style::Style::default()
+                            .add_modifier(ratatui::style::Modifier::DIM),
+                    ),
+                    inner,
+                );
+            }
         } // end if !show_welcome
 
         // Neovim cursor (placed after chat widget renders).

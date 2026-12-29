@@ -133,7 +133,10 @@ impl App {
     /// current session are written to disk even if the tokio runtime is about
     /// to drop (which would cancel any pending `tokio::spawn` write tasks).
     pub(crate) fn save_history_sync(&mut self) {
-        if !self.active_chat_has_persistable_content()
+        // A chat still being read is a placeholder: saving it would write
+        // an empty conversation over the stored one.
+        if self.loading_conversation()
+            || !self.active_chat_has_persistable_content()
             || self.is_server_session(&self.sessions.active_id)
         {
             return;
@@ -150,7 +153,10 @@ impl App {
 
     pub(crate) fn save_history_async(&mut self) {
         // The server keeps a conversation of its own; the terminal keeps no copy (TUI-26).
-        if !self.active_chat_has_persistable_content()
+        // A chat still being read is a placeholder: saving it would write
+        // an empty conversation over the stored one.
+        if self.loading_conversation()
+            || !self.active_chat_has_persistable_content()
             || self.is_server_session(&self.sessions.active_id)
         {
             return;

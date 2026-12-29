@@ -78,6 +78,14 @@ pub(crate) enum Answer {
         generation: u64,
         answer: Result<Vec<(std::path::PathBuf, usize)>, String>,
     },
+    /// A conversation read from the store for a switch (RSP-3); none when
+    /// the store has nothing readable for it.
+    Conversation {
+        id: sven_session_store::SessionId,
+        generation: u64,
+        // Boxed: a conversation read is far larger than the other answers.
+        read: Option<Box<crate::app::conversation_load::ConversationRead>>,
+    },
 }
 
 /// The channel the workers answer on, and what the drawing task expects.
@@ -98,6 +106,14 @@ pub(crate) struct Background {
     /// What carries out a load on a worker: the store, the files and `git`,
     /// or a test's stand-in.
     loader: Loader,
+    /// The conversation a switch shows while a worker reads it, with the
+    /// generation of that request: the newest only is taken (RSP-3).
+    pub(crate) conversation: Option<(sven_session_store::SessionId, u64)>,
+    /// What reads a conversation on a worker, or a test's stand-in.
+    pub(crate) reader: crate::app::conversation_load::ConversationReader,
+    /// Conversations whose freshly spawned agent waits for its history to
+    /// be read before it is seeded with it.
+    pub(crate) unseeded: std::collections::HashSet<sven_session_store::SessionId>,
 }
 
 /// Carries out a load, on a worker.
@@ -125,7 +141,16 @@ impl Background {
             sent: 0,
             outstanding: 0,
             loader: std::sync::Arc::new(real_load),
+            conversation: None,
+            reader: std::sync::Arc::new(crate::app::conversation_load::read_from_store),
+            unseeded: std::collections::HashSet::new(),
         }
+    }
+
+    /// The generation of a request about to be sent.
+    pub(crate) fn next_generation(&mut self) -> u64 {
+        self.sent += 1;
+        self.sent
     }
 
     /// Carries out every load with `loader` instead (the tests' stand-ins).
@@ -390,6 +415,11 @@ impl App {
                 self.picker_service_listed(generation, answer)
             }
             Answer::Read { generation, answer } => self.references_read(generation, answer),
+            Answer::Conversation {
+                id,
+                generation,
+                read,
+            } => self.conversation_read(id, generation, read.map(|read| *read)),
             Answer::McpPrompts(_) => {}
             Answer::McpStatuses(statuses) => self.open_mcp_inspector(&statuses),
             Answer::NvimBuffer { why, content } => return self.nvim_buffer_read(why, content),

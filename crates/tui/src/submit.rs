@@ -360,7 +360,7 @@ impl App {
             model_transition: staged_model.map(|c| ModelDirective::SwitchTo(Box::new(c))),
             mode_transition: staged_mode,
         };
-        if self.nvim.bridge.is_some() && !(self.agent.busy || self.queue.abort_pending) {
+        if self.nvim.bridge.is_some() && !self.must_queue() {
             // The buffer may have been edited in Neovim: it is read first,
             // and the message goes on when the answer arrives.
             self.nvim.sending.push_back(qm);
@@ -371,10 +371,17 @@ impl App {
         false
     }
 
-    /// Queues `qm` when the agent is busy or a stop is pending, otherwise
+    /// Whether a message waits in the queue: the agent is busy, a stop is
+    /// pending, or the conversation is still being read (it goes when the
+    /// read answers).
+    fn must_queue(&self) -> bool {
+        self.agent.busy || self.queue.abort_pending || self.loading_conversation()
+    }
+
+    /// Queues `qm` when it must wait (see [`Self::must_queue`]), otherwise
     /// adds it to the conversation and sends it.
     pub(crate) fn enqueue_or_send(&mut self, qm: QueuedMessage) {
-        if self.agent.busy || self.queue.abort_pending {
+        if self.must_queue() {
             self.queue.messages.push_back(qm);
             self.queue.selected = Some(self.queue.messages.len() - 1);
         } else {

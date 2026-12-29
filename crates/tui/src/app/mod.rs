@@ -37,6 +37,9 @@ pub(crate) mod chats;
 #[cfg(test)]
 mod chats_tests;
 pub(crate) mod construct;
+pub(crate) mod conversation_load;
+#[cfg(test)]
+mod conversation_load_tests;
 #[cfg(test)]
 mod demo_shots;
 pub(crate) mod dispatch;

@@ -62,6 +62,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- **tui**: switching conversation no longer reads the session store on the drawing task. The conversation shows at
+  once with a "Loading conversation..." chat while a worker reads it; keys keep working, a message sent meanwhile is
+  queued and goes when the conversation arrives, and with fast switches only the last one's answer is shown.
 - **tui**, **frontend**: the terminal draws its first frame and takes keys before its session is built. The model, the
   tool servers and the project's context load in the background; the status bar says "Starting" while they load, and a
   message sent meanwhile waits and goes to the agent once. With tools listed in full the session waits up to 20 seconds
