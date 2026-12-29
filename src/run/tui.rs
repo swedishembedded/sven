@@ -259,21 +259,18 @@ pub(crate) async fn run_tui(
         share_journal: None,
         conversation_loop: None,
     };
-    // An interactive session of a signed-in person is recorded on the server
-    // (SL-SPEC-004 D-10) unless `--local` or `tui.record: false` says not to;
-    // an account that requires recording (D-13) records it whatever they say.
-    // One kept on this machine can still be shared with `/share` (TUI-33).
-    // An attached UI shows a conversation the server keeps already.
+    // An interactive session is local (SL-SPEC-014 LOC-1): it goes to the
+    // server only when the person asks with `--share` or their own `tui.record`
+    // key, or later with `/share` (TUI-33). An attached UI shows a
+    // conversation the server keeps already.
     #[cfg(feature = "network")]
     let login = sven_remote::login::load().ok().flatten();
     #[cfg(feature = "network")]
-    let required = match &login {
-        Some(login) if !elsewhere => super::recording::recording_required(login).await,
-        _ => false,
+    let record_choice = if elsewhere {
+        super::recording::RecordChoice::Local
+    } else {
+        super::recording::record_choice(cli.share, settings.tui.record, login.as_ref())?
     };
-    #[cfg(feature = "network")]
-    let record_choice =
-        super::recording::record_choice(cli.local, settings.tui.record, login.as_ref(), required)?;
     let agent_task_attached = elsewhere;
     #[cfg(feature = "network")]
     let recordings = match (agent_task_attached, login) {
@@ -291,10 +288,7 @@ pub(crate) async fn run_tui(
                     .collect(),
                 directory,
                 sven_session_store::journal_dir(),
-                matches!(
-                    record_choice,
-                    super::recording::RecordChoice::Recorded { .. }
-                ),
+                matches!(record_choice, super::recording::RecordChoice::Shared { .. }),
             ))
         }
         _ => None,
@@ -331,16 +325,19 @@ pub(crate) async fn run_tui(
         windows,
         record: None,
     };
-    // What the status bar says of the record from the start (SEC-3): nothing
-    // without a sign-in, where every session is local anyway.
+    // What the status bar says of the record from the start (SEC-3).
     #[cfg(feature = "network")]
     let opts = AppOptions {
         record: match &record_choice {
             _ if agent_task_attached => None,
-            super::recording::RecordChoice::Recorded { .. } => Some("recorded".to_string()),
-            super::recording::RecordChoice::Local("not signed in") => None,
-            super::recording::RecordChoice::Local(_) => Some("local".to_string()),
+            super::recording::RecordChoice::Shared { .. } => Some("shared".to_string()),
+            super::recording::RecordChoice::Local => Some("local".to_string()),
         },
+        ..opts
+    };
+    #[cfg(not(feature = "network"))]
+    let opts = AppOptions {
+        record: (!elsewhere).then(|| "local".to_string()),
         ..opts
     };
     // The person at this CLI is present, told with the computer's sign-in.

@@ -259,20 +259,6 @@ pub struct WhoAmI {
     pub workspace_name: String,
     /// The account the host acts for, as the server shows it to a person.
     pub account: String,
-    /// `required` when the account requires its members' interactive
-    /// terminal sessions to be recorded; `optional`, or absent from a server
-    /// that predates it, otherwise.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub record_terminal_sessions: Option<String>,
-}
-
-impl WhoAmI {
-    /// Whether the account requires every interactive terminal session to be
-    /// recorded on the server.
-    #[must_use]
-    pub fn recording_required(&self) -> bool {
-        self.record_terminal_sessions.as_deref() == Some("required")
-    }
 }
 
 /// One command on the command stream.
@@ -715,6 +701,20 @@ pub fn conversation_diagnostic_report_endpoint(id: Uuid) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// LOC-3: an older server may still send `record_terminal_sessions`;
+    /// the answer parses and nothing in sven reads it.
+    #[test]
+    fn a_servers_recording_required_answer_is_ignored() {
+        let who: WhoAmI = serde_json::from_value(serde_json::json!({
+            "workspace_id": "6f1b7a52-0a56-4a7e-9a39-7c1c7a2f9d10",
+            "workspace_name": "box",
+            "account": "Acme AB",
+            "record_terminal_sessions": "required",
+        }))
+        .expect("an older server's answer still parses");
+        assert_eq!(who.account, "Acme AB");
+    }
 
     #[test]
     fn a_host_older_than_the_servers_minimum_is_told_which_sven_to_install() {

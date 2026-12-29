@@ -385,3 +385,94 @@ fn the_command_menu_is_offered_in_a_narrow_and_a_wide_terminal() {
     s.wait_for("not here:");
     s.wait_for("west");
 }
+
+/// The (method, path) of every request a scripted server took.
+type Requests = std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>;
+
+/// A scripted server that the terminal in `home` is signed in to: it answers
+/// `whoami` that the account requires recording, and keeps every request
+/// (SL-SPEC-014 LOC-3: sven reads no such setting).
+fn signed_in(home: &Path) -> (sven_test_support::http::Server, Requests) {
+    use sven_test_support::http::{Response, Server};
+    let seen: Requests = Default::default();
+    let held = std::sync::Arc::clone(&seen);
+    let server = Server::start(move |request| {
+        held.lock()
+            .unwrap()
+            .push((request.method.clone(), request.path.clone()));
+        let path = request.path.split('?').next().unwrap().to_string();
+        match (request.method.as_str(), path.as_str()) {
+            ("GET", "/api/whoami") => Response::new(200).body(
+                r#"{"workspace_id":"6f1b7a52-0a56-4a7e-9a39-7c1c7a2f9d10","workspace_name":"box","account":"Acme AB","record_terminal_sessions":"required"}"#,
+            ),
+            ("POST", "/api/environment") => Response::new(200)
+                .body(r#"{"environment_id":"0b7f0a4e-58c4-4b8b-9b56-3c3f6e2a4d01"}"#),
+            ("POST", "/api/conversations") => {
+                let new: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+                Response::new(201).body(
+                    serde_json::json!({"id": new["id"], "created_at": "2026-12-26T00:00:00Z"})
+                        .to_string(),
+                )
+            }
+            ("GET", "/api/journal") => {
+                Response::new(200).body(r#"{"head":0,"entries":[]}"#)
+            }
+            ("POST", "/api/journal") => {
+                let batch: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+                let list = batch["entries"].as_array().unwrap();
+                let head = list.last().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
+                let receipt = serde_json::json!({"conversation": list[0]["conversation"], "head": head, "accepted": list.len()});
+                Response::new(200).body(serde_json::json!({"conversations": [receipt]}).to_string())
+            }
+            _ => Response::new(204),
+        }
+    });
+    let config = home.join(".config/sven");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("remote.yaml"),
+        format!(
+            "server: {url}\ncontrol_url: {url}/api\nopenai_base_url: {url}/v1\ntoken: computer-key\nworkspace_id: 6f1b7a52-0a56-4a7e-9a39-7c1c7a2f9d10\nworkspace_name: box\naccount: Acme AB\n",
+            url = server.url()
+        ),
+    )
+    .unwrap();
+    (server, seen)
+}
+
+/// LOC-1 to LOC-3: a signed-in interactive start is local and the status line
+/// says so, though the server answers that it requires recording; `--share`
+/// shares it from the start and the status line says that.
+#[test]
+fn a_signed_in_terminal_is_local_until_it_is_asked_to_share() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, seen) = signed_in(dir.path());
+    let mut s = Screen::start(dir.path(), 30, 110);
+    s.wait_for("sven local");
+    s.type_line("run ls");
+    s.wait_for("Directory listing completed successfully.");
+    s.quit();
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(m, p)| m == "POST" && p.starts_with("/api/conversations")),
+        "nothing of a local session is sent"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, seen) = signed_in(dir.path());
+    let mut s = Screen::start_args(dir.path(), 30, 110, &["--share"]);
+    s.wait_for("sven shared");
+    s.type_line("run ls");
+    s.wait_for("Directory listing completed successfully.");
+    s.quit();
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|(m, p)| m == "POST" && p.starts_with("/api/conversations")),
+        "--share records the session"
+    );
+}

@@ -329,8 +329,8 @@ pub(crate) async fn run_ci(
 }
 
 #[cfg(feature = "network")]
-/// A headless run is recorded only when it asks (`--share`, SL-SPEC-004
-/// D-10), and then only with a sign-in: asked for without one, it is
+/// A headless run is shared only when it asks (`--share`, SL-SPEC-014
+/// LOC-2), and then only with a sign-in: asked for without one, it is
 /// refused before anything runs.
 fn headless_recordings(
     share: bool,

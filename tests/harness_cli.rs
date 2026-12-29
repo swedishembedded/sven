@@ -427,6 +427,37 @@ fn a_harness_with_no_model_turn_runs_without_a_model_and_one_with_a_turn_still_n
     assert!(stderr(&out).contains("--model"), "{}", stderr(&out));
 }
 
+/// LOC-1: a plan whose steps run in a conversation runs fully from the
+/// command line with a local journal and no account; the step ends on the
+/// model's own report.
+#[test]
+fn a_conversation_loop_runs_with_no_account() {
+    let setup = setup();
+    let plan = setup.out("one-step");
+    std::fs::create_dir_all(&plan).unwrap();
+    std::fs::write(
+        plan.join("harness.yaml"),
+        "api_version: \"2\"\nname: one-step\nagent: { context: conversation }\n\
+         execution: { limits: { steps: 20, model_turns: 10 } }\n\
+         workflow:\n  - name: only\n    task: \"Say hello.\"\n    done: \"Hello was said.\"\n",
+    )
+    .unwrap();
+    let server = serve(vec![
+        Turn::Calls(vec![(
+            "loop",
+            serde_json::json!({"action": "report", "status": "done", "evidence": "said hello"}),
+        )]),
+        Turn::Text("done"),
+    ]);
+
+    let out = run(setup
+        .subcommand("run", &plan, &server)
+        .args(["--approvals", "auto"]));
+
+    assert_eq!(code(&out), 0, "{}", stderr(&out));
+    assert_eq!(report(&out)["status"], "completed");
+}
+
 #[test]
 fn the_environment_supplies_no_model_endpoint() {
     let tmp = tempfile::tempdir().expect("tempdir");

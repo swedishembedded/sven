@@ -605,9 +605,10 @@ tui:
   # Can also be forced with SVEN_ASCII_BORDERS=1 environment variable.
   ascii_borders: false
 
-  # Record each interactive session on the server you signed in to; false
-  # keeps sessions on this machine only (--local does so for one run).
-  record: true
+  # Share each interactive session with the server you signed in to, from its
+  # first entry (--share does so for one run). false (the default) keeps
+  # sessions on this machine until you share one with /share.
+  record: false
   labels: []
 
   # Where a view opens: beside the pane in focus, or in a tab of its own

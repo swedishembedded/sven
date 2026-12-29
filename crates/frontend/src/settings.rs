@@ -48,11 +48,11 @@ pub struct TuiConfig {
     pub voice: VoiceConfig,
     /// The key map: its profile and single overrides.
     pub keys: KeysConfig,
-    /// Record each interactive session on the server you signed in to
-    /// (`sven auth login`), so you can audit and follow it from every
-    /// surface: on by default. `false` keeps sessions on this machine only;
-    /// `--local` does the same for one run. Without a sign-in nothing is
-    /// recorded. Model calls go where you chose either way.
+    /// Share each interactive session with the server you signed in to
+    /// (`sven auth login`) from its first entry, as `--share` does for one
+    /// run. Off by default: sessions stay on this machine until you share
+    /// one (`/share`, `sven share`). No account or server setting changes
+    /// this. Model calls go where you chose either way.
     pub record: bool,
     /// Labels every recorded interactive session is given, besides those of
     /// `--label`.

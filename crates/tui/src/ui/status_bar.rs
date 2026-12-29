@@ -49,7 +49,7 @@ pub struct StatusBar<'a> {
     pub hint: &'a str,
     /// The key to the next pane, when the tab has more than one (STA-6).
     pub window_hint: Option<&'a str>,
-    /// Whether the session is recorded on the server or kept on this
+    /// Whether the session is shared with the server or kept on this
     /// machine (SL-SPEC-004 SEC-2, SEC-3), shown from the start; none for a
     /// surface that does not say.
     pub record: Option<&'a str>,
@@ -332,12 +332,12 @@ mod tests {
     }
 
     /// SEC-3: the person sees from the start whether the session is
-    /// recorded on the server or kept on this machine.
+    /// shared with the server or kept on this machine.
     #[test]
-    fn the_bar_says_whether_the_session_is_recorded() {
-        assert!(rendered(Some("recorded")).contains("sven recorded"));
+    fn the_bar_says_whether_the_session_is_shared() {
+        assert!(rendered(Some("shared")).contains("sven shared"));
         assert!(rendered(Some("local")).contains("sven local"));
-        assert!(!rendered(None).contains("recorded"));
+        assert!(!rendered(None).contains("shared"));
     }
 
     /// SL-SPEC-012 STA-7, F-24: at 80 columns, with the work view's keys,
@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn what_waits_is_whole_and_the_keys_give_way() {
         let row = rendered_with(
-            Some("recorded"),
+            Some("shared"),
             Some("Waiting for your review"),
             "s steer · x stop · g goal · <Esc> close",
             Some("C-w w next pane"),

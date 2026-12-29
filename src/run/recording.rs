@@ -6,11 +6,12 @@
 // agent work done in a terminal for its clients. If your team needs
 // expertise in agent records and audit then you can procure our services by
 // sending an email to info@swedishembedded.com.
-//! Whether this terminal records its sessions on the server it is signed in
-//! to, and the recordings while it runs (SL-SPEC-004 D-10): an interactive
-//! terminal of a signed-in person records each session it opens, unless
-//! `--local` or `tui.record: false` says not to. Without a sign-in nothing is
-//! recorded and nothing is asked.
+//! Whether this terminal shares its sessions with the server it is signed in
+//! to, and the shared sessions while it runs (SL-SPEC-014 LOC-1 to LOC-3):
+//! every conversation the command line starts is local, signed in or not. A
+//! session goes to the server only when the person asks: `--share`, the
+//! configuration key `tui.record` that they set themselves, or `/share`
+//! later. No account or server setting changes that.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -19,63 +20,35 @@ use std::sync::{Arc, Mutex, PoisonError};
 use sven_remote::recorder::{Recording, RecordingStart};
 use uuid::Uuid;
 
-/// Why this run records or does not: what the status line says.
+/// Where this run's sessions are kept: what the status line says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RecordChoice {
-    /// Each session is recorded on this server.
-    Recorded { server: String },
-    /// Sessions stay on this machine, and why.
-    Local(&'static str),
+    /// Each session is shared with this server from its first entry.
+    Shared { server: String },
+    /// Sessions stay on this machine (`/share` can still send one).
+    Local,
 }
 
-/// What decides it: the flag, the configuration key, the sign-in, and
-/// whether the account requires recording (D-13): then every interactive
-/// session is recorded, whatever the configuration says, and `--local` is
-/// refused.
+/// What decides it: the person's own `--share`, or the configuration key
+/// they set. Nothing the server says is read (LOC-3); `--local` is accepted
+/// and changes nothing, because local is what happens without a request.
 ///
 /// # Errors
 ///
-/// `--local` where the account requires recording.
+/// A request to share without a sign-in.
 pub(crate) fn record_choice(
-    local_flag: bool,
+    share_flag: bool,
     configured: bool,
     login: Option<&sven_remote::RemoteLogin>,
-    required: bool,
 ) -> anyhow::Result<RecordChoice> {
-    Ok(match login {
-        None => RecordChoice::Local("not signed in"),
-        Some(login) if required => {
-            anyhow::ensure!(
-                !local_flag,
-                "{} requires its members' terminal sessions to be recorded, so --local is refused",
-                login.account
-            );
-            RecordChoice::Recorded {
-                server: login.server.clone(),
-            }
-        }
-        Some(_) if local_flag => RecordChoice::Local("--local"),
-        Some(_) if !configured => RecordChoice::Local("tui.record is off"),
-        Some(login) => RecordChoice::Recorded {
+    match login {
+        Some(login) if share_flag || configured => Ok(RecordChoice::Shared {
             server: login.server.clone(),
-        },
-    })
-}
-
-/// Whether the account signed in to requires recording, as the server says
-/// now; a server that cannot be asked is taken to require nothing (the
-/// recording itself then says why it could not start).
-pub(crate) async fn recording_required(login: &sven_remote::RemoteLogin) -> bool {
-    let Ok(client) = sven_remote::RemoteClient::new(&login.control_url, &login.token) else {
-        return false;
-    };
-    match tokio::time::timeout(std::time::Duration::from_secs(5), client.whoami()).await {
-        Ok(Ok(whoami)) => whoami.recording_required(),
-        Ok(Err(e)) => {
-            tracing::info!("could not ask the server whether recording is required: {e:#}");
-            false
-        }
-        Err(_) => false,
+        }),
+        None if share_flag => Err(anyhow::anyhow!(
+            "--share sends the session to the server you signed in to; run `sven auth login --server URL` first"
+        )),
+        _ => Ok(RecordChoice::Local),
     }
 }
 
@@ -308,49 +281,35 @@ mod tests {
         .unwrap()
     }
 
-    /// D-10: a signed-in interactive terminal records unless the flag or
-    /// the configuration says not to; without a sign-in nothing is recorded.
+    /// LOC-1, LOC-2: a signed-in interactive start is local; only the
+    /// person's `--share` or their own configuration key shares it.
     #[test]
-    fn a_signed_in_terminal_records_unless_told_not_to() {
+    fn a_signed_in_terminal_is_local_until_the_person_asks() {
         let login = login();
-        let recorded = RecordChoice::Recorded {
+        assert_eq!(
+            record_choice(false, false, Some(&login)).unwrap(),
+            RecordChoice::Local
+        );
+        assert_eq!(
+            record_choice(false, false, None).unwrap(),
+            RecordChoice::Local
+        );
+        let shared = RecordChoice::Shared {
             server: "https://server.example".into(),
         };
-        assert_eq!(
-            record_choice(false, true, Some(&login), false).unwrap(),
-            recorded
-        );
-        assert_eq!(
-            record_choice(true, true, Some(&login), false).unwrap(),
-            RecordChoice::Local("--local")
-        );
-        assert_eq!(
-            record_choice(false, false, Some(&login), false).unwrap(),
-            RecordChoice::Local("tui.record is off")
-        );
-        assert_eq!(
-            record_choice(false, true, None, false).unwrap(),
-            RecordChoice::Local("not signed in")
-        );
+        assert_eq!(record_choice(true, false, Some(&login)).unwrap(), shared);
+        assert_eq!(record_choice(false, true, Some(&login)).unwrap(), shared);
     }
 
-    /// D-13: where the account requires recording, every interactive session
-    /// is recorded whatever the configuration says, and `--local` is
-    /// refused before anything starts.
+    /// `--share` without a sign-in is refused before anything starts; the
+    /// configuration key alone does not stop a signed-out run.
     #[test]
-    fn an_account_that_requires_recording_records_every_session() {
-        let login = login();
-        let recorded = RecordChoice::Recorded {
-            server: "https://server.example".into(),
-        };
+    fn sharing_without_a_sign_in_is_refused_only_when_asked_by_flag() {
+        let refused = record_choice(true, false, None).unwrap_err();
+        assert!(refused.to_string().contains("sven auth login"), "{refused}");
         assert_eq!(
-            record_choice(false, false, Some(&login), true).unwrap(),
-            recorded
-        );
-        let refused = record_choice(true, true, Some(&login), true).unwrap_err();
-        assert!(
-            refused.to_string().contains("--local is refused"),
-            "{refused}"
+            record_choice(false, true, None).unwrap(),
+            RecordChoice::Local
         );
     }
 

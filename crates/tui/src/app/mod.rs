@@ -177,7 +177,7 @@ pub struct AppOptions {
     /// What the terminal starts from and where its windows are kept; none
     /// keeps none (SL-SPEC-012 13.2, RST-15).
     pub windows: Option<crate::app::restore::WindowsStart>,
-    /// What the status bar says of the record: `recorded` (on the server
+    /// What the status bar says of the record: `shared` (with the server
     /// signed in to) or `local`; none says nothing (SL-SPEC-004 SEC-3).
     pub record: Option<String>,
     /// The service sven is signed in to, as the attachment picker asks it;

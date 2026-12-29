@@ -211,15 +211,14 @@ pub struct Cli {
     #[arg(long)]
     pub nvim: bool,
 
-    /// Keep this interactive session on this machine only: it is not
-    /// recorded on the server you signed in to (the default when signed in;
-    /// `tui.record: false` turns it off for every run).
+    /// Accepted and does nothing: every session the command line starts is
+    /// kept on this machine unless you share it (`--share`, `/share`).
     #[arg(long, conflicts_with = "share")]
     pub local: bool,
 
-    /// Record this headless run (a pipe, `--stdin`, a script) on the server
-    /// you signed in to, as an interactive session is by default. Without a
-    /// sign-in the run is refused before it starts.
+    /// Share this session (interactive or headless) with the server you
+    /// signed in to, from its first entry. Without a sign-in the run is
+    /// refused before it starts. Every session is local without it.
     #[arg(long)]
     pub share: bool,
 

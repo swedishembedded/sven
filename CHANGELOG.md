@@ -146,6 +146,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Removed
 
+- **BREAKING**: the account's "require terminal recording": sven no longer reads the server's `record_terminal_sessions`
+  answer, `--local` is no longer refused for it, and `WhoAmI::recording_required` is gone. Nothing a server says makes
+  sven share a conversation (SL-SPEC-014 LOC-3).
 - **BREAKING**: the shared conversation document: the crate `sven-session-sync`, sven-wasm's `ConversationDoc` and
   `RemoteClient::sync_conversation` (SL-SPEC-004 REL-4). A server that keeps no document is read through its journal.
 - **BREAKING**: the live loop document: the crate `sven-loop-doc` (a harness bundle as a Yjs document), the
@@ -156,6 +159,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- **BREAKING**: every conversation the command line starts is local, interactive ones included, signed in or not. It
+  goes to the server only when you ask: `--share` (now also for an interactive start), `/share`, `sven share`, or the
+  key `tui.record: true`, which is off by default (it was on, so a signed-in terminal recorded every session). `--local`
+  is accepted and does nothing. The status line says `local` or `shared` from the start (`recorded` is gone), and
+  `--share` without a sign-in is refused before anything starts (SL-SPEC-014 LOC-1 to LOC-3).
 - The loop package's message destinations are the running step and the discussion. `change_loop` and its label are gone from
   `MESSAGE_DESTINATIONS`, `MessageDestinationValue` and the `MessageDestination` component: a change of the plan is an
   edit, never a destination of a message.
