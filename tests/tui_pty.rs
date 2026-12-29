@@ -59,8 +59,15 @@ impl Screen {
             .expect("a pseudo-terminal");
         let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_sven"));
         command.cwd(dir);
+        // Every directory sven reads or writes is this test's: the test
+        // targets point the XDG directories elsewhere for the whole run, and
+        // a sven that read those would not see the sign-in written here.
         command.env("HOME", dir);
         command.env("XDG_RUNTIME_DIR", dir);
+        command.env("XDG_CONFIG_HOME", dir.join(".config"));
+        command.env("XDG_DATA_HOME", dir.join(".local/share"));
+        command.env("XDG_CACHE_HOME", dir.join(".cache"));
+        command.env("XDG_STATE_HOME", dir.join(".local/state"));
         command.env("TERM", "xterm-256color");
         if let Some(path) = path {
             command.env("PATH", path);
