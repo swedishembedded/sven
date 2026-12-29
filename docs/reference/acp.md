@@ -163,7 +163,7 @@ next safe point and records it as a message of the conversation; with no such
 turn the request is an error, and a server that does not steer refuses it as a
 message to a busy conversation. The `initialize` response lists the extension
 requests the front answers, by wire name, in `_meta["sven.extensions"]`
-(`_sven/conversation/steer`, the two attach requests and the loop and journal
+(`_sven/conversation/steer`, `_sven/conversation/archive` and `_sven/conversation/unarchive`, the two attach requests and the loop and journal
 requests below).
 `sven/attach/choices` `{q}` answers what can be attached from the signed-in
 server for the text, as the terminal's attachment picker lists it:

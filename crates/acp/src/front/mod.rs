@@ -116,8 +116,10 @@ pub const EXTENSIONS_META_KEY: &str = "sven.extensions";
 /// can back. Capabilities, requirements and specifications wait for a
 /// service read the front can relay. A client that sees the loop and
 /// journal methods is also told [`JOURNAL_APPENDED_METHOD`].
-pub const ADVERTISED_EXTENSIONS: [&str; 7] = [
+pub const ADVERTISED_EXTENSIONS: [&str; 9] = [
     "_sven/conversation/steer",
+    "_sven/conversation/archive",
+    "_sven/conversation/unarchive",
     "_sven/attach/choices",
     "_sven/attach/content",
     "_sven/loop/command",
