@@ -541,6 +541,20 @@ impl Journal {
         event: &SessionEvent,
         complete: impl FnOnce(&mut Vec<Folded>),
     ) -> std::io::Result<Vec<Entry>> {
+        let written = self.append_event(on, event, complete);
+        // Not written, it never will be: nobody waits for it either.
+        if let SessionEvent::ToolCallFinished { call_id, .. } = event {
+            self.lock().file.reader().due().settle(call_id);
+        }
+        written
+    }
+
+    fn append_event(
+        &self,
+        on: Option<&str>,
+        event: &SessionEvent,
+        complete: impl FnOnce(&mut Vec<Folded>),
+    ) -> std::io::Result<Vec<Entry>> {
         // The output of a long command is on disk before the result that
         // names it is written, and nothing else waits for it.
         if let SessionEvent::ResultShown {

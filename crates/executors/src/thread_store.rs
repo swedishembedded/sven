@@ -93,6 +93,23 @@ pub struct ThreadStore {
     /// sections that no longer describe its text. The request manifest
     /// checks the hash before it reports them.
     system_sections: HashMap<ThreadId, PromptSections>,
+    /// Told of each result as it enters the conversation; see
+    /// [`Self::on_call_result`].
+    result_hook: ResultHook,
+}
+
+/// See [`ThreadStore::on_call_result`].
+#[derive(Default)]
+struct ResultHook(Option<Box<ToldOfResult>>);
+
+type ToldOfResult = dyn Fn(&str) + Send + Sync;
+
+impl std::fmt::Debug for ResultHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ResultHook")
+            .field(&self.0.is_some())
+            .finish()
+    }
 }
 
 impl ThreadStore {
@@ -470,7 +487,18 @@ impl ThreadStore {
     /// Keeps what became of a call's result, replacing an earlier record of
     /// the same call.
     pub fn record_call_result(&mut self, result: CallResult) {
+        if let Some(told) = &self.result_hook.0 {
+            told(&result.call_id);
+        }
         self.call_results.insert(result.call_id.clone(), result);
+    }
+
+    /// Has `hook` called with the model's id of each call whose result enters
+    /// the conversation, before any observer is told of it: who keeps a
+    /// record of the conversation beside it then knows what is on its way.
+    /// It must not block.
+    pub fn on_call_result(&mut self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        self.result_hook = ResultHook(Some(Box::new(hook)));
     }
 
     /// Every call result recorded so far, ordered by call id.

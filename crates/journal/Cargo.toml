@@ -12,6 +12,8 @@ sha2       = { workspace = true }
 hex        = { workspace = true }
 sven-vocab = { path = "../vocab" }
 sven-roots = { path = "../roots" }
+# How a reader waits for a result on its way to the file (`due.rs`).
+tokio      = { version = "1", default-features = false, features = ["sync"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

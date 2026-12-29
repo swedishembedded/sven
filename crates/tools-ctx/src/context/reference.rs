@@ -132,8 +132,14 @@ impl Tool for ReferenceTool {
         let action = call.args.get("action").and_then(Value::as_str);
         match (action, &self.expander, &self.recall) {
             (Some(EXPAND_ACTION), Some(expander), _) => expander.expand(call),
-            (Some("recall"), _, Some(recall)) => recall.recall(call, self.expander.as_ref()),
-            (Some("journal"), _, Some(recall)) => recall.list(call),
+            (Some("recall"), _, Some(recall)) => {
+                recall.settled().await;
+                recall.recall(call, self.expander.as_ref())
+            }
+            (Some("journal"), _, Some(recall)) => {
+                recall.settled().await;
+                recall.list(call)
+            }
             _ => {
                 let schema = self.parameters_schema();
                 ToolOutput::err(

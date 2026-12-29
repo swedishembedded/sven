@@ -26,7 +26,7 @@ use sven_tool_registry::ToolRegistry;
 use sven_turn::AgentRuntimeContext;
 use sven_vocab::AgentMode;
 
-use crate::context::ToolPromptNote;
+use crate::context::RuntimeContext;
 use crate::context_wiring::ContextWiring;
 use crate::Config;
 
@@ -37,7 +37,8 @@ pub(crate) type CallThreads = Arc<Mutex<HashMap<ToolCallId, (String, String)>>>;
 pub(crate) struct ConversationSeed<'a> {
     pub mode: &'a str,
     pub agent_mode: AgentMode,
-    pub tool_prompt_notes: &'a [ToolPromptNote],
+    /// Whose tool notes join the prompt, and whose journal is told of results.
+    pub runtime_ctx: &'a RuntimeContext,
     pub context: &'a Option<ContextWiring>,
     pub config: &'a Config,
     pub initial_history: &'a [Message],
@@ -63,7 +64,12 @@ pub(crate) fn seed_conversation(
 ) -> (Arc<Mutex<ThreadStore>>, CallThreads) {
     let thread = sven_machines::mode::primary_thread(seed.mode);
     let mut store = ThreadStore::new();
-    for note in seed.tool_prompt_notes {
+    if let Some(journal) = &seed.runtime_ctx.journal {
+        // Recall waits for a result that is not in the journal yet.
+        let due = journal.reader.due().clone();
+        store.on_call_result(move |call| due.expect(call));
+    }
+    for note in &seed.runtime_ctx.tool_prompt_notes {
         if tool_registry.get(&note.tool).is_some() {
             let appended = runtime.append_system_prompt.get_or_insert_with(String::new);
             if !appended.is_empty() {

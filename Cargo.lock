@@ -5506,6 +5506,7 @@ dependencies = [
  "sven-roots",
  "sven-vocab",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

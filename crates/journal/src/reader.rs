@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use serde::de::DeserializeOwned;
 
 use crate::body::Content;
+use crate::due::DueResults;
 use crate::entry::Entry;
 use crate::id::{is_conversation_id, EntryId};
 use crate::raw::RawEntry;
@@ -175,6 +176,7 @@ pub struct Part {
 pub struct JournalReader {
     root: PathBuf,
     conversation: String,
+    due: DueResults,
 }
 
 impl JournalReader {
@@ -185,7 +187,16 @@ impl JournalReader {
         Self {
             root: root.to_path_buf(),
             conversation: conversation.to_string(),
+            due: DueResults::default(),
         }
+    }
+
+    /// The results on their way to the journal it reads: those of the
+    /// journal's writer, for a reader the writer gave out
+    /// ([`Journal::reader`](crate::Journal::reader)); none for another.
+    #[must_use]
+    pub fn due(&self) -> &DueResults {
+        &self.due
     }
 
     /// The conversation it reads.

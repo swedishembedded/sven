@@ -391,6 +391,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- `context` action=recall and action=journal wait for the results the conversation already has and its journal does not yet.
+  The journal is written beside the session, so on a loaded disk, or while a long output was still being written, a model
+  that asked at once was told that the result had never been recorded.
 - A tool call whose arguments could not be read (broken JSON, or cut off at the output limit) and that waited for an
   approval while the agent was suspended is answered with the reason after it is resumed and approved, as it is without a
   suspension. It ran with no arguments at all.

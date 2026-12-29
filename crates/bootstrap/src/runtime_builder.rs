@@ -437,7 +437,7 @@ impl RuntimeBuilder {
             crate::session_start::ConversationSeed {
                 mode: &self.mode,
                 agent_mode: self.agent_mode.unwrap_or(AgentMode::Agent),
-                tool_prompt_notes: &self.runtime_ctx.tool_prompt_notes,
+                runtime_ctx: &self.runtime_ctx,
                 context: &context,
                 config: &self.config,
                 initial_history: &self.initial_history,

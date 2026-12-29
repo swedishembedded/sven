@@ -129,6 +129,23 @@ fn what_cannot_be_recalled_is_answered_with_the_reason() {
     );
 }
 
+/// A result that was lost on its way (an event stream that lagged) is waited
+/// for once, within a bound, and not again by every later recall.
+#[tokio::test(start_paused = true)]
+async fn a_result_that_never_reaches_the_journal_is_waited_for_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Journal::open(dir.path(), "conv", Writer::host("host")).unwrap();
+    let recall = JournalRecall::new(journal.reader());
+    journal.reader().due().expect("lost");
+
+    let started = tokio::time::Instant::now();
+    recall.settled().await;
+    let waited = started.elapsed();
+    assert!(waited > std::time::Duration::ZERO);
+    recall.settled().await;
+    assert_eq!(started.elapsed(), waited);
+}
+
 #[test]
 fn a_recalled_file_read_says_whether_the_file_changed_since() {
     let root = tempfile::tempdir().unwrap();

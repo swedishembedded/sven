@@ -316,8 +316,14 @@ impl Tool for ContextTool {
             return expander.expand(call);
         }
         match (&self.recall, action.as_str()) {
-            (Some(recall), "recall") => return recall.recall(call, self.expand.as_ref()),
-            (Some(recall), "journal") => return recall.list(call),
+            (Some(recall), "recall") => {
+                recall.settled().await;
+                return recall.recall(call, self.expand.as_ref());
+            }
+            (Some(recall), "journal") => {
+                recall.settled().await;
+                return recall.list(call);
+            }
             _ => {}
         }
 

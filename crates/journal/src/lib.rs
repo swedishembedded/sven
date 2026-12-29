@@ -46,6 +46,7 @@
 
 mod body;
 mod chat;
+mod due;
 mod entry;
 mod flags;
 mod fold;
@@ -68,6 +69,7 @@ pub use body::{
     INLINE_LIMIT,
 };
 pub use chat::{chat, thread_entries, ChatItem, ToolOutcome};
+pub use due::DueResults;
 pub use entry::{Entry, Writer, WriterKind, MAIN_THREAD};
 pub use flags::{flag_for, SYSTEM_RUN_FAILURES};
 pub use fold::{EventFold, Folded};

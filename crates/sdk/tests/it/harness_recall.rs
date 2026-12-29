@@ -15,11 +15,13 @@
 //! sending an email to info@swedishembedded.com.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::json;
 use sven_model::{CompletionRequest, MessageContent, ModelProvider, ResponseEvent, ResponseStream};
-use sven_sdk::journal::{read, Body, Journal, Writer};
+use sven_sdk::journal::{read, Body, CommandOutputs, Journal, JournalReader, Writer};
 use sven_sdk::tool::{ApprovalPolicy, Tool, ToolCall, ToolCapability, ToolOutput};
 use sven_sdk::{Engine, RunConclusion, RunOptions};
 
@@ -40,7 +42,12 @@ workflow:
 const FIRST_OUTPUT: &str = "PROBE-0 reading: 41.7 volts";
 
 /// Counts how often it runs, so the test can tell recall from a rerun.
-struct Probe(Arc<AtomicUsize>);
+struct Probe {
+    ran: Arc<AtomicUsize>,
+    /// Where the first probe keeps its whole output, when the journal has to
+    /// wait for it.
+    late: Option<CommandOutputs>,
+}
 
 #[async_trait::async_trait]
 impl Tool for Probe {
@@ -64,12 +71,21 @@ impl Tool for Probe {
     }
     async fn execute(&self, call: &ToolCall) -> ToolOutput {
         let n = call.args["n"].as_u64().unwrap_or(0);
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.ran.fetch_add(1, Ordering::SeqCst);
         let filler = "noise ".repeat(700);
-        ToolOutput::ok(
+        let mut output = ToolOutput::ok(
             &call.id,
             format!("PROBE-{n} reading: {}.7 volts\n{filler}", 41 + n),
-        )
+        );
+        if let Some(outputs) = self.late.as_ref().filter(|_| n == 0) {
+            let whole = format!("{FIRST_OUTPUT}\n{}", "noise ".repeat(20_000));
+            let writer = outputs.open(&call.id, "probe").expect("an open journal");
+            writer.write(whole.into_bytes(), ());
+            let mut record = sven_vocab::ResultRecord::default();
+            writer.finish().attach(&mut record);
+            output.record = Some(Box::new(record));
+        }
+        output
     }
 }
 
@@ -78,6 +94,8 @@ impl Tool for Probe {
 struct Scripted {
     forks: Arc<AtomicUsize>,
     probes_asked: AtomicUsize,
+    /// Told when it asks for the first probe's output.
+    recalling: Sender<()>,
 }
 
 fn text_of(req: &CompletionRequest) -> String {
@@ -143,6 +161,7 @@ impl ModelProvider for Scripted {
                     ResponseEvent::Done,
                 ]
             } else {
+                let _ = self.recalling.send(());
                 call(
                     "recall-1",
                     "context",
@@ -171,18 +190,44 @@ impl ModelProvider for Scripted {
 
 #[tokio::test]
 async fn a_later_step_recalls_an_earlier_steps_output_by_id_after_compactions() {
+    recalls_the_first_probe(false).await;
+}
+
+/// The journal is written beside the run, and can be late: a long output has
+/// to be on disk before the result that names it. A result the model has been
+/// shown is recalled all the same, and never said to be missing. Here the
+/// first probe's output is not on disk until some time after it is asked for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_result_is_recalled_although_the_journal_does_not_have_it_yet() {
+    recalls_the_first_probe(true).await;
+}
+
+async fn recalls_the_first_probe(late: bool) {
     let probes = Arc::new(AtomicUsize::new(0));
     let forks = Arc::new(AtomicUsize::new(0));
+    let (recalling, asked) = std::sync::mpsc::channel();
+    let asked = Mutex::new(Some(asked));
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Journal::open(dir.path(), "conv", Writer::host("host")).unwrap();
+    let outputs = journal.command_outputs().measuring(move |_| {
+        if let Some(asked) = asked.lock().unwrap().take() {
+            let _ = asked.recv();
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        Ok(u64::MAX)
+    });
     let engine = Engine::builder()
         .model_provider(Arc::new(Scripted {
             forks: Arc::clone(&forks),
             probes_asked: AtomicUsize::new(0),
+            recalling,
         }))
-        .tool(Arc::new(Probe(Arc::clone(&probes))))
+        .tool(Arc::new(Probe {
+            ran: Arc::clone(&probes),
+            late: late.then_some(outputs),
+        }))
         .build()
         .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let journal = Journal::open(dir.path(), "conv", Writer::host("host")).unwrap();
 
     let mut run = engine
         .load_harness_from_str(LOOP)
@@ -205,7 +250,10 @@ async fn a_later_step_recalls_an_earlier_steps_output_by_id_after_compactions() 
             is_error,
             output,
             ..
-        } if call_id == "recall-1" => Some((*is_error, format!("{output:?}"))),
+        } if call_id == "recall-1" => {
+            let kept = JournalReader::new(dir.path(), "conv").kept(output);
+            Some((*is_error, format!("{:?}", kept.unwrap())))
+        }
         _ => None,
     });
     let (is_error, output) = recalled.expect("the recall's result is journaled");

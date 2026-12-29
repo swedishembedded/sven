@@ -25,6 +25,7 @@
 
 use std::fmt::Write as _;
 use std::io::Read as _;
+use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -46,6 +47,11 @@ const PREVIEW_READ: usize = 16 * 1024;
 /// The bytes of an output one recall gives: a longer output comes in parts
 /// this long, each naming the call that gives the next.
 const PART_BYTES: usize = 64 * 1024;
+
+/// How long a recall waits for results on their way to the journal. A write
+/// takes milliseconds, on a loaded disk seconds; one that takes longer was
+/// lost on the way.
+const WRITTEN_WITHIN: Duration = Duration::from_secs(30);
 
 /// What a recall that fails because the record is not what it should be
 /// says; a recall failure that says one of these is a defect of the system
@@ -83,6 +89,26 @@ impl JournalRecall {
     pub fn with_scope(mut self, scope: PathScope) -> Self {
         self.scope = Some(scope);
         self
+    }
+
+    /// Waits until the journal holds every result the conversation has: the
+    /// journal is written beside the session, and the model can ask for a
+    /// result before it is on disk. Call it before [`Self::recall`] and
+    /// [`Self::list`].
+    pub async fn settled(&self) {
+        let due = self.reader.due();
+        if tokio::time::timeout(WRITTEN_WITHIN, due.settled())
+            .await
+            .is_err()
+        {
+            // Outside the log's own arguments, which nobody evaluates when the
+            // level is off.
+            let calls = due.give_up();
+            tracing::warn!(
+                ?calls,
+                "results did not reach the journal; recall answers without them"
+            );
+        }
     }
 
     /// The parameters of `action=recall` and `action=journal`, for a tool
