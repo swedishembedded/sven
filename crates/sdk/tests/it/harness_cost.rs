@@ -14,6 +14,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::json;
 use sven_model::ResponseEvent;
@@ -72,21 +73,26 @@ async fn spent_out(
     let outcome = run.execute(options).await.unwrap();
     assert_eq!(outcome.conclusion, RunConclusion::BudgetExhausted);
     assert!(outcome.result.is_none());
-    let mut exhausted = None;
-    while let Ok(event) = events.try_recv() {
-        if let SessionEvent::Harness {
-            event:
-                HarnessEvent::BudgetExhausted {
-                    budget,
-                    consumed,
-                    limit,
-                },
-            ..
-        } = event
-        {
-            exhausted = Some((budget, consumed, limit));
+    // The budget event is read for, and a lagging receiver fails the test
+    // rather than silently losing events.
+    let exhausted = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let SessionEvent::Harness {
+                event:
+                    HarnessEvent::BudgetExhausted {
+                        budget,
+                        consumed,
+                        limit,
+                    },
+                ..
+            } = events.recv().await.expect("the stream stays whole")
+            {
+                break (budget, consumed, limit);
+            }
         }
-    }
+    })
+    .await
+    .ok();
     let (budget, consumed, limit) = exhausted.expect("the run said which budget ran out");
     assert_eq!(budget, "cost_microusd");
     assert_eq!(limit, 1_000_000);

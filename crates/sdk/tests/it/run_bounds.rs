@@ -58,8 +58,8 @@ impl ModelProvider for Silent {
     }
 }
 
-/// A model whose answer reports its usage a moment before its stream ends,
-/// as a server that sends the usage frame ahead of the closing one does.
+/// A model whose answer reports its usage and then never closes its stream,
+/// as a server that sends the usage frame ahead of a closing one that is late.
 struct UsageBeforeEnd;
 
 #[async_trait::async_trait]
@@ -81,11 +81,8 @@ impl ModelProvider for UsageBeforeEnd {
                 cost_usd: None,
             }),
         ]);
-        let end = futures::stream::once(async {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            Ok(ResponseEvent::Done)
-        });
-        Ok(answer.chain(end).boxed())
+        // The closing frame never arrives: only the budget can end the run.
+        Ok(answer.chain(futures::stream::pending()).boxed())
     }
 }
 

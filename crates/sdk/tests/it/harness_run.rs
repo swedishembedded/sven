@@ -11,6 +11,7 @@
 //! to info@swedishembedded.com.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use sven_harness_runtime::TraceRecord;
@@ -366,18 +367,25 @@ async fn a_run_streams_its_lifecycle_events() {
     let outcome = run.execute(RunOptions::new()).await.expect("ends");
     assert_eq!(outcome.conclusion, RunConclusion::Success);
 
+    // The run's own closing event ends the read, and a lagging receiver
+    // fails the test rather than silently losing events.
     let mut seen = Vec::new();
-    loop {
-        match events.try_recv() {
-            Ok(SessionEvent::Harness { run_id, event }) => {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let SessionEvent::Harness { run_id, event } =
+                events.recv().await.expect("the stream stays whole")
+            {
                 assert_eq!(run_id, run.run_id(), "every event names its run");
+                let closing = matches!(event, HarnessEvent::Completed { .. });
                 seen.push(event);
+                if closing {
+                    break;
+                }
             }
-            Ok(_) => continue,
-            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
-            Err(_) => break,
         }
-    }
+    })
+    .await
+    .expect("the stream reaches the run's outcome");
     assert!(
         matches!(
             seen.first(),
