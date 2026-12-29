@@ -73,7 +73,9 @@ async fn a_second_session_of_a_host_has_the_servers_skills_without_reading_them_
     let dir = tempfile::tempdir().unwrap();
     let reads = Arc::new(AtomicUsize::new(0));
     let (_server, url) = skill_server(Arc::clone(&reads));
-    let mut first = idle_session(dir.path(), connectors_config(&url), 15_000);
+    // Tools listed in full: the build waits for the server and reads its
+    // skills then (a deferred session reads them when the servers settle).
+    let mut first = idle_session(dir.path(), listed_in_full(&url), 15_000);
     Arc::get_mut(&mut first.context)
         .expect("the actor's context")
         .served_skills = Some(ServedSkills::new(

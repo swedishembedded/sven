@@ -88,7 +88,9 @@ fn position(records: &[StageRecord], stage: Stage) -> usize {
 }
 
 fn hosted_actor(dir: &std::path::Path, url: &str) -> SessionActor {
-    let (mut actor, uploaded) = uploading_session(dir, connectors_config(url), 15_000);
+    // Tools listed in full: the session waits for its servers, which is the
+    // stage this spec accounts for.
+    let (mut actor, uploaded) = uploading_session(dir, listed_in_full(url), 15_000);
     std::mem::forget(uploaded);
     actor.scripted_model = Some(mock_model());
     actor

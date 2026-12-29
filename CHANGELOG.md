@@ -221,6 +221,23 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   key `tui.record: true`, which is off by default (it was on, so a signed-in terminal recorded every session). `--local`
   is accepted and does nothing. The status line says `local` or `shared` from the start (`recorded` is gone), and
   `--share` without a sign-in is refused before anything starts (SL-SPEC-014 LOC-1 to LOC-3).
+- **remote**: `sven rc` attaches its environment without waiting for local work: the prune of unused sessions runs
+  beside the rest of the start, and the list of slash commands is read on a worker and sent when it is ready. A
+  conversation's session opens on a worker task when the host learns of the conversation (`new_session`, a model
+  choice, or its first command), not at its first message. The first message waits for that opening and never starts a
+  second one. A conversation whose opening failed answers its first message with the reason, and a later message opens
+  it again. The project scan of an opening (`git`, knowledge) runs where it blocks no task of the runtime.
+- **bootstrap**, **mcp-client**: the tool servers load in parallel, each within the same bound (`MCP_TOOLS_WAIT_MS`,
+  counted from the start of the connection). A session that discloses its tools on request (`tools.disclosure.mode:
+  deferred`) starts its first turn at once: the discovery tool (`tools`) waits until every server answered or the bound
+  passed, then answers from the tools there are at that time, and a required server that failed makes that call fail
+  with the reason. A session that lists its tools in full still waits before its first turn. The discovery tool's
+  description no longer lists the tools of tool servers (it names the built-in tools that are not loaded, and says
+  that server tools are found with `search` or `list`), so it is the same before and after the servers load. The
+  model is probed while the servers connect, not before them. `tools.preload` names that belong to a tool server are
+  preloaded when the servers have answered. `McpManager::wait_until_settled` is the bounded wait;
+  `ToolRegistry::add_preload` adds names to a running session's preload.
+
 - The loop package's message destinations are the running step and the discussion. `change_loop` and its label are gone from
   `MESSAGE_DESTINATIONS`, `MessageDestinationValue` and the `MessageDestination` component: a change of the plan is an
   edit, never a destination of a message.

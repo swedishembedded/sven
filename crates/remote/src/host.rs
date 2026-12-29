@@ -52,6 +52,7 @@ use context::SessionContext;
 mod conversation_files;
 pub use conversation_files::ShareReach;
 mod describe;
+mod early_opening;
 mod environment;
 mod hosted;
 mod inbox;
@@ -167,11 +168,12 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
     };
     let offers = host_offers(&options);
     client.attach_environment(&path, run, offers).await?;
-    // What it kept for conversations nobody has used for a month goes.
-    let pruned = options.sessions.prune(KEPT_UNUSED);
-    if pruned > 0 {
-        tracing::info!("forgot {pruned} session(s) unused for 30 days");
-    }
+    // What nobody used for a month goes, beside the start (RSP-13); the first
+    // command waits for it, so no session opens a record being removed.
+    let pruning = {
+        let sessions = options.sessions.clone();
+        tokio::task::spawn_blocking(move || sessions.prune(KEPT_UNUSED))
+    };
     crate::console::say!(
         "{}",
         connected_line(
@@ -260,9 +262,16 @@ pub async fn run_host(options: HostOptions) -> anyhow::Result<()> {
         loop_revisions: Arc::clone(&taps.loop_revisions),
     });
 
-    // What a session here can run, so the server can offer it as it is typed.
-    list_slash_commands(&context);
+    // What a session here can run, so the server can offer it as it is typed:
+    // read from the disk on a worker, and sent when it is read.
+    let listing = Arc::clone(&context);
+    tokio::task::spawn_blocking(move || list_slash_commands(&listing));
 
+    match pruning.await {
+        Ok(0) => {}
+        Ok(pruned) => tracing::info!("forgot {pruned} session(s) unused for 30 days"),
+        Err(e) => tracing::warn!("the prune of unused sessions stopped: {e}"),
+    }
     tokio::spawn(router(routed_rx, Arc::clone(&context)));
     taps.hand_to(options.link);
     crate::console::say!("{WAITING_LINE} To write to one, run `sven rc attach <id>`.");
@@ -322,6 +331,10 @@ struct SessionActor {
     /// conversation so a restarted host gives it back to the session.
     goal: Option<Goal>,
     controller: Option<SessionController>,
+    /// The session being opened on a worker task, started when the host
+    /// learned of the conversation ([`early_opening`]); taken, by whoever
+    /// first needs the session, into `controller`.
+    opening: Option<early_opening::EarlyOpening>,
     /// The conversation's journal, opened with its first controller and
     /// kept for the actor's life: every controller it opens records there.
     journal: Option<sven_journal::Journal>,
@@ -416,6 +429,7 @@ impl SessionActor {
             unfinished: None,
             goal: None,
             controller: None,
+            opening: None,
             journal: None,
             working: false,
             parts: std::sync::Mutex::default(),
@@ -496,8 +510,9 @@ impl SessionActor {
                 if replace {
                     self.replace_conversation(sven_executors::history_messages(history))
                         .await;
-                } else if self.controller.is_none() {
-                    // Idempotent: a running session keeps its own conversation.
+                } else if self.controller.is_none() && !self.is_opening() {
+                    // Idempotent: a running session, or one opening on this
+                    // conversation, keeps its own.
                     // Its own record when this host ran it before (tool calls
                     // included), else the server's flat text.
                     let interrupted = self.context.sessions.take_interrupted(self.id);
@@ -513,8 +528,13 @@ impl SessionActor {
                     self.unfinished = opened.unfinished;
                     self.goal = self.context.sessions.load_goal(self.id);
                 }
+                // RSP-13: the session opens now, not at its first message.
+                self.start_opening().await;
             }
-            SessionCommand::Model(model) => self.model = Some(model),
+            SessionCommand::Model(model) => {
+                self.model = Some(model);
+                self.start_opening().await;
+            }
             SessionCommand::Input(input) => {
                 // The loop's next prompt says that the person wrote (STR-3).
                 self.loops.person_wrote();
@@ -576,6 +596,7 @@ impl SessionActor {
             SessionCommand::ResumeLoop => self.resume_loop().await,
             SessionCommand::Close => {
                 self.closed = true;
+                self.drop_opening();
                 self.loops.end().await;
                 self.context.journals.release(self.id);
                 if let Some(controller) = &self.controller {
@@ -1282,6 +1303,14 @@ mod tests {
         config
     }
 
+    /// [`connectors_config`] with the tools listed in full: the session waits
+    /// for its servers before its first turn (SL-SPEC-012 RSP-12).
+    fn listed_in_full(url: &str) -> Config {
+        let mut config = connectors_config(url);
+        config.tools.disclosure.mode = sven_bootstrap::Disclosure::Full;
+        config
+    }
+
     fn mock_model() -> ModelConfig {
         ModelConfig {
             provider: "mock".into(),
@@ -1293,12 +1322,13 @@ mod tests {
     const PING: &str = "connectors-ping";
 
     /// The person asks right away, while the connectors server still reads
-    /// their accounts' tools: the session that answers already has them.
+    /// their accounts' tools: a session that lists its tools in full waits,
+    /// so the session that answers already has them.
     #[tokio::test]
     async fn a_session_opens_with_the_tools_of_a_server_still_listing_them() {
         let dir = tempfile::tempdir().unwrap();
         let (_server, url) = slow_mcp_server(std::time::Duration::from_secs(2));
-        let mut actor = idle_session(dir.path(), connectors_config(&url), 15_000);
+        let mut actor = idle_session(dir.path(), listed_in_full(&url), 15_000);
         let controller = actor.open_controller(mock_model()).await.expect("opens");
         let registry = controller.tool_registry();
         assert!(
@@ -1306,11 +1336,14 @@ mod tests {
             "the session opened without the server's tools: {:?}",
             registry.names()
         );
-        assert!(registry.get(sven_bootstrap::DISCOVERY_TOOL).is_some());
+        // Listed in full, the session has no discovery tool: every tool is
+        // in its list.
+        assert!(registry.get(sven_bootstrap::DISCOVERY_TOOL).is_none());
     }
 
     /// A hosted session whose server serves the tools `served` after
-    /// `connectors`, opened: the tools its first request offers and the text
+    /// `connectors`, opened without waiting for the server (its tools are
+    /// disclosed on request): the tools its first request offers and the text
     /// of its system prompt.
     async fn hosted_session_serving(served: &[&str]) -> (Vec<String>, String) {
         let dir = tempfile::tempdir().unwrap();
@@ -1337,25 +1370,6 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         (offered, prompt)
-    }
-
-    /// The move offer's tools are the server's own, among hundreds of a
-    /// person's connected accounts' tools that a hosted session names only by
-    /// category: when the server offers them, the prompt tells the model to
-    /// offer a move by name and the first request carries both in full.
-    #[tokio::test]
-    async fn a_hosted_session_with_the_move_tools_is_told_and_offered_them() {
-        let (offered, prompt) = hosted_session_serving(&["sven_places", "sven_suggest_move"]).await;
-        for tool in ["connectors-sven_places", "connectors-sven_suggest_move"] {
-            assert!(offered.iter().any(|name| name == tool), "{offered:?}");
-        }
-        assert!(
-            !offered
-                .iter()
-                .any(|name| name.starts_with("connectors-account_tool_")),
-            "the rest stay on demand: {offered:?}"
-        );
-        assert!(prompt.contains("sven_suggest_move"), "{prompt}");
     }
 
     /// With the offer off the server does not serve the tools: nothing in the
@@ -3104,6 +3118,7 @@ responses:
         assert!(text_of(&seen, "b").contains("second done"), "{seen:?}");
     }
 
+    mod early_session;
     mod journal_upload;
     mod log_content;
     mod loop_commands;

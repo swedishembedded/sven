@@ -180,9 +180,7 @@ impl SessionActor {
             });
         }
         let model = self.model_config()?;
-        if self.controller.is_none() {
-            self.controller = Some(self.open_controller(model.clone()).await?);
-        }
+        self.ensure_controller().await?;
         let mcp = self.controller.as_ref().map(SessionController::mcp_manager);
         let mcp = mcp.expect("opened above");
         // What the model takes, as its server lists it: an image goes to a

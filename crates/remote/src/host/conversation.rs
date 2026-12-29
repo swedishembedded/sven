@@ -26,6 +26,8 @@ impl SessionActor {
     /// back, and so is its goal. Events the cancelled turn had not delivered yet are dropped: they
     /// would otherwise end the answer started next.
     pub(super) async fn replace_conversation(&mut self, history: Vec<Message>) {
+        // An opening made on the old conversation is of no use.
+        self.drop_opening();
         if let Some(controller) = self.controller.take() {
             controller.cancel().await;
         }
@@ -68,7 +70,9 @@ impl SessionActor {
         let mut input = input;
         let opened = self.controller.is_none();
         if opened {
-            self.controller = Some(self.open_controller(model.clone()).await?);
+            // Waits for the opening the host began when it learned of the
+            // conversation, or begins one.
+            self.ensure_controller().await?;
             // The session's skills are known from here: the first message is
             // told of the apps it names, as every later one is when taken.
             self.note_mentions(&mut input.text);
@@ -82,9 +86,8 @@ impl SessionActor {
             controller
                 .submit_parts(parts, Some(AgentMode::Agent), Some(model))
                 .await?;
-        } else if opened {
-            controller.post(input.text).await?;
         } else {
+            // A model chosen since the opening began takes the session over.
             controller
                 .submit(input.text, Some(AgentMode::Agent), Some(model))
                 .await?;
@@ -96,6 +99,7 @@ impl SessionActor {
     /// goal goes with it.
     pub(super) fn clear(&mut self) {
         self.controller = None;
+        self.drop_opening();
         self.held_notices.clear();
         self.history.clear();
         self.unfinished = None;

@@ -128,7 +128,7 @@ impl SessionActor {
         }
         // No live session and no turn wanted: the conversation kept gains it,
         // and the session that opens on it next finds it there.
-        if self.controller.is_none() && !start_turn {
+        if self.controller.is_none() && !self.is_opening() && !start_turn {
             self.history.push(Message::user(notice.frame()));
             self.context.sessions.save(self.id, &self.history)?;
             return Ok(());
@@ -147,15 +147,6 @@ impl SessionActor {
             return Ok(());
         };
         controller.notify(notice, start_turn).await?;
-        Ok(())
-    }
-
-    /// Opens the live session if there is none, on the conversation kept.
-    async fn ensure_controller(&mut self) -> anyhow::Result<()> {
-        if self.controller.is_none() {
-            let model = self.model_config()?;
-            self.controller = Some(self.open_controller(model).await?);
-        }
         Ok(())
     }
 

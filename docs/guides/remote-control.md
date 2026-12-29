@@ -104,6 +104,16 @@ This machine runs each session's tool calls and file edits, and only this
 machine: every other place the conversation is open - the server's
 interface, `sven rc attach` - watches it and sends messages to it.
 
+`sven rc` shows up as connected before it has done its local housekeeping:
+removing what it kept for conversations unused for 30 days, and reading the
+slash commands it offers, happen beside the attachment. It starts to set up a
+conversation's session as soon as it hears of the conversation, so the tool
+servers and the project's context are loaded when the first message comes. The
+first message waits for that setup. With tools disclosed on request (the
+default of a hosted host) it does not wait for the tool servers: only the
+`tools` tool waits for them. If the setup fails, the answer to the first
+message says why, and the next message tries again.
+
 `sven rc` stays connected: when the connection drops, or goes silent for a
 minute (the server sends a keepalive every 15 seconds), it reconnects on its
 own and picks up from the last command it took.
