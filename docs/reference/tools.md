@@ -58,6 +58,7 @@ the rest ([Core and deferred disclosure](#core-and-deferred-disclosure)).
 | [`shell`](#shell) | shell | all | core |
 | [`jobs`](#jobs) | shell | all | deferred |
 | [`todo`](#todo) | read | all | core |
+| [`loop`](#loop) | per action | all | deferred |
 | [`tools`](#tools) | read | all | core |
 | [`attach_file`](#attach_file) | read | all | deferred |
 | [`document_convert`](#document_convert) | write | `agent` | deferred |
@@ -288,6 +289,36 @@ The session's task list; it lives in the session only.
 |-----------|-------------|
 | `action` | `read` (default), `add`, `update` or `set` (replaces the whole list; an empty list clears it) |
 | `todos` | Items for `add`, `update` and `set`: `{id, content, status}`, status one of `pending`, `in_progress`, `completed`, `cancelled` |
+
+### `loop`
+
+The conversation's loop: a plan of steps with checks that runs in this
+conversation ([Loops in a conversation](../guides/loops-in-a-conversation.md)).
+The tool is in every session, except where `tools.only` leaves it out, `tools.disabled`
+names it, or the compact profile keeps a fixed tool set. A session that has no loop
+host of its own (a terminal or an SDK session without one) answers `find`, `read` of
+a saved loop and `report` and `fill` at the run's desk, and says why for the rest. The
+schema is in the strict subset: every property is required and can be `null`, so a
+model served with strict tool schemas cannot send a call that does not fit. Give the
+arguments an action does not use as `null`. A refusal names the argument and what to
+write instead.
+
+| `action` | Arguments | Does |
+|----------|-----------|------|
+| `find` | `query` | Saved loops and templates that match, from the project's `.agents/loops/` (when the project has an `.agents` directory) and the person's `.sven/loops/`, and the built-in templates `each-item` and `plan-build-check` |
+| `read` | `name`, `step`, `as_yaml` | The conversation's plan, a saved loop by `name`, one `step`, or with `as_yaml` the one harness document that `sven harness compile` accepts, with every filled value written as the default of its input |
+| `write` | `from` or `document`, `fields`, `replace` | Makes the plan from a saved loop or template (`from`) or from a compact YAML or JSON `document`. The tool adds `api_version`, `agent.context: conversation` and a bound on model turns; every field needs a `type` and a `description`; at most 200 steps. `fields` fills inputs at once. A plan that does not compile is refused and nothing changes. `replace` is needed to write over a plan that exists |
+| `edit` | `ops` | Operations that name steps: `add` (with `after`, `before` or `into`), `change`, `move`, `remove`; `with` is the YAML of the step, or of the keys to set. An edit that does not compile changes nothing. A step that started cannot change; add one after it |
+| `fill` | `name`, `value`, `source`, `where` | Gives a field of the plan its value, with where it was found. `source` is `model` or `command`. A list a for-each has begun on cannot be filled |
+| `report` | `status`, `evidence`, `obstacle`, `needs` | The verdict on the step a loop prompt asked for: `done` with the `evidence`, or `blocked` with the `obstacle` (and what it `needs`). Valid only in the turn of a loop prompt |
+| `control` | `do`, `step`, `item` | `start` (the held plan), `pause`, `resume` or `rerun` of `step`. A turn that a loop prompt started can only `pause`; the other actions are for a turn the person started, and `rerun` there is held for their approval |
+| `save` | `name`, `as_new`, `template`, `keep_literals` | Saves the plan as a new revision of a loop, or as a new loop with `as_new`. With `template` every filled value is dropped, and the save is refused, naming the literal and its step, while a step still holds one (`keep_literals` keeps them). A template never takes the name of the loop it came from |
+
+A step the person wrote, a step that was in the saved loop or template, and every
+command step and check is protected: a turn that a loop prompt started cannot change
+it, and a turn the person started needs their approval to remove or weaken it.
+Gated as: `save` writes a file; `rerun`, and an `edit` that needs the person's
+approval, are held as a command is; every other call is read-only.
 
 ### `tools`
 

@@ -982,6 +982,41 @@ constrained output the schema is in the prompt and the answer is validated all t
 
 **The `loop` tool** has eight actions: `find`, `read` (the plan, a saved loop by `name`, one `step`, or `as_yaml`), `write` (from a saved loop or template, or a compact `document`: the tool adds `api_version`, `agent.context: conversation` and a bound on model turns; every field needs a description; at most 200 steps), `edit` (operations that name steps: `add`, `change`, `move`, `remove`), `fill`, `report`, `control` (`start`, `pause`, `resume`, `rerun`) and `save` (`template: true` drops every filled value and refuses a prompt, command or check that still holds one). A step that started cannot change; a step that was in the saved loop or template, or that a person wrote last, and every command and check is protected: a turn that a loop prompt started cannot change it at all, and a turn the person started needs their approval to remove or weaken it. Its schema is in the strict subset, so a model served with strict tool schemas cannot send a call that does not fit. A run that was given none (`sven harness run`) makes one conversation that all its conversation steps share (SCX-5).
 
+### Running a step again, and what the journal keeps
+
+A run of a loop that rests (Blocked, Paused or ended) can be continued with one
+step run again: the loop command `rerun` (`step`, and `with_stale`, `confirm`),
+or the `loop` tool's `control` with `do: rerun`. The engine builds a
+continuation of the run that rests, so no earlier attempt is lost:
+
+* The step is run again as a new attempt; the continuation does not carry it.
+  A Blocked or Paused run is superseded at once; an ended one is continued, and
+  the last task it ran is run again too.
+* Every completed step that reads the step's results (its output, or a variable
+  it sets) is carried over and marked stale. They are not run again by
+  themselves: `with_stale` runs them again too, and leaving them keeps their
+  earlier results.
+* A step with `effect: external` is run again only with `confirm`.
+* It is refused while a goal is active in the conversation (a thread has one
+  driver), against a run other than the one that rests, and for a step the plan
+  does not have. One item of a for-each cannot be run again yet: run the
+  for-each step again.
+
+The commands `open`, `start` (with no revision, the plan the conversation
+holds), `fill` (an input before the start; a running run's variables are the
+model's), `rerun`, `close` and `resolve` (for a Blocked step: `redo`, `done`,
+`skip`) reach a host that lists the capability `conversation-loops`, over the
+remote-control wire and over ACP (`_sven/loop/command`). Each carries the state
+it was made against and is refused when that state has passed.
+
+The journal of the conversation holds the loop: `loop_revision_accepted` for
+each accepted plan or edit (with who changed it, the operations, and an outline
+for readers that do not compile), `loop_filled` for a value and where it came
+from, `loop_verdict` for each verdict, a Blocked step included, and messages
+with an `origin` that names the loop, step, item, attempt and kind of prompt.
+A surface draws the plan, the states, the stale marks and the fields from them
+(`loop_pane` in the interaction model).
+
 ### MCP servers the launcher names
 
 The person or server that starts a run may give its agents HTTP MCP servers

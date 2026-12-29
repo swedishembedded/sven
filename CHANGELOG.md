@@ -48,6 +48,14 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - **acp**: the host front answers `sven/attach/choices` and `sven/attach/content`, the same reads for an editor's input,
   and lists them in `_meta["sven.extensions"]`.
 
+- A loop can drive the conversation it is made in. `context: conversation | own` on `agent` and on a task says where a
+  message step's turns are taken, and `done` on a task says what is true when it is done; a document without them
+  compiles to the plan and digest it had. A step is decided by its checks, or by the agent's `loop report` (a verdict
+  in a fixed form, asked again at most two times, then Blocked); a required field with no value earns one fill turn.
+  A run that cannot go on rests **Blocked** (try again, mark done, skip) instead of failing, and **Paused** by a
+  person, and both survive a restart. A step run again keeps the earlier attempt and marks the steps that read its
+  results stale. The built-in `loops` skill, the `/loop` command and the templates `each-item` and `plan-build-check`
+  teach and start it. Guide: "Loops in a conversation"; reference: `harnesses.md` and the `loop` tool in `tools.md`.
 - The `loop` tool has eight actions (`find`, `read`, `write`, `edit`, `fill`, `report`, `control`, `save`) on the conversation's own loop, replacing `search`, `inspect`, `define` and `run`, and is in every session. A plan is written as a compact document and changed by step name; a step that started, a protected step and a check are kept as the person left them; each refusal names the argument and the fix. Each loop prompt starts with a header that says where the loop is, a person's turn carries a bounded loop block, and `save` keeps a plan as a saved loop or a template. A built-in skill `loops`, the command `/loop` and the templates `each-item` and `plan-build-check` come with sven.
 - Loop commands `open`, `start` with no revision, `fill`, `rerun` and `close` for a host that says `conversation-loops`, over the remote-control wire and ACP; `rerun` carries on from the run that rests and marks the steps that read its results stale. `loop_yaml` copies a loop as one document that `sven harness compile` accepts.
 - A served model has two more facts, read from the server's model list where it gives them and stated by a driver:
