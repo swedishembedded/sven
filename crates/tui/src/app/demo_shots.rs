@@ -25,12 +25,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ratatui::{
-    backend::TestBackend,
-    buffer::Buffer,
-    layout::Rect,
-    Terminal,
-};
+use ratatui::{backend::TestBackend, buffer::Buffer, layout::Rect, Terminal};
 use sven_machines::AgentEvent;
 use sven_vocab::harness::HarnessEvent;
 use sven_vocab::ToolCall;

@@ -143,9 +143,7 @@ fn loop_segment(snapshot: &sven_interaction::Snapshot, other_waits: bool) -> Opt
         LoopState::Running if !other_waits => {
             Some(format!("loop {at}/{} ▶ {}", h.steps, h.caption))
         }
-        LoopState::Paused if !other_waits => {
-            Some(format!("loop {at}/{} ⏸ {}", h.steps, h.caption))
-        }
+        LoopState::Paused if !other_waits => Some(format!("loop {at}/{} ⏸ {}", h.steps, h.caption)),
         _ => None,
     }
 }

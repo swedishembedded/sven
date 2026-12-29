@@ -491,8 +491,7 @@ impl View for LibraryView {
                 // it; otherwise the targets go in (ARC-3).
                 let archived = !targets.iter().all(|t| {
                     self.entries.iter().any(|e| {
-                        e.session_id == t.id
-                            && e.status == sven_session_store::ChatStatus::Archived
+                        e.session_id == t.id && e.status == sven_session_store::ChatStatus::Archived
                     })
                 });
                 self.state.marked.clear();

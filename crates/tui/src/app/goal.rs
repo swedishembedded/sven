@@ -150,7 +150,10 @@ impl App {
         };
         let main = &pane.header.main;
         if !main.available {
-            let why = main.reason.clone().unwrap_or_else(|| "not available now".into());
+            let why = main
+                .reason
+                .clone()
+                .unwrap_or_else(|| "not available now".into());
             self.ui.push_toast(Toast::info(why));
         } else if let Some(command) = crate::views::work_loop::main_command(main.action) {
             self.loop_request(command);
