@@ -218,7 +218,7 @@ impl App {
     }
 
     /// A key while the picker is open (ATT-2, ATT-4); whether to quit.
-    pub(crate) async fn handle_picker_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
+    pub(crate) fn handle_picker_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
         let Some(action) = self.overlay_key(k, Scope::Files) else {
             return false;
         };

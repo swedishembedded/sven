@@ -137,7 +137,7 @@ impl App {
     }
 
     /// A key while the dialog is open; whether to quit.
-    pub(crate) async fn handle_file_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
+    pub(crate) fn handle_file_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
         let Some(action) = self.overlay_key(k, Scope::Files) else {
             return false;
         };

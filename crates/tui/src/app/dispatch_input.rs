@@ -17,7 +17,7 @@ impl App {
     /// `true` when `dispatch()` should stop processing further (currently
     /// only `InputHistoryUp`/`InputHistoryDown`, which mirror `dispatch()`'s
     /// default `false` but make the "no further action" intent explicit).
-    pub(crate) async fn dispatch_input(&mut self, action: Action) -> bool {
+    pub(crate) fn dispatch_input(&mut self, action: Action) -> bool {
         match action {
             Action::InputChar(c) => {
                 // `@` at the start of a word opens the attachment picker,

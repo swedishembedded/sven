@@ -28,8 +28,7 @@ async fn mouse(app: &mut App, kind: MouseEventKind, column: u16, row: u16) {
         column,
         row,
         modifiers: KeyModifiers::NONE,
-    }))
-    .await;
+    }));
 }
 
 /// A drag from `from` to `to` (column, row), released at `to`.
@@ -262,8 +261,7 @@ async fn by_mouse(app: &mut App, from_line: usize, to_line: usize, column: u16) 
 }
 
 async fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    app.handle_term_event(Event::Key(KeyEvent::new(code, modifiers)))
-        .await;
+    app.handle_term_event(Event::Key(KeyEvent::new(code, modifiers)));
 }
 
 /// VIS-1, VIS-2, VER-W21: in the vim profile `v`, motions and `y` copy

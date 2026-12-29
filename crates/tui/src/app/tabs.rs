@@ -41,13 +41,13 @@ impl App {
     }
 
     /// Carries out a tab command; false when `action` is none.
-    pub(crate) async fn tab_command(&mut self, action: &Action) -> bool {
+    pub(crate) fn tab_command(&mut self, action: &Action) -> bool {
         match action {
             Action::NewTab => {
                 let name = self.focused_view_name();
                 if let Some(view) = self.views.make(name) {
                     let tab = self.tabs.make(view);
-                    self.show_new_tab(tab).await;
+                    self.show_new_tab(tab);
                 }
             }
             Action::PaneToNewTab => {
@@ -73,7 +73,7 @@ impl App {
             Action::GoToTab(n) => self.show_tab(usize::from(n.saturating_sub(1))),
             _ => return false,
         }
-        self.follow_chat_focus().await;
+        self.follow_chat_focus();
         true
     }
 
@@ -85,11 +85,11 @@ impl App {
 
     /// Adds `tab`, made of a new view, after the shown one, shows it and
     /// asks its view what it loads.
-    async fn show_new_tab(&mut self, tab: Tab) {
+    fn show_new_tab(&mut self, tab: Tab) {
         self.show_made_tab(tab);
         let id = self.focused_pane();
         let effects = self.with_pane(id, |v, cx| v.opened(cx)).unwrap_or_default();
-        Box::pin(self.apply_effects(id, effects)).await;
+        self.apply_effects(id, effects);
     }
 
     /// Shows tab `index`, from 0, when there is one.

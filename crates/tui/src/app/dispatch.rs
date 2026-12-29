@@ -22,7 +22,7 @@ use crate::{
 impl App {
     // ── Action dispatcher ─────────────────────────────────────────────────────
 
-    pub(crate) async fn dispatch(&mut self, action: Action) -> bool {
+    pub(crate) fn dispatch(&mut self, action: Action) -> bool {
         // The chat takes a move of focus or a resize first (FOC-3, WIN-9):
         // up and down move between its transcript, queue and input box, and
         // in the input box a taller or shorter pane is a taller or shorter
@@ -42,12 +42,12 @@ impl App {
                     } else {
                         Action::ResizeInputShrink
                     };
-                    return self.dispatch_input(resize).await;
+                    return self.dispatch_input(resize);
                 }
                 _ => {}
             }
         }
-        if self.window_command(&action).await {
+        if self.window_command(&action) {
             return false;
         }
         // Route input-manipulation actions to the edit buffer whenever we are in
@@ -59,7 +59,7 @@ impl App {
                 // Live-preview only makes sense for chat segments (not queue items).
                 if self.edit.message_index.is_some() {
                     self.update_editing_segment_live();
-                    self.rerender_chat().await;
+                    self.rerender_chat();
                 }
                 return false;
             }
@@ -90,7 +90,7 @@ impl App {
             | Action::ResizeInputGrow
             | Action::ResizeInputShrink
             | Action::InputScrollUp
-            | Action::InputScrollDown => return self.dispatch_input(action).await,
+            | Action::InputScrollDown => return self.dispatch_input(action),
 
             Action::EditMessageAtCursor
             | Action::ResultWheel { .. }
@@ -135,7 +135,7 @@ impl App {
             | Action::ActivateChatItem
             | Action::ChatContentClick { .. }
             | Action::NvimScrollUp
-            | Action::NvimScrollDown => return self.dispatch_chat(action).await,
+            | Action::NvimScrollDown => return self.dispatch_chat(action),
 
             _ => {}
         }
@@ -148,11 +148,11 @@ impl App {
             Action::LeaveInsert => {
                 self.ui.focus = FocusPane::Chat;
             }
-            Action::OpenLibrary => self.open_view("library").await,
+            Action::OpenLibrary => self.open_view("library"),
             Action::OpenPalette => self.open_palette(),
-            Action::OpenChanges => self.open_view("changes").await,
-            Action::OpenWork => self.open_view("work").await,
-            Action::OpenAttention => self.open_view("attention").await,
+            Action::OpenChanges => self.open_view("changes"),
+            Action::OpenWork => self.open_view("work"),
+            Action::OpenAttention => self.open_view("attention"),
             Action::OpenRecord => self.open_record(),
             Action::FocusQueue => {
                 if !self.queue.messages.is_empty() {
@@ -210,7 +210,7 @@ impl App {
 
             Action::Submit => {
                 self.ui.completion = None;
-                return self.submit_the_box().await;
+                return self.submit_the_box();
             }
 
             Action::CompletionNext => {
@@ -234,7 +234,7 @@ impl App {
                         // immediately so the user only has to press Enter once.
                         if self.input.buffer.trim().starts_with('/') {
                             self.ui.completion = None;
-                            return self.submit_the_box().await;
+                            return self.submit_the_box();
                         }
                     }
                 }
@@ -244,16 +244,16 @@ impl App {
             }
 
             Action::InterruptAgent => {
-                self.interrupt_agent().await;
+                self.interrupt_agent();
             }
 
             Action::CancelRunningTool => {
-                self.cancel_running_tool().await;
+                self.cancel_running_tool();
             }
 
             Action::ForceSubmitQueuedMessage => {
                 if let Some(idx) = self.queue.selected {
-                    self.force_submit_queued_message(idx).await;
+                    self.force_submit_queued_message(idx);
                 }
             }
 
@@ -274,10 +274,10 @@ impl App {
                             self.chat
                                 .push_segment(ChatSegment::Message(Message::user(&qm.content)));
                             self.save_history_async();
-                            self.rerender_chat().await;
+                            self.rerender_chat();
                             self.chat.auto_scroll = true;
                             self.scroll_to_bottom();
-                            self.send_resubmit_to_agent(history, qm).await;
+                            self.send_resubmit_to_agent(history, qm);
                         }
                     }
                 }
@@ -311,7 +311,7 @@ impl App {
             | Action::LibraryRename
             | Action::LibraryLabel
             | Action::LibraryFork
-            | Action::LibraryDelete => return self.view_action(action).await,
+            | Action::LibraryDelete => return self.view_action(action),
 
             // ── Mouse-originated actions ──────────────────────────────────────
             Action::QueueClick { index } if index < self.queue.messages.len() => {

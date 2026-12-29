@@ -25,8 +25,7 @@ async fn mouse(app: &mut App, kind: MouseEventKind, column: u16, row: u16) {
         column,
         row,
         modifiers: KeyModifiers::NONE,
-    }))
-    .await;
+    }));
 }
 
 async fn drag(app: &mut App, from: (u16, u16), to: (u16, u16)) {
@@ -50,7 +49,7 @@ fn rect_of(app: &App, id: PaneId) -> Rect {
 #[tokio::test]
 async fn a_drag_on_the_separator_moves_the_border() {
     let (mut app, _rx) = App::for_testing();
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     app.screen_text(160, 40);
     let work = app.tab.find("work").unwrap();
     let before = rect_of(&app, work);
@@ -73,8 +72,8 @@ async fn a_drag_on_the_separator_moves_the_border() {
 #[tokio::test]
 async fn a_title_rule_is_a_border_to_drag_and_a_click_zooms() {
     let (mut app, _rx) = App::for_testing();
-    app.dispatch_action(Action::OpenWork).await;
-    app.dispatch_action(Action::SplitStacked).await;
+    app.dispatch_action(Action::OpenWork);
+    app.dispatch_action(Action::SplitStacked);
     app.screen_text(160, 40);
     let lower = app.focused_pane();
     let before = rect_of(&app, lower);

@@ -24,7 +24,7 @@ use crate::{
 
 impl App {
     /// Create a new chat session, make it active, and clear the current chat state.
-    pub(crate) async fn new_session(&mut self) {
+    pub(crate) fn new_session(&mut self) {
         // Snapshot active chat into its session entry before creating the new one.
         self.save_active_to_session_entry();
 
@@ -43,7 +43,7 @@ impl App {
         self.edit = EditState::new();
 
         // Spawn an agent task; sets self.agent.tx and the entry's agent_tx/cancel.
-        self.spawn_agent_for_session(&new_id).await;
+        self.spawn_agent_for_session(&new_id);
 
         self.chat_title = "New chat".to_string();
         // Deferred: resolved lazily on first save (see `save_history_async`),
@@ -53,7 +53,7 @@ impl App {
         self.sessions.promote_to_top(&new_id);
         self.sessions.sync_list_selection_to_active();
         self.source_chat_shows_active();
-        self.rerender_chat().await;
+        self.rerender_chat();
         self.ui.focus = FocusPane::Input;
     }
 
@@ -67,7 +67,7 @@ impl App {
     /// that want to switch to a session found on disk but not yet loaded
     /// (e.g. `/resume` picking a session older than the ones already loaded
     /// into the sidebar) must first register it with the session manager.
-    pub(crate) async fn switch_session(&mut self, target_id: sven_session_store::SessionId) {
+    pub(crate) fn switch_session(&mut self, target_id: sven_session_store::SessionId) {
         if !self.sessions.entries.contains_key(&target_id) {
             tracing::warn!(
                 "switch_session: ignoring unknown session id {}",
@@ -114,9 +114,14 @@ impl App {
                 .get(&target_id)
                 .and_then(|e| e.buffer_handle.clone());
             if let Some(handle) = buffer_handle {
-                let store = self.buffer_store.lock().await;
-                let content = store.read_all(&handle).unwrap_or_default();
-                drop(store);
+                // The store is locked only for the instant of a read or a
+                // write; when it is busy this fallback finds nothing.
+                let content = self
+                    .buffer_store
+                    .try_lock()
+                    .ok()
+                    .map(|store| store.read_all(&handle).unwrap_or_default())
+                    .unwrap_or_default();
                 if !content.is_empty() {
                     use sven_model::{Message, MessageContent, Role};
                     let seg = ChatSegment::Message(Message {
@@ -172,7 +177,7 @@ impl App {
 
         // If the target session has no agent yet, spawn one.
         if target_tx.is_none() {
-            self.spawn_agent_for_active_session().await;
+            self.spawn_agent_for_active_session();
             // New agent is idle; clear busy state so the chat list doesn't show a
             // spinner on the session we just switched to (avoids ghost spinner when
             // clicking list items while another session's change was in progress).
@@ -257,7 +262,7 @@ impl App {
 
         self.sessions.sync_list_selection_to_active();
         self.source_chat_shows_active();
-        self.rerender_chat().await;
+        self.rerender_chat();
         self.scroll_to_bottom();
     }
 
@@ -390,14 +395,14 @@ impl App {
     }
 
     /// Spawn a new local agent task for the currently active session.
-    async fn spawn_agent_for_active_session(&mut self) {
+    fn spawn_agent_for_active_session(&mut self) {
         let id = self.sessions.active_id.clone();
-        self.spawn_agent_for_session(&id).await;
+        self.spawn_agent_for_session(&id);
     }
 
     /// Spawn a new local agent task for the given session ID, updating
     /// `self.agent` (if it's the active session) and the entry's `agent_tx`.
-    async fn spawn_agent_for_session(&mut self, id: &sven_session_store::SessionId) {
+    fn spawn_agent_for_session(&mut self, id: &sven_session_store::SessionId) {
         let (submit_tx, submit_rx) = mpsc::channel::<AgentRequest>(64);
         let (evt_tx, evt_rx) = mpsc::channel::<AgentEvent>(512);
         // Reuse the shared question sender so all sessions route questions
@@ -515,7 +520,7 @@ mod tests {
         // simulates an id arriving from somewhere outside the currently-known
         // session set.
         let unknown_id = SessionId::from_string("victim-session".to_string());
-        app.switch_session(unknown_id.clone()).await;
+        app.switch_session(unknown_id.clone());
 
         assert_eq!(
             app.sessions.active_id, original_active,

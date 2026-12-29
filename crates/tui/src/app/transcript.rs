@@ -169,7 +169,7 @@ mod tests {
         let (mut app, _rx) = App::for_testing();
         let sid = app.sessions.active_id.clone();
         for e in events {
-            app.handle_agent_event(sid.clone(), e).await;
+            app.handle_agent_event(sid.clone(), e);
         }
         app
     }

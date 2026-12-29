@@ -35,18 +35,18 @@ impl App {
 
     /// Arranges the shown tab as the layout `name` (LAY-5); false when
     /// there is no such layout.
-    pub(crate) async fn apply_layout(&mut self, name: &str) -> bool {
+    pub(crate) fn apply_layout(&mut self, name: &str) -> bool {
         let Some((_, layout)) = self.layout_choices().into_iter().find(|(n, _)| n == name) else {
             return false;
         };
-        self.arrange_tab(&layout).await;
+        self.arrange_tab(&layout);
         self.last_layout = Some(name.to_string());
         true
     }
 
     /// Arranges the shown tab as `layout` (LAY-5) and asks each view it
     /// made what it loads.
-    pub(crate) async fn arrange_tab(&mut self, layout: &Layout) {
+    pub(crate) fn arrange_tab(&mut self, layout: &Layout) {
         let before = self.tab.order();
         let views = &self.views;
         // A chat pane that closes stops nothing (WIN-7): its conversation
@@ -57,14 +57,14 @@ impl App {
         for id in self.tab.order() {
             if !before.contains(&id) {
                 let effects = self.with_pane(id, |v, cx| v.opened(cx)).unwrap_or_default();
-                Box::pin(self.apply_effects(id, effects)).await;
+                self.apply_effects(id, effects);
             }
         }
     }
 
     /// Applies the layout after the one applied last, around the end
     /// (`C-w Space`, LAY-6).
-    pub(crate) async fn next_layout(&mut self) {
+    pub(crate) fn next_layout(&mut self) {
         let choices = self.layout_choices();
         let at = self
             .last_layout
@@ -73,7 +73,7 @@ impl App {
             .map_or(1, |i| (i + 1) % choices.len());
         if let Some((name, _)) = choices.get(at) {
             let name = name.clone();
-            self.apply_layout(&name).await;
+            self.apply_layout(&name);
         }
     }
 

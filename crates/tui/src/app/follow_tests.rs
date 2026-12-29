@@ -27,7 +27,7 @@ use crate::ui::changes_view::{ChangesState, FileDiff};
 
 async fn event(app: &mut App, event: AgentEvent) {
     let sid = app.sessions.active_id.clone();
-    app.handle_agent_event(sid, event).await;
+    app.handle_agent_event(sid, event);
 }
 
 async fn harness(app: &mut App, event: HarnessEvent) {
@@ -66,8 +66,7 @@ async fn edit(app: &mut App, id: &str, path: &str) {
 }
 
 async fn key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
-    app.handle_term_event(Event::Key(KeyEvent::new(code, mods)))
-        .await;
+    app.handle_term_event(Event::Key(KeyEvent::new(code, mods)));
 }
 
 fn file(path: &str) -> FileDiff {
@@ -122,7 +121,7 @@ async fn reviewing() -> App {
         files: vec![file("src/i2c.c"), file("tests/i2c.c")],
         ..ChangesState::default()
     }));
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     app.screen_text(160, 45);
     assert_eq!(app.focused_view_name(), "work");
     app
@@ -180,9 +179,9 @@ async fn a_call_selected_in_the_chat_puts_the_work_view_on_its_step() {
     let mut app = reviewing().await;
     select_step(&mut app, "unit-tests").await;
     // To the chat's transcript, and the highlight up to the first call.
-    app.dispatch_action(Action::FocusLastPane).await;
+    app.dispatch_action(Action::FocusLastPane);
     while !app.chat_has_focus() {
-        app.dispatch_action(Action::FocusNextPane).await;
+        app.dispatch_action(Action::FocusNextPane);
     }
     app.ui.focus = crate::ui::FocusPane::Chat;
     while highlighted_call(&app).as_deref() != Some("c1") {
@@ -221,14 +220,14 @@ async fn a_pinned_pane_keeps_what_it_shows() {
     let changes = app.tab.find("changes").expect("the changes view");
     let work = app.focused_pane();
     app.tab.set_focus(changes);
-    app.dispatch_action(Action::PinPane).await;
+    app.dispatch_action(Action::PinPane);
     assert!(app.screen_text(160, 45).contains("pinned"));
     app.tab.set_focus(work);
     select_step(&mut app, "unit-tests").await;
     assert_eq!(changes_shown(&app), ["src/i2c.c"], "pinned, it stays");
 
     app.tab.set_focus(changes);
-    app.dispatch_action(Action::PinPane).await;
+    app.dispatch_action(Action::PinPane);
     assert_eq!(changes_shown(&app), ["tests/i2c.c"], "unpinned, it follows");
 }
 

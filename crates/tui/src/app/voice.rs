@@ -310,7 +310,7 @@ mod tests {
         app.agent.tx = Some(agent_tx);
         app.inject_input("fix");
 
-        app.dispatch_action(Action::ToggleVoice).await;
+        app.dispatch_action(Action::ToggleVoice);
         assert_eq!(app.voice.phase, VoicePhase::Listening);
 
         pump(&mut app, &mut events, |_, e| {
@@ -329,7 +329,7 @@ mod tests {
         assert!(has(&request, "name=\"language\""));
 
         // Stopping with nothing left open ends cleanly.
-        app.dispatch_action(Action::ToggleVoice).await;
+        app.dispatch_action(Action::ToggleVoice);
         assert_eq!(app.voice.phase, VoicePhase::Finishing);
         pump(&mut app, &mut events, |_, e| {
             matches!(e, VoiceEvent::Stopped(_))
@@ -344,7 +344,7 @@ mod tests {
     async fn live_preview_shows_provisional_text_that_the_final_replaces() {
         let (_server, base) = serve(200, json!({"text": "hej"}));
         let (mut app, mut events) = dictating_app(&base, tone(1.5), true);
-        app.dispatch_action(Action::ToggleVoice).await;
+        app.dispatch_action(Action::ToggleVoice);
 
         pump(&mut app, &mut events, |_, e| {
             matches!(e, VoiceEvent::Partial { .. })
@@ -358,7 +358,7 @@ mod tests {
         );
         assert!(app.voice_status().is_some_and(|s| s.provisional == "hej"));
 
-        app.dispatch_action(Action::ToggleVoice).await;
+        app.dispatch_action(Action::ToggleVoice);
         pump(&mut app, &mut events, |_, e| {
             matches!(e, VoiceEvent::Stopped(_))
         })
@@ -374,7 +374,7 @@ mod tests {
         let microphone = FakeMicrophone::playing(tone(2.5));
         let tap = Arc::clone(&microphone.tap);
         app.voice.test_source = Some(Box::new(microphone));
-        app.dispatch_action(Action::ToggleVoice).await;
+        app.dispatch_action(Action::ToggleVoice);
         // The session has taken in the whole signal once its queue is empty
         // again (it hears a chunk completely before it looks at the next
         // event), and only then is it stopped.
@@ -396,7 +396,7 @@ mod tests {
                 .is_some_and(|queue| queue.capacity() == MICROPHONE_QUEUE),
             "the session never took in the signal"
         );
-        app.dispatch_action(Action::ToggleVoice).await;
+        app.dispatch_action(Action::ToggleVoice);
         pump(&mut app, &mut events, |_, e| {
             matches!(e, VoiceEvent::Stopped(_))
         })
@@ -410,7 +410,7 @@ mod tests {
         let (_server, base) = serve(402, json!({"error": {"message": "balance exhausted"}}));
         let (mut app, mut events) = dictating_app(&base, [tone(0.8), silence(0.6)].concat(), false);
         app.inject_input("keep");
-        app.dispatch_action(Action::ToggleVoice).await;
+        app.dispatch_action(Action::ToggleVoice);
         pump(&mut app, &mut events, |_, e| {
             matches!(e, VoiceEvent::Error(_))
         })
@@ -431,7 +431,7 @@ mod tests {
         let (_server, base) = serve(200, json!({"text": "x"}));
         let (mut app, mut events) = dictating_app(&base, Vec::new(), false);
         app.voice.test_source = Some(Box::new(Failing));
-        app.dispatch_action(Action::ToggleVoice).await;
+        app.dispatch_action(Action::ToggleVoice);
         pump(&mut app, &mut events, |_, e| {
             matches!(e, VoiceEvent::Error(_))
         })
@@ -446,7 +446,7 @@ mod tests {
     async fn without_a_key_for_the_provider_listening_does_not_start() {
         let (mut app, _events) = dictating_app("http://127.0.0.1:9/v1", Vec::new(), false);
         app.tui_config.voice.provider = Some("nobody".into());
-        app.dispatch_action(Action::ToggleVoice).await;
+        app.dispatch_action(Action::ToggleVoice);
         assert_eq!(app.voice.phase, VoicePhase::Idle);
         assert!(toasts(&app).iter().any(|t| t.contains("nobody")));
     }

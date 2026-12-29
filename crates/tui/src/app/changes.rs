@@ -265,8 +265,7 @@ mod tests {
                 name: "edit_file".into(),
                 args: serde_json::json!({ "path": "a.txt", "diff": "..." }),
             }),
-        )
-        .await;
+        );
         app.handle_agent_event(
             sid,
             AgentEvent::ToolCallFinished {
@@ -277,11 +276,10 @@ mod tests {
                 images: Vec::new(),
                 artifacts: Vec::new(),
             },
-        )
-        .await;
+        );
 
         app.workdir = root.to_path_buf();
-        app.dispatch_action(Action::OpenChanges).await;
+        app.dispatch_action(Action::OpenChanges);
         app.settle_background().await;
         let files = |app: &mut App| {
             let id = app.tab.find("changes").expect("the changes view shows");
@@ -297,7 +295,7 @@ mod tests {
         let screen = app.screen_text(100, 20);
         assert!(screen.contains("+1 -1"), "{screen}");
 
-        app.view_action(Action::ChangesMarkReviewed).await;
+        app.view_action(Action::ChangesMarkReviewed);
         app.settle_background().await;
         match rx.recv().await {
             Some(AgentRequest::MarkReviewed { path, sha256 }) => {
@@ -309,7 +307,7 @@ mod tests {
         let snapshot = app.active_snapshot().unwrap();
         assert!(sven_interaction::changed_files(snapshot)[0].reviewed);
 
-        app.view_action(Action::ChangesComment).await;
+        app.view_action(Action::ChangesComment);
         assert!(
             app.view_named("changes").is_none(),
             "a comment is written in the input box"

@@ -84,8 +84,8 @@ fn expand_level_of_call(app: &App, call_id: &str) -> u8 {
 async fn a_result_inserted_above_keeps_the_highlight_and_expansion_on_their_segment() {
     let (mut app, _rx) = App::for_testing();
     let sid = app.sessions.active_id.clone();
-    app.handle_agent_event(sid.clone(), tool_started("a")).await;
-    app.handle_agent_event(sid.clone(), tool_started("b")).await;
+    app.handle_agent_event(sid.clone(), tool_started("a"));
+    app.handle_agent_event(sid.clone(), tool_started("b"));
 
     // Two tools form a run; open it so `b` has a row of its own.
     app.chat.set_run_expanded(call_index(&app, "a"), true);
@@ -94,8 +94,7 @@ async fn a_result_inserted_above_keeps_the_highlight_and_expansion_on_their_segm
     app.chat.set_expand_level(b, 1);
 
     // `a` finishes: its result lands between `a` and `b`.
-    app.handle_agent_event(sid, tool_finished("a", "fn a() {}"))
-        .await;
+    app.handle_agent_event(sid, tool_finished("a", "fn a() {}"));
 
     let focused = app
         .chat
@@ -126,8 +125,7 @@ async fn chat_with_thinking(show_thinking: bool) -> App {
     app.handle_agent_event(
         sid.clone(),
         sven_machines::AgentEvent::ThinkingDelta("weighing the options".into()),
-    )
-    .await;
+    );
     app.build_display_from_segments();
     app
 }
@@ -142,8 +140,7 @@ async fn thinking_is_hidden_by_default_and_the_status_says_thinking() {
     app.handle_agent_event(
         sid,
         sven_machines::AgentEvent::ThinkingComplete("weighing the options".into()),
-    )
-    .await;
+    );
     let thinking = app.chat.segments().len() - 1;
     assert!(
         matches!(app.chat.segments()[thinking], ChatSegment::Thinking { .. }),
@@ -154,8 +151,7 @@ async fn thinking_is_hidden_by_default_and_the_status_says_thinking() {
 
     // The highlight never lands on a segment that shows nothing.
     app.chat.focus_segment(0);
-    app.dispatch_action(crate::keys::Action::ChatHighlightDown)
-        .await;
+    app.dispatch_action(crate::keys::Action::ChatHighlightDown);
     assert_eq!(app.chat.focused_segment(), Some(0));
 }
 
@@ -178,11 +174,10 @@ async fn chat_with_tools(tools: &[&str], output: impl Fn(&str) -> String) -> App
     app.chat
         .push_segment(ChatSegment::Message(sven_model::Message::user("look")));
     for id in tools {
-        app.handle_agent_event(sid.clone(), tool_started(id)).await;
+        app.handle_agent_event(sid.clone(), tool_started(id));
     }
     for id in tools {
-        app.handle_agent_event(sid.clone(), tool_finished(id, &output(id)))
-            .await;
+        app.handle_agent_event(sid.clone(), tool_finished(id, &output(id)));
     }
     app.chat
         .push_segment(ChatSegment::Message(sven_model::Message::assistant(
@@ -193,7 +188,7 @@ async fn chat_with_tools(tools: &[&str], output: impl Fn(&str) -> String) -> App
 }
 
 async fn press(app: &mut App, action: Action) {
-    app.dispatch_action(action).await;
+    app.dispatch_action(action);
 }
 
 #[tokio::test]
@@ -263,7 +258,7 @@ async fn an_expanded_tool_is_never_taller_than_the_chat_pane_and_opens_in_full()
     );
     let lines = app.view_named("inspector").map_or(0, |v| v.probe().len());
     assert!(lines >= 100_000, "the whole output is in it: {lines}");
-    app.dispatch_action(Action::ClosePane).await;
+    app.dispatch_action(Action::ClosePane);
     assert_eq!(app.chat.scroll_offset, scroll, "the chat did not move");
     assert_eq!(app.chat.focused_segment(), Some(call));
 }
@@ -298,7 +293,7 @@ async fn a_reader_scrolled_up_keeps_their_place_when_content_above_grows() {
     let sid = app.sessions.active_id.clone();
     app.chat
         .push_segment(ChatSegment::Message(sven_model::Message::user("look")));
-    app.handle_agent_event(sid.clone(), tool_started("a")).await;
+    app.handle_agent_event(sid.clone(), tool_started("a"));
     let a = call_index(&app, "a");
     app.chat.set_expand_level(a, 1); // the reader opened the running tool
     let essay: String = (0..60).map(|i| format!("paragraph {i}\n\n")).collect();
@@ -316,8 +311,7 @@ async fn a_reader_scrolled_up_keeps_their_place_when_content_above_grows() {
     assert!(before.contains("paragraph"), "{before:?}");
 
     // The tool above finishes: its expanded view grows by its output.
-    app.handle_agent_event(sid, tool_finished("a", "one\ntwo\nthree"))
-        .await;
+    app.handle_agent_event(sid, tool_finished("a", "one\ntwo\nthree"));
 
     assert_eq!(top_line(&app), before, "the reader's line stays on top");
     assert!(!app.chat.auto_scroll, "and they are still not following");

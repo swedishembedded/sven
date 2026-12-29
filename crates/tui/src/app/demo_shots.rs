@@ -54,7 +54,7 @@ fn demo_model() -> sven_model_drivers::ModelConfig {
 
 async fn event(app: &mut App, event: AgentEvent) {
     let sid = app.sessions.active_id.clone();
-    app.handle_agent_event(sid, event).await;
+    app.handle_agent_event(sid, event);
 }
 
 /// A tool call that ran and finished; `secs`, how long the demo says it took
@@ -138,8 +138,7 @@ async fn run_in(
     events: Vec<HarnessEvent>,
 ) {
     for e in events {
-        app.handle_agent_event(session.clone(), harness(run, e))
-            .await;
+        app.handle_agent_event(session.clone(), harness(run, e));
     }
 }
 
@@ -233,7 +232,7 @@ async fn release() -> App {
 /// on what evidence.
 async fn release_work() -> App {
     let mut app = release().await;
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     let gate = app
         .active_snapshot()
         .map(sven_interaction::work_tree)
@@ -296,7 +295,7 @@ async fn release_changes() -> App {
 /// files and, under them, the run that changed them with its gate.
 pub(super) async fn release_review() -> App {
     let mut app = release_changes().await;
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     let gate = app
         .active_snapshot()
         .map(sven_interaction::work_tree)
@@ -359,10 +358,10 @@ async fn two_chats() -> App {
     let mut app = release().await;
     let release_id = app.sessions.active_id.clone();
     let model = app.session.model_display.clone();
-    app.dispatch_action(Action::OpenWork).await;
-    app.dispatch_action(Action::PaneToNewTab).await;
-    app.dispatch_action(Action::GoToTab(1)).await;
-    app.new_session().await;
+    app.dispatch_action(Action::OpenWork);
+    app.dispatch_action(Action::PaneToNewTab);
+    app.dispatch_action(Action::GoToTab(1));
+    app.new_session();
     app.session.model_display = model;
     event(
         &mut app,
@@ -383,10 +382,10 @@ async fn two_chats() -> App {
     event(&mut app, AgentEvent::TextComplete("Recovery clocks nine SCL pulses at 100 kHz and then sends a STOP: about **95 µs** in all, well inside the 2 ms the sample scheduler allows (`drivers/i2c/recover.c`).".into())).await;
     event(&mut app, AgentEvent::TurnComplete).await;
     let question = app.sessions.active_id.clone();
-    app.switch_session(release_id).await;
+    app.switch_session(release_id);
     app.input.buffer = "Approve the release once the soak test is green".into();
     app.input.cursor = app.input.buffer.len();
-    app.open_conversation_beside(question).await;
+    app.open_conversation_beside(question);
     app.input.buffer = "And at 400 kHz?".into();
     app.input.cursor = app.input.buffer.len();
     app
@@ -410,7 +409,7 @@ async fn turn_menu() -> App {
     app.ui.focus = crate::ui::FocusPane::Chat;
     app.build_display_from_segments();
     app.screen_text(160, 45);
-    app.dispatch_action(Action::OpenMenu).await;
+    app.dispatch_action(Action::OpenMenu);
     app
 }
 
@@ -558,7 +557,7 @@ async fn hardening() -> App {
 
 async fn hardening_work() -> App {
     let mut app = hardening().await;
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     let row = app
         .active_snapshot()
         .map(sven_interaction::work_tree)
@@ -583,8 +582,7 @@ pub(super) async fn attention() -> App {
             questions: vec!["mbedtls 3.6.2 fixes CVE-2026-1182 but changes the TLS session cache API. Upgrade now and adapt `net/tls.c`, or pin 3.6.1 until the next release?".into()],
             link: None,
         },
-    )
-    .await;
+    );
     let field = app
         .sessions
         .create_session("Field fix: BME bus lock-up, unit 117");
@@ -605,7 +603,7 @@ pub(super) async fn attention() -> App {
     )
     .await;
     app.ui.question_modal = None;
-    app.dispatch_action(Action::OpenAttention).await;
+    app.dispatch_action(Action::OpenAttention);
     // The interrupted task, with the decisions it takes.
     select_row(&mut app, 1);
     app

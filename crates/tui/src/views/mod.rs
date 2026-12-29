@@ -215,11 +215,11 @@ mod a_view_added_later {
             make: || Box::new(Counter::default()),
         });
         app.views = ViewRegistry::new(specs);
-        app.open_view("counter").await;
-        app.view_action(Action::PagerLineDown).await;
-        app.view_action(Action::PagerLineDown).await;
+        app.open_view("counter");
+        app.view_action(Action::PagerLineDown);
+        app.view_action(Action::PagerLineDown);
         assert!(app.screen_text(60, 10).contains("counter moved 2"));
-        app.view_action(Action::PagerClose).await;
+        app.view_action(Action::PagerClose);
         assert!(app.view_named("counter").is_none());
     }
 }

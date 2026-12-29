@@ -107,7 +107,7 @@ fn check(app: &mut App, name: &str) {
 
 async fn event(app: &mut App, event: AgentEvent) {
     let sid = app.sessions.active_id.clone();
-    app.handle_agent_event(sid, event).await;
+    app.handle_agent_event(sid, event);
 }
 
 /// A conversation with a message, a finished tool and an answer.
@@ -159,14 +159,14 @@ async fn the_conversation() {
 #[tokio::test]
 async fn the_palette() {
     let mut app = conversation().await;
-    app.dispatch_action(Action::OpenPalette).await;
+    app.dispatch_action(Action::OpenPalette);
     check(&mut app, "palette");
 }
 
 #[tokio::test]
 async fn the_work_view() {
     let mut app = conversation().await;
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     check(&mut app, "work");
 }
 
@@ -183,7 +183,7 @@ async fn the_attention_view() {
     )
     .await;
     app.ui.question_modal = None;
-    app.dispatch_action(Action::OpenAttention).await;
+    app.dispatch_action(Action::OpenAttention);
     check(&mut app, "attention");
 }
 
@@ -248,9 +248,9 @@ async fn two_tabs() {
     )
     .await;
     app.ui.question_modal = None;
-    app.dispatch_action(Action::OpenAttention).await;
-    app.dispatch_action(Action::PaneToNewTab).await;
-    app.dispatch_action(Action::GoToTab(1)).await;
+    app.dispatch_action(Action::OpenAttention);
+    app.dispatch_action(Action::PaneToNewTab);
+    app.dispatch_action(Action::GoToTab(1));
     check(&mut app, "two-tabs");
 }
 
@@ -259,7 +259,7 @@ async fn two_tabs() {
 async fn the_built_in_layouts() {
     for name in ["work", "review", "oversee"] {
         let mut app = conversation().await;
-        app.apply_layout(name).await;
+        app.apply_layout(name);
         check(&mut app, &format!("layout-{name}"));
     }
 }
@@ -268,8 +268,8 @@ async fn the_built_in_layouts() {
 #[tokio::test]
 async fn a_zoomed_tab() {
     let mut app = conversation().await;
-    app.apply_layout("review").await;
-    app.dispatch_action(Action::ZoomPane).await;
+    app.apply_layout("review");
+    app.dispatch_action(Action::ZoomPane);
     check(&mut app, "zoomed");
 }
 
@@ -278,6 +278,6 @@ async fn a_zoomed_tab() {
 async fn the_review_layout_in_ascii() {
     let mut app = conversation().await;
     app.tui_config.ascii_borders = true;
-    app.apply_layout("review").await;
+    app.apply_layout("review");
     check(&mut app, "layout-review-ascii");
 }

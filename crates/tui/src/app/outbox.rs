@@ -59,6 +59,21 @@ impl<T> Outbox<T> {
         }
     }
 
+    /// [`Self::send`] for a message that makes the waiting ones that
+    /// `superseded(waiting, item)` names useless: they are dropped, so what
+    /// waits stays bounded when the receiver is slow (RSP-9).
+    pub(crate) fn send_replacing(
+        &mut self,
+        tx: &mpsc::Sender<T>,
+        item: T,
+        superseded: impl Fn(&T, &T) -> bool,
+    ) -> Result<(), Closed> {
+        self.flush();
+        self.waiting
+            .retain(|(_, waiting)| !superseded(waiting, &item));
+        self.send(tx, item)
+    }
+
     /// Sends what waits, in order, as far as the channel has room. A message
     /// whose receiver is gone is dropped: nobody will act on it.
     pub(crate) fn flush(&mut self) {
@@ -74,6 +89,7 @@ impl<T> Outbox<T> {
     }
 
     /// What waits for room.
+    #[cfg(test)]
     pub(crate) fn waiting(&self) -> usize {
         self.waiting.len()
     }
@@ -120,6 +136,25 @@ mod tests {
         outbox.flush();
         assert_eq!(rx.try_recv(), Ok(4));
         assert_eq!(outbox.waiting(), 0);
+    }
+
+    /// What a newer message makes useless is not kept while it waits.
+    #[test]
+    fn a_waiting_message_is_replaced_by_the_newer_of_its_kind() {
+        let (tx, mut rx) = mpsc::channel(1);
+        let mut outbox = Outbox::default();
+        outbox.send(&tx, 10).unwrap();
+        for n in [21, 31, 22, 32] {
+            outbox
+                .send_replacing(&tx, n, |old, new| old / 10 == new / 10)
+                .unwrap();
+        }
+        assert_eq!(outbox.waiting(), 2, "one of each kind waits");
+        assert_eq!(rx.try_recv(), Ok(10));
+        outbox.flush();
+        assert_eq!(rx.try_recv(), Ok(22));
+        outbox.flush();
+        assert_eq!(rx.try_recv(), Ok(32));
     }
 
     /// A message to a receiver that is gone is an error.

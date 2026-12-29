@@ -28,7 +28,7 @@ const ANSWER: &str = "Here is **bold** and `code`:\n\n- one\n- two";
 
 async fn event(app: &mut App, event: AgentEvent) {
     let sid = app.sessions.active_id.clone();
-    app.handle_agent_event(sid, event).await;
+    app.handle_agent_event(sid, event);
 }
 
 async fn tool(app: &mut App, id: &str, path: &str, output: &str) {
@@ -102,20 +102,18 @@ fn words(app: &App) -> Vec<String> {
 }
 
 async fn choose(app: &mut App, words: &str) -> String {
-    app.dispatch_action(Action::OpenMenu).await;
+    app.dispatch_action(Action::OpenMenu);
     let index = self::words(app)
         .iter()
         .position(|w| w == words)
         .unwrap_or_else(|| panic!("no entry {words}"));
     for _ in 0..index {
-        app.handle_term_event(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)))
-            .await;
+        app.handle_term_event(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)));
     }
     app.handle_term_event(Event::Key(KeyEvent::new(
         KeyCode::Enter,
         KeyModifiers::NONE,
-    )))
-    .await;
+    )));
     assert!(app.ui.menu.is_none(), "choosing closes it");
     app.clipboard_log.last().cloned().unwrap_or_default()
 }
@@ -125,7 +123,7 @@ async fn choose(app: &mut App, words: &str) -> String {
 #[tokio::test]
 async fn the_menu_of_a_model_turn_copies_it_as_written() {
     let mut app = turn().await;
-    app.dispatch_action(Action::OpenMenu).await;
+    app.dispatch_action(Action::OpenMenu);
     assert_eq!(
         words(&app),
         [
@@ -136,8 +134,7 @@ async fn the_menu_of_a_model_turn_copies_it_as_written() {
             "Open in the viewer",
         ]
     );
-    app.handle_term_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
-        .await;
+    app.handle_term_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
     assert!(app.ui.menu.is_none(), "Esc closes it");
 
     let markdown = choose(&mut app, "Copy response as markdown").await;
@@ -177,7 +174,7 @@ async fn the_menu_of_a_model_turn_copies_it_as_written() {
 #[tokio::test]
 async fn a_right_click_opens_the_same_menu_and_a_click_outside_closes_it() {
     let mut app = turn().await;
-    app.dispatch_action(Action::OpenMenu).await;
+    app.dispatch_action(Action::OpenMenu);
     let by_key = words(&app);
     app.ui.menu = None;
     let (x, y) = app.highlighted_item_cell().expect("the answer is drawn");
@@ -189,21 +186,18 @@ async fn a_right_click_opens_the_same_menu_and_a_click_outside_closes_it() {
             modifiers: KeyModifiers::NONE,
         })
     };
-    app.handle_term_event(click(MouseEventKind::Down(MouseButton::Right), x, y))
-        .await;
+    app.handle_term_event(click(MouseEventKind::Down(MouseButton::Right), x, y));
     assert_eq!(words(&app), by_key, "the same entries");
-    app.handle_term_event(click(MouseEventKind::Down(MouseButton::Left), 0, 39))
-        .await;
+    app.handle_term_event(click(MouseEventKind::Down(MouseButton::Left), 0, 39));
     assert!(app.ui.menu.is_none(), "a click outside closes it");
 
-    app.dispatch_action(Action::OpenMenu).await;
+    app.dispatch_action(Action::OpenMenu);
     let rect = app.ui.menu.as_ref().unwrap().rect;
     app.handle_term_event(click(
         MouseEventKind::Down(MouseButton::Left),
         rect.x + 2,
         rect.y + 1,
-    ))
-    .await;
+    ));
     assert!(app.ui.menu.is_none());
     assert_eq!(
         app.clipboard_log.last(),
@@ -233,7 +227,7 @@ async fn the_changes_view_has_its_own_menu() {
             ..Default::default()
         },
     ));
-    app.dispatch_action(Action::OpenMenu).await;
+    app.dispatch_action(Action::OpenMenu);
     assert_eq!(words(&app), ["Copy path", "Copy diff", "Open in editor"]);
     let path = choose(&mut app, "Copy path").await;
     assert_eq!(path, osc52_sequence("src/main.rs", false));

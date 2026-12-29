@@ -41,7 +41,7 @@ pub(crate) struct Prompt {
 
 impl App {
     /// A key while a prompt is open; whether to quit.
-    pub(crate) async fn handle_prompt_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
+    pub(crate) fn handle_prompt_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
         let Some(action) = self.overlay_key(k, Scope::PickerText) else {
             return false;
         };

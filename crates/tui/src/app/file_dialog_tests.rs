@@ -20,8 +20,7 @@ use crate::app::App;
 use crate::windows::files::Listing;
 
 async fn key(app: &mut App, code: KeyCode) {
-    app.handle_term_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)))
-        .await;
+    app.handle_term_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
 }
 
 async fn write(app: &mut App, text: &str) {
@@ -133,14 +132,12 @@ async fn the_mouse_chooses_and_an_unreadable_folder_is_said() {
     app.handle_term_event(Event::Key(KeyEvent::new(
         KeyCode::Char('.'),
         KeyModifiers::ALT,
-    )))
-    .await;
+    )));
     assert_eq!(shown(&app)[1], ".cache");
     app.handle_term_event(Event::Key(KeyEvent::new(
         KeyCode::Char('.'),
         KeyModifiers::ALT,
-    )))
-    .await;
+    )));
 
     let rect = app.file_dialog_rect();
     let click = |row: u16| {
@@ -152,9 +149,9 @@ async fn the_mouse_chooses_and_an_unreadable_folder_is_said() {
         })
     };
     // The list starts under the border: `..`, notes, report.txt.
-    app.handle_term_event(click(rect.y + 3)).await;
+    app.handle_term_event(click(rect.y + 3));
     assert_eq!(dialog(&app).selected, 2);
-    app.handle_term_event(click(rect.y + 3)).await;
+    app.handle_term_event(click(rect.y + 3));
     assert!(
         app.ui.files.is_none(),
         "a click on the highlighted file chooses it"
@@ -190,8 +187,7 @@ async fn a_conversation_is_exported_as_atif_to_the_file_named() {
     app.handle_agent_event(
         app.sessions.active_id.clone(),
         sven_machines::AgentEvent::UserMessage("release firmware 4.2.0".into()),
-    )
-    .await;
+    );
     app.save_history_sync();
     let id = app.sessions.active_id.as_str().to_string();
     let pane = app.focused_pane();
@@ -201,8 +197,7 @@ async fn a_conversation_is_exported_as_atif_to_the_file_named() {
             id: id.clone(),
             title: "Release: firmware 4.2.0".into(),
         }],
-    )
-    .await;
+    );
     app.settle_background().await;
     assert_eq!(dialog(&app).name, "Release--firmware-4-2-0.atif.json");
     key(&mut app, KeyCode::Enter).await;
@@ -229,8 +224,7 @@ async fn the_picker_attaches_a_file_of_this_computer() {
     app.handle_term_event(Event::Key(KeyEvent::new(
         KeyCode::Char('o'),
         KeyModifiers::CONTROL,
-    )))
-    .await;
+    )));
     app.settle_background().await;
     let rows = |app: &App| app.ui.attach.as_ref().expect("the picker").rows();
     use crate::app::attach_picker::PickRow;
@@ -252,8 +246,7 @@ async fn the_picker_attaches_a_file_of_this_computer() {
     app.handle_term_event(Event::Key(KeyEvent::new(
         KeyCode::Char('o'),
         KeyModifiers::CONTROL,
-    )))
-    .await;
+    )));
     app.settle_background().await;
     key(&mut app, KeyCode::Enter).await;
     app.settle_background().await;

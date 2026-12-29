@@ -29,13 +29,13 @@ fn names(app: &App) -> Vec<String> {
 async fn the_next_layout_key_goes_through_the_layouts() {
     let (mut app, _rx) = App::for_testing();
     let chat = app.chat_pane();
-    app.dispatch_action(Action::NextLayout).await;
+    app.dispatch_action(Action::NextLayout);
     assert_eq!(names(&app), ["chat", "work"], "work");
-    app.dispatch_action(Action::NextLayout).await;
+    app.dispatch_action(Action::NextLayout);
     assert_eq!(names(&app), ["chat", "changes", "work"], "review");
-    app.dispatch_action(Action::NextLayout).await;
+    app.dispatch_action(Action::NextLayout);
     assert_eq!(names(&app), ["chat", "work", "attention"], "oversee");
-    app.dispatch_action(Action::NextLayout).await;
+    app.dispatch_action(Action::NextLayout);
     assert_eq!(names(&app), ["chat"], "around to chat");
     assert_eq!(app.chat_pane(), chat, "the same chat pane");
 }
@@ -52,7 +52,7 @@ async fn the_palette_lists_every_layout() {
             "{name}"
         );
     }
-    app.apply_layout("review").await;
+    app.apply_layout("review");
     assert_eq!(names(&app), ["chat", "changes", "work"]);
 }
 
@@ -77,19 +77,19 @@ async fn save_layout_writes_the_configuration_in_block_yaml() {
     );
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "tui:\n  theme: light\n").unwrap();
-    app.apply_layout("review").await;
+    app.apply_layout("review");
 
-    app.dispatch_action(Action::SaveLayout).await;
+    app.dispatch_action(Action::SaveLayout);
     let prompt = app.ui.prompt.as_ref().expect("it asks for a name");
     assert_eq!(prompt.text, "layout-1", "a name is proposed");
     let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
     for _ in 0.."layout-1".len() {
-        app.handle_term_event(key(KeyCode::Backspace)).await;
+        app.handle_term_event(key(KeyCode::Backspace));
     }
     for c in "mine".chars() {
-        app.handle_term_event(key(KeyCode::Char(c))).await;
+        app.handle_term_event(key(KeyCode::Char(c)));
     }
-    app.handle_term_event(key(KeyCode::Enter)).await;
+    app.handle_term_event(key(KeyCode::Enter));
     assert!(app.ui.prompt.is_none());
     app.settle_layout_write().await;
 
@@ -113,16 +113,16 @@ async fn save_layout_writes_the_configuration_in_block_yaml() {
     );
 
     // The same name again is confirmed before it is replaced.
-    app.apply_layout("work").await;
-    app.dispatch_action(Action::SaveLayout).await;
+    app.apply_layout("work");
+    app.dispatch_action(Action::SaveLayout);
     let len = app.ui.prompt.as_ref().unwrap().text.len();
     for _ in 0..len {
-        app.handle_term_event(key(KeyCode::Backspace)).await;
+        app.handle_term_event(key(KeyCode::Backspace));
     }
     for c in "mine".chars() {
-        app.handle_term_event(key(KeyCode::Char(c))).await;
+        app.handle_term_event(key(KeyCode::Char(c)));
     }
-    app.handle_term_event(key(KeyCode::Enter)).await;
+    app.handle_term_event(key(KeyCode::Enter));
     assert!(
         app.ui
             .prompt
@@ -130,7 +130,7 @@ async fn save_layout_writes_the_configuration_in_block_yaml() {
             .is_some_and(|p| p.label.contains("replace")),
         "asks before it replaces"
     );
-    app.handle_term_event(key(KeyCode::Char('y'))).await;
+    app.handle_term_event(key(KeyCode::Char('y')));
     app.settle_layout_write().await;
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(

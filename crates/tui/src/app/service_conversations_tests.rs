@@ -82,7 +82,7 @@ async fn the_library_lists_the_server_s_conversations_and_opening_one_attaches_t
     app.service_conversations =
         Some(Arc::clone(&server) as crate::app::service_conversations::SharedServiceConversations);
     app.screen_text(160, 40);
-    app.dispatch_action(Action::OpenLibrary).await;
+    app.dispatch_action(Action::OpenLibrary);
     app.settle_background().await;
     let screen = app.screen_text(160, 40);
     assert!(
@@ -90,7 +90,7 @@ async fn the_library_lists_the_server_s_conversations_and_opening_one_attaches_t
         "listed beside the saved ones\n{screen}"
     );
 
-    app.dispatch_action(Action::SessionPickerSelect).await;
+    app.dispatch_action(Action::SessionPickerSelect);
     app.settle_background().await;
     let id = app.sessions.active_id.clone();
     assert_eq!(
@@ -108,14 +108,14 @@ async fn the_library_lists_the_server_s_conversations_and_opening_one_attaches_t
     // The server's agent answers; what is typed goes to it.
     for _ in 0..50 {
         tokio::task::yield_now().await;
-        app.drain_agent_events_for_test().await;
+        app.drain_agent_events_for_test();
         if app.screen_text(160, 40).contains("written in the web app") && !app.is_agent_busy() {
             break;
         }
     }
     assert!(app.screen_text(160, 40).contains("written in the web app"));
     app.inject_input("and the tests?");
-    app.dispatch_action(Action::Submit).await;
+    app.dispatch_action(Action::Submit);
     for _ in 0..50 {
         tokio::task::yield_now().await;
         if !server.sent.lock().unwrap().is_empty() {
@@ -142,11 +142,11 @@ async fn restore_brings_back_a_conversation_of_the_server_without_attaching_to_i
     app.service_conversations =
         Some(Arc::clone(&server) as crate::app::service_conversations::SharedServiceConversations);
     app.screen_text(160, 40);
-    app.dispatch_action(Action::SplitStacked).await;
+    app.dispatch_action(Action::SplitStacked);
     let mut state = app.window_state();
     state.tabs[0].panes[1].conversation = Some("0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0".into());
     state.tabs[0].focus = 0;
-    app.dispatch_action(Action::OnlyPane).await;
+    app.dispatch_action(Action::OnlyPane);
 
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".sven")).unwrap();

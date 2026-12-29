@@ -234,14 +234,14 @@ impl App {
     }
 
     /// A key while the command palette is open: it filters, moves or runs.
-    pub(crate) async fn handle_palette_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
+    pub(crate) fn handle_palette_key(&mut self, k: &crossterm::event::KeyEvent) -> bool {
         let Some(action) = self.overlay_key(k, Scope::Palette) else {
             return false;
         };
         match self.palette_action(action) {
-            Some(PaletteRun::Action(action)) => self.dispatch(action).await,
+            Some(PaletteRun::Action(action)) => self.dispatch(action),
             Some(PaletteRun::Layout(name)) => {
-                self.apply_layout(&name).await;
+                self.apply_layout(&name);
                 false
             }
             Some(PaletteRun::Command(command)) => {

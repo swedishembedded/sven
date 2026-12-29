@@ -21,8 +21,7 @@ use crate::app::App;
 use crate::keys::Action;
 
 async fn say(app: &mut App, id: &SessionId, text: &str) {
-    app.handle_agent_event(id.clone(), AgentEvent::UserMessage(text.into()))
-        .await;
+    app.handle_agent_event(id.clone(), AgentEvent::UserMessage(text.into()));
 }
 
 /// Two conversations: `alpha`, shown, with a draft, and `beta`, saved.
@@ -30,10 +29,10 @@ async fn two() -> (App, SessionId, SessionId) {
     let (mut app, _rx) = App::for_testing();
     let alpha = app.sessions.active_id.clone();
     say(&mut app, &alpha, "the alpha conversation").await;
-    app.new_session().await;
+    app.new_session();
     let beta = app.sessions.active_id.clone();
     say(&mut app, &beta, "the beta conversation").await;
-    app.switch_session(alpha.clone()).await;
+    app.switch_session(alpha.clone());
     app.input.buffer = "draft for alpha".into();
     app.input.cursor = app.input.buffer.len();
     (app, alpha, beta)
@@ -45,7 +44,7 @@ async fn two() -> (App, SessionId, SessionId) {
 #[tokio::test]
 async fn a_second_conversation_opens_beside_the_first() {
     let (mut app, alpha, beta) = two().await;
-    app.open_conversation_beside(beta.clone()).await;
+    app.open_conversation_beside(beta.clone());
     assert_eq!(app.tab.len(), 2, "a chat pane beside");
     assert_eq!(app.sessions.active_id, beta, "the new pane has focus");
     assert_eq!(app.input.buffer, "", "beta's own draft");
@@ -54,13 +53,13 @@ async fn a_second_conversation_opens_beside_the_first() {
     assert!(screen.contains("the beta conversation"), "{screen}");
 
     app.input.buffer = "draft for beta".into();
-    app.dispatch_action(Action::FocusLastPane).await;
+    app.dispatch_action(Action::FocusLastPane);
     assert_eq!(app.sessions.active_id, alpha, "focus on alpha's pane");
     assert_eq!(app.input.buffer, "draft for alpha");
     let screen = app.screen_text(160, 40);
     assert!(screen.contains("the beta conversation"), "beta still shows");
 
-    app.open_conversation_beside(beta.clone()).await;
+    app.open_conversation_beside(beta.clone());
     assert_eq!(app.tab.len(), 2, "not opened twice");
     assert_eq!(app.sessions.active_id, beta);
     assert_eq!(app.input.buffer, "draft for beta", "beta kept its draft");
@@ -71,14 +70,14 @@ async fn a_second_conversation_opens_beside_the_first() {
 #[tokio::test]
 async fn e_shows_the_conversation_in_the_pane_one_came_from() {
     let (mut app, alpha, beta) = two().await;
-    app.new_session().await;
+    app.new_session();
     let gamma = app.sessions.active_id.clone();
-    app.switch_session(alpha.clone()).await;
-    app.open_conversation_beside(beta.clone()).await;
-    app.show_conversation_here(gamma.clone()).await;
+    app.switch_session(alpha.clone());
+    app.open_conversation_beside(beta.clone());
+    app.show_conversation_here(gamma.clone());
     assert_eq!(app.sessions.active_id, gamma);
     assert_eq!(app.tab.len(), 2);
-    app.dispatch_action(Action::FocusLastPane).await;
+    app.dispatch_action(Action::FocusLastPane);
     assert_eq!(app.sessions.active_id, alpha, "the other pane kept alpha");
 }
 
@@ -86,7 +85,7 @@ async fn e_shows_the_conversation_in_the_pane_one_came_from() {
 #[tokio::test]
 async fn the_window_state_names_every_chat_pane_s_conversation() {
     let (mut app, alpha, beta) = two().await;
-    app.open_conversation_beside(beta.clone()).await;
+    app.open_conversation_beside(beta.clone());
     let state = app.window_state();
     let conversations: Vec<Option<String>> = state.tabs[0]
         .panes
@@ -106,12 +105,11 @@ async fn the_window_state_names_every_chat_pane_s_conversation() {
 #[tokio::test]
 async fn a_paste_goes_to_the_chat_pane_in_focus() {
     let (mut app, alpha, beta) = two().await;
-    app.open_conversation_beside(beta.clone()).await;
+    app.open_conversation_beside(beta.clone());
     app.ui.focus = crate::ui::FocusPane::Input;
-    app.handle_term_event(crossterm::event::Event::Paste("pasted".into()))
-        .await;
+    app.handle_term_event(crossterm::event::Event::Paste("pasted".into()));
     assert_eq!(app.input.buffer, "pasted");
-    app.dispatch_action(Action::FocusLastPane).await;
+    app.dispatch_action(Action::FocusLastPane);
     assert_eq!(app.sessions.active_id, alpha);
     assert_eq!(app.input.buffer, "draft for alpha", "not into alpha");
 }
@@ -123,10 +121,10 @@ async fn start_brings_back_every_chat_pane_s_conversation() {
     use crate::app::restore::WindowsStart;
     use crate::app::window_state::WindowStore;
     let (mut app, alpha, beta) = two().await;
-    app.open_conversation_beside(beta.clone()).await;
+    app.open_conversation_beside(beta.clone());
     let mut state = app.window_state();
-    app.dispatch_action(Action::FocusLastPane).await;
-    app.dispatch_action(Action::OnlyPane).await;
+    app.dispatch_action(Action::FocusLastPane);
+    app.dispatch_action(Action::OnlyPane);
     assert_eq!(app.tab.len(), 1);
 
     let dir = tempfile::tempdir().unwrap();
@@ -146,8 +144,8 @@ async fn start_brings_back_every_chat_pane_s_conversation() {
     assert_eq!(app.sessions.active_id, beta, "the pane in focus is beta's");
 
     state.tabs[0].panes[1].conversation = Some("gone-conversation".into());
-    app.dispatch_action(Action::OnlyPane).await;
-    app.switch_session(alpha).await;
+    app.dispatch_action(Action::OnlyPane);
+    app.switch_session(alpha);
     app.start_windows(start(state)).await;
     assert!(app.ui.toasts.iter().any(|t| t
         .message
@@ -161,10 +159,10 @@ async fn the_asked_conversation_takes_the_pane_its_state_named_another_for() {
     use crate::app::restore::WindowsStart;
     use crate::app::window_state::WindowStore;
     let (mut app, alpha, beta) = two().await;
-    app.open_conversation_beside(beta.clone()).await;
+    app.open_conversation_beside(beta.clone());
     let state = app.window_state();
-    app.dispatch_action(Action::OnlyPane).await;
-    app.new_session().await;
+    app.dispatch_action(Action::OnlyPane);
+    app.new_session();
     let asked = app.sessions.active_id.clone();
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".sven")).unwrap();
@@ -196,10 +194,10 @@ async fn a_split_chat_keeps_its_own_scroll_position() {
         say(&mut app, &id, &format!("line number {n:02}")).await;
     }
     app.screen_text(160, 40);
-    app.dispatch_action(Action::SplitStacked).await;
+    app.dispatch_action(Action::SplitStacked);
     assert_eq!(app.tab.len(), 2, "a second chat pane");
     app.ui.focus = crate::ui::FocusPane::Chat;
-    app.dispatch_action(Action::ScrollTop).await;
+    app.dispatch_action(Action::ScrollTop);
     let screen = app.screen_text(160, 40);
     assert!(
         screen.contains("line number 00"),
@@ -210,7 +208,7 @@ async fn a_split_chat_keeps_its_own_scroll_position() {
         "the other pane stays at the end\n{screen}"
     );
 
-    app.dispatch_action(Action::FocusNextPane).await;
+    app.dispatch_action(Action::FocusNextPane);
     assert!(
         app.chat.auto_scroll,
         "the other pane, now in focus, is where it was: at the end"
@@ -221,7 +219,7 @@ async fn a_split_chat_keeps_its_own_scroll_position() {
         "the first pane keeps the top\n{screen}"
     );
 
-    app.dispatch_action(Action::FocusNextPane).await;
+    app.dispatch_action(Action::FocusNextPane);
     assert_eq!(
         app.chat.scroll_offset, 0,
         "back on the first pane: the top again"
@@ -252,8 +250,7 @@ async fn a_split_chat_keeps_its_own_scroll_position() {
         })
     };
     for _ in 0..5 {
-        app.handle_term_event(wheel(crossterm::event::MouseEventKind::ScrollUp))
-            .await;
+        app.handle_term_event(wheel(crossterm::event::MouseEventKind::ScrollUp));
     }
     assert_eq!(app.chat.scroll_offset, 0, "the pane in focus did not move");
     let left = app.ui.chat_positions[&other];

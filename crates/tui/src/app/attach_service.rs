@@ -156,7 +156,7 @@ impl App {
     /// The items of the message were read, or one could not be: each pill
     /// becomes the file it was read to and the message is sent; otherwise
     /// nothing is sent, the draft and the pills stay, and the reason is said.
-    pub(crate) async fn references_read(
+    pub(crate) fn references_read(
         &mut self,
         generation: u64,
         answer: Result<Vec<(std::path::PathBuf, usize)>, String>,
@@ -181,6 +181,6 @@ impl App {
             }
         }
         // A message with an item begins with the item's line, never a command: it cannot ask to quit.
-        let _ = self.submit_the_box().await;
+        let _ = self.submit_the_box();
     }
 }

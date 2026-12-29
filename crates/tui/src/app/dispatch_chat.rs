@@ -11,10 +11,7 @@ use sven_model::{MessageContent, Role};
 use crate::ui::FocusPane;
 use crate::{
     app::App,
-    chat::{
-        markdown::parse_markdown_to_messages,
-        segment::{messages_for_resubmit, segment_tool_call_id, ChatSegment},
-    },
+    chat::segment::{messages_for_resubmit, segment_tool_call_id, ChatSegment},
     keys::Action,
     overlay::confirm::ConfirmModal,
 };
@@ -22,7 +19,7 @@ use crate::{
 impl App {
     /// Dispatch the chat-pane subset of [`Action`]: segment operations,
     /// scrolling, search, mouse selection, and Esc's priority chain.
-    pub(crate) async fn dispatch_chat(&mut self, action: Action) -> bool {
+    pub(crate) fn dispatch_chat(&mut self, action: Action) -> bool {
         // Enter edits a message and expands or collapses anything else.
         let action = match action {
             Action::ActivateChatItem if self.chat_item_is_editable() => Action::EditMessageAtCursor,
@@ -41,7 +38,7 @@ impl App {
                         self.edit.buffer = text;
                         self.ui.focus = FocusPane::Input;
                         self.update_editing_segment_live();
-                        self.rerender_chat().await;
+                        self.rerender_chat();
                     }
                 }
             }
@@ -58,7 +55,7 @@ impl App {
                     }
                     self.chat.truncate_segments(seg_idx);
                     self.chat.focus = None;
-                    self.rerender_chat().await;
+                    self.rerender_chat();
                     self.save_history_async();
                 }
             }
@@ -99,7 +96,7 @@ impl App {
                     }
 
                     self.chat.focus = None;
-                    self.rerender_chat().await;
+                    self.rerender_chat();
                     self.save_history_async();
                 }
             }
@@ -161,10 +158,10 @@ impl App {
                             model_transition: None,
                             mode_transition: None,
                         };
-                        self.rerender_chat().await;
+                        self.rerender_chat();
                         self.chat.auto_scroll = true;
                         self.scroll_to_bottom();
-                        self.send_resubmit_to_agent(messages, qm).await;
+                        self.send_resubmit_to_agent(messages, qm);
                     }
                 }
             }
@@ -184,7 +181,7 @@ impl App {
                     } else {
                         FocusPane::Queue
                     };
-                    self.try_dequeue_next().await;
+                    self.try_dequeue_next();
                     return false;
                 }
                 // Chat-segment edit confirm.
@@ -212,9 +209,9 @@ impl App {
                                 sven_model::Message::user(&new_content),
                             ));
                             let messages = messages_for_resubmit(self.chat.segments());
-                            self.rerender_chat().await;
+                            self.rerender_chat();
                             self.scroll_to_bottom();
-                            self.send_resubmit_to_agent(messages, qm).await;
+                            self.send_resubmit_to_agent(messages, qm);
                         }
                         (Role::Assistant, MessageContent::Text(_)) => {
                             if let Some(ChatSegment::Message(m)) =
@@ -224,7 +221,7 @@ impl App {
                             }
                             self.build_display_from_segments();
                             self.ui.search.update_matches(&self.chat.lines);
-                            self.rerender_chat().await;
+                            self.rerender_chat();
                             self.save_history_async();
                         }
                         _ => {}
@@ -260,7 +257,7 @@ impl App {
                         } else {
                             FocusPane::Queue
                         };
-                        self.try_dequeue_next().await;
+                        self.try_dequeue_next();
                         return false;
                     }
                     if let Some(idx) = self.edit.message_index {
@@ -284,7 +281,7 @@ impl App {
                 // No active edit: if the agent is generating, Esc aborts the
                 // turn instead of clearing the box - see priority note above.
                 if self.agent.busy {
-                    self.interrupt_agent().await;
+                    self.interrupt_agent();
                     return false;
                 }
                 // Otherwise: clear the input box completely.
@@ -313,7 +310,7 @@ impl App {
                     } else {
                         FocusPane::Queue
                     };
-                    self.try_dequeue_next().await;
+                    self.try_dequeue_next();
                     return false;
                 }
                 // Cancel chat-segment edit.
@@ -340,81 +337,8 @@ impl App {
                 if self.agent.busy {
                     return false;
                 }
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let markdown = {
-                        let bridge = nvim_bridge.lock().await;
-                        match bridge.get_buffer_content().await {
-                            Ok(content) => content,
-                            Err(e) => {
-                                tracing::error!("Failed to get buffer content: {}", e);
-                                return false;
-                            }
-                        }
-                    };
-                    match parse_markdown_to_messages(&markdown) {
-                        Ok(messages) => {
-                            if messages.is_empty() {
-                                tracing::warn!("Empty buffer, nothing to submit");
-                                return false;
-                            }
-                            let new_user_content = messages
-                                .iter()
-                                .rev()
-                                .find(|m| m.role == Role::User)
-                                .and_then(|m| m.as_text())
-                                .unwrap_or("")
-                                .to_string();
-                            if new_user_content.is_empty() {
-                                tracing::warn!("No user message found in buffer");
-                                return false;
-                            }
-                            let trimmed = new_user_content.trim();
-                            if trimmed.starts_with('/') {
-                                return self.submit_nvim_command(trimmed).await;
-                            }
-                            self.chat.set_segments(
-                                messages
-                                    .iter()
-                                    .map(|m| ChatSegment::Message(m.clone()))
-                                    .collect(),
-                            );
-                            self.chat.tool_args.clear();
-                            for msg in &messages {
-                                if let MessageContent::ToolCall {
-                                    tool_call_id,
-                                    function,
-                                } = &msg.content
-                                {
-                                    self.chat
-                                        .tool_args
-                                        .insert(tool_call_id.clone(), function.name.clone());
-                                }
-                            }
-                            self.rerender_chat().await;
-                            self.scroll_to_bottom();
-                            // Strip the trailing user message from the history
-                            // because `replace_history_and_submit` will re-append
-                            // it via `new_user_content`.  Without this the user
-                            // message appears twice ([..., User:"Hi", User:"Hi"]),
-                            // which causes the model to treat it as a new prompt
-                            // after the tool-use round and generate an extra reply.
-                            let last_user_pos = messages.iter().rposition(|m| m.role == Role::User);
-                            let history = if let Some(pos) = last_user_pos {
-                                messages[..pos].to_vec()
-                            } else {
-                                messages
-                            };
-                            self.send_resubmit_to_agent(
-                                history,
-                                crate::app::QueuedMessage::plain(new_user_content),
-                            )
-                            .await;
-                        }
-                        Err(e) => {
-                            tracing::error!("Failed to parse buffer markdown: {}", e);
-                            return false;
-                        }
-                    }
+                if self.nvim.bridge.is_some() {
+                    self.nvim_read_buffer(crate::app::nvim_worker::BufferRead::Submit);
                 } else {
                     tracing::warn!("SubmitBufferToAgent called but nvim_bridge not available");
                 }
@@ -448,57 +372,50 @@ impl App {
                 ));
             }
             Action::ScrollUp => {
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    let _ = bridge.send_input("<C-y>").await;
+                if self.nvim.bridge.is_some() {
+                    self.nvim_do(crate::app::nvim_worker::NvimOp::Input("<C-y>".into()));
                 } else {
                     self.scroll_up(1);
                 }
             }
             Action::ScrollDown => {
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    let _ = bridge.send_input("<C-e>").await;
+                if self.nvim.bridge.is_some() {
+                    self.nvim_do(crate::app::nvim_worker::NvimOp::Input("<C-e>".into()));
                 } else {
                     self.scroll_down(1);
                 }
             }
             Action::ScrollPageUp => {
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    let _ = bridge.send_input("<C-u>").await;
+                if self.nvim.bridge.is_some() {
+                    self.nvim_do(crate::app::nvim_worker::NvimOp::Input("<C-u>".into()));
                 } else {
                     self.scroll_up(self.layout.chat_height / 2);
                 }
             }
             Action::ScrollPageDown => {
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    let _ = bridge.send_input("<C-d>").await;
+                if self.nvim.bridge.is_some() {
+                    self.nvim_do(crate::app::nvim_worker::NvimOp::Input("<C-d>".into()));
                 } else {
                     self.scroll_down(self.layout.chat_height / 2);
                 }
             }
             Action::ScrollFullPageUp => {
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    let _ = bridge.send_input("<C-b>").await;
+                if self.nvim.bridge.is_some() {
+                    self.nvim_do(crate::app::nvim_worker::NvimOp::Input("<C-b>".into()));
                 } else {
                     self.scroll_up(self.layout.chat_height.saturating_sub(1).max(1));
                 }
             }
             Action::ScrollFullPageDown => {
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    let _ = bridge.send_input("<C-f>").await;
+                if self.nvim.bridge.is_some() {
+                    self.nvim_do(crate::app::nvim_worker::NvimOp::Input("<C-f>".into()));
                 } else {
                     self.scroll_down(self.layout.chat_height.saturating_sub(1).max(1));
                 }
             }
             Action::ScrollTop => {
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    let _ = bridge.send_input("gg").await;
+                if self.nvim.bridge.is_some() {
+                    self.nvim_do(crate::app::nvim_worker::NvimOp::Input("gg".into()));
                 } else {
                     self.chat.scroll_offset = 0;
                     self.chat.auto_scroll = false;
@@ -507,7 +424,7 @@ impl App {
             Action::ScrollBottom => {
                 self.chat.auto_scroll = true;
                 self.scroll_to_bottom();
-                self.nvim_scroll_to_bottom().await;
+                self.nvim_scroll_to_bottom();
             }
 
             Action::SearchOpen => {
@@ -588,17 +505,11 @@ impl App {
             }
 
             Action::NvimScrollUp => {
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    let _ = bridge.send_input("<C-y>").await;
-                }
+                self.nvim_do(crate::app::nvim_worker::NvimOp::Input("<C-y>".into()));
             }
 
             Action::NvimScrollDown => {
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    let _ = bridge.send_input("<C-e>").await;
-                }
+                self.nvim_do(crate::app::nvim_worker::NvimOp::Input("<C-e>".into()));
             }
 
             _ => {}

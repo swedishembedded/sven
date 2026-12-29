@@ -90,7 +90,7 @@ impl App {
         });
         match named {
             Some(name) => {
-                if !self.apply_layout(&name).await {
+                if !self.apply_layout(&name) {
                     self.ui
                         .push_toast(Toast::info(format!("there is no layout {name}")));
                 }
@@ -114,7 +114,7 @@ impl App {
                     }
                     self.tab.set_focus(id);
                 }
-                None => self.open_view("chat").await,
+                None => self.open_view("chat"),
             }
         }
         match missing {
@@ -127,7 +127,7 @@ impl App {
             ))),
         }
         // The conversation of the chat pane in focus is the one in use.
-        self.follow_chat_focus().await;
+        self.follow_chat_focus();
         self.window_store = Some(start.store);
         self.window_written = Some(self.window_state());
     }
@@ -173,7 +173,7 @@ impl App {
                 let tab = self.tabs.make(view);
                 self.show_made_tab(tab);
             }
-            self.arrange_tab(&saved.layout).await;
+            self.arrange_tab(&saved.layout);
             let order = self.tab.order();
             for (id, pane) in order.iter().zip(&saved.panes) {
                 if pane.pinned {

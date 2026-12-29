@@ -94,7 +94,7 @@ impl App {
     }
 
     /// A key while the menu is open: it moves, chooses or closes (MNU-3).
-    pub(crate) async fn handle_menu_key(&mut self, k: &KeyEvent) -> bool {
+    pub(crate) fn handle_menu_key(&mut self, k: &KeyEvent) -> bool {
         let Some(action) = self.overlay_key(k, Scope::Menu) else {
             return false;
         };
@@ -115,14 +115,14 @@ impl App {
             _ => None,
         };
         match chosen {
-            Some(index) => self.choose_menu_entry(index).await,
+            Some(index) => self.choose_menu_entry(index),
             None => false,
         }
     }
 
     /// A click while the menu is open: on an entry it chooses it, anywhere
     /// else it closes the menu. Every other event of the mouse waits.
-    pub(crate) async fn menu_mouse(&mut self, mouse: &MouseEvent) -> bool {
+    pub(crate) fn menu_mouse(&mut self, mouse: &MouseEvent) -> bool {
         let Some(menu) = self.ui.menu.as_ref() else {
             return false;
         };
@@ -133,7 +133,7 @@ impl App {
             return false;
         }
         match menu.at(mouse.column, mouse.row) {
-            Some(index) => self.choose_menu_entry(index).await,
+            Some(index) => self.choose_menu_entry(index),
             None => {
                 self.ui.menu = None;
                 false
@@ -143,7 +143,7 @@ impl App {
 
     /// Closes the menu and carries out its entry `index`, in its pane;
     /// whether to quit.
-    async fn choose_menu_entry(&mut self, index: usize) -> bool {
+    fn choose_menu_entry(&mut self, index: usize) -> bool {
         let Some(menu) = self.ui.menu.take() else {
             return false;
         };
@@ -153,9 +153,9 @@ impl App {
         match entry.does {
             MenuDoes::Action(action) => {
                 self.tab.set_focus(menu.pane);
-                self.dispatch(action).await
+                self.dispatch(action)
             }
-            MenuDoes::Effects(effects) => self.apply_effects(menu.pane, effects).await,
+            MenuDoes::Effects(effects) => self.apply_effects(menu.pane, effects),
         }
     }
 

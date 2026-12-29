@@ -160,7 +160,7 @@ mod tests {
     /// A key map action on the library, and whatever it sent off the
     /// drawing task, answered.
     async fn act(app: &mut App, action: Action) {
-        app.view_action(action).await;
+        app.view_action(action);
         app.settle_background().await;
     }
 
@@ -188,7 +188,7 @@ mod tests {
         let marker = sven_session_store::new_session_id();
         let a = save(&format!("harbour {marker}"));
         save(&format!("release {marker}"));
-        app.dispatch_action(Action::OpenLibrary).await;
+        app.dispatch_action(Action::OpenLibrary);
         app.settle_background().await;
         assert!(
             app.screen_text(200, 40)

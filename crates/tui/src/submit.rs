@@ -49,6 +49,7 @@ use sven_frontend::slash::{interpret, SlashAction};
 use sven_model::Message;
 use sven_vocab::AgentMode;
 
+use crate::app::view_host::Answer;
 use crate::ui::FocusPane;
 use crate::{
     agent::AgentRequest,
@@ -108,7 +109,7 @@ impl App {
 
     /// Sends what the input box holds (Enter, or a completed slash command):
     /// its attachments' lines and the typed text, which goes into history.
-    pub(crate) async fn submit_the_box(&mut self) -> bool {
+    pub(crate) fn submit_the_box(&mut self) -> bool {
         // Items of the service are read first; the message goes when they are (ATT-5).
         if self.read_references_first() {
             return false;
@@ -117,7 +118,7 @@ impl App {
         match self.input.take_message(&pastes) {
             Ok(Some((full, typed))) => {
                 self.input.push_history(&typed);
-                self.submit_user_input(&full).await
+                self.submit_user_input(&full)
             }
             Ok(None) => false,
             Err(e) => {
@@ -132,18 +133,18 @@ impl App {
 
     /// Process user input text: carry out a slash command, or send it as a
     /// message. A line that names no command is dropped.
-    pub(crate) async fn submit_user_input(&mut self, text: &str) -> bool {
+    pub(crate) fn submit_user_input(&mut self, text: &str) -> bool {
         if !text.starts_with('/') {
-            return self.enqueue_or_send_text(text).await;
+            return self.enqueue_or_send_text(text);
         }
         let Some(slash) = interpret(text, &[&self.command_registry]) else {
             return false;
         };
         match slash.action {
-            SlashAction::Act(action) => self.act(action).await,
+            SlashAction::Act(action) => self.act(action),
             SlashAction::Send { text, model, mode } => {
                 self.stage(model, mode);
-                self.enqueue_or_send_text(&text).await
+                self.enqueue_or_send_text(&text)
             }
             SlashAction::Switch { model, mode } => {
                 self.stage(model, mode);
@@ -154,7 +155,7 @@ impl App {
     }
 
     /// Carries out what a command asked of the terminal; `true` to quit.
-    async fn act(&mut self, action: ImmediateAction) -> bool {
+    fn act(&mut self, action: ImmediateAction) -> bool {
         match action {
             ImmediateAction::Quit => return true,
             ImmediateAction::Abort => {
@@ -166,10 +167,10 @@ impl App {
                 self.chat.set_segments(Vec::new());
                 self.chat.tool_args.clear();
                 self.save_history_async();
-                self.rerender_chat().await;
+                self.rerender_chat();
             }
-            ImmediateAction::Compact => self.compact_conversation().await,
-            ImmediateAction::NewConversation => self.new_session().await,
+            ImmediateAction::Compact => self.compact_conversation(),
+            ImmediateAction::NewConversation => self.new_session(),
             ImmediateAction::RefreshSkills => {
                 // Re-apply MCP config diff so changed/added/removed servers
                 // are updated without disrupting unchanged connections.
@@ -188,27 +189,24 @@ impl App {
                     "Commands, skills and agents refreshed",
                 ));
             }
-            ImmediateAction::OpenSessionPicker => self.open_view("library").await,
+            ImmediateAction::OpenSessionPicker => self.open_view("library"),
             ImmediateAction::OpenAttachPicker => self.open_attach_picker(),
             ImmediateAction::OpenModelPicker => self.open_model_picker(),
-            ImmediateAction::Goal(command) => self.goal_command(command).await,
+            ImmediateAction::Goal(command) => self.goal_command(command),
             ImmediateAction::ShowGoal => self.show_goal(),
-            ImmediateAction::Report { note } => self.report(note).await,
-            ImmediateAction::Share => self.share().await,
+            ImmediateAction::Report { note } => self.report(note),
+            ImmediateAction::Share => self.share(),
             ImmediateAction::Notice { text } => self.show_notice(&text),
             ImmediateAction::SetThinkingBudget(budget) => {
                 // Process-wide and immediate - no session rebuild
                 // needed (unlike `/model`): the very next turn on
                 // any session/subagent in this process observes it.
                 sven_turn::set_thinking_budget_override(budget);
-                if let Some(ref toast_tx) = self.toast_tx {
-                    let _ = toast_tx
-                        .send(crate::ui::toast::Toast::info(match budget {
-                            Some(_) => "Thinking-loop watchdog override set".to_string(),
-                            None => "Thinking-loop watchdog override cleared".to_string(),
-                        }))
-                        .await;
-                }
+                self.ui
+                    .push_toast(crate::ui::toast::Toast::info(match budget {
+                        Some(_) => "Thinking-loop watchdog override set".to_string(),
+                        None => "Thinking-loop watchdog override cleared".to_string(),
+                    }));
             }
             ImmediateAction::Mcp { server, action } => self.mcp_action(server, action),
             ImmediateAction::McpAdd {
@@ -228,7 +226,7 @@ impl App {
                 }
                 _ => self.mcp_unavailable(),
             },
-            ImmediateAction::OpenInspector { kind } => self.open_inspector(kind).await,
+            ImmediateAction::OpenInspector { kind } => self.open_inspector(kind),
         }
         false
     }
@@ -275,7 +273,7 @@ impl App {
     }
 
     /// `/skills`, `/subagents`, `/peers`, `/context`, `/tools`, `/mcp`.
-    async fn open_inspector(&mut self, kind: crate::ui::InspectorKind) {
+    fn open_inspector(&mut self, kind: crate::ui::InspectorKind) {
         use crate::ui::{InspectorKind, InspectorOverlay};
         let ascii = self.ascii();
         let skills = self.shared_skills.get();
@@ -308,14 +306,25 @@ impl App {
                 InspectorOverlay::for_tools(&tools, ascii)
             }
             InspectorKind::Mcp => {
-                let statuses = if let Some(ref mgr) = self.mcp_manager {
-                    mgr.server_statuses().await
-                } else {
-                    vec![]
-                };
-                InspectorOverlay::for_mcp(&statuses, ascii)
+                // The manager answers off the drawing task; the inspector
+                // opens when its answer arrives (`open_mcp_inspector`).
+                match self.mcp_manager.clone() {
+                    Some(mgr) => {
+                        self.background.spawn_async(async move {
+                            Answer::McpStatuses(mgr.server_statuses().await)
+                        });
+                        return;
+                    }
+                    None => InspectorOverlay::for_mcp(&[], ascii),
+                }
             }
         };
+        self.open_with(crate::views::viewer::ViewerView::inspector(inspector));
+    }
+
+    /// The MCP inspector, opened with the servers' statuses.
+    pub(crate) fn open_mcp_inspector(&mut self, statuses: &[sven_mcp_client::ServerStatusSummary]) {
+        let inspector = crate::ui::InspectorOverlay::for_mcp(statuses, self.ascii());
         self.open_with(crate::views::viewer::ViewerView::inspector(inspector));
     }
 
@@ -343,7 +352,7 @@ impl App {
     }
 
     /// Consume staged overrides and either enqueue or send `text` to the agent.
-    pub(crate) async fn enqueue_or_send_text(&mut self, text: &str) -> bool {
+    pub(crate) fn enqueue_or_send_text(&mut self, text: &str) -> bool {
         self.chat.auto_scroll = true;
         let (staged_model, staged_mode) = self.session.consume_staged();
         let qm = QueuedMessage {
@@ -351,25 +360,37 @@ impl App {
             model_transition: staged_model.map(|c| ModelDirective::SwitchTo(Box::new(c))),
             mode_transition: staged_mode,
         };
-        if self.agent.busy || self.queue.abort_pending {
-            self.queue.messages.push_back(qm);
-            self.queue.selected = Some(self.queue.messages.len() - 1);
+        if self.nvim.bridge.is_some() && !(self.agent.busy || self.queue.abort_pending) {
+            // The buffer may have been edited in Neovim: it is read first,
+            // and the message goes on when the answer arrives.
+            self.nvim.sending.push_back(qm);
+            self.nvim_read_buffer(crate::app::nvim_worker::BufferRead::Send);
         } else {
-            self.sync_nvim_buffer_to_segments().await;
-            let history = messages_for_resubmit(self.chat.segments());
-            self.chat
-                .push_segment(ChatSegment::Message(Message::user(text)));
-            self.save_history_async();
-            self.rerender_chat().await;
-            self.scroll_to_bottom();
-            self.send_resubmit_to_agent(history, qm).await;
+            self.enqueue_or_send(qm);
         }
         false
     }
 
+    /// Queues `qm` when the agent is busy or a stop is pending, otherwise
+    /// adds it to the conversation and sends it.
+    pub(crate) fn enqueue_or_send(&mut self, qm: QueuedMessage) {
+        if self.agent.busy || self.queue.abort_pending {
+            self.queue.messages.push_back(qm);
+            self.queue.selected = Some(self.queue.messages.len() - 1);
+        } else {
+            let history = messages_for_resubmit(self.chat.segments());
+            self.chat
+                .push_segment(ChatSegment::Message(Message::user(&qm.content)));
+            self.save_history_async();
+            self.rerender_chat();
+            self.scroll_to_bottom();
+            self.send_resubmit_to_agent(history, qm);
+        }
+    }
+
     /// Handle a slash command from the Neovim buffer: a model or mode applies
     /// at once (no staging), `/quit` quits, and nothing else is carried out.
-    pub(crate) async fn submit_nvim_command(&mut self, text: &str) -> bool {
+    pub(crate) fn submit_nvim_command(&mut self, text: &str) -> bool {
         let Some(slash) = interpret(text, &[&self.command_registry]) else {
             return false;
         };
@@ -392,7 +413,7 @@ impl App {
     /// answer is a `ContextCompacted` segment holding the summary, then
     /// `TurnComplete`, which ends the busy state set here. A running turn is
     /// not interrupted: the person is told instead.
-    async fn compact_conversation(&mut self) {
+    fn compact_conversation(&mut self) {
         if self.agent.busy {
             self.agent.notice =
                 Some("warning: cannot compact now: a turn is running; /abort it or wait".into());
@@ -408,7 +429,7 @@ impl App {
         }
     }
 
-    pub(crate) async fn send_to_agent(&mut self, qm: QueuedMessage) {
+    pub(crate) fn send_to_agent(&mut self, qm: QueuedMessage) {
         let active = self.sessions.active_id.clone();
         self.model_of(&active).sent(None, &qm.content);
         if let Some(tx) = &self.agent.tx {
@@ -432,7 +453,7 @@ impl App {
                      Verify your model config (provider / base_url) and restart sven."
                             .into(),
                     ));
-                self.rerender_chat().await;
+                self.rerender_chat();
                 return;
             }
             self.agent.busy = true;
@@ -452,11 +473,7 @@ impl App {
         }
     }
 
-    pub(crate) async fn send_resubmit_to_agent(
-        &mut self,
-        messages: Vec<Message>,
-        qm: QueuedMessage,
-    ) {
+    pub(crate) fn send_resubmit_to_agent(&mut self, messages: Vec<Message>, qm: QueuedMessage) {
         if let Some(tx) = &self.agent.tx {
             let model_override = qm.model_transition.map(ModelDirective::into_model_config);
             let mode_override = qm.mode_transition;
@@ -484,7 +501,7 @@ impl App {
                      Verify your model config (provider / base_url) and restart sven."
                             .into(),
                     ));
-                self.rerender_chat().await;
+                self.rerender_chat();
                 return;
             }
             self.agent.busy = true;
@@ -503,9 +520,9 @@ impl App {
 
     /// If the agent is currently idle and there are queued messages waiting,
     /// send them as its next turn.
-    pub(crate) async fn try_dequeue_next(&mut self) {
+    pub(crate) fn try_dequeue_next(&mut self) {
         if !self.agent.busy {
-            self.deliver_queued(false).await;
+            self.deliver_queued(false);
         }
     }
 
@@ -514,18 +531,18 @@ impl App {
     /// the person stopped it, the queue is the next turn, as one message.
     /// `resubmit` sends it with the chat's history (after an abort the
     /// session's own may lack the partial answer).
-    pub(crate) async fn after_turn(&mut self, resubmit: bool) {
+    pub(crate) fn after_turn(&mut self, resubmit: bool) {
         let untaken = std::mem::take(&mut self.agent.steering);
         for message in untaken.into_iter().rev() {
             self.queue.messages.push_front(message);
         }
-        self.deliver_queued(resubmit).await;
+        self.deliver_queued(resubmit);
     }
 
     /// Sends the queue's next turn: everything waiting, as one message
     /// ([`sven_frontend::queue::QueueState::take_turn`]). Nothing while a queued
     /// message is being edited or after the person stopped the agent.
-    async fn deliver_queued(&mut self, resubmit: bool) {
+    fn deliver_queued(&mut self, resubmit: bool) {
         if self.edit.queue_index.is_some() || self.queue.abort_pending {
             return;
         }
@@ -539,18 +556,18 @@ impl App {
         self.chat
             .push_segment(ChatSegment::Message(Message::user(&next.content)));
         self.save_history_async();
-        self.rerender_chat().await;
+        self.rerender_chat();
         self.chat.auto_scroll = true;
         self.scroll_to_bottom();
         match history {
-            Some(history) => self.send_resubmit_to_agent(history, next).await,
-            None => self.send_to_agent(next).await,
+            Some(history) => self.send_resubmit_to_agent(history, next),
+            None => self.send_to_agent(next),
         }
     }
 
     /// The running turn took the steering messages sent to it: they are in
     /// the conversation from here, after what it said so far.
-    pub(crate) async fn steered(&mut self, delivered: String) {
+    pub(crate) fn steered(&mut self, delivered: String) {
         if !self.chat.streaming_buffer.is_empty() && !self.chat.streaming_is_thinking {
             let said = std::mem::take(&mut self.chat.streaming_buffer);
             self.chat
@@ -568,7 +585,7 @@ impl App {
         self.chat
             .push_segment(ChatSegment::Message(Message::user(&content)));
         self.save_history_async();
-        self.rerender_chat().await;
+        self.rerender_chat();
         self.chat.auto_scroll = true;
         self.scroll_to_bottom();
     }
@@ -594,7 +611,7 @@ impl App {
     /// of sync. No-op when the agent is idle.
     /// Stops the tool call started last, of those running (Ctrl+X): it is
     /// answered as cancelled and the turn goes on, unlike an interrupt.
-    pub(crate) async fn cancel_running_tool(&mut self) {
+    pub(crate) fn cancel_running_tool(&mut self) {
         use crate::ui::toast::Toast;
         // In a sub-agent's session the call is the sub-agent's latest still
         // running, stopped through the parent's agent, which runs it.
@@ -644,7 +661,7 @@ impl App {
         });
     }
 
-    pub(crate) async fn interrupt_agent(&mut self) {
+    pub(crate) fn interrupt_agent(&mut self) {
         if self.agent.busy {
             self.queue.abort_pending = true;
             self.send_abort_signal();
@@ -652,7 +669,7 @@ impl App {
     }
 
     /// Force-submit the queue item at `idx`.
-    pub(crate) async fn force_submit_queued_message(&mut self, idx: usize) {
+    pub(crate) fn force_submit_queued_message(&mut self, idx: usize) {
         if idx >= self.queue.messages.len() {
             return;
         }
@@ -691,10 +708,10 @@ impl App {
             self.chat
                 .push_segment(ChatSegment::Message(Message::user(&qm.content)));
             self.save_history_async();
-            self.rerender_chat().await;
+            self.rerender_chat();
             self.chat.auto_scroll = true;
             self.scroll_to_bottom();
-            self.send_resubmit_to_agent(history, qm).await;
+            self.send_resubmit_to_agent(history, qm);
         }
     }
 }
@@ -770,7 +787,7 @@ mod submit_integration_tests {
     async fn plain_message_reaches_agent() {
         let (mut app, mut rx) = App::for_testing();
         app.inject_input("hello world");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         let req = recv_resubmit_for_test(&mut rx);
         assert_eq!(resubmit_content(&req), "hello world");
@@ -783,10 +800,10 @@ mod submit_integration_tests {
         let (mut app, mut rx) = App::for_testing();
 
         app.inject_input("/model openai/gpt-4o");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         app.inject_input("hello");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         let req = recv_resubmit_for_test(&mut rx);
         assert_eq!(resubmit_content(&req), "hello");
@@ -798,10 +815,10 @@ mod submit_integration_tests {
         let (mut app, mut rx) = App::for_testing();
 
         app.inject_input("/model openai/gpt-4o");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         app.inject_input("first");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         let first = recv_resubmit_for_test(&mut rx);
         assert_eq!(resubmit_model(&first).as_deref(), Some("openai/gpt-4o"));
@@ -809,7 +826,7 @@ mod submit_integration_tests {
         app.simulate_turn_complete();
 
         app.inject_input("second");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         let second = recv_resubmit_for_test(&mut rx);
         assert!(
@@ -823,10 +840,10 @@ mod submit_integration_tests {
         let (mut app, mut rx) = App::for_testing();
 
         app.inject_input("/mode research");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         app.inject_input("hello");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         let req = recv_resubmit_for_test(&mut rx);
         assert_eq!(resubmit_mode(&req), Some(AgentMode::Research));
@@ -836,7 +853,7 @@ mod submit_integration_tests {
     async fn quit_command_returns_true() {
         let (mut app, _rx) = App::for_testing();
         app.inject_input("/quit");
-        let quit = app.dispatch_action(Action::Submit).await;
+        let quit = app.dispatch_action(Action::Submit);
         assert!(quit, "/quit must return true to terminate the event loop");
     }
 
@@ -844,7 +861,7 @@ mod submit_integration_tests {
     async fn unknown_command_sends_nothing() {
         let (mut app, mut rx) = App::for_testing();
         app.inject_input("/doesnotexist foo");
-        let quit = app.dispatch_action(Action::Submit).await;
+        let quit = app.dispatch_action(Action::Submit);
         assert!(!quit);
         assert!(
             rx.try_recv().is_err(),
@@ -857,13 +874,13 @@ mod submit_integration_tests {
         let (mut app, mut rx) = App::for_testing();
 
         app.inject_input("first");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _first = recv_resubmit_for_test(&mut rx);
 
         assert!(app.is_agent_busy(), "agent should be busy after first send");
 
         app.inject_input("second");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         assert_eq!(
             app.queued_len(),
@@ -881,14 +898,14 @@ mod submit_integration_tests {
         let (mut app, mut rx) = App::for_testing();
 
         app.inject_input("first");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _first = recv_resubmit_for_test(&mut rx);
 
         app.inject_input("/model anthropic/claude-opus-4-6");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         app.inject_input("second");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         assert_eq!(app.queued_len(), 1);
         assert_eq!(
@@ -905,14 +922,14 @@ mod submit_integration_tests {
         let seg_idx = app.inject_chat_user_message("original message");
 
         app.inject_input("/model anthropic/claude-opus-4-6");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         assert!(
             rx.try_recv().is_err(),
             "/model alone must not send a request"
         );
 
         app.start_editing_segment(seg_idx, "edited message");
-        app.dispatch_action(Action::EditMessageConfirm).await;
+        app.dispatch_action(Action::EditMessageConfirm);
 
         let req = recv_resubmit_for_test(&mut rx);
         assert_eq!(resubmit_content(&req), "edited message");
@@ -929,7 +946,7 @@ mod submit_integration_tests {
 
         let seg_idx = app.inject_chat_user_message("hello");
         app.start_editing_segment(seg_idx, "hello edited");
-        app.dispatch_action(Action::EditMessageConfirm).await;
+        app.dispatch_action(Action::EditMessageConfirm);
 
         let req = recv_resubmit_for_test(&mut rx);
         assert_eq!(resubmit_content(&req), "hello edited");
@@ -946,14 +963,14 @@ mod submit_integration_tests {
         let seg_idx = app.inject_chat_user_message("do some research");
 
         app.inject_input("/mode research");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         assert!(
             rx.try_recv().is_err(),
             "/mode alone must not send a request"
         );
 
         app.start_editing_segment(seg_idx, "do some research - edited");
-        app.dispatch_action(Action::EditMessageConfirm).await;
+        app.dispatch_action(Action::EditMessageConfirm);
 
         let req = recv_resubmit_for_test(&mut rx);
         assert_eq!(
@@ -967,7 +984,7 @@ mod submit_integration_tests {
     async fn empty_input_sends_nothing() {
         let (mut app, mut rx) = App::for_testing();
         app.inject_input("   ");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         assert!(
             rx.try_recv().is_err(),
             "empty/whitespace input must not send to agent"
@@ -979,12 +996,12 @@ mod submit_integration_tests {
         let (mut app, mut rx) = App::for_testing();
 
         app.inject_input("first");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _first = recv_resubmit_for_test(&mut rx);
         assert!(app.is_agent_busy());
 
         app.inject_input("/abort");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         assert!(
             app.is_abort_pending(),
             "abort_pending must be set after /abort"
@@ -996,17 +1013,17 @@ mod submit_integration_tests {
         let (mut app, mut rx) = App::for_testing();
 
         app.inject_input("first");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _first = recv_resubmit_for_test(&mut rx);
 
-        app.simulate_aborted("partial response").await;
+        app.simulate_aborted("partial response");
         app.inject_input("/abort");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         assert!(app.is_abort_pending());
         assert!(!app.is_agent_busy());
 
         app.inject_input("new message after abort");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         assert_eq!(
             app.queued_len(),
             1,
@@ -1023,17 +1040,17 @@ mod submit_integration_tests {
         let (mut app, mut rx) = App::for_testing();
 
         app.inject_input("first");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _first = recv_resubmit_for_test(&mut rx);
 
         app.inject_input("second");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         assert_eq!(app.queued_len(), 1, "second should be queued");
 
-        app.simulate_aborted("").await;
-        let _ = app.dispatch_action(Action::InterruptAgent).await;
+        app.simulate_aborted("");
+        let _ = app.dispatch_action(Action::InterruptAgent);
         app.inject_input("/abort");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         assert!(app.is_abort_pending());
 
         assert_eq!(
@@ -1052,14 +1069,14 @@ mod submit_integration_tests {
         let (mut app, mut rx) = App::for_testing();
 
         app.inject_input("first");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _first = recv_resubmit_for_test(&mut rx);
         assert!(app.is_agent_busy());
 
         // Text sitting in the box when the abort fires must survive - Esc
         // aborting a busy agent is not "clear the input box" in disguise.
         app.inject_input("unrelated draft");
-        app.dispatch_action(Action::InputEscape).await;
+        app.dispatch_action(Action::InputEscape);
 
         assert!(
             app.is_abort_pending(),
@@ -1078,7 +1095,7 @@ mod submit_integration_tests {
         assert!(!app.is_agent_busy());
 
         app.inject_input("some draft text");
-        app.dispatch_action(Action::InputEscape).await;
+        app.dispatch_action(Action::InputEscape);
 
         assert_eq!(
             app.input_buffer_for_test(),
@@ -1096,22 +1113,22 @@ mod submit_integration_tests {
         let (mut app, mut rx) = App::for_testing();
 
         app.inject_input("first");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _first = recv_resubmit_for_test(&mut rx);
 
         app.inject_input("queued message");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         assert_eq!(app.queued_len(), 1);
 
         app.inject_input("/abort");
-        app.dispatch_action(Action::Submit).await;
-        app.simulate_aborted("").await;
+        app.dispatch_action(Action::Submit);
+        app.simulate_aborted("");
 
         assert!(app.is_abort_pending());
         assert_eq!(app.queued_len(), 1);
 
-        app.dispatch_action(Action::FocusQueue).await;
-        app.dispatch_action(Action::ForceSubmitQueuedMessage).await;
+        app.dispatch_action(Action::FocusQueue);
+        app.dispatch_action(Action::ForceSubmitQueuedMessage);
 
         let req = recv_resubmit_for_test(&mut rx);
         assert_eq!(resubmit_content(&req), "queued message");
@@ -1139,7 +1156,7 @@ mod submit_integration_tests {
 
     async fn event(app: &mut App, event: sven_vocab::SessionEvent) {
         let active = app.sessions.active_id.clone();
-        app.handle_agent_event(active, event).await;
+        app.handle_agent_event(active, event);
     }
 
     /// Ctrl+X stops the tool call started last, of those running, and only
@@ -1148,10 +1165,10 @@ mod submit_integration_tests {
     async fn ctrl_x_stops_the_tool_call_started_last() {
         let (mut app, mut rx) = App::for_testing();
         app.inject_input("look around");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _turn = recv_resubmit_for_test(&mut rx);
 
-        app.dispatch_action(Action::CancelRunningTool).await;
+        app.dispatch_action(Action::CancelRunningTool);
         assert!(rx.try_recv().is_err(), "nothing running, nothing asked");
 
         for id in ["call_slow", "call_slower"] {
@@ -1166,7 +1183,7 @@ mod submit_integration_tests {
             .await;
             tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         }
-        app.dispatch_action(Action::CancelRunningTool).await;
+        app.dispatch_action(Action::CancelRunningTool);
         match rx.try_recv() {
             Ok(AgentRequest::CancelTool { call_id }) => assert_eq!(call_id, "call_slower"),
             other => panic!("expected CancelTool, got {other:?}"),
@@ -1181,7 +1198,7 @@ mod submit_integration_tests {
     async fn ctrl_x_in_a_sub_agents_session_stops_its_running_call() {
         let (mut app, mut rx) = App::for_testing();
         app.inject_input("delegate it");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _turn = recv_resubmit_for_test(&mut rx);
         let parent = app.sessions.active_id.clone();
         event(
@@ -1228,9 +1245,9 @@ mod submit_integration_tests {
             }
         }
         let child = app.sessions.children[&parent][0].clone();
-        app.switch_session(child).await;
+        app.switch_session(child);
 
-        app.dispatch_action(Action::CancelRunningTool).await;
+        app.dispatch_action(Action::CancelRunningTool);
         match rx.try_recv() {
             Ok(AgentRequest::CancelTool { call_id }) => assert_eq!(call_id, "child_slow"),
             other => panic!("expected CancelTool, got {other:?}"),
@@ -1244,7 +1261,7 @@ mod submit_integration_tests {
     async fn a_message_typed_after_an_error_waits_for_the_turn_to_end() {
         let (mut app, mut rx) = App::for_testing();
         app.inject_input("fix the parser");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _first = recv_resubmit_for_test(&mut rx);
 
         event(
@@ -1254,7 +1271,7 @@ mod submit_integration_tests {
         .await;
         assert!(app.is_agent_busy(), "the turn still runs");
         app.inject_input("then run the tests");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         assert_eq!(app.queued_len(), 1, "queued, not sent");
         assert!(rx.try_recv().is_err(), "nothing sent mid-turn");
 
@@ -1272,14 +1289,14 @@ mod submit_integration_tests {
     async fn send_now_steers_the_running_turn_and_is_never_lost() {
         let (mut app, mut rx) = App::for_testing();
         app.inject_input("fix the parser");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _first = recv_resubmit_for_test(&mut rx);
         assert!(app.is_agent_busy());
 
         app.inject_input("use the new lexer");
-        app.dispatch_action(Action::Submit).await;
-        app.dispatch_action(Action::FocusQueue).await;
-        app.dispatch_action(Action::ForceSubmitQueuedMessage).await;
+        app.dispatch_action(Action::Submit);
+        app.dispatch_action(Action::FocusQueue);
+        app.dispatch_action(Action::ForceSubmitQueuedMessage);
         match rx.try_recv() {
             Ok(AgentRequest::Steer { content }) => assert_eq!(content, "use the new lexer"),
             other => panic!("expected Steer, got {other:?}"),
@@ -1305,12 +1322,12 @@ mod submit_integration_tests {
 
         // One the turn ends without is sent next.
         app.inject_input("now the docs");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _second = rx.try_recv();
         app.inject_input("and the changelog");
-        app.dispatch_action(Action::Submit).await;
-        app.dispatch_action(Action::FocusQueue).await;
-        app.dispatch_action(Action::ForceSubmitQueuedMessage).await;
+        app.dispatch_action(Action::Submit);
+        app.dispatch_action(Action::FocusQueue);
+        app.dispatch_action(Action::ForceSubmitQueuedMessage);
         assert!(matches!(rx.try_recv(), Ok(AgentRequest::Steer { .. })));
         event(&mut app, sven_vocab::SessionEvent::TurnComplete).await;
         match rx.try_recv() {
@@ -1324,11 +1341,11 @@ mod submit_integration_tests {
     async fn the_queue_is_sent_together_when_the_turn_ends() {
         let (mut app, mut rx) = App::for_testing();
         app.inject_input("fix the parser");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
         let _first = recv_resubmit_for_test(&mut rx);
         for text in ["keep the tests", "then commit"] {
             app.inject_input(text);
-            app.dispatch_action(Action::Submit).await;
+            app.dispatch_action(Action::Submit);
         }
         assert_eq!(app.queued_len(), 2);
         event(&mut app, sven_vocab::SessionEvent::TurnComplete).await;
@@ -1350,7 +1367,7 @@ mod submit_integration_tests {
         assert!(app.view_named("library").is_none());
 
         app.inject_input("/resume");
-        app.dispatch_action(Action::Submit).await;
+        app.dispatch_action(Action::Submit);
 
         assert_eq!(
             app.focused_view_name(),
@@ -1366,12 +1383,12 @@ mod submit_integration_tests {
             unified_entry("session-a"),
             unified_entry("session-b"),
         ]));
-        app.dispatch_action(Action::SessionPickerNext).await;
+        app.dispatch_action(Action::SessionPickerNext);
         assert!(
             app.view_named("library").is_some(),
             "moving keeps the library open"
         );
-        app.dispatch_action(Action::SessionPickerClose).await;
+        app.dispatch_action(Action::SessionPickerClose);
         assert!(app.view_named("library").is_none());
     }
 
@@ -1385,7 +1402,7 @@ mod submit_integration_tests {
             ));
         let session = app.sessions.active_id.clone();
         let mut effects = Vec::new();
-        if app.submit_user_input(line).await {
+        if app.submit_user_input(line) {
             effects.push("quit".to_string());
         }
         while let Ok(request) = rx.try_recv() {
@@ -1465,7 +1482,7 @@ mod submit_integration_tests {
             "/goal x",
         ] {
             let (mut app, mut rx) = App::for_testing();
-            let quit = app.submit_nvim_command(line).await;
+            let quit = app.submit_nvim_command(line);
             applied.push(format!(
                 "{line} => quit {quit} model {} mode {} sent {}",
                 app.session.model_display,
@@ -1520,7 +1537,10 @@ mod submit_integration_tests {
             "/think-limit",
             r#"pager "Thinking-loop watchdog: no live override"; chat ["earlier"]"#,
         ),
-        ("/think-limit off", r#"chat ["earlier"]"#),
+        (
+            "/think-limit off",
+            r#"toast "Thinking-loop watchdog override cleared"; chat ["earlier"]"#,
+        ),
         ("/mcp", r#"inspector; chat ["earlier"]"#),
         (
             "/mcp auth docs",

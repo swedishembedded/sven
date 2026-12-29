@@ -19,7 +19,7 @@ impl App {
     /// work view opens beside the chat, one time, unless the person turned
     /// it off, closed it before, or the tab shows one (TRM-2, D-04). Focus
     /// stays where it was.
-    async fn open_work_for_loop(&mut self, session_id: &sven_session_store::SessionId) {
+    fn open_work_for_loop(&mut self, session_id: &sven_session_store::SessionId) {
         if self.tui_config.loops.open == sven_frontend::LoopsOpen::Never
             || !self.loop_view_opened.insert(session_id.clone())
             || self.tab.find("work").is_some()
@@ -27,7 +27,7 @@ impl App {
             return;
         }
         let chat = self.chat_pane();
-        self.open_view("work").await;
+        self.open_view("work");
         if let Some(chat) = chat {
             self.tab.set_focus(chat);
         }
@@ -35,7 +35,7 @@ impl App {
 
     // ── Agent event handler ───────────────────────────────────────────────────
 
-    pub(crate) async fn handle_agent_event(
+    pub(crate) fn handle_agent_event(
         &mut self,
         session_id: sven_session_store::SessionId,
         event: AgentEvent,
@@ -48,7 +48,7 @@ impl App {
                 event,
                 AgentEvent::LoopFact(sven_vocab::loop_plan::LoopFact::Revision { .. })
             ) {
-                self.open_work_for_loop(&session_id).await;
+                self.open_work_for_loop(&session_id);
             }
         }
         // Route events for background sessions to their stored state.
@@ -81,9 +81,9 @@ impl App {
                             self.agent.spinner_frame = 0;
                             self.agent.streaming_tokens = 0;
                         }
-                        self.rerender_chat().await;
+                        self.rerender_chat();
                         self.scroll_to_bottom();
-                        self.nvim_scroll_to_bottom().await;
+                        self.nvim_scroll_to_bottom();
                     }
                 }
                 // SubagentEvents don't affect the parent session entry's busy state,
@@ -151,7 +151,7 @@ impl App {
                 self.chat
                     .push_segment(ChatSegment::Message(Message::user(&text)));
                 self.agent.busy = true;
-                self.rerender_chat().await;
+                self.rerender_chat();
                 self.scroll_to_bottom();
             }
             AgentEvent::TextDelta(delta) => {
@@ -179,15 +179,10 @@ impl App {
                 self.chat.streaming_buffer.clear();
                 self.chat.streaming_is_thinking = false;
                 self.save_history_async();
-                self.rerender_chat().await;
+                self.rerender_chat();
                 self.scroll_to_bottom();
-                self.nvim_scroll_to_bottom().await;
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    if let Err(e) = bridge.set_modifiable(true).await {
-                        tracing::error!("Failed to set buffer modifiable: {}", e);
-                    }
-                }
+                self.nvim_scroll_to_bottom();
+                self.nvim_do(crate::app::nvim_worker::NvimOp::Modifiable(true));
             }
             AgentEvent::ToolCallStarted(tc) => {
                 self.agent.model_waiting = None;
@@ -210,9 +205,9 @@ impl App {
                     sampled: None,
                 }));
                 self.save_history_async();
-                self.rerender_chat().await;
+                self.rerender_chat();
                 self.scroll_to_bottom();
-                self.nvim_scroll_to_bottom().await;
+                self.nvim_scroll_to_bottom();
             }
             // The chat shows the tool's own output; the saved session keeps
             // what the model was shown of it.
@@ -243,9 +238,9 @@ impl App {
                 // Signal the run-loop to check and restore terminal state.
                 self.needs_terminal_recover = true;
                 self.save_history_async();
-                self.rerender_chat().await;
+                self.rerender_chat();
                 self.scroll_to_bottom();
-                self.nvim_scroll_to_bottom().await;
+                self.nvim_scroll_to_bottom();
             }
             AgentEvent::ContextCompacted {
                 tokens_before,
@@ -262,7 +257,7 @@ impl App {
                     summary,
                 });
                 self.save_history_async();
-                self.rerender_chat().await;
+                self.rerender_chat();
             }
             AgentEvent::TokenUsage {
                 input,
@@ -371,25 +366,20 @@ impl App {
                 self.agent.streaming_tokens = 0;
                 self.agent.spinner_frame = 0;
                 self.agent.tool_start_times.clear();
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    if let Err(e) = bridge.set_modifiable(true).await {
-                        tracing::error!("Failed to set buffer modifiable: {}", e);
-                    }
-                }
+                self.nvim_do(crate::app::nvim_worker::NvimOp::Modifiable(true));
                 self.save_history_async();
                 // Final render: ensures any streaming content that arrived just
                 // before TurnComplete (and was only buffered, not yet rendered by
                 // anim_tick) is visible. anim_tick stops when busy becomes false so
                 // this is the last chance to commit the display.
-                self.rerender_chat().await;
+                self.rerender_chat();
                 self.scroll_to_bottom();
-                self.nvim_scroll_to_bottom().await;
+                self.nvim_scroll_to_bottom();
                 // Move this chat to top of list when the model finishes a response (not on click).
                 self.sessions.promote_to_top(&session_id);
-                self.after_turn(false).await;
+                self.after_turn(false);
             }
-            AgentEvent::Steered { text } => self.steered(text).await,
+            AgentEvent::Steered { text } => self.steered(text),
             AgentEvent::Aborted { partial_text } => {
                 self.chat.streaming_buffer.clear();
                 self.chat.streaming_is_thinking = false;
@@ -409,16 +399,13 @@ impl App {
                 self.agent.streaming_tokens = 0;
                 self.agent.spinner_frame = 0;
                 self.agent.tool_start_times.clear();
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    let _ = bridge.set_modifiable(true).await;
-                }
+                self.nvim_do(crate::app::nvim_worker::NvimOp::Modifiable(true));
                 self.save_history_async();
-                self.rerender_chat().await;
+                self.rerender_chat();
                 self.scroll_to_bottom();
                 // After a plain stop (`abort_pending`) the queue is held until
                 // the person sends; a forced message goes on at once.
-                self.after_turn(true).await;
+                self.after_turn(true);
             }
             AgentEvent::ToolProgress { call_id, message } => {
                 // Messages prefixed "[stream_buf:<handle>]\n" carry live sub-agent
@@ -443,7 +430,7 @@ impl App {
                     // Regular progress message - just update the spinner label.
                     self.agent.current_tool = Some(message);
                 }
-                self.rerender_chat().await;
+                self.rerender_chat();
             }
             // An error is told, never taken for the turn's end: a turn
             // retries a failed request, or goes on past a refused step, and
@@ -452,17 +439,12 @@ impl App {
             AgentEvent::Error(msg) => {
                 self.chat.push_segment(ChatSegment::Error(msg.clone()));
                 self.save_history_async();
-                self.rerender_chat().await;
+                self.rerender_chat();
             }
             AgentEvent::TodoUpdate(todos) => {
                 self.chat.push_segment(ChatSegment::TodoUpdate(todos));
-                self.rerender_chat().await;
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let mut bridge = nvim_bridge.lock().await;
-                    if let Err(e) = bridge.refresh_todo_display().await {
-                        tracing::warn!("Failed to refresh todo display: {}", e);
-                    }
-                }
+                self.rerender_chat();
+                self.nvim_do(crate::app::nvim_worker::NvimOp::RefreshTodo);
             }
             AgentEvent::ThinkingDelta(delta) => {
                 self.agent.model_waiting = None;
@@ -480,9 +462,9 @@ impl App {
                 self.chat.push_segment(ChatSegment::Thinking { content });
                 // Default expand level is 0 (summary) - no explicit insert needed.
                 self.save_history_async();
-                self.rerender_chat().await;
+                self.rerender_chat();
                 self.scroll_to_bottom();
-                self.nvim_scroll_to_bottom().await;
+                self.nvim_scroll_to_bottom();
             }
             AgentEvent::ModeChanged(mode) => {
                 self.session.mode = mode;
@@ -508,7 +490,7 @@ impl App {
                     inner: vec![],
                 });
                 self.save_history_async();
-                self.rerender_chat().await;
+                self.rerender_chat();
                 self.scroll_to_bottom();
             }
             AgentEvent::SubagentStarted {

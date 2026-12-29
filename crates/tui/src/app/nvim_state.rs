@@ -21,6 +21,12 @@ pub(crate) struct NvimState {
     /// Neovim's screen as of its last flush: what a frame draws, read
     /// without the bridge's lock (SL-SPEC-012 RSP-4).
     pub screen: Option<tokio::sync::watch::Receiver<sven_tui_nvim::handler::Screen>>,
+    /// The worker that carries out what Neovim is asked to do (RSP-3).
+    pub ops: Option<tokio::sync::mpsc::Sender<crate::app::nvim_worker::NvimOp>>,
+    /// Ops the worker's queue had no room for yet.
+    pub outbox: crate::app::outbox::Outbox<crate::app::nvim_worker::NvimOp>,
+    /// Messages whose text waits for the buffer to be read (`BufferRead::Send`).
+    pub sending: std::collections::VecDeque<crate::app::QueuedMessage>,
     /// True when Neovim is disabled (`--no-nvim`).
     pub disabled: bool,
 }
@@ -33,6 +39,9 @@ impl NvimState {
             submit_notify: None,
             quit_notify: None,
             screen: None,
+            ops: None,
+            outbox: Default::default(),
+            sending: Default::default(),
             disabled,
         }
     }

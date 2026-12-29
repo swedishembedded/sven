@@ -99,7 +99,7 @@ fn moved(area: &TextArea, at: At, action: &Action, inclusive: bool) -> At {
 impl App {
     /// Carries out a key of a selection by keys in pane `id`; false when
     /// `action` is not one.
-    pub(crate) async fn select_key(&mut self, id: PaneId, action: &Action) -> bool {
+    pub(crate) fn select_key(&mut self, id: PaneId, action: &Action) -> bool {
         let starts = matches!(action, Action::SelectChars | Action::SelectLines);
         let moves = matches!(
             action,

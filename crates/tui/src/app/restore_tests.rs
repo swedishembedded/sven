@@ -56,12 +56,12 @@ fn toasted(app: &App, words: &str) -> bool {
 async fn the_windows_come_back_as_they_were_left() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _rx) = App::for_testing();
-    app.apply_layout("review").await;
+    app.apply_layout("review");
     let changes = app.tab.find("changes").unwrap();
     app.tab.set_focus(changes);
-    app.dispatch_action(Action::PinPane).await;
-    app.dispatch_action(Action::NewTab).await;
-    app.dispatch_action(Action::GoToTab(1)).await;
+    app.dispatch_action(Action::PinPane);
+    app.dispatch_action(Action::NewTab);
+    app.dispatch_action(Action::GoToTab(1));
     let left = app.window_state();
     let store = store(dir.path());
     store.write(&left).unwrap();
@@ -98,7 +98,7 @@ async fn the_command_line_then_the_configuration_then_the_state() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
     let (mut left, _rx) = App::for_testing();
-    left.apply_layout("oversee").await;
+    left.apply_layout("oversee");
     store.write(&left.window_state()).unwrap();
 
     let (mut app, _rx) = App::for_testing();
@@ -127,8 +127,8 @@ async fn the_asked_conversation_has_focus_and_what_is_not_restored_is_said() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
     let (mut left, _rx) = App::for_testing();
-    left.dispatch_action(Action::OpenWork).await;
-    left.dispatch_action(Action::PaneToNewTab).await;
+    left.dispatch_action(Action::OpenWork);
+    left.dispatch_action(Action::PaneToNewTab);
     let mut state = left.window_state();
     state.tabs.remove(0);
     state.shown = 0;
@@ -170,7 +170,7 @@ async fn exit_writes_the_state_and_no_named_layout() {
     );
     app.start_windows(start(store.clone(), Ok(None), None))
         .await;
-    app.apply_layout("mine").await;
+    app.apply_layout("mine");
     app.save_windows_on_exit().await;
     assert_eq!(store.read().unwrap(), Some(app.window_state()));
     let mut files: Vec<String> = std::fs::read_dir(store.dir())

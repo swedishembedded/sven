@@ -154,7 +154,7 @@ impl App {
             if let Some(restore) = self.restore_goal_request() {
                 let _ = submit_tx.send(restore).await;
             }
-            self.rerender_chat().await;
+            self.rerender_chat();
             if let Ok(size) = terminal.size() {
                 let layout = self.layout_for(Rect::new(0, 0, size.width, size.height));
                 self.layout.chat_height = layout.chat_inner_height().max(1);
@@ -182,7 +182,12 @@ impl App {
                     self.nvim.submit_notify = Some(bridge.submit_notify.clone());
                     self.nvim.quit_notify = Some(bridge.quit_notify.clone());
                     self.nvim.screen = Some(bridge.screen());
-                    self.nvim.bridge = Some(Arc::new(tokio::sync::Mutex::new(bridge)));
+                    let bridge = Arc::new(tokio::sync::Mutex::new(bridge));
+                    self.nvim.ops = Some(crate::app::nvim_worker::spawn_worker(
+                        bridge.clone(),
+                        self.background.answers_tx(),
+                    ));
+                    self.nvim.bridge = Some(bridge);
                 }
                 Err(e) => {
                     tracing::error!("Failed to spawn Neovim: {}. Chat view will be degraded.", e);
@@ -190,7 +195,7 @@ impl App {
             }
 
             if self.nvim.bridge.is_some() && !self.chat.segments().is_empty() {
-                self.rerender_chat().await;
+                self.rerender_chat();
                 self.scroll_to_bottom();
             }
         }
@@ -198,8 +203,8 @@ impl App {
         if let Some(qm) = self.queue.messages.pop_front() {
             self.chat
                 .push_segment(ChatSegment::Message(Message::user(&qm.content)));
-            self.rerender_chat().await;
-            self.send_to_agent(qm).await;
+            self.rerender_chat();
+            self.send_to_agent(qm);
         }
 
         let mut crossterm_events = EventStream::new();
@@ -213,7 +218,7 @@ impl App {
             self.start_window_writer();
         }
         if let Some(name) = self.open_on_start.take() {
-            self.open_view(name).await;
+            self.open_view(name);
         }
 
         // Animation tick: fires every 80 ms while the agent is busy, giving
@@ -306,22 +311,27 @@ impl App {
             let submit_notify_clone = self.nvim.submit_notify.clone();
             let quit_notify_clone = self.nvim.quit_notify.clone();
             let outbox_ready = self.agent.outbox.ready();
+            let nvim_ready = self.nvim.outbox.ready();
             let woke = tokio::select! {
                 // A key first, before any waiting message (RSP-6).
                 biased;
                 Some(Ok(term_event)) = crossterm_events.next() => {
-                    if self.handle_term_event(term_event).await { break; }
+                    if self.handle_term_event(term_event) { break; }
                     Woke::Terminal
                 }
                 Some((session_id, agent_event)) = self.recv_agent_event() => {
-                    if self.take_agent_batch(session_id, agent_event).await { break; }
+                    if self.take_agent_batch(session_id, agent_event) { break; }
                     Woke::Message
                 }
                 Some(answer) = answers.recv() => {
-                    self.receive_background(answer).await;
+                    self.receive_background(answer);
                     Woke::Message
                 }
                 // Room in the agent's channel for requests that waited for it.
+                () = nvim_ready => {
+                    self.nvim.outbox.flush();
+                    Woke::Message
+                }
                 () = outbox_ready => {
                     self.agent.outbox.flush();
                     Woke::Message
@@ -378,16 +388,16 @@ impl App {
                     // Listening alone animates the level meter; it must not
                     // re-render the chat or pull it to the bottom.
                     if self.agent.busy || self.sessions.any_background_busy() {
-                        self.rerender_chat().await;
+                        self.rerender_chat();
                         self.scroll_to_bottom();
-                        self.nvim_scroll_to_bottom().await;
+                        self.nvim_scroll_to_bottom();
                     }
                     Woke::Tick
                 }
                 // Neovim finished drawing: its screen is new.
                 _ = Self::nvim_notify_future(flush_notify_clone.as_deref()) => Woke::Terminal,
                 _ = Self::nvim_notify_future(submit_notify_clone.as_deref()) => {
-                    let _ = self.dispatch(Action::SubmitBufferToAgent).await;
+                    let _ = self.dispatch(Action::SubmitBufferToAgent);
                     Woke::Terminal
                 }
                 _ = Self::nvim_notify_future(quit_notify_clone.as_deref()) => {
@@ -445,19 +455,19 @@ impl App {
     /// Takes `first` and every agent event already waiting, up to
     /// [`BATCH`], before the next frame (RSP-7): many events, one frame.
     /// Whether to quit.
-    pub(crate) async fn take_agent_batch(
+    pub(crate) fn take_agent_batch(
         &mut self,
         session_id: sven_session_store::SessionId,
         first: AgentEvent,
     ) -> bool {
-        if self.handle_agent_event(session_id, first).await {
+        if self.handle_agent_event(session_id, first) {
             return true;
         }
         for _ in 1..BATCH {
             let Ok((session_id, event)) = self.sessions.multi_event_rx.try_recv() else {
                 break;
             };
-            if self.handle_agent_event(session_id, event).await {
+            if self.handle_agent_event(session_id, event) {
                 return true;
             }
         }
@@ -590,11 +600,11 @@ mod tests {
                 .expect("the channel holds 512");
         }
         let (session_id, first) = app.recv_agent_event().await.expect("an event");
-        assert!(!app.take_agent_batch(session_id, first).await);
+        assert!(!app.take_agent_batch(session_id, first));
         let expected: String = (0..BATCH).map(|i| format!("{i},")).collect();
         assert_eq!(app.chat.streaming_buffer, expected, "one batch, in order");
         let (session_id, first) = app.recv_agent_event().await.expect("the rest waits");
-        assert!(!app.take_agent_batch(session_id, first).await);
+        assert!(!app.take_agent_batch(session_id, first));
         let all: String = (0..300).map(|i| format!("{i},")).collect();
         assert_eq!(app.chat.streaming_buffer, all, "no delta is lost");
         assert!(

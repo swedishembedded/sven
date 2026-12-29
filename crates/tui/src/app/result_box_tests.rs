@@ -28,7 +28,7 @@ fn output(n: usize) -> String {
 
 async fn event(app: &mut App, event: AgentEvent) {
     let sid = app.sessions.active_id.clone();
-    app.handle_agent_event(sid, event).await;
+    app.handle_agent_event(sid, event);
 }
 
 async fn started(app: &mut App) {
@@ -88,8 +88,7 @@ pub(super) fn rows(app: &mut App) -> Vec<String> {
 }
 
 async fn key(app: &mut App, code: KeyCode) {
-    app.handle_term_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)))
-        .await;
+    app.handle_term_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
 }
 
 /// TBX-1, TBX-5: a box of 12 rows, its count in its top rule, a scrollbar
@@ -158,16 +157,14 @@ async fn the_wheel_scrolls_the_box_then_the_transcript() {
             modifiers: KeyModifiers::NONE,
         })
     };
-    app.handle_term_event(wheel(MouseEventKind::ScrollDown))
-        .await;
+    app.handle_term_event(wheel(MouseEventKind::ScrollDown));
     assert_eq!(app.chat.result_offset("c1"), 3, "three lines a notch");
     for _ in 0..10 {
-        app.handle_term_event(wheel(MouseEventKind::ScrollDown))
-            .await;
+        app.handle_term_event(wheel(MouseEventKind::ScrollDown));
     }
     assert_eq!(app.chat.result_offset("c1"), 18, "held at its end");
     let transcript = app.chat.scroll_offset;
-    app.handle_term_event(wheel(MouseEventKind::ScrollUp)).await;
+    app.handle_term_event(wheel(MouseEventKind::ScrollUp));
     assert_eq!(app.chat.result_offset("c1"), 15);
     assert_eq!(app.chat.scroll_offset, transcript, "the box took it");
 }

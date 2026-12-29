@@ -167,10 +167,8 @@ mod tests {
     async fn a_gate_that_waits_shows_in_the_status_line_and_the_attention_bar() {
         let (mut app, _rx) = App::for_testing();
         let id = app.sessions.active_id.clone();
-        app.handle_agent_event(id.clone(), AgentEvent::TextDelta("hello".into()))
-            .await;
-        app.handle_agent_event(id.clone(), AgentEvent::TurnComplete)
-            .await;
+        app.handle_agent_event(id.clone(), AgentEvent::TextDelta("hello".into()));
+        app.handle_agent_event(id.clone(), AgentEvent::TurnComplete);
         assert_eq!(app.status_summary(), None, "plain chat says nothing more");
         assert_eq!(app.attention_line(), None);
 
@@ -181,8 +179,7 @@ mod tests {
                 bundle_digest: None,
                 input_digest: "i".into(),
             }),
-        )
-        .await;
+        );
         app.handle_agent_event(
             id.clone(),
             harness(HarnessEvent::PersonAsked {
@@ -193,8 +190,7 @@ mod tests {
                 role: None,
                 subject: None,
             }),
-        )
-        .await;
+        );
         assert_eq!(
             app.status_summary().as_deref(),
             Some("Waiting for your review: approve-plan")

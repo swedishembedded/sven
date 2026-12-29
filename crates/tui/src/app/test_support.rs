@@ -63,8 +63,8 @@ impl App {
         &self.input.buffer
     }
 
-    pub async fn dispatch_action(&mut self, action: Action) -> bool {
-        self.dispatch(action).await
+    pub fn dispatch_action(&mut self, action: Action) -> bool {
+        self.dispatch(action)
     }
 
     /// The first line of the view in focus, as its probe reads it.
@@ -104,9 +104,9 @@ impl App {
     /// waits for the outcomes, never for a time (no flaky tests).
     /// Handles every agent event its sessions sent so far, as the event
     /// loop of `run` does.
-    pub async fn drain_agent_events_for_test(&mut self) {
+    pub fn drain_agent_events_for_test(&mut self) {
         while let Ok((id, event)) = self.sessions.multi_event_rx.try_recv() {
-            self.handle_agent_event(id, event).await;
+            self.handle_agent_event(id, event);
         }
     }
 
@@ -121,7 +121,7 @@ impl App {
                 .recv()
                 .await
                 .expect("the background sender lives in the app");
-            self.receive_background(answer).await;
+            self.receive_background(answer);
         }
     }
 
@@ -162,7 +162,7 @@ impl App {
         self.queue.abort_pending
     }
 
-    pub async fn simulate_aborted(&mut self, partial_text: &str) {
+    pub fn simulate_aborted(&mut self, partial_text: &str) {
         use crate::chat::segment::ChatSegment;
         use sven_model::Message;
 

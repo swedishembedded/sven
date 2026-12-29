@@ -83,8 +83,7 @@ impl AttachService for StandIn {
 }
 
 async fn key(app: &mut App, code: KeyCode) {
-    app.handle_term_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)))
-        .await;
+    app.handle_term_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
 }
 
 async fn write(app: &mut App, text: &str) {
@@ -97,8 +96,7 @@ async fn open_picker(app: &mut App) {
     app.handle_term_event(Event::Key(KeyEvent::new(
         KeyCode::Char('o'),
         KeyModifiers::CONTROL,
-    )))
-    .await;
+    )));
     app.settle_background().await;
 }
 

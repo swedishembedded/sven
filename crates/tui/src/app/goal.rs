@@ -24,7 +24,7 @@ impl App {
     /// (`TurnComplete`): at once for a command that starts no work, at the
     /// goal's end for one that does. While busy it only changes what
     /// follows, and ends nothing.
-    pub(crate) async fn goal_command(&mut self, command: GoalCommand) {
+    pub(crate) fn goal_command(&mut self, command: GoalCommand) {
         let Some(tx) = self.agent.tx.clone() else {
             return;
         };
@@ -35,7 +35,7 @@ impl App {
                         "/goal {objective}"
                     ))));
                 self.save_history_async();
-                self.rerender_chat().await;
+                self.rerender_chat();
                 self.scroll_to_bottom();
             }
         }
@@ -55,7 +55,7 @@ impl App {
 
     /// `/report [note]`: the active session keeps the person's report for
     /// diagnosis.
-    pub(crate) async fn report(&mut self, note: String) {
+    pub(crate) fn report(&mut self, note: String) {
         let Some(tx) = self.agent.tx.clone() else {
             return;
         };
@@ -75,7 +75,7 @@ impl App {
     /// `/share`: the active session is shared with the server the person is
     /// signed in to, from its first entry (SL-SPEC-004 TUI-33). The upload
     /// runs apart; a toast says how it ended.
-    pub(crate) async fn share(&mut self) {
+    pub(crate) fn share(&mut self) {
         let Some(tx) = self.agent.tx.clone() else {
             return;
         };

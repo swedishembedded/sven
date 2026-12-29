@@ -25,8 +25,7 @@ async fn mouse(app: &mut App, kind: MouseEventKind, column: u16, row: u16) {
         column,
         row,
         modifiers: KeyModifiers::NONE,
-    }))
-    .await;
+    }));
 }
 
 /// An app showing a document of `lines` in the viewer, beside the chat,
@@ -377,8 +376,7 @@ async fn a_double_click_selects_a_word_a_triple_click_the_line_and_esc_clears() 
     tokio::time::advance(std::time::Duration::from_millis(100)).await;
     press(&mut app, x, y).await;
     assert!(app.ui.selection.is_some(), "the word stays selected");
-    app.handle_term_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
-        .await;
+    app.handle_term_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
     assert!(app.ui.selection.is_none(), "Esc clears it");
 }
 
@@ -407,7 +405,7 @@ async fn a_selection_stays_on_its_words_and_goes_with_them() {
         "a scroll keeps it on its words"
     );
 
-    app.view_action(crate::keys::Action::ModalDown).await;
+    app.view_action(crate::keys::Action::ModalDown);
     app.screen_buffer(160, 45);
     assert_eq!(app.ui.selection, None, "another file's diff clears it");
 }
@@ -446,13 +444,13 @@ async fn keys_select_the_same_text_as_the_mouse_in_the_vim_profile() {
 
     let press = |c: char| Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     for c in ['v', 'j', 'l', 'l', 'l', 'y'] {
-        app.handle_term_event(press(c)).await;
+        app.handle_term_event(press(c));
     }
     assert_eq!(app.clipboard_log.last(), Some(&by_mouse), "the same text");
     assert!(app.ui.selection.is_none_or(|s| !s.by_keys), "y ends it");
 
     for c in ['V', 'j', 'y'] {
-        app.handle_term_event(press(c)).await;
+        app.handle_term_event(press(c));
     }
     assert_eq!(
         app.clipboard_log.last(),
@@ -462,9 +460,8 @@ async fn keys_select_the_same_text_as_the_mouse_in_the_vim_profile() {
         )),
         "whole lines"
     );
-    app.handle_term_event(press('v')).await;
-    app.handle_term_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
-        .await;
+    app.handle_term_event(press('v'));
+    app.handle_term_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
     assert!(app.ui.selection.is_none(), "Esc ends it");
 }
 
@@ -501,14 +498,13 @@ async fn shift_and_the_arrows_select_the_same_text_in_the_cua_profile() {
     app.ui.selection = None;
 
     let shift = |code| Event::Key(KeyEvent::new(code, KeyModifiers::SHIFT));
-    app.handle_term_event(shift(KeyCode::Down)).await;
+    app.handle_term_event(shift(KeyCode::Down));
     for _ in 0..3 {
-        app.handle_term_event(shift(KeyCode::Right)).await;
+        app.handle_term_event(shift(KeyCode::Right));
     }
     app.handle_term_event(Event::Key(KeyEvent::new(
         KeyCode::Char('C'),
         KeyModifiers::CONTROL | KeyModifiers::SHIFT,
-    )))
-    .await;
+    )));
     assert_eq!(app.clipboard_log.last(), Some(&by_mouse), "the same text");
 }

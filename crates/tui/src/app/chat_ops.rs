@@ -5,38 +5,26 @@
 //! segments and selections to the clipboard.
 
 use sven_model::MessageContent;
-use tracing::debug;
 
 use crate::{
     app::{session_subagents, App},
-    chat::{
-        markdown::{format_conversation, parse_markdown_to_messages},
-        segment::ChatSegment,
-    },
+    chat::{markdown::format_conversation, segment::ChatSegment},
 };
 
 impl App {
-    /// Re-render the chat pane: update the Neovim buffer (if active) and
-    /// rebuild the ratatui display lines.
-    pub(crate) async fn rerender_chat(&mut self) {
-        if let Some(nvim_bridge) = &self.nvim.bridge {
+    /// Re-render the chat pane: ask Neovim (if active) to update its buffer
+    /// and rebuild the ratatui display lines.
+    pub(crate) fn rerender_chat(&mut self) {
+        if self.nvim.bridge.is_some() {
             let content = format_conversation(
                 self.chat.segments(),
                 &self.chat.streaming_buffer,
                 &self.chat.tool_args,
             );
-            let mut bridge = nvim_bridge.lock().await;
-            if let Err(e) = bridge.set_modifiable(true).await {
-                tracing::error!("Failed to set buffer modifiable for update: {}", e);
-            }
-            if let Err(e) = bridge.set_buffer_content(&content).await {
-                tracing::error!("Failed to update Neovim buffer: {}", e);
-            }
-            if self.agent.busy {
-                if let Err(e) = bridge.set_modifiable(false).await {
-                    tracing::error!("Failed to set buffer non-modifiable: {}", e);
-                }
-            }
+            self.nvim_do(crate::app::nvim_worker::NvimOp::SetBuffer {
+                content,
+                locked: self.agent.busy,
+            });
         }
         self.build_display_from_segments();
         self.ui.search.update_matches(&self.chat.lines);
@@ -182,44 +170,8 @@ impl App {
 
     // ── Neovim sync ───────────────────────────────────────────────────────────
 
-    pub(crate) async fn sync_nvim_buffer_to_segments(&mut self) {
-        let content = if let Some(nvim_bridge) = &self.nvim.bridge {
-            let bridge = nvim_bridge.lock().await;
-            bridge.get_buffer_content().await.ok()
-        } else {
-            return;
-        };
-        if let Some(content) = content {
-            match parse_markdown_to_messages(&content) {
-                Ok(messages) if !messages.is_empty() => {
-                    self.chat
-                        .set_segments(messages.iter().cloned().map(ChatSegment::Message).collect());
-                    self.chat.tool_args.clear();
-                    for m in &messages {
-                        if let MessageContent::ToolCall {
-                            tool_call_id,
-                            function,
-                        } = &m.content
-                        {
-                            self.chat
-                                .tool_args
-                                .insert(tool_call_id.clone(), function.name.clone());
-                        }
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    debug!("sync_nvim_buffer_to_segments: parse error - keeping existing: {e}");
-                }
-            }
-        }
-    }
-
-    pub(crate) async fn nvim_scroll_to_bottom(&self) {
-        if let Some(nvim_bridge) = &self.nvim.bridge {
-            let mut bridge = nvim_bridge.lock().await;
-            let _ = bridge.send_input("G").await;
-        }
+    pub(crate) fn nvim_scroll_to_bottom(&mut self) {
+        self.nvim_do(crate::app::nvim_worker::NvimOp::Input("G".into()));
     }
 
     // ── Clipboard copy ────────────────────────────────────────────────────────

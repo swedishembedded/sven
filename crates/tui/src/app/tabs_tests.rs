@@ -20,8 +20,7 @@ use crate::app::App;
 use crate::keys::Action;
 
 async fn key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
-    app.handle_term_event(Event::Key(KeyEvent::new(code, mods)))
-        .await;
+    app.handle_term_event(Event::Key(KeyEvent::new(code, mods)));
 }
 
 /// Presses `C-w` and then `keys`, each a plain character.
@@ -48,7 +47,7 @@ fn row(screen: &str, index: usize) -> &str {
 #[tokio::test]
 async fn a_second_tab_brings_the_tab_line_and_keys_show_each_tab() {
     let (mut app, _rx) = App::for_testing();
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     let screen = app.screen_text(120, 30);
     assert!(!row(&screen, 1).contains("[1"), "no tab line:\n{screen}");
 
@@ -87,7 +86,7 @@ async fn a_second_tab_brings_the_tab_line_and_keys_show_each_tab() {
 #[tokio::test]
 async fn a_pane_moves_to_a_tab_of_its_own() {
     let (mut app, _rx) = App::for_testing();
-    app.dispatch_action(Action::OpenChanges).await;
+    app.dispatch_action(Action::OpenChanges);
     assert_eq!(app.tab.len(), 2);
     window_keys(&mut app, "T").await;
     assert_eq!(app.tabs.len(), 2);
@@ -107,7 +106,7 @@ async fn a_pane_moves_to_a_tab_of_its_own() {
 #[tokio::test]
 async fn closing_a_tab_s_last_pane_closes_the_tab() {
     let (mut app, _rx) = App::for_testing();
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     window_keys(&mut app, "T").await;
     assert_eq!(app.tabs.len(), 2);
     window_keys(&mut app, "c").await;
@@ -124,7 +123,7 @@ async fn closing_a_tab_s_last_pane_closes_the_tab() {
 #[tokio::test]
 async fn a_hidden_tab_that_waits_is_marked() {
     let (mut app, _rx) = App::for_testing();
-    app.dispatch_action(Action::OpenAttention).await;
+    app.dispatch_action(Action::OpenAttention);
     window_keys(&mut app, "T").await;
     window_keys(&mut app, "1").await;
     let line = row(&app.screen_text(120, 30), 1).to_string();
@@ -141,8 +140,7 @@ async fn a_hidden_tab_that_waits_is_marked() {
             questions: vec!["Which board?".into()],
             link: None,
         },
-    )
-    .await;
+    );
     app.ui.question_modal = None;
     let line = row(&app.screen_text(120, 30), 1).to_string();
     assert!(line.contains("2 attention!"), "{line}");
@@ -152,7 +150,7 @@ async fn a_hidden_tab_that_waits_is_marked() {
 #[tokio::test]
 async fn a_click_on_a_tab_s_name_shows_it() {
     let (mut app, _rx) = App::for_testing();
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     window_keys(&mut app, "T").await;
     let screen = app.screen_text(120, 30);
     let column = row(&screen, 1).find("1 ").expect("the first tab's name");
@@ -161,8 +159,7 @@ async fn a_click_on_a_tab_s_name_shows_it() {
         column: u16::try_from(column).unwrap() + 1,
         row: 1,
         modifiers: KeyModifiers::NONE,
-    }))
-    .await;
+    }));
     assert_eq!(app.tabs.shown(), 0);
 }
 
@@ -173,10 +170,10 @@ async fn a_click_on_a_tab_s_name_shows_it() {
 async fn with_the_tab_placement_a_view_opens_in_a_tab_of_its_own() {
     let (mut app, _rx) = App::for_testing();
     app.tui_config.windows.open = sven_frontend::WindowOpen::Tab;
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     assert_eq!(app.tabs.len(), 2);
     assert_eq!((app.tab.len(), app.focused_view_name()), (1, "work"));
-    app.dispatch_action(Action::OpenWork).await;
+    app.dispatch_action(Action::OpenWork);
     assert_eq!(app.tabs.len(), 1, "closing the view closes its tab");
     assert_eq!(app.focused_view_name(), "chat");
 }

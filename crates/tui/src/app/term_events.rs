@@ -40,21 +40,21 @@ impl App {
     /// Takes one event of the terminal; whether to quit. A person's key or
     /// click that moves the cursor of the view in focus publishes its
     /// selection (SL-SPEC-012 SEL-1).
-    pub(crate) async fn handle_term_event(&mut self, event: Event) -> bool {
+    pub(crate) fn handle_term_event(&mut self, event: Event) -> bool {
         if !matches!(event, Event::Key(_) | Event::Mouse(_)) {
-            return self.take_term_event(event).await;
+            return self.take_term_event(event);
         }
         let before = self.before_input();
-        let quit = self.take_term_event(event).await;
+        let quit = self.take_term_event(event);
         // A click or a key may have put focus on another chat pane: its
         // conversation is put in use (ARC-6).
-        self.follow_chat_focus().await;
+        self.follow_chat_focus();
         self.publish_selection(before);
         self.save_windows();
         quit
     }
 
-    async fn take_term_event(&mut self, event: Event) -> bool {
+    fn take_term_event(&mut self, event: Event) -> bool {
         if matches!(event, Event::Key(_) | Event::Paste(_) | Event::Mouse(_)) {
             if let Some(used) = &self.presence_activity {
                 used.store(true, std::sync::atomic::Ordering::Release);
@@ -78,28 +78,28 @@ impl App {
                 // palette, a question, a confirmation.
                 // The attachment picker takes every key while it is open.
                 if self.ui.attach.is_some() {
-                    return self.handle_picker_key(&k).await;
+                    return self.handle_picker_key(&k);
                 }
                 // The file dialog takes every key while it is open (FLT-1).
                 if self.ui.files.is_some() {
-                    return self.handle_file_key(&k).await;
+                    return self.handle_file_key(&k);
                 }
                 // A prompt takes every key while it is open (FLT-1).
                 if self.ui.prompt.is_some() {
-                    return self.handle_prompt_key(&k).await;
+                    return self.handle_prompt_key(&k);
                 }
                 // The menu takes every key while it is open (FLT-1).
                 if self.ui.menu.is_some() {
-                    return self.handle_menu_key(&k).await;
+                    return self.handle_menu_key(&k);
                 }
                 if self.ui.palette.is_some() {
-                    return self.handle_palette_key(&k).await;
+                    return self.handle_palette_key(&k);
                 }
                 if self.ui.question_modal.is_some() {
                     return self.handle_modal_key(k);
                 }
                 if self.ui.confirm_modal.is_some() {
-                    return self.handle_confirm_modal_key(k).await;
+                    return self.handle_confirm_modal_key(k);
                 }
                 // `Esc` clears a selection shown in a pane before it does
                 // anything else there (SLC-3).
@@ -112,7 +112,7 @@ impl App {
                 // A pane that is not the chat, and the resize mode, take the
                 // key in their own scopes (KEYW-3); the chat's keys follow.
                 if !self.chat_has_focus() || self.ui.resizing {
-                    return self.pane_key(&k).await;
+                    return self.pane_key(&k);
                 }
 
                 let chord = Chord::of(&k);
@@ -124,12 +124,7 @@ impl App {
                     && !self.keymap.reserved_from_editor(chord)
                 {
                     if let Some(nvim_key) = to_nvim_notation(&k) {
-                        if let Some(nvim_bridge) = &self.nvim.bridge {
-                            let mut bridge = nvim_bridge.lock().await;
-                            if let Err(e) = bridge.send_input(&nvim_key).await {
-                                tracing::error!("Failed to send key to Neovim: {}", e);
-                            }
-                        }
+                        self.nvim_do(crate::app::nvim_worker::NvimOp::Input(nvim_key));
                         return false;
                     }
                 }
@@ -159,11 +154,11 @@ impl App {
                 // are the window system's, as in any pane; they apply
                 // where the transcript or a result's box has focus.
                 if let Some(id) = chat.filter(|_| self.ui.focus == FocusPane::Chat) {
-                    if self.select_key(id, &action).await {
+                    if self.select_key(id, &action) {
                         return false;
                     }
                 }
-                self.dispatch(action).await
+                self.dispatch(action)
             }
 
             Event::Mouse(mouse) => {
@@ -175,7 +170,7 @@ impl App {
                 // An open menu takes the click: an entry chooses, anywhere
                 // else closes it (MNU-3).
                 if self.ui.menu.is_some() {
-                    return self.menu_mouse(&mouse).await;
+                    return self.menu_mouse(&mouse);
                 }
                 // A right click opens the menu of what it is on (MNU-1).
                 if mouse.kind
@@ -204,7 +199,7 @@ impl App {
                 // ── A click focuses the pane under the pointer and the
                 // wheel scrolls it (MOU-1, MOU-4); a pane that is not the
                 // chat takes the event itself.
-                if let Some(quit) = self.pane_mouse(&mouse).await {
+                if let Some(quit) = self.pane_mouse(&mouse) {
                     return quit;
                 }
 
@@ -247,7 +242,7 @@ impl App {
 
                 // ── Route remaining events through mouse_to_action → dispatch ─
                 if let Some(action) = self.mouse_to_action(mouse) {
-                    return self.dispatch(action).await;
+                    return self.dispatch(action);
                 }
                 false
             }
@@ -255,15 +250,11 @@ impl App {
             Event::Resize(width, height) => {
                 let layout = self.layout_for(Rect::new(0, 0, width, height));
                 self.cache_layout(&layout);
-                if let Some(nvim_bridge) = &self.nvim.bridge {
-                    let chat_width = layout.chat_pane.width.saturating_sub(2);
-                    let chat_height = layout.chat_inner_height();
-                    let mut bridge = nvim_bridge.lock().await;
-                    if let Err(e) = bridge.resize(chat_width, chat_height).await {
-                        tracing::error!("Failed to resize Neovim UI: {}", e);
-                    }
-                }
-                self.rerender_chat().await;
+                self.nvim_do(crate::app::nvim_worker::NvimOp::Resize {
+                    width: layout.chat_pane.width.saturating_sub(2),
+                    height: layout.chat_inner_height(),
+                });
+                self.rerender_chat();
                 false
             }
 
@@ -575,7 +566,7 @@ impl App {
 
     // ── Confirm-modal key handling ────────────────────────────────────────────
 
-    pub(crate) async fn handle_confirm_modal_key(&mut self, k: crossterm::event::KeyEvent) -> bool {
+    pub(crate) fn handle_confirm_modal_key(&mut self, k: crossterm::event::KeyEvent) -> bool {
         use crate::overlay::confirm::ConfirmedAction;
 
         let Some(action) = self.overlay_key(&k, Scope::Confirm) else {
@@ -600,7 +591,7 @@ impl App {
                             ConfirmedAction::RemoveSegment(seg_idx) => {
                                 let saved = self.chat.focus;
                                 self.chat.focus_segment(seg_idx);
-                                self.dispatch(Action::RemoveChatSegment).await;
+                                self.dispatch(Action::RemoveChatSegment);
                                 if self.chat.focus.is_some() {
                                     self.chat.focus = saved;
                                 }

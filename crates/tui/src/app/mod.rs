@@ -63,6 +63,7 @@ pub(crate) mod menu;
 #[cfg(test)]
 mod menu_tests;
 pub(crate) mod nvim_state;
+pub(crate) mod nvim_worker;
 pub(crate) mod outbox;
 pub(crate) mod oversight;
 pub(crate) mod palette;
@@ -89,6 +90,8 @@ pub(crate) mod session_subagents;
 pub(crate) mod session_trajectory;
 #[cfg(test)]
 mod snapshot_tests;
+#[cfg(test)]
+mod sync_handlers_tests;
 pub(crate) mod tabs;
 #[cfg(test)]
 mod tabs_tests;

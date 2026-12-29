@@ -81,7 +81,7 @@ impl App {
 
     /// After focus moved: the conversation of the chat pane in focus is put
     /// in use (ARC-6). Focus on another view keeps the one in use.
-    pub(crate) async fn follow_chat_focus(&mut self) {
+    pub(crate) fn follow_chat_focus(&mut self) {
         let id = self.focused_pane();
         if !self.is_chat(id) {
             return;
@@ -97,7 +97,7 @@ impl App {
         self.bind_followers();
         // In use, it is drawn from its own state from now on.
         self.chat_previews.remove(&conversation);
-        self.switch_session(conversation).await;
+        self.switch_session(conversation);
         // Its scroll is the conversation's own, as the session kept it.
         self.ui.chat_positions.clear();
         self.ui.chat_owner = Some(id);
@@ -198,7 +198,7 @@ impl App {
     /// `Enter` in the library (OPEN-7): the conversation in a new chat pane
     /// beside the pane in focus, with focus; a chat pane of the tab that
     /// shows it already gets focus instead.
-    pub(crate) async fn open_conversation_beside(&mut self, conversation: SessionId) {
+    pub(crate) fn open_conversation_beside(&mut self, conversation: SessionId) {
         let shown = self
             .tab
             .order()
@@ -214,21 +214,21 @@ impl App {
                 50,
             );
         }
-        self.follow_chat_focus().await;
+        self.follow_chat_focus();
     }
 
     /// `e` in the library (OPEN-7): the conversation in the chat pane the
     /// person came from, or in the source pane when another view had focus.
-    pub(crate) async fn show_conversation_here(&mut self, conversation: SessionId) {
+    pub(crate) fn show_conversation_here(&mut self, conversation: SessionId) {
         let target = self.tab.find("chat");
         self.bind_followers();
         match target.and_then(|id| self.tab.pane_mut(id).map(|p| (id, p))) {
             Some((id, pane)) => {
                 pane.view.keep_conversation(conversation);
                 self.tab.set_focus(id);
-                self.follow_chat_focus().await;
+                self.follow_chat_focus();
             }
-            None => self.switch_session(conversation).await,
+            None => self.switch_session(conversation),
         }
     }
 

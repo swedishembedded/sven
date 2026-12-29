@@ -29,8 +29,7 @@ async fn spawn(app: &mut App, handle: &str, description: &str) {
             prompt: format!("please {description}"),
             workdir: None,
         },
-    )
-    .await;
+    );
 }
 
 async fn update(app: &mut App, handle: &str, update: SubagentUpdate) {
@@ -42,13 +41,11 @@ async fn update(app: &mut App, handle: &str, update: SubagentUpdate) {
             handle_id: handle.into(),
             update,
         },
-    )
-    .await;
+    );
 }
 
 async fn key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
-    app.handle_term_event(Event::Key(KeyEvent::new(code, mods)))
-        .await;
+    app.handle_term_event(Event::Key(KeyEvent::new(code, mods)));
 }
 
 /// AGT-1, AGT-3, AGT-4, AGT-2: with two agents running there is no panel
@@ -78,7 +75,7 @@ async fn the_agents_are_named_in_the_title_and_opened_from_the_work_view() {
 
     let parent = app.sessions.active_id.clone();
     // The agents are the work view's rows; the first is selected.
-    app.view_action(Action::WorkOpenAgent).await;
+    app.view_action(Action::WorkOpenAgent);
     assert_ne!(
         app.sessions.active_id, parent,
         "the agent's own session shows"
@@ -104,8 +101,7 @@ async fn the_task_row_in_the_chat_shows_its_agent_s_tokens() {
             name: "task".into(),
             args: serde_json::json!({ "prompt": "run the unit tests" }),
         }),
-    )
-    .await;
+    );
     spawn(&mut app, "buf_1", "run the unit tests").await;
     update(
         &mut app,
