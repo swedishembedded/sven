@@ -68,8 +68,10 @@ test("two edits from one revision: one is accepted, the other refused as stale, 
   );
   assert.equal(ada.ok, true);
 
+  // Bob's edit reaches the loop after Ada's, and names the revision he read.
+  const current = { document: ada.edited.document };
   const bob = loop.applyEdits(
-    revision,
+    current,
     [{ op: "insert", task: { name: "review", task: "Review it." }, after: "implement" }],
     base,
   );
@@ -77,7 +79,6 @@ test("two edits from one revision: one is accepted, the other refused as stale, 
   assert.equal(bob.refusal.refused, "stale");
   assert.equal(bob.refusal.current, ada.edited.revision_digest);
 
-  const current = { document: ada.edited.document };
   const again = loop.applyEdits(
     current,
     [{ op: "insert", task: { name: "review", task: "Review it." }, after: "implement" }],

@@ -165,10 +165,10 @@ test("a host gives the words of the components, and what it leaves out stays Eng
   assert.match(html(createElement(components.StatusBadge, { status: "failed", labels: { passed: "Klar" } })), />Failed</);
 
   const graph = html(
-    createElement(components.LoopGraph, { view, runState, labels: { status: { pending: "x:väntar", running: "x:körs", passed: "x:klar", failed: "x:fel", retrying: "x:igen", stopped: "x:stopp" }, attempt: (n) => `försök ${n}`, start: { name: "Början", detail: "körningen börjar" } } }),
+    createElement(components.LoopGraph, { view, runState, labels: { status: { pending: "x:väntar", running: "x:körs", passed: "x:klar", failed: "x:fel", retrying: "x:igen", stopped: "x:stopp" }, attempt: (n) => `försök ${n}`, end: { name: "Slut", detail: "körningen är klar" } } }),
   );
-  assert.match(graph, /Början/);
-  assert.match(graph, /körningen börjar/);
+  assert.match(graph, />Slut</);
+  assert.match(graph, /körningen är klar/);
   assert.match(graph, /x:/);
   assert.doesNotMatch(graph, /Pending|Failed|Retrying/);
 
