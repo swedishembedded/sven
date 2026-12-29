@@ -496,8 +496,11 @@ fn a_plan_appears_the_work_view_opens_once_and_a_blocked_step_is_decided() {
     s.wait_for("two-things");
     s.wait_for("Do the first");
 
-    // The person closes it: it does not open again for this conversation.
+    // It opened without taking focus (TRM-2): the person moves to it and
+    // closes it, and it does not open again for this conversation.
+    s.window(b"l");
     s.close("two-things");
+    s.focus_input();
     s.type_line("hello");
     s.wait_for("hello from sven mock agent");
     assert_eq!(s.count("two-things"), 0, "the view stays closed");
@@ -509,7 +512,9 @@ fn a_plan_appears_the_work_view_opens_once_and_a_blocked_step_is_decided() {
     s.wait_for("needs you");
     s.wait_for("Loop needs you");
 
-    // Try again: a second attempt, which blocks again; then mark it done.
+    // Try again: the person selects the step that waits (the selection does
+    // not move by itself), a second attempt blocks again; then mark it done.
+    s.send(b"j");
     s.send(b"t");
     s.wait_for("attempt 2");
     s.wait_for("needs you");
