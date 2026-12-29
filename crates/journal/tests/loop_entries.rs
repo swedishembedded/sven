@@ -12,7 +12,7 @@
 //! written before reads as it did, and one written now round-trips.
 
 use serde_json::json;
-use sven_journal::{Body, Content, Role};
+use sven_journal::{select, Body, Content, Entry, Filter, Role, Writer, MAIN_THREAD};
 use sven_vocab::loop_plan::{
     ChangedBy, LoopOutline, MessageOrigin, PromptKind, ValueSource, VerdictStatus,
 };
@@ -220,4 +220,83 @@ fn the_engine_s_verdicts_blockings_and_fills_are_the_entries_a_pane_reads() {
         [Body::LoopFilled { field, source: ValueSource::Model, found_at: Some(at), .. }]
             if field == "files" && at == "grep"
     ));
+}
+
+/// A loop's verdicts, fills and the thread a step opened are found by the run
+/// and step they name, as the other entries of a step are.
+#[test]
+fn a_verdict_a_fill_and_a_step_thread_are_selected_by_their_run_and_step() {
+    let entry = |seq, body| Entry {
+        conversation: "c1".into(),
+        thread: MAIN_THREAD.into(),
+        seq,
+        writer: Writer::host("h1"),
+        at_ms: seq,
+        answer_id: None,
+        body,
+    };
+    let entries = [
+        entry(
+            1,
+            Body::LoopVerdict {
+                run: "r1".into(),
+                step: "check".into(),
+                item: None,
+                attempt: 1,
+                status: VerdictStatus::Done,
+                evidence: "passed".into(),
+                obstacle: String::new(),
+                needs: String::new(),
+            },
+        ),
+        entry(
+            2,
+            Body::LoopFilled {
+                field: "files".into(),
+                value: Content::text("[]"),
+                source: ValueSource::Model,
+                found_at: None,
+                run: Some("r1".into()),
+                step: Some("check".into()),
+            },
+        ),
+        entry(
+            3,
+            Body::LoopFilled {
+                field: "files".into(),
+                value: Content::text("[]"),
+                source: ValueSource::Person,
+                found_at: None,
+                run: None,
+                step: None,
+            },
+        ),
+        entry(
+            4,
+            Body::ThreadOpened {
+                thread: "step-r1-check".into(),
+                parent: MAIN_THREAD.into(),
+                what: sven_journal::ThreadWhat::Step,
+                opened_by: "check".into(),
+                run: Some("r1".into()),
+                step: Some("check".into()),
+                item: None,
+                attempt: Some(1),
+                call: None,
+            },
+        ),
+    ];
+    let found = select(
+        &entries,
+        &Filter {
+            run: Some("r1".into()),
+            step: Some("check".into()),
+            ..Filter::default()
+        },
+    );
+    assert_eq!(
+        found.iter().map(|e| e.seq).collect::<Vec<_>>(),
+        [1, 2, 4],
+        "an input filled before a run names neither"
+    );
 }

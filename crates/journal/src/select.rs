@@ -23,9 +23,10 @@ pub struct Filter {
     pub thread: Option<String>,
     /// The tool a call, result or approval names.
     pub tool: Option<String>,
-    /// The run a run, step, attempt or gate entry belongs to.
+    /// The run a run, step, attempt, gate, verdict, fill or step thread entry
+    /// belongs to.
     pub run: Option<String>,
-    /// The step a step, attempt or gate entry names.
+    /// The step a step, attempt, gate, verdict, fill or step thread entry names.
     pub step: Option<String>,
     /// Only entries that record a failure: a failed tool result, an error
     /// flag, a failed attempt or gate, a failed or cancelled run, a refused
@@ -73,7 +74,10 @@ fn run_and_step(body: &Body) -> (Option<&str>, Option<&str>) {
         Body::StepStarted { run, step, .. }
         | Body::AttemptEnded { run, step, .. }
         | Body::GateVerdict { run, step, .. } => (Some(run), Some(step)),
-        Body::ArtifactPublished { run, step, .. } => (run.as_deref(), step.as_deref()),
+        Body::LoopVerdict { run, step, .. } => (Some(run), Some(step)),
+        Body::ArtifactPublished { run, step, .. }
+        | Body::LoopFilled { run, step, .. }
+        | Body::ThreadOpened { run, step, .. } => (run.as_deref(), step.as_deref()),
         Body::RunStarted { run, .. }
         | Body::RunContinued { run, .. }
         | Body::RunProgress { run, .. }
