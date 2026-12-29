@@ -233,6 +233,7 @@ impl View for ChangesView {
         vec![
             TextArea {
                 rect: list,
+                wrapped: Vec::new(),
                 lines: self.state.row_texts(list.width, cx.ascii),
                 first: self.state.first_row(list.height),
                 // The selection and review marks: "> ✓ ".
@@ -242,6 +243,7 @@ impl View for ChangesView {
             },
             TextArea {
                 rect: diff,
+                wrapped: Vec::new(),
                 lines: self.state.diff_texts(),
                 first: self.state.scroll,
                 // The diff's column of `+`, `-` and spaces.

@@ -17,6 +17,9 @@ pub struct WrapState {
     /// Visual lines produced by splitting on `\n` and soft-wrapping at `width`.
     /// Always contains at least one element (possibly `""`).
     pub lines: Vec<String>,
+    /// `soft[i]` is true when `lines[i]` ended because the text was wrapped,
+    /// not because of a `\n`: its text goes on in `lines[i + 1]`.
+    pub soft: Vec<bool>,
     /// Index into `lines` that contains the cursor position.
     pub cursor_row: usize,
     /// Display-column offset within `lines[cursor_row]` of the cursor.
@@ -43,6 +46,7 @@ pub fn wrap_content(content: &str, width: usize, cursor_byte: usize) -> WrapStat
     let cursor_byte = cursor_byte.min(content.len());
 
     let mut lines: Vec<String> = Vec::new();
+    let mut soft: Vec<bool> = Vec::new();
     let mut cur_line = String::new();
     let mut cur_col: usize = 0; // display columns on the current line
     let mut cur_byte: usize = 0;
@@ -63,6 +67,7 @@ pub fn wrap_content(content: &str, width: usize, cursor_byte: usize) -> WrapStat
         let soft_wrap = width > 0 && ch != '\n' && ch_width > 0 && cur_col + ch_width > width;
         if soft_wrap {
             lines.push(std::mem::take(&mut cur_line));
+            soft.push(true);
             cur_col = 0;
         }
 
@@ -75,6 +80,7 @@ pub fn wrap_content(content: &str, width: usize, cursor_byte: usize) -> WrapStat
 
         if ch == '\n' {
             lines.push(std::mem::take(&mut cur_line));
+            soft.push(false);
             cur_col = 0;
         } else {
             cur_line.push(ch);
@@ -104,9 +110,11 @@ pub fn wrap_content(content: &str, width: usize, cursor_byte: usize) -> WrapStat
     while c_row >= lines.len() {
         lines.push(String::new());
     }
+    soft.resize(lines.len(), false);
 
     WrapState {
         lines,
+        soft,
         cursor_row: c_row,
         cursor_col: c_col,
     }
@@ -452,5 +460,12 @@ mod tests {
         let mut off = 0;
         adjust_scroll(0, 3, &mut off);
         assert_eq!(off, 0);
+    }
+
+    #[test]
+    fn soft_wrapped_rows_are_told_from_rows_ended_by_a_newline() {
+        let ws = wrap_content("abcdef\ngh", 4, 0);
+        assert_eq!(ws.lines, vec!["abcd", "ef", "gh"]);
+        assert_eq!(ws.soft, vec![true, false, false]);
     }
 }

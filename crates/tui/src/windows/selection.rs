@@ -24,6 +24,10 @@ use crate::width_utils::display_width;
 pub(crate) struct TextArea {
     pub rect: Rect,
     pub lines: Vec<String>,
+    /// `wrapped[i]` is true when line `i` was cut where the view wrapped its
+    /// text, so the source line goes on in line `i + 1` (TXT-2): a copy
+    /// joins them with no line feed. Empty when the view wraps nothing.
+    pub wrapped: Vec<bool>,
     /// The line the rectangle's top row shows.
     pub first: usize,
     /// The column of the rectangle where the text starts: the marks a view
@@ -123,7 +127,9 @@ impl TextArea {
     /// The text from `start` to `end`, as the lines of this area alone
     /// (CPY-1): a hole's lines are left out.
     pub(crate) fn text(&self, start: At, end: At) -> String {
-        text_without(&self.lines, start, end, |line| self.hole_of(line).is_some())
+        text_without(&self.lines, &self.wrapped, start, end, |line| {
+            self.hole_of(line).is_some()
+        })
     }
 }
 
@@ -335,12 +341,21 @@ fn columns(line: &str, from: usize, to: usize) -> String {
 /// feed, the first and the last cut at the ends, with no spaces the screen
 /// added at their ends (CPY-1).
 pub(crate) fn text(lines: &[String], start: At, end: At) -> String {
-    text_without(lines, start, end, |_| false)
+    text_without(lines, &[], start, end, |_| false)
 }
 
-/// [`text`] leaving out the lines `skipped` names.
-fn text_without(lines: &[String], start: At, end: At, skipped: impl Fn(usize) -> bool) -> String {
-    let mut out = Vec::new();
+/// [`text`] leaving out the lines `skipped` names. A line `wrapped` marks
+/// goes on in the next one: the two are joined with no line feed and the
+/// first keeps its trailing space, which is the text's own (TXT-2).
+fn text_without(
+    lines: &[String],
+    wrapped: &[bool],
+    start: At,
+    end: At,
+    skipped: impl Fn(usize) -> bool,
+) -> String {
+    let mut out = String::new();
+    let mut joined = true;
     for line in start.line..=end.line.min(lines.len().saturating_sub(1)) {
         let Some(l) = lines.get(line) else { break };
         if skipped(line) {
@@ -352,9 +367,19 @@ fn text_without(lines: &[String], start: At, end: At, skipped: impl Fn(usize) ->
         } else {
             usize::MAX
         };
-        out.push(columns(l, from, to).trim_end().to_string());
+        if !joined {
+            out.push('\n');
+        }
+        let part = columns(l, from, to);
+        let continues = wrapped.get(line).copied().unwrap_or(false) && line != end.line;
+        if continues {
+            out.push_str(&part);
+        } else {
+            out.push_str(part.trim_end());
+        }
+        joined = continues;
     }
-    out.join("\n")
+    out
 }
 
 /// Draws `selection` over `area` in reverse video, which `NO_COLOR` keeps
@@ -392,6 +417,7 @@ mod tests {
         TextArea {
             rect: Rect::new(10, 5, 20, 3),
             lines: lines.iter().map(|l| (*l).to_string()).collect(),
+            wrapped: Vec::new(),
             first,
             indent: 2,
             margins: Vec::new(),
@@ -448,6 +474,45 @@ mod tests {
         assert_eq!(
             text(&lines, At { line: 1, column: 4 }, At { line: 1, column: 7 }),
             "run"
+        );
+    }
+
+    /// TXT-2, CPY-1: a line the view wrapped is copied as one line, joined to
+    /// its next row with no line feed; two real lines stay two.
+    #[test]
+    fn a_wrapped_line_is_copied_as_one_line() {
+        let mut a = area(&["the quick ", "brown fox", "second line"], 0);
+        a.wrapped = vec![true, false, false];
+        let end = At {
+            line: 2,
+            column: 11,
+        };
+        assert_eq!(
+            a.text(At { line: 0, column: 0 }, end),
+            "the quick brown fox\nsecond line"
+        );
+        a.wrapped = Vec::new();
+        assert_eq!(
+            a.text(At { line: 0, column: 0 }, end),
+            "the quick\nbrown fox\nsecond line",
+            "no wrap flag: every row is a line"
+        );
+    }
+
+    /// A selection that ends on the first row of a wrapped line stops there.
+    #[test]
+    fn a_selection_ending_on_a_wrapped_row_gets_no_trailing_join() {
+        let mut a = area(&["the quick ", "brown fox"], 0);
+        a.wrapped = vec![true, false];
+        assert_eq!(
+            a.text(
+                At { line: 0, column: 4 },
+                At {
+                    line: 0,
+                    column: 10
+                }
+            ),
+            "quick"
         );
     }
 }

@@ -115,6 +115,44 @@ async fn a_box_is_a_hole_in_the_transcript_and_a_text_area_of_its_own() {
     assert_eq!(copied(&app), &osc52_sequence("hello input", false));
 }
 
+/// TXT-2, VER-W16: a line the transcript or the input box wrapped is copied
+/// as one line; two real lines are copied as two.
+#[tokio::test]
+async fn a_wrapped_line_of_the_transcript_and_the_input_box_is_copied_whole() {
+    let (mut app, _rx) = App::for_testing();
+    let long = (0..60)
+        .map(|i| format!("word{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    app.inject_chat_user_message(&long);
+    rows(&mut app);
+    let transcript = areas(&mut app)[0].clone();
+    let width = usize::from(transcript.rect.width);
+    assert!(long.len() > 2 * width, "the message wraps on several rows");
+    let last = transcript.lines.len() - 1;
+    let end = crate::windows::selection::At {
+        line: last,
+        column: usize::MAX,
+    };
+    let start = crate::windows::selection::At { line: 0, column: 0 };
+    let text = transcript.text(start, end);
+    assert!(
+        text.lines().any(|l| l.contains(&long)),
+        "the message is one line: {text:?}"
+    );
+
+    let input_text = format!("{long}\nsecond line");
+    app.inject_input(&input_text);
+    rows(&mut app);
+    let input = areas(&mut app)[1].clone();
+    assert!(input.lines.len() >= 3, "wrapped rows: {:?}", input.lines);
+    let end = crate::windows::selection::At {
+        line: input.lines.len() - 1,
+        column: usize::MAX,
+    };
+    assert_eq!(input.text(start, end), input_text);
+}
+
 /// SLC-3, VER-W16: a double click in the transcript selects the word.
 #[tokio::test(start_paused = true)]
 async fn a_double_click_in_the_transcript_selects_a_word() {

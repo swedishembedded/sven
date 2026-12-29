@@ -347,6 +347,7 @@ pub fn rows_text(
     let columns = Columns::of(&shown, list.width);
     Some(crate::windows::selection::TextArea {
         rect: list,
+        wrapped: Vec::new(),
         lines: shown
             .iter()
             .map(|e| {

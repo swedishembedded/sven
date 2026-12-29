@@ -11,6 +11,22 @@ use crate::theme::{md_blockquote, md_bullet, md_rule_char};
 /// A styled line ready for Ratatui rendering.
 pub type StyledLines = Vec<Line<'static>>;
 
+/// The modifier a line's own style removes to say that it was cut where the
+/// text was wrapped (see [`wrapped_line`]). No cell ever carries it, so
+/// removing it changes nothing on the screen.
+const WRAPPED_MARK: Modifier = Modifier::RAPID_BLINK;
+
+/// `line` marked as cut by wrapping: its source line goes on in the row
+/// after it, so a copy joins the two (SL-SPEC-012 TXT-2).
+pub(crate) fn wrapped_line(line: Line<'static>) -> Line<'static> {
+    line.style(Style::default().remove_modifier(WRAPPED_MARK))
+}
+
+/// Whether `line` was marked by [`wrapped_line`].
+pub(crate) fn goes_on(line: &Line<'_>) -> bool {
+    line.style.sub_modifier.contains(WRAPPED_MARK)
+}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /// Convert a markdown string into a list of styled [`Line`]s for Ratatui.
@@ -266,17 +282,19 @@ fn word_wrap_spans_to_lines_with_prefix(
     let mut col = 0usize;
     let mut is_first_line = true;
 
-    let mut flush = |current_line: &mut Vec<Span<'static>>, is_first_line: &mut bool| {
-        let mut line_spans = Vec::new();
-        if *is_first_line && !prefix.is_empty() {
-            line_spans.push(Span::styled(prefix.to_string(), prefix_style));
-            *is_first_line = false;
-        } else if !prefix.is_empty() {
-            line_spans.push(Span::raw(" ".repeat(prefix_w)));
-        }
-        line_spans.extend(std::mem::take(current_line));
-        lines.push(Line::from(line_spans));
-    };
+    let mut flush =
+        |current_line: &mut Vec<Span<'static>>, is_first_line: &mut bool, wrapped: bool| {
+            let mut line_spans = Vec::new();
+            if *is_first_line && !prefix.is_empty() {
+                line_spans.push(Span::styled(prefix.to_string(), prefix_style));
+                *is_first_line = false;
+            } else if !prefix.is_empty() {
+                line_spans.push(Span::raw(" ".repeat(prefix_w)));
+            }
+            line_spans.extend(std::mem::take(current_line));
+            let line = Line::from(line_spans);
+            lines.push(if wrapped { wrapped_line(line) } else { line });
+        };
 
     for (text, style) in spans {
         let effective_style = style.patch(base_style);
@@ -286,7 +304,7 @@ fn word_wrap_spans_to_lines_with_prefix(
             for piece in split_to_width(word, content_width.max(1)) {
                 let piece_w = unicode_width::UnicodeWidthStr::width(piece);
                 if col + piece_w > content_width && !current_line.is_empty() {
-                    flush(&mut current_line, &mut is_first_line);
+                    flush(&mut current_line, &mut is_first_line, true);
                     col = 0;
                 }
                 current_line.push(Span::styled(piece.to_string(), effective_style));
@@ -296,7 +314,7 @@ fn word_wrap_spans_to_lines_with_prefix(
     }
 
     if !current_line.is_empty() {
-        flush(&mut current_line, &mut is_first_line);
+        flush(&mut current_line, &mut is_first_line, false);
     }
 
     if lines.is_empty() && !spans.is_empty() {
@@ -380,10 +398,10 @@ fn plain_code_lines(code: &str, max_width: usize) -> Vec<Line<'static>> {
                 out.push(Line::from(Span::styled(remaining.to_string(), style)));
                 break;
             }
-            out.push(Line::from(Span::styled(
+            out.push(wrapped_line(Line::from(Span::styled(
                 remaining[..byte_end].to_string(),
                 style,
-            )));
+            ))));
             remaining = &remaining[byte_end..];
         }
     }
@@ -749,5 +767,23 @@ mod tests {
         assert!(text.contains("A paragraph"), "paragraph present: {text}");
         assert!(text.contains("List item 1"), "list item 1 present: {text}");
         assert!(text.contains("List item 2"), "list item 2 present: {text}");
+    }
+
+    /// TXT-2: a paragraph cut into rows marks every row but its last, so a
+    /// copy joins them; a code line cut at the width likewise.
+    #[test]
+    fn rows_cut_by_wrapping_are_marked_to_join_with_the_next() {
+        let lines = render_markdown("one two three four five six seven\n\nshort", 12, true);
+        let marks: Vec<bool> = lines.iter().map(goes_on).collect();
+        let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
+        let last_of_paragraph = text.iter().position(|l| l.contains("seven")).unwrap();
+        assert!(last_of_paragraph >= 2, "wrapped: {text:?}");
+        for (i, m) in marks.iter().enumerate() {
+            assert_eq!(*m, i < last_of_paragraph, "row {i} of {text:?}");
+        }
+
+        let code = render_markdown("```\nabcdefghijklmnopqrstuvwxyz\n```", 10, true);
+        let cut: Vec<bool> = code.iter().map(goes_on).collect();
+        assert_eq!(&cut[..3], &[true, true, false], "{code:?}");
     }
 }

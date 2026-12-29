@@ -60,6 +60,12 @@ impl App {
             .iter()
             .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
             .collect();
+        let wrapped = self
+            .chat
+            .lines
+            .iter()
+            .map(crate::markdown::goes_on)
+            .collect();
         let holes = self
             .chat
             .result_boxes
@@ -72,6 +78,7 @@ impl App {
         let mut areas = vec![TextArea {
             rect: transcript_rect,
             lines,
+            wrapped,
             first: self.chat.scroll_offset,
             indent: 0,
             margins: Vec::new(),
@@ -102,6 +109,7 @@ impl App {
             Some(text) => TextArea {
                 rect: text.rect,
                 lines: text.wrap.lines,
+                wrapped: text.wrap.soft,
                 first: text.scroll,
                 indent: 0,
                 margins: Vec::new(),
@@ -110,6 +118,7 @@ impl App {
             None => TextArea {
                 rect: Rect::default(),
                 lines: Vec::new(),
+                wrapped: Vec::new(),
                 first: 0,
                 indent: 0,
                 margins: Vec::new(),
@@ -134,6 +143,7 @@ impl App {
                 width,
                 u16::try_from(to - from).unwrap_or(0),
             ),
+            wrapped: Vec::new(),
             lines: self
                 .result_text(&b.call_id)
                 .lines()

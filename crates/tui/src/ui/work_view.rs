@@ -147,6 +147,7 @@ pub(crate) fn tree_text(
     let (tree, _) = parts(area);
     Some(crate::windows::selection::TextArea {
         rect: tree,
+        wrapped: Vec::new(),
         lines: rows
             .iter()
             .map(|r| {

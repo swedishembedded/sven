@@ -72,6 +72,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   box is a hole in the transcript: a copy of the transcript never holds a box's rules, scrollbar or lines, and a
   selection that begins in a box stays in it and scrolls it (SL-SPEC-012 TXT-1, TXT-3, SLC-1 to SLC-5, VIS-1, VIS-2).
   In the chat a double or triple click now selects without also expanding or collapsing the entry.
+- Copying text that the terminal wrapped joins the rows: a long line of the transcript, of a markdown paragraph or of the
+  input box is copied as one line, with a line feed only where the text has one (SL-SPEC-012 TXT-2).
 - **remote**: a conversation of the server is read from its journal (`sven_remote::journal_follow`): the person's
   journal stream of entries and live frames, stored texts read back, folded by the interaction model. `sven rc attach
   [--tui]`, `sven rc show`, the terminal's library and the host front's history (`_sven/history`) read it

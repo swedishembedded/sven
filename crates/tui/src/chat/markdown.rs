@@ -13,7 +13,7 @@ use sven_model::{FunctionCall, Message, MessageContent, Role};
 use sven_tool_api::TodoItem;
 
 use crate::chat::segment::ChatSegment;
-use crate::markdown::StyledLines;
+use crate::markdown::{goes_on, wrapped_line, StyledLines};
 use crate::theme::{BAR_AGENT, BAR_COMPACT, BAR_ERROR, BAR_THINKING, BAR_TOOL, BAR_USER};
 use crate::width_utils::truncate_to_width;
 
@@ -217,6 +217,7 @@ pub fn apply_role_style(lines: StyledLines, bar_style: Option<Style>, dim: bool)
     lines
         .into_iter()
         .map(|line| {
+            let cut = goes_on(&line);
             let spans: Vec<Span<'static>> = line
                 .spans
                 .into_iter()
@@ -229,7 +230,12 @@ pub fn apply_role_style(lines: StyledLines, bar_style: Option<Style>, dim: bool)
                     Span::styled(s.content.to_string(), style)
                 })
                 .collect();
-            Line::from(spans)
+            let rebuilt = Line::from(spans);
+            if cut {
+                wrapped_line(rebuilt)
+            } else {
+                rebuilt
+            }
         })
         .collect()
 }

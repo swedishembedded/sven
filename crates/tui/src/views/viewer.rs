@@ -252,14 +252,11 @@ impl View for ViewerView {
         area: Rect,
         _cx: &ViewContext,
     ) -> Vec<crate::windows::selection::TextArea> {
+        let lines = self.pager.cloned_lines();
         vec![crate::windows::selection::TextArea {
             rect: area,
-            lines: self
-                .pager
-                .cloned_lines()
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
+            wrapped: lines.iter().map(crate::markdown::goes_on).collect(),
+            lines: lines.iter().map(ToString::to_string).collect(),
             first: self.pager.first_shown(),
             indent: 0,
             margins: Vec::new(),
