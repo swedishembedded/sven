@@ -19,6 +19,6 @@ A README and a source directory.       |
 ───────────────────────────────────────| work · empty --------------------------
  Input ────────────────────────────────| Runs, loops and agents of this
 > Ask anything...                      | conversation show here.
-                                       | Ask the agent to start one, or start a
-                                       | loop: C-p.
+                                       | Ask sven to make a plan, or type
+                                       | `/loop`: C-p.
 ──Enter:send  Alt+Enter:newline  ^↑↓:hi|

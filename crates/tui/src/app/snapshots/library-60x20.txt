@@ -8,7 +8,7 @@ which files are here?
 A README and a source directory.
 
 ────────────────────────────────────────────────────────────
- library · 1 of 1 (all) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ library · 1 of 1 (chats) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ▶  Harbour sensor battery      active     2026-12-25 10:00
 
 

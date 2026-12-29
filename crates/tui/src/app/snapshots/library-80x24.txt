@@ -1,5 +1,5 @@
    openrouter/openrouter/auto│ agent │ 0%        C-w w next pane · <Enter> open
- Chat  [4 msgs] ───────────────────────│ library · 1 of 1 (all) ━━━━━━━━━━━━━━━━
+ Chat  [4 msgs] ───────────────────────│ library · 1 of 1 (chats) ━━━━━━━━━━━━━━
 ───────────────────────────────────────│▶  Harbour se…  active     12-25 10:00
                                        │
 which files are here?                  │

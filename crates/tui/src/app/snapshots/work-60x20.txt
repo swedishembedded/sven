@@ -1,10 +1,10 @@
-   auto│ agent                    C-w w next pane · s steer
+   auto│ agent               C-w w next pane · p play/pause
  Chat  [4 msgs] ──────────────│ work · empty ━━━━━━━━━━━━━━━
 ──────────────────────────────│ Runs, loops and agents of
                               │ this conversation show
 which files are here?         │ here.
-                              │ Ask the agent to start one,
-▸ ▶ list_dir  ✓  420ms        │ or start a loop: C-p.
+                              │ Ask sven to make a plan, or
+▸ ▶ list_dir  ✓  420ms        │ type `/loop`: C-p.
                               │
 A README and a source         │
 directory.                    │

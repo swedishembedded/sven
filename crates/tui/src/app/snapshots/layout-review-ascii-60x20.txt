@@ -15,6 +15,6 @@ which files are here?
 
  work · empty ----------------------------------------------
  Runs, loops and agents of this conversation show here.
- Ask the agent to start one, or start a loop: C-p.
+ Ask sven to make a plan, or type `/loop`: C-p.
 
 

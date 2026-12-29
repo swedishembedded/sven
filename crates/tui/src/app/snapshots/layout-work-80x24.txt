@@ -2,8 +2,8 @@
  Chat  [4 msgs] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│ work · empty ──────────────────
 ───────────────────────────────────────────────│ Runs, loops and agents of this
                                                │ conversation show here.
-which files are here?                          │ Ask the agent to start one, or
-                                               │ start a loop: C-p.
+which files are here?                          │ Ask sven to make a plan, or
+                                               │ type `/loop`: C-p.
 ▸ ▶ list_dir  .  ✓  420ms                      │
                                                │
 A README and a source directory.               │

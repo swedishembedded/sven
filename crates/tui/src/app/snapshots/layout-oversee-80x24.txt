@@ -3,8 +3,8 @@
 ───────────────────────────────────────────────────│ Runs, loops and agents of
                                                    │ this conversation show
 which files are here?                              │ here.
-                                                   │ Ask the agent to start
-▸ ▶ list_dir  .  ✓  420ms                          │ one, or start a loop: C-p.
+                                                   │ Ask sven to make a plan,
+▸ ▶ list_dir  .  ✓  420ms                          │ or type `/loop`: C-p.
                                                    │
 A README and a source directory.                   │
                                                    │
