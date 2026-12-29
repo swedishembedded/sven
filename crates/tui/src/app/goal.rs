@@ -44,7 +44,7 @@ impl App {
             command,
             awaits_answer,
         };
-        if tx.send(request).await.is_err() {
+        if self.agent.outbox.send(&tx, request).is_err() {
             self.agent.notice = Some("warning: the agent session has stopped".into());
             return;
         }
@@ -60,7 +60,12 @@ impl App {
             return;
         };
         let idle = !self.agent.busy;
-        if tx.send(AgentRequest::Report { note, idle }).await.is_err() {
+        if self
+            .agent
+            .outbox
+            .send(&tx, AgentRequest::Report { note, idle })
+            .is_err()
+        {
             self.agent.notice = Some("warning: the agent session has stopped".into());
             return;
         }
@@ -75,7 +80,12 @@ impl App {
             return;
         };
         let (reply, answer) = tokio::sync::oneshot::channel();
-        if tx.send(AgentRequest::Share { reply }).await.is_err() {
+        if self
+            .agent
+            .outbox
+            .send(&tx, AgentRequest::Share { reply })
+            .is_err()
+        {
             self.agent.notice = Some("warning: the agent session has stopped".into());
             return;
         }

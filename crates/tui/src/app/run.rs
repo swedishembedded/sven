@@ -305,6 +305,7 @@ impl App {
             let flush_notify_clone = self.nvim.flush_notify.clone();
             let submit_notify_clone = self.nvim.submit_notify.clone();
             let quit_notify_clone = self.nvim.quit_notify.clone();
+            let outbox_ready = self.agent.outbox.ready();
             let woke = tokio::select! {
                 // A key first, before any waiting message (RSP-6).
                 biased;
@@ -318,6 +319,11 @@ impl App {
                 }
                 Some(answer) = answers.recv() => {
                     self.receive_background(answer).await;
+                    Woke::Message
+                }
+                // Room in the agent's channel for requests that waited for it.
+                () = outbox_ready => {
+                    self.agent.outbox.flush();
                     Woke::Message
                 }
                 Some(req) = question_rx.recv() => {

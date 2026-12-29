@@ -196,14 +196,17 @@ impl App {
             if let Some(messages) = loaded_messages.take() {
                 if !messages.is_empty() {
                     if let Some(tx) = self.agent.tx.clone() {
-                        let _ = tx.send(AgentRequest::LoadHistory(messages)).await;
+                        let _ = self
+                            .agent
+                            .outbox
+                            .send(&tx, AgentRequest::LoadHistory(messages));
                     }
                 }
             }
             // Its goal comes back too, paused if it was running.
             if let (Some(tx), Some(restore)) = (self.agent.tx.clone(), self.restore_goal_request())
             {
-                let _ = tx.send(restore).await;
+                let _ = self.agent.outbox.send(&tx, restore);
             }
         } else {
             self.agent.tx = target_tx;

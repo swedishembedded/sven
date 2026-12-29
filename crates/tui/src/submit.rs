@@ -159,7 +159,7 @@ impl App {
             ImmediateAction::Quit => return true,
             ImmediateAction::Abort => {
                 self.queue.abort_pending = true;
-                self.send_abort_signal().await;
+                self.send_abort_signal();
             }
             ImmediateAction::ClearChat => {
                 self.models.remove(&self.sessions.active_id);
@@ -401,7 +401,7 @@ impl App {
         let Some(tx) = &self.agent.tx else {
             return;
         };
-        if tx.send(AgentRequest::Compact).await.is_ok() {
+        if self.agent.outbox.send(tx, AgentRequest::Compact).is_ok() {
             self.agent.busy = true;
         } else {
             self.agent.notice = Some("warning: the agent session has stopped".into());
@@ -414,13 +414,14 @@ impl App {
         if let Some(tx) = &self.agent.tx {
             let model_override = qm.model_transition.map(ModelDirective::into_model_config);
             let mode_override = qm.mode_transition;
-            let send_result = tx
-                .send(AgentRequest::Submit {
+            let send_result = self.agent.outbox.send(
+                tx,
+                AgentRequest::Submit {
                     content: qm.content.clone(),
                     model_override,
                     mode_override,
-                })
-                .await;
+                },
+            );
             if send_result.is_err() {
                 tracing::warn!(
                     "send_to_agent: agent channel closed; kernel session may have exited"
@@ -440,11 +441,12 @@ impl App {
                 && (self.chat_title == "New chat" || self.chat_title.is_empty())
             {
                 if let Some(tx) = &self.agent.tx {
-                    let _ = tx
-                        .send(AgentRequest::GenerateTitle {
+                    let _ = self.agent.outbox.send(
+                        tx,
+                        AgentRequest::GenerateTitle {
                             user_text: qm.content,
-                        })
-                        .await;
+                        },
+                    );
                 }
             }
         }
@@ -460,14 +462,15 @@ impl App {
             let mode_override = qm.mode_transition;
             let is_first_message = messages.is_empty()
                 && (self.chat_title == "New chat" || self.chat_title.is_empty());
-            let send_result = tx
-                .send(AgentRequest::Resubmit {
+            let send_result = self.agent.outbox.send(
+                tx,
+                AgentRequest::Resubmit {
                     messages,
                     new_user_content: qm.content.clone(),
                     model_override,
                     mode_override,
-                })
-                .await;
+                },
+            );
             if send_result.is_err() {
                 // The kernel session exited (e.g. model config error at startup).
                 // Surface the failure as an error segment so the user sees it
@@ -487,11 +490,12 @@ impl App {
             self.agent.busy = true;
             if is_first_message {
                 if let Some(tx) = &self.agent.tx {
-                    let _ = tx
-                        .send(AgentRequest::GenerateTitle {
+                    let _ = self.agent.outbox.send(
+                        tx,
+                        AgentRequest::GenerateTitle {
                             user_text: qm.content,
-                        })
-                        .await;
+                        },
+                    );
                 }
             }
         }
@@ -570,9 +574,19 @@ impl App {
     }
 
     /// Signal the currently running agent turn to abort.
-    pub(crate) async fn send_abort_signal(&self) {
-        let sender = self.agent.cancel.lock().await.take();
-        drop(sender);
+    ///
+    /// Dropping the turn's cancel sender is the signal. The handle is taken
+    /// at once when nobody holds it; when the agent's task holds it that
+    /// instant, a task takes it as soon as it is free (RSP-2: the handler
+    /// never waits for the lock).
+    pub(crate) fn send_abort_signal(&self) {
+        match self.agent.cancel.try_lock() {
+            Ok(mut handle) => drop(handle.take()),
+            Err(_) => {
+                let cancel = self.agent.cancel.clone();
+                tokio::spawn(async move { drop(cancel.lock().await.take()) });
+            }
+        }
     }
 
     /// Abort the in-flight agent turn, if any. Shared by every user-facing
@@ -616,7 +630,11 @@ impl App {
             .cloned()
             .unwrap_or_else(|| "the tool call".into());
         let sent = match tx {
-            Some(tx) => tx.send(AgentRequest::CancelTool { call_id }).await.is_ok(),
+            Some(tx) => self
+                .agent
+                .outbox
+                .send(&tx, AgentRequest::CancelTool { call_id })
+                .is_ok(),
             None => false,
         };
         self.ui.push_toast(if sent {
@@ -629,7 +647,7 @@ impl App {
     pub(crate) async fn interrupt_agent(&mut self) {
         if self.agent.busy {
             self.queue.abort_pending = true;
-            self.send_abort_signal().await;
+            self.send_abort_signal();
         }
     }
 
@@ -658,7 +676,7 @@ impl App {
             let content = qm.content.clone();
             self.agent.steering.push(qm);
             if let Some(tx) = &self.agent.tx {
-                let _ = tx.send(AgentRequest::Steer { content }).await;
+                let _ = self.agent.outbox.send(tx, AgentRequest::Steer { content });
             }
         } else if self.agent.busy {
             // A switch of model or mode cannot join a running turn: the turn
@@ -666,7 +684,7 @@ impl App {
             self.queue.messages.push_front(qm);
             self.queue.selected = Some(0);
             self.queue.abort_pending = false;
-            self.send_abort_signal().await;
+            self.send_abort_signal();
         } else {
             self.queue.abort_pending = false;
             let history = messages_for_resubmit(self.chat.segments());

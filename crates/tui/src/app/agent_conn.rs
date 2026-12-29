@@ -69,6 +69,8 @@ pub(crate) struct AgentConn {
     pub cancel: Arc<tokio::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,
     /// Channel to send requests to the agent background task.
     pub tx: Option<mpsc::Sender<AgentRequest>>,
+    /// Requests the agent's channel had no room for yet (RSP-2, RSP-9).
+    pub outbox: crate::app::outbox::Outbox<AgentRequest>,
     /// Wall-clock start time for each in-progress tool call, keyed by call_id.
     pub tool_start_times: HashMap<String, Instant>,
     /// Clock-driven animation frame counter, incremented every ~80 ms by the
@@ -105,6 +107,7 @@ impl AgentConn {
             spinner_frame: 0,
             cancel: Arc::new(tokio::sync::Mutex::new(None)),
             tx: None,
+            outbox: Default::default(),
             tool_start_times: HashMap::new(),
             anim_frame: 0,
             steering: Vec::new(),

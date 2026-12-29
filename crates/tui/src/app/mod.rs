@@ -63,6 +63,7 @@ pub(crate) mod menu;
 #[cfg(test)]
 mod menu_tests;
 pub(crate) mod nvim_state;
+pub(crate) mod outbox;
 pub(crate) mod oversight;
 pub(crate) mod palette;
 pub(crate) mod prompt;
