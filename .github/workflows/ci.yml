@@ -30,8 +30,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       # MinGW-w64 compiles the C of ring, SQLite and Opus for check/windows.
-      - name: Install the voice input build dependencies (ALSA, cmake for libopus) and MinGW-w64
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libasound2-dev cmake gcc-mingw-w64-x86-64
+      # bats runs the gates' and the packaging scripts' own tests (make test).
+      - name: Install the voice input build dependencies (ALSA, cmake for libopus), MinGW-w64 and bats
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libasound2-dev cmake gcc-mingw-w64-x86-64 bats
+
+      # The version scripts/test-steps.py names (NEXTEST_PIN); rust-cache keeps it.
+      - name: Install cargo-nextest
+        run: command -v cargo-nextest || cargo install cargo-nextest --version 0.9.154 --locked
 
       - name: Check formatting
         run: cargo fmt --all -- --check
