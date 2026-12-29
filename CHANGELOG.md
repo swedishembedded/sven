@@ -13,6 +13,10 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- **sdk**: a harness run that waits for a person (an uncertain task, a person gate) no longer waits for ever when
+  the person's answer, and the rest of the run, are dispatched before the run's driver reads the capture taken while
+  it waited. The driver rested on that out-of-date capture and asked for no capture again; it now rests only while
+  the newest dispatch still waits for a person.
 - **executors**, **hsm**: the tools that the calls of one reply load (the discovery tool's `tools load`) are offered in
   the order of the calls, not the order the calls finished, so the tool list and its cached prefix no longer depend on
   scheduling. `Event::ToolsActivated` carries the call's position (`order`, default `0` for older recordings and

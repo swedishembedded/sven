@@ -413,10 +413,25 @@ impl Rest {
         self.person
     }
 
-    /// A capture was served at `snapshot` with `processed` events handled:
-    /// `true` when the run is stuck.
-    pub(super) fn stalled(&mut self, snapshot: &Snapshot, processed: u64) -> bool {
-        self.person = HarnessRunState::load(&snapshot.context).awaiting == Some(Waiting::Person);
+    /// A capture was served at `snapshot` with `processed` events handled;
+    /// `latest` is what the tap shows after the newest dispatch: `true` when
+    /// the run is stuck.
+    ///
+    /// The run rests for a person only while the newest dispatch still waits
+    /// for one. A capture is served before the driver reads it, so the event
+    /// that answers the person (and the rest of the run) can be dispatched in
+    /// between, and its tap notice handled first: resting on the capture
+    /// alone would ask for no capture again, and the driver would wait for
+    /// ever on a run that has ended.
+    pub(super) fn stalled(
+        &mut self,
+        snapshot: &Snapshot,
+        latest: Option<&Snapshot>,
+        processed: u64,
+    ) -> bool {
+        let awaits_person =
+            |s: &Snapshot| HarnessRunState::load(&s.context).awaiting == Some(Waiting::Person);
+        self.person = awaits_person(snapshot) && latest.is_none_or(awaits_person);
         if self.person || processed != self.last_processed {
             self.idle_captures = 0;
         } else {
@@ -435,7 +450,40 @@ impl Rest {
 
 #[cfg(test)]
 mod tests {
-    use super::named_mcp_servers;
+    use super::{named_mcp_servers, Rest};
+    use sven_harness_runtime::{HarnessRunState, Waiting};
+    use sven_hsm::{Context, Snapshot};
+
+    fn snapshot(state: &str, awaiting: Option<Waiting>) -> Snapshot {
+        let mut context = Context::default();
+        HarnessRunState {
+            awaiting,
+            ..HarnessRunState::default()
+        }
+        .store(&mut context);
+        Snapshot {
+            state: state.into(),
+            context,
+        }
+    }
+
+    #[test]
+    fn a_run_rests_for_a_person_only_while_its_newest_dispatch_still_waits_for_one() {
+        let waiting = snapshot("WaitingForPerson", Some(Waiting::Person));
+        let mut rest = Rest::default();
+        rest.stalled(&waiting, Some(&waiting), 7);
+        assert!(rest.awaits_person());
+
+        // The person's answer was dispatched after the capture was served,
+        // and its tap notice was read first: the capture is out of date.
+        let answered = snapshot("Done", None);
+        let mut rest = Rest::default();
+        rest.stalled(&waiting, Some(&answered), 9);
+        assert!(
+            !rest.awaits_person(),
+            "a stale capture must not rest the run"
+        );
+    }
 
     #[test]
     fn a_harness_needs_the_servers_whose_tools_its_steps_name_and_no_other() {

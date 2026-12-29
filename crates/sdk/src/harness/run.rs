@@ -680,7 +680,8 @@ impl HarnessRun {
                             );
                             live_trajectory::hand_over_finished(handoff.as_mut(), &completed_loops);
                             let processed = session.runtime.status().processed;
-                            if rest.stalled(&snapshot, processed) {
+                            let latest = tap.borrow().clone();
+                            if rest.stalled(&snapshot, latest.as_deref(), processed) {
                                 failure.get_or_insert_with(|| {
                                     format!(
                                         "the harness stopped making progress while \
