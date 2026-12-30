@@ -10,6 +10,7 @@
 //! info@swedishembedded.com.
 
 use atif::ToolInvocation;
+use sven_vocab::reply::read_arguments;
 
 /// `ToolInvocation::extra` key holding the model's argument text verbatim.
 pub const RAW_ARGUMENTS_KEY: &str = "raw_arguments";
@@ -20,16 +21,16 @@ pub const RAW_ARGUMENTS_KEY: &str = "raw_arguments";
 pub const UNPARSED_ARGUMENTS_KEY: &str = "unparsed_arguments";
 
 /// Builds the ATIF invocation for a tool-call message: the arguments parsed
-/// where they are JSON, and always the model's argument text verbatim under
+/// where they can be read, and always the model's argument text verbatim under
 /// `extra`, so a conversation rebuilt from the trajectory sends the call back
-/// as it was written. Arguments that are not JSON are flagged; they are never
+/// as it was written. Arguments that cannot be read are flagged; they are never
 /// replaced by `{}`. Blank arguments are a call with no arguments.
 pub(crate) fn tool_invocation(tool_call_id: &str, name: &str, arguments: &str) -> ToolInvocation {
     let mut invocation = ToolInvocation::new(tool_call_id, name);
     if arguments.trim().is_empty() {
         return invocation;
     }
-    match serde_json::from_str(arguments) {
+    match read_arguments(arguments) {
         Ok(parsed) => {
             invocation = invocation.with_arguments(parsed);
             invocation.extra = Some(serde_json::json!({ RAW_ARGUMENTS_KEY: arguments }));
@@ -42,4 +43,22 @@ pub(crate) fn tool_invocation(tool_call_id: &str, name: &str, arguments: &str) -
         }
     }
     invocation
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_that_ran_is_not_flagged_for_the_closing_marks_after_its_arguments() {
+        let written = "{\"path\": \"a.txt\"}}\n</tool_call>";
+        let call = tool_invocation("c1", "read_file", written);
+        assert_eq!(call.arguments, serde_json::json!({ "path": "a.txt" }));
+        assert_eq!(
+            call.extra,
+            Some(serde_json::json!({ RAW_ARGUMENTS_KEY: written }))
+        );
+        let refused = tool_invocation("c2", "read_file", "{\"path\": ");
+        assert_eq!(refused.extra.unwrap()[UNPARSED_ARGUMENTS_KEY], true);
+    }
 }

@@ -37,7 +37,7 @@
 //! on-policy agent data then you can procure our services by sending an email
 //! to info@swedishembedded.com.
 
-use crate::fork_observation::{shows_an_older_cut, without_harness_values};
+use crate::fork_observation::{recorded_refusal, shows_an_older_cut, without_harness_values};
 pub use crate::fork_observation::{truncated_refusal, unparsed_refusal};
 use std::collections::BTreeMap;
 use std::io;
@@ -51,7 +51,7 @@ use sven_tool_api::{PathScope, ToolCall};
 use sven_tool_registry::ToolRegistry;
 use sven_tools_fs::OutputBufferStore;
 use sven_turn::AgentRuntimeContext;
-use sven_vocab::AgentMode;
+use sven_vocab::{reply::read_arguments, AgentMode};
 use walkdir::WalkDir;
 
 use crate::agent::Agent;
@@ -630,29 +630,16 @@ impl Engine {
                 tool: record.name.clone(),
             });
         };
-        let Ok(args) = serde_json::from_str(&record.arguments) else {
-            // The runtime answered a call whose arguments were not JSON without
-            // running it: garbled ([`unparsed_refusal`]) or cut off by the
-            // output limit ([`truncated_refusal`]), by why the reply stopped,
-            // which the transcript does not hold. The replay gives the answer
-            // the recording got, when it is one of the two.
-            let answers = [
-                unparsed_refusal(&record.name, &record.arguments),
-                truncated_refusal(&record.name, &record.arguments),
-            ];
-            let replayed = answers
-                .iter()
-                .find(|a| without_harness_values(a) == without_harness_values(recorded))
-                .unwrap_or(&answers[0]);
-            if without_harness_values(replayed) != without_harness_values(recorded) {
-                return Err(ForkError::ResultMismatch {
-                    call_id: record.id.clone(),
-                    tool: record.name.clone(),
-                    recorded: recorded.to_string(),
-                    replayed: replayed.clone(),
-                });
-            }
-            return Ok(replayed.clone());
+        if let Some(refusal) = recorded_refusal(&record.name, &record.arguments, recorded) {
+            return Ok(refusal);
+        }
+        let Ok(args) = read_arguments(&record.arguments) else {
+            return Err(ForkError::ResultMismatch {
+                call_id: record.id.clone(),
+                tool: record.name.clone(),
+                recorded: recorded.to_string(),
+                replayed: unparsed_refusal(&record.name, &record.arguments),
+            });
         };
         let output = tool
             .execute(&ToolCall {

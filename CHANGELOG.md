@@ -19,7 +19,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 - A tool call whose arguments are one whole JSON object followed by closing marks (`}`, `]`, `"`, `</tool_call>`), or an
   object written as a JSON string, runs. It was refused as no JSON, and a model that made the slip often made it again.
-  What can be read in two ways is refused as before, and the record of the reply keeps the text as it arrived.
+  What can be read in two ways is refused as before, and the record of the reply keeps the text as it arrived: what
+  reads it (the providers, a replay, the trajectory, the list of changed files) reads it as the run did.
 
 ### Security
 

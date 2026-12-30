@@ -13,7 +13,7 @@
 //! `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse`
 
 use std::collections::HashMap;
-use sven_vocab::DataUrl;
+use sven_vocab::{reply::read_arguments, DataUrl};
 
 use anyhow::{bail, Context};
 use async_trait::async_trait;
@@ -236,7 +236,7 @@ fn message_to_gemini_parts(
             tool_call_id: _,
             function,
         } => {
-            let input: Value = serde_json::from_str(&function.arguments).unwrap_or(json!({}));
+            let input: Value = read_arguments(&function.arguments).unwrap_or(json!({}));
             vec![json!({
                 "functionCall": {
                     "name": function.name,

@@ -326,37 +326,66 @@ async fn a_fork_is_refused_before_replaying_when_the_transcript_hash_differs() {
 #[tokio::test]
 async fn a_call_the_runtime_refused_for_garbled_arguments_replays_as_that_refusal() {
     // The model sent arguments that are not JSON; the runtime answered without
-    // running the tool. A replay must give the same answer, not run the tool.
-    let raw = r#"{"path": "input.txt"#;
-    let refusal = sven_sdk::fork::unparsed_refusal("read_file", raw);
-    let transcript = vec![
-        Turn::User {
-            text: "read it".into(),
-        },
-        Turn::Assistant {
-            text: String::new(),
-            tool_calls: vec![sven_sdk::ToolCallRecord {
-                id: "c1".into(),
-                name: "read_file".into(),
-                arguments: raw.into(),
-            }],
-        },
-        Turn::ToolResult {
-            call_id: "c1".into(),
-            text: refusal.clone(),
-        },
-    ];
+    // running the tool. A replay must give the same answer, not run the tool,
+    // also for what an older sven refused and this one reads.
+    let written_as_a_string = r#""{\"path\": \"input.txt\"}""#;
+    for raw in [r#"{"path": "input.txt"#, written_as_a_string] {
+        let refusal = sven_sdk::fork::unparsed_refusal("read_file", raw);
+        let transcript = vec![
+            Turn::User {
+                text: "read it".into(),
+            },
+            Turn::Assistant {
+                text: String::new(),
+                tool_calls: vec![sven_sdk::ToolCallRecord {
+                    id: "c1".into(),
+                    name: "read_file".into(),
+                    arguments: raw.into(),
+                }],
+            },
+            Turn::ToolResult {
+                call_id: "c1".into(),
+                text: refusal.clone(),
+            },
+        ];
+        let tree = tempfile::tempdir().expect("a tree");
+        base(tree.path(), "alpha");
+        let recorded = RecordedState::observed(sven_sdk::fork::transcript_digest(&transcript));
+        let teacher = Arc::new(ScriptedMockProvider::new(vec![says("unused")]));
+        engine(tree.path(), teacher)
+            .fork(&Fork::new(transcript, tree.path(), recorded))
+            .await
+            .expect("the refused call replays as the refusal it got");
+        assert!(refusal.starts_with(
+            "The call was not run: the arguments of the `read_file` call cannot be read: "
+        ));
+    }
+}
+
+/// A call that ran although closing marks followed its arguments runs in the replay too, and is no refused call.
+#[tokio::test]
+async fn a_call_that_ran_despite_stray_closing_marks_is_run_by_the_replay() {
     let tree = tempfile::tempdir().expect("a tree");
     base(tree.path(), "alpha");
-    let recorded = RecordedState::observed(sven_sdk::fork::transcript_digest(&transcript));
+    let provider = Arc::new(ScriptedMockProvider::new(vec![
+        calls("c1", "read_file", r#"{"path":"input.txt"}}"#),
+        says("read it"),
+    ]));
+    let mut agent = engine(tree.path(), provider).agent("agent");
+    agent
+        .send("read the note")
+        .await
+        .expect("the turn completes");
+    let transcript = agent.state().transcript();
+    assert!(transcript
+        .iter()
+        .any(|turn| matches!(turn, Turn::ToolResult { text, .. } if text.contains("alpha"))));
+    let recorded = RecordedState::of(&transcript, tree.path()).expect("the recording is made");
     let teacher = Arc::new(ScriptedMockProvider::new(vec![says("unused")]));
     engine(tree.path(), teacher)
         .fork(&Fork::new(transcript, tree.path(), recorded))
         .await
-        .expect("the refused call replays as the refusal it got");
-    assert!(refusal.starts_with(
-        "The call was not run: the arguments of the `read_file` call cannot be read: they are not valid JSON"
-    ));
+        .expect("the call replays as the run it was");
 }
 
 /// A tool the configuration disables is one the recorded session never had:

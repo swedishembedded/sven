@@ -35,8 +35,8 @@ fn written_path(call: &ToolCall) -> Option<String> {
     if call.status != ToolStatus::Succeeded || !WRITE_TOOLS.contains(&call.tool.as_str()) {
         return None;
     }
-    let args: serde_json::Value = serde_json::from_str(&call.arguments).ok()?;
-    args.get("path")?
+    call.arguments_value()
+        .get("path")?
         .as_str()
         .filter(|p| !p.is_empty())
         .map(str::to_string)

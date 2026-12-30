@@ -366,6 +366,18 @@ pub struct RunView {
     pub steps: Vec<StepView>,
 }
 
+impl ToolCall {
+    /// The arguments the call ran with, of the text it recorded; null when
+    /// they are kept elsewhere or cannot be read.
+    #[must_use]
+    pub fn arguments_value(&self) -> serde_json::Value {
+        if self.arguments.is_empty() {
+            return serde_json::Value::Null;
+        }
+        sven_vocab::reply::read_arguments(&self.arguments).unwrap_or(serde_json::Value::Null)
+    }
+}
+
 impl RunView {
     /// The step execution that runs now: the latest one still running.
     #[must_use]
@@ -675,5 +687,28 @@ impl Snapshot {
             .iter()
             .find(|r| r.run == key.run)
             .and_then(|r| r.steps.iter().find(|s| &s.key == key))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_that_ran_despite_closing_marks_shows_its_arguments() {
+        let read = |arguments: &str| {
+            serde_json::from_value::<ToolCall>(serde_json::json!({
+                "call_id": "c1", "tool": "write_file", "reply": 0,
+                "arguments": arguments, "status": "succeeded",
+            }))
+            .expect("a call")
+            .arguments_value()
+        };
+        assert_eq!(
+            read(r#"{"path": "a.txt"}</tool_call>"#),
+            serde_json::json!({ "path": "a.txt" })
+        );
+        assert!(read("").is_null());
+        assert!(read(r#"["path"]"#).is_null());
     }
 }

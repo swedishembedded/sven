@@ -24,6 +24,7 @@ use serde_json::{json, Value};
 use sven_interaction::snapshot::{MessageState, Part, ToolStatus};
 use sven_interaction::{Frame, Model, Snapshot, Source};
 use sven_journal::{Entry, RawEntry, Role};
+use sven_vocab::reply::read_arguments;
 use uuid::Uuid;
 
 use crate::client::{JournalEvent, RemoteClient};
@@ -212,7 +213,7 @@ fn shown(snapshot: &Snapshot, asked: &HashSet<String>) -> Vec<ShownMessage> {
                     Part::Text { text, .. } => parts.push(json!({ "type": "text", "text": text })),
                     Part::Reasoning { text, .. } => parts.push(json!({ "type": "reasoning", "text": text })),
                     Part::Tool(call) => {
-                        let arguments = serde_json::from_str::<Value>(&call.arguments).unwrap_or_else(|_| Value::String(call.arguments.clone()));
+                        let arguments = read_arguments(&call.arguments).unwrap_or_else(|_| Value::String(call.arguments.clone()));
                         parts.push(json!({ "type": "tool_call", "callId": call.call_id, "name": call.tool, "arguments": arguments }));
                         if asked.contains(&call.call_id) {
                             let status = if waiting.contains(call.call_id.as_str()) { "pending" } else { "decided" };

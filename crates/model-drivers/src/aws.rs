@@ -26,7 +26,7 @@ use chrono::Utc;
 use futures::stream;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sven_vocab::DataUrl;
+use sven_vocab::{reply::read_arguments, DataUrl};
 use tracing::debug;
 
 use sven_model::{CompletionRequest, MessageContent, ResponseEvent, ResponseStream, Role};
@@ -119,8 +119,7 @@ impl sven_model::ModelProvider for BedrockProvider {
                     tool_call_id,
                     function,
                 } => {
-                    let input: Value =
-                        serde_json::from_str(&function.arguments).unwrap_or(json!({}));
+                    let input: Value = read_arguments(&function.arguments).unwrap_or(json!({}));
                     vec![json!({
                         "toolUse": {
                             "toolUseId": tool_call_id,

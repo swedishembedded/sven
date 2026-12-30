@@ -4,7 +4,7 @@
 use anyhow::{bail, Context};
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use sven_vocab::DataUrl;
+use sven_vocab::{reply::read_arguments, DataUrl};
 use tracing::{debug, warn};
 
 use sven_model::{catalog::ModelCatalogEntry, CompletionRequest, ResponseEvent, ResponseStream};
@@ -599,8 +599,7 @@ pub(crate) fn build_anthropic_messages(messages: &[sven_model::Message]) -> (Str
                         "type": "tool_use",
                         "id": safe_id,
                         "name": function.name,
-                        "input": serde_json::from_str::<Value>(&function.arguments)
-                            .unwrap_or(json!({})),
+                        "input": read_arguments(&function.arguments).unwrap_or(json!({})),
                     }]
                 }));
             }
@@ -700,6 +699,27 @@ mod tests {
             && m.max_output_tokens.is_none()));
     }
     use sven_model::ModelProvider;
+
+    #[test]
+    fn a_call_with_stray_closing_marks_is_sent_back_with_its_arguments() {
+        let call = sven_model::Message {
+            role: sven_model::Role::Assistant,
+            content: sven_model::MessageContent::ToolCall {
+                tool_call_id: "c1".into(),
+                function: sven_model::FunctionCall {
+                    name: "read_file".into(),
+                    arguments: r#"{"path": "a.txt"}</tool_call>"#.into(),
+                },
+            },
+            reasoning: None,
+            sampled: None,
+        };
+        let (_, messages) = build_anthropic_messages(&[call]);
+        assert_eq!(
+            messages[0]["content"][0]["input"],
+            json!({ "path": "a.txt" })
+        );
+    }
 
     #[test]
     fn provider_name_and_model() {

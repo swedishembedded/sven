@@ -175,6 +175,16 @@ pub fn truncated_refusal(tool: &str, raw: &str) -> String {
     .content
 }
 
+/// The refusal that `recorded` is, when the runtime answered the call without
+/// running it: garbled or cut off, by why the reply stopped, which a transcript
+/// does not hold. An older sven refused arguments that are read now, so the
+/// recording says whether the call ran, not today's reader.
+pub(crate) fn recorded_refusal(tool: &str, raw: &str, recorded: &str) -> Option<String> {
+    [unparsed_refusal(tool, raw), truncated_refusal(tool, raw)]
+        .into_iter()
+        .find(|refusal| without_harness_values(refusal) == without_harness_values(recorded))
+}
+
 /// Whether `recorded` is shorter than the whole result and carries the
 /// omission notice (`[... N ... omitted ...]`) that sven's former per-result
 /// cap put in its place. A heuristic on the notice's wording, used only to

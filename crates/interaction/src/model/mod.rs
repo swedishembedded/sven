@@ -39,7 +39,7 @@ use crate::snapshot::{
     ArtifactView, Attachment, Attention, CommandStatus, CommandView, Connection, Message,
     MessageState, Part, Role, RunView, Snapshot, StepView, ToolCall, ToolStatus,
 };
-use parts::{arguments_value, goal_view, message_key, of_result, set_words, shown, tool_part};
+use parts::{goal_view, message_key, of_result, set_words, shown, tool_part};
 
 /// Where the model's entries come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -318,7 +318,7 @@ impl Model {
                 let call = tool_part(message, call_id, tool, reply, step);
                 call.arguments = shown(arguments);
                 call.description =
-                    Some(Box::new(describe(tool, &arguments_value(&call.arguments))));
+                    Some(Box::new(describe(tool, &call.arguments_value())));
             }
             Body::ToolResult {
                 call_id,
