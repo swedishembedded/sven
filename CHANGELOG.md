@@ -14,6 +14,9 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - A search of the tool `tools` that finds no tool says that it finds tools and not information, and names the tools of
   connected servers that the model has already. Models asked it what a connected knowledge service holds, read "no tool
   matches" and gave up. Its description says the same.
+- **tui**: switching conversation no longer reads the session store on the drawing task. The conversation shows at
+  once with a "Loading conversation..." chat while a worker reads it; keys keep working, a message sent meanwhile is
+  queued and goes when the conversation arrives, and with fast switches only the last one's answer is shown.
 
 ### Fixed
 
@@ -21,6 +24,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   object written as a JSON string, runs. It was refused as no JSON, and a model that made the slip often made it again.
   What can be read in two ways is refused as before, and the record of the reply keeps the text as it arrived: what
   reads it (the providers, a replay, the trajectory, the list of changed files) reads it as the run did.
+- **frontend**, **journal**: an edit, regenerate or retry in the terminal no longer forks the journal's thread. It
+  writes `version_started` on the conversation's thread and goes on there, so every other view of the conversation
+  (a server's reader, another terminal, an editor) shows the new version and what follows. `shown_entries` applies
+  `version_started` and `entries_withdrawn` for readers that rebuild a conversation; the chat, the ATIF trajectory and
+  the entries a fork keeps use it.
 
 ### Security
 
@@ -28,65 +36,6 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   shell (`ToolsConfig::runs_programs`) gets no command runner for a plan's command steps and checks or for a goal's
   check, and a hosted host no longer announces `loops`, `conversation-loops` or `loop-retry` and refuses a loop
   command with what to do. `HostOffers` gains `without_loops`.
-
-## [12.0.0] - 2026-12-29
-
-### Fixed
-
-- **web_fetch**: a web page can no longer put terminal control sequences on the screen through the address of a link:
-  html2text 0.17.5 escapes them (RUSTSEC-2026-0736).
-- **remote**: a shared terminal session waits before it opens the server's command stream again. It opened it at once, so a
-  server or proxy that ends every stream at once was asked hundreds of times a second, and the terminal stayed empty.
-- **sdk**: the turns of a step whose agent has a context of its own (a for-each item's body, an agent, predict or
-  delegate step) are journaled on that step execution's own thread even when the host relays them after the next
-  step started. On a loaded machine an item's last reply could be filed on the next item's thread; the journal now
-  reads the kernel session's events itself and files each before the trace moves to the next step.
-- **sdk**: a harness run that waits for a person (an uncertain task, a person gate) no longer waits for ever when
-  the person's answer, and the rest of the run, are dispatched before the run's driver reads the capture taken while
-  it waited. The driver rested on that out-of-date capture and asked for no capture again; it now rests only while
-  the newest dispatch still waits for a person.
-- **executors**, **hsm**: the tools that the calls of one reply load (the discovery tool's `tools load`) are offered in
-  the order of the calls, not the order the calls finished, so the tool list and its cached prefix no longer depend on
-  scheduling. `Event::ToolsActivated` carries the call's position (`order`, default `0` for older recordings and
-  snapshots); tools offered in an earlier request never move, and a call that waits holds back no other call's result.
-- A session that starts without waiting for its tool servers (tools disclosed on request, as every hosted session) is
-  told the guidance of each server that answers after its system prompt was built: once, on the newest message of the
-  next request, and kept there in every later request, so the prompt's prefix stays as it was for the cache
-  (`sven_turn::LateGuidance`). Before, a server that answered late was never described to the model. A prompt that leaves
-  the servers' guidance out on purpose gets none of it late either.
-- **frontend**, **bootstrap**: the terminal's session now has the settle barrier of its tool servers when tools are
-  disclosed on request (it was given none), so the discovery tool waits for the servers and the tools a late server's
-  guidance names are loaded. The barrier settles once in the background in every session, so those tools join when the
-  servers answer, not only when the model asks for a tool. The background task ends with its session. A tool that joins
-  after the first request is offered after every tool already offered, so the cached prefix of the tool list stays.
-
-### Changed
-
-- **tui**: switching conversation no longer reads the session store on the drawing task. The conversation shows at
-  once with a "Loading conversation..." chat while a worker reads it; keys keep working, a message sent meanwhile is
-  queued and goes when the conversation arrives, and with fast switches only the last one's answer is shown.
-- **tui**, **frontend**: the terminal draws its first frame and takes keys before its session is built. The model, the
-  tool servers and the project's context load in the background; the status bar says "Starting" while they load, and a
-  message sent meanwhile waits and goes to the agent once. With tools listed in full the session waits up to 20 seconds
-  for the tool servers before its first request, as a headless run does; a server that did not answer is named in a
-  toast. The project scan and the journal open run on blocking workers. The slash menu's commands of the servers'
-  prompts are read again when a server's tools change.
-- **Dependencies**: libraries with a security advisory are at versions without it: rusqlite 0.44 (SQLite itself is newer
-  with it), quick-xml 0.43, lru 0.19 and zbus 5.19.1.
-
-### Fixed
-
-- **frontend**, **journal**: an edit, regenerate or retry in the terminal no longer forks the journal's thread. It
-  writes `version_started` on the conversation's thread and goes on there, so every other view of the conversation
-  (a server's reader, another terminal, an editor) shows the new version and what follows. `shown_entries` applies
-  `version_started` and `entries_withdrawn` for readers that rebuild a conversation; the chat, the ATIF trajectory and
-  the entries a fork keeps use it.
-- **remote**: a hosted session that opened without waiting for its tool servers has the move offer's tools offered in
-  full once the servers answered and serve them. The system prompt is fixed at the build, so it still says nothing of
-  the offer in that case; the tools are found with the discovery tool until then.
-- **bootstrap**: with tools disclosed on request, a call of a tool that the tool servers have not loaded yet waits for
-  them, as the discovery tool does, and then runs. A name that no server offers is refused as unknown, as before. A
-  built-in tool never waits.
 
 ### Added
 
@@ -124,6 +73,60 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   to one opened from the library. `/new --on` alone lists the places. Signed out, it says to run `sven auth login`.
   `RemoteClient::person_places` and `start_person_conversation` are the calls behind it; a server that does not
   serve them answers 404 and the command says to update it.
+
+## [12.0.0] - 2026-12-29
+
+### Fixed
+
+- **web_fetch**: a web page can no longer put terminal control sequences on the screen through the address of a link:
+  html2text 0.17.5 escapes them (RUSTSEC-2026-0736).
+- **remote**: a shared terminal session waits before it opens the server's command stream again. It opened it at once, so a
+  server or proxy that ends every stream at once was asked hundreds of times a second, and the terminal stayed empty.
+- **sdk**: the turns of a step whose agent has a context of its own (a for-each item's body, an agent, predict or
+  delegate step) are journaled on that step execution's own thread even when the host relays them after the next
+  step started. On a loaded machine an item's last reply could be filed on the next item's thread; the journal now
+  reads the kernel session's events itself and files each before the trace moves to the next step.
+- **sdk**: a harness run that waits for a person (an uncertain task, a person gate) no longer waits for ever when
+  the person's answer, and the rest of the run, are dispatched before the run's driver reads the capture taken while
+  it waited. The driver rested on that out-of-date capture and asked for no capture again; it now rests only while
+  the newest dispatch still waits for a person.
+- **executors**, **hsm**: the tools that the calls of one reply load (the discovery tool's `tools load`) are offered in
+  the order of the calls, not the order the calls finished, so the tool list and its cached prefix no longer depend on
+  scheduling. `Event::ToolsActivated` carries the call's position (`order`, default `0` for older recordings and
+  snapshots); tools offered in an earlier request never move, and a call that waits holds back no other call's result.
+- A session that starts without waiting for its tool servers (tools disclosed on request, as every hosted session) is
+  told the guidance of each server that answers after its system prompt was built: once, on the newest message of the
+  next request, and kept there in every later request, so the prompt's prefix stays as it was for the cache
+  (`sven_turn::LateGuidance`). Before, a server that answered late was never described to the model. A prompt that leaves
+  the servers' guidance out on purpose gets none of it late either.
+- **frontend**, **bootstrap**: the terminal's session now has the settle barrier of its tool servers when tools are
+  disclosed on request (it was given none), so the discovery tool waits for the servers and the tools a late server's
+  guidance names are loaded. The barrier settles once in the background in every session, so those tools join when the
+  servers answer, not only when the model asks for a tool. The background task ends with its session. A tool that joins
+  after the first request is offered after every tool already offered, so the cached prefix of the tool list stays.
+
+### Changed
+
+- **tui**, **frontend**: the terminal draws its first frame and takes keys before its session is built. The model, the
+  tool servers and the project's context load in the background; the status bar says "Starting" while they load, and a
+  message sent meanwhile waits and goes to the agent once. With tools listed in full the session waits up to 20 seconds
+  for the tool servers before its first request, as a headless run does; a server that did not answer is named in a
+  toast. The project scan and the journal open run on blocking workers. The slash menu's commands of the servers'
+  prompts are read again when a server's tools change.
+- **Dependencies**: libraries with a security advisory are at versions without it: rusqlite 0.44 (SQLite itself is newer
+  with it), quick-xml 0.43, lru 0.19 and zbus 5.19.1.
+
+### Fixed
+
+- **remote**: a hosted session that opened without waiting for its tool servers has the move offer's tools offered in
+  full once the servers answered and serve them. The system prompt is fixed at the build, so it still says nothing of
+  the offer in that case; the tools are found with the discovery tool until then.
+- **bootstrap**: with tools disclosed on request, a call of a tool that the tool servers have not loaded yet waits for
+  them, as the discovery tool does, and then runs. A name that no server offers is refused as unknown, as before. A
+  built-in tool never waits.
+
+### Added
+
 - **journal**, **interaction**, **remote**, **sdk**: a nested thread of a conversation is opened by a `thread_opened` entry
   (`what: agent | step`, `parent`, `opened_by`, and for a step `run`, `step`, `item`, `attempt`). A step with a context of
   its own (`agent`, `predict`, `delegate`) takes its turns on `step-<run>-<step>[-<item>]`; the interaction model lists
