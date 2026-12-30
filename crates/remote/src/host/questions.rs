@@ -43,6 +43,15 @@ impl Questions {
         waiting.is_some_and(|tx| tx.send(answer).is_ok())
     }
 
+    /// Whether a question of `session` waits for the person.
+    pub(crate) fn waiting_in(&self, session: Uuid) -> bool {
+        self.waiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keys()
+            .any(|(of, _)| *of == session)
+    }
+
     /// Asks every question `asked` brings: each told as an event of
     /// `session` through `uploads`, and answered by [`Self::answer`] or, in
     /// time, with nobody's answer.

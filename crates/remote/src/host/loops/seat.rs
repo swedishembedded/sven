@@ -64,6 +64,13 @@ pub(in crate::host) trait LoopSeat: Send {
         true
     }
 
+    /// Whether the conversation's turn waits only for the person: a call for
+    /// their approval or a question to them. Such a turn is not in flight
+    /// for a pause (PLY-6): nothing ends it but the person.
+    fn waits_for_person(&self) -> bool {
+        false
+    }
+
     /// A line for whoever watches the host, if anyone does.
     fn say(&self, line: &str);
 

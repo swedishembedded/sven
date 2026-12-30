@@ -642,8 +642,17 @@ pub(in crate::host) trait Commanding: Wiring + Stopping {
             LoopAction::Pause => match (&self.loops().run, active) {
                 (Some(run), Some(Status::Running)) => {
                     run.pause();
+                    // A turn that waits only for the person (an approval, a
+                    // question) never ends by itself, so the pause would
+                    // never take effect: it ends as the person's stop ends
+                    // it, its question withdrawn, and the run rests Paused
+                    // (PLY-6). A resume asks again.
+                    if self.waits_for_person() {
+                        self.stop_running().await;
+                    }
                     Ok(())
                 }
+                (Some(_), Some(Status::Paused)) => Err("the loop is paused already".into()),
                 _ => Err("no run of this loop is running".into()),
             },
             LoopAction::Resume => {

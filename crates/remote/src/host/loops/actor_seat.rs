@@ -59,6 +59,10 @@ impl LoopSeat for SessionActor {
         !self.context.hosted
     }
 
+    fn waits_for_person(&self) -> bool {
+        self.approvals.any_waiting() || self.context.questions.waiting_in(self.id)
+    }
+
     fn say(&self, line: &str) {
         crate::console::say!("{line}");
     }

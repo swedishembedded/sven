@@ -20,6 +20,7 @@ mod approvals;
 mod continuation;
 mod conversation;
 mod package;
+mod pause_waiting;
 mod records;
 mod retry;
 mod stop;

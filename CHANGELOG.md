@@ -30,6 +30,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   object written as a JSON string, runs. It was refused as no JSON, and a model that made the slip often made it again.
   What can be read in two ways is refused as before, and the record of the reply keeps the text as it arrived: what
   reads it (the providers, a replay, the trajectory, the list of changed files) reads it as the run did.
+### Fixed
+
+- **remote**: a pause of a loop takes effect while its turn waits for the person (an approval or a question): that turn
+  ends as the person's stop ends it, its question withdrawn, and the run rests Paused; a resume asks again. It waited
+  for the turn to end, which only the person could do. A pause of a paused run says so.
 - **frontend**, **journal**: an edit, regenerate or retry in the terminal no longer forks the journal's thread. It
   writes `version_started` on the conversation's thread and goes on there, so every other view of the conversation
   (a server's reader, another terminal, an editor) shows the new version and what follows. `shown_entries` applies

@@ -51,6 +51,15 @@ impl PendingApprovals {
         waiting.is_some_and(|waiting| waiting.send(answer).is_ok())
     }
 
+    /// Whether a call waits for the person's answer.
+    pub fn any_waiting(&self) -> bool {
+        !self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+    }
+
     fn wait(&self, call_id: &str) -> oneshot::Receiver<Permission> {
         let (answer, waiting) = oneshot::channel();
         self.0
