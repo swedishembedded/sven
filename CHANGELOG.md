@@ -35,6 +35,7 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - **remote**: a pause of a loop takes effect while its turn waits for the person (an approval or a question): that turn
   ends as the person's stop ends it, its question withdrawn, and the run rests Paused; a resume asks again. It waited
   for the turn to end, which only the person could do. A pause of a paused run says so.
+- **sdk**: a step whose turn a stop or a pause ended opens no empty thread in the conversation's journal.
 - **remote**, **harness-runtime**: the loop tool's `control start` in a person's turn says to end the turn and not to do
   the first step yet, since the loop's first prompt comes by itself as a turn of its own; a `report` or `fill` outside a
   loop prompt says the same. An agent did the first step at once and its report was refused.

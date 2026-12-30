@@ -33,7 +33,7 @@ responses:
       - id: touch
         tool: shell
         args:
-          shell_command: "touch made.txt"
+          shell_command: "touch /dev/null"
     after_tool_reply: "made"
 "#;
 
@@ -116,7 +116,7 @@ async fn a_pause_ends_the_turn_waiting_for_approval_and_a_resume_asks_again() {
     assert_eq!(
         count(&entries, |b| matches!(b, Body::TurnEnded { .. })),
         1,
-        "the turn that waited for the person ended"
+        "the turn that waited for the person ended, once"
     );
     assert!(
         asked.try_recv().is_err(),

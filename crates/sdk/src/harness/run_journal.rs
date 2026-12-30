@@ -422,6 +422,13 @@ impl TraceJournal {
         };
         let thread = step_thread(&self.run_id, &at);
         let parent = self.journal.thread();
+        // The bare end of a turn that wrote nothing here (the conversation
+        // took it, and a stop ended it) opens no thread.
+        if matches!(event, SessionEvent::TurnComplete)
+            && !self.opened(&mut self.lock())?.contains(&thread)
+        {
+            return Ok(());
+        }
         let opening = self.opens(&thread, &parent, &at)?;
         self.journal
             .record_event_in(&thread, event, |folded| {
@@ -438,16 +445,12 @@ impl TraceJournal {
             .map(drop)
     }
 
-    /// The `thread_opened` entry of `thread` when it is not opened yet. It
-    /// counts as opened now: the caller writes it with the turn that follows.
+    /// The nested threads opened so far.
     ///
     /// # Errors
     ///
-    /// The journal cannot be read: whether the thread is opened is not known,
-    /// and opening it again would file a second `thread_opened`, so nothing is
-    /// written for this event (fail closed).
-    fn opens(&self, thread: &str, parent: &str, at: &TurnAt) -> std::io::Result<Option<Body>> {
-        let mut cursor = self.lock();
+    /// The journal cannot be read.
+    fn opened<'a>(&self, cursor: &'a mut Cursor) -> std::io::Result<&'a mut HashSet<String>> {
         if cursor.opened.is_none() {
             cursor.opened = Some(
                 self.journal
@@ -460,8 +463,19 @@ impl TraceJournal {
                     .collect(),
             );
         }
-        let opened = cursor.opened.get_or_insert_with(HashSet::new);
-        if !opened.insert(thread.to_string()) {
+        Ok(cursor.opened.get_or_insert_with(HashSet::new))
+    }
+
+    /// The `thread_opened` entry of `thread` when it is not opened yet. It
+    /// counts as opened now: the caller writes it with the turn that follows.
+    ///
+    /// # Errors
+    ///
+    /// The journal cannot be read: whether the thread is opened is not known,
+    /// and opening it again would file a second `thread_opened`, so nothing is
+    /// written for this event (fail closed).
+    fn opens(&self, thread: &str, parent: &str, at: &TurnAt) -> std::io::Result<Option<Body>> {
+        if !self.opened(&mut self.lock())?.insert(thread.to_string()) {
             return Ok(None);
         }
         // The engine names a lowered step `<task>__<part>`; the entry names
