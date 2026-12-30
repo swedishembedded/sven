@@ -828,6 +828,11 @@ mod tests {
             receivers.into_iter().map(Some).collect::<Vec<_>>(),
         ));
         let calls = Arc::new(Mutex::new(0usize));
+        // Each load says when it started: a load runs on a worker of its own,
+        // so the next request is made only after it, and the numbers are the
+        // requests' order whatever the machine's load.
+        let (started_tx, started) = std_mpsc::channel::<()>();
+        let started_tx = Mutex::new(started_tx);
         app.background.load_with(Arc::new(move |_load| {
             let call = {
                 let mut calls = calls.lock().expect("the call count");
@@ -837,15 +842,24 @@ mod tests {
             let gate = receivers.lock().expect("the gates")[call - 1]
                 .take()
                 .expect("one gate a call");
+            let _ = started_tx.lock().expect("the start signal").send(());
             let _ = gate.recv();
             Loaded::Changes(vec![file(&format!("answer-{call}"))])
         }));
+        let wait_for_start = || {
+            started
+                .recv_timeout(std::time::Duration::from_secs(60))
+                .expect("the load started");
+        };
         // Three requests of one kind: open, close and open again, twice.
         app.dispatch_action(Action::OpenChanges);
+        wait_for_start();
         app.dispatch_action(Action::OpenChanges);
         app.dispatch_action(Action::OpenChanges);
+        wait_for_start();
         app.dispatch_action(Action::OpenChanges);
         app.dispatch_action(Action::OpenChanges);
+        wait_for_start();
         assert_eq!(app.background.outstanding, 3);
         for i in [2, 0, 1] {
             senders[i].send(()).expect("the stand-in waits");

@@ -142,11 +142,17 @@ fn a_killed_run_leaves_a_parseable_incomplete_journal_of_its_settled_steps() {
         .spawn()
         .expect("the child starts");
 
+    // The child hangs in its third request; the steps of the first two are
+    // journaled around that moment, not necessarily before the marker. Wait
+    // for the outcome the test reads, settled steps on disk, then kill.
     let started = Instant::now();
-    while !ready.exists() {
+    let settled = || {
+        ready.exists() && read_journal(&journal).is_ok_and(|read| !read.trajectory.steps.is_empty())
+    };
+    while !settled() {
         assert!(
             started.elapsed() < Duration::from_secs(60),
-            "the child never reached its hanging request"
+            "the child never reached its hanging request with its steps journaled"
         );
         std::thread::sleep(Duration::from_millis(50));
     }
