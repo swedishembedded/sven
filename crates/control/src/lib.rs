@@ -1209,6 +1209,7 @@ mod tests {
             usage: true,
             presence: true,
             diagnostics: true,
+            without_loops: false,
         };
         assert_eq!(
             host_capabilities(all),
@@ -1221,6 +1222,17 @@ mod tests {
         assert!(!host_capabilities(terminal_only).contains("usage-report"));
         assert!(!host_capabilities(terminal_only).contains("presence"));
         assert!(!host_capabilities(terminal_only).contains("preview"));
+        let without_loops = host_capabilities(HostOffers {
+            without_loops: true,
+            ..HostOffers::default()
+        });
+        for capability in ["loops", "conversation-loops", "loop-retry"] {
+            assert!(
+                !without_loops.split(',').any(|c| c == capability),
+                "{capability}"
+            );
+        }
+        assert!(without_loops.split(',').any(|c| c == "journal"));
     }
 
     /// N-1: a server of the previous release keys features on these tokens, so a

@@ -63,6 +63,9 @@ fn mark_protected(
 pub(in crate::host) trait Revising: LoopSeat {
     /// The harness a run of `revision` executes.
     fn harness_of(&self, revision: &Revision) -> anyhow::Result<Harness> {
+        // Every run passes here (a start, a rerun, a run resumed after a
+        // restart): none on a seat whose loops may not run.
+        anyhow::ensure!(self.runs_loops(), "{}", super::NO_LOOPS_HERE);
         let package = Package::lay_out(&revision.bundle, &self.conversation_dir()?)?;
         Ok(self
             .engine(package.as_ref())?

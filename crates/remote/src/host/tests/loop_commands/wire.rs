@@ -728,3 +728,46 @@ async fn leaving_a_stale_step_is_recorded_and_an_unknown_step_is_refused() {
     let (accepted, why) = outcome_of(&entries, "r3").unwrap();
     assert!(!accepted && why.contains("nope"), "{why}");
 }
+
+/// A hosted host runs no loops: a loop can always run commands, and its
+/// sessions run no programs. Each loop command is refused, with what to do,
+/// and recorded; no plan is held and no run starts, whatever the plan holds.
+#[tokio::test]
+async fn a_hosted_host_refuses_every_loop_command_and_starts_nothing() {
+    const COMMAND: &str = r#"api_version: "2"
+name: probe
+agent: { context: conversation }
+execution: { limits: { model_turns: 4 } }
+workflow:
+  - name: run
+    command: [sh, -c, "true"]
+"#;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut actor, _sent, _asked) = scripted_session(dir.path(), REPLIES).await;
+    Arc::get_mut(&mut actor.context)
+        .expect("the actor's context")
+        .hosted = true;
+    let (root, id) = (actor.context.sessions.journal_root(), actor.id);
+    let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
+    let task = tokio::spawn(actor.run(inbox));
+    let d = digest(COMMAND);
+
+    commands.send(open(id, "r1", COMMAND)).await.unwrap();
+    commands.send(start_held(id, "r2", &d)).await.unwrap();
+    let (_, _, entries) = until_outcome(&root, id, "r2").await;
+    task.abort();
+
+    for request in ["r1", "r2"] {
+        let (accepted, why) = outcome_of(&entries, request).unwrap();
+        assert!(!accepted, "{request}");
+        assert!(
+            why.contains("move it to an environment"),
+            "{request}: {why}"
+        );
+    }
+    assert_eq!(
+        count(&entries, |b| matches!(b, Body::LoopRevisionAccepted { .. })),
+        0
+    );
+    assert_eq!(count(&entries, |b| matches!(b, Body::RunStarted { .. })), 0);
+}

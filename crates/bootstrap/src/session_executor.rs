@@ -257,8 +257,17 @@ pub(crate) fn compose(
         .with_audit_trail(audit_log_path, parts.audit_trail)
         .with_turn(turn_executor);
     // A goal's check runs through the confined gate runner, which no model
-    // is ever offered; without it a check reaches no verdict.
-    let base = match sven_tools_exec::GateCommandTool::new(&verify_root) {
+    // is ever offered; without it a check reaches no verdict. A session that
+    // may run no programs gets none (`ToolsConfig::runs_programs`).
+    let runner = if parts.config.tools.runs_programs() {
+        sven_tools_exec::GateCommandTool::new(&verify_root)
+    } else {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "this session runs no programs",
+        ))
+    };
+    let base = match runner {
         Ok(runner) => base.with_verify_commands(verify_root, Arc::new(runner)),
         Err(e) => {
             tracing::warn!(root = %verify_root.display(), error = %e, "check commands cannot run here");

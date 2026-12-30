@@ -115,16 +115,23 @@ pub(super) fn config_for(
 /// harness run whatever toolset the engine has, confined to the project root;
 /// a host tool of the same name (a test fixture, say) is registered later and
 /// so replaces them. Without a project root there is nowhere to run a gate,
-/// and a gate then fails closed because the tool is missing.
+/// and a gate then fails closed because the tool is missing; so it does in a
+/// session that may run no programs (`programs` false: a hosted
+/// conversation, `ToolsConfig::runs_programs`).
 pub(super) fn harness_tools(
-    root: Option<&std::path::Path>,
+    (root, programs): (Option<&std::path::Path>, bool),
     path_prefix: &[std::path::PathBuf],
     host: Vec<Arc<dyn sven_tool_api::Tool>>,
     trajectory: sven_tools_exec::TrajectoryHook,
 ) -> Vec<Arc<dyn sven_tool_api::Tool>> {
     let mut tools: Vec<Arc<dyn sven_tool_api::Tool>> = Vec::new();
     if let Some(root) = root {
-        if let Ok(gate) = sven_tools_exec::GateCommandTool::new(root) {
+        let gate = if programs {
+            sven_tools_exec::GateCommandTool::new(root).ok()
+        } else {
+            None
+        };
+        if let Some(gate) = gate {
             let gate = gate
                 .with_path_prefix(path_prefix.to_vec())
                 .with_trajectory_hook(trajectory);
@@ -450,7 +457,7 @@ impl Rest {
 
 #[cfg(test)]
 mod tests {
-    use super::{named_mcp_servers, Rest};
+    use super::{harness_tools, named_mcp_servers, Rest};
     use sven_harness_runtime::{HarnessRunState, Waiting};
     use sven_hsm::{Context, Snapshot};
 
@@ -465,6 +472,31 @@ mod tests {
             state: state.into(),
             context,
         }
+    }
+
+    /// A plan's commands and command checks run through the gate tool; a
+    /// session that may run no programs (a hosted conversation) gets none,
+    /// so they fail closed.
+    #[test]
+    fn a_run_that_may_run_no_programs_has_no_gate_runner() {
+        let root = tempfile::tempdir().unwrap();
+        let names = |programs: bool| {
+            harness_tools(
+                (Some(root.path()), programs),
+                &[],
+                Vec::new(),
+                std::sync::Arc::new(|_: &std::path::Path| Ok(())),
+            )
+            .iter()
+            .map(|tool| tool.name().to_string())
+            .collect::<Vec<_>>()
+        };
+        assert!(names(true)
+            .iter()
+            .any(|n| n == sven_harness_spec::GATE_TOOL));
+        assert!(!names(false)
+            .iter()
+            .any(|n| n == sven_harness_spec::GATE_TOOL));
     }
 
     #[test]

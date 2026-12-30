@@ -367,6 +367,11 @@ fn handled_in(journal: &Journal) -> Result<HashMap<String, Result<(), String>>, 
         .collect())
 }
 
+/// Why a host whose sessions run no loops (a hosted host) refuses a loop
+/// command: a loop can always run commands, and these sessions run none.
+pub(in crate::host) const NO_LOOPS_HERE: &str = "loops do not run in this conversation: move it \
+     to an environment (a cloud environment or a computer) to run a loop there";
+
 /// The loop commands of a conversation, carried out once each.
 #[async_trait]
 pub(in crate::host) trait Commanding: Wiring + Stopping {
@@ -411,7 +416,12 @@ pub(in crate::host) trait Commanding: Wiring + Stopping {
         if let Some(run) = &self.loops().run {
             run.settle().await;
         }
-        let outcome = match self.loops_mut().check(&command) {
+        let checked = if self.runs_loops() {
+            self.loops_mut().check(&command)
+        } else {
+            Err(NO_LOOPS_HERE.to_string())
+        };
+        let outcome = match checked {
             Ok(()) => match command.action.clone() {
                 // These two answer with data; the rest only take effect.
                 LoopAction::Save {

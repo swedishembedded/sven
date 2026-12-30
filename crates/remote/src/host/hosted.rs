@@ -329,6 +329,26 @@ mod tests {
         assert!(!only.iter().any(|name| name == "system"));
     }
 
+    /// A hosted conversation runs on a server for many accounts with API
+    /// tools only: no shell, no `loop` tool, and no program of its own,
+    /// though a plan or a goal check asks for one. A cloud environment's
+    /// container has a shell and may.
+    #[test]
+    fn a_hosted_conversation_has_no_loop_tool_and_runs_no_programs() {
+        let mut config = Config::default();
+        assert!(config.tools.runs_programs());
+        restrict_to_hosted(&mut config);
+        let only = config.tools.only.as_ref().unwrap();
+        for tool in ["loop", "shell"] {
+            assert!(!only.iter().any(|name| name == tool), "{tool}");
+        }
+        assert!(!config.tools.runs_programs());
+
+        let mut container = Config::default();
+        crate::container::restrict_to_container(&mut container);
+        assert!(container.tools.runs_programs());
+    }
+
     #[test]
     fn a_hosted_host_hides_where_its_skills_are() {
         let mut config: Config = serde_yaml::from_str("tools: {}\n").unwrap();

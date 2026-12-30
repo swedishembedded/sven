@@ -57,6 +57,13 @@ pub(in crate::host) trait LoopSeat: Send {
         self.id().to_string()[..8].to_string()
     }
 
+    /// Whether the conversation's loops may run here. A hosted host's may
+    /// not: its sessions run no programs, and a loop can always run
+    /// commands. Every loop command is then refused.
+    fn runs_loops(&self) -> bool {
+        true
+    }
+
     /// A line for whoever watches the host, if anyone does.
     fn say(&self, line: &str);
 

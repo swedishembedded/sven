@@ -55,6 +55,10 @@ impl LoopSeat for SessionActor {
         SessionActor::current_goal(self)
     }
 
+    fn runs_loops(&self) -> bool {
+        !self.context.hosted
+    }
+
     fn say(&self, line: &str) {
         crate::console::say!("{line}");
     }

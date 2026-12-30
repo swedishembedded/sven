@@ -339,7 +339,7 @@ impl HarnessRun {
             runtime: runtime_ctx,
             decoding: bounds.decoding,
             extra_tools: harness_tools(
-                root.as_deref(),
+                (root.as_deref(), self.engine.config().tools.runs_programs()),
                 &self.engine.config().tools.path_prefix,
                 self.engine.tools(),
                 live_trajectory::hook(&trajectory_slot),

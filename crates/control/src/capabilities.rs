@@ -94,11 +94,26 @@ pub struct HostOffers {
     pub presence: bool,
     /// Diagnostic reports of its conversations ([`DIAGNOSTICS_CAPABILITY`]).
     pub diagnostics: bool,
+    /// Its sessions run no loops (a hosted host): it leaves out
+    /// [`crate::loops::LOOPS_CAPABILITY`],
+    /// [`crate::loops::CONVERSATION_LOOPS_CAPABILITY`] and `loop-retry`.
+    pub without_loops: bool,
 }
+
+/// The capabilities among [`HOST_CAPABILITIES`] that a host whose sessions
+/// run no loops leaves out ([`HostOffers::without_loops`]).
+pub const LOOP_CAPABILITIES: [&str; 3] = [
+    crate::loops::CONVERSATION_LOOPS_CAPABILITY,
+    "loop-retry",
+    crate::loops::LOOPS_CAPABILITY,
+];
 
 /// The value of [`HOST_CAPABILITIES_HEADER`] for a host, alphabetical.
 pub fn host_capabilities(offers: HostOffers) -> String {
-    let mut all: Vec<&str> = HOST_CAPABILITIES.split(',').collect();
+    let mut all: Vec<&str> = HOST_CAPABILITIES
+        .split(',')
+        .filter(|c| !(offers.without_loops && LOOP_CAPABILITIES.contains(c)))
+        .collect();
     if offers.terminal {
         all.push(TERMINAL_CAPABILITY);
     }

@@ -44,5 +44,8 @@ pub(super) fn host_offers(options: &HostOptions) -> sven_control::HostOffers {
         // Only a host whose person lets reports go out (`automatic`).
         diagnostics: options.config.diagnostics.mode
             == sven_diagnostics::DiagnosticsMode::Automatic,
+        // A hosted host's sessions run no programs, and a loop can always
+        // run commands: it runs no loops.
+        without_loops: options.hosted,
     }
 }

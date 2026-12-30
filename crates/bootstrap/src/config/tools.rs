@@ -127,6 +127,18 @@ impl ToolsConfig {
                 .is_none_or(|only| only.iter().any(|t| t == name))
     }
 
+    /// Whether a session may run programs of its own: a plan's command
+    /// steps and command checks, and a goal's command check. Only a session
+    /// whose tools include a shell may; one held to an allow list without it
+    /// (a hosted conversation, which runs on a server for many accounts)
+    /// never starts a program, whatever a plan asks (SL-SPEC-014 PLY-5).
+    #[must_use]
+    pub fn runs_programs(&self) -> bool {
+        self.only
+            .as_ref()
+            .is_none_or(|only| only.iter().any(|t| t == "shell"))
+    }
+
     /// Refuses a launcher together with a confinement: Landlock on the
     /// launcher would confine the sandbox manager, not the command. An
     /// application builds its engine through this check; a `shell` tool

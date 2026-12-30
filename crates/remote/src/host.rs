@@ -992,12 +992,20 @@ mod tests {
     #[test]
     fn a_hosted_host_offers_neither_terminal_nor_preview() {
         let offers = host_offers(&options_of(true, false, false));
-        assert_eq!(offers, sven_control::HostOffers::default());
+        assert_eq!(
+            offers,
+            sven_control::HostOffers {
+                without_loops: true,
+                ..sven_control::HostOffers::default()
+            }
+        );
         let header = sven_control::host_capabilities(offers);
         assert!(
             !header.contains("terminal") && !header.contains("preview"),
             "{header}"
         );
+        // Nor loops: a loop can always run commands, and it runs none.
+        assert!(!header.split(',').any(|c| c == "loops"), "{header}");
     }
 
     /// A server shows figures or "not measured" by this capability, so it is
