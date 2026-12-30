@@ -164,6 +164,31 @@ fn payload_bytes(upload: &Upload) -> usize {
     }
 }
 
+/// Whether a person looks at the place where `event` appears and waits for
+/// it: the echo of a key, or the answer to a click. It goes with whatever is
+/// ready and never waits for company.
+fn a_person_waits(event: &ControlEvent) -> bool {
+    matches!(
+        event,
+        ControlEvent::TerminalOutput { .. }
+            | ControlEvent::TerminalExited { .. }
+            | ControlEvent::WorkspaceRead { .. }
+    )
+}
+
+/// The next upload, or none once `until` passed or the host stopped. One that
+/// is there already is taken whatever the time.
+async fn next_until(
+    rx: &mut mpsc::Receiver<Upload>,
+    until: tokio::time::Instant,
+) -> Option<Upload> {
+    tokio::select! {
+        biased;
+        upload = rx.recv() => upload,
+        () = tokio::time::sleep_until(until) => None,
+    }
+}
+
 /// Numbers, batches and uploads events in order. A batch is sent again until
 /// the server stores it, so nothing is lost while the server is away; the
 /// server drops a `(run, seq)` it already has, so nothing is stored twice.
@@ -283,24 +308,21 @@ pub(super) async fn upload_loop(
             Ok(None) => return,
             Err(_) => {}
         }
-        let window = tokio::time::sleep(BATCH_WINDOW);
-        tokio::pin!(window);
+        let mut until = tokio::time::Instant::now() + BATCH_WINDOW;
         while batch.events.len() < BATCH_EVENTS && (!batch.events.is_empty() || journal_marked) {
-            tokio::select! {
-                upload = rx.recv() => match upload {
-                    Some(upload) => {
-                        let weight = payload_bytes(&upload);
-                        if payload + weight > BATCH_PAYLOAD_BYTES {
-                            carried = Some(upload);
-                            break;
-                        }
-                        payload += weight;
-                        take(upload, &mut batch);
-                    }
-                    None => break,
-                },
-                () = &mut window => break,
+            if batch.events.iter().any(|e| a_person_waits(&e.event)) {
+                until = tokio::time::Instant::now();
             }
+            let Some(upload) = next_until(&mut rx, until).await else {
+                break;
+            };
+            let weight = payload_bytes(&upload);
+            if payload + weight > BATCH_PAYLOAD_BYTES {
+                carried = Some(upload);
+                break;
+            }
+            payload += weight;
+            take(upload, &mut batch);
         }
         // A turn's journal entries go before the event that ends the turn.
         if let Some(journals) = &journals {
@@ -581,6 +603,30 @@ mod tests {
             [None, Some(context.traceparent().as_str()), None, None]
         );
         assert_eq!(events[1]["tracestate"], "vendor=1");
+    }
+
+    /// A key's echo goes at once, with what is ready; anything else waits for
+    /// company as long as the window lasts.
+    #[tokio::test(start_paused = true)]
+    async fn a_batch_a_person_waits_for_takes_what_is_ready_and_no_time() {
+        let echo = ControlEvent::TerminalOutput {
+            terminal_id: "t1".into(),
+            seq: 1,
+            data: "bA==".into(),
+        };
+        assert!(a_person_waits(&echo));
+        assert!(!a_person_waits(&ControlEvent::SessionState {
+            session_id: Uuid::nil(),
+            state: SessionState::Idle,
+        }));
+        let (tx, mut rx) = mpsc::channel(4);
+        tx.send(Upload::Event(Box::new(echo))).await.unwrap();
+        let start = tokio::time::Instant::now();
+        assert!(next_until(&mut rx, start).await.is_some());
+        assert!(next_until(&mut rx, start).await.is_none());
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        assert!(next_until(&mut rx, start + BATCH_WINDOW).await.is_none());
+        assert!(start.elapsed() >= BATCH_WINDOW);
     }
 
     /// `working` names the sessions running when a batch is sent, and a

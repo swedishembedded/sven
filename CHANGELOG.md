@@ -52,6 +52,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   check, and a hosted host no longer announces `loops`, `conversation-loops` or `loop-retry` and refuses a loop
   command with what to do. `HostOffers` gains `without_loops`.
 
+
+### Changed
+
+- **remote**: what a person types in a terminal of a host is echoed without a wait of the host's own: output after a pause goes
+  out at once, and an upload with terminal output or the answer to a read of the folder no longer waits up to 150 ms for company.
 ### Added
 
 - **journal**, **control**, **interaction**: the journal records what a server decides about a conversation, all additive

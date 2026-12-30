@@ -41,7 +41,8 @@ const MAX_TERMINALS: usize = 4;
 const IDLE: Duration = Duration::from_secs(30 * 60);
 /// Raw bytes one output event carries at most.
 const MAX_OUTPUT_BYTES: usize = 16 * 1024;
-/// Output read within this long goes out as one event.
+/// The least time between two output events: output after a pause (the echo of
+/// a key) goes out at once, what follows it this soon goes out together.
 const COALESCE: Duration = Duration::from_millis(20);
 /// How long a terminal whose shell ended is read for the output still on its
 /// way (a process it left behind may hold the terminal open for ever).
@@ -272,6 +273,7 @@ impl Task {
         let mut seq = 1u64;
         let mut buffered: Vec<u8> = Vec::new();
         let mut flush_at: Option<Instant> = None;
+        let mut flushed_at: Option<Instant> = None;
         let mut pending: VecDeque<ControlEvent> = VecDeque::new();
         let mut idle_at = Instant::now() + IDLE;
         let mut drain_at: Option<Instant> = None;
@@ -329,13 +331,20 @@ impl Task {
                 chunk = output.recv(), if output_open && pending.len() < MAX_PENDING_EVENTS => match chunk {
                     Some(bytes) => {
                         buffered.extend_from_slice(&bytes);
-                        flush_at.get_or_insert_with(|| Instant::now() + COALESCE);
-                        take_events(&mut buffered, false, &mut pending);
+                        let now = Instant::now();
+                        let due = flushed_at.map_or(now, |at| at + COALESCE);
+                        take_events(&mut buffered, due <= now, &mut pending);
+                        if due <= now {
+                            flushed_at = Some(now);
+                        } else {
+                            flush_at.get_or_insert(due);
+                        }
                     }
                     None => output_open = false,
                 },
                 () = async { sleep_until(flush_at.expect("set")).await }, if flush_at.is_some() => {
                     flush_at = None;
+                    flushed_at = Some(Instant::now());
                     take_events(&mut buffered, true, &mut pending);
                 }
                 code = async { exit.as_mut().expect("set").await }, if exit.is_some() => {
@@ -686,6 +695,29 @@ mod tests {
         terminals.open(&tx, Path::new("."), "t1".into(), 80, 24);
         assert!(shells.recv().await.is_some());
         assert!(uploaded.try_recv().is_err());
+    }
+
+    /// The echo of a key is not held back; output right after it is gathered.
+    #[tokio::test(start_paused = true)]
+    async fn output_after_a_pause_goes_at_once_and_a_burst_goes_together() {
+        let (terminals, mut shells) = fake_terminals(true);
+        let (tx, mut uploaded) = uploads();
+        terminals.open(&tx, Path::new("."), "t1".into(), 80, 24);
+        let shell = shells.recv().await.unwrap();
+        let mut output = async || match next(&mut uploaded).await {
+            ControlEvent::TerminalOutput { data, .. } => STANDARD.decode(data).unwrap(),
+            other => panic!("expected output, got {other:?}"),
+        };
+        for key in [b"l", b"s"] {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let typed = Instant::now();
+            shell.output.send(key.to_vec()).await.unwrap();
+            assert_eq!(output().await, key);
+            assert_eq!(typed.elapsed(), Duration::ZERO);
+        }
+        shell.output.send(b"one ".to_vec()).await.unwrap();
+        shell.output.send(b"two".to_vec()).await.unwrap();
+        assert_eq!(output().await, b"one two");
     }
 
     #[tokio::test]
