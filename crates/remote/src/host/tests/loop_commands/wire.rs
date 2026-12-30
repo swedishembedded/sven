@@ -284,6 +284,7 @@ async fn each_action_is_refused_against_a_state_that_has_passed_and_the_refusal_
 
 async fn completed_wire_run(
     dir: &std::path::Path,
+    replies: &str,
 ) -> (
     mpsc::Sender<SessionCommand>,
     tokio::task::JoinHandle<()>,
@@ -292,7 +293,7 @@ async fn completed_wire_run(
     String,
     Vec<sven_journal::Entry>,
 ) {
-    let (actor, _sent, _asked) = scripted_session(dir, REPLIES).await;
+    let (actor, _sent, _asked) = scripted_session(dir, replies).await;
     let (root, id) = (actor.context.sessions.journal_root(), actor.id);
     let (commands, inbox) = mpsc::channel(SESSION_QUEUE);
     let task = tokio::spawn(actor.run(inbox));
@@ -346,7 +347,7 @@ fn started(entries: &[sven_journal::Entry], step: &str) -> usize {
 #[tokio::test]
 async fn rerun_keeps_the_earlier_attempt_and_marks_the_steps_that_read_its_results_stale() {
     let dir = tempfile::tempdir().unwrap();
-    let (commands, task, root, id, run, before) = completed_wire_run(dir.path()).await;
+    let (commands, task, root, id, run, before) = completed_wire_run(dir.path(), REPLIES).await;
     let one_before = started(&before, "one");
     assert!(one_before >= 1);
 
@@ -385,7 +386,7 @@ async fn rerun_keeps_the_earlier_attempt_and_marks_the_steps_that_read_its_resul
 #[tokio::test]
 async fn rerun_with_stale_runs_the_steps_that_read_its_results_again_too() {
     let dir = tempfile::tempdir().unwrap();
-    let (commands, task, root, id, run, before) = completed_wire_run(dir.path()).await;
+    let (commands, task, root, id, run, before) = completed_wire_run(dir.path(), REPLIES).await;
     commands
         .send(rerun(id, "r4", &run, "one", true, false))
         .await
@@ -396,10 +397,24 @@ async fn rerun_with_stale_runs_the_steps_that_read_its_results_again_too() {
     assert!(pane(&entries).unwrap().rows.iter().all(|r| !r.stale));
 }
 
+/// The turn of the goal asks for an approval that nobody gives, so the goal
+/// stays active.
+const GOAL_WAITS: &str = r#"
+  - match_type: contains
+    pattern: "make it better"
+    tool_calls:
+      - id: waits
+        tool: shell
+        args:
+          shell_command: "touch /dev/null"
+    after_tool_reply: "better"
+"#;
+
 #[tokio::test]
 async fn rerun_is_refused_against_another_run_for_an_unknown_step_and_while_a_goal_is_active() {
     let dir = tempfile::tempdir().unwrap();
-    let (commands, task, root, id, run, _) = completed_wire_run(dir.path()).await;
+    let replies = format!("{}{GOAL_WAITS}", REPLIES.trim_end());
+    let (commands, task, root, id, run, _) = completed_wire_run(dir.path(), &replies).await;
     commands
         .send(rerun(id, "r4", "not-the-run", "one", false, false))
         .await
@@ -431,7 +446,7 @@ async fn rerun_is_refused_against_another_run_for_an_unknown_step_and_while_a_go
         .await
         .unwrap();
     journal_until(&root, id, |e| {
-        count(e, |b| matches!(b, Body::GoalSet { .. })) > 0
+        count(e, |b| matches!(b, Body::ApprovalAsked { .. })) > 0
     })
     .await;
     commands

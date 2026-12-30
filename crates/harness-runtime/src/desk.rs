@@ -305,7 +305,7 @@ workflow:
         let outside = desk
             .report(&json!({"status": "done", "evidence": "x"}))
             .unwrap_err();
-        assert!(outside.contains("no loop prompt"), "{outside}");
+        assert!(outside.contains("none is open in this turn"), "{outside}");
         desk.begin_turn();
         let why = desk
             .report(&json!({"action": "report", "status": "done", "evidence": ""}))
